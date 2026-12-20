@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-playground/
+.vite/
+coverage/
+*.tsbuildinfo
+*.tgz
+.DS_Store

@@ -1,0 +1,66 @@
+/* Kumi semantic design tokens scoped inside @layer theme.kumi with zero !important. */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer theme.kumi {
+  :root {
+    --kumi-bg: #ffffff;
+    --kumi-surface: #ffffff;
+    --kumi-surface-subtle: #f6f7f9;
+    --kumi-surface-hover: #eceef2;
+    --kumi-border: #e2e5ea;
+    --kumi-border-strong: #c9cfd8;
+    --kumi-fg: #181a1f;
+    --kumi-fg-muted: #5c6370;
+    --kumi-accent: #181a1f;
+    --kumi-accent-fg: #ffffff;
+    --kumi-danger: #d93025;
+    --kumi-success: #16a34a;
+    --kumi-warning: #d97706;
+    --kumi-info: #2563eb;
+    --kumi-radius-sm: 6px;
+    --kumi-radius-md: 8px;
+    --kumi-radius-lg: 12px;
+    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --kumi-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
+    --kumi-font-sans:
+      ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+      sans-serif;
+    --kumi-font-mono:
+      ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+    --kumi-z-panel: 20;
+    --kumi-z-popover: 50;
+    --kumi-z-tooltip: 70;
+  }
+
+  [data-theme='dark'],
+  .dark {
+    --kumi-bg: #111317;
+    --kumi-surface: #171a20;
+    --kumi-surface-subtle: #1e222a;
+    --kumi-surface-hover: #272c36;
+    --kumi-border: #2c313c;
+    --kumi-border-strong: #414858;
+    --kumi-fg: #eceff4;
+    --kumi-fg-muted: #98a2b3;
+    --kumi-accent: #eceff4;
+    --kumi-accent-fg: #111317;
+    --kumi-danger: #f28b82;
+    --kumi-success: #4ade80;
+    --kumi-warning: #fbbf24;
+    --kumi-info: #60a5fa;
+    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --kumi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.52);
+  }
+
+  /* Keep color-scheme scoped to [data-kumi-scope] so tokens.css never mutates host <html> scrollbars or controls. */
+  [data-kumi-scope] {
+    color-scheme: light;
+  }
+
+  [data-theme='dark'] [data-kumi-scope],
+  .dark [data-kumi-scope],
+  [data-kumi-scope][data-theme='dark'],
+  [data-kumi-scope].dark {
+    color-scheme: dark;
+  }
+}

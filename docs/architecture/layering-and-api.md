@@ -1,0 +1,64 @@
+# 包内分层、适配器隔离与组件 API 契约
+
+## 1. 三层无环 DAG（L0 → L1 → L2）
+
+```text
+  L0  src/utils/           cx、clamp（私有，纯 TS，Server-Safe）
+      src/themes/          KUMI_THEME_TOKEN_KEYS、createThemeVariables（公开，纯 TS，Server-Safe）
+            │
+            ▼
+  L1  src/adapters/        语义化内部交互部件与 PortalContext（严格私有，全仓唯一允许 import @base-ui/*）
+      src/provider/        可选全局配置 <KumiProvider>（公开：@jeryfan/kumi/provider，不包也能用）
+            │
+            ▼
+  L2  src/components/      高阶开箱即用组件（按四大域登记在 scripts/check-boundaries.mjs）
+      ├── shell            工作台骨架
+      ├── viewers          全格式预览
+      ├── editors          开发者工作面
+      └── ai               AI 交互表面
+```
+
+> 当前处于框架与基础设施建设期，`src/components/` 暂保持空目录占位；新增目录必须在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记，未登记将触发 `B2-unregistered-component` 报错。
+
+### 依赖矩阵
+
+| 层级                       | 可依赖                                                   | 禁止依赖                                                                                           |
+| :------------------------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `L0`（`utils` / `themes`） | 仅纯 TS 与自身内部                                       | `L1`、`L2`、`react`、`react-dom`、`@base-ui/*`、`lucide-react`、DOM 全局                           |
+| `L1` `src/adapters/`       | `L0`、`react`、`react-dom`、`@base-ui/*`、`lucide-react` | `L2`、`src/components/*`、`src/provider/*`（`B2-adapter-no-provider`）                             |
+| `L1` `src/provider/`       | `L0`、`src/adapters/`、`react`、`react-dom`              | `L2`、**直接 import `@base-ui/*`**；公开 `.d.ts` 不得引用 `adapters/` 或 `utils/`                  |
+| `L2`（某领域组件）         | `L0`、`L1`、**同领域**内显式共享件、声明的 optional peer | 其它领域的 `L2` 组件、**直接 import `@base-ui/*`**、Node 内置模块（除 `*/vite.ts`、`*/assets.ts`） |
+
+## 2. `src/adapters/` 语义化内部部件原则
+
+- **定位是 Internal Chrome，而非 1:1 镜像**：对于简单件（`Direction`、`Tooltip`、`IconButton`）直接薄封装；对于复杂复合交互（未来如 `ActionMenu`、`ModalShell`），按 Kumi 语义化部件形态收敛，由适配器内部消化 `@base-ui/*` 组合细节。
+- **Portal 自动消费**：`src/adapters/PortalContext.tsx` 由 `<KumiProvider>` 注入，所有弹层适配器自动读取（支持单实例 `container` 覆写），**`L2` 组件无需手工透传 `portalContainer`**，也保持 `provider → adapters` 单向无环。
+- **单一出口隔离**：全仓只有 `src/adapters/` 允许 `import @base-ui/*`（`B3-adapter-only` 强制校验）。
+- **图标策略**：默认使用 `lucide-react` 保持开箱可用；待真实组件落地时，通过 slot/prop 支持宿主替换图标，暂不预建空的全局图标注册表。
+
+## 3. 单一事实源与单组件目录规范
+
+- **`package.json#exports` 为唯一入口事实源**：`vite.config.ts` 的库构建入口与 playground 别名、`scripts/verify-pack.mjs` 的 TS 校验与 RSC 检查清单均自动从 `package.json#exports` 派生；`package.json#files` 使用 `"src/**/*.css"` 自动包含所有导出样式；`tsconfig.app.json` 已预置 `"@jeryfan/kumi/*": ["./src/components/*/index.ts"]`。
+- **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF/Markdown，或 `Markdown` 渲染 Mermaid，一律通过可注入协议/插件完成，不做跨领域静态 import。
+- **扁平子路径**：所有 `L2` 组件只挂在 `@jeryfan/kumi/<component>`，根入口 `@jeryfan/kumi` 仅保留轻量公共核心。
+
+```text
+src/components/<component>/
+├── index.ts                 # 显式具名导出（禁止 export *）
+├── <Component>.tsx          # 主组件（PascalCase；!unstyled 时根节点输出 data-kumi-scope=""）
+├── <component>.css          # 作用域样式（@layer components.kumi，零 !important）
+├── <Component>.test.tsx     # Vitest + Testing Library 单测（afterEach(cleanup)）
+└── <optional-peer>.ts       # 如依赖重型引擎，提供 opt-in 独立子路径入口
+```
+
+## 4. `<KumiProvider>` 与组件 API 契约
+
+1. **可选、透传与嵌套继承**：不包裹 `<KumiProvider>` 时 `useKumi()` 返回默认值（`dir: 'ltr'`、`density: 'comfortable'`、`portalContainer: null`）；`<KumiProvider>` 透传 `ref` 与标准 `HTMLAttributes<HTMLDivElement>`（可直接挂载 `data-theme` 等属性），嵌套时仅覆盖显式传入的 prop。
+2. **Portal 作用域闭环**：
+   - 根 `<KumiProvider>` 在 `[data-kumi-scope]` 内挂载脱离 Flex/Grid 文档流的 `[data-kumi-portal-host]`（`position: absolute; top: 0; left: 0; width: 0; height: 0;`），仅在根 Provider 挂载一次 `TooltipProviderAdapter`（不割裂全局 hover skip-delay）。
+   - 嵌套 Provider 若带视觉覆写（`className`/`style`/`dir`/`density`/`unstyled`/`data-*`）且父级未显式指定 `portalContainer`，会自动新建自己的 `[data-kumi-portal-host]`，防止局部主题/暗色/桥接弹层逃逸；若外层显式传入 `portalContainer={null}` 或外部容器，内层未显式覆写时保持继承。
+   - 若将 `overflow-hidden` 放在工作台容器而非 `<KumiProvider>` 上效果最佳；浮层定位默认采用 `positionMethod="fixed"` 并将 `z-index` 置于定位器（如 `.kumi-tooltip-positioner`）。
+3. **无内置 i18n 引擎**：组件自带简洁英文默认文案（含 ARIA 标签），通过可选 `labels` prop（支持 `string` 或格式化回调）交由宿主对接国际化。
+4. **受控与非受控对称**：统一提供 `value` / `defaultValue` / `onValueChange`（或 `open` / `defaultOpen` / `onOpenChange`）。
+5. **无头与强类型槽位定制**：统一支持 `unstyled?: boolean`、强类型 `classNames?: Partial<Record<Slot, string>>`、`ref` 与 `...rest`；`KumiProviderProps['style']` 使用 `KumiStyle`（`CSSProperties & KumiThemeVariables`），配合 `createThemeVariables()` 零强转传入。
+6. **RSC `'use client'` 边界**：Server-Safe 子路径（如 `@jeryfan/kumi/themes`）在 `vite.config.ts` `SERVER_SAFE_MODULES` 登记，确保零客户端运行时且不输出 `'use client'`。

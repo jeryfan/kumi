@@ -1,0 +1,40 @@
+@import 'tailwindcss';
+@import '@jeryfan/kumi/styles.css';
+@import '@jeryfan/kumi/tailwind.css';
+
+/* Simulated host shadcn/ui CSS variables used to test .kumi-shadcn-bridge live. */
+.host-shadcn-demo {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --muted: #eef2ff;
+  --muted-foreground: #475569;
+  --accent: #e0e7ff;
+  --border: #cbd5e1;
+  --input: #94a3b8;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --destructive: #dc2626;
+}
+
+.dark .host-shadcn-demo,
+[data-theme='dark'] .host-shadcn-demo {
+  --background: #0b1120;
+  --foreground: #e2e8f0;
+  --card: #111a2e;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #273549;
+  --border: #334155;
+  --input: #475569;
+  --primary: #818cf8;
+  --primary-foreground: #0b1120;
+  --destructive: #f87171;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}

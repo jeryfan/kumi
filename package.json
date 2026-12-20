@@ -1,0 +1,91 @@
+{
+  "name": "@jeryfan/kumi",
+  "version": "0.1.0",
+  "description": "Turnkey high-level React 19 workbench, viewer, editor, and AI interface components — built on @base-ui/react without reinventing basic primitives.",
+  "license": "MIT",
+  "author": "jeryfan",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./provider": {
+      "types": "./dist/provider/index.d.ts",
+      "import": "./dist/provider/index.js"
+    },
+    "./themes": {
+      "types": "./dist/themes/index.d.ts",
+      "import": "./dist/themes/index.js"
+    },
+    "./tokens.css": "./src/tokens.css",
+    "./base.css": "./src/base.css",
+    "./styles.css": "./src/styles.css",
+    "./tailwind.css": "./src/tailwind.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/**/*.map",
+    "src/**/*.css"
+  ],
+  "scripts": {
+    "prepare": "node -e \"const{existsSync}=require('node:fs');const{execFileSync}=require('node:child_process');if(existsSync('.git')){try{execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}}\"",
+    "dev": "vite",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && pnpm exec tsc -b --force && pnpm exec vite build",
+    "playground:build": "pnpm exec vite build --mode playground",
+    "prepack": "pnpm run build",
+    "tsc": "pnpm exec tsc -b --force && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.test.json",
+    "test": "pnpm exec vitest run",
+    "test:scripts": "node --test scripts/check-boundaries.test.mjs scripts/check-craft.test.mjs",
+    "lint": "pnpm exec oxlint --config .oxlintrc.json --deny-warnings src playground scripts vite.config.ts",
+    "lint:fix": "pnpm exec oxlint --config .oxlintrc.json --deny-warnings --fix src playground scripts vite.config.ts",
+    "format": "pnpm exec oxfmt --check src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
+    "format:fix": "pnpm exec oxfmt --write src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:craft": "node scripts/check-craft.mjs",
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "check": "pnpm run format && pnpm run check:boundaries && pnpm run check:craft && pnpm run test:scripts && pnpm run build && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.test.json && pnpm run lint && pnpm run test"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "lucide-react": "^1.94.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.29.8",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

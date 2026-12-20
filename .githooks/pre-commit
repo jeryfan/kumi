@@ -1,0 +1,85 @@
+#!/bin/sh
+# Repository pre-commit gate (installed via package.json "prepare" -> git config core.hooksPath .githooks).
+# Never mutates or auto-stages files; prints exact fix commands on failure.
+set -eu
+
+STAGED_LIST=$(git diff --cached --name-only --diff-filter=ACMRD)
+if [ -z "$STAGED_LIST" ]; then
+  exit 0
+fi
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kumi-pre-commit.XXXXXX")
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+FMT_FILES="$TMP_DIR/fmt.z"
+LINT_FILES="$TMP_DIR/lint.z"
+RUN_TSC=0
+
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+
+  case "$file" in
+    src/*.ts|src/*.tsx|playground/*.ts|playground/*.tsx|package.json|tsconfig*.json|vite.config.ts)
+      RUN_TSC=1
+      ;;
+  esac
+
+  [ -f "$file" ] || continue
+
+  case "$file" in
+    pnpm-lock.yaml) ;;
+    *.ts|*.tsx|*.js|*.mjs|*.cjs|*.json|*.css|*.html|*.md)
+      printf '%s\0' "$file" >> "$FMT_FILES"
+      ;;
+  esac
+
+  case "$file" in
+    *.d.ts|*.d.mts|*.d.cts) ;;
+    src/*.ts|src/*.tsx|playground/*.ts|playground/*.tsx|scripts/*.mjs|scripts/*.js|vite.config.ts)
+      printf '%s\0' "$file" >> "$LINT_FILES"
+      ;;
+  esac
+done <<EOF
+$STAGED_LIST
+EOF
+
+if [ -s "$FMT_FILES" ]; then
+  echo "[pre-commit] Checking formatting on staged files (oxfmt)..."
+  if ! xargs -0 pnpm exec oxfmt --check < "$FMT_FILES"; then
+    echo ""
+    echo "[pre-commit] Formatting check failed. Fix with:"
+    echo "  pnpm exec oxfmt --write <staged-files>"
+    echo "Then re-stage with git add <path>."
+    exit 1
+  fi
+fi
+
+echo "[pre-commit] Checking architecture & primitive boundaries..."
+if ! pnpm run check:boundaries; then
+  echo "[pre-commit] Fix boundary violations above (see AGENTS.md §3 & §5) before committing."
+  exit 1
+fi
+
+echo "[pre-commit] Checking AST code-craft guardrails..."
+if ! pnpm run check:craft; then
+  echo "[pre-commit] Fix code-craft violations above (see AGENTS.md §4) before committing."
+  exit 1
+fi
+
+if [ -s "$LINT_FILES" ]; then
+  echo "[pre-commit] Linting staged files (oxlint)..."
+  if ! xargs -0 pnpm exec oxlint --config .oxlintrc.json --deny-warnings < "$LINT_FILES"; then
+    echo "[pre-commit] Fix oxlint diagnostics above (or run pnpm run lint:fix)."
+    exit 1
+  fi
+fi
+
+if [ "$RUN_TSC" -eq 1 ]; then
+  echo "[pre-commit] Running incremental TypeScript checks..."
+  if ! pnpm exec tsc -b || ! pnpm exec tsc --noEmit -p tsconfig.app.json || ! pnpm exec tsc --noEmit -p tsconfig.test.json; then
+    echo "[pre-commit] Fix TypeScript errors above (run: pnpm run tsc)."
+    exit 1
+  fi
+fi
+
+echo "[pre-commit] OK."

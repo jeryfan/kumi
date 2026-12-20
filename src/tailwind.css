@@ -1,0 +1,43 @@
+/* Tailwind CSS v4 @theme inline bridge and opt-in shadcn/ui variable mapping for @jeryfan/kumi. */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@theme inline {
+  --color-kumi-bg: var(--kumi-bg);
+  --color-kumi-surface: var(--kumi-surface);
+  --color-kumi-surface-subtle: var(--kumi-surface-subtle);
+  --color-kumi-surface-hover: var(--kumi-surface-hover);
+  --color-kumi-border: var(--kumi-border);
+  --color-kumi-border-strong: var(--kumi-border-strong);
+  --color-kumi-fg: var(--kumi-fg);
+  --color-kumi-fg-muted: var(--kumi-fg-muted);
+  --color-kumi-accent: var(--kumi-accent);
+  --color-kumi-accent-fg: var(--kumi-accent-fg);
+  --color-kumi-danger: var(--kumi-danger);
+  --color-kumi-success: var(--kumi-success);
+  --color-kumi-warning: var(--kumi-warning);
+  --color-kumi-info: var(--kumi-info);
+  --radius-kumi-sm: var(--kumi-radius-sm);
+  --radius-kumi-md: var(--kumi-radius-md);
+  --radius-kumi-lg: var(--kumi-radius-lg);
+  --shadow-kumi-sm: var(--kumi-shadow-sm);
+  --shadow-kumi-md: var(--kumi-shadow-md);
+  --font-kumi-sans: var(--kumi-font-sans);
+  --font-kumi-mono: var(--kumi-font-mono);
+}
+
+/* Dedicated sub-layer placed after theme.kumi so .kumi-shadcn-bridge overrides :root and .dark regardless of import order when placed on the same element or inside .dark (not across an inner .dark descendant). */
+@layer theme.kumi-bridge {
+  .kumi-shadcn-bridge {
+    --kumi-bg: var(--background);
+    --kumi-fg: var(--foreground);
+    --kumi-surface: var(--card, var(--background));
+    --kumi-surface-subtle: var(--muted);
+    --kumi-surface-hover: var(--accent, var(--muted));
+    --kumi-fg-muted: var(--muted-foreground);
+    --kumi-border: var(--border);
+    --kumi-border-strong: var(--input, var(--border));
+    --kumi-accent: var(--primary);
+    --kumi-accent-fg: var(--primary-foreground);
+    --kumi-danger: var(--destructive);
+  }
+}
