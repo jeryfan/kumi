@@ -55,6 +55,7 @@ export function createViteConfig(options) {
     build: {
       target: 'es2023',
       outDir: 'dist',
+      minify: false,
       // Preserve `.d.ts` declarations emitted by `tsc -b`; `pnpm build` cleans `dist/` first.
       emptyOutDir: false,
       copyPublicDir: false,

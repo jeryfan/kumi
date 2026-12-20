@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run checks (format, boundaries, craft, script tests, tsc, lint, build, test)
+      - name: Run checks (format, boundaries, craft, script tests, build, tsc, lint, test)
         run: pnpm run check
 
       - name: Verify published tarball in isolated sandbox

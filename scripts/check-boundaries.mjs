@@ -242,7 +242,7 @@ export function analyzeCssHygiene(css, relPath) {
     hits.push({
       rule: 'B4-no-global-reset',
       location: relPath,
-      detail: `avoid unscoped global element reset "${token}" (scope under [data-kumi-root] or .kumi-*)`
+      detail: `avoid unscoped global element reset "${token}" (scope under [data-kumi-scope] or .kumi-*)`
     })
   }
 

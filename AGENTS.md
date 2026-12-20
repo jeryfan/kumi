@@ -53,7 +53,7 @@
 
 - **测试卫生**：React 组件测试必须显式调用 `afterEach(cleanup)`，避免 jsdom 节点跨用例泄漏；核心工具、适配器边界与组件关键交互均需覆盖单测。
 - **必跑门禁**：
-  - `pnpm run check`：依次校验 `format`、`check:boundaries`、`check:craft`、`test:scripts`、`tsc`、`lint`、`build`、`test`。
+  - `pnpm run check`：依次校验 `format`、`check:boundaries`、`check:craft`、`test:scripts`、`build`、`tsc`（app/test）、`lint`、`test`。
   - `pnpm run verify:pack`：变更公开导出、依赖、CSS 入口或构建配置时必跑。
   - `pnpm run playground:build`：变更 `playground/` 或 Tailwind 桥接样式时必跑。
 - **文档同提交同步**：凡涉及目录边界、公开导出、技术栈或样式契约的改动，须在同一提交内同步更新 `docs/architecture/` 与本文。

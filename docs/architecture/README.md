@@ -25,7 +25,7 @@
 
 |  #  | 不变量                                                                                                                                                                         | 强制门禁                           |
 | :-: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------- |
-|  1  | **单包扁平导出**：包名 `@jeryfan/kumi`，公开 `exports` 与 `vite.config.ts` `LIBRARY_ENTRIES` / `package.json` `files` 严格对齐                                                 | `check:boundaries` + `verify:pack` |
+|  1  | **单包扁平导出**：包名 `@jeryfan/kumi`，`package.json#exports` 为唯一事实源（自动派生 `vite.config.ts` 入口与 `verify:pack` 清单），与 `package.json#files` 严格对齐           | `check:boundaries` + `verify:pack` |
 |  2  | **禁对外导出通用基础原子组件**：`src/components/` 与 `exports` 拦截原子控件黑名单                                                                                              | `check:boundaries`                 |
 |  3  | **私有目录隔离**：`src/adapters/` 与 `src/utils/` 严禁出现在 `package.json` `exports` 或 `src/index.ts`                                                                        | `check:boundaries` + `verify:pack` |
 |  4  | **第三方原语仅限适配器层**：全仓仅 `src/adapters/` 允许 `import @base-ui/*`（连 `src/provider/` 也须通过适配器接入）                                                           | `check:boundaries`                 |

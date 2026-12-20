@@ -46,7 +46,7 @@ Tailwind CSS v4 / shadcn/ui 宿主：
 ```bash
 pnpm install             # 安装依赖并自动配置 .githooks/pre-commit（仓库开发建议 Node 24，见 .nvmrc）
 pnpm dev                 # 启动框架验证 playground
-pnpm check               # format / boundaries / craft / script tests / tsc / lint / build / test
+pnpm check               # format / boundaries / craft / script tests / build / tsc / lint / test
 pnpm verify:pack         # 隔离沙盒真实 pack 并校验 tarball、RSC、TS 消费、Node ESM 与 Tailwind v4
 pnpm playground:build    # 构建 playground 静态产物（输出至 dist-playground/）
 ```

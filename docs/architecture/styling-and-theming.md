@@ -11,7 +11,7 @@
    ```css
    @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
    ```
-   - 默认 Design Tokens（`:root`、`[data-theme="dark"]`、`.dark`）放在 `@layer theme.kumi`
+   - 默认 Design Tokens（`:root, :host`、`[data-theme="dark"]`、`.dark`）放在 `@layer theme.kumi`（支持 Shadow DOM 宿主）
    - `.kumi-shadcn-bridge` 放在其后的独立子层 `@layer theme.kumi-bridge`：当挂载在与 `.dark` 同一元素或 `.dark` 内层容器上时，无论 `@import` 顺序如何均确定性覆盖默认变量（注意：CSS `@layer` 无法阻止内层后代 `.dark` 覆盖祖先继承来的 `--kumi-*`）
    - 组件默认样式与弹层定位层级（如 `.kumi-tooltip-positioner`、`[data-kumi-portal-host]`）放在 `@layer components.kumi`
 
@@ -52,5 +52,5 @@
 ```
 
 - 可直接使用 `bg-kumi-bg`、`bg-kumi-surface`、`text-kumi-fg-muted`、`text-kumi-success`、`text-kumi-warning`、`text-kumi-info`、`text-kumi-danger`、`border-kumi-border`、`rounded-kumi-md` 等无冲突工具类。
-- **shadcn/ui 桥接**：将 `className="kumi-shadcn-bridge"` 挂载在与 `.dark` 相同元素或其内层容器上，即可将 `--kumi-*` 映射到 `--background`、`--foreground`、`--card`、`--muted`、`--muted-foreground`、`--border`、`--input`、`--primary`、`--primary-foreground`、`--destructive`。
+- **shadcn/ui 桥接**：将 `className="kumi-shadcn-bridge"` 挂载在与 `.dark` 相同元素或其内层容器上，即可将 `--kumi-*` 映射到 `--background`、`--foreground`、`--card`、`--muted`、`--accent`、`--muted-foreground`、`--border`、`--input`、`--primary`、`--primary-foreground`、`--destructive`。
 - **格式说明**：`.kumi-shadcn-bridge` 面向 **CSS Color 值格式**（Tailwind CSS v4 / 新版 shadcn oklch）；旧版 shadcn 的裸 HSL 通道格式（如 `0 0% 100%`）需在宿主侧自行包一层 `hsl(var(--background))`。

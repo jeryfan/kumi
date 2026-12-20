@@ -132,7 +132,7 @@ export function KumiProvider({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density}
       dir={dir}
-      className={cx(className)}
+      className={cx(className) || undefined}
       style={style}
     >
       {children}

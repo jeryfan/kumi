@@ -3,6 +3,7 @@ export { DirectionAdapter, type AdapterDirection, type DirectionAdapterProps } f
 export { IconButtonAdapter, type IconButtonAdapterProps } from './IconButton.js'
 export {
   PortalContainerProvider,
+  resolveAdapterPortalTarget,
   useAdapterPortalContainer,
   type AdapterPortalContainer,
   type PortalContainerProviderProps

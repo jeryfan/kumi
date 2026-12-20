@@ -18,7 +18,9 @@
 }
 
 .dark .host-shadcn-demo,
-[data-theme='dark'] .host-shadcn-demo {
+.dark.host-shadcn-demo,
+[data-theme='dark'] .host-shadcn-demo,
+[data-theme='dark'].host-shadcn-demo {
   --background: #0b1120;
   --foreground: #e2e8f0;
   --card: #111a2e;

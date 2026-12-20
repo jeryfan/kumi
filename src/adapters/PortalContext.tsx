@@ -24,3 +24,14 @@ export function PortalContainerProvider({
 export function useAdapterPortalContainer(): AdapterPortalContainer {
   return useContext(AdapterPortalContext)
 }
+
+/**
+ * Normalizes `null` to `undefined` because Base UI suppresses portal mounting when passed `container={null}`.
+ */
+export function resolveAdapterPortalTarget(
+  container: AdapterPortalContainer | undefined,
+  contextContainer: AdapterPortalContainer
+): Exclude<AdapterPortalContainer, null> | undefined {
+  const resolved = container !== undefined ? container : contextContainer
+  return resolved ?? undefined
+}

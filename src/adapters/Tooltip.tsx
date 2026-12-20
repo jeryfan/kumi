@@ -2,7 +2,11 @@
 import { Tooltip } from '@base-ui/react/tooltip'
 import type { ReactElement, ReactNode } from 'react'
 import { cx } from '../utils/index.js'
-import { useAdapterPortalContainer, type AdapterPortalContainer } from './PortalContext.js'
+import {
+  resolveAdapterPortalTarget,
+  useAdapterPortalContainer,
+  type AdapterPortalContainer
+} from './PortalContext.js'
 
 export interface TooltipAdapterProps {
   readonly label: ReactNode
@@ -22,15 +26,16 @@ export function TooltipAdapter({
   popupClassName
 }: TooltipAdapterProps): ReactNode {
   const contextContainer = useAdapterPortalContainer()
-  const resolvedContainer = container !== undefined ? container : contextContainer
+  const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
 
   return (
     <Tooltip.Root>
       <Tooltip.Trigger render={children} />
-      <Tooltip.Portal container={resolvedContainer ?? undefined}>
+      <Tooltip.Portal container={portalTarget}>
         <Tooltip.Positioner
           positionMethod="fixed"
           sideOffset={sideOffset}
+          data-kumi-scope={unstyled ? undefined : ''}
           className={cx(!unstyled && 'kumi-tooltip-positioner')}
         >
           <Tooltip.Popup className={cx(!unstyled && 'kumi-tooltip', popupClassName)}>

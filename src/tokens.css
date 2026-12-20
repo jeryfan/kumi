@@ -2,7 +2,8 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer theme.kumi {
-  :root {
+  :root,
+  :host {
     --kumi-bg: #ffffff;
     --kumi-surface: #ffffff;
     --kumi-surface-subtle: #f6f7f9;
