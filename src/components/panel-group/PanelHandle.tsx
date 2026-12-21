@@ -1,0 +1,335 @@
+// Resize handle component: declarative <PanelHandle> marker and interactive Pointer Capture + WAI-ARIA separator.
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type Ref
+} from 'react'
+import { useKumi } from '../../provider/index.js'
+import { cx } from '../../utils/index.js'
+import type { PanelHandleProps, PanelOrientation } from './types.js'
+
+export interface InteractiveHandleProps {
+  readonly orientation: PanelOrientation
+  readonly valueNow: number
+  readonly valueMin: number
+  readonly valueMax: number
+  readonly label: string
+  readonly disabled?: boolean
+  readonly unstyled: boolean
+  readonly slotClassName?: string
+  readonly handleProps?: Omit<PanelHandleProps, 'disabled'>
+  readonly getContainerMainPx: () => number
+  readonly onDragStart: () => void
+  readonly onDragMove: (deltaPercent: number) => void
+  readonly onDragEnd: () => void
+  readonly onDragCancel: () => void
+  readonly onStepResize: (deltaPercent: number) => void
+  readonly onResizeToMin: () => void
+  readonly onResizeToMax: () => void
+  readonly onReset: () => void
+  readonly onToggleCollapse?: () => void
+}
+
+interface ActiveDragSession {
+  readonly pointerId: number
+  readonly startClientPos: number
+  readonly containerMainPx: number
+}
+
+const KEYBOARD_STEP_PERCENT = 2
+const KEYBOARD_LARGE_STEP_PERCENT = 10
+
+export function PanelHandle({
+  disabled = false,
+  className,
+  ref,
+  ...rest
+}: PanelHandleProps): ReactNode {
+  return (
+    <div
+      {...rest}
+      ref={ref}
+      role="separator"
+      aria-disabled={disabled || undefined}
+      data-slot="handle"
+      data-disabled={disabled ? '' : undefined}
+      className={cx('kumi-panel-handle', className) || undefined}
+    />
+  )
+}
+
+export function InteractivePanelHandle({
+  orientation,
+  valueNow,
+  valueMin,
+  valueMax,
+  label,
+  disabled = false,
+  unstyled,
+  slotClassName,
+  handleProps,
+  getContainerMainPx,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onDragCancel,
+  onStepResize,
+  onResizeToMin,
+  onResizeToMax,
+  onReset,
+  onToggleCollapse
+}: InteractiveHandleProps): ReactNode {
+  const { dir } = useKumi()
+  const [dragging, setDragging] = useState(false)
+  const sessionRef = useRef<ActiveDragSession | null>(null)
+  const handleElRef = useRef<HTMLDivElement | null>(null)
+  const cancelCallbackRef = useRef(onDragCancel)
+  cancelCallbackRef.current = onDragCancel
+
+  const isHorizontal = orientation === 'horizontal'
+  // WAI-ARIA separator semantics: a vertical bar separates horizontal (left/right) panes,
+  // and a horizontal bar separates vertical (top/bottom) panes.
+  const ariaOrientation = isHorizontal ? 'vertical' : 'horizontal'
+
+  const finishSession = useCallback((el: HTMLDivElement | null, pointerId: number) => {
+    sessionRef.current = null
+    setDragging(false)
+    if (el && typeof el.releasePointerCapture === 'function') {
+      try {
+        el.releasePointerCapture(pointerId)
+      } catch {
+        // Why: Synthetic jsdom pointer events or already-released captures may throw NotFoundError on releasePointerCapture.
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!dragging) return
+    const handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const session = sessionRef.current
+      if (!session) return
+      event.preventDefault()
+      event.stopPropagation()
+      finishSession(handleElRef.current, session.pointerId)
+      cancelCallbackRef.current()
+    }
+    window.addEventListener('keydown', handleWindowKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown, true)
+    }
+  }, [dragging, finishSession])
+
+  const setMergedRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      handleElRef.current = node
+      assignRef(handleProps?.ref, node)
+    },
+    [handleProps?.ref]
+  )
+
+  const handlePointerDown = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      handleProps?.onPointerDown?.(event)
+      if (disabled || event.button !== 0 || event.defaultPrevented) return
+
+      event.preventDefault()
+      const el = event.currentTarget
+      if (typeof el.setPointerCapture === 'function') {
+        try {
+          el.setPointerCapture(event.pointerId)
+        } catch {
+          // Why: Synthetic jsdom pointer events without an active browser pointer ID may reject setPointerCapture.
+        }
+      }
+
+      const containerPx = getContainerMainPx()
+      sessionRef.current = {
+        pointerId: event.pointerId,
+        startClientPos: isHorizontal ? event.clientX : event.clientY,
+        containerMainPx: containerPx > 0 ? containerPx : 1000
+      }
+      setDragging(true)
+      onDragStart()
+    },
+    [disabled, getContainerMainPx, handleProps, isHorizontal, onDragStart]
+  )
+
+  const handlePointerMove = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      handleProps?.onPointerMove?.(event)
+      const session = sessionRef.current
+      if (!session || event.pointerId !== session.pointerId) return
+
+      const currentPos = isHorizontal ? event.clientX : event.clientY
+      let deltaPx = currentPos - session.startClientPos
+      if (isHorizontal && dir === 'rtl') {
+        deltaPx = -deltaPx
+      }
+      const deltaPercent = (deltaPx / session.containerMainPx) * 100
+      onDragMove(deltaPercent)
+    },
+    [dir, handleProps, isHorizontal, onDragMove]
+  )
+
+  const handlePointerUp = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      handleProps?.onPointerUp?.(event)
+      const session = sessionRef.current
+      if (!session || event.pointerId !== session.pointerId) return
+      finishSession(event.currentTarget, session.pointerId)
+      onDragEnd()
+    },
+    [finishSession, handleProps, onDragEnd]
+  )
+
+  const handlePointerCancel = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      handleProps?.onPointerCancel?.(event)
+      const session = sessionRef.current
+      if (!session || event.pointerId !== session.pointerId) return
+      finishSession(event.currentTarget, session.pointerId)
+      onDragCancel()
+    },
+    [finishSession, handleProps, onDragCancel]
+  )
+
+  const handleDoubleClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      handleProps?.onDoubleClick?.(event)
+      if (disabled) return
+      onReset()
+    },
+    [disabled, handleProps, onReset]
+  )
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      handleProps?.onKeyDown?.(event)
+      if (disabled || event.defaultPrevented) return
+
+      const step = event.shiftKey ? KEYBOARD_LARGE_STEP_PERCENT : KEYBOARD_STEP_PERCENT
+
+      if (isHorizontal) {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          onStepResize(dir === 'rtl' ? -step : step)
+          return
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          onStepResize(dir === 'rtl' ? step : -step)
+          return
+        }
+      } else {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          onStepResize(step)
+          return
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault()
+          onStepResize(-step)
+          return
+        }
+      }
+
+      if (event.key === 'Home') {
+        event.preventDefault()
+        onResizeToMin()
+        return
+      }
+      if (event.key === 'End') {
+        event.preventDefault()
+        onResizeToMax()
+        return
+      }
+      if (event.key === 'Enter' && onToggleCollapse) {
+        event.preventDefault()
+        onToggleCollapse()
+      }
+    },
+    [
+      dir,
+      disabled,
+      handleProps,
+      isHorizontal,
+      onResizeToMax,
+      onResizeToMin,
+      onStepResize,
+      onToggleCollapse
+    ]
+  )
+
+  const extraAttrs: HTMLAttributes<HTMLDivElement> = stripHandledProps(handleProps)
+
+  return (
+    <div
+      {...extraAttrs}
+      ref={setMergedRef}
+      role="separator"
+      aria-orientation={ariaOrientation}
+      aria-valuenow={Math.round(valueNow)}
+      aria-valuemin={Math.round(valueMin)}
+      aria-valuemax={Math.round(valueMax)}
+      aria-label={handleProps?.['aria-label'] ?? label}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
+      data-slot="handle"
+      data-orientation={orientation}
+      data-dragging={dragging ? '' : undefined}
+      data-disabled={disabled ? '' : undefined}
+      className={
+        cx(!unstyled && 'kumi-panel-handle', slotClassName, handleProps?.className) || undefined
+      }
+      style={handleProps?.style}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onDoubleClick={handleDoubleClick}
+      onKeyDown={handleKeyDown}
+    >
+      <span
+        aria-hidden="true"
+        data-slot="handle-indicator"
+        className={cx(!unstyled && 'kumi-panel-handle-indicator') || undefined}
+      />
+    </div>
+  )
+}
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
+  if (!ref) return
+  if (typeof ref === 'function') {
+    ref(value)
+    return
+  }
+  ref.current = value
+}
+
+function stripHandledProps(
+  props: Omit<PanelHandleProps, 'disabled'> | undefined
+): HTMLAttributes<HTMLDivElement> {
+  if (!props) return {}
+  const {
+    ref: _ref,
+    className: _className,
+    style: _style,
+    onPointerDown: _pd,
+    onPointerMove: _pm,
+    onPointerUp: _pu,
+    onPointerCancel: _pc,
+    onDoubleClick: _dc,
+    onKeyDown: _kd,
+    ...rest
+  } = props
+  return rest
+}

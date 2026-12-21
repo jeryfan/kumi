@@ -1,0 +1,633 @@
+// Adaptive panel header with grouped item tabs, Layer 1 status micro-indicators, action buttons, and unified Dropdown/Context menu (internal).
+import {
+  Columns2,
+  Layers,
+  LayoutGrid,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  MoreHorizontal,
+  Rows2,
+  X
+} from 'lucide-react'
+import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { ContextMenuAdapter, DropdownMenuAdapter, IconButtonAdapter } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
+import { cx } from '../../utils/index.js'
+import type { PanelControllerInternalBridge } from './controller.js'
+import type {
+  PanelControllerHandle,
+  PanelGroupClassNames,
+  PanelGroupLabels,
+  PanelItem,
+  PanelItemStatus,
+  PanelLayoutMode,
+  PanelLeafNode,
+  PanelMenuItem,
+  PanelMenuResult
+} from './types.js'
+
+export const DEFAULT_PANEL_GROUP_LABELS: PanelGroupLabels = {
+  resizeHandle: 'Resize panels',
+  splitRight: 'Split right',
+  splitDown: 'Split down',
+  splitLeft: 'Split left',
+  splitUp: 'Split up',
+  groupPanels: 'Group panels',
+  ungroupPanels: 'Ungroup panels',
+  maximizePanel: 'Maximize panel',
+  unmaximizePanel: 'Restore panel',
+  collapsePanel: 'Collapse panel',
+  expandPanel: 'Expand panel',
+  equalizeSizes: 'Equalize sizes',
+  closePanel: (title: string) => (title ? `Close ${title}` : 'Close panel'),
+  moreActions: 'More panel actions',
+  loading: 'Loading',
+  running: 'Running',
+  error: 'Error'
+}
+
+export interface PanelHeaderProps {
+  readonly panel: PanelLeafNode
+  readonly activeItem: PanelItem<unknown> | null
+  readonly active: boolean
+  readonly maximized: boolean
+  readonly totalPanels: number
+  readonly secondaryPanelCount: number
+  readonly layoutMode?: PanelLayoutMode
+  readonly draggable: boolean
+  readonly contextMenu: boolean
+  readonly unstyled: boolean
+  readonly labels: PanelGroupLabels
+  readonly classNames?: PanelGroupClassNames
+  readonly controller: PanelControllerHandle
+  readonly internalBridge?: PanelControllerInternalBridge
+  readonly getMenuItems?: (
+    panel: PanelLeafNode,
+    item: PanelItem<unknown> | null
+  ) => PanelMenuResult | readonly PanelMenuItem[]
+  readonly renderStatusIndicator?: (ctx: {
+    readonly status: PanelItemStatus
+    readonly item: PanelItem<unknown>
+  }) => ReactNode
+  readonly onStartDrag: (
+    event: PointerEvent<HTMLElement>,
+    panel: PanelLeafNode,
+    item: PanelItem<unknown>,
+    kind: 'panel' | 'item'
+  ) => void
+}
+
+export function PanelHeader({
+  panel,
+  activeItem,
+  active,
+  maximized,
+  totalPanels,
+  secondaryPanelCount,
+  layoutMode,
+  draggable,
+  contextMenu,
+  unstyled,
+  labels,
+  classNames,
+  controller,
+  internalBridge,
+  getMenuItems,
+  renderStatusIndicator,
+  onStartDrag
+}: PanelHeaderProps): ReactNode {
+  const { dir } = useKumi()
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const contextTargetItemRef = useRef<PanelItem<unknown> | null>(activeItem)
+
+  const primaryConfig = internalBridge?.getPrimaryConfig()
+  const isPrimaryPanel = Boolean(primaryConfig && panel.id === primaryConfig.panelId)
+  const hasMultipleItems = panel.items.length >= 2
+
+  const canGroupViaMode = Boolean(
+    primaryConfig && !isPrimaryPanel && layoutMode === 'split' && secondaryPanelCount >= 2
+  )
+  const canUngroupViaMode = Boolean(
+    primaryConfig && !isPrimaryPanel && layoutMode === 'grouped' && panel.items.length >= 2
+  )
+  const canUngroupDirectly = !canUngroupViaMode && panel.items.length >= 2
+
+  const checkItemClosable = useCallback(
+    (item: PanelItem<unknown>): boolean => {
+      if (internalBridge) return internalBridge.isItemClosable(item, panel)
+      return item.closable !== false
+    },
+    [internalBridge, panel]
+  )
+
+  const buildMenuItems = useCallback(
+    (targetItem: PanelItem<unknown> | null): readonly PanelMenuItem[] => {
+      const builtin: PanelMenuItem[] = []
+
+      if (targetItem && panel.items.length >= 2) {
+        builtin.push({
+          type: 'submenu',
+          id: 'kumi:split-item',
+          label: labels.splitRight,
+          icon: <Columns2 size={14} />,
+          items: [
+            {
+              id: 'kumi:split-right',
+              label: labels.splitRight,
+              icon: <Columns2 size={14} />,
+              onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'right')
+            },
+            {
+              id: 'kumi:split-down',
+              label: labels.splitDown,
+              icon: <Rows2 size={14} />,
+              onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'bottom')
+            },
+            {
+              id: 'kumi:split-left',
+              label: labels.splitLeft,
+              onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'left')
+            },
+            {
+              id: 'kumi:split-up',
+              label: labels.splitUp,
+              onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'top')
+            }
+          ]
+        })
+      }
+
+      if (canGroupViaMode) {
+        builtin.push({
+          id: 'kumi:group',
+          label: labels.groupPanels,
+          icon: <Layers size={14} />,
+          onSelect: () => controller.setLayoutMode('grouped')
+        })
+      } else if (canUngroupViaMode) {
+        builtin.push({
+          id: 'kumi:ungroup',
+          label: labels.ungroupPanels,
+          icon: <LayoutGrid size={14} />,
+          onSelect: () => controller.setLayoutMode('split')
+        })
+      } else if (canUngroupDirectly) {
+        builtin.push({
+          id: 'kumi:ungroup',
+          label: labels.ungroupPanels,
+          icon: <LayoutGrid size={14} />,
+          onSelect: () => controller.ungroupPanel(panel.id)
+        })
+      }
+
+      builtin.push({
+        id: 'kumi:maximize',
+        label: maximized ? labels.unmaximizePanel : labels.maximizePanel,
+        icon: maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />,
+        onSelect: () => {
+          if (maximized) {
+            controller.unmaximizePanel()
+          } else {
+            controller.maximizePanel(panel.id)
+          }
+        }
+      })
+
+      if (totalPanels >= 2) {
+        builtin.push({
+          id: 'kumi:equalize',
+          label: labels.equalizeSizes,
+          onSelect: () => controller.equalize()
+        })
+      }
+
+      if (panel.constraints?.collapsible) {
+        builtin.push({
+          id: 'kumi:collapse',
+          label: panel.collapsed ? labels.expandPanel : labels.collapsePanel,
+          onSelect: () => controller.toggleCollapse(panel.id)
+        })
+      }
+
+      const canCloseTarget = targetItem ? checkItemClosable(targetItem) : false
+      if (targetItem && canCloseTarget) {
+        if (builtin.length > 0) {
+          builtin.push({ type: 'separator', id: 'kumi:sep-close' })
+        }
+        builtin.push({
+          id: 'kumi:close',
+          label: labels.closePanel(targetItem.title),
+          icon: <X size={14} />,
+          danger: true,
+          onSelect: () => {
+            if (panel.items.length > 1) {
+              controller.closeItem(targetItem.id)
+            } else {
+              controller.closePanel(panel.id)
+            }
+          }
+        })
+      }
+
+      if (!getMenuItems) {
+        return builtin
+      }
+
+      const custom = getMenuItems(panel, targetItem)
+      return mergeMenuItems(builtin, custom)
+    },
+    [
+      canGroupViaMode,
+      canUngroupDirectly,
+      canUngroupViaMode,
+      checkItemClosable,
+      controller,
+      getMenuItems,
+      labels,
+      maximized,
+      panel,
+      totalPanels
+    ]
+  )
+
+  const handleHeaderPointerDown = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      controller.focusPanel(panel.id)
+      if (draggable && activeItem) {
+        onStartDrag(event, panel, activeItem, 'panel')
+      }
+    },
+    [activeItem, controller, draggable, onStartDrag, panel]
+  )
+
+  const handleHeaderContextMenuCapture = useCallback(() => {
+    contextTargetItemRef.current = activeItem
+  }, [activeItem])
+
+  const getContextItems = useCallback(
+    () => buildMenuItems(contextTargetItemRef.current ?? activeItem),
+    [activeItem, buildMenuItems]
+  )
+
+  const dropdownItems = dropdownOpen ? buildMenuItems(activeItem) : undefined
+  const activeClosable = activeItem ? checkItemClosable(activeItem) : false
+
+  const headerContent = (
+    <div
+      data-slot="panel-header"
+      data-active={active ? '' : undefined}
+      data-draggable={draggable ? '' : undefined}
+      className={cx(!unstyled && 'kumi-panel-header', classNames?.panelHeader) || undefined}
+      onPointerDown={handleHeaderPointerDown}
+      onContextMenuCapture={handleHeaderContextMenuCapture}
+    >
+      {hasMultipleItems ? (
+        <div
+          role="tablist"
+          data-slot="panel-tabs"
+          className={cx(!unstyled && 'kumi-panel-tabs') || undefined}
+        >
+          {panel.items.map((item, itemIdx) => {
+            const isTabActive = item.id === activeItem?.id
+            const tabClosable = checkItemClosable(item)
+            return (
+              <div
+                key={item.id}
+                role="tab"
+                tabIndex={isTabActive ? 0 : -1}
+                aria-selected={isTabActive}
+                data-slot="panel-tab"
+                data-item-id={item.id}
+                data-active={isTabActive ? '' : undefined}
+                data-status={item.status ?? 'idle'}
+                className={cx(!unstyled && 'kumi-panel-tab') || undefined}
+                onClick={() => controller.activateItem(panel.id, item.id)}
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                  controller.focusPanel(panel.id)
+                  if (draggable) {
+                    onStartDrag(event, panel, item, 'item')
+                  }
+                }}
+                onContextMenuCapture={() => {
+                  contextTargetItemRef.current = item
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    controller.activateItem(panel.id, item.id)
+                    return
+                  }
+                  const nextKey = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+                  const prevKey = dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+                  let nextIdx: number | null = null
+                  if (event.key === nextKey) {
+                    nextIdx = (itemIdx + 1) % panel.items.length
+                  } else if (event.key === prevKey) {
+                    nextIdx = (itemIdx - 1 + panel.items.length) % panel.items.length
+                  } else if (event.key === 'Home') {
+                    nextIdx = 0
+                  } else if (event.key === 'End') {
+                    nextIdx = panel.items.length - 1
+                  }
+                  if (nextIdx === null) return
+                  const targetItem = panel.items[nextIdx]
+                  if (!targetItem) return
+                  event.preventDefault()
+                  controller.activateItem(panel.id, targetItem.id)
+                  const tablist = event.currentTarget.parentElement
+                  const tabs = tablist?.querySelectorAll<HTMLElement>('[data-slot="panel-tab"]')
+                  tabs?.[nextIdx]?.focus()
+                }}
+              >
+                {item.icon !== undefined ? (
+                  <span
+                    aria-hidden="true"
+                    data-slot="panel-tab-icon"
+                    className={cx(!unstyled && 'kumi-panel-tab-icon') || undefined}
+                  >
+                    {item.icon}
+                  </span>
+                ) : null}
+                <StatusIndicator
+                  item={item}
+                  labels={labels}
+                  unstyled={unstyled}
+                  slotClassName={classNames?.panelStatus}
+                  renderStatusIndicator={renderStatusIndicator}
+                />
+                <span
+                  data-slot="panel-tab-title"
+                  className={cx(!unstyled && 'kumi-panel-tab-title') || undefined}
+                >
+                  {item.title}
+                </span>
+                {tabClosable ? (
+                  <button
+                    type="button"
+                    data-panel-no-drag=""
+                    data-slot="panel-tab-close"
+                    aria-label={labels.closePanel(item.title)}
+                    className={cx(!unstyled && 'kumi-panel-tab-close') || undefined}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      controller.closeItem(item.id)
+                    }}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <div
+          data-slot="panel-heading"
+          className={cx(!unstyled && 'kumi-panel-heading') || undefined}
+        >
+          {activeItem?.icon !== undefined ? (
+            <span
+              aria-hidden="true"
+              data-slot="panel-icon"
+              className={cx(!unstyled && 'kumi-panel-icon') || undefined}
+            >
+              {activeItem.icon}
+            </span>
+          ) : null}
+          {activeItem ? (
+            <StatusIndicator
+              item={activeItem}
+              labels={labels}
+              unstyled={unstyled}
+              slotClassName={classNames?.panelStatus}
+              renderStatusIndicator={renderStatusIndicator}
+            />
+          ) : null}
+          <span
+            data-slot="panel-title"
+            className={cx(!unstyled && 'kumi-panel-title') || undefined}
+          >
+            {activeItem?.title ?? ''}
+          </span>
+        </div>
+      )}
+
+      <div
+        data-slot="panel-actions"
+        data-panel-no-drag=""
+        className={cx(!unstyled && 'kumi-panel-actions') || undefined}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        {canGroupViaMode ? (
+          <IconButtonAdapter
+            label={labels.groupPanels}
+            icon={<Layers size={14} aria-hidden="true" />}
+            unstyled={unstyled}
+            showTooltip={false}
+            data-slot="panel-group-btn"
+            onClick={() => controller.setLayoutMode('grouped')}
+          />
+        ) : null}
+
+        {canUngroupViaMode || canUngroupDirectly ? (
+          <IconButtonAdapter
+            label={labels.ungroupPanels}
+            icon={<LayoutGrid size={14} aria-hidden="true" />}
+            unstyled={unstyled}
+            showTooltip={false}
+            data-slot="panel-ungroup-btn"
+            onClick={() => {
+              if (canUngroupViaMode) {
+                controller.setLayoutMode('split')
+              } else {
+                controller.ungroupPanel(panel.id)
+              }
+            }}
+          />
+        ) : null}
+
+        <IconButtonAdapter
+          label={maximized ? labels.unmaximizePanel : labels.maximizePanel}
+          icon={
+            maximized ? (
+              <Minimize2 size={14} aria-hidden="true" />
+            ) : (
+              <Maximize2 size={14} aria-hidden="true" />
+            )
+          }
+          active={maximized}
+          unstyled={unstyled}
+          showTooltip={false}
+          data-slot="panel-maximize-btn"
+          onClick={() => {
+            if (maximized) {
+              controller.unmaximizePanel()
+            } else {
+              controller.maximizePanel(panel.id)
+            }
+          }}
+        />
+
+        <DropdownMenuAdapter
+          open={dropdownOpen}
+          onOpenChange={setDropdownOpen}
+          items={dropdownItems}
+          unstyled={unstyled}
+          ariaLabel={labels.moreActions}
+          trigger={
+            <button
+              type="button"
+              aria-label={labels.moreActions}
+              data-slot="panel-more-btn"
+              data-panel-no-drag=""
+              className={cx(!unstyled && 'kumi-icon-btn') || undefined}
+            >
+              <MoreHorizontal size={14} aria-hidden="true" />
+            </button>
+          }
+        />
+
+        {activeItem && activeClosable ? (
+          <IconButtonAdapter
+            label={labels.closePanel(activeItem.title)}
+            icon={<X size={14} aria-hidden="true" />}
+            unstyled={unstyled}
+            showTooltip={false}
+            data-slot="panel-close-btn"
+            onClick={() => {
+              if (panel.items.length > 1) {
+                controller.closeItem(activeItem.id)
+              } else {
+                controller.closePanel(panel.id)
+              }
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+
+  return (
+    <ContextMenuAdapter
+      disabled={!contextMenu}
+      getItems={getContextItems}
+      unstyled={unstyled}
+      ariaLabel={labels.moreActions}
+    >
+      {headerContent}
+    </ContextMenuAdapter>
+  )
+}
+
+interface StatusIndicatorProps {
+  readonly item: PanelItem<unknown>
+  readonly labels: PanelGroupLabels
+  readonly unstyled: boolean
+  readonly slotClassName?: string
+  readonly renderStatusIndicator?: (ctx: {
+    readonly status: PanelItemStatus
+    readonly item: PanelItem<unknown>
+  }) => ReactNode
+}
+
+function StatusIndicator({
+  item,
+  labels,
+  unstyled,
+  slotClassName,
+  renderStatusIndicator
+}: StatusIndicatorProps): ReactNode {
+  const status: PanelItemStatus = item.status ?? 'idle'
+
+  if (renderStatusIndicator) {
+    const custom = renderStatusIndicator({ status, item })
+    if (custom === null || custom === undefined || custom === false) return null
+    return (
+      <span
+        data-slot="panel-status"
+        data-status={status}
+        className={cx(!unstyled && 'kumi-panel-status', slotClassName) || undefined}
+      >
+        {custom}
+      </span>
+    )
+  }
+
+  if (status === 'idle') return null
+
+  if (status === 'loading') {
+    return (
+      <span
+        data-slot="panel-status"
+        data-status="loading"
+        aria-label={labels.loading}
+        className={cx(!unstyled && 'kumi-panel-status', slotClassName) || undefined}
+      >
+        <Loader2
+          size={13}
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-panel-status-spinner') || undefined}
+        />
+      </span>
+    )
+  }
+
+  if (status === 'running') {
+    return (
+      <span
+        data-slot="panel-status"
+        data-status="running"
+        aria-label={labels.running}
+        className={cx(!unstyled && 'kumi-panel-status', slotClassName) || undefined}
+      >
+        <span
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-panel-status-dot') || undefined}
+        />
+      </span>
+    )
+  }
+
+  return (
+    <span
+      data-slot="panel-status"
+      data-status="error"
+      aria-label={labels.error}
+      className={cx(!unstyled && 'kumi-panel-status', slotClassName) || undefined}
+    >
+      <span aria-hidden="true" className={cx(!unstyled && 'kumi-panel-status-dot') || undefined} />
+    </span>
+  )
+}
+
+function isPanelMenuResult(
+  custom: PanelMenuResult | readonly PanelMenuItem[]
+): custom is PanelMenuResult {
+  return !Array.isArray(custom)
+}
+
+function mergeMenuItems(
+  builtin: readonly PanelMenuItem[],
+  custom: PanelMenuResult | readonly PanelMenuItem[]
+): readonly PanelMenuItem[] {
+  const result: PanelMenuResult = isPanelMenuResult(custom)
+    ? custom
+    : { placement: 'after', items: custom }
+
+  const placement = result.placement ?? 'after'
+  if (placement === 'replace') {
+    return result.items
+  }
+  if (result.items.length === 0) {
+    return builtin
+  }
+  if (builtin.length === 0) {
+    return result.items
+  }
+  if (placement === 'before') {
+    return [...result.items, { type: 'separator', id: 'kumi:sep-custom-before' }, ...builtin]
+  }
+  return [...builtin, { type: 'separator', id: 'kumi:sep-custom-after' }, ...result.items]
+}

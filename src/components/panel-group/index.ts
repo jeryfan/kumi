@@ -1,0 +1,50 @@
+// Public entry point for @jeryfan/kumi/panel-group (explicit named exports only — no export *).
+export { createPanelController } from './controller.js'
+export { Panel } from './Panel.js'
+export { PanelGroup } from './PanelGroup.js'
+export { PanelHandle } from './PanelHandle.js'
+export { createPanelRegistry } from './registry.js'
+export type {
+  PanelBranchNode,
+  PanelConstraints,
+  PanelController,
+  PanelControllerHandle,
+  PanelControllerOptions,
+  PanelControllerSnapshot,
+  PanelDropTarget,
+  PanelDropZone,
+  PanelFocusDirection,
+  PanelGroupClassNames,
+  PanelGroupControllerProps,
+  PanelGroupDeclarativeProps,
+  PanelGroupLabels,
+  PanelGroupProps,
+  PanelGroupSharedProps,
+  PanelGroupSlot,
+  PanelHandleProps,
+  PanelHeaderMode,
+  PanelInstance,
+  PanelItem,
+  PanelItemActions,
+  PanelItemStatus,
+  PanelLayoutMode,
+  PanelLeafNode,
+  PanelMenuActionItem,
+  PanelMenuItem,
+  PanelMenuResult,
+  PanelMenuSeparator,
+  PanelMenuSubmenuItem,
+  PanelNode,
+  PanelOpenBase,
+  PanelOpenInput,
+  PanelOrientation,
+  PanelPointerPayload,
+  PanelPrimaryConfig,
+  PanelProps,
+  PanelRegistry,
+  PanelSize,
+  PanelSplitEdge,
+  PanelTileStrategy,
+  PanelTypeDefinition,
+  PanelVariant
+} from './types.js'
