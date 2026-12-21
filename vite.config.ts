@@ -92,7 +92,22 @@ export default defineConfig(({ command, mode }) => {
       build: {
         target: 'es2023',
         outDir: 'dist-playground',
-        emptyOutDir: true
+        emptyOutDir: true,
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                {
+                  name: 'vendor-react',
+                  test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/
+                },
+                { name: 'vendor-base-ui', test: /node_modules[\\/]@base-ui[\\/]/ },
+                { name: 'vendor-dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
+                { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ }
+              ]
+            }
+          }
+        }
       }
     }
   }

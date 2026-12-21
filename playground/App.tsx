@@ -2,10 +2,17 @@
 import { KumiProvider, type KumiDensity, type KumiDirection } from '@jeryfan/kumi'
 import { createThemeVariables } from '@jeryfan/kumi/themes'
 import { ArrowLeftRight, Moon, Palette, SlidersHorizontal, Sun } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { FinderShowcase } from './FinderShowcase.js'
-import { IdeCockpitShowcase } from './IdeCockpitShowcase.js'
-import { TabGroupShowcase } from './TabGroupShowcase.js'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
+
+const TabGroupShowcase = lazy(() =>
+  import('./TabGroupShowcase.js').then((m) => ({ default: m.TabGroupShowcase }))
+)
+const FinderShowcase = lazy(() =>
+  import('./FinderShowcase.js').then((m) => ({ default: m.FinderShowcase }))
+)
+const IdeCockpitShowcase = lazy(() =>
+  import('./IdeCockpitShowcase.js').then((m) => ({ default: m.IdeCockpitShowcase }))
+)
 
 const ACCENT_PRESETS = [
   { id: 'default', label: 'Neutral', accent: '', accentFg: '' },
@@ -124,9 +131,13 @@ export function App(): ReactNode {
       </header>
 
       <main className="min-h-0 flex-1 p-4">
-        {activeDemo === 'tabs' ? <TabGroupShowcase /> : null}
-        {activeDemo === 'finder' ? <FinderShowcase /> : null}
-        {activeDemo === 'ide' ? <IdeCockpitShowcase /> : null}
+        <Suspense
+          fallback={<div className="p-4 text-xs text-kumi-fg-muted">Loading showcase…</div>}
+        >
+          {activeDemo === 'tabs' ? <TabGroupShowcase /> : null}
+          {activeDemo === 'finder' ? <FinderShowcase /> : null}
+          {activeDemo === 'ide' ? <IdeCockpitShowcase /> : null}
+        </Suspense>
       </main>
     </KumiProvider>
   )
