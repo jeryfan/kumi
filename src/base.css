@@ -133,6 +133,11 @@
     background-color: var(--kumi-surface-hover);
   }
 
+  .kumi-menu-item[data-active] {
+    color: var(--kumi-accent);
+    font-weight: 600;
+  }
+
   .kumi-menu-item[data-danger] {
     color: var(--kumi-danger);
   }

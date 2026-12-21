@@ -247,4 +247,37 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByRole('alert').textContent).toMatch(/single-file extraction limit/i)
     })
   })
+
+  it('extracts the last matching entry for duplicate ZIP entry paths consistently with readArchiveIndex', async () => {
+    const writer = new Uint8ArrayWriter()
+    const zip = new ZipWriter(writer, { useWebWorkers: false })
+    await zip.add('dup.txt', new TextReader('first version'), { useWebWorkers: false })
+    await zip.add('alt.txt', new TextReader('second version'), { useWebWorkers: false })
+    await zip.close()
+    const bytes = new Uint8Array(await writer.getData())
+
+    // ZipWriter enforces unique names; rename same-length "alt.txt" -> "dup.txt" in local + central headers.
+    const oldName = new TextEncoder().encode('alt.txt')
+    const newName = new TextEncoder().encode('dup.txt')
+    for (let i = 0; i <= bytes.length - oldName.length; i += 1) {
+      let matched = true
+      for (let j = 0; j < oldName.length; j += 1) {
+        if (bytes[i + j] !== oldName[j]) {
+          matched = false
+          break
+        }
+      }
+      if (matched) {
+        bytes.set(newName, i)
+        i += oldName.length - 1
+      }
+    }
+
+    const index = await readArchiveIndex(bytes)
+    const treeNode = index.tree.find((item) => item.path === 'dup.txt')
+    expect(treeNode).toBeDefined()
+    const extracted = await extractArchiveEntry(bytes, 'dup.txt')
+    expect(new TextDecoder().decode(extracted.bytes)).toBe('second version')
+    expect(treeNode?.uncompressedSize).toBe('second version'.length)
+  })
 })

@@ -21,6 +21,7 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -128,6 +129,17 @@ const EMPTY_OUTLINE: PdfOutlineData = { items: [], pageById: new Map() }
 const EMPTY_TEXT_SPANS: readonly PdfTextSpan[] = []
 const EMPTY_FIND_MATCHES: readonly PdfFindMatch[] = []
 
+let pdfWorkerInitChain: Promise<void> = Promise.resolve()
+
+function enqueuePdfUrlInit<T>(fn: () => T): Promise<T> {
+  const next = pdfWorkerInitChain.then(fn, fn)
+  pdfWorkerInitChain = next.then(
+    () => undefined,
+    () => undefined
+  )
+  return next
+}
+
 /**
  * Standalone PDF viewer component sharing FileViewer chrome, two-stage loading, virtualized pages,
  * selectable text layer, cross-page find, and outline/thumbnail rails.
@@ -211,11 +223,13 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     resolvedSource,
     zoom,
     setZoom,
+    findOpen,
     findQuery,
     findCaseSensitive,
     labels,
     unstyled
   } = context
+  const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
   const showThumbnails = options?.showThumbnails ?? true
@@ -246,6 +260,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const [activeMatchIdx, setActiveMatchIdx] = useState<number>(0)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const thumbnailsTabRef = useRef<HTMLButtonElement | null>(null)
+  const outlineTabRef = useRef<HTMLButtonElement | null>(null)
+  const indexedPagesRef = useRef<Set<number>>(new Set())
   const currentPageRef = useRef<number>(1)
   const lastReportedPageRef = useRef<{ readonly page: number; readonly total: number } | null>(null)
   const suppressScrollSyncRef = useRef<boolean>(false)
@@ -283,6 +300,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       basePageHeight: DEFAULT_PAGE_HEIGHT,
       outline: EMPTY_OUTLINE
     })
+    indexedPagesRef.current.clear()
     setPageTextMap(new Map())
     setActiveOutlineId(null)
     setScrollTop(0)
@@ -298,16 +316,6 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         data: isolatedBytes
       }
 
-      if (workerConfig.kind === 'url') {
-        GlobalWorkerOptions.workerPort = null
-        GlobalWorkerOptions.workerSrc = workerConfig.url
-      } else {
-        const createdWorker = instantiateWorkerFactory(workerConfig.factory)
-        ownedWorkerPort = createdWorker
-        ownedPdfWorker = PDFWorker.create({ port: createdWorker })
-        initParams.worker = ownedPdfWorker
-      }
-
       const normalizedCMapUrl = normalizeDirectoryUrl(options?.cMapUrl)
       if (normalizedCMapUrl) {
         initParams.cMapUrl = normalizedCMapUrl
@@ -319,7 +327,30 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         initParams.standardFontDataUrl = normalizedFontUrl
       }
 
-      const task = getDocument(initParams)
+      let task: PDFDocumentLoadingTask
+      if (workerConfig.kind === 'url') {
+        const queuedTask = await enqueuePdfUrlInit(() => {
+          if (!active || controller.signal.aborted) {
+            return null
+          }
+          GlobalWorkerOptions.workerPort = null
+          GlobalWorkerOptions.workerSrc = workerConfig.url
+          return getDocument(initParams)
+        })
+        if (!queuedTask) return
+        task = queuedTask
+        if (!active || controller.signal.aborted) {
+          await teardownPdfSession(task, null, ownedPdfWorker, ownedWorkerPort)
+          return
+        }
+      } else {
+        const createdWorker = instantiateWorkerFactory(workerConfig.factory)
+        ownedWorkerPort = createdWorker
+        ownedPdfWorker = PDFWorker.create({ port: createdWorker })
+        initParams.worker = ownedPdfWorker
+        task = getDocument(initParams)
+      }
+
       loadingTask = task
 
       const pdfDoc = await task.promise
@@ -438,43 +469,6 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       observer.disconnect()
     }
   }, [status])
-
-  // Extract page text content across all pages for selectable text layers and cross-page find.
-  useEffect(() => {
-    if (!pdfDocument || numPages <= 0) {
-      return
-    }
-
-    const controller = new AbortController()
-    let active = true
-
-    const indexText = async () => {
-      for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
-        if (!active || controller.signal.aborted) return
-        try {
-          const page = await pdfDocument.getPage(pageNumber)
-          if (!active || controller.signal.aborted) return
-          const viewport = page.getViewport({ scale: 1 })
-          const content = await page.getTextContent()
-          if (!active || controller.signal.aborted) return
-          const spans = extractTextSpans(content.items, viewport.transform)
-          setPageTextMap((prev) => {
-            const next = new Map(prev)
-            next.set(pageNumber, { pageNumber, spans })
-            return next
-          })
-        } catch {
-          // Why: Text extraction failures on individual pages must not abort rendering or indexing remaining pages.
-        }
-      }
-    }
-
-    void indexText()
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [numPages, pdfDocument])
 
   const pageStride = state.basePageHeight + PAGE_VERTICAL_GAP
 
@@ -708,6 +702,89 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return pages
   }, [currentPage, numPages, overscan, pageStride, scrollTop, viewportHeight, zoom])
 
+  const extractSinglePageText = useCallback(
+    async (
+      doc: PDFDocumentProxy,
+      pageNumber: number,
+      signal: AbortSignal,
+      isActive: () => boolean
+    ) => {
+      if (indexedPagesRef.current.has(pageNumber) || !isActive() || signal.aborted) {
+        return
+      }
+      indexedPagesRef.current.add(pageNumber)
+      try {
+        const page = await doc.getPage(pageNumber)
+        if (!isActive() || signal.aborted) {
+          indexedPagesRef.current.delete(pageNumber)
+          return
+        }
+        const viewport = page.getViewport({ scale: 1 })
+        const content = await page.getTextContent()
+        if (!isActive() || signal.aborted) {
+          indexedPagesRef.current.delete(pageNumber)
+          return
+        }
+        const spans = extractTextSpans(content.items, viewport.transform)
+        setPageTextMap((prev) => {
+          const next = new Map(prev)
+          next.set(pageNumber, { pageNumber, spans })
+          return next
+        })
+      } catch {
+        indexedPagesRef.current.delete(pageNumber)
+        // Why: Text extraction failures on individual pages must not abort rendering or indexing remaining pages.
+      }
+    },
+    []
+  )
+
+  // Lazily extract text for currently visible pages (plus overscan) only.
+  useEffect(() => {
+    if (!pdfDocument || visiblePageNumbers.length === 0) {
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    const isActive = () => active
+
+    const indexVisible = async () => {
+      for (const pageNumber of visiblePageNumbers) {
+        if (!active || controller.signal.aborted) return
+        await extractSinglePageText(pdfDocument, pageNumber, controller.signal, isActive)
+      }
+    }
+
+    void indexVisible()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [extractSinglePageText, pdfDocument, visiblePageNumbers])
+
+  // Index remaining pages sequentially only once Find is opened or has an active query.
+  useEffect(() => {
+    if (!pdfDocument || numPages <= 0 || (!findOpen && findQuery.length === 0)) {
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    const isActive = () => active
+
+    const indexRemaining = async () => {
+      for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
+        if (!active || controller.signal.aborted) return
+        await extractSinglePageText(pdfDocument, pageNumber, controller.signal, isActive)
+      }
+    }
+
+    void indexRemaining()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [extractSinglePageText, findOpen, findQuery, numPages, pdfDocument])
+
   const matchesByPage = useMemo(() => groupMatchesByPage(findMatches), [findMatches])
 
   const effectiveRailTab: PdfRailTab =
@@ -718,6 +795,33 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         : hasOutline
           ? 'outline'
           : 'thumbnails'
+
+  const handleRailTabKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      if (!hasThumbnails || !hasOutline) return
+      let nextTab: PdfRailTab | null = null
+      if (event.key === 'Home') {
+        nextTab = 'thumbnails'
+      } else if (event.key === 'End') {
+        nextTab = 'outline'
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        const order: readonly PdfRailTab[] = ['thumbnails', 'outline']
+        const currentIdx = order.indexOf(effectiveRailTab)
+        const forward = event.key === 'ArrowRight' ? dir !== 'rtl' : dir === 'rtl'
+        const delta = forward ? 1 : -1
+        nextTab = order[(currentIdx + delta + order.length) % order.length] ?? null
+      }
+      if (!nextTab) return
+      event.preventDefault()
+      setRailTab(nextTab)
+      if (nextTab === 'thumbnails') {
+        thumbnailsTabRef.current?.focus()
+      } else {
+        outlineTabRef.current?.focus()
+      }
+    },
+    [dir, effectiveRailTab, hasOutline, hasThumbnails]
+  )
 
   const showRail = status === 'ready' && (hasThumbnails || hasOutline)
 
@@ -754,26 +858,32 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
               className={cx(!unstyled && 'kumi-pdf-rail-tabs') || undefined}
             >
               <button
+                ref={thumbnailsTabRef}
                 type="button"
                 role="tab"
+                tabIndex={effectiveRailTab === 'thumbnails' ? 0 : -1}
                 aria-selected={effectiveRailTab === 'thumbnails'}
                 data-active={effectiveRailTab === 'thumbnails' ? '' : undefined}
                 className={cx(!unstyled && 'kumi-pdf-rail-tab') || undefined}
                 onClick={() => {
                   setRailTab('thumbnails')
                 }}
+                onKeyDown={handleRailTabKeyDown}
               >
                 Pages
               </button>
               <button
+                ref={outlineTabRef}
                 type="button"
                 role="tab"
+                tabIndex={effectiveRailTab === 'outline' ? 0 : -1}
                 aria-selected={effectiveRailTab === 'outline'}
                 data-active={effectiveRailTab === 'outline' ? '' : undefined}
                 className={cx(!unstyled && 'kumi-pdf-rail-tab') || undefined}
                 onClick={() => {
                   setRailTab('outline')
                 }}
+                onKeyDown={handleRailTabKeyDown}
               >
                 Outline
               </button>

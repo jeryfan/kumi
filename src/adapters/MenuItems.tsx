@@ -70,6 +70,7 @@ export function renderAdapterMenuItems({
       <Menu.Item
         key={item.id}
         disabled={item.disabled}
+        data-active={item.active ? '' : undefined}
         data-danger={item.danger ? '' : undefined}
         className={cx(!unstyled && 'kumi-menu-item') || undefined}
         onClick={() => {

@@ -139,4 +139,26 @@ describe('MarkdownViewer', () => {
     expect(container.textContent).toContain('Plain paragraph without any heading.')
     expect(container.querySelector('[data-slot="rail"]')).toBeNull()
   })
+
+  it('preserves literal [^1] inside fenced code blocks and inline code while converting prose footnotes', () => {
+    const markdown = [
+      'Prose reference[^1] and inline `[^1]` example.',
+      '',
+      '```md',
+      'Fenced literal [^1] stays plain text.',
+      '```',
+      '',
+      '[^1]: Real footnote definition.'
+    ].join('\n')
+
+    const { container } = render(
+      <MarkdownViewer source={{ kind: 'text', text: markdown }} name="footnotes.md" />
+    )
+
+    const footnoteRefs = container.querySelectorAll('a[data-footnote-ref="1"]')
+    expect(footnoteRefs).toHaveLength(1)
+    expect(container.querySelector('code')?.textContent).toBe('[^1]')
+    expect(container.querySelector('pre code')?.textContent).toContain('Fenced literal [^1]')
+    expect(container.querySelector('pre a[data-footnote-ref]')).toBeNull()
+  })
 })

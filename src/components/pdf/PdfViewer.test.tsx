@@ -515,4 +515,49 @@ describe('PdfViewer', () => {
     expect(container.querySelector('.kumi-pdf-viewer')).toBeNull()
     expect(container.querySelector('[data-slot="pdf-text-layer"]')).not.toBeNull()
   })
+
+  it('defers off-screen page text extraction until Find is opened and supports ArrowRight/ArrowLeft on rail tablist', async () => {
+    const pages: MockPageSpec[] = Array.from({ length: 10 }, (_, idx) => ({
+      textItems: [{ str: idx === 9 ? 'SecretPageTenTerm' : `Page ${idx + 1} text` }]
+    }))
+    const session = createMockPdfSession({
+      pages,
+      outline: [{ title: 'Appendix', dest: [{ num: 9, gen: 0 }] }]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="long.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={0}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 text')).toBeTruthy()
+    })
+
+    // Off-screen page 10 must not be indexed before Find is opened.
+    expect(session.pageProxies[9]?.getTextContent).not.toHaveBeenCalled()
+
+    // Rail tablist switches between Pages and Outline with ArrowRight / ArrowLeft.
+    const pagesTab = screen.getByRole('tab', { name: 'Pages' })
+    const outlineTab = screen.getByRole('tab', { name: 'Outline' })
+    pagesTab.focus()
+    fireEvent.keyDown(pagesTab, { key: 'ArrowRight' })
+    expect(outlineTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(outlineTab)
+
+    fireEvent.keyDown(outlineTab, { key: 'ArrowLeft' })
+    expect(pagesTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(pagesTab)
+
+    // Opening Find lazily triggers indexing across off-screen pages including page 10.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    await waitFor(() => {
+      expect(session.pageProxies[9]?.getTextContent).toHaveBeenCalledTimes(1)
+    })
+  })
 })

@@ -480,8 +480,54 @@ function replaceFootnoteRefs(html: string, footnotes: ReadonlyMap<string, string
     return html
   }
   const order = Array.from(footnotes.keys())
+  const out: string[] = []
+  let codeDepth = 0
+  let pos = 0
+
+  while (pos < html.length) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) {
+      const text = html.slice(pos)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order) : text)
+      break
+    }
+    if (lt > pos) {
+      const text = html.slice(pos, lt)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order) : text)
+    }
+
+    const gt = html.indexOf('>', lt + 1)
+    if (gt === -1) {
+      const rest = html.slice(lt)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(rest, order) : rest)
+      break
+    }
+
+    const tag = html.slice(lt, gt + 1)
+    const match = /^<(\/?)(pre|code)(?=[\s/>])/i.exec(tag)
+    if (match && match[2]) {
+      const isClosing = match[1] === '/'
+      const isSelfClosing = tag.endsWith('/>')
+      if (isClosing) {
+        codeDepth = Math.max(0, codeDepth - 1)
+      } else if (!isSelfClosing) {
+        codeDepth += 1
+      }
+    }
+
+    out.push(tag)
+    pos = gt + 1
+  }
+
+  return out.join('')
+}
+
+function replaceFootnotesInText(text: string, order: readonly string[]): string {
+  if (!text.includes('[^')) {
+    return text
+  }
   FOOTNOTE_REF_RE.lastIndex = 0
-  return html.replace(FOOTNOTE_REF_RE, (full, id: string) => {
+  return text.replace(FOOTNOTE_REF_RE, (full, id: string) => {
     const idx = order.indexOf(id)
     if (idx === -1) return full
     const num = idx + 1

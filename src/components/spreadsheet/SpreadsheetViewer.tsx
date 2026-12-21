@@ -3,13 +3,16 @@ import { Table2, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
 import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -83,6 +86,8 @@ const FALLBACK_VIEWPORT_HEIGHT = 480
 const FALLBACK_VIEWPORT_WIDTH = 900
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
 const EMPTY_CELL_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map()
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 let nextSpreadsheetWorkerRequestId = 1
 
@@ -167,6 +172,7 @@ export function SpreadsheetViewer({
  */
 export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentProps): ReactNode {
   const { resource, resolvedSource, findQuery, findCaseSensitive, labels, unstyled } = context
+  const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
   const resolvedFormat = options?.format ?? inferSpreadsheetFormat(resource)
@@ -196,6 +202,20 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   })
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const scrollPosRef = useRef<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 })
+  const dirRef = useRef(dir)
+
+  useIsomorphicLayoutEffect(() => {
+    dirRef.current = dir
+  }, [dir])
+
+  const setViewportRef = useCallback((el: HTMLDivElement | null) => {
+    viewportRef.current = el
+    if (!el) return
+    el.scrollTop = scrollPosRef.current.top
+    el.scrollLeft =
+      dirRef.current === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -238,6 +258,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         const clampedSheet =
           workbook.sheets.length > 0 ? clamp(initialSheet, 0, workbook.sheets.length - 1) : 0
         setActiveSheetIndex(clampedSheet)
+        scrollPosRef.current = { top: 0, left: 0 }
         setScrollPos({ top: 0, left: 0 })
       } catch (err: unknown) {
         if (!active || controller.signal.aborted || isAbortError(err)) return
@@ -308,6 +329,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
   }, [stageControls.fullscreenOpen, workbook])
 
+  useIsomorphicLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    viewport.scrollTop = scrollPosRef.current.top
+    viewport.scrollLeft = dir === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
+  }, [dir, stageControls.fullscreenOpen])
+
   const cellLookup = useMemo<ReadonlyMap<number, ReadonlyMap<number, string>>>(() => {
     if (!activeSheet) {
       return EMPTY_CELL_LOOKUP
@@ -372,11 +400,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       const viewport = viewportRef.current
       if (viewport) {
         viewport.scrollTop = targetTop
-        viewport.scrollLeft = targetLeft
+        viewport.scrollLeft = dir === 'rtl' ? -targetLeft : targetLeft
       }
-      setScrollPos({ top: targetTop, left: targetLeft })
+      const next = { top: targetTop, left: targetLeft }
+      scrollPosRef.current = next
+      setScrollPos(next)
     },
-    [colOffsets, safeRowHeight, viewportSize.height, viewportSize.width]
+    [colOffsets, dir, safeRowHeight, viewportSize.height, viewportSize.width]
   )
 
   useEffect(() => {
@@ -408,12 +438,16 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const handleScroll = useCallback((event: ReactUIEvent<HTMLDivElement>) => {
     const target = event.currentTarget
-    setScrollPos({ top: target.scrollTop, left: target.scrollLeft })
+    const next = { top: target.scrollTop, left: Math.abs(target.scrollLeft) }
+    scrollPosRef.current = next
+    setScrollPos(next)
   }, [])
 
   const handleSelectSheet = useCallback((index: number) => {
     setActiveSheetIndex(index)
-    setScrollPos({ top: 0, left: 0 })
+    const next = { top: 0, left: 0 }
+    scrollPosRef.current = next
+    setScrollPos(next)
     if (viewportRef.current) {
       viewportRef.current.scrollTop = 0
       viewportRef.current.scrollLeft = 0
@@ -482,7 +516,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         className={cx(!unstyled && 'kumi-spreadsheet-viewer') || undefined}
       >
         <div
-          ref={viewportRef}
+          ref={setViewportRef}
           role="grid"
           aria-label={activeSheet.name}
           aria-rowcount={activeSheet.rowCount + 1}
@@ -659,6 +693,27 @@ function SheetTabBar({
   activeSheet,
   unstyled
 }: SheetTabBarProps): ReactNode {
+  const { dir } = useKumi()
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+
+  const handleKeyDown = (idx: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (sheets.length === 0) return
+    let nextIdx: number | null = null
+    if (event.key === 'Home') {
+      nextIdx = 0
+    } else if (event.key === 'End') {
+      nextIdx = sheets.length - 1
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      const forward = event.key === 'ArrowRight' ? dir !== 'rtl' : dir === 'rtl'
+      const delta = forward ? 1 : -1
+      nextIdx = (idx + delta + sheets.length) % sheets.length
+    }
+    if (nextIdx === null) return
+    event.preventDefault()
+    onSelectSheet(nextIdx)
+    tabRefs.current[nextIdx]?.focus()
+  }
+
   return (
     <div
       data-slot="spreadsheet-tabs"
@@ -673,14 +728,21 @@ function SheetTabBar({
           const isActive = idx === activeSheetIndex
           return (
             <button
+              ref={(el) => {
+                tabRefs.current[idx] = el
+              }}
               key={`sheet-tab-${idx}`}
               type="button"
               role="tab"
+              tabIndex={isActive ? 0 : -1}
               aria-selected={isActive}
               data-active={isActive ? '' : undefined}
               className={cx(!unstyled && 'kumi-spreadsheet-tab') || undefined}
               onClick={() => {
                 onSelectSheet(idx)
+              }}
+              onKeyDown={(event) => {
+                handleKeyDown(idx, event)
               }}
             >
               {sheet.name}

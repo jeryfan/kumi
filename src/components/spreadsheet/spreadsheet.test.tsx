@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
 import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
 import {
   columnIndexToLabel,
@@ -429,5 +430,91 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       expect(screen.getByText('NeedleTargetRow')).toBeTruthy()
     })
     expect(screen.getByText('1 / 1')).toBeTruthy()
+  })
+
+  it('supports RTL SheetTabBar arrow/Home/End navigation and negative scrollLeft column virtualization', async () => {
+    const xlsx = await createSampleXlsx()
+    const { container } = render(
+      <KumiProvider dir="rtl">
+        <SpreadsheetViewer
+          source={{ kind: 'bytes', bytes: xlsx }}
+          name="rtl.xlsx"
+          overscanCols={1}
+        />
+      </KumiProvider>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    })
+
+    // Far column AA2 is initially outside the virtual horizontal window.
+    expect(screen.queryByText('FarColumn')).toBeNull()
+
+    // In RTL browsers, horizontal scrollLeft is negative as the user scrolls toward later columns.
+    const viewport = container.querySelector('[data-slot="spreadsheet-viewport"]') as HTMLElement
+    viewport.scrollLeft = -2400
+    fireEvent.scroll(viewport)
+
+    await waitFor(() => {
+      expect(screen.getByText('FarColumn')).toBeTruthy()
+    })
+
+    // RTL SheetTabBar navigation: ArrowLeft advances Summary -> Details, Home -> Summary, End -> Details.
+    const summaryTab = screen.getByRole('tab', { name: 'Summary' })
+    const detailsTab = screen.getByRole('tab', { name: 'Details' })
+    expect(summaryTab.getAttribute('tabindex')).toBe('0')
+    expect(detailsTab.getAttribute('tabindex')).toBe('-1')
+
+    summaryTab.focus()
+    fireEvent.keyDown(summaryTab, { key: 'ArrowLeft' })
+    expect(detailsTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(detailsTab)
+
+    fireEvent.keyDown(detailsTab, { key: 'Home' })
+    expect(summaryTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(summaryTab)
+
+    fireEvent.keyDown(summaryTab, { key: 'End' })
+    expect(detailsTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(detailsTab)
+  })
+
+  it('preserves scrollTop when toggling fullscreen mode', async () => {
+    const lines = ['ID,Label']
+    for (let i = 1; i <= 120; i += 1) {
+      lines.push(`${i},Row-${i}`)
+    }
+
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'text', text: lines.join('\n') }} name="scroll.csv" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Row-1')).toBeTruthy()
+    })
+
+    const initialViewport = container.querySelector(
+      '[data-slot="spreadsheet-viewport"]'
+    ) as HTMLElement
+    initialViewport.scrollTop = 640
+    fireEvent.scroll(initialViewport)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    await waitFor(() => {
+      const dialog = screen.getByRole('dialog')
+      const modalViewport = dialog.querySelector(
+        '[data-slot="spreadsheet-viewport"]'
+      ) as HTMLElement | null
+      expect(modalViewport?.scrollTop).toBe(640)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }))
+    await waitFor(() => {
+      const restoredViewport = container.querySelector(
+        '[data-slot="spreadsheet-viewport"]'
+      ) as HTMLElement | null
+      expect(restoredViewport?.scrollTop).toBe(640)
+    })
   })
 })

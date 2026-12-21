@@ -9,6 +9,7 @@ export interface AdapterMenuActionItem {
   readonly shortcut?: string
   readonly disabled?: boolean
   readonly danger?: boolean
+  readonly active?: boolean
   readonly onSelect: () => void
 }
 

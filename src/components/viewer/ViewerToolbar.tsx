@@ -162,6 +162,7 @@ export function ViewerToolbar({
           id: action.id,
           label: action.label,
           icon: action.icon,
+          active: action.active,
           disabled: action.disabled,
           onSelect: action.onSelect
         })
@@ -177,6 +178,7 @@ export function ViewerToolbar({
         id: action.id,
         label: action.label,
         icon: action.icon,
+        active: action.active,
         disabled: action.disabled,
         onSelect: action.onSelect
       })

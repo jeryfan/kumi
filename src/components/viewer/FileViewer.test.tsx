@@ -9,12 +9,28 @@ import {
   createViewerRegistry,
   FileViewer,
   useViewerStatus,
+  useViewerToolbarActions,
   ViewerThumbnailRail,
   type ViewerPlugin,
   type ViewerResolvedSource,
   type ViewerResource,
-  type ViewerStatus
+  type ViewerStatus,
+  type ViewerToolbarAction
 } from './index.js'
+
+const ACTIVE_TOOLBAR_ACTIONS: readonly ViewerToolbarAction[] = [
+  {
+    id: 'grid-toggle',
+    label: 'Show Grid',
+    active: true,
+    onSelect: () => undefined
+  }
+]
+
+function ActiveActionBody(): ReactNode {
+  useViewerToolbarActions(ACTIVE_TOOLBAR_ACTIONS)
+  return <div>Body</div>
+}
 
 afterEach(() => {
   cleanup()
@@ -700,6 +716,61 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
         })
       )
       expect(onNavigate).not.toHaveBeenCalled()
+    }
+  })
+
+  it('retains data-active on active plugin actions moved into compact ViewerToolbar overflow menu', async () => {
+    const originalRO = globalThis.ResizeObserver
+    const callbacks: ResizeObserverCallback[] = []
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb)
+      }
+      observe(target: Element) {
+        const entry = {
+          target,
+          contentRect: {
+            width: 320,
+            height: 40,
+            top: 0,
+            left: 0,
+            bottom: 40,
+            right: 320,
+            x: 0,
+            y: 0,
+            toJSON: () => ({})
+          }
+        } as unknown as ResizeObserverEntry // Why: minimal ResizeObserverEntry stub to trigger compact toolbar breakpoint in jsdom.
+        for (const cb of callbacks) {
+          cb([entry], this as unknown as ResizeObserver) // Why: minimal ResizeObserver mock instance.
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    try {
+      const registry = createViewerRegistry().use({
+        id: 'test-active-action',
+        canHandle: () => true,
+        render: () => <ActiveActionBody />
+      })
+
+      render(
+        <FileViewer
+          registry={registry}
+          resource={{ name: 'doc.custom', source: { kind: 'text', text: 'x' } }}
+        />
+      )
+
+      const moreBtn = await screen.findByRole('button', { name: 'More actions' })
+      fireEvent.click(moreBtn)
+
+      const overflowItem = await screen.findByRole('menuitem', { name: 'Show Grid' })
+      expect(overflowItem.hasAttribute('data-active')).toBe(true)
+    } finally {
+      vi.stubGlobal('ResizeObserver', originalRO)
     }
   })
 })

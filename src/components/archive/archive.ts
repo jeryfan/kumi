@@ -243,7 +243,6 @@ export async function extractArchiveEntry(
         const normalizedPath = validateArchiveEntryPath(entry.filename)
         if (!entry.directory && normalizedPath === normalizedTarget) {
           matchedEntry = entry
-          break
         }
       }
     } catch (err: unknown) {
