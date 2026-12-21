@@ -1,0 +1,786 @@
+/* Scoped styles for TabGroup (all variants, sizes, density, loading, overflow, and DnD indicator) inside @layer components.kumi. */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  @keyframes kumi-tab-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes kumi-tab-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+  }
+
+  @keyframes kumi-tab-overlay-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* Root container */
+  .kumi-tab-group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+  }
+
+  .kumi-tab-group[data-orientation='vertical'] {
+    flex-direction: row;
+  }
+
+  /* Five-segment tab bar */
+  .kumi-tab-bar {
+    --kumi-tab-bar-height: 36px;
+    --kumi-tab-pad-x: 10px;
+    --kumi-tab-gap: 4px;
+    --kumi-tab-font-size: 13px;
+
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    flex: 0 0 auto;
+    min-width: 0;
+    height: var(--kumi-tab-bar-height);
+    padding: 0 6px;
+    gap: 4px;
+    background-color: var(--kumi-surface-subtle);
+    border-bottom: 1px solid var(--kumi-border);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: var(--kumi-tab-font-size);
+    user-select: none;
+  }
+
+  /* Size scale */
+  .kumi-tab-bar[data-size='sm'] {
+    --kumi-tab-bar-height: 32px;
+    --kumi-tab-pad-x: 8px;
+    --kumi-tab-font-size: 12px;
+  }
+
+  .kumi-tab-bar[data-size='md'] {
+    --kumi-tab-bar-height: 36px;
+    --kumi-tab-pad-x: 10px;
+    --kumi-tab-font-size: 13px;
+  }
+
+  .kumi-tab-bar[data-size='lg'] {
+    --kumi-tab-bar-height: 40px;
+    --kumi-tab-pad-x: 12px;
+    --kumi-tab-font-size: 13.5px;
+  }
+
+  /* Compact density adjustments */
+  .kumi-tab-bar[data-density='compact'] {
+    --kumi-tab-bar-height: 32px;
+    --kumi-tab-pad-x: 8px;
+    --kumi-tab-gap: 2px;
+    --kumi-tab-font-size: 12px;
+  }
+
+  .kumi-tab-bar[data-density='compact'][data-size='sm'] {
+    --kumi-tab-bar-height: 28px;
+    --kumi-tab-pad-x: 6px;
+  }
+
+  .kumi-tab-bar[data-density='compact'][data-size='lg'] {
+    --kumi-tab-bar-height: 36px;
+  }
+
+  /* Vertical tab bar */
+  .kumi-tab-bar[data-orientation='vertical'] {
+    flex-direction: column;
+    height: auto;
+    width: 220px;
+    min-height: 0;
+    padding: 6px;
+    border-bottom: none;
+    border-inline-end: 1px solid var(--kumi-border);
+  }
+
+  /* Window drag region safe zones */
+  .kumi-tab-bar[data-window-drag-region] {
+    -webkit-app-region: drag;
+  }
+
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-bar-spacer {
+    -webkit-app-region: drag;
+  }
+
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab,
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-close,
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-rename-input,
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-bar-leading,
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-bar-inline-trailing,
+  .kumi-tab-bar[data-window-drag-region] .kumi-tab-bar-trailing,
+  .kumi-tab-bar[data-window-drag-region] button,
+  .kumi-tab-bar[data-window-drag-region] input {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Bar segments */
+  .kumi-tab-bar-leading,
+  .kumi-tab-bar-inline-trailing,
+  .kumi-tab-bar-trailing {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+
+  .kumi-tab-bar-tabs-region {
+    display: flex;
+    align-items: stretch;
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    gap: 4px;
+  }
+
+  .kumi-tab-bar[data-orientation='vertical'] .kumi-tab-bar-tabs-region {
+    flex-direction: column;
+    flex: 1 1 auto;
+  }
+
+  .kumi-tab-bar-spacer {
+    flex: 1 1 0;
+    min-width: 8px;
+    min-height: 8px;
+  }
+
+  .kumi-tab-bar[data-orientation='vertical'] .kumi-tab-bar-spacer {
+    flex: 0 1 8px;
+  }
+
+  /* Scrollable / shrinkable tablist */
+  .kumi-tab-list {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 0;
+    gap: var(--kumi-tab-gap);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .kumi-tab-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kumi-tab-bar[data-orientation='vertical'] .kumi-tab-list {
+    flex-direction: column;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  /* Subtle overflow edge fade indicators */
+  .kumi-tab-bar[data-orientation='horizontal']
+    .kumi-tab-list[data-overflow-start]:not([data-overflow-end]) {
+    mask-image: linear-gradient(to right, transparent 0, black 20px, black 100%);
+  }
+
+  .kumi-tab-bar[data-orientation='horizontal']
+    .kumi-tab-list[data-overflow-end]:not([data-overflow-start]) {
+    mask-image: linear-gradient(to right, black 0, black calc(100% - 20px), transparent 100%);
+  }
+
+  .kumi-tab-bar[data-orientation='horizontal']
+    .kumi-tab-list[data-overflow-start][data-overflow-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black 20px,
+      black calc(100% - 20px),
+      transparent 100%
+    );
+  }
+
+  /* Tab item base */
+  .kumi-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 240px;
+    padding: 0 var(--kumi-tab-pad-x);
+    color: var(--kumi-fg-muted);
+    background-color: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    outline: none;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .kumi-tab-bar[data-overflow-mode='shrink'][data-orientation='horizontal']
+    .kumi-tab:not([data-pinned]) {
+    flex: 0 1 180px;
+    min-width: 56px;
+  }
+
+  .kumi-tab-bar[data-orientation='vertical'] .kumi-tab {
+    width: 100%;
+    max-width: none;
+    min-height: 32px;
+    justify-content: space-between;
+  }
+
+  .kumi-tab:hover:not([data-disabled]) {
+    color: var(--kumi-fg);
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-tab:focus-visible {
+    outline: 2px solid var(--kumi-accent);
+    outline-offset: -2px;
+  }
+
+  .kumi-tab[data-active] {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tab[data-preview] .kumi-tab-title {
+    font-style: italic;
+  }
+
+  .kumi-tab[data-disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-tab[data-pinned-compact] {
+    padding-inline: 8px;
+    gap: 0;
+  }
+
+  .kumi-tab[data-dragging] {
+    opacity: 0.4;
+  }
+
+  /* Variant: pill */
+  .kumi-tab-bar[data-variant='pill'] {
+    padding-block: 4px;
+  }
+
+  .kumi-tab-bar[data-variant='pill'] .kumi-tab {
+    border-radius: var(--kumi-radius-md);
+  }
+
+  .kumi-tab-bar[data-variant='pill'] .kumi-tab[data-active] {
+    background-color: var(--kumi-surface);
+    border-color: var(--kumi-border);
+    box-shadow: var(--kumi-shadow-sm);
+  }
+
+  /* Variant: underline */
+  .kumi-tab-bar[data-variant='underline'] {
+    padding-inline: 4px;
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-tab-bar[data-variant='underline'] .kumi-tab {
+    border-radius: var(--kumi-radius-sm) var(--kumi-radius-sm) 0 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+
+  .kumi-tab-bar[data-variant='underline'] .kumi-tab[data-active] {
+    border-bottom-color: var(--kumi-accent);
+    background-color: transparent;
+  }
+
+  .kumi-tab-bar[data-variant='underline'][data-orientation='vertical'] .kumi-tab {
+    border-radius: var(--kumi-radius-sm);
+    border-bottom: none;
+    border-inline-start: 2px solid transparent;
+    margin-bottom: 0;
+  }
+
+  .kumi-tab-bar[data-variant='underline'][data-orientation='vertical'] .kumi-tab[data-active] {
+    border-inline-start-color: var(--kumi-accent);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  /* Variant: chrome */
+  .kumi-tab-bar[data-variant='chrome'] {
+    padding-top: 5px;
+    padding-bottom: 0;
+  }
+
+  .kumi-tab-bar[data-variant='chrome'] .kumi-tab {
+    border-radius: var(--kumi-radius-md) var(--kumi-radius-md) 0 0;
+    border-bottom: none;
+    margin-bottom: -1px;
+  }
+
+  .kumi-tab-bar[data-variant='chrome'] .kumi-tab[data-active] {
+    background-color: var(--kumi-bg);
+    border-color: var(--kumi-border);
+    border-bottom-color: var(--kumi-bg);
+  }
+
+  /* Tab inner content */
+  .kumi-tab-content {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .kumi-tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tab[data-active] .kumi-tab-icon {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tab-title-group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .kumi-tab-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .kumi-tab-subtitle {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  /* Inline rename input */
+  .kumi-tab-rename-input {
+    width: 100%;
+    min-width: 64px;
+    height: 22px;
+    padding: 0 6px;
+    margin: 0;
+    border: 1px solid var(--kumi-accent);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-bg);
+    color: var(--kumi-fg);
+    font: inherit;
+    outline: none;
+  }
+
+  /* Layer 1 status indicators */
+  .kumi-tab-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+  }
+
+  .kumi-tab-spinner {
+    animation: kumi-tab-spin 900ms linear infinite;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tab-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+
+  .kumi-tab-status-dot-running {
+    background-color: var(--kumi-info);
+    animation: kumi-tab-pulse 1.8s ease-in-out infinite;
+  }
+
+  .kumi-tab-status-dot-error {
+    background-color: var(--kumi-danger);
+  }
+
+  /* Close button and dirty dot */
+  .kumi-tab-close {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: var(--kumi-radius-sm);
+    background-color: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+
+  .kumi-tab-close:hover {
+    background-color: var(--kumi-border);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tab-dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: var(--kumi-accent);
+    flex: 0 0 auto;
+  }
+
+  .kumi-tab-dirty-dot-standalone {
+    margin-inline-start: 2px;
+  }
+
+  .kumi-tab[data-dirty] .kumi-tab-close .kumi-tab-close-icon {
+    display: none;
+  }
+
+  .kumi-tab[data-dirty]:hover .kumi-tab-close .kumi-tab-dirty-dot,
+  .kumi-tab[data-dirty] .kumi-tab-close:hover .kumi-tab-dirty-dot,
+  .kumi-tab[data-dirty] .kumi-tab-close:focus-visible .kumi-tab-dirty-dot {
+    display: none;
+  }
+
+  .kumi-tab[data-dirty]:hover .kumi-tab-close .kumi-tab-close-icon,
+  .kumi-tab[data-dirty] .kumi-tab-close:hover .kumi-tab-close-icon,
+  .kumi-tab[data-dirty] .kumi-tab-close:focus-visible .kumi-tab-close-icon {
+    display: inline-flex;
+  }
+
+  /* Overflow dropdown menu */
+  .kumi-tab-overflow-popup {
+    width: 260px;
+    padding: 6px;
+  }
+
+  .kumi-tab-overflow-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kumi-tab-overflow-search-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-bg);
+  }
+
+  .kumi-tab-overflow-search-icon {
+    color: var(--kumi-fg-muted);
+    flex: 0 0 auto;
+  }
+
+  .kumi-tab-overflow-search {
+    width: 100%;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .kumi-tab-overflow-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+
+  .kumi-tab-overflow-empty {
+    padding: 12px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tab-overflow-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-tab-overflow-item:hover {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-tab-overflow-item[data-active] {
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-tab-overflow-item-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 8px;
+    border: none;
+    background: transparent;
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .kumi-tab-overflow-item-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-tab-overflow-pin {
+    color: var(--kumi-fg-muted);
+    flex: 0 0 auto;
+  }
+
+  .kumi-tab-overflow-item-title {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-tab-overflow-item-subtitle {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tab-overflow-item-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    margin-inline-end: 4px;
+    border: none;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-tab-overflow-item-close:hover {
+    background-color: var(--kumi-border);
+    color: var(--kumi-fg);
+  }
+
+  /* Hover preview card */
+  .kumi-tab-hover-preview {
+    padding: 8px 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    box-shadow: var(--kumi-shadow-md);
+    pointer-events: none;
+    max-width: 320px;
+  }
+
+  /* Viewport & TabPanel */
+  .kumi-tab-viewport {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--kumi-bg);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tab-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Explicit hidden fallback for hosts without Tailwind Preflight */
+  .kumi-tab-panel[hidden] {
+    display: none;
+  }
+
+  .kumi-tab-panel-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Layer 2 explicit loading overlay: opacity 1 baseline with backwards fade-in delay to avoid short-load flash */
+  .kumi-tab-panel-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: color-mix(in srgb, var(--kumi-bg) 78%, transparent);
+    color: var(--kumi-fg);
+    opacity: 1;
+    animation: kumi-tab-overlay-fade-in 160ms ease 120ms backwards;
+  }
+
+  .kumi-tab-panel-loading-default {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-sm);
+    font-size: 13px;
+  }
+
+  .kumi-tab-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    padding: 24px;
+    color: var(--kumi-fg-muted);
+    font-size: 13px;
+  }
+
+  /* Phase 3 DnD insertion indicator & drag overlay */
+  .kumi-tab-drop-indicator {
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 2px;
+    margin: 4px -1px;
+    border-radius: 999px;
+    background-color: var(--kumi-accent);
+    pointer-events: none;
+  }
+
+  .kumi-tab-drop-indicator[data-orientation='vertical'] {
+    width: auto;
+    height: 2px;
+    margin: -1px 4px;
+  }
+
+  .kumi-tab-drag-overlay {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--kumi-shadow-md);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-tab-panel-loading {
+      animation-duration: 0.01ms;
+      animation-delay: 0ms;
+    }
+
+    .kumi-tab-spinner,
+    .kumi-tab-status-dot-running {
+      animation-duration: 0.01ms;
+      animation-iteration-count: 1;
+    }
+
+    .kumi-tab,
+    .kumi-tab-close {
+      transition-duration: 0.01ms;
+    }
+  }
+}

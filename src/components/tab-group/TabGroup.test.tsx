@@ -1,0 +1,912 @@
+// Integration and accessibility tests for TabGroup (Phases 1–2): modes, standalone scope, unstyled slots, RTL, rename, keepAlive, loadingOverlay, 3-way menus across 4 portal scopes, overflow search, close lock, shortcuts, and onEmpty.
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef, useRef, useState, type ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import { createTabController } from './controller.js'
+import { createTabRegistry } from './registry.js'
+import { useTabShortcuts } from './shortcuts.js'
+import { TabGroup } from './TabGroup.js'
+import type { TabGroupClassNames, TabItem, TabMenuResult } from './types.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+interface FileMap {
+  doc: { readonly name: string }
+}
+
+function createSampleItems(): TabItem<{ readonly path: string }>[] {
+  return [
+    { id: 'a', title: 'Alpha', subtitle: '/a.ts', params: { path: '/a.ts' }, renameable: true },
+    { id: 'b', title: 'Beta', subtitle: '/b.ts', params: { path: '/b.ts' }, preview: true },
+    { id: 'c', title: 'Gamma', subtitle: '/c.ts', params: { path: '/c.ts' } }
+  ]
+}
+
+function StatefulPanel({ label }: { readonly label: string }): ReactNode {
+  const [text, setText] = useState('')
+  return (
+    <div>
+      <span>{label}</span>
+      <input
+        aria-label={`Input ${label}`}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    </div>
+  )
+}
+
+function ShortcutsHarness({
+  controller,
+  scoped
+}: {
+  readonly controller: ReturnType<typeof createTabController>
+  readonly scoped?: boolean
+}): ReactNode {
+  const scopeRef = useRef<HTMLDivElement | null>(null)
+  useTabShortcuts({ controller, scopeRef: scoped ? scopeRef : undefined })
+  return (
+    <div>
+      <button type="button" data-testid="outside-btn">
+        Outside
+      </button>
+      <div ref={scopeRef} data-testid="shortcut-scope">
+        <input aria-label="Editor input" />
+        <TabGroup controller={controller} renderContent={(tab) => <div>{tab.title}</div>} />
+      </div>
+    </div>
+  )
+}
+
+describe('TabGroup core rendering & modes', () => {
+  it('renders standalone without KumiProvider, sets data-kumi-scope, and forwards ref and rest attributes', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(
+      <TabGroup
+        ref={ref}
+        data-testid="standalone-group"
+        items={createSampleItems()}
+        defaultActiveId="a"
+        renderContent={(tab) => <div>Content {tab.title}</div>}
+      />
+    )
+
+    const root = screen.getByTestId('standalone-group')
+    expect(ref.current).toBe(root)
+    expect(root.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(root.querySelector('[data-slot="bar"]')?.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(root.querySelector('[data-slot="viewport"]')?.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(screen.getByText('Content Alpha')).toBeTruthy()
+  })
+
+  it('supports declarative controlled & uncontrolled switching, 5-segment layout, spacer double-click, and barVisibility', () => {
+    const onNewTab = vi.fn()
+    const { container, rerender } = render(
+      <TabGroup
+        items={createSampleItems()}
+        defaultActiveId="a"
+        variant="chrome"
+        size="lg"
+        windowDragRegion
+        leading={<span data-testid="lead">Lead</span>}
+        inlineTrailing={<button type="button">+</button>}
+        trailing={<span data-testid="trail">Trail</span>}
+        onNewTab={onNewTab}
+        renderContent={(tab) => <div>Body {tab.title}</div>}
+      />
+    )
+
+    const bar = container.querySelector('[data-slot="bar"]')
+    expect(bar?.getAttribute('data-variant')).toBe('chrome')
+    expect(bar?.getAttribute('data-size')).toBe('lg')
+    expect(bar?.hasAttribute('data-window-drag-region')).toBe(true)
+    expect(screen.getByTestId('lead')).toBeTruthy()
+    expect(screen.getByTestId('trail')).toBeTruthy()
+
+    const spacer = container.querySelector('[data-slot="spacer"]')
+    expect(spacer).not.toBeNull()
+    if (spacer) fireEvent.doubleClick(spacer)
+    expect(onNewTab).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Beta/ }))
+    expect(screen.getByText('Body Beta')).toBeTruthy()
+
+    // barVisibility="multiple" hides bar when only 1 tab exists.
+    rerender(
+      <TabGroup
+        items={[{ id: 'only', title: 'Only' }]}
+        barVisibility="multiple"
+        renderContent={(tab) => <div>Body {tab.title}</div>}
+      />
+    )
+    expect(container.querySelector('[data-slot="bar"]')).toBeNull()
+    expect(screen.getByText('Body Only')).toBeTruthy()
+
+    // barVisibility="non-empty" shows bar for 1 tab and hides for 0 tabs.
+    rerender(<TabGroup items={[{ id: 'only', title: 'Only' }]} barVisibility="non-empty" />)
+    expect(container.querySelector('[data-slot="bar"]')).not.toBeNull()
+    rerender(<TabGroup items={[]} barVisibility="non-empty" emptyState={<span>No tabs</span>} />)
+    expect(container.querySelector('[data-slot="bar"]')).toBeNull()
+    expect(screen.getByText('No tabs')).toBeTruthy()
+  })
+
+  it('supports controller mode and detached compound TabGroup.Root + Bar + Viewport with typed registry', () => {
+    const registry = createTabRegistry<FileMap>().register('doc', {
+      title: (p) => p.name,
+      render: ({ tab, actions }) => (
+        <div>
+          <span>Doc:{tab.params.name}</span>
+          <button type="button" onClick={() => actions.setDirty(true)}>
+            Mark Dirty
+          </button>
+        </div>
+      )
+    })
+    const controller = createTabController({ registry })
+    controller.open({ type: 'doc', params: { name: 'README.md' } })
+    controller.open({ type: 'doc', params: { name: 'CHANGELOG.md' } })
+
+    const { container } = render(
+      <TabGroup.Root controller={controller}>
+        <header data-testid="titlebar">
+          <TabGroup.Bar variant="underline" windowDragRegion />
+        </header>
+        <main data-testid="main-area">
+          <TabGroup.Viewport emptyState={<span>Empty Workbench</span>} />
+        </main>
+      </TabGroup.Root>
+    )
+
+    const bar = container.querySelector('[data-testid="titlebar"] [data-slot="bar"]')
+    const viewport = container.querySelector('[data-testid="main-area"] [data-slot="viewport"]')
+    expect(bar?.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(viewport?.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(screen.getByText('Doc:CHANGELOG.md')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Dirty' }))
+    expect(controller.getSnapshot().tabs[1]?.dirty).toBe(true)
+
+    fireEvent.click(screen.getByRole('tab', { name: /README\.md/ }))
+    expect(screen.getByText('Doc:README.md')).toBeTruthy()
+  })
+
+  it('throws an explicit error when TabGroup.Bar is mounted outside TabGroup.Root', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(() => render(<TabGroup.Bar />)).toThrow(/TabGroup\.Root/)
+    spy.mockRestore()
+  })
+
+  it('supports unstyled mode and applies all 10 TabGroupSlot classNames without leaking .kumi-* classes', () => {
+    const slots: TabGroupClassNames = {
+      root: 'slot-root',
+      bar: 'slot-bar',
+      list: 'slot-list',
+      tab: 'slot-tab',
+      tabStatus: 'slot-tab-status',
+      tabClose: 'slot-tab-close',
+      viewport: 'slot-viewport',
+      panel: 'slot-panel',
+      panelLoading: 'slot-panel-loading',
+      empty: 'slot-empty'
+    }
+
+    const { container, rerender } = render(
+      <TabGroup
+        unstyled
+        classNames={slots}
+        loadingOverlay
+        onClose={vi.fn()}
+        items={[{ id: 't1', title: 'Loading Tab', status: 'loading' }]}
+        renderContent={() => <div>Inner</div>}
+      />
+    )
+
+    expect(container.querySelector('[data-kumi-scope]')).toBeNull()
+    expect(container.querySelector('.slot-root')).not.toBeNull()
+    expect(container.querySelector('.slot-bar')).not.toBeNull()
+    expect(container.querySelector('.slot-list')).not.toBeNull()
+    expect(container.querySelector('.slot-tab')).not.toBeNull()
+    expect(container.querySelector('.slot-tab-status')).not.toBeNull()
+    expect(container.querySelector('.slot-tab-close')).not.toBeNull()
+    expect(container.querySelector('.slot-viewport')).not.toBeNull()
+    expect(container.querySelector('.slot-panel')).not.toBeNull()
+    expect(container.querySelector('.slot-panel-loading')).not.toBeNull()
+
+    // Ensure zero .kumi-* class names remain on any element.
+    const allElements = Array.from(container.querySelectorAll('*'))
+    for (const el of allElements) {
+      for (const cls of Array.from(el.classList)) {
+        expect(cls.startsWith('kumi-')).toBe(false)
+      }
+    }
+
+    // Verify empty slot as well.
+    rerender(<TabGroup unstyled classNames={slots} items={[]} emptyState={<span>Empty</span>} />)
+    expect(container.querySelector('.slot-empty')).not.toBeNull()
+  })
+
+  it('triggers onEmpty strictly on >0 to 0 edge transition and never on initial empty mount', async () => {
+    const onEmptyDeclarative = vi.fn()
+    const { rerender } = render(<TabGroup items={[]} onEmpty={onEmptyDeclarative} />)
+    expect(onEmptyDeclarative).not.toHaveBeenCalled()
+
+    rerender(<TabGroup items={[{ id: 'a', title: 'A' }]} onEmpty={onEmptyDeclarative} />)
+    expect(onEmptyDeclarative).not.toHaveBeenCalled()
+
+    rerender(<TabGroup items={[]} onEmpty={onEmptyDeclarative} />)
+    expect(onEmptyDeclarative).toHaveBeenCalledTimes(1)
+
+    // Controller mode edge trigger check.
+    const onEmptyCtrl = vi.fn()
+    const ctrl = createTabController()
+    render(<TabGroup controller={ctrl} onEmpty={onEmptyCtrl} />)
+    expect(onEmptyCtrl).not.toHaveBeenCalled()
+
+    act(() => {
+      ctrl.open({ id: 'x', title: 'X' })
+    })
+    expect(onEmptyCtrl).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await ctrl.close('x')
+    })
+    expect(onEmptyCtrl).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('TabGroup WAI-ARIA, RTL keyboard, inline rename, middle-click & preview', () => {
+  it('supports roving tabIndex, RTL keyboard mirroring, vertical navigation, Home/End, Delete, middle-click, and preview double-click', () => {
+    const onClose = vi.fn()
+    const onKeepOpen = vi.fn()
+
+    const { rerender } = render(
+      <KumiProvider dir="rtl" density="compact">
+        <TabGroup
+          items={[
+            { id: 'a', title: 'Alpha', preview: true },
+            { id: 'b', title: 'Beta', disabled: true },
+            { id: 'c', title: 'Gamma' },
+            { id: 'd', title: 'Delta', closable: false }
+          ]}
+          defaultActiveId="a"
+          onClose={onClose}
+          onKeepOpen={onKeepOpen}
+        />
+      </KumiProvider>
+    )
+
+    const tabA = screen.getByRole('tab', { name: 'Alpha' })
+    const tabC = screen.getByRole('tab', { name: 'Gamma' })
+    const tabD = screen.getByRole('tab', { name: 'Delta' })
+
+    expect(tabA.tabIndex).toBe(0)
+    expect(tabC.tabIndex).toBe(-1)
+    expect(tabA.closest('[data-slot="bar"]')?.getAttribute('data-density')).toBe('compact')
+
+    // In RTL, ArrowLeft moves forward (skipping disabled Beta -> Gamma).
+    tabA.focus()
+    fireEvent.keyDown(tabA, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(tabC)
+    expect(tabC.getAttribute('aria-selected')).toBe('true')
+
+    // In RTL, ArrowRight moves backward (Gamma -> Alpha).
+    fireEvent.keyDown(tabC, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tabA)
+
+    // End jumps to last enabled tab (Delta); Delete skips closable: false.
+    fireEvent.keyDown(tabA, { key: 'End' })
+    expect(document.activeElement).toBe(tabD)
+    fireEvent.keyDown(tabD, { key: 'Delete' })
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Home jumps to Alpha; double-click promotes preview via onKeepOpen.
+    fireEvent.keyDown(tabD, { key: 'Home' })
+    expect(document.activeElement).toBe(tabA)
+    fireEvent.doubleClick(tabA)
+    expect(onKeepOpen).toHaveBeenCalledWith('a')
+
+    // Middle-click on Gamma closes it.
+    fireEvent(tabC, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
+    expect(onClose).toHaveBeenCalledWith('c')
+
+    // Vertical orientation uses ArrowDown/ArrowUp.
+    rerender(
+      <TabGroup
+        orientation="vertical"
+        items={[
+          { id: 'a', title: 'Alpha' },
+          { id: 'c', title: 'Gamma' }
+        ]}
+        defaultActiveId="a"
+      />
+    )
+    const list = screen.getByRole('tablist')
+    expect(list.getAttribute('aria-orientation')).toBe('vertical')
+    const vTabA = screen.getByRole('tab', { name: 'Alpha' })
+    const vTabC = screen.getByRole('tab', { name: 'Gamma' })
+    vTabA.focus()
+    fireEvent.keyDown(vTabA, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(vTabC)
+  })
+
+  it('supports inline rename on double-click with Enter commit, Escape cancel, blur commit, and Delete key isolation', () => {
+    const onRename = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <TabGroup
+        items={[{ id: 'r1', title: 'Original', renameable: true }]}
+        defaultActiveId="r1"
+        onRename={onRename}
+        onClose={onClose}
+      />
+    )
+
+    const tab = screen.getByRole('tab', { name: 'Original' })
+    fireEvent.doubleClick(tab)
+
+    const input = screen.getByLabelText('Rename') as HTMLInputElement
+    expect(input.value).toBe('Original')
+
+    // Pressing Delete inside rename input MUST NOT close the tab.
+    fireEvent.keyDown(input, { key: 'Delete' })
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Escape cancels rename without invoking onRename.
+    fireEvent.change(input, { target: { value: 'Discarded' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onRename).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('Rename')).toBeNull()
+
+    // Enter commits trimmed title.
+    fireEvent.doubleClick(screen.getByRole('tab', { name: 'Original' }))
+    const input2 = screen.getByLabelText('Rename')
+    fireEvent.change(input2, { target: { value: '  Renamed  ' } })
+    fireEvent.keyDown(input2, { key: 'Enter' })
+    expect(onRename).toHaveBeenCalledWith('r1', 'Renamed')
+
+    // Blur commits rename.
+    fireEvent.doubleClick(screen.getByRole('tab', { name: 'Original' }))
+    const input3 = screen.getByLabelText('Rename')
+    fireEvent.change(input3, { target: { value: 'Blurred Title' } })
+    fireEvent.blur(input3)
+    expect(onRename).toHaveBeenCalledWith('r1', 'Blurred Title')
+  })
+})
+
+describe('TabGroup keepAlive & two-layer loading', () => {
+  it('keeps background keepAlive panels mounted with native hidden + inert and preserves internal state', () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 'one', title: 'One' },
+        { id: 'two', title: 'Two' }
+      ],
+      initialActiveId: 'one'
+    })
+
+    const { container } = render(
+      <TabGroup
+        controller={controller}
+        keepAlive
+        renderContent={(tab) => <StatefulPanel label={tab.title} />}
+      />
+    )
+
+    const inputOne = screen.getByLabelText('Input One') as HTMLInputElement
+    fireEvent.change(inputOne, { target: { value: 'draft-text' } })
+    expect(inputOne.value).toBe('draft-text')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Two' }))
+    const panelOne = container.querySelector('[data-slot="panel"][data-tab-id="one"]')
+    const panelTwo = container.querySelector('[data-slot="panel"][data-tab-id="two"]')
+
+    expect(panelOne).not.toBeNull()
+    expect(panelOne?.hasAttribute('hidden')).toBe(true)
+    expect(panelOne?.hasAttribute('inert')).toBe(true)
+    expect(panelTwo?.hasAttribute('hidden')).toBe(false)
+    expect(panelTwo?.hasAttribute('inert')).toBe(false)
+
+    // Switch back: internal state preserved!
+    fireEvent.click(screen.getByRole('tab', { name: 'One' }))
+    expect((screen.getByLabelText('Input One') as HTMLInputElement).value).toBe('draft-text')
+  })
+
+  it('defaults loadingOverlay to false (even with renderLoading), sets aria-busy only on loading tabpanel, and uses sibling inert when loadingOverlay is explicitly true', () => {
+    const { container, rerender } = render(
+      <TabGroup
+        items={[
+          { id: 'load', title: 'Loading Tab', status: 'loading' },
+          { id: 'run', title: 'Running Tab', status: 'running' }
+        ]}
+        activeId="load"
+        renderLoading={() => <div data-testid="custom-overlay">Custom Loading</div>}
+        renderContent={(tab) => <button type="button">Action {tab.title}</button>}
+      />
+    )
+
+    // Default loadingOverlay is FALSE: passing renderLoading must NOT implicitly turn overlay on!
+    expect(screen.queryByTestId('custom-overlay')).toBeNull()
+    expect(container.querySelector('[data-slot="panelLoading"]')).toBeNull()
+
+    // aria-busy="true" ONLY on loading tabpanel, NEVER on tablist.
+    const tablist = screen.getByRole('tablist')
+    expect(tablist.getAttribute('aria-busy')).toBeNull()
+    const panel = screen.getByRole('tabpanel')
+    expect(panel.getAttribute('aria-busy')).toBe('true')
+    expect(container.querySelector('[data-slot="tabStatus"][data-status="loading"]')).not.toBeNull()
+
+    // status="running" NEVER sets aria-busy and NEVER triggers overlay even when loadingOverlay=true.
+    rerender(
+      <TabGroup
+        items={[
+          { id: 'load', title: 'Loading Tab', status: 'loading' },
+          { id: 'run', title: 'Running Tab', status: 'running' }
+        ]}
+        activeId="run"
+        loadingOverlay
+        renderLoading={() => <div data-testid="custom-overlay">Custom Loading</div>}
+        renderContent={(tab) => <button type="button">Action {tab.title}</button>}
+      />
+    )
+    expect(screen.getByRole('tabpanel').getAttribute('aria-busy')).toBeNull()
+    expect(screen.queryByTestId('custom-overlay')).toBeNull()
+
+    // Explicit loadingOverlay=true on loading tab: content stays mounted inside inert wrapper, overlay is sibling.
+    rerender(
+      <TabGroup
+        items={[{ id: 'load', title: 'Loading Tab', status: 'loading', loadingOverlay: true }]}
+        activeId="load"
+        renderLoading={() => <button type="button">Cancel Load</button>}
+        renderContent={() => <button type="button">Underlying Control</button>}
+      />
+    )
+    const contentWrapper = container.querySelector('[data-slot="panel-content"]')
+    const overlay = container.querySelector('[data-slot="panelLoading"]')
+    const liveStatus = container.querySelector('[role="status"][aria-live="polite"]')
+    expect(contentWrapper?.hasAttribute('inert')).toBe(true)
+    expect(screen.getByText('Underlying Control')).toBeTruthy()
+    expect(overlay).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel Load' })).toBeTruthy()
+    expect(liveStatus?.textContent).toBe('Loading...')
+  })
+})
+
+describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close lock & shortcuts', () => {
+  it('merges built-in and custom getMenuItems (before/after/replace/submenu) and respects contextMenu=false, actionsButton, Shift+F10, and viewport right-click pass-through', async () => {
+    const onCustom = vi.fn()
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First', preview: true, renameable: true },
+        { id: 't2', title: 'Second' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    const getMenuItems = (): TabMenuResult => ({
+      placement: 'before',
+      items: [
+        { id: 'custom-1', label: 'Copy Path', shortcut: '⌘C', onSelect: onCustom },
+        {
+          type: 'submenu',
+          id: 'sub-1',
+          label: 'More Tools',
+          items: [{ id: 'sub-item', label: 'Inspect', onSelect: vi.fn() }]
+        }
+      ]
+    })
+
+    const { rerender } = render(
+      <KumiProvider>
+        <TabGroup
+          controller={controller}
+          getMenuItems={getMenuItems}
+          renderContent={(tab) => <div data-testid="viewport-body">Body {tab.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    // Right-click inside TabViewport MUST NEVER be intercepted.
+    const viewportBody = screen.getByTestId('viewport-body')
+    const vpEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    expect(viewportBody.dispatchEvent(vpEvent)).toBe(true)
+    expect(vpEvent.defaultPrevented).toBe(false)
+
+    // Right-click on tab opens merged menu.
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'First' }))
+    const copyPath = await screen.findByText('Copy Path')
+    expect(screen.getByText('Keep Open')).toBeTruthy()
+    expect(screen.getByText('Pin Tab')).toBeTruthy()
+    expect(screen.getByText('More Tools')).toBeTruthy()
+    fireEvent.click(copyPath)
+    expect(onCustom).toHaveBeenCalledTimes(1)
+
+    // contextMenu={false}: native contextmenu on tab passes through, actionsButton="auto" shows ⋯, and Shift+F10 opens menu!
+    rerender(
+      <KumiProvider>
+        <TabGroup
+          controller={controller}
+          contextMenu={false}
+          actionsButton="auto"
+          getMenuItems={getMenuItems}
+          renderContent={(tab) => <div>Body {tab.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    const tabEl = screen.getByRole('tab', { name: 'First' })
+    const tabNativeEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    expect(tabEl.dispatchEvent(tabNativeEvent)).toBe(true)
+    expect(tabNativeEvent.defaultPrevented).toBe(false)
+
+    // Trailing ⋯ button is auto-visible when contextMenu={false}.
+    const actionsBtn = screen.getByRole('button', { name: 'Tab Actions' })
+    fireEvent.click(actionsBtn)
+    const pinItem = await screen.findByText('Pin Tab')
+    fireEvent.click(pinItem)
+    expect(controller.getSnapshot().tabs[0]?.pinned).toBe(true)
+
+    // Shift+F10 on focused tab opens action menu even with contextMenu={false}.
+    const focusedTab = screen.getByRole('tab', { name: 'First' })
+    focusedTab.focus()
+    fireEvent.keyDown(focusedTab, { key: 'F10', shiftKey: true })
+    expect(await screen.findByText('Unpin Tab')).toBeTruthy()
+  })
+
+  it('renders action menus cleanly across all 4 portal scopes (root Provider, nested dark Provider, portalContainer=null, no Provider)', async () => {
+    const items: TabItem[] = [{ id: 'a', title: 'Scope Tab' }]
+
+    // 1. Root KumiProvider
+    const r1 = render(
+      <KumiProvider>
+        <TabGroup items={items} actionsButton="always" />
+      </KumiProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    const menu1 = await screen.findByText('Scope Tab')
+    expect(menu1).toBeTruthy()
+    const popup1 = r1.container.querySelector('[data-kumi-portal-host] [role="menu"]')
+    expect(popup1).not.toBeNull()
+    expect(popup1?.closest('[data-kumi-scope]')).not.toBeNull()
+    cleanup()
+
+    // 2. Nested dark KumiProvider
+    const r2 = render(
+      <KumiProvider>
+        <KumiProvider data-theme="dark">
+          <TabGroup items={items} actionsButton="always" onPinChange={vi.fn()} />
+        </KumiProvider>
+      </KumiProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    const pinItem2 = await screen.findByText('Pin Tab')
+    expect(pinItem2.closest('[data-theme="dark"]')).not.toBeNull()
+    expect(pinItem2.closest('[data-kumi-portal-host]')).not.toBeNull()
+    expect(
+      r2.container.querySelector('[data-theme="dark"] [data-kumi-portal-host]')?.contains(pinItem2)
+    ).toBe(true)
+    cleanup()
+
+    // 3. KumiProvider with portalContainer={null}
+    render(
+      <KumiProvider portalContainer={null}>
+        <TabGroup items={items} actionsButton="always" onPinChange={vi.fn()} />
+      </KumiProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    const pinItem3 = await screen.findByText('Pin Tab')
+    expect(document.body.contains(pinItem3)).toBe(true)
+    expect(pinItem3.closest('[data-kumi-scope]')).not.toBeNull()
+    cleanup()
+
+    // 4. Standalone without KumiProvider
+    render(<TabGroup items={items} actionsButton="always" onPinChange={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    const pinItem4 = await screen.findByText('Pin Tab')
+    expect(document.body.contains(pinItem4)).toBe(true)
+    expect(pinItem4.closest('[data-kumi-scope]')).not.toBeNull()
+  })
+
+  it('auto-shows actionsButton on coarse pointer devices via matchMedia', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(pointer: coarse)',
+          media: query,
+          onchange: null,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          dispatchEvent: vi.fn()
+        }) as unknown as MediaQueryList // Why: minimal MediaQueryList stub for jsdom coarse pointer simulation.
+    )
+
+    render(<TabGroup items={[{ id: 't1', title: 'Touch Tab' }]} actionsButton="auto" />)
+    expect(screen.getByRole('button', { name: 'Tab Actions' })).toBeTruthy()
+  })
+
+  it('supports overflow dropdown live search, activation, direct close, and hover preview via PortalAdapter', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'Alpha File', subtitle: 'src/a.ts' },
+        { id: 't2', title: 'Beta File', subtitle: 'src/b.ts', status: 'error' },
+        { id: 't3', title: 'Gamma File', subtitle: 'src/c.ts' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    // Simulate horizontal overflow on HTMLDivElement scrollWidth/clientWidth.
+    const scrollWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'tablist' ? 600 : 100
+      })
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'tablist' ? 200 : 100
+      })
+
+    render(
+      <KumiProvider>
+        <TabGroup
+          controller={controller}
+          renderHoverPreview={(tab) => <div data-testid="preview-card">Preview: {tab.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    // Hover preview renders inside PortalAdapter.
+    fireEvent.mouseEnter(screen.getByRole('tab', { name: /Alpha File/ }))
+    expect(screen.getByTestId('preview-card').textContent).toBe('Preview: Alpha File')
+    fireEvent.mouseLeave(screen.getByRole('tab', { name: /Alpha File/ }))
+    expect(screen.queryByTestId('preview-card')).toBeNull()
+
+    // Overflow dropdown trigger appears and supports search + close + activate.
+    const overflowBtn = screen.getByRole('button', { name: 'All Tabs' })
+    fireEvent.click(overflowBtn)
+
+    const searchInput = await screen.findByPlaceholderText('Filter tabs...')
+    fireEvent.change(searchInput, { target: { value: 'zzz' } })
+    expect(screen.getByText('No matching tabs')).toBeTruthy()
+
+    fireEvent.change(searchInput, { target: { value: 'Beta' } })
+    const overflowCloseBtns = screen.getAllByRole('button', { name: 'Close Beta File' })
+    // Last one is inside overflow menu popup.
+    const menuCloseBtn = overflowCloseBtns[overflowCloseBtns.length - 1]
+    expect(menuCloseBtn).toBeDefined()
+    if (menuCloseBtn) fireEvent.click(menuCloseBtn)
+    await waitFor(() => {
+      expect(controller.getSnapshot().tabs.some((t) => t.id === 't2')).toBe(false)
+    })
+
+    fireEvent.change(searchInput, { target: { value: 'Gamma' } })
+    const selectGamma = screen.getByRole('button', { name: /^Gamma File/ })
+    fireEvent.click(selectGamma)
+    expect(controller.getSnapshot().activeId).toBe('t3')
+
+    scrollWidthSpy.mockRestore()
+    clientWidthSpy.mockRestore()
+  })
+
+  it('locks normal tab width on consecutive pointer close clicks and releases on pointer leave', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'One' },
+        { id: 't2', title: 'Two' },
+        { id: 't3', title: 'Three' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    const { container } = render(<TabGroup controller={controller} />)
+    const tab1 = screen.getByRole('tab', { name: 'One' })
+    vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 150, 36))
+
+    const closeBtn1 = screen.getByRole('button', { name: 'Close One' })
+    fireEvent.click(closeBtn1, { detail: 1 })
+
+    await waitFor(() => {
+      expect(controller.getSnapshot().tabs).toHaveLength(2)
+    })
+
+    const bar = container.querySelector('[data-slot="bar"]')
+    const tab2 = screen.getByRole('tab', { name: 'Two' })
+    expect(bar?.hasAttribute('data-close-locked')).toBe(true)
+    expect(tab2.style.width).toBe('150px')
+
+    // Leaving tab bar releases lock immediately.
+    if (bar) fireEvent.pointerLeave(bar)
+    expect(bar?.hasAttribute('data-close-locked')).toBe(false)
+    expect(tab2.style.width).toBe('')
+  })
+
+  it('handles useTabShortcuts (Cmd/Ctrl+W, Shift+T, 1..9, Ctrl+Tab) respecting container scope and ignoring editable inputs', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'Tab 1' },
+        { id: 't2', title: 'Tab 2' },
+        { id: 't3', title: 'Tab 3' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    render(<ShortcutsHarness controller={controller} scoped />)
+    const scope = screen.getByTestId('shortcut-scope')
+    const outside = screen.getByTestId('outside-btn')
+    const editorInput = screen.getByLabelText('Editor input')
+
+    // Outside scope is ignored.
+    fireEvent.keyDown(outside, { key: '2', ctrlKey: true })
+    expect(controller.getSnapshot().activeId).toBe('t1')
+
+    // Inside editable input is ignored.
+    fireEvent.keyDown(editorInput, { key: 'w', ctrlKey: true })
+    expect(controller.getSnapshot().tabs).toHaveLength(3)
+
+    // Ctrl+2 jumps to 2nd tab, Ctrl+9 jumps to last tab.
+    fireEvent.keyDown(scope, { key: '2', ctrlKey: true })
+    expect(controller.getSnapshot().activeId).toBe('t2')
+
+    fireEvent.keyDown(scope, { key: '9', ctrlKey: true })
+    expect(controller.getSnapshot().activeId).toBe('t3')
+
+    // Ctrl+Tab cycles forward (wraps t3 -> t1), Ctrl+Shift+Tab cycles backward (t1 -> t3).
+    fireEvent.keyDown(scope, { key: 'Tab', ctrlKey: true })
+    expect(controller.getSnapshot().activeId).toBe('t1')
+    fireEvent.keyDown(scope, { key: 'Tab', ctrlKey: true, shiftKey: true })
+    expect(controller.getSnapshot().activeId).toBe('t3')
+
+    // Ctrl+W closes active tab (t3), Ctrl+Shift+T reopens it.
+    fireEvent.keyDown(scope, { key: 'w', ctrlKey: true })
+    await waitFor(() => {
+      expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['t1', 't2'])
+    })
+
+    fireEvent.keyDown(scope, { key: 'T', ctrlKey: true, shiftKey: true })
+    expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['t1', 't2', 't3'])
+    expect(controller.getSnapshot().activeId).toBe('t3')
+  })
+
+  it('triggers inline rename from context menu, handles getMenuItems replace/after + declarative onReopenClosed, wheel scroll, pinnedCompact, function icon, and renderStatusIndicator', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        {
+          id: 'p1',
+          title: 'Home',
+          pinned: true,
+          icon: (state) => (
+            <span data-testid="fn-icon">{state.active ? 'active-ic' : 'idle-ic'}</span>
+          )
+        },
+        { id: 't1', title: 'Draft', renameable: true, status: 'error', badge: '3' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    const { rerender } = render(
+      <KumiProvider>
+        <TabGroup
+          controller={controller}
+          pinnedCompact
+          renderStatusIndicator={({ status }) =>
+            status === 'error' ? <span data-testid="custom-err">!</span> : null
+          }
+        />
+      </KumiProvider>
+    )
+
+    // pinnedCompact preserves accessible tab name and renders dynamic icon(state).
+    const pinnedTab = screen.getByRole('tab', { name: 'Home' })
+    expect(pinnedTab.hasAttribute('data-pinned-compact')).toBe(true)
+    expect(screen.getByTestId('fn-icon').textContent).toBe('idle-ic')
+    expect(screen.getByTestId('custom-err')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
+
+    // Wheel vertical-to-horizontal scroll shifts scrollLeft when overflowing.
+    const tablist = screen.getByRole('tablist')
+    const swSpy = vi.spyOn(tablist, 'scrollWidth', 'get').mockReturnValue(600)
+    const cwSpy = vi.spyOn(tablist, 'clientWidth', 'get').mockReturnValue(200)
+    fireEvent.wheel(tablist, { deltaY: 80, deltaX: 0 })
+    expect(tablist.scrollLeft).toBe(80)
+    swSpy.mockRestore()
+    cwSpy.mockRestore()
+
+    // Trigger Rename from right-click context menu and commit with Enter.
+    fireEvent.contextMenu(screen.getByRole('tab', { name: /Draft/ }))
+    const renameMenuItem = await screen.findByText('Rename')
+    fireEvent.click(renameMenuItem)
+    const renameInput = await screen.findByLabelText('Rename')
+    fireEvent.change(renameInput, { target: { value: 'Final Doc' } })
+    fireEvent.keyDown(renameInput, { key: 'Enter' })
+    expect(controller.getSnapshot().tabs.find((t) => t.id === 't1')?.title).toBe('Final Doc')
+
+    // Declarative mode: getMenuItems placement='replace' replaces built-ins; plain array appends after; onReopenClosed adds Reopen item.
+    const onReopenClosed = vi.fn()
+    const onOnlyCustom = vi.fn()
+    rerender(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 'd1', title: 'Decl' }]}
+          actionsButton="always"
+          onReopenClosed={onReopenClosed}
+          getMenuItems={() => [{ id: 'extra', label: 'Extra After', onSelect: onOnlyCustom }]}
+        />
+      </KumiProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    expect(await screen.findByText('Extra After')).toBeTruthy()
+    const reopenItem = screen.getByText('Reopen Closed Tab')
+    fireEvent.click(reopenItem)
+    expect(onReopenClosed).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 'd1', title: 'Decl' }]}
+          actionsButton="always"
+          onClose={vi.fn()}
+          getMenuItems={() => ({
+            placement: 'replace',
+            items: [{ id: 'sole', label: 'Sole Action', onSelect: onOnlyCustom }]
+          })}
+        />
+      </KumiProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    expect(await screen.findByText('Sole Action')).toBeTruthy()
+    expect(screen.queryByText('Close')).toBeNull()
+  })
+
+  it('hides close buttons in read-only declarative mode without onClose/onCloseMany and deduplicates concurrent closeOthers calls', async () => {
+    const readOnly = render(
+      <TabGroup
+        items={[
+          { id: 'r1', title: 'Read Only 1' },
+          { id: 'r2', title: 'Read Only 2' }
+        ]}
+      />
+    )
+    expect(readOnly.container.querySelector('[data-slot="tabClose"]')).toBeNull()
+    cleanup()
+
+    let resolveConfirm: ((value: boolean) => void) | undefined
+    const onBeforeClose = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve
+        })
+    )
+    const onCloseMany = vi.fn()
+
+    render(
+      <KumiProvider>
+        <TabGroup
+          items={[
+            { id: 'a', title: 'Alpha' },
+            { id: 'b', title: 'Beta' }
+          ]}
+          actionsButton="always"
+          onBeforeClose={onBeforeClose}
+          onCloseMany={onCloseMany}
+        />
+      </KumiProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    fireEvent.click(await screen.findByText('Close Others'))
+
+    // Trigger Close Others a second time while first onBeforeClose is still unresolved.
+    fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
+    fireEvent.click(await screen.findByText('Close Others'))
+
+    expect(onBeforeClose).toHaveBeenCalledTimes(1)
+    resolveConfirm?.(true)
+    await waitFor(() => {
+      expect(onCloseMany).toHaveBeenCalledWith(['b'])
+    })
+  })
+})
