@@ -76,7 +76,7 @@ fi
 
 if [ "$RUN_TSC" -eq 1 ]; then
   echo "[pre-commit] Running incremental TypeScript checks..."
-  if ! pnpm exec tsc -b || ! pnpm exec tsc --noEmit -p tsconfig.app.json || ! pnpm exec tsc --noEmit -p tsconfig.test.json; then
+  if ! pnpm exec tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json || ! pnpm exec tsc --noEmit -p tsconfig.app.json || ! pnpm exec tsc --noEmit -p tsconfig.test.json; then
     echo "[pre-commit] Fix TypeScript errors above (run: pnpm run tsc)."
     exit 1
   fi

@@ -1,3 +1,14 @@
 /* Turnkey all-in-one stylesheet for kumi. */
 @import './tokens.css';
 @import './base.css';
+@import './components/tab-group/tab-group.css';
+@import './components/panel-group/panel-group.css';
+@import './components/viewer/viewer.css';
+@import './components/markdown/markdown.css';
+@import './components/mermaid/mermaid.css';
+@import './components/notebook/notebook.css';
+@import './components/pdf/pdf.css';
+@import './components/docx/docx.css';
+@import './components/slides/slides.css';
+@import './components/spreadsheet/spreadsheet.css';
+@import './components/archive/archive.css';

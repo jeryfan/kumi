@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Real `pnpm pack` isolated sandbox verification for @jeryfan/kumi.
+// Real `pnpm pack` multi-sandbox isolated verification for @jeryfan/kumi.
 // Verifies:
 // 1. Tarball hygiene (required files, zero leaks/maps/sourceMappingURL/!important/private adapters & utils, clean .d.ts)
-// 2. RSC boundaries (server-safe chunks omit 'use client'; client entries emit 'use client')
-// 3. Pure Node ESM smoke for @jeryfan/kumi/themes
+// 2. RSC boundaries (non-client chunks omit 'use client'; client entries emit 'use client')
+// 3. Pure Node ESM smoke for @jeryfan/kumi/themes & @jeryfan/kumi/viewer/sanitize
 // 4. Zero-optional-peer strict tsc matrix (Node16, NodeNext, Bundler, skipLibCheck: false)
-// 5. Tree-shaking gzip size budget (<= 2048 bytes) for @jeryfan/kumi/themes
-// 6. Tailwind v4 CSS bridge smoke (tokens, .kumi-shadcn-bridge, @layer, zero !important)
+// 5. Optional-peer, Node (pdf/vite), and Web Worker (slides/worker, spreadsheet/worker) independent sandboxes
+// 6. Tree-shaking gzip size budgets (@jeryfan/kumi/themes & @jeryfan/kumi/viewer/sanitize)
+// 7. Tailwind v4 CSS bridge smoke (tokens, full component styles, .kumi-shadcn-bridge, @layer, zero !important)
 import { spawnSync } from 'node:child_process'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -40,6 +42,8 @@ const ABS_PATH_LEAK_RE = /(?:\/Users\/|\/home\/|[A-Z]:\\\\)/
 const JSX_ANY_CONSTRUCTOR_RE = /\bJSXElementConstructor\s*<\s*any\s*>/
 const GLOBAL_JSX_ELEMENT_RE = /\bReact\.JSX\.Element\b|(?:^|[^.\w])JSX\.Element\b/
 const DECLARE_GLOBAL_RE = /\bdeclare\s+global\b/
+const NODE_REFERENCE_RE = /\/\/\/\s*<reference\s+types=["']node["']/
+const WORKER_GLOBAL_RE = /\bDedicatedWorkerGlobalScope\b/
 
 const REQUIRED_RUNTIME_LINKS = [
   'react',
@@ -53,6 +57,75 @@ const REQUIRED_RUNTIME_LINKS = [
 const NON_CLIENT_JS_FILES = NON_CLIENT_MODULES.map((stem) => `dist/${stem}.js`)
 const NON_CLIENT_SET = new Set(NON_CLIENT_JS_FILES)
 
+const ZERO_PEER_SUBPATHS = [
+  '@jeryfan/kumi',
+  '@jeryfan/kumi/provider',
+  '@jeryfan/kumi/themes',
+  '@jeryfan/kumi/tab-group',
+  '@jeryfan/kumi/panel-group',
+  '@jeryfan/kumi/viewer',
+  '@jeryfan/kumi/viewer/sanitize',
+  '@jeryfan/kumi/notebook'
+]
+
+const OPTIONAL_SANDBOXES = [
+  {
+    specifier: '@jeryfan/kumi/tab-group/dnd',
+    kind: 'client',
+    peers: ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities']
+  },
+  {
+    specifier: '@jeryfan/kumi/markdown',
+    kind: 'client',
+    peers: ['marked']
+  },
+  {
+    specifier: '@jeryfan/kumi/mermaid',
+    kind: 'client',
+    peers: ['mermaid']
+  },
+  {
+    specifier: '@jeryfan/kumi/pdf',
+    kind: 'client',
+    peers: ['pdfjs-dist']
+  },
+  {
+    specifier: '@jeryfan/kumi/pdf/vite',
+    kind: 'node',
+    peers: ['vite', '@types/node']
+  },
+  {
+    specifier: '@jeryfan/kumi/docx',
+    kind: 'client',
+    peers: ['docx-preview', '@zip.js/zip.js']
+  },
+  {
+    specifier: '@jeryfan/kumi/slides',
+    kind: 'client',
+    peers: ['@zip.js/zip.js']
+  },
+  {
+    specifier: '@jeryfan/kumi/slides/worker',
+    kind: 'worker',
+    peers: ['@zip.js/zip.js']
+  },
+  {
+    specifier: '@jeryfan/kumi/spreadsheet',
+    kind: 'client',
+    peers: ['@zip.js/zip.js']
+  },
+  {
+    specifier: '@jeryfan/kumi/spreadsheet/worker',
+    kind: 'worker',
+    peers: ['@zip.js/zip.js']
+  },
+  {
+    specifier: '@jeryfan/kumi/archive',
+    kind: 'client',
+    peers: ['@zip.js/zip.js']
+  }
+]
+
 const TS_MODES = [
   { label: 'Node16', module: 'Node16', moduleResolution: 'Node16' },
   { label: 'NodeNext', module: 'NodeNext', moduleResolution: 'NodeNext' },
@@ -65,30 +138,37 @@ const TREE_SHAKE_BUDGETS = [
     code: "import { createThemeVariables } from '@jeryfan/kumi/themes'; console.log(createThemeVariables({ accent: '#123456' }));",
     maxGzipBytes: 2048,
     forbidden: ['KumiProvider', '@base-ui', 'DirectionProvider', 'createContext']
+  },
+  {
+    label: 'isSafeViewerUrl (@jeryfan/kumi/viewer/sanitize)',
+    code: "import { isSafeViewerUrl } from '@jeryfan/kumi/viewer/sanitize'; console.log(isSafeViewerUrl('https://example.com'));",
+    maxGzipBytes: 2048,
+    forbidden: ['KumiProvider', '@base-ui', 'createContext', 'FileViewer']
   }
 ]
 
 function main() {
-  const sandbox = mkdtempSync(join(tmpdir(), 'kumi-verify-pack-'))
+  const tempRoot = mkdtempSync(join(tmpdir(), 'kumi-verify-pack-'))
   try {
     console.log('[verify-pack] Packing @jeryfan/kumi into isolated sandbox...')
-    runCommand('pnpm', ['pack', '--pack-destination', sandbox], REPO_ROOT)
-    const tarball = readdirSync(sandbox).find((name) => name.endsWith('.tgz'))
+    runCommand('pnpm', ['pack', '--pack-destination', tempRoot], REPO_ROOT)
+    const tarball = readdirSync(tempRoot).find((name) => name.endsWith('.tgz'))
     if (!tarball) {
       throw new Error('pnpm pack did not emit a .tgz tarball')
     }
 
-    const pkgDir = join(sandbox, 'node_modules', '@jeryfan', 'kumi')
+    const coreSandbox = join(tempRoot, 'core')
+    const pkgDir = join(coreSandbox, 'node_modules', '@jeryfan', 'kumi')
     mkdirSync(pkgDir, { recursive: true })
     runCommand(
       'tar',
-      ['-xzf', join(sandbox, tarball), '-C', pkgDir, '--strip-components=1'],
-      sandbox
+      ['-xzf', join(tempRoot, tarball), '-C', pkgDir, '--strip-components=1'],
+      coreSandbox
     )
 
-    linkRequiredDeps(sandbox)
+    linkRequiredDeps(coreSandbox)
     writeFileSync(
-      join(sandbox, 'package.json'),
+      join(coreSandbox, 'package.json'),
       JSON.stringify({ name: 'kumi-pack-smoke', private: true, type: 'module' }, null, 2)
     )
 
@@ -98,14 +178,15 @@ function main() {
 
     verifyTarballHygiene(pkgDir)
     verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles)
-    verifyNodeEsmSmoke(sandbox)
-    verifyTypeScriptMatrix(sandbox, publicJsSubpaths)
-    verifyTreeShakeBudgets(sandbox)
-    verifyTailwindBridgeSmoke(sandbox)
+    verifyNodeEsmSmoke(coreSandbox)
+    verifyZeroPeerTypeScriptMatrix(coreSandbox, publicJsSubpaths)
+    verifyOptionalPeerSandboxes(tempRoot, pkgDir, publicJsSubpaths)
+    verifyTreeShakeBudgets(coreSandbox)
+    verifyTailwindBridgeSmoke(coreSandbox)
 
-    console.log('[verify-pack] ALL 6 CHECKS PASSED.')
+    console.log('[verify-pack] ALL 7 CHECKS PASSED.')
   } finally {
-    rmSync(sandbox, { recursive: true, force: true })
+    rmSync(tempRoot, { recursive: true, force: true })
   }
 }
 
@@ -158,7 +239,7 @@ function verifyTarballHygiene(pkgDir) {
       throw new Error(`Tarball hygiene: private module exposed via exports["${subpath}"]`)
     }
   }
-  console.log(`[verify-pack] 1/6 Tarball hygiene OK (${files.length} files)`)
+  console.log(`[verify-pack] 1/7 Tarball hygiene OK (${files.length} files)`)
 }
 
 function auditDtsFile(rel, content) {
@@ -173,6 +254,14 @@ function auditDtsFile(rel, content) {
   }
   if (DECLARE_GLOBAL_RE.test(content)) {
     throw new Error(`Tarball hygiene: declare global leaked in "${rel}"`)
+  }
+  const isNodeHelperDts = /^dist\/components\/[^/]+\/(?:vite|assets)\.d\.ts$/.test(rel)
+  const isWorkerDts = /^dist\/components\/[^/]+\/worker\.d\.ts$/.test(rel)
+  if (!isNodeHelperDts && NODE_REFERENCE_RE.test(content)) {
+    throw new Error(`Tarball hygiene: Node type reference leaked in browser "${rel}"`)
+  }
+  if (!isWorkerDts && WORKER_GLOBAL_RE.test(content)) {
+    throw new Error(`Tarball hygiene: WebWorker global leaked in non-worker "${rel}"`)
   }
   const isPublicDts = !rel.startsWith('dist/adapters/') && !rel.startsWith('dist/utils/')
   IMPORT_EXPORT_FROM_RE.lastIndex = 0
@@ -231,30 +320,65 @@ function verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles) 
       throw new Error(`RSC boundary: client entry "${rel}" is missing top-level 'use client'`)
     }
   }
-  console.log('[verify-pack] 2/6 RSC boundaries OK')
+  console.log(
+    `[verify-pack] 2/7 RSC boundaries OK (${clientEntryJsFiles.length} client, ${nonClientToCheck.size} non-client)`
+  )
 }
 
 function verifyNodeEsmSmoke(sandbox) {
   const code = `
     import assert from 'node:assert/strict'
     import { KUMI_THEME_TOKEN_KEYS, createThemeVariables } from '@jeryfan/kumi/themes'
+    import { isSafeViewerUrl, sanitizeHtml, sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
+
     assert.equal(KUMI_THEME_TOKEN_KEYS.accent, '--kumi-accent')
+    assert.equal(KUMI_THEME_TOKEN_KEYS.zModal, '--kumi-z-modal')
     assert.deepEqual(createThemeVariables({ accent: '#000', border: '' }), { '--kumi-accent': '#000' })
+
+    assert.equal(isSafeViewerUrl('https://example.com/a.pdf'), true)
+    assert.equal(isSafeViewerUrl('../docs/guide.md'), true)
+    assert.equal(isSafeViewerUrl('images/photo.png'), true)
+    assert.equal(isSafeViewerUrl('/docs/intro'), true)
+    assert.equal(isSafeViewerUrl('mailto:team@example.com'), true)
+    assert.equal(isSafeViewerUrl('data:image/png;base64,AAAA'), true)
+    assert.equal(isSafeViewerUrl('javascript:alert(1)'), false)
+    assert.equal(isSafeViewerUrl('java&#x09;script:alert(1)'), false)
+    assert.equal(isSafeViewerUrl('//evil.example/x'), false)
+    assert.equal(isSafeViewerUrl('data:image/svg+xml,<svg/>'), false)
+    assert.equal(isSafeViewerUrl('data:text/html,<script>alert(1)</script>'), false)
+
+    const cleanHtml = sanitizeHtml('<p>Hello</p><script>alert(1)</script><a href="javascript:alert(1)" onclick="evil()">link</a>')
+    assert.ok(cleanHtml.includes('<p>Hello</p>'))
+    assert.ok(!cleanHtml.includes('<script'))
+    assert.ok(!cleanHtml.includes('javascript:'))
+    assert.ok(!cleanHtml.includes('onclick'))
+
+    const cleanMd = sanitizeMarkdownHtml('<h2 id="intro">Intro</h2><iframe src="https://evil.example"></iframe><img src="data:image/png;base64,AAAA" alt="ok">')
+    assert.ok(cleanMd.includes('Intro'))
+    assert.ok(!cleanMd.includes('<iframe'))
+    assert.ok(cleanMd.includes('data:image/png;base64,AAAA'))
   `
   runCommand('node', ['--input-type=module', '-e', code], sandbox)
-  console.log('[verify-pack] 3/6 Pure Node ESM smoke OK')
+  console.log('[verify-pack] 3/7 Pure Node ESM smoke OK (themes + viewer/sanitize)')
 }
 
-function verifyTypeScriptMatrix(sandbox, publicJsSubpaths) {
-  const checkFile = join(sandbox, 'consumer.ts')
-  const imports = publicJsSubpaths
-    .map((spec, idx) => `import * as m${idx} from '${spec}'\nvoid m${idx}`)
-    .join('\n')
+function verifyZeroPeerTypeScriptMatrix(sandbox, publicJsSubpaths) {
+  const exportedSet = new Set(publicJsSubpaths)
+  for (const spec of ZERO_PEER_SUBPATHS) {
+    if (!exportedSet.has(spec)) {
+      throw new Error(`Zero-peer TS matrix: expected subpath "${spec}" is missing from exports`)
+    }
+  }
+
+  const checkFile = join(sandbox, 'consumer-zero-peer.ts')
+  const imports = ZERO_PEER_SUBPATHS.map(
+    (spec, idx) => `import * as m${idx} from '${spec}'\nvoid m${idx}`
+  ).join('\n')
   writeFileSync(checkFile, `${imports}\n`)
 
   const tscBin = join(REPO_ROOT, 'node_modules', '.bin', 'tsc')
   for (const mode of TS_MODES) {
-    const tsconfigPath = join(sandbox, `tsconfig.${mode.label}.json`)
+    const tsconfigPath = join(sandbox, `tsconfig.zero-peer.${mode.label}.json`)
     writeFileSync(
       tsconfigPath,
       JSON.stringify(
@@ -269,7 +393,7 @@ function verifyTypeScriptMatrix(sandbox, publicJsSubpaths) {
             skipLibCheck: false,
             jsx: 'react-jsx'
           },
-          include: ['consumer.ts']
+          include: ['consumer-zero-peer.ts']
         },
         null,
         2
@@ -277,7 +401,94 @@ function verifyTypeScriptMatrix(sandbox, publicJsSubpaths) {
     )
     runCommand(tscBin, ['-p', tsconfigPath], sandbox)
   }
-  console.log('[verify-pack] 4/6 Zero-optional-peer TypeScript matrix OK (Node16/NodeNext/Bundler)')
+  console.log(
+    `[verify-pack] 4/7 Zero-optional-peer TypeScript matrix OK (${ZERO_PEER_SUBPATHS.length} subpaths x Node16/NodeNext/Bundler, skipLibCheck: false)`
+  )
+}
+
+function verifyOptionalPeerSandboxes(sandbox, pkgDir, publicJsSubpaths) {
+  const covered = new Set([
+    ...ZERO_PEER_SUBPATHS,
+    ...OPTIONAL_SANDBOXES.map((entry) => entry.specifier)
+  ])
+  for (const spec of publicJsSubpaths) {
+    if (!covered.has(spec)) {
+      throw new Error(
+        `Optional sandbox coverage gap: exported subpath "${spec}" is not covered by ZERO_PEER_SUBPATHS or OPTIONAL_SANDBOXES`
+      )
+    }
+  }
+
+  const tscBin = join(REPO_ROOT, 'node_modules', '.bin', 'tsc')
+
+  for (const [idx, entry] of OPTIONAL_SANDBOXES.entries()) {
+    const subDir = join(sandbox, `opt-${idx}`)
+    const subPkgDir = join(subDir, 'node_modules', '@jeryfan', 'kumi')
+    mkdirSync(dirname(subPkgDir), { recursive: true })
+    cpSync(pkgDir, subPkgDir, { recursive: true })
+    writeFileSync(
+      join(subDir, 'package.json'),
+      JSON.stringify({ name: `kumi-opt-${idx}`, private: true, type: 'module' }, null, 2)
+    )
+
+    if (entry.kind === 'client') {
+      linkDeps(subDir, [...REQUIRED_RUNTIME_LINKS, ...entry.peers])
+    } else {
+      linkDeps(subDir, entry.peers)
+    }
+
+    const consumerFile = join(subDir, 'consumer.ts')
+    writeFileSync(consumerFile, `import * as mod from '${entry.specifier}'\nvoid mod\n`)
+
+    const compilerBase =
+      entry.kind === 'node'
+        ? { lib: ['ES2023'], types: ['node'] }
+        : entry.kind === 'worker'
+          ? { lib: ['ES2023', 'WebWorker'], types: [] }
+          : { lib: ['ES2023', 'DOM', 'DOM.Iterable'], jsx: 'react-jsx' }
+
+    const skipLibCheck = false
+
+    for (const mode of TS_MODES) {
+      const tsconfigPath = join(subDir, `tsconfig.${mode.label}.json`)
+      writeFileSync(
+        tsconfigPath,
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: 'ES2023',
+              ...compilerBase,
+              module: mode.module,
+              moduleResolution: mode.moduleResolution,
+              strict: true,
+              noEmit: true,
+              skipLibCheck
+            },
+            include: ['consumer.ts']
+          },
+          null,
+          2
+        )
+      )
+      runCommand(tscBin, ['-p', tsconfigPath], subDir)
+    }
+
+    if (entry.kind === 'node') {
+      runCommand(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          `import assert from 'node:assert/strict'; import { kumiPdfAssetsPlugin } from '${entry.specifier}'; const plugin = kumiPdfAssetsPlugin(); assert.equal(typeof plugin.name, 'string');`
+        ],
+        subDir
+      )
+    }
+  }
+
+  console.log(
+    `[verify-pack] 5/7 Optional-peer / Node / Worker sandboxes OK (${OPTIONAL_SANDBOXES.length} isolated sandboxes x Node16/NodeNext/Bundler)`
+  )
 }
 
 function verifyTreeShakeBudgets(sandbox) {
@@ -309,7 +520,7 @@ function verifyTreeShakeBudgets(sandbox) {
       `[verify-pack]   - ${budget.label}: ${gzipBytes} B gzip (limit ${budget.maxGzipBytes} B)`
     )
   }
-  console.log('[verify-pack] 5/6 Tree-shaking budgets OK')
+  console.log('[verify-pack] 6/7 Tree-shaking budgets OK')
 }
 
 function verifyTailwindBridgeSmoke(sandbox) {
@@ -343,7 +554,7 @@ function verifyTailwindBridgeSmoke(sandbox) {
   const builtCss = readFileSync(join(assetsDir, cssAsset), 'utf8')
   const stripped = builtCss
     .replace(CSS_COMMENT_RE, '')
-    // Tailwind CSS v4 Preflight emits one [hidden] rule with !important; Kumi's own CSS is strictly 0 !important (also checked in 1/6).
+    // Tailwind CSS v4 Preflight emits one [hidden] rule with !important; Kumi's own CSS is strictly 0 !important (also checked in 1/7).
     .replace(
       /\[hidden\]:where\(:not\(\[hidden=until-found\]\)\)\s*\{\s*display\s*:\s*none\s*!\s*important\s*;?\s*\}/gi,
       ''
@@ -351,31 +562,41 @@ function verifyTailwindBridgeSmoke(sandbox) {
   if (CSS_IMPORTANT_RE.test(stripped)) {
     throw new Error('Tailwind v4 smoke CSS contains unexpected !important')
   }
-  for (const token of ['--kumi-bg', '.kumi-shadcn-bridge', '@layer', '.bg-kumi-surface']) {
+  for (const token of [
+    '--kumi-bg',
+    '--kumi-z-modal',
+    '.kumi-shadcn-bridge',
+    '@layer',
+    '.bg-kumi-surface'
+  ]) {
     if (!builtCss.includes(token)) {
       throw new Error(`Tailwind v4 smoke CSS missing expected token "${token}"`)
     }
   }
-  console.log('[verify-pack] 6/6 Tailwind v4 CSS bridge smoke OK')
+  console.log('[verify-pack] 7/7 Tailwind v4 CSS bridge smoke OK')
 }
 
 function linkRequiredDeps(sandbox) {
-  for (const dep of REQUIRED_RUNTIME_LINKS) {
-    const src = join(REPO_ROOT, 'node_modules', dep)
-    if (!existsSync(src)) {
-      throw new Error(`verify-pack: required link source missing "${src}"`)
-    }
-    const dest = join(sandbox, 'node_modules', dep)
-    mkdirSync(dirname(dest), { recursive: true })
-    if (!existsSync(dest)) {
-      symlinkSync(src, dest, 'dir')
-    }
-  }
+  linkDeps(sandbox, REQUIRED_RUNTIME_LINKS)
   // Link transitive runtime/type deps that pnpm isolates inside node_modules/.pnpm.
   const twSrc = join(REPO_ROOT, 'node_modules', 'tailwindcss')
   const twDest = join(sandbox, 'node_modules', 'tailwindcss')
   if (existsSync(twSrc) && !existsSync(twDest)) {
     symlinkSync(twSrc, twDest, 'dir')
+  }
+}
+
+function linkDeps(targetDir, deps) {
+  for (const dep of deps) {
+    const src = join(REPO_ROOT, 'node_modules', dep)
+    if (!existsSync(src)) {
+      throw new Error(`verify-pack: required link source missing "${src}"`)
+    }
+    const dest = join(targetDir, 'node_modules', dep)
+    mkdirSync(dirname(dest), { recursive: true })
+    if (!existsSync(dest)) {
+      symlinkSync(src, dest, 'dir')
+    }
   }
 }
 

@@ -61,7 +61,19 @@ export const VALID_DOMAINS = new Set(['shell', 'viewers', 'editors', 'ai'])
 
 // Register each real component directory under src/components/<name> -> 'shell' | 'viewers' | 'editors' | 'ai'.
 // Unregistered directories fail B2-unregistered-component instead of silently bypassing domain isolation.
-export const COMPONENT_DOMAINS = new Map()
+export const COMPONENT_DOMAINS = new Map([
+  ['tab-group', 'shell'],
+  ['panel-group', 'shell'],
+  ['viewer', 'viewers'],
+  ['markdown', 'viewers'],
+  ['mermaid', 'viewers'],
+  ['notebook', 'viewers'],
+  ['pdf', 'viewers'],
+  ['docx', 'viewers'],
+  ['slides', 'viewers'],
+  ['spreadsheet', 'viewers'],
+  ['archive', 'viewers']
+])
 
 const CODE_FILE_RE = /\.(?:[cm]?[jt]sx?)$/
 const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/

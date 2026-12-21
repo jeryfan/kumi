@@ -32,6 +32,8 @@
     "src/**/*.spec.tsx",
     "src/test-support",
     "src/**/fixtures",
-    "src/**/test-support"
+    "src/**/test-support",
+    "src/components/*/vite.ts",
+    "src/components/*/worker.ts"
   ]
 }

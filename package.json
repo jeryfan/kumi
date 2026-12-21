@@ -30,6 +30,81 @@
       "types": "./dist/themes/index.d.ts",
       "import": "./dist/themes/index.js"
     },
+    "./tab-group": {
+      "types": "./dist/components/tab-group/index.d.ts",
+      "import": "./dist/components/tab-group/index.js"
+    },
+    "./tab-group/dnd": {
+      "types": "./dist/components/tab-group/dnd/index.d.ts",
+      "import": "./dist/components/tab-group/dnd/index.js"
+    },
+    "./tab-group.css": "./src/components/tab-group/tab-group.css",
+    "./panel-group": {
+      "types": "./dist/components/panel-group/index.d.ts",
+      "import": "./dist/components/panel-group/index.js"
+    },
+    "./panel-group.css": "./src/components/panel-group/panel-group.css",
+    "./viewer": {
+      "types": "./dist/components/viewer/index.d.ts",
+      "import": "./dist/components/viewer/index.js"
+    },
+    "./viewer/sanitize": {
+      "types": "./dist/components/viewer/sanitize.d.ts",
+      "import": "./dist/components/viewer/sanitize.js"
+    },
+    "./viewer.css": "./src/components/viewer/viewer.css",
+    "./markdown": {
+      "types": "./dist/components/markdown/index.d.ts",
+      "import": "./dist/components/markdown/index.js"
+    },
+    "./markdown.css": "./src/components/markdown/markdown.css",
+    "./mermaid": {
+      "types": "./dist/components/mermaid/index.d.ts",
+      "import": "./dist/components/mermaid/index.js"
+    },
+    "./mermaid.css": "./src/components/mermaid/mermaid.css",
+    "./notebook": {
+      "types": "./dist/components/notebook/index.d.ts",
+      "import": "./dist/components/notebook/index.js"
+    },
+    "./notebook.css": "./src/components/notebook/notebook.css",
+    "./pdf": {
+      "types": "./dist/components/pdf/index.d.ts",
+      "import": "./dist/components/pdf/index.js"
+    },
+    "./pdf/vite": {
+      "types": "./dist/components/pdf/vite.d.ts",
+      "import": "./dist/components/pdf/vite.js"
+    },
+    "./pdf.css": "./src/components/pdf/pdf.css",
+    "./docx": {
+      "types": "./dist/components/docx/index.d.ts",
+      "import": "./dist/components/docx/index.js"
+    },
+    "./docx.css": "./src/components/docx/docx.css",
+    "./slides": {
+      "types": "./dist/components/slides/index.d.ts",
+      "import": "./dist/components/slides/index.js"
+    },
+    "./slides/worker": {
+      "types": "./dist/components/slides/worker.d.ts",
+      "import": "./dist/components/slides/worker.js"
+    },
+    "./slides.css": "./src/components/slides/slides.css",
+    "./spreadsheet": {
+      "types": "./dist/components/spreadsheet/index.d.ts",
+      "import": "./dist/components/spreadsheet/index.js"
+    },
+    "./spreadsheet/worker": {
+      "types": "./dist/components/spreadsheet/worker.d.ts",
+      "import": "./dist/components/spreadsheet/worker.js"
+    },
+    "./spreadsheet.css": "./src/components/spreadsheet/spreadsheet.css",
+    "./archive": {
+      "types": "./dist/components/archive/index.d.ts",
+      "import": "./dist/components/archive/index.js"
+    },
+    "./archive.css": "./src/components/archive/archive.css",
     "./tokens.css": "./src/tokens.css",
     "./base.css": "./src/base.css",
     "./styles.css": "./src/styles.css",
@@ -47,16 +122,16 @@
   "scripts": {
     "prepare": "node -e \"const{existsSync}=require('node:fs');const{execFileSync}=require('node:child_process');if(existsSync('.git')){try{execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}}\"",
     "dev": "vite",
-    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && pnpm exec tsc -b --force && pnpm exec vite build",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && pnpm exec tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json --force && pnpm exec vite build",
     "playground:build": "pnpm exec vite build --mode playground",
     "prepack": "pnpm run build",
-    "tsc": "pnpm exec tsc -b --force && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.test.json",
+    "tsc": "pnpm exec tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json --force && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec tsc --noEmit -p tsconfig.test.json",
     "test": "pnpm exec vitest run",
     "test:scripts": "node --test scripts/check-boundaries.test.mjs scripts/check-craft.test.mjs",
     "lint": "pnpm exec oxlint --config .oxlintrc.json --deny-warnings src playground scripts vite.config.ts",
     "lint:fix": "pnpm exec oxlint --config .oxlintrc.json --deny-warnings --fix src playground scripts vite.config.ts",
-    "format": "pnpm exec oxfmt --check src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
-    "format:fix": "pnpm exec oxfmt --write src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
+    "format": "pnpm exec oxfmt --check src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json tsconfig.node.json tsconfig.worker.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
+    "format:fix": "pnpm exec oxfmt --write src playground scripts docs README.md AGENTS.md package.json tsconfig.json tsconfig.app.json tsconfig.test.json tsconfig.node.json tsconfig.worker.json vite.config.ts index.html .oxfmtrc.json .oxlintrc.json",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:craft": "node scripts/check-craft.mjs",
     "verify:pack": "node scripts/verify-pack.mjs",
@@ -68,7 +143,45 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "marked": "^18.0.0",
+    "mermaid": "^13.0.0",
+    "pdfjs-dist": "^6.0.0",
+    "docx-preview": "^0.4.0",
+    "@zip.js/zip.js": "^2.27.0",
+    "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@dnd-kit/core": {
+      "optional": true
+    },
+    "@dnd-kit/sortable": {
+      "optional": true
+    },
+    "@dnd-kit/utilities": {
+      "optional": true
+    },
+    "marked": {
+      "optional": true
+    },
+    "mermaid": {
+      "optional": true
+    },
+    "pdfjs-dist": {
+      "optional": true
+    },
+    "docx-preview": {
+      "optional": true
+    },
+    "@zip.js/zip.js": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@babel/parser": "^7.29.8",
