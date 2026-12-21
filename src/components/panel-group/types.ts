@@ -99,6 +99,7 @@ export interface PanelDropTarget {
 
 export interface PanelGroupLabels {
   readonly resizeHandle: string
+  readonly splitPanel: string
   readonly splitRight: string
   readonly splitDown: string
   readonly splitLeft: string

@@ -419,6 +419,42 @@ export function TabBarBase({
     () => (hoverPreview ? (tabs.find((tab) => tab.id === hoverPreview.tabId) ?? null) : null),
     [hoverPreview, tabs]
   )
+  const hoverPreviewId = `${baseId}-hover-preview`
+  const renderedHoverPreview =
+    hoverPreview && hoverPreviewTab && hoverPreviewRenderer
+      ? hoverPreviewRenderer(hoverPreviewTab)
+      : null
+  const hasRenderedHoverPreview =
+    hoverPreview !== null &&
+    renderedHoverPreview !== null &&
+    renderedHoverPreview !== undefined &&
+    renderedHoverPreview !== false
+
+  const openHoverPreview = useCallback(
+    (tabId: string, target: HTMLElement, isRenaming: boolean, isDragging: boolean) => {
+      if (!hoverPreviewRenderer || isRenaming || isDragging) return
+      const rect = target.getBoundingClientRect()
+      setHoverPreview({
+        tabId,
+        top: orientation === 'vertical' ? rect.top : rect.bottom + 6,
+        left: orientation === 'vertical' ? rect.right + 6 : rect.left
+      })
+    },
+    [hoverPreviewRenderer, orientation]
+  )
+
+  useEffect(() => {
+    if (!hoverPreview) return
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHoverPreview(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [hoverPreview])
 
   const showActionsButton = useMemo(() => {
     if (!activeTab) return false
@@ -457,6 +493,12 @@ export function TabBarBase({
         event.preventDefault()
         event.stopPropagation()
         setKeyboardMenu({ tabId: tab.id, anchor: event.currentTarget })
+        return
+      }
+
+      if (event.key === 'Escape' && hoverPreview !== null) {
+        event.preventDefault()
+        setHoverPreview(null)
         return
       }
 
@@ -513,7 +555,7 @@ export function TabBarBase({
         ctx.activate(targetTab.id)
       }
     },
-    [ctx, dir, orientation, renamingTabId, tabs]
+    [ctx, dir, hoverPreview, orientation, renamingTabId, tabs]
   )
 
   const handleSpacerDoubleClick = useCallback(
@@ -718,6 +760,9 @@ export function TabBarBase({
         aria-disabled={tab.disabled || undefined}
         aria-label={isCompactPinned ? tab.title : undefined}
         tabIndex={tab.id === rovingTabId ? 0 : -1}
+        aria-describedby={
+          hasRenderedHoverPreview && hoverPreview?.tabId === tab.id ? hoverPreviewId : undefined
+        }
         data-slot="tab"
         data-tab-id={tab.id}
         data-active={isActive ? '' : undefined}
@@ -762,10 +807,14 @@ export function TabBarBase({
             startRename(tab)
           }
         }}
-        onFocus={() => {
+        onFocus={(event) => {
           if (!tab.disabled) {
             setFocusedTabId(tab.id)
           }
+          openHoverPreview(tab.id, event.currentTarget, isRenaming, Boolean(dndProps?.isDragging))
+        }}
+        onBlur={() => {
+          setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
         }}
         onKeyDown={(event) => {
           handleTabKeyDown(tab, event)
@@ -774,13 +823,7 @@ export function TabBarBase({
           }
         }}
         onMouseEnter={(event) => {
-          if (!hoverPreviewRenderer || isRenaming || dndProps?.isDragging) return
-          const rect = event.currentTarget.getBoundingClientRect()
-          setHoverPreview({
-            tabId: tab.id,
-            top: orientation === 'vertical' ? rect.top : rect.bottom + 6,
-            left: orientation === 'vertical' ? rect.right + 6 : rect.left
-          })
+          openHoverPreview(tab.id, event.currentTarget, isRenaming, Boolean(dndProps?.isDragging))
         }}
         onMouseLeave={() => {
           setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
@@ -877,11 +920,6 @@ export function TabBarBase({
   )
 
   const listContent = dndIntegration?.wrapList ? dndIntegration.wrapList(rawTabsList) : rawTabsList
-
-  const renderedHoverPreview =
-    hoverPreview && hoverPreviewTab && hoverPreviewRenderer
-      ? hoverPreviewRenderer(hoverPreviewTab)
-      : null
 
   return (
     <div
@@ -1139,15 +1177,13 @@ export function TabBarBase({
         </ContextMenuAdapter>
       ) : null}
 
-      {hoverPreview &&
-      renderedHoverPreview !== null &&
-      renderedHoverPreview !== undefined &&
-      renderedHoverPreview !== false ? (
+      {hasRenderedHoverPreview && hoverPreview ? (
         <PortalAdapter
           unstyled={unstyled}
           className={cx(!unstyled && 'kumi-tab-hover-preview-portal') || undefined}
         >
           <div
+            id={hoverPreviewId}
             role="tooltip"
             data-slot="hover-preview"
             style={{

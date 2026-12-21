@@ -316,17 +316,23 @@ export function createTabController<TMap extends object = Record<string, unknown
     emit(prevCount)
   }
 
-  const pin = (id: string): void => {
+  const pinTabInPlace = (id: string): boolean => {
     const index = tabs.findIndex((tab) => tab.id === id)
-    if (index === -1) return
+    if (index === -1) return false
     const current = tabs[index]
-    if (!current || current.pinned) return
-    const prevCount = tabs.length
+    if (!current || current.pinned) return false
     const updated: TabInstance<unknown> = { ...current, pinned: true, preview: false }
     const without = [...tabs.slice(0, index), ...tabs.slice(index + 1)]
     const pinnedCount = countPinnedTabs(without)
     tabs = [...without.slice(0, pinnedCount), updated, ...without.slice(pinnedCount)]
-    emit(prevCount)
+    return true
+  }
+
+  const pin = (id: string): void => {
+    const prevCount = tabs.length
+    if (pinTabInPlace(id)) {
+      emit(prevCount)
+    }
   }
 
   const unpin = (id: string): void => {
@@ -588,8 +594,10 @@ export function createTabController<TMap extends object = Record<string, unknown
           tabs = [...tabs.slice(0, existingIndex), nextTab, ...tabs.slice(existingIndex + 1)]
         }
         if (input.pinned === true && !nextTab.pinned) {
-          pin(nextTab.id)
-          nextTab = tabs.find((tab) => tab.id === existing.id) ?? nextTab
+          if (pinTabInPlace(nextTab.id)) {
+            mutated = true
+            nextTab = tabs.find((tab) => tab.id === existing.id) ?? nextTab
+          }
         }
         if (!nextTab.disabled && activeId !== nextTab.id) {
           activeId = nextTab.id

@@ -36,7 +36,7 @@ export interface ErasedTabTypeDefinition {
   }) => ReactNode
 }
 
-const REGISTRY_STORE = new WeakMap<object, Map<string, ErasedTabTypeDefinition>>()
+const REGISTRY_STORE = new WeakMap<object, ReadonlyMap<string, ErasedTabTypeDefinition>>()
 
 function eraseDefinition<TMap extends object, K extends keyof TMap & string>(
   definition: TabTypeDefinition<TMap, K>
@@ -122,19 +122,24 @@ function eraseDefinition<TMap extends object, K extends keyof TMap & string>(
 export function createTabRegistry<
   TMap extends object = Record<string, unknown>
 >(): TabRegistry<TMap> {
-  const definitions = new Map<string, ErasedTabTypeDefinition>()
+  return buildTabRegistry<TMap>(new Map())
+}
 
+function buildTabRegistry<TMap extends object>(
+  entries: ReadonlyMap<string, ErasedTabTypeDefinition>
+): TabRegistry<TMap> {
   const registry: TabRegistry<TMap> = {
     register<K extends keyof TMap & string>(
       type: K,
       definition: TabTypeDefinition<TMap, K>
     ): TabRegistry<TMap> {
-      definitions.set(type, eraseDefinition(definition))
-      return registry
+      const nextEntries = new Map(entries)
+      nextEntries.set(type, eraseDefinition(definition))
+      return buildTabRegistry<TMap>(nextEntries)
     }
   }
 
-  REGISTRY_STORE.set(registry, definitions)
+  REGISTRY_STORE.set(registry, entries)
   return registry
 }
 

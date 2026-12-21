@@ -1,7 +1,7 @@
 // Unit tests for createTabRegistry and createTabController (Phases 1–2 DoD).
 import { describe, expect, it, vi } from 'vitest'
 import { createTabController, getTabControllerInternals } from './controller.js'
-import { createTabRegistry } from './registry.js'
+import { createTabRegistry, getTabRegistryDefinition } from './registry.js'
 import type { TabControllerHandle } from './types.js'
 
 interface DemoTabMap {
@@ -394,5 +394,41 @@ describe('createTabRegistry & createTabController', () => {
     unsubscribe()
     controller.setStatus('client', 'idle')
     expect(listener).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps createTabRegistry immutable across register() calls', () => {
+    const base = createTabRegistry<DemoTabMap>().register('file', {
+      title: (p) => p.path,
+      render: () => null
+    })
+    const extended = base.register('settings', {
+      title: () => 'Settings',
+      render: () => null
+    })
+
+    expect(getTabRegistryDefinition(base, 'file')).toBeDefined()
+    expect(getTabRegistryDefinition(base, 'settings')).toBeUndefined()
+    expect(getTabRegistryDefinition(extended, 'file')).toBeDefined()
+    expect(getTabRegistryDefinition(extended, 'settings')).toBeDefined()
+  })
+
+  it('emits only once when open() deduplicates an existing tab and promotes it to pinned', () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'Alpha', pinned: false },
+        { id: 't2', title: 'Beta', pinned: false }
+      ],
+      initialActiveId: 't2'
+    })
+    const listener = vi.fn()
+    controller.subscribe(listener)
+
+    controller.open({ id: 't1', title: 'Alpha', pinned: true })
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    const snap = controller.getSnapshot()
+    expect(snap.activeId).toBe('t1')
+    expect(snap.tabs.find((t) => t.id === 't1')?.pinned).toBe(true)
+    expect(snap.tabs.map((t) => t.id)).toEqual(['t1', 't2'])
   })
 })

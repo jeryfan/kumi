@@ -1018,4 +1018,29 @@ describe('PanelGroup — Phase 3 Drag Docking, Tear-out, External Drop & Respons
     fireEvent.keyDown(getTab('c'), { key: 'Home' })
     expect(document.activeElement).toBe(getTab('a'))
   })
+
+  it('shows the Split panel submenu label in grouped panel header menu', async () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'grouped',
+        activeItemId: 'a',
+        items: [
+          { id: 'a', title: 'Item A' },
+          { id: 'b', title: 'Item B' }
+        ]
+      }
+    })
+
+    render(
+      <PanelGroup
+        controller={ctrl}
+        headerMode="always"
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'More panel actions' }))
+    expect(await screen.findByText('Split panel')).toBeTruthy()
+  })
 })

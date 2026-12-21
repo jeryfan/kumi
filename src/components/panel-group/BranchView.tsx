@@ -1,5 +1,13 @@
 // Recursive N-ary branch layout view orchestrating child nodes and interactive resize handles (internal).
-import { Fragment, useCallback, useRef, type PointerEvent, type ReactNode } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode
+} from 'react'
 import { cx } from '../../utils/index.js'
 import { computePairResize, resolveEffectiveBounds } from './constraints.js'
 import type { PanelControllerInternalBridge } from './controller.js'
@@ -143,6 +151,26 @@ function BranchContainer({
 }: BranchContainerProps): ReactNode {
   const branchElRef = useRef<HTMLDivElement | null>(null)
   const dragDraftRef = useRef<BranchDragDraft | null>(null)
+  const [branchMainPx, setBranchMainPx] = useState(0)
+
+  useEffect(() => {
+    const el = branchElRef.current
+    if (!el) return
+    const measure = () => {
+      const rect = el.getBoundingClientRect()
+      const next = branch.orientation === 'horizontal' ? rect.width : rect.height
+      if (next > 0) {
+        setBranchMainPx((prev) => (prev === next ? prev : next))
+      }
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+    }
+  }, [branch.orientation])
 
   const constraintsList: readonly (PanelConstraints | undefined)[] = branch.children.map((child) =>
     child.type === 'leaf' ? child.constraints : undefined
@@ -172,7 +200,7 @@ function BranchContainer({
     [branch.children]
   )
 
-  const bounds = resolveEffectiveBounds(constraintsList, collapsedList, getBranchMainPx())
+  const bounds = resolveEffectiveBounds(constraintsList, collapsedList, branchMainPx)
 
   return (
     <div

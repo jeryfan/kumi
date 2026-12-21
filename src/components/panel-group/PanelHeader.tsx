@@ -29,6 +29,7 @@ import type {
 
 export const DEFAULT_PANEL_GROUP_LABELS: PanelGroupLabels = {
   resizeHandle: 'Resize panels',
+  splitPanel: 'Split panel',
   splitRight: 'Split right',
   splitDown: 'Split down',
   splitLeft: 'Split left',
@@ -129,7 +130,7 @@ export function PanelHeader({
         builtin.push({
           type: 'submenu',
           id: 'kumi:split-item',
-          label: labels.splitRight,
+          label: labels.splitPanel,
           icon: <Columns2 size={14} />,
           items: [
             {

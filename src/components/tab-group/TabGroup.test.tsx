@@ -660,9 +660,26 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     )
 
     // Hover preview renders inside PortalAdapter.
-    fireEvent.mouseEnter(screen.getByRole('tab', { name: /Alpha File/ }))
+    const alphaTab = screen.getByRole('tab', { name: /Alpha File/ })
+    fireEvent.mouseEnter(alphaTab)
+    const hoverCard = screen.getByTestId('preview-card')
+    expect(hoverCard.textContent).toBe('Preview: Alpha File')
+    const tooltipEl = hoverCard.closest('[role="tooltip"]')
+    expect(tooltipEl?.id).toBeTruthy()
+    expect(alphaTab.getAttribute('aria-describedby')).toBe(tooltipEl?.id)
+    fireEvent.mouseLeave(alphaTab)
+    expect(screen.queryByTestId('preview-card')).toBeNull()
+    expect(alphaTab.getAttribute('aria-describedby')).toBeNull()
+
+    // Focus opens hover preview, Escape closes it, and blur closes it.
+    fireEvent.focus(alphaTab)
     expect(screen.getByTestId('preview-card').textContent).toBe('Preview: Alpha File')
-    fireEvent.mouseLeave(screen.getByRole('tab', { name: /Alpha File/ }))
+    fireEvent.keyDown(alphaTab, { key: 'Escape' })
+    expect(screen.queryByTestId('preview-card')).toBeNull()
+
+    fireEvent.focus(alphaTab)
+    expect(screen.getByTestId('preview-card').textContent).toBe('Preview: Alpha File')
+    fireEvent.blur(alphaTab)
     expect(screen.queryByTestId('preview-card')).toBeNull()
 
     // Overflow dropdown trigger appears and supports search + close + activate.

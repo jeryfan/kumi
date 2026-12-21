@@ -549,7 +549,7 @@ function DeclarativePanelGroup({
     [ref]
   )
 
-  const bounds = resolveEffectiveBounds(constraintsList, collapsedList, getMainPx())
+  const bounds = resolveEffectiveBounds(constraintsList, collapsedList, containerMainPx)
 
   return (
     <div

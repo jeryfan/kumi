@@ -4,6 +4,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode
 } from 'react'
@@ -247,15 +248,26 @@ function PortalEntry({
 }: PortalEntryProps): ReactNode {
   useSyncExternalStore(registry.subscribe, registry.getVersion, registry.getVersion)
 
-  // Stable per-item container ensures React's createPortal NEVER sees a changed containerInfo,
-  // guaranteeing zero unmount/remount while reparenting live DOM across split/tile/group/maximize.
-  const stableContainer = registry.getOrCreateItemContainer(entry.item.id, unstyled)
+  // Stable per-item container created outside render ensures React's createPortal NEVER sees a
+  // changed containerInfo, guaranteeing zero unmount/remount while reparenting live DOM.
+  const [stableContainer, setStableContainer] = useState<HTMLDivElement | null>(null)
   const hostEl = registry.getHost(entry.item.id)
   const parkingEl = registry.getParkingHost()
 
   const contentWrapperRef = useRef<HTMLDivElement | null>(null)
   const panelIdRef = useRef(entry.panel.id)
-  panelIdRef.current = entry.panel.id
+
+  useLayoutEffect(() => {
+    panelIdRef.current = entry.panel.id
+  }, [entry.panel.id])
+
+  useLayoutEffect(() => {
+    const container = registry.getOrCreateItemContainer(entry.item.id, unstyled)
+    if (!container) return
+    container.className = cx(!unstyled && 'kumi-panel-portal-item')
+    registry.attachItemContainer(entry.item.id, container)
+    setStableContainer((prev) => (prev === container ? prev : container))
+  }, [entry.item.id, registry, unstyled])
 
   useLayoutEffect(() => {
     if (!stableContainer) return
@@ -275,6 +287,7 @@ function PortalEntry({
 
   useEffect(() => {
     if (!stableContainer) return undefined
+    registry.attachItemContainer(entry.item.id, stableContainer)
     return () => {
       registry.releaseItemContainer(entry.item.id, stableContainer)
     }
