@@ -1,0 +1,40 @@
+/* Scoped styles for DocxViewer host container inside @layer components.kumi (zero !important). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-docx-viewer {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-docx-scroll-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+  }
+
+  .kumi-docx-zoom-stage {
+    overflow: visible;
+    align-items: flex-start;
+    cursor: auto;
+    user-select: text;
+    touch-action: auto;
+  }
+
+  .kumi-docx-zoom-stage .kumi-zoom-canvas {
+    transform-origin: top center;
+  }
+
+  .kumi-docx-shadow-host {
+    display: block;
+    min-width: 0;
+    margin: 0 auto;
+  }
+}

@@ -1,0 +1,620 @@
+// ZIP archive directory tree browser with Zip-Slip & streaming bomb protection and lazy single-entry onOpenResource extraction.
+import {
+  AlertCircle,
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  Folder,
+  FolderOpen,
+  Lock,
+  Search,
+  X
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import { cx } from '../../utils/index.js'
+import {
+  copyToArrayBuffer,
+  createViewerRegistry,
+  FileViewer,
+  formatBytes,
+  isAbortError,
+  readSourceAsBytes,
+  useViewerFindMatch,
+  useViewerStageControls,
+  useViewerStatus,
+  type StandaloneViewerProps,
+  type ViewerPlugin,
+  type ViewerRenderContext,
+  type ViewerResource
+} from '../viewer/index.js'
+import {
+  extractArchiveEntry,
+  readArchiveIndex,
+  type ArchiveDirectoryIndex,
+  type ArchiveTreeNode,
+  type ExtractedArchiveEntry
+} from './archive.js'
+
+export interface ArchiveViewerOptions {
+  readonly maxUncompressedBytes?: number
+  readonly maxCompressionRatio?: number
+  readonly maxEntryCount?: number
+  readonly maxEntryExtractBytes?: number
+  /** Folder depth expanded by default (defaults to 1, expanding top-level folders). */
+  readonly defaultExpandedDepth?: number
+}
+
+export interface ArchiveViewerProps extends StandaloneViewerProps, ArchiveViewerOptions {}
+
+export interface ArchiveDocumentProps {
+  readonly context: ViewerRenderContext
+  readonly options?: ArchiveViewerOptions
+}
+
+interface ArchiveLoadState {
+  readonly source: ViewerRenderContext['resolvedSource']
+  readonly bytes: Uint8Array | null
+  readonly index: ArchiveDirectoryIndex | null
+  readonly error?: Error
+}
+
+interface FlattenedVisibleNode {
+  readonly node: ArchiveTreeNode
+  readonly depth: number
+  readonly matched: boolean
+}
+
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+
+/**
+ * Standalone ZIP archive browser sharing the full FileViewer chrome, two-stage loading, find bar, and lazy entry extraction.
+ */
+export function ArchiveViewer({
+  source,
+  name = 'archive.zip',
+  size,
+  maxUncompressedBytes,
+  maxCompressionRatio,
+  maxEntryCount,
+  maxEntryExtractBytes,
+  defaultExpandedDepth = 1,
+  ...viewerProps
+}: ArchiveViewerProps): ReactNode {
+  const resource = useMemo<ViewerResource>(
+    () => ({
+      name,
+      mimeType: 'application/zip',
+      extension: 'zip',
+      size,
+      source
+    }),
+    [name, size, source]
+  )
+
+  const options = useMemo<ArchiveViewerOptions>(
+    () => ({
+      maxUncompressedBytes,
+      maxCompressionRatio,
+      maxEntryCount,
+      maxEntryExtractBytes,
+      defaultExpandedDepth
+    }),
+    [
+      defaultExpandedDepth,
+      maxCompressionRatio,
+      maxEntryCount,
+      maxEntryExtractBytes,
+      maxUncompressedBytes
+    ]
+  )
+
+  const registry = useMemo(() => {
+    const plugin: ViewerPlugin = {
+      id: 'kumi:archive-standalone',
+      priority: 20,
+      initialStatus: 'loading',
+      capabilities: {
+        find: true,
+        fullscreen: true
+      },
+      canHandle: () => true,
+      render: (ctx) => <ArchiveDocument context={ctx} options={options} />
+    }
+    return createViewerRegistry().use(plugin)
+  }, [options])
+
+  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+}
+
+/**
+ * Internal ZIP directory tree browser rendered inside FileViewer (used by both ArchiveViewer and archiveViewerPlugin).
+ */
+export function ArchiveDocument({ context, options }: ArchiveDocumentProps): ReactNode {
+  const {
+    resource,
+    resolvedSource,
+    findQuery,
+    findCaseSensitive,
+    onOpenResource,
+    labels,
+    unstyled
+  } = context
+  const stageControls = useViewerStageControls()
+
+  const maxUncompressedBytes = options?.maxUncompressedBytes
+  const maxCompressionRatio = options?.maxCompressionRatio
+  const maxEntryCount = options?.maxEntryCount
+  const maxEntryExtractBytes = options?.maxEntryExtractBytes
+  const defaultExpandedDepth = options?.defaultExpandedDepth ?? 1
+
+  const [loadState, setLoadState] = useState<ArchiveLoadState | null>(null)
+  const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(EMPTY_STRING_SET)
+  const [filterText, setFilterText] = useState('')
+  const [extractingPath, setExtractingPath] = useState<string | null>(null)
+  const [extractError, setExtractError] = useState<string | null>(null)
+  const [selectedEntry, setSelectedEntry] = useState<{
+    readonly node: ArchiveTreeNode
+    readonly extracted?: ExtractedArchiveEntry
+  } | null>(null)
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+
+  const extractAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    const run = async () => {
+      try {
+        const bytes = await readSourceAsBytes(resolvedSource, { signal: controller.signal })
+        if (!active || controller.signal.aborted) return
+
+        const index = await readArchiveIndex(bytes, {
+          maxUncompressedBytes,
+          maxCompressionRatio,
+          maxEntryCount,
+          signal: controller.signal
+        })
+
+        if (!active || controller.signal.aborted) return
+        setLoadState({ source: resolvedSource, bytes, index })
+        setExpandedFolders(collectInitialExpandedFolders(index.tree, defaultExpandedDepth))
+        setExtractError(null)
+        setSelectedEntry(null)
+      } catch (err: unknown) {
+        if (!active || controller.signal.aborted || isAbortError(err)) return
+        // Why: Normalize archive parsing/security errors into Error objects for FileViewer's error state.
+        const error = err instanceof Error ? err : new Error(String(err))
+        setLoadState({ source: resolvedSource, bytes: null, index: null, error })
+      }
+    }
+
+    void run()
+
+    return () => {
+      active = false
+      controller.abort()
+      extractAbortRef.current?.abort()
+      extractAbortRef.current = null
+    }
+  }, [
+    defaultExpandedDepth,
+    maxCompressionRatio,
+    maxEntryCount,
+    maxUncompressedBytes,
+    resolvedSource
+  ])
+
+  const isCurrent = loadState !== null && loadState.source === resolvedSource
+  const archiveBytes = isCurrent ? loadState.bytes : null
+  const archiveIndex = isCurrent ? loadState.index : null
+  const loadError = isCurrent ? loadState.error : undefined
+
+  useViewerStatus(loadError ? 'error' : archiveIndex ? 'ready' : 'loading', loadError)
+
+  const activeQuery = findQuery.length > 0 ? findQuery : filterText.trim()
+  const activeCaseSensitive = findQuery.length > 0 ? findCaseSensitive : false
+
+  const visibleNodes = useMemo<readonly FlattenedVisibleNode[]>(() => {
+    if (!archiveIndex) return []
+    return flattenArchiveTree(archiveIndex.tree, expandedFolders, activeQuery, activeCaseSensitive)
+  }, [activeCaseSensitive, activeQuery, archiveIndex, expandedFolders])
+
+  const matchedPaths = useMemo<readonly string[]>(() => {
+    if (findQuery.length === 0) return []
+    return visibleNodes.filter((item) => item.matched).map((item) => item.node.path)
+  }, [findQuery.length, visibleNodes])
+
+  useEffect(() => {
+    setActiveMatchIdx(0)
+  }, [findQuery, findCaseSensitive, archiveIndex])
+
+  const clampedMatchIdx =
+    matchedPaths.length > 0
+      ? ((activeMatchIdx % matchedPaths.length) + matchedPaths.length) % matchedPaths.length
+      : 0
+  const activeMatchedPath = matchedPaths.length > 0 ? (matchedPaths[clampedMatchIdx] ?? null) : null
+
+  const handleNextMatch = useCallback(() => {
+    if (matchedPaths.length === 0) return
+    setActiveMatchIdx((prev) => (prev + 1) % matchedPaths.length)
+  }, [matchedPaths.length])
+
+  const handlePreviousMatch = useCallback(() => {
+    if (matchedPaths.length === 0) return
+    setActiveMatchIdx((prev) => (prev - 1 + matchedPaths.length) % matchedPaths.length)
+  }, [matchedPaths.length])
+
+  useViewerFindMatch(
+    findQuery.length > 0
+      ? {
+          currentIndex: matchedPaths.length > 0 ? clampedMatchIdx + 1 : 0,
+          totalMatches: matchedPaths.length,
+          onNext: handleNextMatch,
+          onPrevious: handlePreviousMatch
+        }
+      : null
+  )
+
+  const toggleFolder = useCallback((folderPath: string) => {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(folderPath)) {
+        next.delete(folderPath)
+      } else {
+        next.add(folderPath)
+      }
+      return next
+    })
+  }, [])
+
+  const handleActivateFile = useCallback(
+    async (node: ArchiveTreeNode) => {
+      if (!archiveBytes || node.kind !== 'file') {
+        return
+      }
+      extractAbortRef.current?.abort()
+      const controller = new AbortController()
+      extractAbortRef.current = controller
+
+      setExtractingPath(node.path)
+      setExtractError(null)
+
+      try {
+        const extracted = await extractArchiveEntry(archiveBytes, node.path, {
+          maxUncompressedBytes,
+          maxCompressionRatio,
+          maxEntryCount,
+          maxEntryExtractBytes,
+          signal: controller.signal
+        })
+
+        if (controller.signal.aborted) return
+        setExtractingPath(null)
+
+        if (onOpenResource) {
+          const childResource: ViewerResource = {
+            id: `${resource.id ?? resource.name}::${extracted.path}`,
+            name: extracted.name,
+            extension: extracted.extension || undefined,
+            mimeType: extracted.mimeType,
+            size: extracted.bytes.byteLength,
+            source: { kind: 'bytes', bytes: extracted.bytes },
+            meta: {
+              archiveName: resource.name,
+              archivePath: extracted.path
+            }
+          }
+          onOpenResource(childResource)
+        } else {
+          setSelectedEntry({ node, extracted })
+        }
+      } catch (err: unknown) {
+        if (controller.signal.aborted || isAbortError(err)) return
+        // Why: Surface single-entry extraction/security failures inline without crashing the archive tree browser.
+        setExtractingPath(null)
+        setExtractError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [
+      archiveBytes,
+      maxCompressionRatio,
+      maxEntryCount,
+      maxEntryExtractBytes,
+      maxUncompressedBytes,
+      onOpenResource,
+      resource.id,
+      resource.name
+    ]
+  )
+
+  const handleDownloadSelected = useCallback(() => {
+    if (!selectedEntry?.extracted) return
+    const { bytes, mimeType, name } = selectedEntry.extracted
+    const blob = new Blob([copyToArrayBuffer(bytes)], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = name
+    anchor.click()
+    setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 1000)
+  }, [selectedEntry])
+
+  if (!archiveIndex || loadError) {
+    return null
+  }
+
+  const renderTreeBody = () => (
+    <div data-slot="archive-viewer" className={cx(!unstyled && 'kumi-archive-viewer') || undefined}>
+      <div
+        data-slot="archive-header"
+        className={cx(!unstyled && 'kumi-archive-header') || undefined}
+      >
+        <div className={cx(!unstyled && 'kumi-archive-summary') || undefined}>
+          <Archive size={14} aria-hidden="true" />
+          <span>
+            {`${archiveIndex.totalFiles} ${archiveIndex.totalFiles === 1 ? 'file' : 'files'}`}
+            {archiveIndex.totalFolders > 0
+              ? ` · ${archiveIndex.totalFolders} ${archiveIndex.totalFolders === 1 ? 'folder' : 'folders'}`
+              : ''}
+            {` · ${formatBytes(archiveIndex.totalUncompressedBytes)}`}
+          </span>
+        </div>
+
+        <label className={cx(!unstyled && 'kumi-archive-filter') || undefined}>
+          <Search size={13} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Filter archive entries"
+            placeholder="Filter entries..."
+            value={filterText}
+            className={cx(!unstyled && 'kumi-archive-filter-input') || undefined}
+            onChange={(event) => {
+              setFilterText(event.currentTarget.value)
+            }}
+          />
+        </label>
+      </div>
+
+      {extractError ? (
+        <div
+          role="alert"
+          data-slot="archive-extract-error"
+          className={cx(!unstyled && 'kumi-archive-alert') || undefined}
+        >
+          <AlertCircle size={15} aria-hidden="true" />
+          <span>{extractError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            className={cx(!unstyled && 'kumi-archive-alert-close') || undefined}
+            onClick={() => {
+              setExtractError(null)
+            }}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
+      <div
+        role="tree"
+        aria-label={`Archive contents of ${resource.name}`}
+        data-slot="archive-tree"
+        className={cx(!unstyled && 'kumi-archive-tree') || undefined}
+      >
+        {visibleNodes.length === 0 ? (
+          <p className={cx(!unstyled && 'kumi-archive-empty') || undefined}>
+            {activeQuery.length > 0
+              ? 'No archive entries match your filter.'
+              : 'This archive is empty.'}
+          </p>
+        ) : (
+          visibleNodes.map(({ node, depth, matched }) => {
+            const isFolder = node.kind === 'folder'
+            const isExpanded =
+              isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
+            const isExtracting = extractingPath === node.path
+            const isSelected = selectedEntry?.node.path === node.path
+            const isActiveMatch = activeMatchedPath === node.path
+
+            return (
+              <div
+                key={node.path}
+                role="treeitem"
+                aria-expanded={isFolder ? isExpanded : undefined}
+                aria-selected={isSelected || isActiveMatch}
+                aria-level={depth + 1}
+                data-slot="archive-item"
+                data-kind={node.kind}
+                data-path={node.path}
+                data-find-match={matched ? '' : undefined}
+                data-find-active={isActiveMatch ? '' : undefined}
+                className={cx(!unstyled && 'kumi-archive-row') || undefined}
+              >
+                <button
+                  type="button"
+                  disabled={isExtracting}
+                  className={cx(!unstyled && 'kumi-archive-row-btn') || undefined}
+                  style={{ paddingInlineStart: `${10 + depth * 18}px` }}
+                  onClick={() => {
+                    if (isFolder) {
+                      toggleFolder(node.path)
+                    } else {
+                      void handleActivateFile(node)
+                    }
+                  }}
+                >
+                  <span className={cx(!unstyled && 'kumi-archive-chevron') || undefined}>
+                    {isFolder ? (
+                      isExpanded ? (
+                        <ChevronDown size={14} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={14} aria-hidden="true" />
+                      )
+                    ) : null}
+                  </span>
+
+                  <span className={cx(!unstyled && 'kumi-archive-icon') || undefined}>
+                    {isFolder ? (
+                      isExpanded ? (
+                        <FolderOpen size={15} aria-hidden="true" />
+                      ) : (
+                        <Folder size={15} aria-hidden="true" />
+                      )
+                    ) : (
+                      <FileText size={15} aria-hidden="true" />
+                    )}
+                  </span>
+
+                  <span className={cx(!unstyled && 'kumi-archive-name') || undefined}>
+                    {node.name}
+                  </span>
+
+                  {node.encrypted ? (
+                    <span
+                      title="Encrypted entry"
+                      className={cx(!unstyled && 'kumi-archive-badge') || undefined}
+                    >
+                      <Lock size={11} aria-hidden="true" />
+                    </span>
+                  ) : null}
+
+                  <span className={cx(!unstyled && 'kumi-archive-size') || undefined}>
+                    {isExtracting ? 'Extracting...' : formatBytes(node.uncompressedSize)}
+                  </span>
+                </button>
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      {selectedEntry ? (
+        <div
+          data-slot="archive-inspector"
+          className={cx(!unstyled && 'kumi-archive-inspector') || undefined}
+        >
+          <div className={cx(!unstyled && 'kumi-archive-inspector-meta') || undefined}>
+            <strong className={cx(!unstyled && 'kumi-archive-inspector-path') || undefined}>
+              {selectedEntry.node.path}
+            </strong>
+            <span className={cx(!unstyled && 'kumi-archive-inspector-details') || undefined}>
+              {`${formatBytes(selectedEntry.extracted?.bytes.byteLength ?? selectedEntry.node.uncompressedSize)}`}
+              {selectedEntry.extracted ? ` · ${selectedEntry.extracted.mimeType}` : ''}
+            </span>
+          </div>
+          {selectedEntry.extracted ? (
+            <button
+              type="button"
+              className={cx(!unstyled && 'kumi-viewer-action-btn') || undefined}
+              onClick={handleDownloadSelected}
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>{labels.download}</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+
+  if (stageControls.fullscreenOpen) {
+    return (
+      <ModalOverlayAdapter
+        open={stageControls.fullscreenOpen}
+        onOpenChange={stageControls.setFullscreenOpen}
+        title={resource.name}
+        unstyled={unstyled}
+        popupClassName={cx(!unstyled && 'kumi-archive-modal-popup') || undefined}
+        viewportClassName={cx(!unstyled && 'kumi-lightbox-viewport') || undefined}
+      >
+        <div
+          data-slot="archive-fullscreen-header"
+          className={cx(!unstyled && 'kumi-lightbox-header') || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>
+            {resource.name}
+          </span>
+          <IconButtonAdapter
+            label={labels.exitFullscreen}
+            icon={<X size={16} />}
+            unstyled={unstyled}
+            onClick={() => {
+              stageControls.setFullscreenOpen(false)
+            }}
+          />
+        </div>
+        <div className={cx(!unstyled && 'kumi-archive-fullscreen-body') || undefined}>
+          {renderTreeBody()}
+        </div>
+      </ModalOverlayAdapter>
+    )
+  }
+
+  return renderTreeBody()
+}
+
+function collectInitialExpandedFolders(
+  nodes: readonly ArchiveTreeNode[],
+  maxDepth: number
+): ReadonlySet<string> {
+  const expanded = new Set<string>()
+  const walk = (list: readonly ArchiveTreeNode[], depth: number) => {
+    if (depth >= maxDepth) return
+    for (const node of list) {
+      if (node.kind === 'folder') {
+        expanded.add(node.path)
+        walk(node.children, depth + 1)
+      }
+    }
+  }
+  walk(nodes, 0)
+  return expanded
+}
+
+function flattenArchiveTree(
+  nodes: readonly ArchiveTreeNode[],
+  expandedFolders: ReadonlySet<string>,
+  query: string,
+  caseSensitive: boolean
+): readonly FlattenedVisibleNode[] {
+  const result: FlattenedVisibleNode[] = []
+  const hasQuery = query.length > 0
+  const needle = caseSensitive ? query : query.toLowerCase()
+
+  const matchesNode = (node: ArchiveTreeNode): boolean => {
+    if (!hasQuery) return false
+    const haystack = caseSensitive ? node.path : node.path.toLowerCase()
+    return haystack.includes(needle)
+  }
+
+  const subtreeHasMatch = (node: ArchiveTreeNode): boolean => {
+    if (matchesNode(node)) return true
+    for (const child of node.children) {
+      if (subtreeHasMatch(child)) return true
+    }
+    return false
+  }
+
+  const visit = (list: readonly ArchiveTreeNode[], depth: number) => {
+    for (const node of list) {
+      const matched = matchesNode(node)
+      if (hasQuery && !matched && !subtreeHasMatch(node)) {
+        continue
+      }
+      result.push({ node, depth, matched })
+      if (node.kind === 'folder' && (hasQuery || expandedFolders.has(node.path))) {
+        visit(node.children, depth + 1)
+      }
+    }
+  }
+
+  visit(nodes, 0)
+  return result
+}

@@ -1,0 +1,430 @@
+// Unit tests for DocxViewer, docxViewerPlugin, and streaming ZIP preflight/sanitization using real @zip.js/zip.js archives.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  TextReader,
+  TextWriter,
+  Uint8ArrayReader,
+  Uint8ArrayWriter,
+  ZipReader,
+  ZipWriter
+} from '@zip.js/zip.js'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+import {
+  assertSafeZipEntryPath,
+  DocxPreflightError,
+  DocxViewer,
+  docxViewerPlugin,
+  preflightAndSanitizeDocxZip
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+})
+
+const CONTENT_TYPES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`
+
+const ROOT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+
+function buildDocumentXml(paragraphs: readonly string[]): string {
+  const body = paragraphs
+    .map(
+      (text) =>
+        `<w:p><w:r><w:t>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</w:t></w:r></w:p>`
+    )
+    .join('')
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>${body}</w:body>
+</w:document>`
+}
+
+async function buildZipArchive(
+  entries: ReadonlyArray<{
+    readonly name: string
+    readonly content: string | Uint8Array
+    readonly level?: number
+  }>
+): Promise<Uint8Array> {
+  const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+  for (const entry of entries) {
+    const reader =
+      typeof entry.content === 'string'
+        ? new TextReader(entry.content)
+        : new Uint8ArrayReader(entry.content)
+    await writer.add(entry.name, reader, { level: entry.level ?? 6 })
+  }
+  return await writer.close()
+}
+
+async function buildMinimalDocx(
+  options: {
+    readonly paragraphs?: readonly string[]
+    readonly documentRelsXml?: string
+    readonly documentXmlOverride?: string
+    readonly extraEntries?: ReadonlyArray<{
+      readonly name: string
+      readonly content: string | Uint8Array
+      readonly level?: number
+    }>
+  } = {}
+): Promise<Uint8Array> {
+  const entries: Array<{
+    readonly name: string
+    readonly content: string | Uint8Array
+    readonly level?: number
+  }> = [
+    { name: '[Content_Types].xml', content: CONTENT_TYPES_XML },
+    { name: '_rels/.rels', content: ROOT_RELS_XML },
+    {
+      name: 'word/document.xml',
+      content:
+        options.documentXmlOverride ??
+        buildDocumentXml(options.paragraphs ?? ['Hello Kumi DOCX', 'Second Kumi paragraph'])
+    }
+  ]
+
+  if (options.documentRelsXml) {
+    entries.push({ name: 'word/_rels/document.xml.rels', content: options.documentRelsXml })
+  }
+  if (options.extraEntries) {
+    entries.push(...options.extraEntries)
+  }
+
+  return await buildZipArchive(entries)
+}
+
+describe('preflightAndSanitizeDocxZip security defenses', () => {
+  it('blocks streaming ZIP bombs exceeding compression ratio and uncompressed byte limits', async () => {
+    // 256 KiB of repeated bytes compresses to a few hundred bytes -> ratio well above 100:1.
+    const bombPayload = 'A'.repeat(256 * 1024)
+    const ratioBombZip = await buildZipArchive([
+      { name: 'word/bomb.txt', content: bombPayload, level: 9 }
+    ])
+
+    await expect(
+      preflightAndSanitizeDocxZip(ratioBombZip, {
+        maxCompressionRatio: 50,
+        ratioCheckMinBytes: 32 * 1024,
+        maxUncompressedBytes: 10 * 1024 * 1024
+      })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof DocxPreflightError && err.code === 'COMPRESSION_RATIO_EXCEEDED'
+    )
+
+    // Uncompressed total byte cap catches archives that stay under compression ratio (level 0 stored).
+    const largeStored = new Uint8Array(40 * 1024)
+    for (let i = 0; i < largeStored.length; i += 1) {
+      largeStored[i] = (i * 31) & 0xff
+    }
+    const sizeBombZip = await buildZipArchive([
+      { name: 'word/media/data.bin', content: largeStored, level: 0 }
+    ])
+
+    await expect(
+      preflightAndSanitizeDocxZip(sizeBombZip, {
+        maxUncompressedBytes: 16 * 1024
+      })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof DocxPreflightError && err.code === 'UNCOMPRESSED_SIZE_EXCEEDED'
+    )
+  })
+
+  it('rejects archives exceeding maxEntryCount', async () => {
+    const entries = Array.from({ length: 6 }, (_, idx) => ({
+      name: `word/part-${idx}.txt`,
+      content: 'ok'
+    }))
+    const zip = await buildZipArchive(entries)
+
+    await expect(preflightAndSanitizeDocxZip(zip, { maxEntryCount: 4 })).rejects.toSatisfy(
+      (err: unknown) => err instanceof DocxPreflightError && err.code === 'TOO_MANY_ENTRIES'
+    )
+  })
+
+  it('rejects Zip-Slip traversal, absolute, UNC, drive-letter, and NUL-byte paths', async () => {
+    const maliciousPaths = [
+      '../evil.xml',
+      'word/../../etc/passwd',
+      '/etc/passwd',
+      '\\\\unc\\share\\file.xml',
+      'C:\\windows\\win.ini',
+      'word/doc\0.xml'
+    ]
+
+    for (const badPath of maliciousPaths) {
+      expect(() => assertSafeZipEntryPath(badPath)).toThrow(DocxPreflightError)
+    }
+
+    const zipSlipArchive = await buildZipArchive([{ name: '../evil.xml', content: '<root/>' }])
+    await expect(preflightAndSanitizeDocxZip(zipSlipArchive)).rejects.toSatisfy(
+      (err: unknown) => err instanceof DocxPreflightError && err.code === 'ZIP_SLIP'
+    )
+  })
+
+  it('rejects XML <!DOCTYPE> and <!ENTITY> declarations (Billion Laughs / XXE)', async () => {
+    const xxeDocx = await buildMinimalDocx({
+      documentXmlOverride: `<?xml version="1.0"?>
+<!DOCTYPE foo [
+  <!ENTITY lol "lol">
+  <!ENTITY lol2 "&lol;&lol;">
+]>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>`
+    })
+
+    await expect(preflightAndSanitizeDocxZip(xxeDocx)).rejects.toSatisfy(
+      (err: unknown) => err instanceof DocxPreflightError && err.code === 'FORBIDDEN_XML'
+    )
+
+    const entityOnlyDocx = await buildMinimalDocx({
+      documentXmlOverride: `<?xml version="1.0"?><!ENTITY xxe SYSTEM "file:///etc/passwd"><w:document/>`
+    })
+
+    await expect(preflightAndSanitizeDocxZip(entityOnlyDocx)).rejects.toSatisfy(
+      (err: unknown) => err instanceof DocxPreflightError && err.code === 'FORBIDDEN_XML'
+    )
+  })
+
+  it('strips TargetMode="External" tracking pixel images and unsafe hyperlinks from word/_rels/*.rels before docx-preview', async () => {
+    const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdTrack" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://tracker.evil.example/pixel.png" TargetMode="External"/>
+  <Relationship Id="rIdJs" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="javascript:alert(1)" TargetMode="External"/>
+  <Relationship Id="rIdSafeLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/docs" TargetMode="External"/>
+  <Relationship Id="rIdLocalImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>
+</Relationships>`
+
+    const docxBytes = await buildMinimalDocx({ documentRelsXml: relsXml })
+    const result = await preflightAndSanitizeDocxZip(docxBytes)
+
+    expect(result.strippedExternalRelationships).toBe(2)
+
+    // Inspect the repackaged ZIP to prove tracking pixel & javascript: link were removed prior to DOM mount.
+    const reader = new ZipReader(new Uint8ArrayReader(result.sanitizedBytes), {
+      useWebWorkers: false
+    })
+    try {
+      const entries = await reader.getEntries()
+      const relsEntry = entries.find((entry) => entry.filename === 'word/_rels/document.xml.rels')
+      expect(relsEntry).toBeDefined()
+      expect(relsEntry?.directory).toBe(false)
+      if (relsEntry && !relsEntry.directory) {
+        const sanitizedRelsText = await relsEntry.getData(new TextWriter(), {
+          useWebWorkers: false
+        })
+        expect(sanitizedRelsText).not.toContain('tracker.evil.example')
+        expect(sanitizedRelsText).not.toContain('javascript:')
+        expect(sanitizedRelsText).toContain('https://example.com/docs')
+        expect(sanitizedRelsText).toContain('media/logo.png')
+      }
+    } finally {
+      await reader.close()
+    }
+  })
+})
+
+describe('DocxViewer and docxViewerPlugin', () => {
+  it('renders DOCX strictly inside Shadow DOM without leaking styles into document.head and supports in-shadow find', async () => {
+    const docxBytes = await buildMinimalDocx({
+      paragraphs: ['Quarterly Kumi Summary', 'Kumi Shadow Isolation Verified']
+    })
+    const originalBuffer = docxBytes.slice().buffer
+    const headStylesBefore = document.head.querySelectorAll('style').length
+    const rootRef = createRef<HTMLDivElement>()
+
+    const { container } = render(
+      <DocxViewer
+        ref={rootRef}
+        data-testid="docx-standalone"
+        source={{ kind: 'bytes', bytes: originalBuffer }}
+        name="summary.docx"
+      />
+    )
+
+    const root = screen.getByTestId('docx-standalone')
+    expect(rootRef.current).toBe(root)
+    expect(root.hasAttribute('data-kumi-scope')).toBe(true)
+
+    await waitFor(() => {
+      expect(root.getAttribute('data-viewer-status')).toBe('ready')
+    })
+
+    // Caller ArrayBuffer must never be neutered.
+    expect(originalBuffer.byteLength).toBe(docxBytes.byteLength)
+
+    // Styles injected by docx-preview stay inside the ShadowRoot and never leak into document.head.
+    expect(document.head.querySelectorAll('style').length).toBe(headStylesBefore)
+
+    const shadowHost = container.querySelector('[data-slot="docx-shadow-host"]')
+    expect(shadowHost).not.toBeNull()
+    const shadowRoot = shadowHost?.shadowRoot
+    expect(shadowRoot).not.toBeNull()
+    expect(shadowRoot?.textContent).toContain('Quarterly Kumi Summary')
+    expect(shadowRoot?.textContent).toContain('Kumi Shadow Isolation Verified')
+    expect(shadowRoot?.querySelectorAll('style').length).toBeGreaterThanOrEqual(1)
+
+    // In-shadow find via ViewerFindBar highlights matches inside ShadowRoot and cycles active match.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByPlaceholderText('Find...')
+    fireEvent.change(findInput, { target: { value: 'kumi' } })
+
+    await waitFor(() => {
+      expect(screen.getByText('1 / 2')).toBeTruthy()
+    })
+
+    const marks = shadowRoot?.querySelectorAll('mark[data-kumi-find-mark]')
+    expect(marks?.length).toBe(2)
+    expect(marks?.[0]?.hasAttribute('data-active')).toBe(true)
+    expect(marks?.[1]?.hasAttribute('data-active')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    await waitFor(() => {
+      expect(screen.getByText('2 / 2')).toBeTruthy()
+    })
+    expect(marks?.[0]?.hasAttribute('data-active')).toBe(false)
+    expect(marks?.[1]?.hasAttribute('data-active')).toBe(true)
+  })
+
+  it('transitions to error state when given a malicious DOCX containing XML DOCTYPE', async () => {
+    const evilDocx = await buildMinimalDocx({
+      documentXmlOverride: '<?xml version="1.0"?><!DOCTYPE bomb><w:document/>'
+    })
+
+    render(<DocxViewer source={{ kind: 'bytes', bytes: evilDocx }} name="evil.docx" />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('DOCTYPE')
+  })
+
+  it('exposes docxViewerPlugin with initialStatus="loading" and integrates with FileViewer', async () => {
+    const plugin = docxViewerPlugin()
+    expect(plugin.id).toBe('kumi:docx')
+    expect(plugin.initialStatus).toBe('loading')
+    expect(plugin.capabilities).toEqual({
+      zoom: true,
+      find: true,
+      fullscreen: true
+    })
+    expect(
+      plugin.canHandle({
+        name: 'proposal.docx',
+        source: { kind: 'bytes', bytes: new Uint8Array() }
+      })
+    ).toBe(true)
+    expect(
+      plugin.canHandle({
+        name: 'upload',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        source: { kind: 'bytes', bytes: new Uint8Array() }
+      })
+    ).toBe(true)
+    expect(
+      plugin.canHandle({ name: 'report.pdf', source: { kind: 'bytes', bytes: new Uint8Array() } })
+    ).toBe(false)
+
+    const docxBytes = await buildMinimalDocx({ paragraphs: ['Plugin rendered content'] })
+    const registry = createViewerRegistry().use(plugin)
+    const { container } = render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'proposal.docx',
+          source: { kind: 'bytes', bytes: docxBytes }
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      const host = container.querySelector('[data-slot="docx-shadow-host"]')
+      expect(host?.shadowRoot?.textContent).toContain('Plugin rendered content')
+    })
+  })
+
+  it('honors unstyled mode and aborts cleanly when switching resources mid-flight', async () => {
+    const firstDocx = await buildMinimalDocx({ paragraphs: ['Stale first DOCX'] })
+    const secondDocx = await buildMinimalDocx({ paragraphs: ['Fresh second DOCX'] })
+
+    let abortObserved = false
+    let resolveFirst:
+      | ((value: { readonly kind: 'bytes'; readonly bytes: Uint8Array }) => void)
+      | undefined
+
+    const { rerender, container } = render(
+      <DocxViewer
+        data-testid="docx-unstyled"
+        unstyled
+        source={{
+          kind: 'loader',
+          load: (signal) =>
+            new Promise((resolve) => {
+              signal.addEventListener('abort', () => {
+                abortObserved = true
+              })
+              resolveFirst = resolve
+            })
+        }}
+        name="first.docx"
+      />
+    )
+
+    const root = screen.getByTestId('docx-unstyled')
+    expect(root.hasAttribute('data-kumi-scope')).toBe(false)
+
+    rerender(
+      <DocxViewer
+        data-testid="docx-unstyled"
+        unstyled
+        source={{ kind: 'bytes', bytes: secondDocx }}
+        name="second.docx"
+      />
+    )
+
+    expect(abortObserved).toBe(true)
+    resolveFirst?.({ kind: 'bytes', bytes: firstDocx })
+
+    await waitFor(() => {
+      const host = container.querySelector('[data-slot="docx-shadow-host"]')
+      expect(host?.shadowRoot?.textContent).toContain('Fresh second DOCX')
+      expect(host?.shadowRoot?.textContent).not.toContain('Stale first DOCX')
+    })
+
+    expect(container.querySelector('.kumi-docx-viewer')).toBeNull()
+  })
+
+  it('keeps in-page #bookmark hyperlinks without adding target="_blank"', async () => {
+    const bookmarkDocx = await buildMinimalDocx({
+      documentXmlOverride: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:hyperlink w:anchor="section1">
+        <w:r><w:t>Jump to Section 1</w:t></w:r>
+      </w:hyperlink>
+    </w:p>
+  </w:body>
+</w:document>`
+    })
+
+    const { container } = render(
+      <DocxViewer source={{ kind: 'bytes', bytes: bookmarkDocx }} name="bookmarks.docx" />
+    )
+
+    await waitFor(() => {
+      const host = container.querySelector('[data-slot="docx-shadow-host"]')
+      const anchor = host?.shadowRoot?.querySelector('a[href="#section1"]')
+      expect(anchor).not.toBeNull()
+      expect(anchor?.getAttribute('target')).toBeNull()
+    })
+  })
+})

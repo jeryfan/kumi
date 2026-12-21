@@ -1,0 +1,177 @@
+/* Scoped styles for PdfViewer canvas pages, selectable text layer, page controls, and rail tabs inside @layer components.kumi (zero !important). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-pdf-viewer {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-pdf-page-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-pdf-page-input-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-pdf-page-input {
+    width: 52px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-bg);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    text-align: center;
+    outline: none;
+  }
+
+  .kumi-pdf-page-input:focus {
+    border-color: var(--kumi-accent);
+  }
+
+  .kumi-pdf-page-count {
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-pdf-scroll-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px;
+  }
+
+  .kumi-pdf-zoom-stage {
+    overflow: visible;
+    align-items: flex-start;
+    cursor: auto;
+    user-select: text;
+    touch-action: auto;
+  }
+
+  .kumi-pdf-zoom-stage .kumi-zoom-canvas {
+    transform-origin: top center;
+  }
+
+  .kumi-pdf-page-stack {
+    position: relative;
+    margin: 0 auto;
+  }
+
+  .kumi-pdf-page {
+    position: relative;
+    background-color: #ffffff;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    box-shadow: var(--kumi-shadow-sm);
+    overflow: hidden;
+  }
+
+  .kumi-pdf-page[data-current] {
+    border-color: var(--kumi-border-strong);
+  }
+
+  .kumi-pdf-canvas {
+    display: block;
+  }
+
+  .kumi-pdf-text-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    line-height: 1;
+    user-select: text;
+    color: transparent;
+  }
+
+  .kumi-pdf-text-span {
+    position: absolute;
+    white-space: pre;
+    transform-origin: 0 0;
+    color: transparent;
+  }
+
+  .kumi-pdf-text-span::selection {
+    background-color: color-mix(in srgb, var(--kumi-info) 30%, transparent);
+    color: transparent;
+  }
+
+  .kumi-pdf-rail {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .kumi-pdf-rail-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+    flex-shrink: 0;
+  }
+
+  .kumi-pdf-rail-tab {
+    flex: 1 1 0;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-pdf-rail-tab:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-pdf-rail-tab[data-active] {
+    border-color: var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-pdf-thumbnail-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  .kumi-pdf-thumbnail-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+}

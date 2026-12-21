@@ -1,0 +1,433 @@
+// Unit and integration tests for SpreadsheetViewer, spreadsheetViewerPlugin, parseSpreadsheet, and createSpreadsheetWorkerHandler (never imports worker.ts).
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
+import {
+  columnIndexToLabel,
+  createSheetLookup,
+  createSpreadsheetWorkerHandler,
+  parseDelimitedSpreadsheet,
+  parseSpreadsheet,
+  parseXlsx,
+  SpreadsheetParseError,
+  SpreadsheetViewer,
+  spreadsheetViewerPlugin,
+  type SpreadsheetWorkerRequest,
+  type SpreadsheetWorkerResponse
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+async function buildZipArchive(
+  entries: ReadonlyArray<readonly [path: string, content: string]>
+): Promise<Uint8Array<ArrayBuffer>> {
+  const writer = new Uint8ArrayWriter()
+  const zip = new ZipWriter(writer, { useWebWorkers: false })
+  for (const [path, content] of entries) {
+    await zip.add(path, new TextReader(content), { useWebWorkers: false })
+  }
+  await zip.close()
+  return writer.getData()
+}
+
+async function createSampleXlsx(): Promise<Uint8Array<ArrayBuffer>> {
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+      <sheets>
+        <sheet name="Summary" sheetId="1" r:id="rId1"/>
+        <sheet name="Details" sheetId="2" r:id="rId2"/>
+      </sheets>
+    </workbook>`
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+      <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+    </Relationships>`
+
+  const sharedStringsXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <si><t>Product</t></si>
+      <si><t>Active</t></si>
+      <si><r><t>Kumi </t></r><r><t>Grid</t></r></si>
+    </sst>`
+
+  const sheet1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetData>
+        <row r="1">
+          <c r="A1" t="s"><v>0</v></c>
+          <c r="B1" t="s"><v>1</v></c>
+          <c r="C1" t="inlineStr"><is><t>Revenue</t></is></c>
+        </row>
+        <row r="2">
+          <c r="A2" t="s"><v>2</v></c>
+          <c r="B2" t="b"><v>1</v></c>
+          <c r="C2"><f>SUM(100,250)</f><v>350</v></c>
+          <c r="AA2" t="str"><v>FarColumn</v></c>
+        </row>
+      </sheetData>
+    </worksheet>`
+
+  const sheet2Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetData>
+        <row r="1">
+          <c r="A1" t="inlineStr"><is><t>Region</t></is></c>
+          <c r="B1" t="inlineStr"><is><t>Units</t></is></c>
+        </row>
+        <row r="2">
+          <c r="A2" t="inlineStr"><is><t>APAC</t></is></c>
+          <c r="B2"><v>980</v></c>
+        </row>
+      </sheetData>
+    </worksheet>`
+
+  return buildZipArchive([
+    ['xl/workbook.xml', workbookXml],
+    ['xl/_rels/workbook.xml.rels', relsXml],
+    ['xl/sharedStrings.xml', sharedStringsXml],
+    ['xl/worksheets/sheet1.xml', sheet1Xml],
+    ['xl/worksheets/sheet2.xml', sheet2Xml]
+  ])
+}
+
+class MockSpreadsheetWorker {
+  terminated = false
+  transferredBuffers: ArrayBuffer[] = []
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>()
+  private readonly autoRespond: boolean
+
+  constructor(options: { readonly autoRespond?: boolean } = {}) {
+    this.autoRespond = options.autoRespond ?? true
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    let set = this.listeners.get(type)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(type, set)
+    }
+    set.add(listener)
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(listener)
+  }
+
+  postMessage(message: SpreadsheetWorkerRequest, transfer?: Transferable[]): void {
+    if (transfer) {
+      for (const item of transfer) {
+        if (item instanceof ArrayBuffer) {
+          this.transferredBuffers.push(item)
+        }
+      }
+    }
+    if (!this.autoRespond) {
+      return
+    }
+    const handler = createSpreadsheetWorkerHandler((response: SpreadsheetWorkerResponse) => {
+      if (this.terminated) return
+      for (const fn of this.listeners.get('message') ?? []) {
+        fn({ data: response })
+      }
+    })
+    void handler(message)
+  }
+
+  terminate(): void {
+    this.terminated = true
+  }
+}
+
+describe('parseSpreadsheet, parseXlsx, and createSpreadsheetWorkerHandler', () => {
+  it('parses multi-sheet XLSX with sharedStrings, inlineStr, booleans, formula cached values, and AA refs', async () => {
+    const xlsx = await createSampleXlsx()
+    const workbook = await parseXlsx(xlsx)
+
+    expect(workbook.format).toBe('xlsx')
+    expect(workbook.sheets).toHaveLength(2)
+    expect(columnIndexToLabel(0)).toBe('A')
+    expect(columnIndexToLabel(25)).toBe('Z')
+    expect(columnIndexToLabel(26)).toBe('AA')
+
+    const summary = workbook.sheets[0]
+    expect(summary?.name).toBe('Summary')
+    expect(summary?.rowCount).toBe(2)
+    expect(summary?.colCount).toBe(27)
+    expect(summary?.rows[0]?.cells).toEqual([
+      [0, 'Product'],
+      [1, 'Active'],
+      [2, 'Revenue']
+    ])
+    expect(summary?.rows[1]?.cells).toEqual([
+      [0, 'Kumi Grid'],
+      [1, 'TRUE'],
+      [2, '350'],
+      [26, 'FarColumn']
+    ])
+    expect(summary?.columnWidths).toHaveLength(27)
+
+    const details = workbook.sheets[1]
+    expect(details?.name).toBe('Details')
+    expect(details?.rows[1]?.cells).toEqual([
+      [0, 'APAC'],
+      [1, '980']
+    ])
+  })
+
+  it('parses RFC 4180 CSV and TSV with quoted fields, escaped quotes, and embedded newlines', () => {
+    const bomCsv = '\uFEFFName,Score\r\nAlice,99\r\n'
+    const bomWorkbook = parseDelimitedSpreadsheet(bomCsv, ',', 'Scores', 'csv')
+    expect(bomWorkbook.sheets[0]?.rowCount).toBe(2)
+    expect(bomWorkbook.sheets[0]?.rows[0]?.cells).toEqual([
+      [0, 'Name'],
+      [1, 'Score']
+    ])
+
+    // Strict quoted field starting right after delimiter
+    const strictCsv = 'Name,Notes,Score\r\n"Alice ""A""","Line 1\nLine 2",99\r\nBob,"a,b",84\n'
+    const strictWorkbook = parseDelimitedSpreadsheet(strictCsv, ',', 'Scores', 'csv')
+    expect(strictWorkbook.sheets[0]?.rows[1]?.cells).toEqual([
+      [0, 'Alice "A"'],
+      [1, 'Line 1\nLine 2'],
+      [2, '99']
+    ])
+    expect(strictWorkbook.sheets[0]?.rows[2]?.cells).toEqual([
+      [0, 'Bob'],
+      [1, 'a,b'],
+      [2, '84']
+    ])
+
+    const tsv = 'Key\tValue\nalpha\t10\nbeta\t20'
+    const tsvWorkbook = parseDelimitedSpreadsheet(tsv, '\t', 'Data', 'tsv')
+    expect(tsvWorkbook.format).toBe('tsv')
+    expect(tsvWorkbook.sheets[0]?.rows[2]?.cells).toEqual([
+      [0, 'beta'],
+      [1, '20']
+    ])
+  })
+
+  it('defends against prototype pollution for __proto__, constructor, and prototype sheet names and cell values', async () => {
+    const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <sheets>
+          <sheet name="__proto__" sheetId="1" r:id="rId1"/>
+          <sheet name="constructor" sheetId="2" r:id="rId2"/>
+          <sheet name="prototype" sheetId="3" r:id="rId3"/>
+        </sheets>
+      </workbook>`
+    const relsXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/>
+        <Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.xml"/>
+        <Relationship Id="rId3" Type="worksheet" Target="worksheets/sheet3.xml"/>
+      </Relationships>`
+    const sheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetData>
+          <row r="1">
+            <c r="A1" t="inlineStr"><is><t>__proto__</t></is></c>
+            <c r="B1" t="inlineStr"><is><t>constructor</t></is></c>
+            <c r="C1" t="inlineStr"><is><t>prototype</t></is></c>
+          </row>
+        </sheetData>
+      </worksheet>`
+
+    const xlsx = await buildZipArchive([
+      ['xl/workbook.xml', workbookXml],
+      ['xl/_rels/workbook.xml.rels', relsXml],
+      ['xl/worksheets/sheet1.xml', sheetXml],
+      ['xl/worksheets/sheet2.xml', sheetXml],
+      ['xl/worksheets/sheet3.xml', sheetXml]
+    ])
+
+    const workbook = await parseXlsx(xlsx)
+    expect(workbook.sheets.map((s) => s.name)).toEqual(['__proto__', 'constructor', 'prototype'])
+
+    const lookup = createSheetLookup(workbook.sheets)
+    expect(Object.getPrototypeOf(lookup)).toBeNull()
+    expect(lookup['__proto__']?.name).toBe('__proto__')
+    expect(lookup.constructor?.name).toBe('constructor')
+    expect(lookup.prototype?.name).toBe('prototype')
+    expect(({} as Record<string, unknown>).sheets).toBeUndefined()
+  })
+
+  it('rejects ZIP bombs, Zip-Slip paths, and XML DOCTYPE/ENTITY declarations', async () => {
+    const bombSheet = `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${'Z'.repeat(60_000)}</t></is></c></row></sheetData></worksheet>`
+    const bombXlsx = await buildZipArchive([['xl/worksheets/sheet1.xml', bombSheet]])
+
+    await expect(parseXlsx(bombXlsx, { maxUncompressedBytes: 2_048 })).rejects.toThrowError(
+      SpreadsheetParseError
+    )
+    await expect(parseXlsx(bombXlsx, { maxCompressionRatio: 20 })).rejects.toThrowError(
+      /compression ratio/i
+    )
+    await expect(parseXlsx(bombXlsx, { maxEntryCount: 0 })).rejects.toThrowError(/entry count/i)
+
+    const zipSlip = await buildZipArchive([['../../evil.xml', '<worksheet/>']])
+    await expect(parseXlsx(zipSlip)).rejects.toThrowError(/path traversal/i)
+
+    const doctypeXlsx = await buildZipArchive([
+      [
+        'xl/worksheets/sheet1.xml',
+        '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><worksheet/>'
+      ]
+    ])
+    await expect(parseXlsx(doctypeXlsx)).rejects.toThrowError(XmlParseError)
+  })
+
+  it('processes requests through createSpreadsheetWorkerHandler', async () => {
+    const responses: SpreadsheetWorkerResponse[] = []
+    const handle = createSpreadsheetWorkerHandler((msg) => {
+      responses.push(msg)
+    })
+
+    const csvBytes = new TextEncoder().encode('ColA,ColB\n1,2')
+    await handle({
+      id: 42,
+      type: 'parse',
+      format: 'csv',
+      buffer: csvBytes.slice().buffer
+    })
+
+    expect(responses[0]?.type).toBe('result')
+    if (responses[0]?.type === 'result') {
+      expect(responses[0].id).toBe(42)
+      expect(responses[0].workbook.sheets[0]?.rowCount).toBe(2)
+    }
+
+    const emptyCheck = await parseSpreadsheet('', { format: 'csv' })
+    expect(emptyCheck.sheets[0]?.rowCount).toBe(0)
+  })
+})
+
+describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
+  it('renders via injected Worker without neutering caller ArrayBuffer and supports sheet switching', async () => {
+    const xlsx = await createSampleXlsx()
+    const callerBuffer = xlsx.slice().buffer
+    const originalByteLength = callerBuffer.byteLength
+
+    const workers: MockSpreadsheetWorker[] = []
+    const workerFactory = () => {
+      const worker = new MockSpreadsheetWorker({ autoRespond: true })
+      workers.push(worker)
+      // Why: Test double implements Worker message/terminate surface consumed by SpreadsheetViewer.
+      return worker as unknown as Worker
+    }
+
+    const rootRef = createRef<HTMLDivElement>()
+    render(
+      <SpreadsheetViewer
+        ref={rootRef}
+        data-testid="sheet-root"
+        source={{ kind: 'bytes', bytes: callerBuffer }}
+        name="report.xlsx"
+        workerSrc={workerFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    })
+
+    expect(rootRef.current).toBe(screen.getByTestId('sheet-root'))
+    expect(rootRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    // Caller ArrayBuffer must never be neutered and must differ from transferred buffer copy.
+    expect(callerBuffer.byteLength).toBe(originalByteLength)
+    expect(workers[0]?.transferredBuffers[0]).not.toBe(callerBuffer)
+    expect(workers[0]?.terminated).toBe(true)
+
+    // Switch sheets using tab bar
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }))
+    expect(screen.getByText('APAC')).toBeTruthy()
+    expect(screen.getByText('980')).toBeTruthy()
+  })
+
+  it('terminates in-flight Worker on rapid source switch and unmount', async () => {
+    const xlsx = await createSampleXlsx()
+    const workers: MockSpreadsheetWorker[] = []
+    const pendingFactory = () => {
+      const worker = new MockSpreadsheetWorker({ autoRespond: false })
+      workers.push(worker)
+      // Why: Test double simulates an in-flight Worker that stays busy until terminated.
+      return worker as unknown as Worker
+    }
+
+    const { rerender, unmount } = render(
+      <SpreadsheetViewer
+        source={{ kind: 'bytes', bytes: xlsx }}
+        name="a.xlsx"
+        workerSrc={pendingFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(workers).toHaveLength(1)
+    })
+
+    rerender(
+      <SpreadsheetViewer
+        source={{ kind: 'bytes', bytes: xlsx.slice() }}
+        name="b.xlsx"
+        workerSrc={pendingFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(workers).toHaveLength(2)
+    })
+    expect(workers[0]?.terminated).toBe(true)
+
+    unmount()
+    expect(workers[1]?.terminated).toBe(true)
+  })
+
+  it('virtualizes a 5,000-row sheet with small DOM row count and jumps to matching cells on Find', async () => {
+    const lines = ['ID,Label,Amount']
+    for (let i = 1; i <= 5_000; i += 1) {
+      const label = i === 4_000 ? 'NeedleTargetRow' : `RowItem-${i}`
+      lines.push(`${i},${label},${i * 10}`)
+    }
+    const bigCsv = lines.join('\n')
+
+    const registry = createViewerRegistry().use(spreadsheetViewerPlugin())
+    const { container } = render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'transactions.csv',
+          source: { kind: 'text', text: bigCsv }
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('RowItem-1')).toBeTruthy()
+    })
+
+    // Virtualized grid must render only a small window of rows, NOT 5,000 DOM rows.
+    const renderedRows = container.querySelectorAll('[data-slot="spreadsheet-row"]')
+    expect(renderedRows.length).toBeGreaterThan(5)
+    expect(renderedRows.length).toBeLessThan(80)
+    expect(screen.getByText('5,001 rows × 3 cols')).toBeTruthy()
+
+    // Find a cell at row 4,001 (header + 4000) -> virtual viewport jumps and renders it!
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByPlaceholderText('Find...')
+    fireEvent.change(findInput, { target: { value: 'NeedleTargetRow' } })
+
+    await waitFor(() => {
+      expect(screen.getByText('NeedleTargetRow')).toBeTruthy()
+    })
+    expect(screen.getByText('1 / 1')).toBeTruthy()
+  })
+})

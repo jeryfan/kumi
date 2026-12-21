@@ -1,0 +1,750 @@
+// DOCX viewer running streaming ZIP preflight/sanitization, Shadow DOM docx-preview style isolation, zoom, and in-shadow find.
+import { renderAsync } from 'docx-preview'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { cx } from '../../utils/index.js'
+import {
+  copyToArrayBuffer,
+  createViewerRegistry,
+  FileViewer,
+  isAbortError,
+  isSafeViewerUrl,
+  LightboxOverlay,
+  readSourceAsBytes,
+  useViewerFindMatch,
+  useViewerStageControls,
+  useViewerStatus,
+  ZoomableStage,
+  type StandaloneViewerProps,
+  type ViewerPlugin,
+  type ViewerRenderContext,
+  type ViewerResource
+} from '../viewer/index.js'
+import { preflightAndSanitizeDocxZip } from './zipPreflight.js'
+
+export interface DocxViewerOptions {
+  /** Maximum total real decompressed bytes allowed across the DOCX ZIP archive (defaults to 50 MiB). */
+  readonly maxUncompressedBytes?: number
+  /** Maximum allowed decompressed-to-compressed ratio per entry (defaults to 100). */
+  readonly maxCompressionRatio?: number
+  /** Maximum allowed number of entries inside the DOCX ZIP archive (defaults to 2000). */
+  readonly maxEntryCount?: number
+  /** Whether docx-preview wraps pages inside its `.docx-wrapper` container (defaults to true). */
+  readonly inWrapper?: boolean
+  /** Whether docx-preview splits sections into distinct pages (defaults to true). */
+  readonly breakPages?: boolean
+}
+
+export interface DocxViewerProps extends StandaloneViewerProps, DocxViewerOptions {}
+
+export interface DocxDocumentProps {
+  readonly context: ViewerRenderContext
+  readonly options?: DocxViewerOptions
+}
+
+interface DocxRenderState {
+  readonly source: ViewerRenderContext['resolvedSource']
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly renderVersion: number
+  readonly styleHtml: string
+  readonly bodyHtml: string
+  readonly error?: Error
+}
+
+interface ShadowContainers {
+  readonly shadowRoot: ShadowRoot
+  readonly styleContainer: HTMLDivElement
+  readonly bodyContainer: HTMLDivElement
+}
+
+const SHADOW_THEME_STYLES = `
+:host {
+  display: block;
+  box-sizing: border-box;
+  color: var(--kumi-fg, #181a1f);
+  font-family: var(--kumi-font-sans, ui-sans-serif, system-ui, sans-serif);
+}
+
+.kumi-docx-body {
+  display: block;
+  box-sizing: border-box;
+}
+
+.kumi-docx-body .docx-wrapper {
+  background: transparent;
+  padding: 16px;
+}
+
+.kumi-docx-body section.docx {
+  box-shadow: var(--kumi-shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.06));
+  border: 1px solid var(--kumi-border, #e2e5ea);
+  border-radius: var(--kumi-radius-sm, 6px);
+}
+
+mark[data-kumi-find-mark] {
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--kumi-warning, #d97706) 35%, transparent);
+  color: inherit;
+}
+
+mark[data-kumi-find-mark][data-active] {
+  background-color: var(--kumi-warning, #d97706);
+  color: #111317;
+}
+`
+
+const SAFE_DOCX_IMAGE_SRC_RE =
+  /^\s*(?:blob:|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)$/i
+const SAFE_DOCX_CSS_FRAGMENT_RE = /^#[a-zA-Z0-9_.:-]+$/
+const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g
+const CSS_HEX_ESCAPE_RE = /\\([0-9a-fA-F]{1,6})\s?/g
+const CSS_NON_HEX_ESCAPE_RE = /\\([^\r\n\f0-9a-fA-F])/g
+const CSS_AT_RULE_RE = /@(?:import|charset|namespace|font-face)\b[^;{]*(?:;|\{[^{}]*\})?/gi
+
+/**
+ * Standalone DOCX viewer sharing FileViewer chrome, streaming ZIP security preflight,
+ * Shadow DOM style isolation, ZoomableStage, and in-document find.
+ */
+export function DocxViewer({
+  source,
+  name = 'document.docx',
+  size,
+  maxUncompressedBytes,
+  maxCompressionRatio,
+  maxEntryCount,
+  inWrapper = true,
+  breakPages = true,
+  ...viewerProps
+}: DocxViewerProps): ReactNode {
+  const resource = useMemo<ViewerResource>(
+    () => ({
+      name,
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      extension: 'docx',
+      size,
+      source
+    }),
+    [name, size, source]
+  )
+
+  const options = useMemo<DocxViewerOptions>(
+    () => ({
+      maxUncompressedBytes,
+      maxCompressionRatio,
+      maxEntryCount,
+      inWrapper,
+      breakPages
+    }),
+    [breakPages, inWrapper, maxCompressionRatio, maxEntryCount, maxUncompressedBytes]
+  )
+
+  const registry = useMemo(() => {
+    const plugin: ViewerPlugin = {
+      id: 'kumi:docx-standalone',
+      priority: 20,
+      initialStatus: 'loading',
+      capabilities: {
+        zoom: true,
+        find: true,
+        fullscreen: true
+      },
+      canHandle: () => true,
+      render: (ctx) => <DocxDocument context={ctx} options={options} />
+    }
+    return createViewerRegistry().use(plugin)
+  }, [options])
+
+  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+}
+
+/**
+ * Internal DOCX document body rendered inside FileViewer (used by both DocxViewer and docxViewerPlugin).
+ */
+export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode {
+  const {
+    resource,
+    resolvedSource,
+    zoom,
+    setZoom,
+    findQuery,
+    findCaseSensitive,
+    labels,
+    unstyled
+  } = context
+  const stageControls = useViewerStageControls()
+
+  const shadowHostRef = useRef<HTMLDivElement | null>(null)
+  const containersRef = useRef<ShadowContainers | null>(null)
+  const marksRef = useRef<HTMLElement[]>([])
+
+  const [state, setState] = useState<DocxRenderState>({
+    source: resolvedSource,
+    status: 'loading',
+    renderVersion: 0,
+    styleHtml: '',
+    bodyHtml: ''
+  })
+  const [matchCount, setMatchCount] = useState(0)
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+
+  const maxUncompressedBytes = options?.maxUncompressedBytes
+  const maxCompressionRatio = options?.maxCompressionRatio
+  const maxEntryCount = options?.maxEntryCount
+  const inWrapper = options?.inWrapper ?? true
+  const breakPages = options?.breakPages ?? true
+
+  // Preflight, sanitize, render into detached DOM, harden, and atomically mount into ShadowRoot.
+  useEffect(() => {
+    const host = shadowHostRef.current
+    if (!host) return
+
+    const containers = ensureShadowContainers(host)
+    containersRef.current = containers
+
+    const controller = new AbortController()
+    let active = true
+
+    setState((prev) => ({
+      source: resolvedSource,
+      status: 'loading',
+      renderVersion: prev.renderVersion,
+      styleHtml: '',
+      bodyHtml: ''
+    }))
+
+    const run = async () => {
+      const rawBytes = await readSourceAsBytes(resolvedSource, { signal: controller.signal })
+      if (!active || controller.signal.aborted) return
+
+      const isolatedBytes = new Uint8Array(copyToArrayBuffer(rawBytes))
+      const preflight = await preflightAndSanitizeDocxZip(isolatedBytes, {
+        maxUncompressedBytes,
+        maxCompressionRatio,
+        maxEntryCount,
+        signal: controller.signal
+      })
+      if (!active || controller.signal.aborted) return
+
+      const stagingStyle = document.createElement('div')
+      const stagingBody = document.createElement('div')
+      const sanitizedBuffer = copyToArrayBuffer(preflight.sanitizedBytes)
+      await renderAsync(sanitizedBuffer, stagingBody, stagingStyle, {
+        inWrapper,
+        breakPages,
+        useBase64URL: true,
+        ignoreLastRenderedPageBreak: true
+      })
+
+      if (!active || controller.signal.aborted) return
+
+      hardenShadowStyles(stagingStyle)
+      hardenRenderedShadowDom(stagingBody)
+
+      const hardenedStyleHtml = stagingStyle.innerHTML
+      const hardenedBodyHtml = stagingBody.innerHTML
+
+      containers.styleContainer.replaceChildren(...Array.from(stagingStyle.childNodes))
+      containers.bodyContainer.replaceChildren(...Array.from(stagingBody.childNodes))
+
+      setState((prev) => ({
+        source: resolvedSource,
+        status: 'ready',
+        renderVersion: prev.renderVersion + 1,
+        styleHtml: hardenedStyleHtml,
+        bodyHtml: hardenedBodyHtml
+      }))
+    }
+
+    run().catch((err: unknown) => {
+      if (!active || controller.signal.aborted || isAbortError(err)) return
+      containers.styleContainer.replaceChildren()
+      containers.bodyContainer.replaceChildren()
+      const normalized = err instanceof Error ? err : new Error(String(err))
+      setState((prev) => ({
+        source: resolvedSource,
+        status: 'error',
+        renderVersion: prev.renderVersion,
+        styleHtml: '',
+        bodyHtml: '',
+        error: normalized
+      }))
+    })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [
+    breakPages,
+    inWrapper,
+    maxCompressionRatio,
+    maxEntryCount,
+    maxUncompressedBytes,
+    resolvedSource
+  ])
+
+  const isCurrent = state.source === resolvedSource
+  const status = isCurrent ? state.status : 'loading'
+  const loadError = isCurrent ? state.error : undefined
+
+  useViewerStatus(status, loadError)
+
+  // Highlight matching substrings inside the ShadowRoot body container when findQuery changes.
+  useEffect(() => {
+    const containers = containersRef.current
+    if (!containers) return
+
+    clearShadowFindMarks(containers.bodyContainer)
+    marksRef.current = []
+
+    if (status !== 'ready' || findQuery.length === 0) {
+      setMatchCount(0)
+      setActiveMatchIdx(0)
+      return
+    }
+
+    const createdMarks = applyShadowFindMarks(
+      containers.bodyContainer,
+      findQuery,
+      findCaseSensitive
+    )
+    marksRef.current = createdMarks
+    setMatchCount(createdMarks.length)
+    setActiveMatchIdx(0)
+
+    return () => {
+      clearShadowFindMarks(containers.bodyContainer)
+      marksRef.current = []
+    }
+  }, [findCaseSensitive, findQuery, state.renderVersion, status])
+
+  const clampedMatchIdx =
+    matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0
+
+  // Sync active match highlight attribute and scroll the active match into view.
+  useEffect(() => {
+    const marks = marksRef.current
+    for (let i = 0; i < marks.length; i += 1) {
+      const mark = marks[i]
+      if (!mark) continue
+      if (i === clampedMatchIdx) {
+        mark.setAttribute('data-active', '')
+        if (typeof mark.scrollIntoView === 'function') {
+          mark.scrollIntoView({ block: 'nearest' })
+        }
+      } else {
+        mark.removeAttribute('data-active')
+      }
+    }
+  }, [clampedMatchIdx, matchCount])
+
+  const handleNextMatch = useCallback(() => {
+    if (matchCount === 0) return
+    setActiveMatchIdx((prev) => (prev + 1) % matchCount)
+  }, [matchCount])
+
+  const handlePreviousMatch = useCallback(() => {
+    if (matchCount === 0) return
+    setActiveMatchIdx((prev) => (prev - 1 + matchCount) % matchCount)
+  }, [matchCount])
+
+  useViewerFindMatch(
+    findQuery.length > 0
+      ? {
+          currentIndex: matchCount > 0 ? clampedMatchIdx + 1 : 0,
+          totalMatches: matchCount,
+          onNext: handleNextMatch,
+          onPrevious: handlePreviousMatch
+        }
+      : null
+  )
+
+  return (
+    <div data-slot="docx-viewer" className={cx(!unstyled && 'kumi-docx-viewer') || undefined}>
+      <div
+        data-slot="docx-scroll-viewport"
+        className={cx(!unstyled && 'kumi-docx-scroll-viewport') || undefined}
+      >
+        <ZoomableStage
+          zoom={zoom}
+          onZoomChange={setZoom}
+          fitMode={stageControls.fitMode}
+          fitRequestKey={stageControls.fitRequestKey}
+          pannable={false}
+          unstyled={unstyled}
+          className={cx(!unstyled && 'kumi-docx-zoom-stage') || undefined}
+        >
+          <div
+            ref={shadowHostRef}
+            data-slot="docx-shadow-host"
+            className={cx(!unstyled && 'kumi-docx-shadow-host') || undefined}
+          />
+        </ZoomableStage>
+      </div>
+
+      <LightboxOverlay
+        open={stageControls.fullscreenOpen}
+        onOpenChange={stageControls.setFullscreenOpen}
+        title={resource.name}
+        zoom={zoom}
+        onZoomChange={setZoom}
+        labels={labels}
+        unstyled={unstyled}
+      >
+        {stageControls.fullscreenOpen && isCurrent && status === 'ready' ? (
+          <DocxShadowMirror
+            styleHtml={state.styleHtml}
+            bodyHtml={state.bodyHtml}
+            unstyled={unstyled}
+          />
+        ) : null}
+      </LightboxOverlay>
+    </div>
+  )
+}
+
+interface DocxShadowMirrorProps {
+  readonly styleHtml: string
+  readonly bodyHtml: string
+  readonly unstyled: boolean
+}
+
+function DocxShadowMirror({ styleHtml, bodyHtml, unstyled }: DocxShadowMirrorProps): ReactNode {
+  const hostRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const containers = ensureShadowContainers(host)
+    const stagingStyle = document.createElement('div')
+    const stagingBody = document.createElement('div')
+    stagingStyle.innerHTML = styleHtml
+    stagingBody.innerHTML = bodyHtml
+    hardenShadowStyles(stagingStyle)
+    hardenRenderedShadowDom(stagingBody)
+    containers.styleContainer.replaceChildren(...Array.from(stagingStyle.childNodes))
+    containers.bodyContainer.replaceChildren(...Array.from(stagingBody.childNodes))
+  }, [bodyHtml, styleHtml])
+
+  return (
+    <div
+      ref={hostRef}
+      data-slot="docx-shadow-mirror"
+      className={cx(!unstyled && 'kumi-docx-shadow-host') || undefined}
+    />
+  )
+}
+
+function ensureShadowContainers(host: HTMLDivElement): ShadowContainers {
+  const shadowRoot = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
+
+  let themeStyle = shadowRoot.querySelector('style[data-kumi-docx-theme]')
+  if (!themeStyle) {
+    themeStyle = document.createElement('style')
+    themeStyle.setAttribute('data-kumi-docx-theme', '')
+    themeStyle.textContent = SHADOW_THEME_STYLES
+    shadowRoot.appendChild(themeStyle)
+  }
+
+  const existingStyle = shadowRoot.querySelector('div[data-kumi-docx-styles]')
+  let styleContainer: HTMLDivElement
+  if (existingStyle instanceof HTMLDivElement) {
+    styleContainer = existingStyle
+  } else {
+    styleContainer = document.createElement('div')
+    styleContainer.setAttribute('data-kumi-docx-styles', '')
+    shadowRoot.appendChild(styleContainer)
+  }
+
+  const existingBody = shadowRoot.querySelector('div[data-kumi-docx-body]')
+  let bodyContainer: HTMLDivElement
+  if (existingBody instanceof HTMLDivElement) {
+    bodyContainer = existingBody
+  } else {
+    bodyContainer = document.createElement('div')
+    bodyContainer.setAttribute('data-kumi-docx-body', '')
+    bodyContainer.className = 'kumi-docx-body'
+    shadowRoot.appendChild(bodyContainer)
+  }
+
+  return {
+    shadowRoot,
+    styleContainer,
+    bodyContainer
+  }
+}
+
+function hardenShadowStyles(container: HTMLElement): void {
+  for (const link of container.querySelectorAll('link')) {
+    link.remove()
+  }
+  for (const styleEl of container.querySelectorAll('style')) {
+    const rawCss = styleEl.textContent ?? ''
+    if (rawCss.length > 0) {
+      styleEl.textContent = sanitizeDocxCss(rawCss)
+    }
+  }
+}
+
+function sanitizeDocxCss(rawCss: string): string {
+  let css = rawCss.replace(CSS_COMMENT_RE, '')
+  css = css.replace(CSS_HEX_ESCAPE_RE, (_match, hex: string) => {
+    const codePoint = Number.parseInt(hex, 16)
+    if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) {
+      return ''
+    }
+    return String.fromCodePoint(codePoint)
+  })
+  css = css.replace(CSS_NON_HEX_ESCAPE_RE, '$1')
+
+  for (let i = 0; i < 4; i += 1) {
+    const stripped = css.replace(CSS_AT_RULE_RE, '')
+    if (stripped === css) {
+      break
+    }
+    css = stripped
+  }
+
+  return stripUnsafeDocxCssFunctions(css)
+}
+
+function stripUnsafeDocxCssFunctions(css: string): string {
+  const lower = css.toLowerCase()
+  const out: string[] = []
+  let pos = 0
+
+  while (pos < css.length) {
+    const nextIdx = findNextCssFunction(lower, pos, ['url', 'image-set', '-webkit-image-set'])
+    if (nextIdx === null) {
+      out.push(css.slice(pos))
+      break
+    }
+
+    if (nextIdx.start > pos) {
+      out.push(css.slice(pos, nextIdx.start))
+    }
+
+    const closeIdx = findBalancedParenEnd(css, nextIdx.openParen)
+    if (closeIdx === -1) {
+      out.push('none')
+      break
+    }
+
+    if (nextIdx.name === 'url') {
+      const inner = stripMatchingCssQuotes(css.slice(nextIdx.openParen + 1, closeIdx).trim())
+      if (
+        inner.length === 0 ||
+        SAFE_DOCX_CSS_FRAGMENT_RE.test(inner) ||
+        SAFE_DOCX_IMAGE_SRC_RE.test(inner)
+      ) {
+        out.push(css.slice(nextIdx.start, closeIdx + 1))
+      } else {
+        out.push('none')
+      }
+    } else {
+      out.push('none')
+    }
+
+    pos = closeIdx + 1
+  }
+
+  return out.join('')
+}
+
+function findNextCssFunction(
+  lower: string,
+  from: number,
+  names: readonly string[]
+): { readonly start: number; readonly name: string; readonly openParen: number } | null {
+  let best: { readonly start: number; readonly name: string; readonly openParen: number } | null =
+    null
+  for (const name of names) {
+    let cursor = from
+    while (cursor < lower.length) {
+      const idx = lower.indexOf(name, cursor)
+      if (idx === -1) break
+      const prevChar = idx > 0 ? lower.charCodeAt(idx - 1) : 0
+      const isWordStart =
+        idx === 0 ||
+        !(
+          (prevChar >= 0x61 && prevChar <= 0x7a) ||
+          (prevChar >= 0x30 && prevChar <= 0x39) ||
+          prevChar === 0x2d ||
+          prevChar === 0x5f
+        )
+      if (isWordStart) {
+        let parenPos = idx + name.length
+        while (parenPos < lower.length && /\s/.test(lower[parenPos] ?? '')) {
+          parenPos += 1
+        }
+        if (lower[parenPos] === '(') {
+          if (!best || idx < best.start) {
+            best = { start: idx, name, openParen: parenPos }
+          }
+          break
+        }
+      }
+      cursor = idx + name.length
+    }
+  }
+  return best
+}
+
+function findBalancedParenEnd(css: string, openParenIdx: number): number {
+  let depth = 0
+  let quote: '"' | "'" | null = null
+  for (let i = openParenIdx; i < css.length; i += 1) {
+    const ch = css[i]
+    if (quote) {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '(') {
+      depth += 1
+    } else if (ch === ')') {
+      depth -= 1
+      if (depth === 0) {
+        return i
+      }
+    }
+  }
+  return -1
+}
+
+function stripMatchingCssQuotes(value: string): string {
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    return value.slice(1, -1).trim()
+  }
+  return value
+}
+
+function hardenRenderedShadowDom(root: HTMLElement): void {
+  // Remove any executable HTML or SVG elements if produced by docx-preview altChunks or malformed OOXML.
+  for (const dangerous of root.querySelectorAll(
+    'script, iframe, object, embed, link, use, feImage, feimage, animate, animateTransform, animateMotion, set, foreignObject, foreignobject'
+  )) {
+    dangerous.remove()
+  }
+
+  hardenShadowStyles(root)
+
+  for (const el of root.querySelectorAll('*')) {
+    const tag = el.localName.toLowerCase()
+    for (const attr of Array.from(el.attributes)) {
+      const lowerAttr = attr.name.toLowerCase()
+      if (lowerAttr.startsWith('on') || lowerAttr === 'xlink:href' || lowerAttr.endsWith(':href')) {
+        el.removeAttribute(attr.name)
+      }
+    }
+
+    const inlineStyle = el.getAttribute('style')
+    if (inlineStyle) {
+      const sanitizedStyle = sanitizeDocxCss(inlineStyle)
+      if (sanitizedStyle !== inlineStyle) {
+        el.setAttribute('style', sanitizedStyle)
+      }
+    }
+
+    if (tag === 'a') {
+      const href = el.getAttribute('href')
+      if (href && (!isSafeViewerUrl(href) || /^data:/i.test(href.trim()))) {
+        el.removeAttribute('href')
+      } else if (href) {
+        if (!href.trim().startsWith('#')) {
+          el.setAttribute('rel', 'noopener noreferrer')
+          el.setAttribute('target', '_blank')
+        }
+      }
+    }
+
+    if (tag === 'img' || tag === 'image') {
+      el.removeAttribute('srcset')
+      const src = el.getAttribute('src')
+      if (src !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(src)) {
+        el.removeAttribute('src')
+      }
+      if (tag === 'image') {
+        const href = el.getAttribute('href')
+        if (href !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(href)) {
+          el.removeAttribute('href')
+        }
+      }
+    }
+  }
+}
+
+function clearShadowFindMarks(root: HTMLElement): void {
+  const existing = root.querySelectorAll('mark[data-kumi-find-mark]')
+  for (const mark of existing) {
+    const parent = mark.parentNode
+    if (!parent) continue
+    while (mark.firstChild) {
+      parent.insertBefore(mark.firstChild, mark)
+    }
+    parent.removeChild(mark)
+  }
+  root.normalize()
+}
+
+function applyShadowFindMarks(
+  root: HTMLElement,
+  query: string,
+  caseSensitive: boolean
+): HTMLElement[] {
+  const needle = caseSensitive ? query : query.toLowerCase()
+  const ownerDoc = root.ownerDocument
+  const walker = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const textNodes: Text[] = []
+
+  let current = walker.nextNode()
+  while (current) {
+    if (current.nodeType === Node.TEXT_NODE && current.nodeValue && current.nodeValue.length > 0) {
+      // Why: NodeFilter.SHOW_TEXT + nodeType === Node.TEXT_NODE guarantees a Text node instance.
+      textNodes.push(current as Text)
+    }
+    current = walker.nextNode()
+  }
+
+  const createdMarks: HTMLElement[] = []
+
+  for (const textNode of textNodes) {
+    const original = textNode.nodeValue ?? ''
+    const haystack = caseSensitive ? original : original.toLowerCase()
+    if (!haystack.includes(needle)) {
+      continue
+    }
+
+    const fragment = ownerDoc.createDocumentFragment()
+    let cursor = 0
+    while (cursor <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, cursor)
+      if (idx === -1) break
+      if (idx > cursor) {
+        fragment.appendChild(ownerDoc.createTextNode(original.slice(cursor, idx)))
+      }
+      const mark = ownerDoc.createElement('mark')
+      mark.setAttribute('data-kumi-find-mark', '')
+      mark.textContent = original.slice(idx, idx + needle.length)
+      fragment.appendChild(mark)
+      createdMarks.push(mark)
+      cursor = idx + needle.length
+    }
+    if (cursor < original.length) {
+      fragment.appendChild(ownerDoc.createTextNode(original.slice(cursor)))
+    }
+    textNode.parentNode?.replaceChild(fragment, textNode)
+  }
+
+  return createdMarks
+}

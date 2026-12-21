@@ -1,0 +1,293 @@
+/* Scoped styles for SlidesViewer inside @layer components.kumi (zero !important, zero global resets). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-slides-viewer {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    outline: none;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-slides-stage-wrap {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 16px;
+  }
+
+  .kumi-slides-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    padding: 32px;
+    font-size: 13px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-slides-canvas {
+    width: min(86vw, 880px);
+    max-width: 100%;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-md);
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .kumi-slides-canvas-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 28px 34px;
+    min-height: 100%;
+  }
+
+  .kumi-slides-title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-slides-subtitle {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-slides-textbox-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kumi-slides-paragraph {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--kumi-fg);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .kumi-slides-paragraph-bullet {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .kumi-slides-bullet-dot {
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-slides-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .kumi-slides-figure {
+    margin: 0;
+    max-width: 100%;
+  }
+
+  .kumi-slides-image {
+    display: block;
+    max-width: 100%;
+    max-height: 360px;
+    height: auto;
+    border-radius: var(--kumi-radius-sm);
+    border: 1px solid var(--kumi-border);
+  }
+
+  .kumi-slides-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .kumi-slides-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .kumi-slides-table th,
+  .kumi-slides-table td {
+    padding: 7px 10px;
+    border: 1px solid var(--kumi-border);
+    text-align: start;
+    vertical-align: top;
+    white-space: pre-wrap;
+  }
+
+  .kumi-slides-table th {
+    background-color: var(--kumi-surface-subtle);
+    font-weight: 600;
+  }
+
+  .kumi-slides-notice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+    padding: 6px 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-size: 12px;
+  }
+
+  .kumi-slides-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+    flex-shrink: 0;
+  }
+
+  .kumi-slides-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kumi-slides-nav-btn,
+  .kumi-slides-notes-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-slides-nav-btn:hover:not(:disabled),
+  .kumi-slides-notes-toggle:hover {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-slides-nav-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-slides-counter {
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+    min-width: 84px;
+    text-align: center;
+  }
+
+  .kumi-slides-notes {
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 10px 14px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+    flex-shrink: 0;
+  }
+
+  .kumi-slides-notes-heading {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-slides-notes-body {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--kumi-fg);
+    white-space: pre-wrap;
+  }
+
+  .kumi-slides-notes-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+    font-style: italic;
+  }
+
+  .kumi-slides-thumb-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    padding: 6px;
+    overflow: hidden;
+    text-align: start;
+  }
+
+  .kumi-slides-thumb-title {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .kumi-slides-thumb-img {
+    max-width: 100%;
+    max-height: 44px;
+    object-fit: contain;
+    align-self: center;
+  }
+
+  .kumi-slides-highlight {
+    background-color: color-mix(in srgb, var(--kumi-warning) 35%, transparent);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  .kumi-slides-fullscreen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .kumi-slides-fullscreen-nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+}

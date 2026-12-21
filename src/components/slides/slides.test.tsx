@@ -1,0 +1,460 @@
+// Unit and integration tests for SlidesViewer, slidesViewerPlugin, parsePptx, and createSlidesWorkerHandler (never imports worker.ts).
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
+import {
+  createSlidesWorkerHandler,
+  parsePptx,
+  SlidesParseError,
+  SlidesViewer,
+  slidesViewerPlugin,
+  validateZipEntryPath,
+  type SlidesWorkerRequest,
+  type SlidesWorkerResponse
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const MINIMAL_PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89
+])
+
+async function buildZipArchive(
+  entries: ReadonlyArray<readonly [path: string, content: string | Uint8Array]>
+): Promise<Uint8Array<ArrayBuffer>> {
+  const writer = new Uint8ArrayWriter()
+  const zip = new ZipWriter(writer, { useWebWorkers: false })
+  for (const [path, content] of entries) {
+    if (typeof content === 'string') {
+      await zip.add(path, new TextReader(content), { useWebWorkers: false })
+    } else {
+      await zip.add(path, new Uint8ArrayReader(content), { useWebWorkers: false })
+    }
+  }
+  await zip.close()
+  return writer.getData()
+}
+
+async function createSamplePptx(): Promise<Uint8Array<ArrayBuffer>> {
+  const presentationXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+      <p:sldIdLst>
+        <p:sldId id="256" r:id="rId1"/>
+        <p:sldId id="257" r:id="rId2"/>
+      </p:sldIdLst>
+      <p:sldSz cx="9144000" cy="5143500"/>
+    </p:presentation>`
+
+  const presentationRels = `<?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+      <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>
+    </Relationships>`
+
+  const slide1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+      <p:cSld>
+        <p:spTree>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Title 1"/>
+              <p:nvPr><p:ph type="title"/></p:nvPr>
+            </p:nvSpPr>
+            <p:txBody>
+              <a:p><a:r><a:rPr b="1"/><a:t>Quarterly Review</a:t></a:r></a:p>
+            </p:txBody>
+          </p:sp>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="3" name="Content"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:txBody>
+              <a:p><a:pPr lvl="1"><a:buChar char="•"/></a:pPr><a:r><a:t>Revenue grew 24%</a:t></a:r></a:p>
+            </p:txBody>
+          </p:sp>
+          <p:pic>
+            <p:nvPicPr><p:cNvPr id="4" name="Chart Snapshot" descr="Revenue snapshot"/></p:nvPicPr>
+            <p:blipFill><a:blip r:embed="rIdImg1"/></p:blipFill>
+          </p:pic>
+          <p:graphicFrame>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                <a:tbl>
+                  <a:tr>
+                    <a:tc><a:txBody><a:p><a:r><a:t>Metric</a:t></a:r></a:p></a:txBody></a:tc>
+                    <a:tc><a:txBody><a:p><a:r><a:t>Q4</a:t></a:r></a:p></a:txBody></a:tc>
+                  </a:tr>
+                  <a:tr>
+                    <a:tc><a:txBody><a:p><a:r><a:t>ARR</a:t></a:r></a:p></a:txBody></a:tc>
+                    <a:tc><a:txBody><a:p><a:r><a:t>$4.2M</a:t></a:r></a:p></a:txBody></a:tc>
+                  </a:tr>
+                </a:tbl>
+              </a:graphicData>
+            </a:graphic>
+          </p:graphicFrame>
+        </p:spTree>
+      </p:cSld>
+      <p:timing/>
+    </p:sld>`
+
+  const slide1Rels = `<?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/pixel.png"/>
+      <Relationship Id="rIdNotes1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/>
+      <Relationship Id="rIdExt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://evil.example/track.png" TargetMode="External"/>
+    </Relationships>`
+
+  const notesSlide1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:cSld>
+        <p:spTree>
+          <p:sp>
+            <p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>Emphasize enterprise retention.</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+          <p:sp>
+            <p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>1</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+        </p:spTree>
+      </p:cSld>
+    </p:notes>`
+
+  const slide2Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:cSld>
+        <p:spTree>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="2" name="Title 2"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>Roadmap 2027</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="3" name="Body 2"/><p:nvPr/></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>Launch offline worker pipeline.</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+        </p:spTree>
+      </p:cSld>
+    </p:sld>`
+
+  return buildZipArchive([
+    ['ppt/presentation.xml', presentationXml],
+    ['ppt/_rels/presentation.xml.rels', presentationRels],
+    ['ppt/slides/slide1.xml', slide1Xml],
+    ['ppt/slides/_rels/slide1.xml.rels', slide1Rels],
+    ['ppt/notesSlides/notesSlide1.xml', notesSlide1Xml],
+    ['ppt/media/pixel.png', MINIMAL_PNG_BYTES],
+    ['ppt/slides/slide2.xml', slide2Xml]
+  ])
+}
+
+class MockSlidesWorker {
+  terminated = false
+  postedRequests: SlidesWorkerRequest[] = []
+  transferredBuffers: ArrayBuffer[] = []
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>()
+  private readonly autoRespond: boolean
+
+  constructor(options: { readonly autoRespond?: boolean } = {}) {
+    this.autoRespond = options.autoRespond ?? true
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    let set = this.listeners.get(type)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(type, set)
+    }
+    set.add(listener)
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(listener)
+  }
+
+  postMessage(message: SlidesWorkerRequest, transfer?: Transferable[]): void {
+    this.postedRequests.push(message)
+    if (transfer) {
+      for (const item of transfer) {
+        if (item instanceof ArrayBuffer) {
+          this.transferredBuffers.push(item)
+        }
+      }
+    }
+    if (!this.autoRespond) {
+      return
+    }
+    const handler = createSlidesWorkerHandler((response: SlidesWorkerResponse) => {
+      if (this.terminated) return
+      for (const fn of this.listeners.get('message') ?? []) {
+        fn({ data: response })
+      }
+    })
+    void handler(message)
+  }
+
+  terminate(): void {
+    this.terminated = true
+  }
+}
+
+describe('parsePptx and createSlidesWorkerHandler', () => {
+  it('parses slides, text boxes, tables, embedded images, speaker notes, and unsupported notices', async () => {
+    const pptx = await createSamplePptx()
+    const deck = await parsePptx(pptx)
+
+    expect(deck.slides).toHaveLength(2)
+    expect(deck.slideWidthPx).toBe(960)
+    expect(deck.slideHeightPx).toBe(540)
+
+    const s1 = deck.slides[0]
+    expect(s1?.title).toBe('Quarterly Review')
+    expect(s1?.textBoxes).toHaveLength(2)
+    expect(s1?.textBoxes[0]?.kind).toBe('title')
+    expect(s1?.textBoxes[1]?.paragraphs[0]?.bullet).toBe(true)
+    expect(s1?.tables).toHaveLength(1)
+    expect(s1?.tables[0]?.rows[1]?.[1]?.text).toBe('$4.2M')
+    expect(s1?.images).toHaveLength(1)
+    expect(s1?.images[0]?.mimeType).toBe('image/png')
+    expect(s1?.images[0]?.alt).toBe('Revenue snapshot')
+    expect(s1?.images[0]?.bytes.byteLength).toBe(MINIMAL_PNG_BYTES.byteLength)
+    expect(s1?.notes).toBe('Emphasize enterprise retention.')
+    expect(s1?.unsupportedElements).toEqual(['Animations'])
+
+    const s2 = deck.slides[1]
+    expect(s2?.title).toBe('Roadmap 2027')
+    expect(s2?.plainText).toContain('offline worker pipeline')
+  })
+
+  it('rejects ZIP bombs exceeding maxUncompressedBytes, maxCompressionRatio, and maxEntryCount', async () => {
+    const repetitiveSlide = `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree>${'A'.repeat(60_000)}</p:spTree></p:cSld></p:sld>`
+    const bombPptx = await buildZipArchive([['ppt/slides/slide1.xml', repetitiveSlide]])
+
+    await expect(parsePptx(bombPptx, { maxUncompressedBytes: 4_096 })).rejects.toThrowError(
+      SlidesParseError
+    )
+    await expect(parsePptx(bombPptx, { maxCompressionRatio: 20 })).rejects.toThrowError(
+      /compression ratio/i
+    )
+    await expect(parsePptx(bombPptx, { maxEntryCount: 0 })).rejects.toThrowError(/entry count/i)
+  })
+
+  it('rejects Zip-Slip traversal, absolute paths, drive letters, UNC paths, NUL bytes, and XML DOCTYPE/ENTITY', async () => {
+    const zipSlip = await buildZipArchive([['../escape.xml', '<a/>']])
+    await expect(parsePptx(zipSlip)).rejects.toMatchObject({
+      name: 'SlidesParseError',
+      code: 'ZIP_SLIP'
+    })
+
+    const absPath = await buildZipArchive([['/etc/passwd', 'root:x']])
+    await expect(parsePptx(absPath)).rejects.toMatchObject({
+      name: 'SlidesParseError',
+      code: 'ZIP_SLIP'
+    })
+
+    const drivePath = await buildZipArchive([['C:\\Windows\\evil.xml', '<a/>']])
+    await expect(parsePptx(drivePath)).rejects.toMatchObject({
+      name: 'SlidesParseError',
+      code: 'ZIP_SLIP'
+    })
+
+    const uncPath = await buildZipArchive([['\\\\server\\share\\x.xml', '<a/>']])
+    await expect(parsePptx(uncPath)).rejects.toMatchObject({
+      name: 'SlidesParseError',
+      code: 'ZIP_SLIP'
+    })
+
+    expect(() => validateZipEntryPath('ppt/slides/slide1\0.xml')).toThrowError(SlidesParseError)
+
+    const doctypePptx = await buildZipArchive([
+      ['ppt/slides/slide1.xml', '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY x "boom">]><p:sld/>']
+    ])
+    await expect(parsePptx(doctypePptx)).rejects.toThrowError(XmlParseError)
+  })
+
+  it('processes valid and invalid requests through createSlidesWorkerHandler', async () => {
+    const pptx = await createSamplePptx()
+    const responses: SlidesWorkerResponse[] = []
+    const handle = createSlidesWorkerHandler((msg) => {
+      responses.push(msg)
+    })
+
+    await handle({ id: 7, type: 'parse', buffer: pptx.slice().buffer })
+    expect(responses[0]?.type).toBe('result')
+    if (responses[0]?.type === 'result') {
+      expect(responses[0].id).toBe(7)
+      expect(responses[0].deck.slides).toHaveLength(2)
+    }
+
+    await handle({ id: 8, type: 'parse', buffer: new ArrayBuffer(0) })
+    expect(responses[1]).toMatchObject({ id: 8, type: 'error' })
+  })
+})
+
+describe('SlidesViewer and slidesViewerPlugin', () => {
+  it('renders via injected Worker without neutering caller ArrayBuffer and terminates Worker on rapid switch/unmount', async () => {
+    const pptx = await createSamplePptx()
+    const callerBuffer = pptx.slice().buffer
+    const originalByteLength = callerBuffer.byteLength
+
+    const createdWorkers: MockSlidesWorker[] = []
+    const workerFactory = () => {
+      const worker = new MockSlidesWorker({ autoRespond: true })
+      createdWorkers.push(worker)
+      // Why: Test double implements the Worker message/terminate surface consumed by SlidesViewer.
+      return worker as unknown as Worker
+    }
+
+    const createdUrls: string[] = []
+    const revokedUrls: string[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:kumi-slide-${createdUrls.length + 1}`
+      createdUrls.push(url)
+      return url
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revokedUrls.push(url)
+    })
+
+    const rootRef = createRef<HTMLDivElement>()
+    const { container, unmount } = render(
+      <SlidesViewer
+        ref={rootRef}
+        data-testid="slides-root"
+        source={{ kind: 'bytes', bytes: callerBuffer }}
+        name="deck.pptx"
+        workerSrc={workerFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('slides-root').getAttribute('data-viewer-status')).toBe('ready')
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+
+    // Standalone root has data-kumi-scope without KumiProvider and forwards ref + rest props.
+    expect(rootRef.current).toBe(screen.getByTestId('slides-root'))
+    expect(rootRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    // Caller ArrayBuffer must remain intact and distinct from the transferred buffer copy.
+    expect(callerBuffer.byteLength).toBe(originalByteLength)
+    expect(createdWorkers[0]?.transferredBuffers[0]).not.toBe(callerBuffer)
+    expect(createdWorkers[0]?.terminated).toBe(true)
+
+    // Embedded image, table, unsupported notice, and thumbnail rail rendered.
+    const img = container.querySelector('img.kumi-slides-image')
+    expect(img?.getAttribute('src')).toBe('blob:kumi-slide-1')
+    expect(screen.getByText('$4.2M')).toBeTruthy()
+    expect(screen.getByRole('note').textContent).toContain('Animations')
+    expect(await screen.findByRole('navigation', { name: 'Slides' })).toBeTruthy()
+
+    // Toggle speaker notes
+    fireEvent.click(screen.getByRole('button', { name: 'Speaker notes' }))
+    expect(screen.getByText('Emphasize enterprise retention.')).toBeTruthy()
+
+    // Navigate to slide 2 via Next button and back via thumbnail
+    const nextButtons = screen.getAllByRole('button', { name: 'Next slide' })
+    const footerNext = nextButtons[nextButtons.length - 1]
+    expect(footerNext).toBeTruthy()
+    if (footerNext) fireEvent.click(footerNext)
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    // Keyboard ArrowLeft navigates back to slide 1
+    const slidesSurface = container.querySelector('[data-slot="slides-viewer"]')
+    expect(slidesSurface).not.toBeNull()
+    if (slidesSurface) fireEvent.keyDown(slidesSurface, { key: 'ArrowLeft' })
+    expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+
+    // Thumbnail click jumps to slide 2
+    fireEvent.click(screen.getByRole('button', { name: 'Roadmap 2027' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    unmount()
+    expect(revokedUrls).toEqual(createdUrls)
+  })
+
+  it('immediately calls worker.terminate() on rapid source switch and unmount while Worker is in flight', async () => {
+    const pptx = await createSamplePptx()
+    const hungWorkers: MockSlidesWorker[] = []
+    const pendingWorkerFactory = () => {
+      const worker = new MockSlidesWorker({ autoRespond: false })
+      hungWorkers.push(worker)
+      // Why: Test double simulates an in-flight Worker that never resolves before cancellation.
+      return worker as unknown as Worker
+    }
+
+    const { rerender, unmount } = render(
+      <SlidesViewer
+        source={{ kind: 'bytes', bytes: pptx }}
+        name="first.pptx"
+        workerSrc={pendingWorkerFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(hungWorkers).toHaveLength(1)
+    })
+    expect(hungWorkers[0]?.terminated).toBe(false)
+
+    // Rapid source switch must terminate the first worker immediately.
+    rerender(
+      <SlidesViewer
+        source={{ kind: 'bytes', bytes: pptx.slice() }}
+        name="second.pptx"
+        workerSrc={pendingWorkerFactory}
+      />
+    )
+
+    await waitFor(() => {
+      expect(hungWorkers).toHaveLength(2)
+    })
+    expect(hungWorkers[0]?.terminated).toBe(true)
+    expect(hungWorkers[1]?.terminated).toBe(false)
+
+    // Unmount must terminate the second in-flight worker immediately.
+    unmount()
+    expect(hungWorkers[1]?.terminated).toBe(true)
+  })
+
+  it('integrates with FileViewer via slidesViewerPlugin() and supports cross-slide Find', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-plugin')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const registry = createViewerRegistry().use(slidesViewerPlugin())
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'q4.pptx',
+          source: { kind: 'bytes', bytes: pptx }
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+
+    // Open Find bar and search text on slide 2 -> clicking Next jumps to slide 2.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByPlaceholderText('Find...')
+    fireEvent.change(findInput, { target: { value: 'worker pipeline' } })
+
+    expect(screen.getByText('1 / 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+  })
+})
