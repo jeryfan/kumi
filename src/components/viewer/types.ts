@@ -1,0 +1,208 @@
+// Public TypeScript contracts, slot names, and default English labels for @jeryfan/kumi/viewer.
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
+
+export type ViewerResolvedSource =
+  /** Caller-owned URL; pass kind: 'blob' when you want FileViewer to manage ObjectURL lifecycle safely under React 19 StrictMode. */
+  | { readonly kind: 'url'; readonly url: string }
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'bytes'; readonly bytes: Uint8Array | ArrayBuffer }
+  | { readonly kind: 'blob'; readonly blob: Blob }
+
+export type ViewerSource =
+  | ViewerResolvedSource
+  | {
+      readonly kind: 'loader'
+      readonly load: (signal: AbortSignal) => Promise<ViewerResolvedSource>
+    }
+
+export interface ViewerResource {
+  readonly id?: string
+  readonly name: string
+  readonly mimeType?: string
+  readonly extension?: string
+  readonly size?: number
+  readonly source: ViewerSource
+  readonly meta?: Readonly<Record<string, unknown>>
+}
+
+export type ViewerStatus = 'idle' | 'loading' | 'ready' | 'error' | 'too-large' | 'unsupported'
+
+export interface ViewerCapabilities {
+  readonly zoom?: boolean
+  readonly rotate?: boolean
+  readonly find?: boolean
+  readonly outline?: boolean
+  readonly thumbnails?: boolean
+  readonly fullscreen?: boolean
+  readonly sourceToggle?: boolean
+}
+
+export interface ViewerToolbarAction {
+  readonly id: string
+  readonly label: string
+  readonly icon?: ReactNode
+  readonly active?: boolean
+  readonly disabled?: boolean
+  readonly priority?: 'primary' | 'overflow'
+  readonly onSelect: () => void
+}
+
+export interface ViewerRenderContext {
+  readonly resource: ViewerResource
+  readonly resolvedSource: ViewerResolvedSource
+  readonly zoom: number
+  readonly setZoom: (next: number) => void
+  readonly findOpen: boolean
+  readonly findQuery: string
+  readonly findCaseSensitive: boolean
+  readonly onOpenResource?: (resource: ViewerResource) => void
+  readonly labels: FileViewerLabels
+  readonly unstyled: boolean
+}
+
+export interface ViewerFindMatchReport {
+  readonly currentIndex: number
+  readonly totalMatches: number
+  readonly onNext?: () => void
+  readonly onPrevious?: () => void
+}
+
+export interface ViewerPlugin {
+  readonly id: string
+  readonly priority?: number
+  readonly capabilities?: ViewerCapabilities
+  readonly maxBytes?: number
+  /** Initial status on mount (e.g. 'loading' for async PDF/DOCX/Worker/Mermaid plugins to prevent 1-frame ready flash). */
+  readonly initialStatus?: 'loading' | 'ready'
+  readonly canHandle: (resource: ViewerResource) => boolean
+  readonly render: (ctx: ViewerRenderContext) => ReactNode
+}
+
+export interface ViewerRegistry {
+  use(plugin: ViewerPlugin | readonly ViewerPlugin[]): ViewerRegistry
+  resolve(resource: ViewerResource): ViewerPlugin | null
+  list(): readonly ViewerPlugin[]
+}
+
+export type FileViewerSlot = 'root' | 'toolbar' | 'findBar' | 'rail' | 'stage' | 'state' | 'empty'
+
+export type FileViewerClassNames = Partial<Record<FileViewerSlot, string>>
+
+export interface FileViewerLabels {
+  readonly toolbar: string
+  readonly loading: string
+  readonly retry: string
+  readonly download: string
+  readonly zoomIn: string
+  readonly zoomOut: string
+  readonly fitWidth: string
+  readonly fitPage: string
+  readonly actualSize: string
+  readonly rotateClockwise: string
+  readonly fullscreen: string
+  readonly exitFullscreen: string
+  readonly find: string
+  readonly findPlaceholder: string
+  readonly findPrevious: string
+  readonly findNext: string
+  readonly closeFind: string
+  readonly toggleOutline: string
+  readonly toggleThumbnails: string
+  readonly moreActions: string
+  readonly unsupportedTitle: string
+  readonly unsupportedDescription: string
+  readonly tooLargeTitle: string
+  readonly tooLargeDescription: (sizeText: string, limitText: string) => string
+  readonly errorTitle: string
+}
+
+export interface FileViewerProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'resource'
+> {
+  readonly resource?: ViewerResource | null
+  readonly registry?: ViewerRegistry
+  readonly zoom?: number
+  readonly defaultZoom?: number
+  readonly onZoomChange?: (zoom: number) => void
+  /** Read-only status stream for outer shells such as TabGroup or PanelGroup. */
+  readonly onStatusChange?: (status: ViewerStatus, error?: Error) => void
+  /** Whether to render the top toolbar (defaults to true). */
+  readonly toolbar?: boolean
+  readonly toolbarStart?: ReactNode
+  readonly toolbarEnd?: ReactNode
+  readonly maxBytes?: number
+  readonly onDownload?: (resource: ViewerResource) => void
+  readonly onOpenResource?: (resource: ViewerResource) => void
+  readonly emptyState?: ReactNode
+  readonly renderLoading?: (resource: ViewerResource) => ReactNode
+  readonly renderError?: (error: Error, retry: () => void) => ReactNode
+  readonly renderUnsupported?: (resource: ViewerResource) => ReactNode
+  readonly labels?: Partial<FileViewerLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: FileViewerClassNames
+  readonly ref?: Ref<HTMLDivElement>
+}
+
+export interface StandaloneViewerProps extends Omit<
+  FileViewerProps,
+  'resource' | 'registry' | 'renderUnsupported'
+> {
+  readonly source: ViewerSource
+  readonly name?: string
+  readonly size?: number
+}
+
+export interface ViewerOutlineItem {
+  readonly id: string
+  readonly label: string
+  readonly level: number
+  readonly children?: readonly ViewerOutlineItem[]
+}
+
+export interface ViewerThumbnailItem {
+  readonly id: string
+  readonly pageNumber: number
+  readonly label?: string
+  readonly src?: string
+  readonly aspectRatio?: number
+}
+
+export const DEFAULT_FILE_VIEWER_LABELS: FileViewerLabels = {
+  toolbar: 'File preview toolbar',
+  loading: 'Loading preview...',
+  retry: 'Retry',
+  download: 'Download',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  fitWidth: 'Fit width',
+  fitPage: 'Fit page',
+  actualSize: 'Actual size',
+  rotateClockwise: 'Rotate clockwise',
+  fullscreen: 'Fullscreen',
+  exitFullscreen: 'Exit fullscreen',
+  find: 'Find in document',
+  findPlaceholder: 'Find...',
+  findPrevious: 'Previous match',
+  findNext: 'Next match',
+  closeFind: 'Close find',
+  toggleOutline: 'Toggle outline',
+  toggleThumbnails: 'Toggle thumbnails',
+  moreActions: 'More actions',
+  unsupportedTitle: 'Preview unavailable',
+  unsupportedDescription: 'This file format does not have a registered previewer.',
+  tooLargeTitle: 'File is too large to preview',
+  tooLargeDescription: (sizeText, limitText) =>
+    `File size (${sizeText}) exceeds the preview limit (${limitText}).`,
+  errorTitle: 'Unable to load preview'
+}
+
+export function mergeFileViewerLabels(overrides?: Partial<FileViewerLabels>): FileViewerLabels {
+  if (!overrides) {
+    return DEFAULT_FILE_VIEWER_LABELS
+  }
+  return {
+    ...DEFAULT_FILE_VIEWER_LABELS,
+    ...overrides
+  }
+}

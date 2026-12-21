@@ -1,0 +1,136 @@
+// Progressive in-document find bar with case-sensitivity toggle, match counter, and Enter/Shift+Enter/Escape shortcuts.
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { IconButtonAdapter } from '../../adapters/index.js'
+import { cx } from '../../utils/index.js'
+import type { FileViewerLabels, ViewerFindMatchReport } from './types.js'
+
+export interface ViewerFindBarProps {
+  readonly open: boolean
+  readonly query: string
+  readonly onQueryChange: (query: string) => void
+  readonly caseSensitive: boolean
+  readonly onCaseSensitiveChange: (caseSensitive: boolean) => void
+  readonly matchReport?: ViewerFindMatchReport | null
+  readonly onClose: () => void
+  readonly labels: FileViewerLabels
+  readonly unstyled?: boolean
+  readonly className?: string
+}
+
+export function ViewerFindBar({
+  open,
+  query,
+  onQueryChange,
+  caseSensitive,
+  onCaseSensitiveChange,
+  matchReport,
+  onClose,
+  labels,
+  unstyled = false,
+  className
+}: ViewerFindBarProps): ReactNode {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+  }, [open])
+
+  if (!open) {
+    return null
+  }
+
+  const totalMatches = matchReport?.totalMatches ?? 0
+  const currentIndex = matchReport?.currentIndex ?? 0
+  const displayIndex = totalMatches > 0 ? Math.min(Math.max(currentIndex, 1), totalMatches) : 0
+  const hasMatches = totalMatches > 0
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onClose()
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (event.shiftKey) {
+        matchReport?.onPrevious?.()
+      } else {
+        matchReport?.onNext?.()
+      }
+    }
+  }
+
+  return (
+    <div
+      role="search"
+      aria-label={labels.find}
+      data-slot="findBar"
+      className={cx(!unstyled && 'kumi-viewer-findbar', className) || undefined}
+    >
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        placeholder={labels.findPlaceholder}
+        aria-label={labels.findPlaceholder}
+        className={cx(!unstyled && 'kumi-viewer-findbar-input') || undefined}
+        onChange={(event) => {
+          onQueryChange(event.target.value)
+        }}
+        onKeyDown={handleKeyDown}
+      />
+
+      <button
+        type="button"
+        aria-label="Match case"
+        aria-pressed={caseSensitive}
+        data-active={caseSensitive ? '' : undefined}
+        className={cx(!unstyled && 'kumi-viewer-findbar-toggle') || undefined}
+        onClick={() => {
+          onCaseSensitiveChange(!caseSensitive)
+        }}
+      >
+        Aa
+      </button>
+
+      <span
+        data-slot="find-count"
+        aria-live="polite"
+        className={cx(!unstyled && 'kumi-viewer-findbar-count') || undefined}
+      >
+        {query.length > 0 ? `${displayIndex} / ${totalMatches}` : ''}
+      </span>
+
+      <IconButtonAdapter
+        label={labels.findPrevious}
+        icon={<ChevronUp size={15} />}
+        disabled={!hasMatches || !matchReport?.onPrevious}
+        unstyled={unstyled}
+        onClick={() => {
+          matchReport?.onPrevious?.()
+        }}
+      />
+
+      <IconButtonAdapter
+        label={labels.findNext}
+        icon={<ChevronDown size={15} />}
+        disabled={!hasMatches || !matchReport?.onNext}
+        unstyled={unstyled}
+        onClick={() => {
+          matchReport?.onNext?.()
+        }}
+      />
+
+      <IconButtonAdapter
+        label={labels.closeFind}
+        icon={<X size={15} />}
+        unstyled={unstyled}
+        onClick={onClose}
+      />
+    </div>
+  )
+}

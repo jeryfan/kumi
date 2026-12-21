@@ -1,0 +1,119 @@
+// Built-in zero-dependency native audio/video MediaViewer with metadata summary and StrictMode-safe ObjectURL management.
+import { useState, type ReactNode } from 'react'
+import { cx } from '../../../utils/index.js'
+import { useViewerStatus } from '../context.js'
+import { formatBytes } from '../source.js'
+import type { ViewerRenderContext } from '../types.js'
+import { useManagedObjectUrl } from '../useObjectUrl.js'
+
+export interface MediaViewerProps {
+  readonly context: ViewerRenderContext
+}
+
+interface MediaMetadata {
+  readonly duration?: number
+  readonly width?: number
+  readonly height?: number
+}
+
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'weba'])
+
+export function MediaViewer({ context }: MediaViewerProps): ReactNode {
+  const { resource, resolvedSource, unstyled } = context
+  const [mediaError, setMediaError] = useState<{
+    readonly source: ViewerRenderContext['resolvedSource']
+    readonly error: Error
+  } | null>(null)
+  const [metadata, setMetadata] = useState<MediaMetadata>({})
+
+  const isAudio = isAudioResource(resource.name, resource.mimeType, resource.extension)
+  const mediaUrl = useManagedObjectUrl(resolvedSource, resource.mimeType)
+
+  const currentError = mediaError?.source === resolvedSource ? mediaError.error : undefined
+  useViewerStatus(currentError ? 'error' : 'ready', currentError)
+
+  if (!mediaUrl || currentError) {
+    return null
+  }
+
+  const metaParts: string[] = []
+  if (resource.mimeType) metaParts.push(resource.mimeType)
+  if (typeof resource.size === 'number') metaParts.push(formatBytes(resource.size))
+  if (metadata.width && metadata.height) metaParts.push(`${metadata.width} × ${metadata.height}`)
+  if (typeof metadata.duration === 'number' && Number.isFinite(metadata.duration)) {
+    metaParts.push(formatDuration(metadata.duration))
+  }
+
+  return (
+    <div data-slot="media-viewer" className={cx(!unstyled && 'kumi-media-viewer') || undefined}>
+      {isAudio ? (
+        <audio
+          controls
+          src={mediaUrl}
+          aria-label={resource.name}
+          className={cx(!unstyled && 'kumi-media-audio') || undefined}
+          onLoadedMetadata={(event) => {
+            setMetadata({ duration: event.currentTarget.duration })
+          }}
+          onError={() => {
+            setMediaError({
+              source: resolvedSource,
+              error: new Error(`Failed to load audio "${resource.name}".`)
+            })
+          }}
+        />
+      ) : (
+        <video
+          controls
+          src={mediaUrl}
+          aria-label={resource.name}
+          className={cx(!unstyled && 'kumi-media-video') || undefined}
+          onLoadedMetadata={(event) => {
+            setMetadata({
+              duration: event.currentTarget.duration,
+              width: event.currentTarget.videoWidth,
+              height: event.currentTarget.videoHeight
+            })
+          }}
+          onError={() => {
+            setMediaError({
+              source: resolvedSource,
+              error: new Error(`Failed to load video "${resource.name}".`)
+            })
+          }}
+        />
+      )}
+
+      <div data-slot="media-meta" className={cx(!unstyled && 'kumi-media-meta') || undefined}>
+        <span className={cx(!unstyled && 'kumi-media-name') || undefined}>{resource.name}</span>
+        {metaParts.length > 0 ? (
+          <span className={cx(!unstyled && 'kumi-media-details') || undefined}>
+            {metaParts.join(' · ')}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function isAudioResource(name: string, mimeType?: string, extension?: string): boolean {
+  if (mimeType) {
+    const normalized = mimeType.split(';')[0]?.trim().toLowerCase() ?? ''
+    if (normalized.startsWith('audio/')) return true
+    if (normalized.startsWith('video/')) return false
+  }
+  const ext = (extension ?? name.split('.').pop() ?? '').replace(/^\./, '').toLowerCase()
+  return AUDIO_EXTS.has(ext)
+}
+
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds))
+  const hours = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const paddedSecs = String(secs).padStart(2, '0')
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${paddedSecs}`
+  }
+  return `${mins}:${paddedSecs}`
+}

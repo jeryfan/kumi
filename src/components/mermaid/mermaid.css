@@ -1,0 +1,42 @@
+/* Scoped styles for MermaidViewer diagram stage and source pane inside @layer components.kumi (zero !important). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-mermaid-viewer {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .kumi-mermaid-svg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .kumi-mermaid-svg svg {
+    display: block;
+    max-width: none;
+    height: auto;
+  }
+
+  .kumi-mermaid-source {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 20px;
+  }
+
+  .kumi-mermaid-source-pre {
+    margin: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}

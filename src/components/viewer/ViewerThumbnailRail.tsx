@@ -1,0 +1,183 @@
+// Virtualized/windowed page thumbnail sidebar rail shared by PdfViewer (Phase 3) and SlidesViewer (Phase 4).
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type UIEvent as ReactUIEvent
+} from 'react'
+import { cx } from '../../utils/index.js'
+import type { ViewerThumbnailItem } from './types.js'
+
+export interface ViewerThumbnailRailProps {
+  readonly items: readonly ViewerThumbnailItem[]
+  readonly activePage?: number
+  readonly onSelectPage: (pageNumber: number) => void
+  readonly renderThumbnail?: (item: ViewerThumbnailItem) => ReactNode
+  readonly itemHeight?: number
+  readonly overscan?: number
+  readonly title?: string
+  readonly emptyMessage?: string
+  readonly unstyled?: boolean
+  readonly className?: string
+}
+
+const DEFAULT_ITEM_HEIGHT = 152
+const DEFAULT_OVERSCAN = 4
+const FALLBACK_VIEWPORT_HEIGHT = 600
+const EMPTY_THUMBNAILS: readonly ViewerThumbnailItem[] = []
+
+export function ViewerThumbnailRail({
+  items,
+  activePage,
+  onSelectPage,
+  renderThumbnail,
+  itemHeight = DEFAULT_ITEM_HEIGHT,
+  overscan = DEFAULT_OVERSCAN,
+  title = 'Pages',
+  emptyMessage = 'No pages',
+  unstyled = false,
+  className
+}: ViewerThumbnailRailProps): ReactNode {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) {
+      return
+    }
+    const updateHeight = () => {
+      if (el.clientHeight > 0) {
+        setViewportHeight(el.clientHeight)
+      }
+    }
+    updateHeight()
+
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
+  const safeItemHeight = Math.max(48, itemHeight)
+  const totalHeight = items.length * safeItemHeight
+
+  const { startIndex, visibleItems } = useMemo(() => {
+    if (items.length === 0) {
+      return { startIndex: 0, visibleItems: EMPTY_THUMBNAILS }
+    }
+    const rawStart = Math.floor(scrollTop / safeItemHeight) - overscan
+    const start = Math.max(0, rawStart)
+    const visibleCount = Math.ceil(viewportHeight / safeItemHeight) + overscan * 2
+    const end = Math.min(items.length, start + visibleCount)
+    return {
+      startIndex: start,
+      visibleItems: items.slice(start, end)
+    }
+  }, [items, overscan, safeItemHeight, scrollTop, viewportHeight])
+
+  const handleScroll = (event: ReactUIEvent<HTMLDivElement>) => {
+    setScrollTop(event.currentTarget.scrollTop)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (items.length === 0) return
+    const currentIdx = items.findIndex((item) => item.pageNumber === activePage)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      const next = items[Math.min(items.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)]
+      if (next) onSelectPage(next.pageNumber)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      const prev = items[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)]
+      if (prev) onSelectPage(prev.pageNumber)
+    }
+  }
+
+  return (
+    <nav
+      aria-label={title}
+      data-slot="thumbnail-rail"
+      className={cx(!unstyled && 'kumi-thumbnail-rail', className) || undefined}
+      onKeyDown={handleKeyDown}
+    >
+      <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+      {items.length === 0 ? (
+        <p className={cx(!unstyled && 'kumi-rail-empty') || undefined}>{emptyMessage}</p>
+      ) : (
+        <div
+          ref={scrollRef}
+          data-slot="thumbnail-viewport"
+          className={cx(!unstyled && 'kumi-thumbnail-viewport') || undefined}
+          onScroll={handleScroll}
+        >
+          <div
+            className={cx(!unstyled && 'kumi-thumbnail-spacer') || undefined}
+            style={{ height: `${totalHeight}px` }}
+          >
+            <div
+              className={cx(!unstyled && 'kumi-thumbnail-window') || undefined}
+              style={{ transform: `translateY(${startIndex * safeItemHeight}px)` }}
+            >
+              {visibleItems.map((item) => {
+                const isActive = activePage === item.pageNumber
+                const pageLabel = item.label ?? `Page ${item.pageNumber}`
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={pageLabel}
+                    aria-current={isActive ? 'page' : undefined}
+                    data-active={isActive ? '' : undefined}
+                    data-page={item.pageNumber}
+                    className={cx(!unstyled && 'kumi-thumbnail-item') || undefined}
+                    style={{ height: `${safeItemHeight}px` }}
+                    onClick={() => {
+                      onSelectPage(item.pageNumber)
+                    }}
+                  >
+                    <span
+                      className={cx(!unstyled && 'kumi-thumbnail-preview') || undefined}
+                      style={
+                        item.aspectRatio ? { aspectRatio: String(item.aspectRatio) } : undefined
+                      }
+                    >
+                      {renderThumbnail ? (
+                        renderThumbnail(item)
+                      ) : item.src ? (
+                        <img
+                          src={item.src}
+                          alt={pageLabel}
+                          loading="lazy"
+                          className={cx(!unstyled && 'kumi-thumbnail-image') || undefined}
+                        />
+                      ) : (
+                        <span
+                          className={cx(!unstyled && 'kumi-thumbnail-placeholder') || undefined}
+                        >
+                          {item.pageNumber}
+                        </span>
+                      )}
+                    </span>
+                    <span className={cx(!unstyled && 'kumi-thumbnail-number') || undefined}>
+                      {item.pageNumber}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </nav>
+  )
+}

@@ -1,0 +1,184 @@
+// Unit tests for MermaidViewer: strict securityLevel, serial render queue, useId cleaning, and SVG XSS sanitization.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+
+const { initializeMock, renderMock } = vi.hoisted(() => ({
+  initializeMock: vi.fn(),
+  renderMock: vi.fn()
+}))
+
+vi.mock('mermaid', () => ({
+  initialize: initializeMock,
+  render: renderMock
+}))
+
+import {
+  MermaidViewer,
+  mermaidViewerPlugin,
+  sanitizeMermaidId,
+  sanitizeMermaidSvg
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+  initializeMock.mockReset()
+  renderMock.mockReset()
+})
+
+describe('sanitizeMermaidId', () => {
+  it('cleans React 19 useId characters («r0», colons) into valid CSS selector IDs', () => {
+    const id1 = sanitizeMermaidId('«r0»')
+    const id2 = sanitizeMermaidId(':r1a:')
+    expect(id1).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/)
+    expect(id2).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/)
+    expect(id1).not.toContain('«')
+    expect(id2).not.toContain(':')
+  })
+})
+
+describe('sanitizeMermaidSvg', () => {
+  it('strips scripts, use/animate/set, links/hrefs, on* events, executable foreignObject tags, and dangerous CSS', () => {
+    const maliciousSvg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">',
+      '<style>@import url("https://evil.test/x.css"); .node { fill: #fff; background: url(javascript:alert(2)); marker-end: url(#arrow); }</style>',
+      '<script>alert(3)</script>',
+      '<use href="#x" xlink:href="https://evil.test/a.svg#b" />',
+      '<animate attributeName="x" from="0" to="10" />',
+      '<set attributeName="onmouseover" to="alert(4)" />',
+      '<a href="javascript:alert(5)" xlink:href="https://evil.test"><text onclick="alert(6)">Node A</text></a>',
+      '<foreignObject width="100" height="40"><div onclick="alert(7)"><script>alert(8)</script><iframe src="https://evil.test"></iframe><span>Label B</span></div></foreignObject>',
+      '<rect x="0" y="0" width="50" height="20" style="background:url(javascript:alert(9));fill:#123" />',
+      '</svg>'
+    ].join('')
+
+    const clean = sanitizeMermaidSvg(maliciousSvg)
+    expect(clean.toLowerCase()).not.toContain('<script')
+    expect(clean.toLowerCase()).not.toContain('<use')
+    expect(clean.toLowerCase()).not.toContain('<animate')
+    expect(clean.toLowerCase()).not.toContain('<set')
+    expect(clean.toLowerCase()).not.toContain('<iframe')
+    expect(clean.toLowerCase()).not.toContain('<a ')
+    expect(clean.toLowerCase()).not.toContain('href=')
+    expect(clean.toLowerCase()).not.toContain('xlink:href')
+    expect(clean.toLowerCase()).not.toContain('onload')
+    expect(clean.toLowerCase()).not.toContain('onclick')
+    expect(clean.toLowerCase()).not.toContain('@import')
+    expect(clean.toLowerCase()).not.toContain('javascript:')
+    expect(clean).toContain('Node A')
+    expect(clean).toContain('Label B')
+    expect(clean).toContain('url(#arrow)')
+  })
+
+  it('blocks tag breakout inside SVG <style>, CSS comment/escape/entity bypasses, and --!> comments', () => {
+    const breakout = sanitizeMermaidSvg(
+      '<svg><style><img src=x onerror=alert(1)></style><text>ok</text></svg>'
+    )
+    expect(breakout.toLowerCase()).not.toContain('<img')
+    expect(breakout.toLowerCase()).not.toContain('onerror')
+    expect(breakout).toContain('ok')
+
+    const obfuscated = sanitizeMermaidSvg(
+      '<svg><style>u/**/rl(https://evil.example/a) @\\69mport "https://evil.example"; #id > g { fill: red; marker-end: url(#arrowhead); }</style><rect style="background:&#117;rl(https://evil.example/b)" /></svg>'
+    )
+    expect(obfuscated.toLowerCase()).not.toContain('evil.example')
+    expect(obfuscated.toLowerCase()).not.toContain('@import')
+    expect(obfuscated).toContain('url(#arrowhead)')
+    expect(obfuscated).toContain('#id > g { fill: red;')
+
+    const commentBreakout = sanitizeMermaidSvg(
+      '<svg><!-- x --!><script>alert(1)</script>--><text>safe</text></svg>'
+    )
+    expect(commentBreakout.toLowerCase()).not.toContain('<script')
+    expect(commentBreakout).toContain('safe')
+
+    const quoteAndImageSet = sanitizeMermaidSvg(
+      `<svg><style>a{background:url("https://evil.example/t?x='");b:url(https://evil.example/t?x='1');c:image-set("https://evil.example/t.png" 1x);marker-end:url(#arrowhead);}</style></svg>`
+    )
+    expect(quoteAndImageSet.toLowerCase()).not.toContain('evil.example')
+    expect(quoteAndImageSet.toLowerCase()).not.toContain('image-set')
+    expect(quoteAndImageSet).toContain('url(#arrowhead)')
+
+    const scoped = sanitizeMermaidSvg(
+      '<svg><style>body { display: none; } #id > g { fill: red; }</style></svg>',
+      { scopeSelector: '[data-mermaid-scope="m1"]' }
+    )
+    expect(scoped).toContain('[data-mermaid-scope="m1"] body { display: none; }')
+    expect(scoped).toContain('[data-mermaid-scope="m1"] #id > g { fill: red; }')
+  })
+})
+
+describe('MermaidViewer serial render queue and integration', () => {
+  it('serializes concurrent light and dark renders with securityLevel: strict and no config interleaving', async () => {
+    const timeline: string[] = []
+    let activeRenders = 0
+    let maxConcurrency = 0
+
+    initializeMock.mockImplementation(
+      (cfg: { readonly theme?: string; readonly securityLevel?: string }) => {
+        expect(cfg.securityLevel).toBe('strict')
+        timeline.push(`init:${cfg.theme ?? 'default'}`)
+      }
+    )
+
+    renderMock.mockImplementation(async (id: string, text: string) => {
+      expect(id).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/)
+      activeRenders += 1
+      maxConcurrency = Math.max(maxConcurrency, activeRenders)
+      timeline.push(`render-start:${text.trim()}`)
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      timeline.push(`render-end:${text.trim()}`)
+      activeRenders -= 1
+      return {
+        svg: `<svg data-diagram="${text.trim()}"><script>bad()</script><text>${text.trim()}</text></svg>`
+      }
+    })
+
+    const { container } = render(
+      <div>
+        <KumiProvider>
+          <MermaidViewer source={{ kind: 'text', text: 'graph TD; A-->B;' }} name="light.mmd" />
+        </KumiProvider>
+        <KumiProvider data-theme="dark">
+          <MermaidViewer source={{ kind: 'text', text: 'graph LR; C-->D;' }} name="dark.mmd" />
+        </KumiProvider>
+      </div>
+    )
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-slot="mermaid-svg"] svg')).toHaveLength(2)
+    })
+
+    // Serial queue guarantees zero concurrency overlap and strict init -> start -> end ordering per diagram.
+    expect(maxConcurrency).toBe(1)
+    expect(timeline).toEqual([
+      'init:default',
+      'render-start:graph TD; A-->B;',
+      'render-end:graph TD; A-->B;',
+      'init:dark',
+      'render-start:graph LR; C-->D;',
+      'render-end:graph LR; C-->D;'
+    ])
+    expect(container.querySelector('script')).toBeNull()
+  })
+
+  it('supports mermaidViewerPlugin() with source toggle and error reporting', async () => {
+    renderMock.mockResolvedValue({ svg: '<svg><text>Diagram OK</text></svg>' })
+    const registry = createViewerRegistry().use(mermaidViewerPlugin())
+
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'flow.mmd',
+          source: { kind: 'text', text: 'flowchart LR\n  A --> B' }
+        }}
+      />
+    )
+
+    expect(await screen.findByText('Diagram OK')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Mermaid source' }))
+    expect(screen.getByText(/flowchart LR/)).toBeTruthy()
+  })
+})

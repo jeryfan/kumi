@@ -1,0 +1,212 @@
+// Unit tests for Server-Safe viewer sanitization primitives (URL allowlist, mXSS HTML/Markdown sanitizer, static link rewriter).
+import { describe, expect, it } from 'vitest'
+import {
+  injectBeforeDocumentBodyClose,
+  injectIntoDocumentHead,
+  isSafeViewerUrl,
+  rewriteStaticHtmlLinks,
+  sanitizeHtml,
+  sanitizeMarkdownHtml,
+  stripUnsafeDocumentTags
+} from './sanitize.js'
+
+describe('isSafeViewerUrl', () => {
+  it('allows RFC 3986 relative paths without a colon before /, ?, or #', () => {
+    expect(isSafeViewerUrl('../a.md')).toBe(true)
+    expect(isSafeViewerUrl('images/foo.png')).toBe(true)
+    expect(isSafeViewerUrl('/docs/a')).toBe(true)
+    expect(isSafeViewerUrl('#section-1')).toBe(true)
+    expect(isSafeViewerUrl('#heading:sub')).toBe(true)
+    expect(isSafeViewerUrl('dir/file:v1.png')).toBe(true)
+    expect(isSafeViewerUrl('?query=a:b')).toBe(true)
+  })
+
+  it('allows http, https, mailto, tel, and bitmap data:image URLs', () => {
+    expect(isSafeViewerUrl('https://example.com/path?a=1#top')).toBe(true)
+    expect(isSafeViewerUrl('HTTP://EXAMPLE.COM')).toBe(true)
+    expect(isSafeViewerUrl('mailto:team@example.com')).toBe(true)
+    expect(isSafeViewerUrl('tel:+15550100')).toBe(true)
+    expect(isSafeViewerUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(true)
+    expect(isSafeViewerUrl('data:image/jpeg;base64,/9j/4AAQ')).toBe(true)
+    expect(isSafeViewerUrl('data:image/webp;base64,UklGR')).toBe(true)
+    expect(isSafeViewerUrl('data:image/gif;base64,R0lGODlh')).toBe(true)
+  })
+
+  it('rejects protocol-relative URLs and backslash authority tricks', () => {
+    expect(isSafeViewerUrl('//evil.example/a.js')).toBe(false)
+    expect(isSafeViewerUrl('\\\\evil.example\\share')).toBe(false)
+    expect(isSafeViewerUrl('/\\evil.example')).toBe(false)
+    expect(isSafeViewerUrl('\\/evil.example')).toBe(false)
+  })
+
+  it('rejects dangerous schemes, SVG/HTML data URIs, control chars, and entity obfuscation', () => {
+    expect(isSafeViewerUrl('')).toBe(false)
+    expect(isSafeViewerUrl('   ')).toBe(false)
+    expect(isSafeViewerUrl('javascript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('JAVASCRIPT:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('vbscript:msgbox(1)')).toBe(false)
+    expect(isSafeViewerUrl('data:text/html,<script>alert(1)</script>')).toBe(false)
+    expect(isSafeViewerUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBe(false)
+    expect(isSafeViewerUrl('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false)
+    expect(isSafeViewerUrl('blob:https://example.com/1234')).toBe(false)
+    expect(isSafeViewerUrl('file:///etc/passwd')).toBe(false)
+
+    // Control characters and HTML entity obfuscations
+    expect(isSafeViewerUrl('java\tscript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('\u0000javascript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('java\nscript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('&#106;&#97;vascript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('&#x6A;avascript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('javascript&colon;alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('&amp;#106;avascript:alert(1)')).toBe(false)
+    expect(isSafeViewerUrl('&#x09;javascript:alert(1)')).toBe(false)
+  })
+})
+
+describe('sanitizeHtml & sanitizeMarkdownHtml', () => {
+  it('strips comments and foreign/executable elements together with their bodies', () => {
+    const input = [
+      '<p>Safe</p>',
+      '<!-- secret comment -->',
+      '<script>window.pwned = 1;</script>',
+      '<style>body { display: none; }</style>',
+      '<svg><script>alert(1)</script><circle /></svg>',
+      '<math><mtext><script>alert(2)</script></mtext></math>',
+      '<noscript><img src=x onerror=alert(3)></noscript>',
+      '<template><script>alert(4)</script></template>',
+      '<xmp><script>alert(5)</script></xmp>',
+      '<iframe src="https://evil.test">fallback</iframe>',
+      '<object data="evil.swf">obj</object>',
+      '<embed src="evil.swf">',
+      '<form action="https://evil.test"><input type="text"></form>'
+    ].join('')
+
+    const output = sanitizeHtml(input)
+    expect(output).toBe('<p>Safe</p>')
+  })
+
+  it('defeats classic mXSS mutation payloads by tokenizing and re-serializing', () => {
+    const payloads = [
+      '<noscript><p title="</noscript><img src=x onerror=alert(1)>">',
+      '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=alert(1)&gt;">',
+      '<svg><desc><![CDATA[</desc><script>alert(1)</script>]]></svg>',
+      '<form><math><mtext></form><form><mglyph><style></math><img src=x onerror=alert(1)>',
+      '<!--><script>alert(1)</script>-->',
+      '<a href="&#106;&#97;vascript:alert(1)" onclick="alert(2)">Click</a>',
+      '<img src="data:image/svg+xml,<svg onload=alert(1)>" onerror="alert(1)">'
+    ]
+
+    for (const payload of payloads) {
+      const sanitized = sanitizeHtml(payload)
+      expect(sanitized.toLowerCase()).not.toContain('<script')
+      expect(sanitized.toLowerCase()).not.toContain('onerror')
+      expect(sanitized.toLowerCase()).not.toContain('onclick')
+      expect(sanitized.toLowerCase()).not.toContain('javascript:')
+      expect(sanitized.toLowerCase()).not.toContain('image/svg+xml')
+      expect(sanitized).not.toContain('<!--')
+    }
+  })
+
+  it('enforces safe attributes, target=_blank rel hardening, and balanced tag closing', () => {
+    const html =
+      '<a href="https://example.com" target="_blank" onclick="evil()" style="color:red"><strong>Link</a>'
+    const sanitized = sanitizeHtml(html)
+    expect(sanitized).toBe(
+      '<a href="https://example.com" target="_blank" rel="noopener noreferrer"><strong>Link</strong></a>'
+    )
+  })
+
+  it('allows read-only task-list checkboxes in sanitizeMarkdownHtml while blocking other inputs', () => {
+    const mdHtml =
+      '<ul><li><input type="checkbox" checked name="x"> Done</li><li><input type="text" value="nope"></li></ul>'
+    expect(sanitizeMarkdownHtml(mdHtml)).toBe(
+      '<ul><li><input type="checkbox" disabled="" checked=""> Done</li><li></li></ul>'
+    )
+    expect(sanitizeHtml(mdHtml)).toBe('<ul><li> Done</li><li></li></ul>')
+  })
+})
+
+describe('rewriteStaticHtmlLinks', () => {
+  it('keeps in-page # anchors and neutralizes external links, base, and meta refresh while keeping styles', () => {
+    const input = [
+      '<html><head>',
+      '<base href="https://evil.test/">',
+      '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+      '<style>a { color: blue; }</style>',
+      '</head><body>',
+      '<a href="#toc">Jump</a>',
+      '<a href="https://external.example/page" target="_blank">External</a>',
+      '<area href="javascript:alert(1)" alt="bad">',
+      '</body></html>'
+    ].join('')
+
+    const rewritten = rewriteStaticHtmlLinks(input)
+    expect(rewritten).toContain('<style>a { color: blue; }</style>')
+    expect(rewritten).toContain('<a href="#toc">Jump</a>')
+    expect(rewritten).not.toContain('<base')
+    expect(rewritten).not.toContain('http-equiv="refresh"')
+    expect(rewritten).not.toMatch(/\shref="https:\/\/external\.example\/page"/)
+    expect(rewritten).toContain('data-kumi-blocked-href="https://external.example/page"')
+    expect(rewritten).toContain('aria-disabled="true"')
+    expect(rewritten).not.toMatch(/\shref="javascript:alert\(1\)"/)
+  })
+
+  it('rewrites external links and strips meta refresh inside <noscript> in static mode', () => {
+    const input =
+      '<noscript><a href="https://evil.example">Go</a><meta http-equiv="refresh" content="0;url=https://evil.example"></noscript>'
+    const rewritten = rewriteStaticHtmlLinks(input)
+    expect(rewritten).not.toMatch(/\shref="https:\/\/evil\.example"/)
+    expect(rewritten).toContain('data-kumi-blocked-href="https://evil.example"')
+    expect(rewritten).not.toContain('http-equiv="refresh"')
+  })
+
+  it('blocks rawtext smuggling, foreign/inert fake <head>/</body>, obfuscated meta refresh, and <a ping>', () => {
+    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">'
+
+    // PoC 1: <iframe><head></head></iframe> must not capture CSP injection.
+    const iframeHead =
+      '<!doctype html><html><iframe><head></head></iframe><body><img src="https://evil.example/t.png"></body></html>'
+    const iframeInjected = injectIntoDocumentHead(iframeHead, csp)
+    expect(iframeInjected.indexOf(csp)).toBeLessThan(iframeInjected.indexOf('<iframe'))
+
+    // PoC 2: <svg><head></head></svg> must not capture CSP injection.
+    const svgHead =
+      '<!doctype html><html><svg><head></head></svg><body><img src="https://evil.example/t.png"></body></html>'
+    const svgInjected = injectIntoDocumentHead(svgHead, csp)
+    expect(svgInjected.indexOf(csp)).toBeLessThan(svgInjected.indexOf('<svg'))
+
+    // PoC 3: <iframe><script></iframe> smuggling in static mode.
+    const smuggledStatic =
+      '<iframe><script></iframe><a href="https://evil.example" ping="https://evil.example/ping">CLICK</a><meta http-equiv="refresh" content="0;url=https://evil.example"></script>'
+    const rewrittenSmuggled = rewriteStaticHtmlLinks(smuggledStatic)
+    expect(rewrittenSmuggled).not.toMatch(/\shref="https:\/\/evil\.example"/)
+    expect(rewrittenSmuggled).not.toContain('ping=')
+    expect(rewrittenSmuggled).not.toContain('http-equiv="refresh"')
+
+    // PoC 4: <noscript><script></noscript> smuggling in interactive mode (scriptingEnabled: true).
+    const smuggledInteractive =
+      '<noscript><script></noscript><meta http-equiv="refresh" content="0;url=https://evil.example"></script>'
+    const strippedInteractive = stripUnsafeDocumentTags(smuggledInteractive, {
+      scriptingEnabled: true
+    })
+    expect(strippedInteractive).not.toContain('http-equiv="refresh"')
+
+    // PoC 5: obfuscated meta refresh with tab/entity control chars and <a ping>.
+    const obfuscated =
+      '<meta http-equiv="re\tfresh" content="0;url=https://evil.example"><meta http-equiv="re&#9;fresh" content="0;url=https://evil.example"><a href="#sec" ping="https://evil.example/ping">Sec</a>'
+    const rewrittenObfuscated = rewriteStaticHtmlLinks(obfuscated)
+    expect(rewrittenObfuscated.toLowerCase()).not.toContain('http-equiv=')
+    expect(rewrittenObfuscated).toContain('<a href="#sec">Sec</a>')
+    expect(rewrittenObfuscated).not.toContain('ping=')
+
+    // </body> inside <template>/<svg> must not capture bridge script injection.
+    const bodySmuggled = '<html><body><template></body></template><p>ok</p></body></html>'
+    const injectedBody = injectBeforeDocumentBodyClose(
+      bodySmuggled,
+      '<script id="bridge"></script>'
+    )
+    expect(injectedBody.indexOf('<script id="bridge"></script>')).toBeGreaterThan(
+      injectedBody.indexOf('</template>')
+    )
+  })
+})

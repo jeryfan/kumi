@@ -1,0 +1,705 @@
+// Unit tests for FileViewer shell, registry, source limits, two-stage loading, built-in viewers, LightboxOverlay, and ThumbnailRail.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef, StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import {
+  builtinViewerPlugins,
+  copyToArrayBuffer,
+  createViewerRegistry,
+  FileViewer,
+  useViewerStatus,
+  ViewerThumbnailRail,
+  type ViewerPlugin,
+  type ViewerResolvedSource,
+  type ViewerResource,
+  type ViewerStatus
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('createViewerRegistry', () => {
+  it('resolves plugins by priority descending and lets later registrations win equal-priority ties', () => {
+    const low: ViewerPlugin = {
+      id: 'low',
+      priority: 1,
+      canHandle: () => true,
+      render: () => <span>low</span>
+    }
+    const midA: ViewerPlugin = {
+      id: 'mid-a',
+      priority: 10,
+      canHandle: () => true,
+      render: () => <span>mid-a</span>
+    }
+    const midB: ViewerPlugin = {
+      id: 'mid-b',
+      priority: 10,
+      canHandle: () => true,
+      render: () => <span>mid-b</span>
+    }
+    const high: ViewerPlugin = {
+      id: 'high',
+      priority: 50,
+      canHandle: (res) => res.name.endsWith('.special'),
+      render: () => <span>high</span>
+    }
+
+    const registry = createViewerRegistry().use([low, midA]).use(midB).use(high)
+
+    const regularRes: ViewerResource = {
+      name: 'note.txt',
+      source: { kind: 'text', text: 'hello' }
+    }
+    expect(registry.resolve(regularRes)?.id).toBe('mid-b')
+
+    const specialRes: ViewerResource = {
+      name: 'data.special',
+      source: { kind: 'text', text: 'hello' }
+    }
+    expect(registry.resolve(specialRes)?.id).toBe('high')
+  })
+})
+
+describe('FileViewer loading, race cancellation, and maxBytes enforcement', () => {
+  it('aborts prior loader AbortSignal on rapid resource switching and ignores stale resolution', async () => {
+    const signals: AbortSignal[] = []
+    let resolveFirst: ((src: ViewerResolvedSource) => void) | undefined
+
+    const resA: ViewerResource = {
+      id: 'a',
+      name: 'first.txt',
+      source: {
+        kind: 'loader',
+        load: (signal) => {
+          signals.push(signal)
+          return new Promise<ViewerResolvedSource>((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+      }
+    }
+
+    const resB: ViewerResource = {
+      id: 'b',
+      name: 'second.txt',
+      source: {
+        kind: 'loader',
+        load: async (signal) => {
+          signals.push(signal)
+          return { kind: 'text', text: 'Second Content' }
+        }
+      }
+    }
+
+    const { rerender } = render(
+      <FileViewer
+        resource={resA}
+        renderLoading={(res) => <div data-testid="custom-loading">Loading {res.name}</div>}
+      />
+    )
+
+    expect(screen.getByTestId('custom-loading').textContent).toBe('Loading first.txt')
+    expect(signals[0]?.aborted).toBe(false)
+
+    rerender(
+      <FileViewer
+        resource={resB}
+        renderLoading={(res) => <div data-testid="custom-loading">Loading {res.name}</div>}
+      />
+    )
+
+    expect(signals[0]?.aborted).toBe(true)
+
+    // Even if the stale first promise resolves late, second content stays displayed.
+    resolveFirst?.({ kind: 'text', text: 'Stale First Content' })
+
+    expect(await screen.findByText('Second Content')).toBeTruthy()
+    expect(screen.queryByText('Stale First Content')).toBeNull()
+  })
+
+  it('enforces maxBytes pre-flight via resource.size without invoking loader', () => {
+    const loadSpy = vi.fn()
+    const onDownload = vi.fn()
+    const resource: ViewerResource = {
+      name: 'huge.txt',
+      size: 2048,
+      source: { kind: 'loader', load: loadSpy }
+    }
+
+    render(<FileViewer resource={resource} maxBytes={512} onDownload={onDownload} />)
+
+    expect(loadSpy).not.toHaveBeenCalled()
+    expect(screen.getByText('File is too large to preview')).toBeTruthy()
+    const downloadButtons = screen.getAllByRole('button', { name: 'Download' })
+    const stateDownloadBtn = downloadButtons.find((btn) => btn.closest('[data-slot="state"]'))
+    expect(stateDownloadBtn).toBeDefined()
+    if (stateDownloadBtn) {
+      fireEvent.click(stateDownloadBtn)
+    }
+    expect(onDownload).toHaveBeenCalledWith(resource)
+  })
+
+  it('enforces maxBytes on actual UTF-8 byte length even when resource.size is omitted', () => {
+    const resource: ViewerResource = {
+      name: 'utf8.txt',
+      source: { kind: 'text', text: '😀😀😀😀' } // 16 UTF-8 bytes
+    }
+
+    render(<FileViewer resource={resource} maxBytes={10} />)
+    expect(screen.getByText('File is too large to preview')).toBeTruthy()
+  })
+
+  it('streams kind: url via response.body.getReader() and aborts immediately when actual bytes exceed maxBytes', async () => {
+    let fetchSignal: AbortSignal | undefined
+    const cancelSpy = vi.fn().mockResolvedValue(undefined)
+    let readCall = 0
+
+    const fakeResponse = {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({ 'content-type': 'text/plain' }), // Missing Content-Length (or spoofed)
+      body: {
+        getReader: () => ({
+          read: vi.fn(async () => {
+            readCall += 1
+            if (readCall === 1) {
+              return { done: false, value: new Uint8Array(60) }
+            }
+            if (readCall === 2) {
+              return { done: false, value: new Uint8Array(60) } // 120 > 100
+            }
+            return { done: true, value: undefined }
+          }),
+          cancel: cancelSpy,
+          releaseLock: vi.fn()
+        })
+      }
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        fetchSignal = init?.signal ?? undefined
+        return fakeResponse
+      })
+    )
+
+    const resource: ViewerResource = {
+      name: 'streamed.txt',
+      source: { kind: 'url', url: 'https://example.test/streamed.txt' }
+    }
+
+    render(<FileViewer resource={resource} maxBytes={100} />)
+
+    expect(await screen.findByText('File is too large to preview')).toBeTruthy()
+    expect(fetchSignal?.aborted).toBe(true)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('copies ArrayBuffer safely without neutering caller memory', () => {
+    const original = new Uint8Array([1, 2, 3, 4])
+    const copy = copyToArrayBuffer(original)
+    expect(new Uint8Array(copy)).toEqual(new Uint8Array([1, 2, 3, 4]))
+    original[0] = 99
+    expect(new Uint8Array(copy)[0]).toBe(1)
+  })
+})
+
+describe('Two-Stage Loading and retry()', () => {
+  it('prevents 1-frame ready flash with initialStatus: loading, keeps plugin mounted inside inert wrapper, and supports retry()', async () => {
+    const statuses: ViewerStatus[] = []
+    let mountCount = 0
+    let finishLoading: (() => void) | undefined
+    let failLoading: ((err: Error) => void) | undefined
+
+    function AsyncPluginBody(): ReactNode {
+      const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
+      const [err, setErr] = useState<Error | undefined>(undefined)
+
+      useEffect(() => {
+        mountCount += 1
+        finishLoading = () => {
+          setPhase('ready')
+        }
+        failLoading = (nextErr: Error) => {
+          setErr(nextErr)
+          setPhase('error')
+        }
+      }, [])
+
+      useViewerStatus(phase, err)
+
+      return <div data-testid="async-plugin-body">Mounted Plugin Content</div>
+    }
+
+    const asyncPlugin: ViewerPlugin = {
+      id: 'test:async',
+      priority: 100,
+      initialStatus: 'loading',
+      canHandle: () => true,
+      render: () => <AsyncPluginBody />
+    }
+
+    const registry = createViewerRegistry().use(asyncPlugin)
+    const resource: ViewerResource = {
+      name: 'doc.pdf',
+      source: { kind: 'text', text: 'payload' }
+    }
+
+    const { container } = render(
+      <FileViewer
+        resource={resource}
+        registry={registry}
+        onStatusChange={(status) => {
+          statuses.push(status)
+        }}
+      />
+    )
+
+    // Stage 2 starts immediately in loading with zero 'ready' flash, plugin stays mounted inside inert wrapper.
+    expect(mountCount).toBe(1)
+    expect(statuses).toEqual(['loading'])
+    const pluginWrapper = container.querySelector('[data-slot="plugin-content"]')
+    expect(pluginWrapper?.hasAttribute('inert')).toBe(true)
+    expect(container.querySelector('[data-slot="stage"]')?.getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByTestId('async-plugin-body')).toBeTruthy()
+
+    // Trigger Stage 2 error -> click Retry -> remounts plugin cleanly.
+    failLoading?.(new Error('Worker failed'))
+    expect(await screen.findByText('Worker failed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => {
+      expect(mountCount).toBe(2)
+    })
+
+    // Resolve Stage 2 loading -> removes inert and transitions cleanly to ready.
+    finishLoading?.()
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="plugin-content"]')?.hasAttribute('inert')).toBe(
+        false
+      )
+    })
+    expect(statuses[statuses.length - 1]).toBe('ready')
+  })
+})
+
+describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', () => {
+  it('renders HtmlViewer in static sandbox="" by default with CSP and rewritten links (never allow-same-origin)', () => {
+    const resource: ViewerResource = {
+      name: 'preview.html',
+      source: {
+        kind: 'text',
+        text: '<h1>Hello</h1><a href="#sec">Local</a><a href="https://evil.test">Out</a>'
+      }
+    }
+
+    const { container } = render(<FileViewer resource={resource} />)
+    const iframe = container.querySelector('iframe')
+    expect(iframe).not.toBeNull()
+    expect(iframe?.getAttribute('sandbox')).toBe('')
+    expect(iframe?.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    expect(iframe?.getAttribute('referrerpolicy')).toBe('no-referrer')
+
+    const srcDoc = iframe?.getAttribute('srcdoc') ?? ''
+    expect(srcDoc).toContain('Content-Security-Policy')
+    expect(srcDoc).toContain("default-src 'none'")
+    expect(srcDoc).toContain('href="#sec"')
+    expect(srcDoc).not.toMatch(/\shref="https:\/\/evil\.test"/)
+    expect(srcDoc).toContain('data-kumi-blocked-href="https://evil.test"')
+
+    // Toggle to HTML source mode via toolbar action
+    fireEvent.click(screen.getByRole('button', { name: 'Show HTML source' }))
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(screen.getByText(/<h1>Hello<\/h1>/)).toBeTruthy()
+  })
+
+  it('validates postMessage event.source and URL safety when HtmlViewer allowScripts is true (never allow-same-origin)', () => {
+    const onNavigate = vi.fn()
+    const registry = createViewerRegistry().use(
+      builtinViewerPlugins({ html: { allowScripts: true, onNavigate } })
+    )
+    const resource: ViewerResource = {
+      name: 'interactive.html',
+      source: { kind: 'text', text: '<a href="https://docs.example.com">Docs</a>' }
+    }
+
+    const { container } = render(<FileViewer resource={resource} registry={registry} />)
+    const iframe = container.querySelector('iframe')
+    expect(iframe?.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(iframe?.getAttribute('sandbox')).not.toContain('allow-same-origin')
+
+    // Message from wrong source is rejected.
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'kumi:html-viewer:navigate', href: 'https://docs.example.com' },
+        source: window
+      })
+    )
+    expect(onNavigate).not.toHaveBeenCalled()
+
+    // Unsafe URL even from matching iframe contentWindow is rejected.
+    const iframeWindow = iframe?.contentWindow
+    expect(iframeWindow).not.toBeNull()
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'kumi:html-viewer:navigate', href: 'javascript:alert(1)' },
+        source: iframeWindow
+      })
+    )
+    expect(onNavigate).not.toHaveBeenCalled()
+
+    // Safe URL from matching iframe contentWindow is forwarded.
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'kumi:html-viewer:navigate', href: 'https://docs.example.com' },
+        source: iframeWindow
+      })
+    )
+    expect(onNavigate).toHaveBeenCalledWith('https://docs.example.com')
+  })
+
+  it('injects CSP outside HTML comments and strips base/meta refresh in allowScripts mode', () => {
+    const staticRender = render(
+      <FileViewer
+        resource={{
+          name: 'comment-head.html',
+          mimeType: 'text/html',
+          source: { kind: 'text', text: '<!-- <head> --><p>hi</p>' }
+        }}
+      />
+    )
+    const staticSrcDoc =
+      staticRender.container.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
+    expect(staticSrcDoc).toContain('<meta http-equiv="Content-Security-Policy"')
+    expect(staticSrcDoc).not.toMatch(/<!--\s*<head><meta/i)
+    staticRender.unmount()
+
+    const interactiveRegistry = createViewerRegistry().use(
+      builtinViewerPlugins({ html: { allowScripts: true } })
+    )
+    const interactiveRender = render(
+      <FileViewer
+        registry={interactiveRegistry}
+        resource={{
+          name: 'interactive-meta.html',
+          mimeType: 'text/html',
+          source: {
+            kind: 'text',
+            text: '<html><head><base href="https://evil.example/"><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body><!-- </body> --><p>ok</p></body></html>'
+          }
+        }}
+      />
+    )
+    const interactiveSrcDoc =
+      interactiveRender.container.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
+    expect(interactiveSrcDoc).not.toContain('<base ')
+    expect(interactiveSrcDoc).not.toContain('http-equiv="refresh"')
+    expect(interactiveSrcDoc).toContain('<meta http-equiv="Content-Security-Policy"')
+    expect(interactiveSrcDoc).not.toMatch(/<!--\s*<script/i)
+  })
+
+  it('isolates SVG images inside <img> with managed ObjectURL and never revokes caller URLs', () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-svg-1')
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const svgBlobResource: ViewerResource = {
+      name: 'vector.svg',
+      mimeType: 'image/svg+xml',
+      source: {
+        kind: 'blob',
+        blob: new Blob(
+          ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
+          {
+            type: 'image/svg+xml'
+          }
+        )
+      }
+    }
+
+    const { container, unmount } = render(
+      <StrictMode>
+        <FileViewer resource={svgBlobResource} />
+      </StrictMode>
+    )
+
+    const img = container.querySelector('img[alt="vector.svg"]')
+    expect(img).not.toBeNull()
+    expect(img?.getAttribute('src')).toBe('blob:kumi-svg-1')
+    expect(container.querySelector('[data-slot="image-viewer"] svg')).toBeNull()
+    expect(createSpy).toHaveBeenCalled()
+
+    unmount()
+    expect(revokeSpy).toHaveBeenCalledWith('blob:kumi-svg-1')
+
+    createSpy.mockClear()
+    revokeSpy.mockClear()
+
+    // Caller-owned URL must never be revoked.
+    const callerUrlRes: ViewerResource = {
+      name: 'photo.png',
+      source: { kind: 'url', url: 'blob:caller-owned-url' }
+    }
+    const rendered = render(<FileViewer resource={callerUrlRes} />)
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe(
+      'blob:caller-owned-url'
+    )
+    rendered.unmount()
+    expect(createSpy).not.toHaveBeenCalled()
+    expect(revokeSpy).not.toHaveBeenCalled()
+  })
+
+  it('supports TextViewer find bar matching, next/previous navigation, and truncation notice', () => {
+    const resource: ViewerResource = {
+      name: 'notes.txt',
+      source: { kind: 'text', text: 'Alpha beta\nalpha gamma\nALPHA delta' }
+    }
+
+    render(<FileViewer resource={resource} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+
+    const input = screen.getByPlaceholderText('Find...')
+    fireEvent.change(input, { target: { value: 'alpha' } })
+    expect(screen.getByText('1 / 3')).toBeTruthy()
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('2 / 3')).toBeTruthy()
+
+    // Enable case sensitivity -> only exact lowercase "alpha" matches
+    fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
+    expect(screen.getByText('1 / 1')).toBeTruthy()
+  })
+
+  it('renders MediaViewer for audio and video resources', () => {
+    const { container } = render(
+      <FileViewer
+        resource={{
+          name: 'clip.mp4',
+          mimeType: 'video/mp4',
+          source: { kind: 'url', url: 'https://example.test/clip.mp4' }
+        }}
+      />
+    )
+    const video = container.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video?.getAttribute('src')).toBe('https://example.test/clip.mp4')
+  })
+})
+
+describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumbnailRail', () => {
+  it('renders standalone without KumiProvider with data-kumi-scope, supports unstyled + 7 slots, and forwards ref', () => {
+    const ref = createRef<HTMLDivElement>()
+    const { container, rerender } = render(
+      <FileViewer
+        ref={ref}
+        data-testid="fv-root"
+        resource={{ name: 'a.txt', source: { kind: 'text', text: 'hello' } }}
+        classNames={{
+          root: 'custom-root',
+          toolbar: 'custom-toolbar',
+          findBar: 'custom-find',
+          stage: 'custom-stage'
+        }}
+      />
+    )
+
+    const root = screen.getByTestId('fv-root')
+    expect(ref.current).toBe(root)
+    expect(root.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(root.classList.contains('kumi-viewer')).toBe(true)
+    expect(root.classList.contains('custom-root')).toBe(true)
+    expect(
+      container.querySelector('[data-slot="toolbar"]')?.classList.contains('custom-toolbar')
+    ).toBe(true)
+    expect(container.querySelector('[data-slot="stage"]')?.classList.contains('custom-stage')).toBe(
+      true
+    )
+
+    // Unstyled mode strips data-kumi-scope and kumi-* classes while keeping custom slot classes.
+    rerender(
+      <FileViewer
+        data-testid="fv-root"
+        unstyled
+        resource={null}
+        classNames={{ root: 'only-root', empty: 'only-empty' }}
+      />
+    )
+    expect(root.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(root.classList.contains('kumi-viewer')).toBe(false)
+    expect(root.classList.contains('only-root')).toBe(true)
+    expect(container.querySelector('[data-slot="empty"]')?.classList.contains('only-empty')).toBe(
+      true
+    )
+  })
+
+  it('opens ImageViewer LightboxOverlay inside KumiProvider dark portal host and closes on Escape', async () => {
+    const { container } = render(
+      <KumiProvider data-theme="dark">
+        <FileViewer
+          resource={{
+            name: 'diagram.png',
+            source: { kind: 'url', url: 'https://example.test/diagram.png' }
+          }}
+        />
+      </KumiProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const exitBtn = await screen.findByRole('button', { name: 'Exit fullscreen' })
+    const portalHost = container.querySelector('[data-kumi-portal-host]')
+    expect(portalHost?.contains(exitBtn)).toBe(true)
+    expect(exitBtn.closest('[data-theme="dark"]')).not.toBeNull()
+
+    fireEvent.keyDown(exitBtn, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull()
+    })
+  })
+
+  it('virtualizes large page lists in ViewerThumbnailRail and supports keyboard navigation', () => {
+    const onSelectPage = vi.fn()
+    const items = Array.from({ length: 200 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      pageNumber: i + 1
+    }))
+
+    const { container } = render(
+      <ViewerThumbnailRail items={items} activePage={1} onSelectPage={onSelectPage} />
+    )
+
+    const renderedButtons = container.querySelectorAll('button[data-page]')
+    expect(renderedButtons.length).toBeGreaterThan(0)
+    expect(renderedButtons.length).toBeLessThan(30)
+
+    const nav = screen.getByRole('navigation', { name: 'Pages' })
+    fireEvent.keyDown(nav, { key: 'ArrowDown' })
+    expect(onSelectPage).toHaveBeenCalledWith(2)
+  })
+
+  it('hides the toolbar when toolbar={false}', () => {
+    const { container } = render(
+      <FileViewer
+        toolbar={false}
+        resource={{ name: 'a.txt', source: { kind: 'text', text: 'no toolbar' } }}
+      />
+    )
+    expect(container.querySelector('[data-slot="toolbar"]')).toBeNull()
+    expect(screen.getByText('no toolbar')).toBeTruthy()
+  })
+
+  it('recovers cleanly from Stage 1 loader errors via retry()', async () => {
+    let attempts = 0
+    const resource: ViewerResource = {
+      name: 'flaky.txt',
+      source: {
+        kind: 'loader',
+        load: async () => {
+          attempts += 1
+          if (attempts === 1) {
+            throw new Error('Network offline')
+          }
+          return { kind: 'text', text: 'Recovered Text' }
+        }
+      }
+    }
+
+    render(<FileViewer resource={resource} />)
+    expect(await screen.findByText('Network offline')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Recovered Text')).toBeTruthy()
+    expect(attempts).toBe(2)
+  })
+
+  it('renders built-in unsupported fallback and supports custom renderUnsupported', () => {
+    const unknownResource: ViewerResource = {
+      name: 'archive.unknownbin',
+      mimeType: 'application/octet-stream',
+      source: { kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) }
+    }
+
+    const { rerender } = render(<FileViewer resource={unknownResource} />)
+    expect(screen.getByText('Preview unavailable')).toBeTruthy()
+
+    rerender(
+      <FileViewer
+        resource={unknownResource}
+        renderUnsupported={(res) => <div data-testid="custom-unsupported">{res.name}</div>}
+      />
+    )
+    expect(screen.getByTestId('custom-unsupported').textContent).toBe('archive.unknownbin')
+  })
+
+  it('prevents default browser zoom on Ctrl+wheel via native non-passive listener in ZoomableStage', () => {
+    const { container } = render(
+      <FileViewer
+        resource={{
+          name: 'photo.png',
+          mimeType: 'image/png',
+          source: { kind: 'url', url: 'https://example.com/photo.png' }
+        }}
+      />
+    )
+    const viewport = container.querySelector('[data-slot="zoom-viewport"]') as HTMLElement
+    expect(viewport).not.toBeNull()
+
+    const wheelEvent = new WheelEvent('wheel', {
+      ctrlKey: true,
+      deltaY: -100,
+      bubbles: true,
+      cancelable: true
+    })
+    fireEvent(viewport, wheelEvent)
+    expect(wheelEvent.defaultPrevented).toBe(true)
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).not.toBe('100%')
+  })
+
+  it('places CSP <meta> in top-level <head> ahead of <iframe>/<svg> and blocks data: link bridge messages', () => {
+    const onNavigate = vi.fn()
+    const htmlWithFakeHeads =
+      '<!doctype html><html><iframe><head></head></iframe><svg><head></head></svg><body><p>hi</p></body></html>'
+    const registry = createViewerRegistry().use(
+      builtinViewerPlugins({
+        html: { allowScripts: true, onNavigate }
+      })
+    )
+    const { container } = render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'tricky.html',
+          mimeType: 'text/html',
+          source: { kind: 'text', text: htmlWithFakeHeads }
+        }}
+      />
+    )
+
+    const iframe = container.querySelector('iframe') as HTMLIFrameElement
+    expect(iframe).not.toBeNull()
+    const srcDoc = iframe.getAttribute('srcdoc') ?? ''
+    const cspIdx = srcDoc.indexOf('http-equiv="Content-Security-Policy"')
+    expect(cspIdx).toBeGreaterThan(-1)
+    expect(cspIdx).toBeLessThan(srcDoc.indexOf('<iframe'))
+    expect(cspIdx).toBeLessThan(srcDoc.indexOf('<svg'))
+
+    // Simulate a data: navigation message posted from inside the iframe; must be ignored.
+    const fakeSource = iframe.contentWindow
+    if (fakeSource) {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: fakeSource,
+          data: {
+            type: 'kumi:html-viewer:navigate',
+            href: 'data:image/png;base64,iVBORw0KGgo='
+          }
+        })
+      )
+      expect(onNavigate).not.toHaveBeenCalled()
+    }
+  })
+})

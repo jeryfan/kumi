@@ -1,0 +1,168 @@
+/* Scoped cell and output styles for NotebookViewer inside @layer components.kumi (zero !important). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-notebook-viewer,
+  .kumi-notebook-source {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 20px;
+  }
+
+  .kumi-notebook-source-pre {
+    margin: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .kumi-notebook-cells {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  .kumi-notebook-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-notebook-cell-markdown {
+    border-color: transparent;
+    background-color: transparent;
+    padding: 4px 6px;
+  }
+
+  .kumi-notebook-markdown,
+  .kumi-notebook-markdown-plain {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-notebook-markdown-plain {
+    white-space: pre-wrap;
+  }
+
+  .kumi-notebook-input-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .kumi-notebook-prompt {
+    min-width: 64px;
+    padding-top: 2px;
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+    text-align: end;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .kumi-notebook-code-pre {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    font-family: var(--kumi-font-mono);
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-x: auto;
+  }
+
+  .kumi-notebook-outputs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--kumi-border);
+  }
+
+  .kumi-notebook-output {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .kumi-notebook-output-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .kumi-notebook-output-pre {
+    margin: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-notebook-output-stderr {
+    padding: 8px 10px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-warning) 12%, transparent);
+  }
+
+  .kumi-notebook-output-error {
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--kumi-danger) 40%, var(--kumi-border));
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, transparent);
+  }
+
+  .kumi-notebook-error-header {
+    font-family: var(--kumi-font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kumi-danger);
+  }
+
+  .kumi-notebook-output-img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-notebook-output-html {
+    overflow-x: auto;
+  }
+
+  .kumi-notebook-output-html table {
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .kumi-notebook-output-html th,
+  .kumi-notebook-output-html td {
+    padding: 5px 8px;
+    border: 1px solid var(--kumi-border);
+    text-align: start;
+  }
+
+  .kumi-notebook-output-html th {
+    background-color: var(--kumi-surface-subtle);
+    font-weight: 600;
+  }
+}

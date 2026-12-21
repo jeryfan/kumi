@@ -1,0 +1,151 @@
+/* Scoped typography and table styles for MarkdownViewer inside @layer components.kumi (zero !important). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-markdown-viewer,
+  .kumi-markdown-source {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 28px;
+  }
+
+  .kumi-markdown-source-pre {
+    margin: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .kumi-markdown-prose {
+    max-width: 78ch;
+    margin: 0 auto;
+    color: var(--kumi-fg);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+
+  .kumi-markdown-prose h1,
+  .kumi-markdown-prose h2,
+  .kumi-markdown-prose h3,
+  .kumi-markdown-prose h4,
+  .kumi-markdown-prose h5,
+  .kumi-markdown-prose h6 {
+    margin: 1.4em 0 0.6em;
+    font-weight: 600;
+    line-height: 1.3;
+    scroll-margin-top: 16px;
+  }
+
+  .kumi-markdown-prose h1 {
+    font-size: 1.75em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--kumi-border);
+  }
+
+  .kumi-markdown-prose h2 {
+    font-size: 1.35em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--kumi-border);
+  }
+
+  .kumi-markdown-prose h3 {
+    font-size: 1.15em;
+  }
+
+  .kumi-markdown-prose p {
+    margin: 0 0 1em;
+  }
+
+  .kumi-markdown-prose a {
+    color: var(--kumi-info);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .kumi-markdown-prose code {
+    padding: 0.15em 0.35em;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    font-family: var(--kumi-font-mono);
+    font-size: 0.9em;
+  }
+
+  .kumi-markdown-prose pre {
+    margin: 0 0 1em;
+    padding: 12px 14px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface-subtle);
+    overflow-x: auto;
+  }
+
+  .kumi-markdown-prose pre code {
+    padding: 0;
+    background: transparent;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .kumi-markdown-prose blockquote {
+    margin: 0 0 1em;
+    padding: 4px 14px;
+    border-inline-start: 3px solid var(--kumi-border-strong);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-markdown-prose table {
+    width: 100%;
+    margin: 0 0 1.2em;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .kumi-markdown-prose th,
+  .kumi-markdown-prose td {
+    padding: 7px 10px;
+    border: 1px solid var(--kumi-border);
+    text-align: start;
+  }
+
+  .kumi-markdown-prose th {
+    background-color: var(--kumi-surface-subtle);
+    font-weight: 600;
+  }
+
+  .kumi-markdown-prose ul,
+  .kumi-markdown-prose ol {
+    margin: 0 0 1em;
+    padding-inline-start: 1.5em;
+  }
+
+  .kumi-markdown-prose hr {
+    margin: 1.5em 0;
+    border: 0;
+    border-top: 1px solid var(--kumi-border);
+  }
+
+  .kumi-markdown-prose img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-markdown-custom-block {
+    margin: 1em 0;
+  }
+
+  .kumi-markdown-footnotes {
+    margin-top: 2em;
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-markdown-math-block {
+    margin: 1em 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+}
