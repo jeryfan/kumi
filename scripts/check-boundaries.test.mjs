@@ -106,6 +106,28 @@ describe('analyzeModuleBoundaries', () => {
     )
     assert.equal(hits.length, 0)
   })
+
+  it('scans dynamic import() expressions across @base-ui, forbidden deps, Node built-ins, and domains', () => {
+    const hits = analyzeModuleBoundaries(
+      `export async function load() {
+        await import('@base-ui/react/dialog')
+        await import('electron')
+        await import(\`node:fs\`)
+        await import('../tab-group/index.js')
+      }`,
+      'src/components/viewer/FileViewer.tsx',
+      {
+        componentDomains: new Map([
+          ['viewer', 'viewers'],
+          ['tab-group', 'shell']
+        ])
+      }
+    )
+    assert.ok(hits.some((hit) => hit.rule === 'B3-adapter-only'))
+    assert.ok(hits.some((hit) => hit.rule === 'B3-forbidden-dep'))
+    assert.ok(hits.some((hit) => hit.rule === 'B3-node-builtin'))
+    assert.ok(hits.some((hit) => hit.rule === 'B2-domain-isolation'))
+  })
 })
 
 describe('analyzeCssHygiene', () => {

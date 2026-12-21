@@ -1,0 +1,95 @@
+// Internal-only scoped portal adapter wrapping react-dom createPortal (L1 private — never export publicly).
+import {
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject
+} from 'react'
+import { createPortal } from 'react-dom'
+import { cx } from '../utils/index.js'
+import { useAdapterPortalContainer, type AdapterPortalContainer } from './PortalContext.js'
+
+export interface PortalAdapterProps {
+  readonly children: ReactNode
+  readonly container?: AdapterPortalContainer
+  readonly unstyled?: boolean
+  readonly className?: string
+  readonly style?: CSSProperties
+}
+
+interface RefResolutionState {
+  readonly refObj: RefObject<HTMLElement | ShadowRoot | null>
+  readonly target: HTMLElement | ShadowRoot | null
+}
+
+function isPortalRefObject(
+  value: AdapterPortalContainer
+): value is RefObject<HTMLElement | ShadowRoot | null> {
+  return value !== null && typeof value === 'object' && 'current' in value
+}
+
+export function PortalAdapter({
+  children,
+  container,
+  unstyled = false,
+  className,
+  style
+}: PortalAdapterProps): ReactNode {
+  const contextContainer = useAdapterPortalContainer()
+  const effective = container !== undefined ? container : contextContainer
+  const isRef = isPortalRefObject(effective)
+  const [refResolution, setRefResolution] = useState<RefResolutionState | null>(null)
+
+  useLayoutEffect(() => {
+    if (!isRef) {
+      return
+    }
+    const nextTarget = effective.current ?? (typeof document !== 'undefined' ? document.body : null)
+    setRefResolution((prev) =>
+      prev && prev.refObj === effective && prev.target === nextTarget
+        ? prev
+        : { refObj: effective, target: nextTarget }
+    )
+  }, [effective, isRef])
+
+  if (typeof document === 'undefined') {
+    return null
+  }
+
+  let target: HTMLElement | ShadowRoot | null
+  if (effective === null) {
+    target = document.body
+  } else if (isRef) {
+    // Never fall back to document.body on the first frame when a RefObject is still uncommitted;
+    // wait for useLayoutEffect so overlays stay inside scoped dark/theme hosts.
+    if (effective.current !== null) {
+      target = effective.current
+    } else if (refResolution !== null && refResolution.refObj === effective) {
+      target = refResolution.target
+    } else {
+      return null
+    }
+  } else {
+    target = effective
+  }
+
+  if (target === null) {
+    return null
+  }
+
+  const content =
+    unstyled && !className && !style ? (
+      children
+    ) : (
+      <div
+        data-kumi-scope={unstyled ? undefined : ''}
+        className={cx(!unstyled && 'kumi-portal-root', className) || undefined}
+        style={style}
+      >
+        {children}
+      </div>
+    )
+
+  return createPortal(content, target)
+}

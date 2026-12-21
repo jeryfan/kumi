@@ -22,7 +22,7 @@
       "@jeryfan/kumi": ["./src/index.ts"],
       "@jeryfan/kumi/provider": ["./src/provider/index.ts"],
       "@jeryfan/kumi/themes": ["./src/themes/index.ts"],
-      "@jeryfan/kumi/*": ["./src/components/*/index.ts"]
+      "@jeryfan/kumi/*": ["./src/components/*/index.ts", "./src/components/*.ts"]
     }
   },
   "include": ["playground", "src"],

@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { NON_CLIENT_MODULES } from './non-client-modules.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const REPO_ROOT = resolve(dirname(SCRIPT_PATH), '..')
@@ -49,8 +50,8 @@ const REQUIRED_RUNTIME_LINKS = [
   'lucide-react'
 ]
 
-const SERVER_SAFE_JS_FILES = ['dist/themes/index.js', 'dist/themes/tokens.js']
-const SERVER_SAFE_SET = new Set(SERVER_SAFE_JS_FILES)
+const NON_CLIENT_JS_FILES = NON_CLIENT_MODULES.map((stem) => `dist/${stem}.js`)
+const NON_CLIENT_SET = new Set(NON_CLIENT_JS_FILES)
 
 const TS_MODES = [
   { label: 'Node16', module: 'Node16', moduleResolution: 'Node16' },
@@ -92,10 +93,11 @@ function main() {
     )
 
     const manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
-    const { publicJsSubpaths, clientEntryJsFiles } = deriveExportTargets(manifest)
+    const { publicJsSubpaths, clientEntryJsFiles, nonClientEntryJsFiles } =
+      deriveExportTargets(manifest)
 
     verifyTarballHygiene(pkgDir)
-    verifyRscBoundaries(pkgDir, clientEntryJsFiles)
+    verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles)
     verifyNodeEsmSmoke(sandbox)
     verifyTypeScriptMatrix(sandbox, publicJsSubpaths)
     verifyTreeShakeBudgets(sandbox)
@@ -193,6 +195,7 @@ function auditDtsFile(rel, content) {
 function deriveExportTargets(manifest) {
   const publicJsSubpaths = []
   const clientEntryJsFiles = []
+  const nonClientEntryJsFiles = []
   const pkgName = manifest.name
   for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
     if (subpath === './package.json' || typeof target === 'string') continue
@@ -200,18 +203,26 @@ function deriveExportTargets(manifest) {
     const specifier = subpath === '.' ? pkgName : `${pkgName}/${subpath.slice(2)}`
     const distRel = target.import.replace(/^\.\//, '')
     publicJsSubpaths.push(specifier)
-    if (!SERVER_SAFE_SET.has(distRel)) {
+    if (NON_CLIENT_SET.has(distRel)) {
+      nonClientEntryJsFiles.push(distRel)
+    } else {
       clientEntryJsFiles.push(distRel)
     }
   }
-  return { publicJsSubpaths, clientEntryJsFiles }
+  return { publicJsSubpaths, clientEntryJsFiles, nonClientEntryJsFiles }
 }
 
-function verifyRscBoundaries(pkgDir, clientEntryJsFiles) {
-  for (const rel of SERVER_SAFE_JS_FILES) {
+function verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles) {
+  const nonClientToCheck = new Set(nonClientEntryJsFiles)
+  for (const rel of NON_CLIENT_JS_FILES) {
+    if (existsSync(join(pkgDir, rel))) {
+      nonClientToCheck.add(rel)
+    }
+  }
+  for (const rel of nonClientToCheck) {
     const content = readFileSync(join(pkgDir, rel), 'utf8')
     if (USE_CLIENT_RE.test(content)) {
-      throw new Error(`RSC boundary: server-safe module "${rel}" contains 'use client'`)
+      throw new Error(`RSC boundary: non-client module "${rel}" contains 'use client'`)
     }
   }
   for (const rel of clientEntryJsFiles) {

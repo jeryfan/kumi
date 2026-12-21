@@ -29,6 +29,7 @@
     --kumi-font-mono:
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
     --kumi-z-panel: 20;
+    --kumi-z-modal: 40;
     --kumi-z-popover: 50;
     --kumi-z-tooltip: 70;
   }

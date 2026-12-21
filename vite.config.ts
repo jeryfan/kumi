@@ -6,8 +6,10 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import { createViteConfig } from './scripts/create-vite-config.mjs'
+import { NON_CLIENT_MODULES } from './scripts/non-client-modules.mjs'
 
-export const SERVER_SAFE_MODULES = ['utils/index', 'utils/utils', 'themes/index', 'themes/tokens']
+export { NON_CLIENT_MODULES }
+export const SERVER_SAFE_MODULES = NON_CLIENT_MODULES
 
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.js', '.jsx']
 

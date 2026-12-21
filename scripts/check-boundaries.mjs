@@ -362,17 +362,84 @@ function checkManifestAndPrimitives(repoRoot, manifest, componentDomains, hits) 
 
 function extractModuleSpecifiers(ast) {
   const specifiers = []
-  for (const node of ast.program.body) {
+  walkAst(ast.program, (node) => {
     if (
       (node.type === 'ImportDeclaration' ||
         node.type === 'ExportNamedDeclaration' ||
         node.type === 'ExportAllDeclaration') &&
-      node.source?.value
+      typeof node.source?.value === 'string'
     ) {
       specifiers.push(node.source.value)
+      return
+    }
+
+    if (node.type === 'ImportExpression') {
+      const value = extractStaticStringLiteral(node.source)
+      if (value !== null) {
+        specifiers.push(value)
+      }
+      return
+    }
+
+    if (node.type === 'CallExpression' && node.callee?.type === 'Import') {
+      const value = extractStaticStringLiteral(node.arguments?.[0])
+      if (value !== null) {
+        specifiers.push(value)
+      }
+      return
+    }
+
+    if (node.type === 'TSImportType') {
+      const value = extractStaticStringLiteral(node.argument)
+      if (value !== null) {
+        specifiers.push(value)
+      }
+    }
+  })
+  return specifiers
+}
+
+function extractStaticStringLiteral(node) {
+  if (!node || typeof node !== 'object') return null
+  if (node.type === 'StringLiteral' && typeof node.value === 'string') {
+    return node.value
+  }
+  if (
+    node.type === 'TemplateLiteral' &&
+    Array.isArray(node.expressions) &&
+    node.expressions.length === 0 &&
+    Array.isArray(node.quasis) &&
+    node.quasis.length === 1
+  ) {
+    return node.quasis[0]?.value?.cooked ?? node.quasis[0]?.value?.raw ?? null
+  }
+  return null
+}
+
+function walkAst(root, visitor) {
+  if (!root || typeof root !== 'object') return
+  visitor(root)
+  for (const key of Object.keys(root)) {
+    if (
+      key === 'loc' ||
+      key === 'start' ||
+      key === 'end' ||
+      key === 'tokens' ||
+      key === 'comments'
+    ) {
+      continue
+    }
+    const child = root[key]
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        if (item && typeof item.type === 'string') {
+          walkAst(item, visitor)
+        }
+      }
+    } else if (child && typeof child.type === 'string') {
+      walkAst(child, visitor)
     }
   }
-  return specifiers
 }
 
 function classifyLayer(relPath) {

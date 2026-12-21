@@ -1,0 +1,17 @@
+// Shared single source of truth for non-client (Server-Safe / Node / Web Worker) module stems.
+// Consumed by vite.config.ts (to omit 'use client' banner) and scripts/verify-pack.mjs (RSC boundary checks).
+
+/**
+ * Module stems (relative to src/, without extension) that must never receive `'use client';`
+ * and must never import React / DOM client runtime packages.
+ */
+export const NON_CLIENT_MODULES = [
+  'utils/index',
+  'utils/utils',
+  'themes/index',
+  'themes/tokens',
+  'components/viewer/sanitize',
+  'components/pdf/vite',
+  'components/slides/worker',
+  'components/spreadsheet/worker'
+]

@@ -23,6 +23,7 @@ export const KUMI_THEME_TOKEN_KEYS = {
   fontSans: '--kumi-font-sans',
   fontMono: '--kumi-font-mono',
   zPanel: '--kumi-z-panel',
+  zModal: '--kumi-z-modal',
   zPopover: '--kumi-z-popover',
   zTooltip: '--kumi-z-tooltip'
 } as const
