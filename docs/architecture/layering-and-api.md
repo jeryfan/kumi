@@ -18,7 +18,7 @@
       └── ai               AI 交互表面
 ```
 
-> 当前处于框架与基础设施建设期，`src/components/` 暂保持空目录占位；新增目录必须在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记，未登记将触发 `B2-unregistered-component` 报错。
+> `src/components/` 已落地 11 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域（`tab-group`、`panel-group`）与 `viewers` 域（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
 
 ### 依赖矩阵
 
@@ -31,16 +31,23 @@
 
 ## 2. `src/adapters/` 语义化内部部件原则
 
-- **定位是 Internal Chrome，而非 1:1 镜像**：对于简单件（`Direction`、`Tooltip`、`IconButton`）直接薄封装；对于复杂复合交互（未来如 `ActionMenu`、`ModalShell`），按 Kumi 语义化部件形态收敛，由适配器内部消化 `@base-ui/*` 组合细节。
+- **定位是 Internal Chrome，而非 1:1 镜像**：已按需沉淀 `Direction`、`Tooltip`、`IconButton`、`PortalContext`、`Portal`（严格区分 `null`、具体容器与未提交 `RefObject`）、`menuTypes`（零 `L2` 依赖的结构兼容菜单类型）、`MenuItems`、`DropdownMenu`（`@base-ui/react/menu`）、`ContextMenu`（`@base-ui/react/context-menu`）与 `ModalOverlay`（`@base-ui/react/dialog`）。
 - **Portal 自动消费**：`src/adapters/PortalContext.tsx` 由 `<KumiProvider>` 注入，所有弹层适配器自动读取（支持单实例 `container` 覆写），**`L2` 组件无需手工透传 `portalContainer`**，也保持 `provider → adapters` 单向无环。
-- **单一出口隔离**：全仓只有 `src/adapters/` 允许 `import @base-ui/*`（`B3-adapter-only` 强制校验）。
-- **图标策略**：默认使用 `lucide-react` 保持开箱可用；待真实组件落地时，通过 slot/prop 支持宿主替换图标，暂不预建空的全局图标注册表。
+- **单一出口隔离**：全仓只有 `src/adapters/` 允许引用 `@base-ui/*`（`B3-adapter-only` 强制校验，覆盖静态 `import`、动态 `import()` 与 TS `import()` 类型）。
+- **图标策略**：默认使用 `lucide-react` 保持开箱可用，并通过 slot/prop 支持宿主替换图标。
 
-## 3. 单一事实源与单组件目录规范
+## 3. 单一事实源、二级子路径与多环境 TS 边界
 
-- **`package.json#exports` 为唯一入口事实源**：`vite.config.ts` 的库构建入口与 playground 别名、`scripts/verify-pack.mjs` 的 TS 校验与 RSC 检查清单均自动从 `package.json#exports` 派生；`package.json#files` 使用 `"src/**/*.css"` 自动包含所有导出样式；`tsconfig.app.json` 已预置 `"@jeryfan/kumi/*": ["./src/components/*/index.ts"]`。
+- **`package.json#exports` 为唯一入口事实源**：`vite.config.ts` 的库构建入口与 playground 别名、`scripts/verify-pack.mjs` 的 TS 校验与 RSC 检查清单均自动从 `package.json#exports` 派生；`package.json#files` 使用 `"src/**/*.css"` 自动包含所有导出样式。
+- **单通配双解析路径**：`tsconfig.app.json` 配置 `"@jeryfan/kumi/*": ["./src/components/*/index.ts", "./src/components/*.ts"]`，同时支持主入口（如 `@jeryfan/kumi/viewer`）与二级子路径（`tab-group/dnd`、`viewer/sanitize`、`pdf/vite`、`slides/worker`、`spreadsheet/worker`）。
+- **分环境 `composite` TypeScript 工程引用**：
+  - `tsconfig.json`：浏览器库源码（排除 `*/vite.ts` 与 `*/worker.ts`）。
+  - `tsconfig.node.json`（`composite: true`，`types: ["node"]`，`references: ["./tsconfig.json"]`）：仅编译 `src/components/*/vite.ts`。
+  - `tsconfig.worker.json`（`composite: true`，`lib: ["ES2023", "WebWorker"]`，`references: ["./tsconfig.json"]`）：仅编译 `src/components/*/worker.ts`（`tsconfig.test.json` 亦排除 `worker.ts`）。
+  - `build`、`tsc` 与 `.githooks/pre-commit` 统一执行 `tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json`。
+- **共享非客户端模块清单**：`scripts/non-client-modules.mjs` 导出 `NON_CLIENT_MODULES`（涵盖 `themes`、`viewer/sanitize`、`pdf/vite`、`slides/worker`、`spreadsheet/worker` 等），由 `vite.config.ts` 与 `scripts/verify-pack.mjs` 共同消费，确保零 `'use client'` 误注入。
+- **多沙盒发包门禁**：`scripts/verify-pack.mjs` 使用并列临时沙盒（`core/` 与 `opt-N/` 独立拷贝包体，防止符号链接穿透）在 `Node16` / `NodeNext` / `Bundler` 与 `--skipLibCheck false` 下验证零 peer 核心矩阵、全部 optional peer 子路径、Node 沙盒（`pdf/vite`）与 Worker 沙盒（`slides/worker`、`spreadsheet/worker`），并在纯 Node ESM 进程执行 `themes` 与 `viewer/sanitize` 冒烟测试。
 - **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF/Markdown，或 `Markdown` 渲染 Mermaid，一律通过可注入协议/插件完成，不做跨领域静态 import。
-- **扁平子路径**：所有 `L2` 组件只挂在 `@jeryfan/kumi/<component>`，根入口 `@jeryfan/kumi` 仅保留轻量公共核心。
 
 ```text
 src/components/<component>/
@@ -48,7 +55,9 @@ src/components/<component>/
 ├── <Component>.tsx          # 主组件（PascalCase；!unstyled 时根节点输出 data-kumi-scope=""）
 ├── <component>.css          # 作用域样式（@layer components.kumi，零 !important）
 ├── <Component>.test.tsx     # Vitest + Testing Library 单测（afterEach(cleanup)）
-└── <optional-peer>.ts       # 如依赖重型引擎，提供 opt-in 独立子路径入口
+├── vite.ts                  # 可选 Node 构建辅助（由 tsconfig.node.json 编译）
+├── worker.ts                # 可选 Web Worker 入口（由 tsconfig.worker.json 编译）
+└── <subpath>/index.ts       # 可选独立子路径（如 tab-group/dnd）
 ```
 
 ## 4. `<KumiProvider>` 与组件 API 契约
@@ -61,4 +70,4 @@ src/components/<component>/
 3. **无内置 i18n 引擎**：组件自带简洁英文默认文案（含 ARIA 标签），通过可选 `labels` prop（支持 `string` 或格式化回调）交由宿主对接国际化。
 4. **受控与非受控对称**：统一提供 `value` / `defaultValue` / `onValueChange`（或 `open` / `defaultOpen` / `onOpenChange`）。
 5. **无头与强类型槽位定制**：统一支持 `unstyled?: boolean`、强类型 `classNames?: Partial<Record<Slot, string>>`、`ref` 与 `...rest`；`KumiProviderProps['style']` 使用 `KumiStyle`（`CSSProperties & KumiThemeVariables`），配合 `createThemeVariables()` 零强转传入。
-6. **RSC `'use client'` 边界**：Server-Safe 子路径（如 `@jeryfan/kumi/themes`）在 `vite.config.ts` `SERVER_SAFE_MODULES` 登记，确保零客户端运行时且不输出 `'use client'`。
+6. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。

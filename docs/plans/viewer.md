@@ -16,7 +16,7 @@
     - `@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet.css`、`@jeryfan/kumi/spreadsheet/worker`（Web Worker）
     - `@jeryfan/kumi/archive`、`@jeryfan/kumi/archive.css`
 - **归属领域**：`viewers`（各期落地时在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 登记对应组件目录为 `'viewers'`）
-- **状态**：`Planned`
+- **状态**：`Shipped`
 - **范围边界**：本体系聚焦**只读文件、富文本、图表、专业文档、办公套件与压缩包预览**；明确**暂不纳入** `diff` 对比视图、交互式终端/实时日志流、AI 会话/Agent 任务流与协同批注评审。
 - **遵循约束**：[`AGENTS.md`](../../AGENTS.md)、[`docs/architecture/tech-stack.md`](../architecture/tech-stack.md)、[`docs/architecture/layering-and-api.md`](../architecture/layering-and-api.md)、[`docs/architecture/styling-and-theming.md`](../architecture/styling-and-theming.md)
 

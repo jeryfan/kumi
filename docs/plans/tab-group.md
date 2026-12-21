@@ -6,7 +6,7 @@
   - `@jeryfan/kumi/tab-group.css`（同时聚合进 `@jeryfan/kumi/styles.css`）
   - `@jeryfan/kumi/tab-group/dnd`（Phase 3 独立可选子路径，optional peer `@dnd-kit/*`）
 - **归属领域**：`shell`（实现时在 `scripts/check-boundaries.mjs` 登记 `COMPONENT_DOMAINS.set('tab-group', 'shell')`）
-- **状态**：`Planned`
+- **状态**：`Shipped`
 - **遵循约束**：[`AGENTS.md`](../../AGENTS.md)、[`docs/architecture/layering-and-api.md`](../architecture/layering-and-api.md)、[`docs/architecture/styling-and-theming.md`](../architecture/styling-and-theming.md)
 
 ---

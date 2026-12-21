@@ -2,7 +2,7 @@
 
 开箱即用的高阶 React 19 组件库：专注于工作台结构、侧面板、全格式预览器、编辑器与 AI 交互表面，而不是重复造 `Button`、`Input` 或 `Menu`。
 
-> 当前阶段已完成**单包框架、第三方适配器隔离层、架构文档与自动化基础设施**搭建；具体领域高阶组件将在后续按 [`docs/architecture/layering-and-api.md`](docs/architecture/layering-and-api.md) 逐个开发与迁入。
+> 已完成核心基础设施及三大高阶组件全期交付：`TabGroup`、`PanelGroup` 与 `FileViewer`（含按需扩展格式插件矩阵），详见 [`docs/plans/README.md`](docs/plans/README.md)。
 
 ## 核心特点
 
@@ -13,6 +13,14 @@
 - **无内置 i18n 引擎**：组件提供简洁英文默认文案并通过可选 `labels` prop 交由宿主对接国际化方案。
 
 ## 当前可用入口
+
+- **核心与主题**：`@jeryfan/kumi`、`@jeryfan/kumi/provider`、`@jeryfan/kumi/themes`（Server-Safe）
+- **工作台壳（`shell`）**：
+  - `TabGroup`：`@jeryfan/kumi/tab-group`、可选拖拽子路径 `@jeryfan/kumi/tab-group/dnd`
+  - `PanelGroup`：`@jeryfan/kumi/panel-group`
+- **文件预览体系（`viewers`）**：
+  - 核心壳与消毒原语：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）
+  - 扩展格式插件与独立组件：`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`（含 `./pdf/vite`）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`（含 `./slides/worker`）、`@jeryfan/kumi/spreadsheet`（含 `./spreadsheet/worker`）、`@jeryfan/kumi/archive`
 
 ```tsx
 import '@jeryfan/kumi/styles.css'
@@ -36,6 +44,7 @@ Tailwind CSS v4 / shadcn/ui 宿主：
 ## 文档
 
 - 开发规范：[`AGENTS.md`](AGENTS.md)
+- 组件规划索引：[`docs/plans/README.md`](docs/plans/README.md)
 - 架构总地图：[`docs/architecture/README.md`](docs/architecture/README.md)
 - 技术栈基线：[`docs/architecture/tech-stack.md`](docs/architecture/tech-stack.md)
 - 分层、适配器隔离与 API 契约：[`docs/architecture/layering-and-api.md`](docs/architecture/layering-and-api.md)

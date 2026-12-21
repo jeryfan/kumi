@@ -5,7 +5,7 @@
   - `@jeryfan/kumi/panel-group`（全 4 期零 optional peer，涵盖声明式多栏、N 叉递归分屏、`finder-ui` 弹性平铺、五区罗盘停靠与布局持久化）
   - `@jeryfan/kumi/panel-group.css`（同时聚合进 `@jeryfan/kumi/styles.css`）
 - **归属领域**：`shell`（实现时在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 登记 `['panel-group', 'shell']`）
-- **状态**：`Planned`
+- **状态**：`Shipped`
 - **遵循约束**：[`AGENTS.md`](../../AGENTS.md)、[`docs/architecture/tech-stack.md`](../architecture/tech-stack.md)、[`docs/architecture/layering-and-api.md`](../architecture/layering-and-api.md)、[`docs/architecture/styling-and-theming.md`](../architecture/styling-and-theming.md)
 
 ---
