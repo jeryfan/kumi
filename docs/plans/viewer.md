@@ -59,7 +59,7 @@
   - **`ViewerToolbar`**：响应式预览工具栏，内置文件名/格式徽标、缩放与翻页区、自定义 `toolbarStart`/`toolbarEnd`，通过 `ResizeObserver` 在窄屏自动将溢出按钮收进 `DropdownMenu`。
   - **`ZoomableStage`**：通用缩放平移舞台（放大/缩小/适应宽度/适应页面/原始尺寸、滚轮与双指缩放、拖拽平移、旋转、`dir="rtl"` 兼容）。
   - **`ViewerFindBar`**：页内渐进查找浮条（关键词输入、大小写切换、上一处/下一处、命中计数 `3 / 12`、`Enter`/`Shift+Enter`/`Escape` 快捷键）。
-  - **`LightboxOverlay`**：全屏沉浸式检视层（基于 `ModalOverlay` + `Portal` + `ZoomableStage`，供图片/图表/幻灯片放大检视复用）。
+  - **`LightboxOverlay`**：全屏沉浸式检视层（基于 `ModalOverlay` + `ZoomableStage`；`ModalOverlay` 封装 `@base-ui/react/dialog` 已自带 `Dialog.Portal`，无需再叠套 `Portal.tsx`）。
   - **`ViewerStateView`**：统一状态视图（Loading、Error + Retry、Too Large 体积超限提示与外部打开/下载入口、Unsupported 兜底下载卡片）。
 - **按消费者延迟落地（消除 Phase 1 YAGNI）**：
   - **`ViewerOutlineRail`**（Phase 2 随 `MarkdownViewer` 落地，Phase 3 供 `PdfViewer` 书签复用）：可折叠目录大纲侧轨。
@@ -90,8 +90,9 @@ src/components/
 ├── viewer/                        # Phase 1：零依赖统一分发壳与共享原语
 │   ├── index.ts                   # 显式具名导出（零 export *）
 │   ├── types.ts                   # ViewerSource / ViewerResource / ViewerPlugin / Slots / Labels
-│   ├── source.ts                  # source 解析、AbortController 竞态取消、maxBytes 预检与实测校验
-│   ├── sanitize.ts                # Server-Safe 共享消毒原语（Phase 1: isSafeViewerUrl；Phase 2: sanitizeHtml/sanitizeMarkdownHtml）
+│   ├── source.ts                  # source 解析、AbortController 竞态取消、maxBytes 预检与流式实测校验
+│   ├── sanitize.ts                # Server-Safe 共享消毒原语（Phase 1: isSafeViewerUrl/静态链接改写；Phase 2: sanitizeHtml/sanitizeMarkdownHtml）
+│   ├── xml.ts                     # Phase 4：纯 TS 流式 XML 分词/解析器（零 DOMParser 依赖，浏览器/Worker/Node 通用，拒绝 DOCTYPE/ENTITY）
 │   ├── registry.ts                # createViewerRegistry（优先级匹配、MIME/扩展名解析）
 │   ├── context.tsx                # 内部 ViewerContext + useViewerToolbarActions / useViewerStatus / useViewerFindMatch
 │   ├── FileViewer.tsx             # 统一入口壳
@@ -113,21 +114,22 @@ src/components/
 ├── notebook/                      # Phase 2（零 optional peer，单向复用 ../viewer/sanitize.ts）
 ├── pdf/                           # Phase 3（含 vite.ts Node 构建辅助入口）
 ├── docx/                          # Phase 3
-├── slides/                        # Phase 4（含 worker.ts Web Worker 入口）
-├── spreadsheet/                   # Phase 4（含 worker.ts Web Worker 入口）
+├── slides/                        # Phase 4（parser.ts/handler.ts 运行时无关供单测，worker.ts 极薄入口）
+├── spreadsheet/                   # Phase 4（parser.ts/handler.ts 运行时无关供单测，worker.ts 极薄入口）
 └── archive/                       # Phase 4
 ```
 
 **构建、TypeScript 与门禁精确同步清单**：
 
 - **二级子路径 `tsconfig.app.json` 映射（严守 TS 单通配符规则）**：TypeScript `compilerOptions.paths` 每个模式键至多允许一个 `*`（写 `*/*` 会触发 `TS5061`）。将 `tsconfig.app.json` 现有通配扩展为 `"@jeryfan/kumi/*": ["./src/components/*/index.ts", "./src/components/*.ts"]`——单个 `*` 在 TS 中天然跨 `/` 匹配，可同时解析目录入口（`tab-group/dnd` → `index.ts`）与单文件二级入口（`viewer/sanitize.ts`、`pdf/vite.ts`、`slides/worker.ts`），保持单文件命名完全匹配 `scripts/check-boundaries.mjs` 的 `NODE_HELPER_FILE_RE`（`/^src\/components\/[^/]+\/(?:vite|assets)\.ts$/`）；产物声明路径为 `dist/components/pdf/vite.d.ts`（符合 `rootDir: "src"` 与 `B5-export-missing`）。二级子路径落地时同步更新 `docs/architecture/layering-and-api.md` 的扁平路径说明。
-- **Node 与 WebWorker 类型严格隔离**：
-  - `tsconfig.json`、`tsconfig.app.json` 与 `tsconfig.test.json` 均排除 `src/components/*/worker.ts`（避免 `lib: ["DOM"]` 下 `self.postMessage(msg, transfer)` 报错）；`tsconfig.json` 与 `tsconfig.app.json` 同步排除 `src/components/*/vite.ts`；
-  - **Phase 3**：新增 `tsconfig.node.json`（引入 `node` 类型、`vite` 声明为 optional peer），在 `package.json` 的 `build` 与 `tsc` 脚本中改为 `tsc -b tsconfig.json tsconfig.node.json --force`（必须保留 `--force`，因为 `build` 会先清空 `dist/`，防止 `.tsbuildinfo` 缓存跳过产出），保证浏览器端 `.d.ts` 绝不混入 `/// <reference types="node" />`，并在 `verify-pack.mjs` 为 `@jeryfan/kumi/pdf/vite` 新增链接 `vite` + `@types/node` 的独立 Node 沙盒；
-  - **Phase 4**：新增 `tsconfig.worker.json`（`"lib": ["ES2023", "WebWorker"]`）并在 `build`/`tsc` 中追加到 `tsc -b ... --force`，同时在 `verify-pack.mjs` 纳入 Worker 沙盒校验。
-- **Phase 1–2 升级 `verify-pack.mjs` 与共享非客户端清单**：
-  - Phase 1 新增 Server-Safe `@jeryfan/kumi/viewer/sanitize` 时即抽出 `vite.config.ts` 与 `verify-pack.mjs` 共享的 `NON_CLIENT_MODULES` 清单，并在 `verifyNodeEsmSmoke` 中实际执行 `isSafeViewerUrl`（Phase 2 追加执行 `sanitizeHtml` / `sanitizeMarkdownHtml`，防止主 `tsconfig.json` 的 `lib: ["DOM"]` 漏查意外的 `DOMParser` / `document` 引用）；
-  - Phase 2 引入首个 optional peer（`marked`）时将 `verify-pack.mjs` 升级为双层沙盒（零 peer 核心矩阵 + 按插件装齐对应 peer 的独立沙盒）。
+- **Node 与 WebWorker 类型严格隔离（`composite` 工程引用 + 运行时无关解析层）**：
+  - **禁止单测直接导入 `worker.ts`**：将 PPTX/XLSX 的纯解析与消息处理逻辑收口在运行时无关的 `parser.ts` / `handler.ts`（零 `DedicatedWorkerGlobalScope` 全局，归 `tsconfig.json` 编译并由 Vitest 直接单测）；`worker.ts` 仅保留 ~10 行薄入口绑定 `self.addEventListener('message', ...)`，避免在 `tsconfig.test.json` 中因单测 `import` 把 `worker.ts` 拉入 `lib: ["DOM"]`；
+  - `tsconfig.json`、`tsconfig.app.json` 与 `tsconfig.test.json` 均排除 `src/components/*/worker.ts`；`tsconfig.json` 与 `tsconfig.app.json` 同步排除 `src/components/*/vite.ts`；
+  - **Phase 3**：新增 `tsconfig.node.json`（开启 `"composite": true`、独立 `tsBuildInfoFile`、`"references": [{ "path": "./tsconfig.json" }]`、引入 `node` 类型、`vite` 声明为 optional peer），在 `package.json` 的 `build` / `tsc` 脚本中改为 `tsc -b tsconfig.json tsconfig.node.json --force`，同步更新 `.githooks/pre-commit`（`tsc -b` 工程清单）与 `package.json#scripts.format`（将 `tsconfig.node.json` 纳入 `oxfmt`），并在 `verify-pack.mjs` 为 `@jeryfan/kumi/pdf/vite` 新增链接 `vite` + `@types/node` 的独立 Node 沙盒；
+  - **Phase 4**：新增 `tsconfig.worker.json`（开启 `"composite": true`、独立 `tsBuildInfoFile`、`"references": [{ "path": "./tsconfig.json" }]`、`"lib": ["ES2023", "WebWorker"]`），同样追加至 `package.json` 的 `build`/`tsc`（保留 `--force`）、`.githooks/pre-commit` 与 `format` 清单，并在 `verify-pack.mjs` 纳入 Worker 沙盒校验；Worker 内 XML 解析统一使用零 `DOMParser` 依赖的纯 TS 流式解析器 `src/components/viewer/xml.ts`。
+- **完整 `NON_CLIENT_MODULES` 清单与分期多沙盒门禁**：
+  - 抽出 `vite.config.ts` 与 `verify-pack.mjs` 共享的 `NON_CLIENT_MODULES` 清单，按分期**完整**登记全部 4 个非客户端入口：`components/viewer/sanitize`（Phase 1）、`components/pdf/vite`（Phase 3）、`components/slides/worker` 与 `components/spreadsheet/worker`（Phase 4），确保 `create-vite-config.mjs` 不误注入 `'use client';` 且通过 RSC 门禁；
+  - Phase 1 在 `verifyNodeEsmSmoke` 中实跑 `isSafeViewerUrl`，Phase 2 追加实跑 `sanitizeHtml` / `sanitizeMarkdownHtml` 并将 `verify-pack.mjs` 升级为双层沙盒（零 peer 核心矩阵 + 按插件装齐对应 peer 的独立沙盒）。
 
 ---
 
@@ -221,6 +223,8 @@ export interface ViewerPlugin {
   readonly priority?: number
   readonly capabilities?: ViewerCapabilities
   readonly maxBytes?: number
+  /** 挂载瞬间的初始状态（如 PDF/DOCX/Worker 插件设为 'loading'，杜绝阶段 1→阶段 2 间 1 帧 ready 闪烁） */
+  readonly initialStatus?: 'loading' | 'ready'
   readonly canHandle: (resource: ViewerResource) => boolean
   readonly render: (ctx: ViewerRenderContext) => ReactNode
 }
@@ -270,7 +274,10 @@ export interface FileViewerLabels {
   readonly errorTitle: string
 }
 
-export interface FileViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+export interface FileViewerProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'resource'
+> {
   readonly resource?: ViewerResource | null
   readonly registry?: ViewerRegistry
   readonly zoom?: number
@@ -278,7 +285,8 @@ export interface FileViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly onZoomChange?: (zoom: number) => void
   /** 只读状态输出，供外层 TabGroup / PanelGroup 同步标题栏微指示 */
   readonly onStatusChange?: (status: ViewerStatus, error?: Error) => void
-  readonly hideToolbar?: boolean
+  /** 是否显示工具栏（默认 true，避免 hideToolbar={false} 双重否定） */
+  readonly toolbar?: boolean
   readonly toolbarStart?: ReactNode
   readonly toolbarEnd?: ReactNode
   readonly maxBytes?: number
@@ -293,12 +301,22 @@ export interface FileViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly classNames?: FileViewerClassNames
   readonly ref?: Ref<HTMLDivElement>
 }
+
+/** 8 个独立格式预览组件（<PdfViewer>/<MarkdownViewer>/<DocxViewer> 等）共同遵循的基础 Props 契约 */
+export interface StandaloneViewerProps extends Omit<
+  FileViewerProps,
+  'resource' | 'registry' | 'renderUnsupported'
+> {
+  readonly source: ViewerSource
+  readonly name?: string
+  readonly size?: number
+}
 ```
 
-**两阶段 Loading 契约（防插件自驱加载时卸载死锁）**：
+**两阶段 Loading 契约（防插件自驱加载时卸载死锁与 1 帧闪烁）**：
 
-- **阶段 1（`resource.source` 尚未解析完成、`resolvedSource` 尚不存在）**：插件尚未挂载，壳层直接在舞台区渲染 `renderLoading?.(resource)` 或内置 `ViewerStateView`（标 `role="status"` + `aria-live="polite"`，舞台挂 `aria-busy="true"`）。
-- **阶段 2（插件已挂载，且通过 `useViewerStatus('loading')` 报告异步解析中，如 PDF / DOCX / Worker）**：**严禁卸载已挂载的插件**（否则插件清理触发 `AbortController.abort()` / `worker.terminate()` 导致永久死锁）。壳层必须将插件保持挂载在同级 `<div inert>` 中，并在兄弟覆层渲染 `renderLoading` / `ViewerStateView`（`role="status"` + `aria-live="polite"`，纯 CSS 基线 `opacity: 1` + `animation-fill-mode: backwards` 渐入，`prefers-reduced-motion: reduce` 下 `0.01ms`），舞台挂 `aria-busy="true"`。
+- **阶段 1（`resource.source` 尚未解析完成、`resolvedSource` 尚不存在）**：插件尚未挂载，壳层直接在舞台区渲染 `renderLoading?.(resource)` 或内置 `ViewerStateView`（配合常驻 `role="status"` + `aria-live="polite"` 区域与舞台 `aria-busy="true"`）。
+- **阶段 2（插件已挂载，且通过 `initialStatus: 'loading'` 或 `useViewerStatus('loading')` 报告异步解析中，如 PDF / DOCX / Worker）**：插件可在定义上声明 `initialStatus: 'loading'` 避免阶段 1 → 阶段 2 切换时的 1 帧 `loading → ready → loading` 闪烁（每次 `resource` 或 `attemptKey` 变更时重置为插件初始态）；且**严禁卸载已挂载的插件**（否则插件清理触发 `AbortController.abort()` / `worker.terminate()` 导致永久死锁）。壳层必须将插件保持挂载在同级 `<div inert>` 中，并在兄弟覆层渲染 `renderLoading` / `ViewerStateView`（纯 CSS 基线 `opacity: 1` + `animation-fill-mode: backwards` 渐入，`prefers-reduced-motion: reduce` 下同时设置 `animation-duration: 0.01ms; animation-delay: 0ms;`），舞台挂 `aria-busy="true"`。
 - **失败重试（`retry()`）**：当阶段 1 或阶段 2 报告 `error` 时，调用 `retry()` 递增内部 `attemptKey`，干净重跑 `source.load` 或重挂插件。
 
 **样式契约**：
@@ -343,9 +361,13 @@ function mapViewerStatusToTabStatus(status: ViewerStatus): TabStatus {
   return 'idle'
 }
 
-const tabRegistry = createTabRegistry()
-  .register<{ resource: ViewerResource }>({
-    type: 'file',
+interface WorkbenchTabMap {
+  file: { resource: ViewerResource }
+  settings: { section: string }
+}
+
+const tabRegistry = createTabRegistry<WorkbenchTabMap>()
+  .register('file', {
     title: ({ resource }) => resource.name,
     dedupeKey: ({ resource }) => resource.id ?? resource.name,
     render: ({ tab, actions, controller }) => (
@@ -353,12 +375,13 @@ const tabRegistry = createTabRegistry()
         resource={tab.params.resource}
         registry={viewerRegistry}
         onStatusChange={(status) => actions.setStatus(mapViewerStatusToTabStatus(status))}
-        onOpenResource={(child) => controller.open('file', { resource: child }, { preview: true })}
+        onOpenResource={(child) =>
+          controller.open({ type: 'file', params: { resource: child }, preview: true })
+        }
       />
     )
   })
-  .register<{ section: string }>({
-    type: 'settings',
+  .register('settings', {
     title: 'Settings',
     dedupeKey: () => 'settings',
     render: ({ tab }) => <SettingsPage section={tab.params.section} />
@@ -383,15 +406,15 @@ export function WorkbenchTabs() {
 
 ### 5.2 各格式安全与运行时不变量
 
-| 风险面                                                        | 强制防线                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| :------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **`HtmlViewer`（不可信 HTML）**                               | **默认 `sandbox=""`（禁用全部脚本）** + `referrerPolicy="no-referrer"`，仅在宿主显式传入 `allowScripts?: boolean`（默认 `false`）时放开 `allow-scripts`（**永久禁止**同时出现 `allow-same-origin` 与 `allow-scripts`）；注入严格 CSP `<meta>`（`default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';`）；外链桥接 `postMessage` 强制校验 `event.source === iframe.contentWindow` 并经 `isSafeViewerUrl` 过滤。                                                                                                                          |
-| **`MarkdownViewer` 与 `./viewer/sanitize`**                   | Server-Safe 消毒器（`src/components/viewer/sanitize.ts`，由 `HtmlViewer`/`MarkdownViewer`/`NotebookViewer` 单向复用）必须采用**严格白名单 HTML 分词/解析器**（严禁正则替标签，防范 `<math>`/`<svg>`/`<noscript>` mXSS）；`isSafeViewerUrl` 先剔除 ASCII 控制字符并解码实体，拒绝协议相对 URL `//...`，允许 `http:`/`https:`/`mailto:`/`tel:`/相对路径 `#`/`./` 及位图 `data:image/{png,jpeg,webp,gif}`，严格拦截 `javascript:`/`vbscript:`/`data:text/html`/`data:image/svg+xml`。                                                                                                          |
-| **`NotebookViewer`**                                          | `text/html` 输出强制经 `../viewer/sanitize` 的 `sanitizeHtml` 消毒；`image/svg+xml` 输出强制经 `<img>` 隔离渲染，不内联插入 DOM。                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| **`MermaidViewer`**                                           | 强制 `securityLevel: 'strict'`，禁止 `eval` / `new Function`；使用每实例独立配置避免亮/暗双主题并存时的全局 `mermaid.initialize()` 竞态；经 `useId()` 生成唯一 SVG 内部 ID 防 `<marker>`/`<style>` 串染；挂载前消毒 SVG，剥离 `<script>`、`foreignObject` 可执行标签、`<a xlink:href>`、`<use>`、`<animate>`、`<set>` 与危险 `<style>`。                                                                                                                                                                                                                                                    |
-| **SVG 图片（`ImageViewer`）**                                 | 默认通过 `<img src={objectUrl} />` 隔离渲染而非内联 DOM；`FileViewer` 仅创建并释放自己由 `Blob` / `bytes` 生成的内部 ObjectURL，严禁在 StrictMode 下误释放调用方 URL。                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **ZIP 家族（`Docx` / `Slides` / `Spreadsheet` / `Archive`）** | 1) 在**流式解压过程中实时计量** `maxUncompressedBytes`、`maxCompressionRatio` 与 `maxEntryCount`（绝不轻信可伪造的 ZIP 中央目录头）；2) 严格拦截 Zip-Slip（含 `..`、绝对路径、UNC 路径、`\0` 字节）；3) 拒绝 XML `<!DOCTYPE` / `<!ENTITY`（防 Billion Laughs 实体膨胀）；4) `DocxViewer` 将 `docx-preview` 运行时注入的 `<style>` 隔离在 **Shadow DOM** 内（天然复用 `:root, :host` tokens）并剥离远程追踪图片 URL；5) `SpreadsheetViewer` 基于 `@zip.js/zip.js` 实现纯 ESM OOXML 解析并使用 `Object.create(null)` / `Map` 存储表名与单元格（**不引入存在未修补高危 CVE 的 npm `xlsx`**）。 |
-| **并发竞态、Worker 与大文件门限**                             | `maxBytes` 同时校验可选预检字段 `resource.size` 与**实际解析后的真实字节长度**（`bytes.byteLength` / `blob.size` / UTF-8 编码长度）；`resource` 切换或卸载时立即 `AbortController.abort()`，对同步 CPU 解析中的 Web Worker 直接调用 `worker.terminate()`；向 Worker 传输二进制前始终拷贝（`bytes.slice().buffer`），绝不转移并 neuter 调用方持有的 `ArrayBuffer`。                                                                                                                                                                                                                          |
+| 风险面                                                        | 强制防线                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| :------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`HtmlViewer`（不可信 HTML）**                               | 按 `allowScripts?: boolean`（默认 `false`）明确分叉且**永久禁止**同时出现 `allow-same-origin` 与 `allow-scripts`：**① 默认静态模式（`allowScripts: false`）**：`<iframe sandbox="" referrerPolicy="no-referrer" srcDoc={...} />` + 静态 CSP `default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';`；因主流浏览器未实现 `navigate-to`，在写入 `srcDoc` 前经 `sanitize.ts` 对 `<a href>` / `<area href>` 做静态链接策略处理（保留页内 `#` 锚点，阻断静默外网导航），且不依赖失效的 `postMessage` 脚本。**② 显式交互模式（`allowScripts: true`）**：`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer" />` + CSP 放开 `script-src 'unsafe-inline'` 并挂载 `postMessage` 外链桥接（父窗严格校验 `event.source === iframe.contentWindow` 并经 `isSafeViewerUrl` 过滤）。 |
+| **`MarkdownViewer` 与 `./viewer/sanitize`**                   | Server-Safe 消毒器（`src/components/viewer/sanitize.ts`，由 `HtmlViewer`/`MarkdownViewer`/`NotebookViewer` 单向复用）明确锁定安全边界：**扁平安全标签白名单 + 彻底丢弃注释与 `<script>/<style>/<svg>/<math>/<noscript>/<template>/<xmp>/<iframe>` 及其内容体 + 基于解析 Token 重新序列化并转义全部文本与属性**（不试图手写完整 HTML5 树构建器以规避 mXSS）；`isSafeViewerUrl` 先剔除 ASCII 控制字符并解码实体，拒绝协议相对 `//`、`\\`、`/\\`，按 RFC 3986 放行首个 `/`/`?`/`#` 前不含 `:` 的相对路径（涵盖 `../a.md`、`images/foo.png`、`/docs/a`）以及 `http:`/`https:`/`mailto:`/`tel:` 与位图 `data:image/{png,jpeg,webp,gif}`，严格拦截 `javascript:`/`vbscript:`/`data:text/html`/`data:image/svg+xml`。                                                                                                                     |
+| **`NotebookViewer`**                                          | `text/html` 输出强制经 `../viewer/sanitize` 的 `sanitizeHtml` 消毒；`image/svg+xml` 输出强制经 `<img>` 隔离渲染，不内联插入 DOM。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **`MermaidViewer`**                                           | 强制 `securityLevel: 'strict'`，禁止 `eval` / `new Function`；使用**模块级串行渲染队列**包裹 `mermaid.initialize({ securityLevel: 'strict', theme }) + mermaid.render(...)` 避免亮/暗双实例并发覆盖全局配置；将 React 19 `useId()` 产出的 `«r0»` / `:` 字符清洗为 `[a-zA-Z0-9_-]` 再传给 `mermaid.render`（防 `querySelector` 抛 `DOMException`）；挂载前消毒 SVG，剥离 `<script>`、`foreignObject` 可执行标签、`<a href>`/`<a xlink:href>`、裸 `href`、`on*` 事件属性、`<use>`、`<animate>`、`<set>` 与危险 `<style>`。                                                                                                                                                                                                                                                                                                           |
+| **SVG 图片（`ImageViewer`）**                                 | 默认通过 `<img src={objectUrl} />` 隔离渲染而非内联 DOM；`FileViewer` 仅创建并释放自己由 `Blob` / `bytes` 生成的内部 ObjectURL，严禁在 StrictMode 下误释放调用方 URL。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **ZIP 家族（`Docx` / `Slides` / `Spreadsheet` / `Archive`）** | 1) 在**流式解压过程中实时计量** `maxUncompressedBytes`、`maxCompressionRatio` 与 `maxEntryCount`（绝不轻信可伪造的 ZIP 中央目录头）；2) 严格拦截 Zip-Slip（含 `..`、绝对路径、UNC 路径、`\0` 字节）；3) 纯 TS 流式 XML 解析器 `src/components/viewer/xml.ts` 在分词层直接拒绝 `<!DOCTYPE` / `<!ENTITY`（防 Billion Laughs 实体膨胀且零 `DOMParser` 依赖）；4) `DocxViewer` 在**流式 ZIP 预检阶段**过滤 `word/_rels/*.rels` 中的 `TargetMode="External"` 外部图片关系（在挂入 DOM 前即阻断追踪像素请求），并将 `docx-preview` 运行时注入的 `<style>` 隔离在 **Shadow DOM** 内（通过继承 Light DOM 的 `--kumi-*` 变量对齐主题）；5) `SpreadsheetViewer` 基于 `@zip.js/zip.js` + `xml.ts` 实现纯 ESM OOXML 解析并使用 `Object.create(null)` / `Map` 存储表名与单元格（**不引入存在未修补高危 CVE 的 npm `xlsx`**）。                  |
+| **并发竞态、Worker 与大文件门限**                             | `maxBytes` 同时校验可选预检字段 `resource.size` 与**实际解析后的真实字节长度**（拉取 `kind: 'url'` 时经 `response.body.getReader()` 流式计字节，超限立即 `abort()` 防伪造/缺失 `Content-Length` OOM；以及 `bytes.byteLength` / `blob.size` / UTF-8 编码长度）；`resource` 切换或卸载时立即 `AbortController.abort()`，对同步 CPU 解析中的 Web Worker 直接调用 `worker.terminate()`；向 Worker 传输二进制前按类型安全拷贝（`bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes.slice().buffer`），绝不转移并 neuter 调用方持有的 `ArrayBuffer`。                                                                                                                                                                                                                                                                                 |
 
 ---
 
@@ -422,7 +445,7 @@ export function WorkbenchTabs() {
 
 ### Phase 3 — 专业文档与离线构建辅助（Optional Peers：`pdfjs-dist` / `docx-preview` / `@zip.js/zip.js` / `vite`）
 
-- **交付文件**：`src/components/pdf/{index.ts,PdfViewer.tsx,plugin.ts,vite.ts,pdf.css}`、`src/components/docx/{index.ts,DocxViewer.tsx,plugin.ts,docx.css}`、`src/components/viewer/ViewerThumbnailRail.tsx`、`tsconfig.node.json` 及测试；更新 `package.json`（`exports`、`optional peerDependencies` 及 `build`/`tsc` 使用 `tsc -b tsconfig.json tsconfig.node.json --force`）、`tsconfig.json` 与 `tsconfig.app.json`（排除 `*/vite.ts`），并在 `scripts/verify-pack.mjs` 为 `@jeryfan/kumi/pdf/vite` 新增独立 Node 沙盒（链接 `vite` + `@types/node`）。
+- **交付文件**：`src/components/pdf/{index.ts,PdfViewer.tsx,plugin.ts,vite.ts,pdf.css}`、`src/components/docx/{index.ts,DocxViewer.tsx,plugin.ts,docx.css}`、`src/components/viewer/ViewerThumbnailRail.tsx`、`tsconfig.node.json`（`composite: true` + `references`）及测试；更新 `package.json`（`exports`、`optional peerDependencies`、`format` 清单及 `build`/`tsc` 使用 `tsc -b tsconfig.json tsconfig.node.json --force`）、`.githooks/pre-commit`、`tsconfig.json` 与 `tsconfig.app.json`（排除 `*/vite.ts`），并在共享 `NON_CLIENT_MODULES` 登记 `components/pdf/vite` 及在 `scripts/verify-pack.mjs` 为 `@jeryfan/kumi/pdf/vite` 新增独立 Node 沙盒（链接 `vite` + `@types/node`）。
 - **交付能力**：
   - `@jeryfan/kumi/pdf`：虚拟化多页 Canvas + 文本选择层、页码跳转、`ViewerFindBar` 跨页检索、`ViewerThumbnailRail` 缩略图与 `ViewerOutlineRail` 书签、`ZoomableStage` 缩放/旋转、全配置 `workerSrc` / `cMapUrl` / `standardFontDataUrl`。
   - `@jeryfan/kumi/pdf/vite`：Vite 零配置静态资产复制插件，经独立 `tsconfig.node.json` 输出 `dist/components/pdf/vite.d.ts`，确保浏览器端 `.d.ts` 零 `/// <reference types="node" />`。
@@ -433,9 +456,9 @@ export function WorkbenchTabs() {
 
 ### Phase 4 — 办公套件 Worker、压缩包与全量多沙盒发包验收（Optional Peer：`@zip.js/zip.js`）
 
-- **交付文件**：`src/components/slides/{index.ts,SlidesViewer.tsx,plugin.ts,worker.ts,slides.css}`、`src/components/spreadsheet/{index.ts,SpreadsheetViewer.tsx,plugin.ts,worker.ts,spreadsheet.css}`、`src/components/archive/{index.ts,ArchiveViewer.tsx,plugin.ts,archive.css}`、`tsconfig.worker.json` 及测试；在 `tsconfig.json`、`tsconfig.app.json` 与 `tsconfig.test.json` 排除 `*/worker.ts`，在 `package.json` 的 `build`/`tsc` 将 `tsconfig.worker.json` 追加至 `tsc -b ... --force`，并在 `verify-pack.mjs` 纳入 Worker 沙盒校验。
+- **交付文件**：`src/components/viewer/xml.ts`、`src/components/slides/{index.ts,SlidesViewer.tsx,plugin.ts,parser.ts,handler.ts,worker.ts,slides.css}`、`src/components/spreadsheet/{index.ts,SpreadsheetViewer.tsx,plugin.ts,parser.ts,handler.ts,worker.ts,spreadsheet.css}`、`src/components/archive/{index.ts,ArchiveViewer.tsx,plugin.ts,archive.css}`、`tsconfig.worker.json`（`composite: true` + `references`）及测试；在 `tsconfig.json`、`tsconfig.app.json` 与 `tsconfig.test.json` 排除 `*/worker.ts`（单测只导入 `parser.ts` / `handler.ts`），在 `package.json` 的 `build`/`tsc`/`format`、`.githooks/pre-commit`、共享 `NON_CLIENT_MODULES`（登记 `components/slides/worker` 与 `components/spreadsheet/worker`）及 `verify-pack.mjs` Worker 沙盒完成同步。
 - **交付能力**：
-  - `@jeryfan/kumi/slides` + `@jeryfan/kumi/slides/worker`：PPTX 离线 Web Worker 解析（取消时 `worker.terminate()`、输入拷贝不 neuter 原缓冲区）、幻灯片舞台、演讲者备注区、`ViewerThumbnailRail` 缩略图与全屏演示模式。
+  - `@jeryfan/kumi/slides` + `@jeryfan/kumi/slides/worker`：基于 `@zip.js/zip.js` + `xml.ts` 的 PPTX 离线 Web Worker 解析（取消时 `worker.terminate()`、按类型安全拷贝缓冲区不 neuter 原数组），**明确限定预览范围为结构化文本、图片、基础表格与演讲者备注**（显式排除动画、SmartArt 与复杂矢量图表），搭配 `ViewerThumbnailRail` 缩略图与全屏演示模式。
   - `@jeryfan/kumi/spreadsheet` + `@jeryfan/kumi/spreadsheet/worker`：基于 `@zip.js/zip.js` 的纯 ESM OOXML（XLSX）与 CSV/TSV 离线 Web Worker 解析（无 npm `xlsx` CVE 风险、`Object.create(null)`/`Map` 防原型污染）、虚拟化二维网格、多 Sheet 切换、`ViewerFindBar` 单元格查找与列宽自适应。
   - `@jeryfan/kumi/archive`：ZIP 目录树浏览器（流式压缩率/字节/条目上限 + Zip-Slip 拦截），点击文件条目按需解压单文件并通过 `onOpenResource` 交由外层 `FileViewer`、`TabGroup` 或 `PanelGroup` 预览。
 - **验收标准（DoD）**：
