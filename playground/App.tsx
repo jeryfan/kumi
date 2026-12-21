@@ -1,8 +1,11 @@
-// Minimal framework verification playground: tests KumiProvider inheritance, scoped portal host, tokens, and shadcn bridge.
-import { KumiProvider, useKumi, type KumiDensity, type KumiDirection } from '@jeryfan/kumi'
+// Full multi-scenario interactive playground for @jeryfan/kumi: TabGroup, PanelGroup, FileViewer, dark mode, shadcn bridge, RTL, and density.
+import { KumiProvider, type KumiDensity, type KumiDirection } from '@jeryfan/kumi'
 import { createThemeVariables } from '@jeryfan/kumi/themes'
 import { ArrowLeftRight, Moon, Palette, SlidersHorizontal, Sun } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { FinderShowcase } from './FinderShowcase.js'
+import { IdeCockpitShowcase } from './IdeCockpitShowcase.js'
+import { TabGroupShowcase } from './TabGroupShowcase.js'
 
 const ACCENT_PRESETS = [
   { id: 'default', label: 'Neutral', accent: '', accentFg: '' },
@@ -11,33 +14,10 @@ const ACCENT_PRESETS = [
   { id: 'amber', label: 'Amber', accent: '#d97706', accentFg: '#ffffff' }
 ] as const
 
-function RuntimeSummary({ title }: { readonly title: string }): ReactNode {
-  const ctx = useKumi()
-  const portalStatus = ctx.portalContainer === null ? 'none' : 'scoped inside provider'
-  return (
-    <div className="space-y-2">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-kumi-fg-muted">
-        {title}
-      </h2>
-      <dl className="grid gap-3 text-xs sm:grid-cols-2">
-        <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-3">
-          <dt className="text-kumi-fg-muted">Direction</dt>
-          <dd className="mt-1 font-mono font-medium text-kumi-fg">{ctx.dir}</dd>
-        </div>
-        <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-3">
-          <dt className="text-kumi-fg-muted">Density</dt>
-          <dd className="mt-1 font-mono font-medium text-kumi-fg">{ctx.density}</dd>
-        </div>
-        <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-3 sm:col-span-2">
-          <dt className="text-kumi-fg-muted">Portal container</dt>
-          <dd className="mt-1 font-mono font-medium text-kumi-fg">{portalStatus}</dd>
-        </div>
-      </dl>
-    </div>
-  )
-}
+type DemoTab = 'tabs' | 'finder' | 'ide'
 
 export function App(): ReactNode {
+  const [activeDemo, setActiveDemo] = useState<DemoTab>('finder')
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const [dir, setDir] = useState<KumiDirection>('ltr')
   const [density, setDensity] = useState<KumiDensity>('comfortable')
@@ -55,42 +35,55 @@ export function App(): ReactNode {
       dir={dir}
       density={density}
       style={themeVars}
-      className={`flex min-h-full items-center justify-center bg-kumi-bg p-6 ${
+      className={`flex h-full flex-col bg-kumi-bg text-kumi-fg ${
         shadcnBridge ? 'host-shadcn-demo kumi-shadcn-bridge' : ''
       }`}
     >
-      <main className="w-full max-w-2xl rounded-kumi-lg border border-kumi-border bg-kumi-surface p-6 shadow-kumi-sm">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-kumi-border pb-4">
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-kumi-fg">
-              @jeryfan/kumi Framework
-            </h1>
-            <p className="mt-0.5 text-xs text-kumi-fg-muted">
-              Optional nested provider · Scoped portal host · CSS @layer · Zero-cast theme vars
-            </p>
-          </div>
-          <span className="inline-flex items-center rounded-kumi-sm bg-kumi-accent px-2.5 py-1 text-xs font-medium text-kumi-accent-fg">
-            v0.1.0
-          </span>
-        </header>
+      <header className="flex flex-wrap items-center gap-2 border-b border-kumi-border bg-kumi-surface px-4 py-2.5">
+        <div className="mr-2">
+          <h1 className="text-sm font-semibold tracking-tight text-kumi-fg">@jeryfan/kumi</h1>
+        </div>
 
-        <section className="mt-5 flex flex-wrap gap-2">
+        <nav className="flex items-center gap-1" aria-label="Playground demos">
+          {(
+            [
+              ['tabs', 'TabGroup (3 Modes)'],
+              ['finder', 'Finder (PanelGroup + FileViewer)'],
+              ['ide', 'IDE Cockpit (PanelGroup + TabGroup)']
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveDemo(id)}
+              className={`rounded-kumi-sm border px-2.5 py-1 text-xs font-medium ${
+                activeDemo === id
+                  ? 'border-kumi-accent bg-kumi-accent text-kumi-accent-fg'
+                  : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg hover:bg-kumi-surface-hover'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-3 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+            className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
           >
-            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            {theme === 'light' ? <Moon size={13} /> : <Sun size={13} />}
             {theme === 'light' ? 'Dark' : 'Light'}
           </button>
 
           <button
             type="button"
             onClick={() => setDir((prev) => (prev === 'ltr' ? 'rtl' : 'ltr'))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-3 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+            className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
           >
-            <ArrowLeftRight size={14} />
-            dir: {dir}
+            <ArrowLeftRight size={13} />
+            {dir}
           </button>
 
           <button
@@ -98,30 +91,27 @@ export function App(): ReactNode {
             onClick={() =>
               setDensity((prev) => (prev === 'comfortable' ? 'compact' : 'comfortable'))
             }
-            className="inline-flex h-8 items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-3 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+            className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
           >
-            <SlidersHorizontal size={14} />
+            <SlidersHorizontal size={13} />
             {density}
           </button>
 
           <button
             type="button"
             onClick={() => setShadcnBridge((prev) => !prev)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-3 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+            className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 text-xs text-kumi-fg hover:bg-kumi-surface-hover"
           >
-            <Palette size={14} />
-            shadcn bridge: {shadcnBridge ? 'ON' : 'OFF'}
+            <Palette size={13} />
+            shadcn: {shadcnBridge ? 'ON' : 'OFF'}
           </button>
-        </section>
 
-        <section className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-kumi-fg-muted">Accent preset:</span>
           {ACCENT_PRESETS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setAccentId(item.id)}
-              className={`h-7 rounded-kumi-sm border px-2.5 text-xs transition-colors ${
+              className={`h-7 rounded-kumi-sm border px-2 text-xs ${
                 item.id === accentId
                   ? 'border-kumi-accent bg-kumi-accent text-kumi-accent-fg'
                   : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover'
@@ -130,33 +120,13 @@ export function App(): ReactNode {
               {item.label}
             </button>
           ))}
-        </section>
+        </div>
+      </header>
 
-        <section className="mt-4 flex flex-wrap gap-2 text-[11px] font-medium">
-          <span className="rounded-kumi-sm bg-kumi-surface-subtle px-2 py-1 text-kumi-success">
-            success
-          </span>
-          <span className="rounded-kumi-sm bg-kumi-surface-subtle px-2 py-1 text-kumi-warning">
-            warning
-          </span>
-          <span className="rounded-kumi-sm bg-kumi-surface-subtle px-2 py-1 text-kumi-info">
-            info
-          </span>
-          <span className="rounded-kumi-sm bg-kumi-surface-subtle px-2 py-1 text-kumi-danger">
-            danger
-          </span>
-        </section>
-
-        <section className="mt-5 space-y-4">
-          <RuntimeSummary title="Root provider" />
-          <KumiProvider
-            data-theme="dark"
-            density="compact"
-            className="rounded-kumi-md border border-kumi-border bg-kumi-surface p-3"
-          >
-            <RuntimeSummary title="Nested dark provider (inherits dir, owns isolated portal host)" />
-          </KumiProvider>
-        </section>
+      <main className="min-h-0 flex-1 p-4">
+        {activeDemo === 'tabs' ? <TabGroupShowcase /> : null}
+        {activeDemo === 'finder' ? <FinderShowcase /> : null}
+        {activeDemo === 'ide' ? <IdeCockpitShowcase /> : null}
       </main>
     </KumiProvider>
   )

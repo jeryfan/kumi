@@ -1,0 +1,196 @@
+// Playground showcase integrating PanelGroup (finder-ui master-detail tiling) with FileViewer & Archive drill-down.
+import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
+import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
+import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
+import {
+  createPanelController,
+  createPanelRegistry,
+  PanelGroup,
+  type PanelItemStatus,
+  type PanelLayoutMode
+} from '@jeryfan/kumi/panel-group'
+import { spreadsheetViewerPlugin } from '@jeryfan/kumi/spreadsheet'
+import {
+  builtinViewerPlugins,
+  createViewerRegistry,
+  FileViewer,
+  type ViewerResource,
+  type ViewerStatus
+} from '@jeryfan/kumi/viewer'
+import { FileCode, FolderArchive, Layers, RotateCcw, Undo2 } from 'lucide-react'
+import { useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { SAMPLE_RESOURCES } from './sampleResources.js'
+
+interface FinderPanelMap {
+  main: undefined
+  file: ViewerResource
+}
+
+function toPanelStatus(status: ViewerStatus): PanelItemStatus {
+  if (status === 'loading') return 'loading'
+  if (status === 'error') return 'error'
+  return 'idle'
+}
+
+export function FinderShowcase(): ReactNode {
+  const viewerRegistry = useMemo(
+    () =>
+      createViewerRegistry()
+        .use(builtinViewerPlugins())
+        .use(markdownViewerPlugin())
+        .use(notebookViewerPlugin())
+        .use(spreadsheetViewerPlugin())
+        .use(archiveViewerPlugin()),
+    []
+  )
+
+  const panelController = useMemo(() => {
+    const registry = createPanelRegistry<FinderPanelMap>()
+      .register('main', {
+        title: 'Files',
+        closable: false,
+        render: ({ controller }) => (
+          <div className="flex h-full flex-col gap-3 overflow-auto p-4 text-xs">
+            <div>
+              <h3 className="text-sm font-semibold text-kumi-fg">Workspace Explorer</h3>
+              <p className="mt-1 text-kumi-fg-muted">
+                Starts as a 100% zero-chrome single page (<code>headerMode=&quot;auto&quot;</code>).
+                Click files to auto-tile Bento cards (1 -&gt; 1x2 -&gt; 2x2), toggle Split &lt;-&gt;
+                Grouped, or drill down inside <code>release-bundle.zip</code>.
+              </p>
+            </div>
+            <ul className="space-y-1.5">
+              {SAMPLE_RESOURCES.map((res) => (
+                <li key={res.id ?? res.name}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      controller.open({
+                        id: res.id ?? res.name,
+                        type: 'file',
+                        params: res
+                      })
+                    }
+                    className="flex w-full items-center justify-between rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3 py-2 text-left text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+                  >
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      {res.extension === 'zip' ? (
+                        <FolderArchive size={14} className="text-kumi-info" />
+                      ) : (
+                        <FileCode size={14} className="text-kumi-fg-muted" />
+                      )}
+                      {res.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-kumi-fg-muted">
+                      .{res.extension}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })
+      .register('file', {
+        title: (resource) => resource.name,
+        render: ({ item, actions, controller }) => (
+          <FileViewer
+            resource={item.params}
+            registry={viewerRegistry}
+            onStatusChange={(status) => actions.setStatus(toPanelStatus(status))}
+            onOpenResource={(child) =>
+              controller.open({
+                id: child.id ?? child.name,
+                type: 'file',
+                params: child
+              })
+            }
+            className="h-full"
+          />
+        )
+      })
+
+    return createPanelController({
+      registry,
+      initialRoot: {
+        type: 'leaf',
+        id: 'primary',
+        role: 'primary',
+        activeItemId: 'finder-main',
+        items: [{ id: 'finder-main', type: 'main', title: 'Files', closable: false }]
+      },
+      primary: {
+        panelId: 'primary',
+        side: 'left',
+        tileStrategy: 'auto-grid',
+        defaultLayoutMode: 'split',
+        compactBreakpoint: 680,
+        sizeRules: (count) => (count <= 1 ? '42%' : count === 2 ? '36%' : '30%')
+      }
+    })
+  }, [viewerRegistry])
+
+  const snapshot = useSyncExternalStore(
+    panelController.subscribe,
+    panelController.getSnapshot,
+    panelController.getServerSnapshot
+  )
+
+  const nextMode: PanelLayoutMode = snapshot.layoutMode === 'grouped' ? 'split' : 'grouped'
+
+  return (
+    <div className="flex h-full flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs">
+        <button
+          type="button"
+          onClick={() => panelController.setLayoutMode(nextMode)}
+          className="inline-flex items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1 text-kumi-fg hover:bg-kumi-surface-hover"
+        >
+          <Layers size={13} />
+          Switch to {nextMode === 'grouped' ? 'Grouped' : 'Split'}
+        </button>
+        <button
+          type="button"
+          onClick={() => panelController.equalize()}
+          className="rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1 text-kumi-fg hover:bg-kumi-surface-hover"
+        >
+          Equalize
+        </button>
+        <button
+          type="button"
+          onClick={() => panelController.resetSizes()}
+          className="inline-flex items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1 text-kumi-fg hover:bg-kumi-surface-hover"
+        >
+          <RotateCcw size={13} />
+          Reset Sizes
+        </button>
+        <button
+          type="button"
+          disabled={!snapshot.canUndo}
+          onClick={() => panelController.undo()}
+          className="inline-flex items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1 text-kumi-fg disabled:opacity-40"
+        >
+          <Undo2 size={13} />
+          Undo
+        </button>
+        <span className="ml-auto text-kumi-fg-muted">
+          Mode: <strong className="font-mono text-kumi-fg">
+            {snapshot.layoutMode ?? 'split'}
+          </strong>{' '}
+          · Zero double-loading (<code>loadingOverlay=false</code>)
+        </span>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-bg p-2">
+        <PanelGroup
+          controller={panelController}
+          variant="cards"
+          headerMode="auto"
+          draggable
+          loadingOverlay={false}
+          className="h-full"
+        />
+      </div>
+    </div>
+  )
+}
