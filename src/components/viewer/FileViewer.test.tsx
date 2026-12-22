@@ -849,7 +849,74 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       vi.useRealTimers()
     }
   })
+
+  it('renders format-aware loading skeletons (document, slide, sheet) during Stage 1 loading and strips classes when unstyled', () => {
+    const { container, rerender } = render(
+      <FileViewer
+        resource={{
+          id: 'sheet-load',
+          name: 'budgets.xlsx',
+          extension: 'xlsx',
+          source: { kind: 'loader', load: pendingNeverSource }
+        }}
+        registry={createViewerRegistry().use({
+          id: 'mock-sheet',
+          canHandle: () => true,
+          render: () => <div />
+        })}
+      />
+    )
+
+    const sheetState = container.querySelector('[data-slot="state"][data-state="loading"]')
+    expect(sheetState?.getAttribute('data-loading-variant')).toBe('sheet')
+    expect(sheetState?.querySelector('[data-slot="loading-skeleton"]')).not.toBeNull()
+
+    rerender(
+      <FileViewer
+        resource={{
+          id: 'slide-load',
+          name: 'deck.pptx',
+          extension: 'pptx',
+          source: { kind: 'loader', load: pendingNeverSource }
+        }}
+        registry={createViewerRegistry().use({
+          id: 'mock-slide',
+          canHandle: () => true,
+          render: () => <div />
+        })}
+      />
+    )
+    expect(
+      container
+        .querySelector('[data-slot="state"][data-state="loading"]')
+        ?.getAttribute('data-loading-variant')
+    ).toBe('slide')
+
+    rerender(
+      <FileViewer
+        unstyled
+        resource={{
+          id: 'doc-load',
+          name: 'spec.pdf',
+          extension: 'pdf',
+          source: { kind: 'loader', load: pendingNeverSource }
+        }}
+        registry={createViewerRegistry().use({
+          id: 'mock-doc',
+          canHandle: () => true,
+          render: () => <div />
+        })}
+      />
+    )
+    const docState = container.querySelector('[data-slot="state"][data-state="loading"]')
+    expect(docState?.getAttribute('data-loading-variant')).toBe('document')
+    expect(container.querySelector('[class*="kumi-"]')).toBeNull()
+  })
 })
+
+function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {
+  return new Promise<{ readonly kind: 'text'; readonly text: string }>(() => {})
+}
 
 function TestHoverRailBody() {
   return (

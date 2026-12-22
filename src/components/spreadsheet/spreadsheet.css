@@ -133,6 +133,7 @@
     min-width: 0;
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
     outline: none;
     background-color: var(--kumi-bg);
     user-select: none;

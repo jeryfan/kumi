@@ -20,6 +20,27 @@ export interface ViewerStateViewProps {
   readonly className?: string
 }
 
+type LoadingSkeletonVariant = 'document' | 'slide' | 'sheet'
+
+function resolveLoadingVariant(resource?: ViewerResource | null): LoadingSkeletonVariant {
+  const ext = resource?.extension?.toLowerCase().replace(/^\./, '') ?? ''
+  const mime = resource?.mimeType?.toLowerCase() ?? ''
+  if (
+    ext === 'xlsx' ||
+    ext === 'csv' ||
+    ext === 'tsv' ||
+    mime.includes('spreadsheet') ||
+    mime === 'text/csv' ||
+    mime === 'text/tab-separated-values'
+  ) {
+    return 'sheet'
+  }
+  if (ext === 'pptx' || mime.includes('presentation')) {
+    return 'slide'
+  }
+  return 'document'
+}
+
 export function ViewerStateView({
   kind,
   resource,
@@ -33,16 +54,132 @@ export function ViewerStateView({
   className
 }: ViewerStateViewProps): ReactNode {
   if (kind === 'loading') {
+    const variant = resolveLoadingVariant(resource)
     return (
       <div
         data-slot="state"
         data-state="loading"
-        className={cx(!unstyled && 'kumi-viewer-state', className) || undefined}
+        data-loading-variant={variant}
+        className={
+          cx(!unstyled && 'kumi-viewer-state kumi-viewer-state-loading', className) || undefined
+        }
       >
-        <span aria-hidden="true" className={cx(!unstyled && 'kumi-viewer-spinner') || undefined} />
-        <p className={cx(!unstyled && 'kumi-viewer-state-description') || undefined}>
-          {labels.loading}
-        </p>
+        <div
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-viewer-loading-bar') || undefined}
+        />
+
+        <div
+          aria-hidden="true"
+          data-slot="loading-skeleton"
+          className={
+            cx(
+              !unstyled && 'kumi-viewer-skeleton',
+              !unstyled && `kumi-viewer-skeleton-${variant}`
+            ) || undefined
+          }
+        >
+          {variant === 'sheet' ? (
+            <>
+              <div className={cx(!unstyled && 'kumi-viewer-skeleton-sheet-bar') || undefined} />
+              <div className={cx(!unstyled && 'kumi-viewer-skeleton-sheet-grid') || undefined}>
+                {Array.from({ length: 16 }, (_, idx) => (
+                  <span
+                    key={`cell-${idx}`}
+                    className={
+                      cx(
+                        !unstyled && 'kumi-viewer-skeleton-block',
+                        !unstyled && idx < 4 && 'kumi-viewer-skeleton-header-cell'
+                      ) || undefined
+                    }
+                  />
+                ))}
+              </div>
+            </>
+          ) : variant === 'slide' ? (
+            <div className={cx(!unstyled && 'kumi-viewer-skeleton-slide-frame') || undefined}>
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-lg') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-sm') ||
+                  undefined
+                }
+              />
+              <div className={cx(!unstyled && 'kumi-viewer-skeleton-slide-cols') || undefined}>
+                <span
+                  className={
+                    cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-card') ||
+                    undefined
+                  }
+                />
+                <span
+                  className={
+                    cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-card') ||
+                    undefined
+                  }
+                />
+              </div>
+            </div>
+          ) : (
+            <div className={cx(!unstyled && 'kumi-viewer-skeleton-doc-page') || undefined}>
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-lg') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-md') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-media') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-full') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-md') ||
+                  undefined
+                }
+              />
+              <span
+                className={
+                  cx(!unstyled && 'kumi-viewer-skeleton-block kumi-viewer-skeleton-line-sm') ||
+                  undefined
+                }
+              />
+            </div>
+          )}
+        </div>
+
+        <div className={cx(!unstyled && 'kumi-viewer-loading-pill') || undefined}>
+          <span
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-viewer-loading-dots') || undefined}
+          >
+            <span />
+            <span />
+            <span />
+          </span>
+          <p className={cx(!unstyled && 'kumi-viewer-loading-label') || undefined}>
+            {labels.loading}
+          </p>
+        </div>
       </div>
     )
   }

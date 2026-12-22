@@ -10,6 +10,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+    overscroll-behavior: contain;
     outline: none;
     background-color: var(--kumi-surface-subtle);
     color: var(--kumi-fg);
@@ -207,6 +208,7 @@
     min-width: 0;
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 20px 24px 28px 34px;
   }
 
@@ -303,6 +305,7 @@
     z-index: var(--kumi-z-panel);
     max-height: min(38%, 220px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 10px 14px 12px;
     border: 1px solid var(--kumi-border-strong);
     border-radius: var(--kumi-radius-md);
