@@ -24,6 +24,7 @@ import { Columns2, Rows2 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
 import { SAMPLE_RESOURCES } from './sampleResources.js'
+import { useStudioSettings } from './studioSettings.js'
 
 interface IdeTabMap {
   file: { readonly resource: ViewerResource }
@@ -52,6 +53,7 @@ function PaneTabs({
   onSplitPane,
   onTearOutResource
 }: PaneTabsProps): ReactNode {
+  const { settings } = useStudioSettings()
   return (
     <TabGroup.Root
       controller={tabController}
@@ -65,6 +67,9 @@ function PaneTabs({
           variant="underline"
           size="sm"
           overflowMode="shrink"
+          contextMenu={settings.tabContextMenu}
+          actionsButton={settings.tabActionsButton}
+          closeButtonVisibility={settings.tabCloseButtonVisibility}
           onTearOut={(tab, pointer) => {
             const params = tab.params as { readonly resource?: ViewerResource } | undefined
             if (params?.resource) {
@@ -196,38 +201,39 @@ export function IdeCockpitShowcase(): ReactNode {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs">
-        <button
-          type="button"
-          onClick={() => setMode('cockpit')}
-          className={`rounded-kumi-sm border px-2.5 py-1 ${
-            mode === 'cockpit'
-              ? 'border-kumi-accent bg-kumi-accent text-kumi-accent-fg'
-              : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg'
-          }`}
-        >
-          IDE Multi-Split + TabGroup + FileViewer
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('declarative')}
-          className={`rounded-kumi-sm border px-2.5 py-1 ${
-            mode === 'declarative'
-              ? 'border-kumi-accent bg-kumi-accent text-kumi-accent-fg'
-              : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg'
-          }`}
-        >
-          Declarative Collapsible Workbench
-        </button>
-        <span className="ml-auto text-kumi-fg-muted">
-          Split any pane infinitely with <code>headerMode=&quot;never&quot;</code> or tear out tabs
-          into drop zones
+    <div className="flex h-full flex-col bg-kumi-surface">
+      <div className="flex flex-wrap items-center gap-2 border-b border-kumi-border bg-kumi-surface px-3 py-2 text-xs">
+        <div className="inline-flex rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-0.5">
+          <button
+            type="button"
+            onClick={() => setMode('cockpit')}
+            className={`rounded-kumi-sm px-2.5 py-1 font-medium transition-colors ${
+              mode === 'cockpit'
+                ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+                : 'text-kumi-fg-muted hover:text-kumi-fg'
+            }`}
+          >
+            IDE Multi-Split + TabGroup + FileViewer
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('declarative')}
+            className={`rounded-kumi-sm px-2.5 py-1 font-medium transition-colors ${
+              mode === 'declarative'
+                ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+                : 'text-kumi-fg-muted hover:text-kumi-fg'
+            }`}
+          >
+            Declarative Collapsible Workbench
+          </button>
+        </div>
+        <span className="ms-auto text-kumi-fg-muted">
+          Split any pane infinitely or drag tabs out into drop zones
         </span>
       </div>
 
       {mode === 'cockpit' ? (
-        <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border">
+        <div className="min-h-0 flex-1 overflow-hidden">
           <TabGroupDndProvider>
             <PanelGroup
               controller={panelController}
@@ -248,7 +254,7 @@ export function IdeCockpitShowcase(): ReactNode {
           </TabGroupDndProvider>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+        <div className="min-h-0 flex-1 overflow-hidden bg-kumi-surface">
           <PanelGroup orientation="horizontal" variant="hairline" className="h-full">
             <Panel
               id="nav"

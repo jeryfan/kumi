@@ -13,7 +13,7 @@ import {
 } from '@jeryfan/kumi/viewer'
 
 function resolvePlaygroundPdfAssets(): {
-  readonly workerSrc: () => Worker
+  readonly workerSrc: string
   readonly cMapUrl: string
   readonly standardFontDataUrl: string
 } {
@@ -23,10 +23,7 @@ function resolvePlaygroundPdfAssets(): {
       : '/'
   const prefix = `${baseUrl.replace(/\/+$/, '')}/assets/kumi-pdf`
   return {
-    workerSrc: () =>
-      new Worker(new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url), {
-        type: 'module'
-      }),
+    workerSrc: `${prefix}/pdf.worker.min.mjs`,
     cMapUrl: `${prefix}/cmaps/`,
     standardFontDataUrl: `${prefix}/standard_fonts/`
   }

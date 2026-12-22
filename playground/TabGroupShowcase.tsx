@@ -4,13 +4,12 @@ import {
   createTabController,
   createTabRegistry,
   TabGroup,
-  type TabActionsButtonMode,
-  type TabCloseButtonVisibility,
   type TabStatus
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar, TabGroupDndProvider } from '@jeryfan/kumi/tab-group/dnd'
-import { FileText, Plus, Sparkles, Terminal } from 'lucide-react'
+import { FileText, Plus, Settings, Sparkles, Terminal } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { useStudioSettings } from './studioSettings.js'
 
 interface DemoTabMap {
   note: { readonly body: string }
@@ -20,16 +19,17 @@ interface DemoTabMap {
 type ScenarioId = 'desktop' | 'modal' | 'ide'
 
 export function TabGroupShowcase(): ReactNode {
+  const { settings, openSettings } = useStudioSettings()
   const [scenario, setScenario] = useState<ScenarioId>('desktop')
-  const [contextMenuEnabled, setContextMenuEnabled] = useState(true)
-  const [actionsButton, setActionsButton] = useState<TabActionsButtonMode>('auto')
-  const [closeButtonVisibility, setCloseButtonVisibility] =
-    useState<TabCloseButtonVisibility>('auto')
-  const [enableDnd, setEnableDnd] = useState(true)
-  const [loadingOverlay, setLoadingOverlay] = useState(false)
   const [modalOpen, setModalOpen] = useState(true)
   const [modalEmptyNotice, setModalEmptyNotice] = useState(false)
   const [counter, setCounter] = useState(4)
+
+  const contextMenuEnabled = settings.tabContextMenu
+  const actionsButton = settings.tabActionsButton
+  const closeButtonVisibility = settings.tabCloseButtonVisibility
+  const enableDnd = settings.tabEnableDnd
+  const loadingOverlay = settings.tabLoadingOverlay
 
   const desktopController = useMemo(() => {
     const registry = createTabRegistry<DemoTabMap>()
@@ -151,24 +151,24 @@ export function TabGroupShowcase(): ReactNode {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-xs">
-        <div className="flex items-center gap-1">
+    <div className="flex h-full flex-col gap-3 bg-kumi-surface p-4">
+      <div className="flex flex-wrap items-center gap-2 border-b border-kumi-border pb-3 text-xs">
+        <div className="inline-flex rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-0.5">
           {(
             [
-              ['desktop', 'A. Desktop Titlebar'],
-              ['modal', 'B. WeChat Modal'],
-              ['ide', 'C. Narrow Side-Panel IDE']
+              ['desktop', 'Desktop Titlebar'],
+              ['modal', 'WeChat Modal'],
+              ['ide', 'Narrow Side-Panel IDE']
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setScenario(id)}
-              className={`rounded-kumi-sm border px-2.5 py-1 text-xs ${
+              className={`rounded-kumi-sm px-2.5 py-1 text-xs font-medium transition-colors ${
                 scenario === id
-                  ? 'border-kumi-accent bg-kumi-accent text-kumi-accent-fg'
-                  : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg hover:bg-kumi-surface-hover'
+                  ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+                  : 'text-kumi-fg-muted hover:text-kumi-fg'
               }`}
             >
               {label}
@@ -176,64 +176,14 @@ export function TabGroupShowcase(): ReactNode {
           ))}
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
-            <input
-              type="checkbox"
-              checked={contextMenuEnabled}
-              onChange={(e) => setContextMenuEnabled(e.target.checked)}
-            />
-            contextMenu
-          </label>
-          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
-            actionsButton:
-            <select
-              value={actionsButton}
-              onChange={(e) => {
-                // Why: Select options are strictly the three TabActionsButtonMode literal values.
-                setActionsButton(e.target.value as TabActionsButtonMode)
-              }}
-              className="rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 py-0.5 text-kumi-fg"
-            >
-              <option value="auto">auto</option>
-              <option value="always">always</option>
-              <option value="never">never</option>
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
-            closeButton:
-            <select
-              aria-label="closeButtonVisibility"
-              value={closeButtonVisibility}
-              onChange={(e) => {
-                // Why: Select options are strictly the four TabCloseButtonVisibility literal values.
-                setCloseButtonVisibility(e.target.value as TabCloseButtonVisibility)
-              }}
-              className="rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 py-0.5 text-kumi-fg"
-            >
-              <option value="auto">auto</option>
-              <option value="always">always</option>
-              <option value="active">active</option>
-              <option value="hover">hover</option>
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
-            <input
-              type="checkbox"
-              checked={enableDnd}
-              onChange={(e) => setEnableDnd(e.target.checked)}
-            />
-            DnD (@dnd-kit)
-          </label>
-          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
-            <input
-              type="checkbox"
-              checked={loadingOverlay}
-              onChange={(e) => setLoadingOverlay(e.target.checked)}
-            />
-            loadingOverlay
-          </label>
-        </div>
+        <button
+          type="button"
+          onClick={() => openSettings('tabs')}
+          className="ms-auto inline-flex items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1 text-xs font-medium text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+        >
+          <Settings size={13} />
+          Tab rules ({closeButtonVisibility})
+        </button>
       </div>
 
       {scenario === 'desktop' ? (

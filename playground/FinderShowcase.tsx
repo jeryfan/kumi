@@ -18,9 +18,10 @@ import {
   RotateCcw,
   Undo2
 } from 'lucide-react'
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
 import { SAMPLE_RESOURCES } from './sampleResources.js'
+import { useStudioSettings } from './studioSettings.js'
 
 interface FinderPanelMap {
   main: undefined
@@ -53,6 +54,9 @@ function renderResourceIcon(ext?: string): ReactNode {
 }
 
 export function FinderShowcase(): ReactNode {
+  const { settings } = useStudioSettings()
+  const railDockedRef = useRef(settings.viewerDefaultRailDocked)
+  railDockedRef.current = settings.viewerDefaultRailDocked
   const viewerRegistry = useMemo(() => createPlaygroundViewerRegistry(), [])
 
   const panelController = useMemo(() => {
@@ -82,7 +86,7 @@ export function FinderShowcase(): ReactNode {
                         params: res
                       })
                     }
-                    className="flex w-full items-center justify-between rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3 py-2 text-left text-xs text-kumi-fg hover:bg-kumi-surface-hover"
+                    className="flex w-full items-center justify-between rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3 py-2 text-start text-xs text-kumi-fg hover:bg-kumi-surface-hover"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       {renderResourceIcon(res.extension)}
@@ -104,6 +108,7 @@ export function FinderShowcase(): ReactNode {
           <FileViewer
             resource={item.params}
             registry={viewerRegistry}
+            defaultRailDocked={railDockedRef.current}
             onStatusChange={(status) => actions.setStatus(toPanelStatus(status))}
             onOpenResource={(child) =>
               controller.open({
@@ -146,8 +151,8 @@ export function FinderShowcase(): ReactNode {
   const nextMode: PanelLayoutMode = snapshot.layoutMode === 'grouped' ? 'split' : 'grouped'
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs">
+    <div className="flex h-full flex-col bg-kumi-surface">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-kumi-border bg-kumi-surface px-3 py-2 text-xs">
         <button
           type="button"
           onClick={() => panelController.setLayoutMode(nextMode)}
@@ -180,15 +185,12 @@ export function FinderShowcase(): ReactNode {
           <Undo2 size={13} />
           Undo
         </button>
-        <span className="ml-auto text-kumi-fg-muted">
-          Mode: <strong className="font-mono text-kumi-fg">
-            {snapshot.layoutMode ?? 'split'}
-          </strong>{' '}
-          · Zero double-loading (<code>loadingOverlay=false</code>)
+        <span className="ms-auto text-kumi-fg-muted">
+          Mode: <strong className="font-mono text-kumi-fg">{snapshot.layoutMode ?? 'split'}</strong>
         </span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-bg p-2">
+      <div className="min-h-0 flex-1 overflow-hidden bg-kumi-bg p-2">
         <PanelGroup
           controller={panelController}
           variant="cards"
