@@ -188,6 +188,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const [loadState, setLoadState] = useState<SpreadsheetLoadState | null>(null)
   const [activeSheetIndex, setActiveSheetIndex] = useState(() => Math.max(0, initialSheet))
+  const [selectedCell, setSelectedCell] = useState<{
+    readonly row: number
+    readonly col: number
+  }>({ row: 0, col: 0 })
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const [scrollPos, setScrollPos] = useState<{ readonly top: number; readonly left: number }>({
     top: 0,
@@ -258,6 +262,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         const clampedSheet =
           workbook.sheets.length > 0 ? clamp(initialSheet, 0, workbook.sheets.length - 1) : 0
         setActiveSheetIndex(clampedSheet)
+        setSelectedCell({ row: 0, col: 0 })
         scrollPosRef.current = { top: 0, left: 0 }
         setScrollPos({ top: 0, left: 0 })
       } catch (err: unknown) {
@@ -351,6 +356,15 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return rowsMap
   }, [activeSheet])
 
+  const formulaLookup = useMemo<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>()
+    if (!activeSheet?.formulas) return map
+    for (const [rowIndex, colIndex, formula] of activeSheet.formulas) {
+      map.set(`${rowIndex}:${colIndex}`, formula)
+    }
+    return map
+  }, [activeSheet])
+
   const colOffsets = useMemo<readonly number[]>(() => {
     if (!activeSheet) return [0]
     const offsets: number[] = [0]
@@ -412,6 +426,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   useEffect(() => {
     if (activeHit) {
       scrollToCell(activeHit.rowIndex, activeHit.colIndex)
+      setSelectedCell({ row: activeHit.rowIndex, col: activeHit.colIndex })
     }
   }, [activeHit, scrollToCell])
 
@@ -445,6 +460,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const handleSelectSheet = useCallback((index: number) => {
     setActiveSheetIndex(index)
+    setSelectedCell({ row: 0, col: 0 })
     const next = { top: 0, left: 0 }
     scrollPosRef.current = next
     setScrollPos(next)
@@ -453,6 +469,38 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       viewportRef.current.scrollLeft = 0
     }
   }, [])
+
+  const handleGridKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) {
+        return
+      }
+      let nextRow = clamp(selectedCell.row, 0, activeSheet.rowCount - 1)
+      let nextCol = clamp(selectedCell.col, 0, activeSheet.colCount - 1)
+      const stepRight = dir === 'rtl' ? -1 : 1
+
+      switch (event.key) {
+        case 'ArrowUp':
+          nextRow = Math.max(0, nextRow - 1)
+          break
+        case 'ArrowDown':
+          nextRow = Math.min(activeSheet.rowCount - 1, nextRow + 1)
+          break
+        case 'ArrowRight':
+          nextCol = clamp(nextCol + stepRight, 0, activeSheet.colCount - 1)
+          break
+        case 'ArrowLeft':
+          nextCol = clamp(nextCol - stepRight, 0, activeSheet.colCount - 1)
+          break
+        default:
+          return
+      }
+
+      event.preventDefault()
+      setSelectedCell({ row: nextRow, col: nextCol })
+    },
+    [activeSheet, dir, selectedCell.col, selectedCell.row]
+  )
 
   if (!workbook || loadError) {
     return null
@@ -481,6 +529,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         </div>
       )
     }
+
+    const safeSelectedRow = clamp(selectedCell.row, 0, Math.max(0, activeSheet.rowCount - 1))
+    const safeSelectedCol = clamp(selectedCell.col, 0, Math.max(0, activeSheet.colCount - 1))
+    const selectedCellRef = `${columnIndexToLabel(safeSelectedCol)}${safeSelectedRow + 1}`
+    const selectedFormula = formulaLookup.get(`${safeSelectedRow}:${safeSelectedCol}`)
+    const selectedDisplayValue = cellLookup.get(safeSelectedRow)?.get(safeSelectedCol) ?? ''
+    const formulaBarValue = selectedFormula ?? selectedDisplayValue
 
     const totalGridWidth = colOffsets[activeSheet.colCount] ?? 0
     const totalGridHeight = activeSheet.rowCount * safeRowHeight
@@ -515,15 +570,23 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         data-slot="spreadsheet-viewer"
         className={cx(!unstyled && 'kumi-spreadsheet-viewer') || undefined}
       >
+        <SpreadsheetFormulaBar
+          cellRef={selectedCellRef}
+          value={formulaBarValue}
+          unstyled={unstyled}
+        />
+
         <div
           ref={setViewportRef}
           role="grid"
+          tabIndex={0}
           aria-label={activeSheet.name}
           aria-rowcount={activeSheet.rowCount + 1}
           aria-colcount={activeSheet.colCount + 1}
           data-slot="spreadsheet-viewport"
           className={cx(!unstyled && 'kumi-spreadsheet-viewport') || undefined}
           onScroll={handleScroll}
+          onKeyDown={handleGridKeyDown}
         >
           <div
             className={cx(!unstyled && 'kumi-spreadsheet-canvas') || undefined}
@@ -551,11 +614,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
               {visibleCols.map((colIdx) => {
                 const colWidth = activeSheet.columnWidths[colIdx] ?? 100
                 const colLeft = ROW_HEADER_WIDTH + (colOffsets[colIdx] ?? 0)
+                const isSelectedCol = colIdx === safeSelectedCol
                 return (
                   <div
                     key={`col-${colIdx}`}
                     role="columnheader"
                     aria-colindex={colIdx + 2}
+                    data-selected={isSelectedCol ? '' : undefined}
                     className={cx(!unstyled && 'kumi-spreadsheet-col-header') || undefined}
                     style={{
                       insetInlineStart: `${colLeft}px`,
@@ -571,6 +636,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
             {visibleRows.map((rowIdx) => {
               const rowCells = cellLookup.get(rowIdx)
+              const isSelectedRow = rowIdx === safeSelectedRow
               return (
                 <div
                   key={`row-${rowIdx}`}
@@ -588,6 +654,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                   <div
                     role="rowheader"
                     aria-colindex={1}
+                    data-selected={isSelectedRow ? '' : undefined}
                     className={cx(!unstyled && 'kumi-spreadsheet-row-header') || undefined}
                     style={{ width: `${ROW_HEADER_WIDTH}px`, height: `${safeRowHeight}px` }}
                   >
@@ -604,21 +671,32 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                       activeHit !== null &&
                       activeHit.rowIndex === rowIdx &&
                       activeHit.colIndex === colIdx
+                    const isActiveCell = rowIdx === safeSelectedRow && colIdx === safeSelectedCol
+                    const isNumeric = rowIdx > 0 && isNumericDisplayValue(value)
+                    const isError = isSpreadsheetErrorValue(value)
 
                     return (
                       <div
                         key={`cell-${rowIdx}-${colIdx}`}
                         role="gridcell"
                         aria-colindex={colIdx + 2}
+                        aria-selected={isActiveCell ? true : undefined}
                         data-cell-ref={`${columnIndexToLabel(colIdx)}${rowIdx + 1}`}
+                        data-active={isActiveCell ? '' : undefined}
+                        data-header-row={rowIdx === 0 ? '' : undefined}
+                        data-numeric={isNumeric ? '' : undefined}
+                        data-error={isError ? '' : undefined}
                         data-find-match={isMatch ? '' : undefined}
                         data-find-active={isActiveMatch ? '' : undefined}
-                        title={value || undefined}
+                        title={formulaLookup.get(cellKey) ?? (value || undefined)}
                         className={cx(!unstyled && 'kumi-spreadsheet-cell') || undefined}
                         style={{
                           insetInlineStart: `${colLeft}px`,
                           width: `${colWidth}px`,
                           height: `${safeRowHeight}px`
+                        }}
+                        onClick={() => {
+                          setSelectedCell({ row: rowIdx, col: colIdx })
                         }}
                       >
                         {value}
@@ -923,4 +1001,131 @@ function stripExtension(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? name
   const dot = base.lastIndexOf('.')
   return dot > 0 ? base.slice(0, dot) : base
+}
+
+type FormulaTokenKind = 'fn' | 'ref' | 'str' | 'num' | 'op' | 'text'
+
+interface FormulaToken {
+  readonly kind: FormulaTokenKind
+  readonly value: string
+}
+
+const FORMULA_TOKEN_RE =
+  /"(?:""|[^"])*"|[A-Za-z_][A-Za-z0-9_.]*(?=\()|\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\b\d+(?:\.\d+)?%?\b|[=+\-*/^&<>(),:]+|\s+|./g
+
+const NUMERIC_DISPLAY_RE =
+  /^[+-]?(?:\$|€|£|¥)?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$|^[+-]?\d+(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$/
+const ERROR_VALUE_RE = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)$/
+
+function isNumericDisplayValue(value: string): boolean {
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return false
+  return NUMERIC_DISPLAY_RE.test(trimmed)
+}
+
+function isSpreadsheetErrorValue(value: string): boolean {
+  return ERROR_VALUE_RE.test(value.trim())
+}
+
+function tokenizeFormula(formula: string): readonly FormulaToken[] {
+  const tokens: FormulaToken[] = []
+  FORMULA_TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = FORMULA_TOKEN_RE.exec(formula)) !== null) {
+    const token = match[0]
+    if (!token) break
+    let kind: FormulaTokenKind = 'text'
+    if (token.startsWith('"')) {
+      kind = 'str'
+    } else if (
+      /^[A-Za-z_][A-Za-z0-9_.]*$/.test(token) &&
+      formula[match.index + token.length] === '('
+    ) {
+      kind = 'fn'
+    } else if (/^\$?[A-Za-z]{1,3}\$?[0-9]+/.test(token)) {
+      kind = 'ref'
+    } else if (/^\d/.test(token)) {
+      kind = 'num'
+    } else if (/^[=+\-*/^&<>(),:]+$/.test(token)) {
+      kind = 'op'
+    }
+    tokens.push({ kind, value: token })
+  }
+  return tokens
+}
+
+function formulaTokenClass(kind: FormulaTokenKind, unstyled: boolean): string | undefined {
+  if (unstyled) return undefined
+  switch (kind) {
+    case 'fn':
+      return 'kumi-spreadsheet-tok-fn'
+    case 'ref':
+      return 'kumi-spreadsheet-tok-ref'
+    case 'str':
+      return 'kumi-spreadsheet-tok-str'
+    case 'num':
+      return 'kumi-spreadsheet-tok-num'
+    case 'op':
+      return 'kumi-spreadsheet-tok-op'
+    default:
+      return undefined
+  }
+}
+
+interface SpreadsheetFormulaBarProps {
+  readonly cellRef: string
+  readonly value: string
+  readonly unstyled: boolean
+}
+
+function SpreadsheetFormulaBar({
+  cellRef,
+  value,
+  unstyled
+}: SpreadsheetFormulaBarProps): ReactNode {
+  const tokens = useMemo(() => (value.startsWith('=') ? tokenizeFormula(value) : null), [value])
+
+  return (
+    <div
+      role="region"
+      aria-label="Formula bar"
+      data-slot="spreadsheet-formula-bar"
+      className={cx(!unstyled && 'kumi-spreadsheet-formula-bar') || undefined}
+    >
+      <span
+        data-slot="spreadsheet-active-ref"
+        aria-label="Active cell"
+        className={cx(!unstyled && 'kumi-spreadsheet-formula-ref') || undefined}
+      >
+        {cellRef}
+      </span>
+      <span
+        aria-hidden="true"
+        className={cx(!unstyled && 'kumi-spreadsheet-formula-divider') || undefined}
+      />
+      <span
+        aria-hidden="true"
+        className={cx(!unstyled && 'kumi-spreadsheet-formula-fx') || undefined}
+      >
+        fx
+      </span>
+      <span
+        data-slot="spreadsheet-formula-value"
+        title={value || undefined}
+        className={cx(!unstyled && 'kumi-spreadsheet-formula-value') || undefined}
+      >
+        {tokens
+          ? tokens.map((tok, idx) => (
+              <span
+                key={`ft-${idx}`}
+                data-token-kind={tok.kind}
+                className={formulaTokenClass(tok.kind, unstyled)}
+              >
+                {tok.value}
+              </span>
+            ))
+          : value}
+      </span>
+    </div>
+  )
 }

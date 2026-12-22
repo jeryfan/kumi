@@ -10,6 +10,8 @@ export interface ViewerOutlineRailProps {
   readonly onSelect: (item: ViewerOutlineItem) => void
   readonly title?: string
   readonly emptyMessage?: string
+  /** Hide the inner header when rendered inside FileViewer's floating/docked rail chrome. */
+  readonly hideHeader?: boolean
   readonly unstyled?: boolean
   readonly className?: string
 }
@@ -94,6 +96,7 @@ export function ViewerOutlineRail({
   onSelect,
   title = 'Outline',
   emptyMessage = 'No headings',
+  hideHeader = false,
   unstyled = false,
   className
 }: ViewerOutlineRailProps): ReactNode {
@@ -117,7 +120,9 @@ export function ViewerOutlineRail({
       data-slot="outline-rail"
       className={cx(!unstyled && 'kumi-outline-rail', className) || undefined}
     >
-      <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+      {!hideHeader ? (
+        <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+      ) : null}
       {items.length === 0 ? (
         <p className={cx(!unstyled && 'kumi-rail-empty') || undefined}>{emptyMessage}</p>
       ) : (

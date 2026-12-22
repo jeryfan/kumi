@@ -17,6 +17,7 @@ export {
   useViewerStatus,
   useViewerToolbarActions,
   ViewerRailPortal,
+  type ViewerRailMeta,
   type ViewerRailPortalProps,
   type ViewerStageControls
 } from './context.js'

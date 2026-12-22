@@ -1,4 +1,5 @@
 // Unified FileViewer shell implementing Two-Stage Loading, AbortController race cancellation, zoom/find/rail controls, and 7-slot styling.
+import { PanelLeft, PanelLeftClose } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -9,12 +10,16 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
+import { IconButtonAdapter } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   ViewerContextProvider,
   type InternalViewerContextValue,
+  type ViewerRailMeta,
   type ViewerStageControls
 } from './context.js'
+import { attachRailHoverIntent } from './railHoverIntent.js'
+import { buildCollapsedRailTicks } from './railTicks.js'
 import { builtinViewerPlugins, createViewerRegistry, getResourceExtension } from './registry.js'
 import { isAbortError, resolveViewerSource, ViewerTooLargeError } from './source.js'
 import {
@@ -78,6 +83,7 @@ export function FileViewer({
   toolbar = true,
   toolbarStart,
   toolbarEnd,
+  defaultRailDocked = false,
   maxBytes: propMaxBytes,
   onDownload,
   onOpenResource,
@@ -116,8 +122,11 @@ export function FileViewer({
   const [findQuery, setFindQuery] = useState('')
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
-  const [railOpen, setRailOpen] = useState(true)
+  const [railDocked, setRailDocked] = useState(defaultRailDocked)
+  const [railHoverOpen, setRailHoverOpen] = useState(false)
+  const [hasOpenedRailOnce, setHasOpenedRailOnce] = useState(defaultRailDocked)
   const [railHost, setRailHost] = useState<HTMLElement | null>(null)
+  const [railMeta, setRailMeta] = useState<ViewerRailMeta>({})
 
   const [stage1Async, setStage1Async] = useState<ScopedStage1State | null>(null)
   const [pluginStatusState, setPluginStatusState] = useState<ScopedPluginStatusState | null>(null)
@@ -129,8 +138,11 @@ export function FileViewer({
   const findSignatureRef = useRef<string>('none')
   const [, setFindVersion] = useState(0)
 
-  const railRegistrationsRef = useRef<Set<string>>(new Set())
+  const railRegistrationsRef = useRef<Map<string, ViewerRailMeta>>(new Map())
   const [hasRegisteredRail, setHasRegisteredRail] = useState(false)
+  const railTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const railPanelRef = useRef<HTMLElement | null>(null)
+  const railHoverOpenRef = useRef(false)
 
   // Reset transient per-resource UI state when switching resources.
   useEffect(() => {
@@ -140,7 +152,9 @@ export function FileViewer({
     setFindOpen(false)
     setFindQuery('')
     setFullscreenOpen(false)
-  }, [resource])
+    setRailHoverOpen(false)
+    setHasOpenedRailOnce(railDocked)
+  }, [railDocked, resource])
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, MIN_ZOOM, MAX_ZOOM)
 
@@ -358,20 +372,67 @@ export function FileViewer({
     }
   }, [])
 
-  const registerRailPresence = useCallback((registrationId: string, present: boolean) => {
-    const had = railRegistrationsRef.current.has(registrationId)
-    if (present && !had) {
-      railRegistrationsRef.current.add(registrationId)
-      setHasRegisteredRail(true)
-    } else if (!present && had) {
-      railRegistrationsRef.current.delete(registrationId)
-      setHasRegisteredRail(railRegistrationsRef.current.size > 0)
-    }
-  }, [])
+  const registerRailPresence = useCallback(
+    (registrationId: string, present: boolean, meta?: ViewerRailMeta) => {
+      const map = railRegistrationsRef.current
+      if (present) {
+        const nextMeta: ViewerRailMeta = meta ?? {}
+        const prevMeta = map.get(registrationId)
+        const changed =
+          !prevMeta ||
+          prevMeta.totalItems !== nextMeta.totalItems ||
+          prevMeta.activeItem !== nextMeta.activeItem ||
+          prevMeta.title !== nextMeta.title ||
+          prevMeta.countLabel !== nextMeta.countLabel
+        if (!changed) {
+          return
+        }
+        map.set(registrationId, nextMeta)
+        setHasRegisteredRail(true)
+        setRailMeta(nextMeta)
+      } else if (map.delete(registrationId)) {
+        const remaining = Array.from(map.values())
+        setHasRegisteredRail(remaining.length > 0)
+        setRailMeta(remaining[remaining.length - 1] ?? {})
+      }
+    },
+    []
+  )
 
   const rotateClockwise = useCallback(() => {
     setRotation((prev) => (prev + 90) % 360)
   }, [])
+
+  const openFloatingRail = useCallback(() => {
+    setRailHoverOpen(true)
+    setHasOpenedRailOnce(true)
+  }, [])
+
+  const closeFloatingRail = useCallback(() => {
+    setRailHoverOpen(false)
+  }, [])
+
+  const setRailOpenCompat = useCallback((open: boolean) => {
+    if (open) {
+      setRailDocked(true)
+      setHasOpenedRailOnce(true)
+      setRailHoverOpen(false)
+    } else {
+      setRailDocked(false)
+      setRailHoverOpen(false)
+    }
+  }, [])
+
+  const setRailDockedState = useCallback((docked: boolean) => {
+    setRailDocked(docked)
+    if (docked) {
+      setHasOpenedRailOnce(true)
+    }
+    setRailHoverOpen(false)
+  }, [])
+
+  const railOpen = railDocked || railHoverOpen
+  const railMounted = railDocked || railHoverOpen || hasOpenedRailOnce
 
   const stageControls = useMemo<ViewerStageControls>(
     () => ({
@@ -383,10 +444,25 @@ export function FileViewer({
       fullscreenOpen,
       setFullscreenOpen,
       railOpen,
-      setRailOpen,
+      setRailOpen: setRailOpenCompat,
+      railDocked,
+      setRailDocked: setRailDockedState,
+      railMounted,
       hasRail: hasRegisteredRail
     }),
-    [fitMode, fitRequestKey, fullscreenOpen, hasRegisteredRail, railOpen, rotateClockwise, rotation]
+    [
+      fitMode,
+      fitRequestKey,
+      fullscreenOpen,
+      hasRegisteredRail,
+      railDocked,
+      railMounted,
+      railOpen,
+      rotateClockwise,
+      rotation,
+      setRailDockedState,
+      setRailOpenCompat
+    ]
   )
 
   const contextValue = useMemo<InternalViewerContextValue>(
@@ -480,7 +556,64 @@ export function FileViewer({
 
   const badgeText = resource ? deriveFormatBadge(resource) : undefined
   const resourceKey = resource ? `${resource.id ?? resource.name}:${attemptKey}` : 'empty'
-  const showRailAside = Boolean(resolvedSource && hasRegisteredRail && railOpen && !isStage2Error)
+  const hasActiveRail = Boolean(resolvedSource && hasRegisteredRail && !isStage2Error)
+  const showRailTrigger = hasActiveRail && !railDocked
+
+  useEffect(() => {
+    railHoverOpenRef.current = railHoverOpen
+  }, [railHoverOpen])
+
+  useEffect(() => {
+    if (!showRailTrigger) return
+    const trigger = railTriggerRef.current
+    if (!trigger) return
+    return attachRailHoverIntent({
+      trigger,
+      panel: railPanelRef.current,
+      isOpen: () => railHoverOpenRef.current,
+      onOpen: openFloatingRail,
+      onClose: closeFloatingRail
+    })
+  }, [closeFloatingRail, openFloatingRail, showRailTrigger])
+
+  // Dismiss click-opened floating rail when clicking outside the rail or pressing Escape.
+  useEffect(() => {
+    if (!hasActiveRail || railDocked || !railHoverOpen) {
+      return
+    }
+    const handlePointerDownOutside = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (railPanelRef.current?.contains(target) || railTriggerRef.current?.contains(target)) {
+        return
+      }
+      setRailHoverOpen(false)
+    }
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setRailHoverOpen(false)
+      railTriggerRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', handlePointerDownOutside, true)
+    document.addEventListener('keydown', handleDocumentKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside, true)
+      document.removeEventListener('keydown', handleDocumentKeyDown)
+    }
+  }, [hasActiveRail, railDocked, railHoverOpen])
+
+  const collapsedTicks = useMemo(
+    () => buildCollapsedRailTicks(railMeta.totalItems ?? 0, railMeta.activeItem ?? 1),
+    [railMeta.activeItem, railMeta.totalItems]
+  )
+
+  const resolvedRailTitle =
+    railMeta.title ?? (plugin?.capabilities?.thumbnails ? 'Pages' : 'Outline')
+  const resolvedRailCount =
+    railMeta.countLabel ??
+    (railMeta.totalItems && railMeta.totalItems > 0
+      ? `${railMeta.activeItem ?? 1} / ${railMeta.totalItems}`
+      : undefined)
 
   const liveAnnouncement = effectiveStatus === 'loading' ? labels.loading : ''
 
@@ -535,10 +668,10 @@ export function FileViewer({
             onToggleFind={() => {
               setFindOpen((prev) => !prev)
             }}
-            railOpen={railOpen}
+            railOpen={railDocked}
             hasRail={hasRegisteredRail}
             onToggleRail={() => {
-              setRailOpen((prev) => !prev)
+              setRailDockedState(!railDocked)
             }}
             fullscreenOpen={fullscreenOpen}
             onToggleFullscreen={() => {
@@ -560,31 +693,79 @@ export function FileViewer({
           />
         ) : null}
 
-        {plugin?.capabilities?.find ? (
-          <ViewerFindBar
-            open={findOpen}
-            query={findQuery}
-            onQueryChange={setFindQuery}
-            caseSensitive={findCaseSensitive}
-            onCaseSensitiveChange={setFindCaseSensitive}
-            matchReport={currentFindReport}
-            onClose={() => {
-              setFindOpen(false)
-              setFindQuery('')
-            }}
-            labels={labels}
-            unstyled={unstyled}
-            className={classNames?.findBar}
-          />
-        ) : null}
-
         <div className={cx(!unstyled && 'kumi-viewer-body') || undefined}>
-          {showRailAside ? (
+          {showRailTrigger ? (
+            <button
+              ref={railTriggerRef}
+              type="button"
+              data-slot="rail-trigger"
+              data-open={railHoverOpen ? '' : undefined}
+              aria-label={`${labels.showRail}: ${resolvedRailTitle}`}
+              aria-expanded={railHoverOpen}
+              className={cx(!unstyled && 'kumi-viewer-rail-trigger') || undefined}
+              onClick={() => {
+                if (railHoverOpen) {
+                  closeFloatingRail()
+                } else {
+                  openFloatingRail()
+                }
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-viewer-rail-ticks') || undefined}
+              >
+                {collapsedTicks.map((tick) => (
+                  <span
+                    key={tick.index}
+                    data-active={tick.active ? '' : undefined}
+                    className={cx(!unstyled && 'kumi-viewer-rail-tick') || undefined}
+                  />
+                ))}
+              </span>
+            </button>
+          ) : null}
+
+          {hasActiveRail ? (
             <aside
-              ref={setRailHost}
+              ref={railPanelRef}
               data-slot="rail"
+              data-rail-mode={railDocked ? 'docked' : 'floating'}
+              data-open={railOpen ? '' : undefined}
+              aria-hidden={!railOpen || undefined}
+              inert={!railOpen ? true : undefined}
               className={cx(!unstyled && 'kumi-viewer-rail', classNames?.rail) || undefined}
-            />
+            >
+              <div
+                data-slot="rail-chrome"
+                className={cx(!unstyled && 'kumi-viewer-rail-chrome') || undefined}
+              >
+                <div className={cx(!unstyled && 'kumi-viewer-rail-heading') || undefined}>
+                  <span className={cx(!unstyled && 'kumi-viewer-rail-title') || undefined}>
+                    {resolvedRailTitle}
+                  </span>
+                  {resolvedRailCount ? (
+                    <span className={cx(!unstyled && 'kumi-viewer-rail-count') || undefined}>
+                      {resolvedRailCount}
+                    </span>
+                  ) : null}
+                </div>
+                <IconButtonAdapter
+                  label={railDocked ? labels.undockRail : labels.dockRail}
+                  icon={railDocked ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}
+                  active={railDocked}
+                  aria-pressed={railDocked}
+                  unstyled={unstyled}
+                  onClick={() => {
+                    setRailDockedState(!railDocked)
+                  }}
+                />
+              </div>
+              <div
+                ref={setRailHost}
+                className={cx(!unstyled && 'kumi-viewer-rail-content') || undefined}
+              />
+            </aside>
           ) : null}
 
           <div
@@ -592,6 +773,23 @@ export function FileViewer({
             aria-busy={isBusy ? true : undefined}
             className={cx(!unstyled && 'kumi-viewer-stage', classNames?.stage) || undefined}
           >
+            {plugin?.capabilities?.find ? (
+              <ViewerFindBar
+                open={findOpen}
+                query={findQuery}
+                onQueryChange={setFindQuery}
+                caseSensitive={findCaseSensitive}
+                onCaseSensitiveChange={setFindCaseSensitive}
+                matchReport={currentFindReport}
+                onClose={() => {
+                  setFindOpen(false)
+                  setFindQuery('')
+                }}
+                labels={labels}
+                unstyled={unstyled}
+                className={classNames?.findBar}
+              />
+            ) : null}
             {!resource ? (
               emptyState ? (
                 <div

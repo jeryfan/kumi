@@ -1,9 +1,18 @@
 // PPTX slide deck viewer with optional Web Worker parsing, safe buffer copying, thumbnail rail, speaker notes, find, and fullscreen mode.
-import { ChevronLeft, ChevronRight, Info, MessageSquareText, Presentation } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  LayoutGrid,
+  MessageSquareText,
+  Presentation
+} from 'lucide-react'
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
@@ -173,7 +182,10 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const [loadState, setLoadState] = useState<SlidesLoadState | null>(null)
   const [slideIndex, setSlideIndex] = useState(() => Math.max(0, initialSlide - 1))
   const [notesOpen, setNotesOpen] = useState(options?.defaultNotesOpen ?? false)
+  const [gridView, setGridView] = useState(false)
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+  const stageWrapRef = useRef<HTMLDivElement | null>(null)
+  const [stageFitWidth, setStageFitWidth] = useState<number | undefined>(undefined)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -219,6 +231,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         const clampedInitial =
           deck.slides.length > 0 ? clamp(initialSlide - 1, 0, deck.slides.length - 1) : 0
         setSlideIndex(clampedInitial)
+        setGridView(false)
       } catch (err: unknown) {
         if (!active || controller.signal.aborted || isAbortError(err)) return
         // Why: Normalize arbitrary thrown values from Worker or parser into Error objects for FileViewer's error state.
@@ -299,6 +312,16 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         onSelect: goNext
       },
       {
+        id: 'slides-toggle-grid',
+        label: gridView ? 'Single slide view' : 'Grid view',
+        icon: <LayoutGrid size={15} />,
+        active: gridView,
+        disabled: totalSlides <= 1,
+        onSelect: () => {
+          setGridView((prev) => !prev)
+        }
+      },
+      {
         id: 'slides-toggle-notes',
         label: notesOpen ? 'Hide speaker notes' : 'Show speaker notes',
         icon: <MessageSquareText size={15} />,
@@ -309,7 +332,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         }
       }
     ],
-    [goNext, goPrevious, notesOpen, safeSlideIndex, totalSlides]
+    [goNext, goPrevious, gridView, notesOpen, safeSlideIndex, totalSlides]
   )
   useViewerToolbarActions(toolbarActions)
 
@@ -334,6 +357,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     const hit = findHits[nextIdx]
     if (hit) {
       setSlideIndex(hit.slideIndex)
+      setGridView(false)
     }
   }, [clampedMatchIdx, findHits])
 
@@ -344,6 +368,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     const hit = findHits[prevIdx]
     if (hit) {
       setSlideIndex(hit.slideIndex)
+      setGridView(false)
     }
   }, [clampedMatchIdx, findHits])
 
@@ -367,6 +392,40 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
       aspectRatio: deck.aspectRatio
     }))
   }, [deck])
+
+  const deckAspectRatio = deck?.aspectRatio ?? 16 / 9
+  useEffect(() => {
+    if (gridView || !deck || totalSlides === 0) {
+      return
+    }
+    const node = stageWrapRef.current
+    if (!node) {
+      return
+    }
+    const updateFit = () => {
+      const style = getComputedStyle(node)
+      const padX =
+        (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0)
+      const padY =
+        (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+      const availW = node.clientWidth - padX
+      const availH = node.clientHeight - padY
+      if (availW <= 0 || availH <= 0) {
+        return
+      }
+      const fitted = Math.max(160, Math.floor(Math.min(availW, availH * deckAspectRatio, 960)))
+      setStageFitWidth((prev) => (prev === fitted ? prev : fitted))
+    }
+    updateFit()
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(updateFit)
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+    }
+  }, [deck, deckAspectRatio, gridView, totalSlides])
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -404,8 +463,24 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const renderThumbnailPreview = useCallback(
     (item: ViewerThumbnailItem): ReactNode => {
       const slide = deck?.slides[item.pageNumber - 1]
-      if (!slide) {
+      if (!slide || !deck) {
         return <span>{item.pageNumber}</span>
+      }
+      if (hasSpatialElements(slide)) {
+        return (
+          <div className={cx(!unstyled && 'kumi-slides-thumb-live') || undefined}>
+            <SpatialSlideSurface
+              slide={slide}
+              slideWidthPx={deck.slideWidthPx}
+              slideHeightPx={deck.slideHeightPx}
+              findQuery=""
+              findCaseSensitive={false}
+              fallbackWidth={136}
+              interactive={false}
+              unstyled={unstyled}
+            />
+          </div>
+        )
       }
       const firstImg = slide.images[0]
       const thumbImgSrc = firstImg ? imageUrls.get(firstImg.id) : undefined
@@ -434,16 +509,25 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
   return (
     <>
-      <ViewerRailPortal active={showThumbnails && totalSlides > 0}>
+      <ViewerRailPortal
+        active={showThumbnails && totalSlides > 0}
+        totalItems={totalSlides}
+        activeItem={safeSlideIndex + 1}
+        title="Slides"
+        countLabel={totalSlides > 0 ? `${safeSlideIndex + 1} / ${totalSlides}` : undefined}
+      >
         <ViewerThumbnailRail
           items={thumbnailItems}
           activePage={safeSlideIndex + 1}
           onSelectPage={(pageNumber) => {
             goToSlide(pageNumber - 1)
+            setGridView(false)
           }}
           renderThumbnail={renderThumbnailPreview}
+          itemHeight={98}
           title="Slides"
           emptyMessage="No slides"
+          hideHeader
           unstyled={unstyled}
         />
       </ViewerRailPortal>
@@ -461,24 +545,95 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
           </div>
         ) : (
           <>
-            <div className={cx(!unstyled && 'kumi-slides-stage-wrap') || undefined}>
-              <ZoomableStage
-                zoom={zoom}
-                onZoomChange={setZoom}
-                fitMode={stageControls.fitMode}
-                fitRequestKey={stageControls.fitRequestKey}
-                unstyled={unstyled}
+            {gridView ? (
+              <div
+                role="region"
+                aria-label="Slide grid overview"
+                data-slot="slides-grid-view"
+                className={cx(!unstyled && 'kumi-slides-grid-view') || undefined}
               >
-                <SlideCanvas
-                  slide={currentSlide}
-                  aspectRatio={deck.aspectRatio}
-                  imageUrls={imageUrls}
-                  findQuery={findQuery}
-                  findCaseSensitive={findCaseSensitive}
+                <div className={cx(!unstyled && 'kumi-slides-grid') || undefined}>
+                  {deck.slides.map((slide, idx) => {
+                    const isCurrentSlide = idx === safeSlideIndex
+                    return (
+                      <button
+                        key={`grid-slide-${slide.index}`}
+                        type="button"
+                        aria-label={`Slide ${slide.index}: ${slide.title}`}
+                        aria-current={isCurrentSlide ? 'page' : undefined}
+                        data-active={isCurrentSlide ? '' : undefined}
+                        className={cx(!unstyled && 'kumi-slides-grid-card') || undefined}
+                        onClick={() => {
+                          goToSlide(idx)
+                          setGridView(false)
+                        }}
+                      >
+                        <div
+                          className={cx(!unstyled && 'kumi-slides-grid-frame') || undefined}
+                          style={{ aspectRatio: String(deck.aspectRatio) }}
+                        >
+                          {hasSpatialElements(slide) ? (
+                            <SpatialSlideSurface
+                              slide={slide}
+                              slideWidthPx={deck.slideWidthPx}
+                              slideHeightPx={deck.slideHeightPx}
+                              findQuery={findQuery}
+                              findCaseSensitive={findCaseSensitive}
+                              fallbackWidth={220}
+                              interactive={false}
+                              unstyled={unstyled}
+                            />
+                          ) : (
+                            <span
+                              className={cx(!unstyled && 'kumi-slides-thumb-card') || undefined}
+                            >
+                              <span
+                                className={cx(!unstyled && 'kumi-slides-thumb-title') || undefined}
+                              >
+                                {slide.title}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <div className={cx(!unstyled && 'kumi-slides-grid-meta') || undefined}>
+                          <span className={cx(!unstyled && 'kumi-slides-grid-num') || undefined}>
+                            {slide.index}
+                          </span>
+                          <span className={cx(!unstyled && 'kumi-slides-grid-title') || undefined}>
+                            {slide.title}
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div
+                ref={stageWrapRef}
+                className={cx(!unstyled && 'kumi-slides-stage-wrap') || undefined}
+              >
+                <ZoomableStage
+                  zoom={zoom}
+                  onZoomChange={setZoom}
+                  fitMode={stageControls.fitMode}
+                  fitRequestKey={stageControls.fitRequestKey}
                   unstyled={unstyled}
-                />
-              </ZoomableStage>
-            </div>
+                >
+                  <SlideCanvas
+                    slide={currentSlide}
+                    slideWidthPx={deck.slideWidthPx}
+                    slideHeightPx={deck.slideHeightPx}
+                    aspectRatio={deck.aspectRatio}
+                    canvasWidth={stageFitWidth}
+                    imageUrls={imageUrls}
+                    findQuery={findQuery}
+                    findCaseSensitive={findCaseSensitive}
+                    unstyled={unstyled}
+                  />
+                </ZoomableStage>
+              </div>
+            )}
 
             <div
               data-slot="slides-footer"
@@ -523,6 +678,11 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               >
                 <MessageSquareText size={14} aria-hidden="true" />
                 <span>{notesOpen ? 'Hide notes' : 'Speaker notes'}</span>
+                <ChevronDown
+                  size={13}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-slides-notes-chevron') || undefined}
+                />
               </button>
             </div>
 
@@ -568,6 +728,8 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               >
                 <SlideCanvas
                   slide={currentSlide}
+                  slideWidthPx={deck.slideWidthPx}
+                  slideHeightPx={deck.slideHeightPx}
                   aspectRatio={deck.aspectRatio}
                   imageUrls={imageUrls}
                   findQuery={findQuery}
@@ -612,7 +774,10 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
 interface SlideCanvasProps {
   readonly slide: ParsedSlide
+  readonly slideWidthPx: number
+  readonly slideHeightPx: number
   readonly aspectRatio: number
+  readonly canvasWidth?: number
   readonly imageUrls: ReadonlyMap<string, string>
   readonly findQuery: string
   readonly findCaseSensitive: boolean
@@ -621,19 +786,56 @@ interface SlideCanvasProps {
 
 function SlideCanvas({
   slide,
+  slideWidthPx,
+  slideHeightPx,
   aspectRatio,
+  canvasWidth,
   imageUrls,
   findQuery,
   findCaseSensitive,
   unstyled
 }: SlideCanvasProps): ReactNode {
+  const spatial = hasSpatialElements(slide)
+  const sizedWidth = canvasWidth !== undefined ? `${canvasWidth}px` : undefined
+
+  if (spatial) {
+    return (
+      <article
+        aria-label={`Slide ${slide.index}: ${slide.title}`}
+        data-slot="slides-canvas"
+        data-slide-index={slide.index}
+        data-spatial=""
+        className={cx(!unstyled && 'kumi-slides-canvas') || undefined}
+        style={{
+          aspectRatio: String(aspectRatio),
+          width: sizedWidth
+        }}
+      >
+        <SpatialSlideSurface
+          slide={slide}
+          slideWidthPx={slideWidthPx}
+          slideHeightPx={slideHeightPx}
+          findQuery={findQuery}
+          findCaseSensitive={findCaseSensitive}
+          fallbackWidth={canvasWidth ?? 760}
+          interactive
+          unstyled={unstyled}
+        />
+      </article>
+    )
+  }
+
   return (
     <article
       aria-label={`Slide ${slide.index}: ${slide.title}`}
       data-slot="slides-canvas"
       data-slide-index={slide.index}
       className={cx(!unstyled && 'kumi-slides-canvas') || undefined}
-      style={{ aspectRatio: String(aspectRatio) }}
+      style={{
+        aspectRatio: String(aspectRatio),
+        width: sizedWidth,
+        backgroundColor: slide.backgroundColor
+      }}
     >
       <div className={cx(!unstyled && 'kumi-slides-canvas-inner') || undefined}>
         {slide.textBoxes.map((box) => (
@@ -700,6 +902,118 @@ function SlideCanvas({
         ) : null}
       </div>
     </article>
+  )
+}
+
+interface SpatialSlideSurfaceProps {
+  readonly slide: ParsedSlide
+  readonly slideWidthPx: number
+  readonly slideHeightPx: number
+  readonly findQuery: string
+  readonly findCaseSensitive: boolean
+  readonly fallbackWidth: number
+  readonly interactive: boolean
+  readonly unstyled: boolean
+}
+
+function SpatialSlideSurface({
+  slide,
+  slideWidthPx,
+  slideHeightPx,
+  findQuery,
+  findCaseSensitive,
+  fallbackWidth,
+  interactive,
+  unstyled
+}: SpatialSlideSurfaceProps): ReactNode {
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const [measuredWidth, setMeasuredWidth] = useState(fallbackWidth)
+
+  useEffect(() => {
+    const node = viewportRef.current
+    if (!node) return
+    const sync = () => {
+      if (node.clientWidth > 0) {
+        setMeasuredWidth((prev) => (prev === node.clientWidth ? prev : node.clientWidth))
+      }
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
+  const scale = slideWidthPx > 0 ? measuredWidth / slideWidthPx : 1
+
+  return (
+    <div ref={viewportRef} className={cx(!unstyled && 'kumi-slides-spatial-viewport') || undefined}>
+      <div
+        className={cx(!unstyled && 'kumi-slides-spatial-surface') || undefined}
+        style={{
+          width: `${slideWidthPx}px`,
+          height: `${slideHeightPx}px`,
+          transform: `scale(${scale})`,
+          backgroundColor: slide.backgroundColor ?? '#FFFFFF',
+          pointerEvents: interactive ? 'auto' : 'none',
+          userSelect: interactive ? 'text' : 'none'
+        }}
+      >
+        {slide.decorations?.map((dec) => (
+          <div
+            key={dec.id}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: `${dec.bounds.x}px`,
+              top: `${dec.bounds.y}px`,
+              width: `${dec.bounds.width}px`,
+              height: `${dec.bounds.height}px`,
+              backgroundColor: dec.fill,
+              border: dec.stroke ? `1px solid ${dec.stroke}` : undefined,
+              borderRadius: dec.radiusPx !== undefined ? `${dec.radiusPx}px` : undefined
+            }}
+          />
+        ))}
+        {slide.textBoxes.map((box) => {
+          if (!box.bounds) return null
+          return (
+            <div
+              key={box.id}
+              className={cx(!unstyled && 'kumi-slides-spatial-box') || undefined}
+              style={{
+                left: `${box.bounds.x}px`,
+                top: `${box.bounds.y}px`,
+                width: `${box.bounds.width}px`,
+                height: `${box.bounds.height}px`,
+                backgroundColor: box.fill,
+                border: box.stroke ? `1px solid ${box.stroke}` : undefined,
+                borderRadius: box.radiusPx !== undefined ? `${box.radiusPx}px` : undefined
+              }}
+            >
+              {box.paragraphs.map((para, idx) => (
+                <p
+                  key={`${box.id}-sp-${idx}`}
+                  className={cx(!unstyled && 'kumi-slides-spatial-paragraph') || undefined}
+                  style={{ textAlign: para.align }}
+                >
+                  {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+                </p>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function hasSpatialElements(slide: ParsedSlide): boolean {
+  return (
+    slide.textBoxes.some((box) => box.bounds !== undefined) ||
+    Boolean(slide.decorations && slide.decorations.length > 0)
   )
 }
 
@@ -902,6 +1216,8 @@ function renderParagraphRuns(
     readonly bold?: boolean
     readonly italic?: boolean
     readonly underline?: boolean
+    readonly color?: string
+    readonly fontSizePx?: number
   }[],
   findQuery: string,
   caseSensitive: boolean,
@@ -913,11 +1229,13 @@ function renderParagraphRuns(
     }
     const content = renderHighlightedText(run.text, findQuery, caseSensitive, unstyled)
     const style =
-      run.bold || run.italic || run.underline
+      run.bold || run.italic || run.underline || run.color || run.fontSizePx
         ? {
             fontWeight: run.bold ? 600 : undefined,
             fontStyle: run.italic ? 'italic' : undefined,
-            textDecoration: run.underline ? 'underline' : undefined
+            textDecoration: run.underline ? 'underline' : undefined,
+            color: run.color,
+            fontSize: run.fontSizePx ? `${run.fontSizePx}px` : undefined
           }
         : undefined
     return (

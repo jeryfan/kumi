@@ -242,17 +242,31 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     }
   }, [])
 
+  const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
+  const activeOutlineIndex = useMemo(() => {
+    if (!activeHeadingId) return 1
+    const idx = flatOutlineIds.indexOf(activeHeadingId)
+    return idx >= 0 ? idx + 1 : 1
+  }, [activeHeadingId, flatOutlineIds])
+
   if (!isCurrent || loadError) {
     return null
   }
 
   return (
     <>
-      <ViewerRailPortal active={showOutline && parsed.outline.length > 0}>
+      <ViewerRailPortal
+        active={showOutline && parsed.outline.length > 0}
+        totalItems={flatOutlineIds.length}
+        activeItem={activeOutlineIndex}
+        title="Outline"
+        countLabel={flatOutlineIds.length > 0 ? String(flatOutlineIds.length) : undefined}
+      >
         <ViewerOutlineRail
           items={parsed.outline}
           activeId={activeHeadingId}
           onSelect={handleSelectOutline}
+          hideHeader
           unstyled={unstyled}
         />
       </ViewerRailPortal>
@@ -624,4 +638,18 @@ function countSubstringMatches(text: string, query: string, caseSensitive: boole
     pos = idx + needle.length
   }
   return count
+}
+
+function collectFlatOutlineIds(items: readonly ViewerOutlineItem[]): readonly string[] {
+  const ids: string[] = []
+  const visit = (nodes: readonly ViewerOutlineItem[]) => {
+    for (const node of nodes) {
+      ids.push(node.id)
+      if (node.children && node.children.length > 0) {
+        visit(node.children)
+      }
+    }
+  }
+  visit(items)
+  return ids
 }

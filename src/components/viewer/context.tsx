@@ -11,6 +11,13 @@ import {
 import { PortalAdapter } from '../../adapters/index.js'
 import type { ViewerFindMatchReport, ViewerStatus, ViewerToolbarAction } from './types.js'
 
+export interface ViewerRailMeta {
+  readonly totalItems?: number
+  readonly activeItem?: number
+  readonly title?: string
+  readonly countLabel?: string
+}
+
 export interface ViewerStageControls {
   readonly rotation: number
   readonly setRotation: (next: number) => void
@@ -21,6 +28,9 @@ export interface ViewerStageControls {
   readonly setFullscreenOpen: (open: boolean) => void
   readonly railOpen: boolean
   readonly setRailOpen: (open: boolean) => void
+  readonly railDocked: boolean
+  readonly setRailDocked: (docked: boolean) => void
+  readonly railMounted: boolean
   readonly hasRail: boolean
 }
 
@@ -37,7 +47,11 @@ export interface InternalViewerContextValue {
     signature: string
   ) => void
   readonly clearFindMatch: () => void
-  readonly registerRailPresence: (registrationId: string, present: boolean) => void
+  readonly registerRailPresence: (
+    registrationId: string,
+    present: boolean,
+    meta?: ViewerRailMeta
+  ) => void
   readonly railHost: HTMLElement | null
   readonly stageControls: ViewerStageControls
 }
@@ -52,6 +66,9 @@ const DEFAULT_STAGE_CONTROLS: ViewerStageControls = {
   setFullscreenOpen: () => {},
   railOpen: false,
   setRailOpen: () => {},
+  railDocked: false,
+  setRailDocked: () => {},
+  railMounted: false,
   hasRail: false
 }
 
@@ -129,24 +146,46 @@ export function useViewerStageControls(): ViewerStageControls {
 
 export interface ViewerRailPortalProps {
   readonly active?: boolean
+  /** Total navigable items (pages, slides, headings) used to draw the collapsed left-edge tick strip. */
+  readonly totalItems?: number
+  /** 1-based active item index highlighted on the collapsed left-edge tick strip. */
+  readonly activeItem?: number
+  /** Accessible title rendered in the rail header and hover trigger (e.g. "Pages", "Slides", "Outline"). */
+  readonly title?: string
+  /** Optional concise counter shown in the rail header (e.g. "1 / 3"). */
+  readonly countLabel?: string
   readonly children: ReactNode
 }
 
 /**
  * Mounts an outline or thumbnail rail cleanly into the enclosing FileViewer `rail` slot.
  */
-export function ViewerRailPortal({ active = true, children }: ViewerRailPortalProps): ReactNode {
+export function ViewerRailPortal({
+  active = true,
+  totalItems,
+  activeItem,
+  title,
+  countLabel,
+  children
+}: ViewerRailPortalProps): ReactNode {
   const ctx = useContext(ViewerContext)
   const registrationId = useId()
 
   useEffect(() => {
-    ctx?.registerRailPresence(registrationId, active)
+    ctx?.registerRailPresence(
+      registrationId,
+      active,
+      active ? { totalItems, activeItem, title, countLabel } : undefined
+    )
+  }, [ctx, registrationId, active, totalItems, activeItem, title, countLabel])
+
+  useEffect(() => {
     return () => {
       ctx?.registerRailPresence(registrationId, false)
     }
-  }, [ctx, registrationId, active])
+  }, [ctx, registrationId])
 
-  if (!active || !ctx || !ctx.stageControls.railOpen || !ctx.railHost) {
+  if (!active || !ctx || !ctx.stageControls.railMounted || !ctx.railHost) {
     return null
   }
 

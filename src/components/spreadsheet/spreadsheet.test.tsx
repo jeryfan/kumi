@@ -427,7 +427,14 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     fireEvent.change(findInput, { target: { value: 'NeedleTargetRow' } })
 
     await waitFor(() => {
-      expect(screen.getByText('NeedleTargetRow')).toBeTruthy()
+      const activeCell = container.querySelector('[data-find-active]')
+      expect(activeCell?.textContent).toBe('NeedleTargetRow')
+      expect(container.querySelector('[data-slot="spreadsheet-formula-value"]')?.textContent).toBe(
+        'NeedleTargetRow'
+      )
+      expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
+        'B4001'
+      )
     })
     expect(screen.getByText('1 / 1')).toBeTruthy()
   })
@@ -516,5 +523,40 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       ) as HTMLElement | null
       expect(restoredViewport?.scrollTop).toBe(640)
     })
+  })
+
+  it('displays active cell ref and syntax-highlighted formula in Formula Bar and moves selection via click and arrow keys', async () => {
+    const xlsx = await createSampleXlsx()
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'bytes', bytes: xlsx }} name="formulas.xlsx" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    })
+
+    // Defaults to A1 ("Product").
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A1')
+    expect(container.querySelector('[data-slot="spreadsheet-formula-value"]')?.textContent).toBe(
+      'Product'
+    )
+
+    // Clicking formula cell C2 displays cached value 350 in grid and syntax-tokenized =SUM(100,250) in Formula Bar.
+    const cellC2 = container.querySelector('[data-cell-ref="C2"]') as HTMLElement
+    expect(cellC2.textContent).toBe('350')
+    expect(cellC2.hasAttribute('data-numeric')).toBe(true)
+    fireEvent.click(cellC2)
+
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('C2')
+    const formulaValue = container.querySelector('[data-slot="spreadsheet-formula-value"]')
+    expect(formulaValue?.textContent).toBe('=SUM(100,250)')
+    expect(formulaValue?.querySelector('[data-token-kind="fn"]')?.textContent).toBe('SUM')
+    expect(cellC2.hasAttribute('data-active')).toBe(true)
+
+    // ArrowLeft moves active cell from C2 -> B2 ("TRUE").
+    const grid = container.querySelector('[data-slot="spreadsheet-viewport"]') as HTMLElement
+    fireEvent.keyDown(grid, { key: 'ArrowLeft' })
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('B2')
+    expect(formulaValue?.textContent).toBe('TRUE')
   })
 })

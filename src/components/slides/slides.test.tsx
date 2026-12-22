@@ -353,18 +353,22 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(createdWorkers[0]?.transferredBuffers[0]).not.toBe(callerBuffer)
     expect(createdWorkers[0]?.terminated).toBe(true)
 
-    // Embedded image, table, unsupported notice, and thumbnail rail rendered.
+    // Embedded image, table, unsupported notice, and collapsed left-edge slide rail trigger rendered.
     const img = container.querySelector('img.kumi-slides-image')
     expect(img?.getAttribute('src')).toBe('blob:kumi-slide-1')
     expect(screen.getByText('$4.2M')).toBeTruthy()
     expect(screen.getByRole('note').textContent).toContain('Animations')
+    const railTrigger = await screen.findByRole('button', {
+      name: 'Show navigation sidebar: Slides'
+    })
+    fireEvent.click(railTrigger)
     expect(await screen.findByRole('navigation', { name: 'Slides' })).toBeTruthy()
 
     // Toggle speaker notes
     fireEvent.click(screen.getByRole('button', { name: 'Speaker notes' }))
     expect(screen.getByText('Emphasize enterprise retention.')).toBeTruthy()
 
-    // Navigate to slide 2 via Next button and back via thumbnail
+    // Navigate to slide 2 via Next button and back via keyboard
     const nextButtons = screen.getAllByRole('button', { name: 'Next slide' })
     const footerNext = nextButtons[nextButtons.length - 1]
     expect(footerNext).toBeTruthy()
@@ -380,6 +384,12 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     // Thumbnail click jumps to slide 2
     fireEvent.click(screen.getByRole('button', { name: 'Roadmap 2027' }))
     expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    // Grid view displays all slides and clicking slide 1 returns to single-slide view.
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }))
+    expect(screen.getByRole('region', { name: 'Slide grid overview' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Slide 1: Quarterly Review' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
 
     unmount()
     expect(revokedUrls).toEqual(createdUrls)
@@ -456,5 +466,66 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(screen.getByText('1 / 1')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
     expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+  })
+
+  it('parses and renders spatial EMU slide geometry, background fills, decorations, and run typography', async () => {
+    const spatialSlideXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:bg><p:bgPr><a:solidFill><a:srgbClr val="0F172A"/></a:solidFill></p:bgPr></p:bg>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Bar"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="609600" y="952500"/><a:ext cx="914400" cy="76200"/></a:xfrm>
+                <a:prstGeom prst="rect"/>
+                <a:solidFill><a:srgbClr val="38BDF8"/></a:solidFill>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="3" name="Hero"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="609600" y="1333500"/><a:ext cx="6858000" cy="1143000"/></a:xfrm>
+                <a:prstGeom prst="roundRect"/>
+                <a:solidFill><a:srgbClr val="1E293B"/></a:solidFill>
+                <a:ln><a:solidFill><a:srgbClr val="334155"/></a:solidFill></a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:p>
+                  <a:pPr algn="ctr"/>
+                  <a:r>
+                    <a:rPr sz="3600" b="1"><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill></a:rPr>
+                    <a:t>Spatial Hero Slide</a:t>
+                  </a:r>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+      </p:sld>`
+
+    const spatialPptx = await buildZipArchive([['ppt/slides/slide1.xml', spatialSlideXml]])
+    const parsed = await parsePptx(spatialPptx)
+    const slide = parsed.slides[0]
+    expect(slide?.backgroundColor).toBe('#0F172A')
+    expect(slide?.decorations).toHaveLength(1)
+    expect(slide?.decorations?.[0]?.fill).toBe('#38BDF8')
+    expect(slide?.textBoxes[0]?.bounds).toEqual({ x: 64, y: 140, width: 720, height: 120 })
+    expect(slide?.textBoxes[0]?.fill).toBe('#1E293B')
+    expect(slide?.textBoxes[0]?.stroke).toBe('#334155')
+    expect(slide?.textBoxes[0]?.radiusPx).toBe(10)
+    expect(slide?.textBoxes[0]?.paragraphs[0]?.align).toBe('center')
+    expect(slide?.textBoxes[0]?.paragraphs[0]?.runs[0]?.color).toBe('#F8FAFC')
+
+    const { container } = render(
+      <SlidesViewer source={{ kind: 'bytes', bytes: spatialPptx }} name="spatial.pptx" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Spatial Hero Slide')).toBeTruthy()
+    })
+    expect(
+      container.querySelector('[data-slot="slides-canvas"]')?.hasAttribute('data-spatial')
+    ).toBe(true)
   })
 })

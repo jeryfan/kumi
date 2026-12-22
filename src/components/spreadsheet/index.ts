@@ -16,6 +16,7 @@ export {
   SpreadsheetParseError,
   validateZipEntryPath,
   type ParsedCellTuple,
+  type ParsedFormulaTuple,
   type ParsedSheet,
   type ParsedSheetRow,
   type ParsedWorkbook,

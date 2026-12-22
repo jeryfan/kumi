@@ -121,9 +121,9 @@ type PdfDocumentInitParams = NonNullable<Parameters<typeof getDocument>[0]>
 
 const DEFAULT_PAGE_WIDTH = 612
 const DEFAULT_PAGE_HEIGHT = 792
-const PAGE_VERTICAL_GAP = 16
+const PAGE_VERTICAL_GAP = 24
 const DEFAULT_OVERSCAN = 2
-const THUMBNAIL_SCALE = 0.25
+const THUMBNAIL_SCALE = 0.3
 const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_OUTLINE: PdfOutlineData = { items: [], pageById: new Map() }
 const EMPTY_TEXT_SPANS: readonly PdfTextSpan[] = []
@@ -849,7 +849,13 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       className={cx(!unstyled && 'kumi-pdf-viewer') || undefined}
       onKeyDown={handleStageKeyDown}
     >
-      <ViewerRailPortal active={showRail}>
+      <ViewerRailPortal
+        active={showRail}
+        totalItems={numPages}
+        activeItem={currentPage}
+        title={effectiveRailTab === 'outline' ? 'Outline' : 'Pages'}
+        countLabel={numPages > 0 ? `${currentPage} / ${numPages}` : undefined}
+      >
         <div data-slot="pdf-rail" className={cx(!unstyled && 'kumi-pdf-rail') || undefined}>
           {hasThumbnails && hasOutline ? (
             <div
@@ -897,6 +903,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
               onSelect={handleSelectOutline}
               title="Outline"
               emptyMessage="No bookmarks"
+              hideHeader
               unstyled={unstyled}
             />
           ) : (
@@ -905,7 +912,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
               activePage={currentPage}
               onSelectPage={goToPage}
               renderThumbnail={renderThumbnail}
+              itemHeight={148}
               title="Pages"
+              hideHeader
               unstyled={unstyled}
             />
           )}

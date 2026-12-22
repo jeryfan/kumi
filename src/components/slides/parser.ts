@@ -35,11 +35,28 @@ export interface SlidesParseOptions {
   readonly signal?: AbortSignal
 }
 
+export interface SlideBounds {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface SlideDecoration {
+  readonly id: string
+  readonly bounds: SlideBounds
+  readonly fill?: string
+  readonly stroke?: string
+  readonly radiusPx?: number
+}
+
 export interface SlideTextRun {
   readonly text: string
   readonly bold?: boolean
   readonly italic?: boolean
   readonly underline?: boolean
+  readonly color?: string
+  readonly fontSizePx?: number
 }
 
 export interface SlideParagraph {
@@ -47,12 +64,17 @@ export interface SlideParagraph {
   readonly text: string
   readonly level?: number
   readonly bullet?: boolean
+  readonly align?: 'left' | 'center' | 'right'
 }
 
 export interface SlideTextBox {
   readonly id: string
   readonly kind: 'title' | 'subtitle' | 'body'
   readonly paragraphs: readonly SlideParagraph[]
+  readonly bounds?: SlideBounds
+  readonly fill?: string
+  readonly stroke?: string
+  readonly radiusPx?: number
 }
 
 export interface SlideTableCell {
@@ -75,6 +97,8 @@ export interface SlideImage {
 export interface ParsedSlide {
   readonly index: number
   readonly title: string
+  readonly backgroundColor?: string
+  readonly decorations?: readonly SlideDecoration[]
   readonly textBoxes: readonly SlideTextBox[]
   readonly tables: readonly SlideTable[]
   readonly images: readonly SlideImage[]
@@ -358,6 +382,7 @@ async function parseSlideDocument({
   budget,
   signal
 }: ParseSlideParams): Promise<ParsedSlide> {
+  const decorations: SlideDecoration[] = []
   const textBoxes: SlideTextBox[] = []
   const tables: SlideTable[] = []
   const images: SlideImage[] = []
@@ -365,10 +390,11 @@ async function parseSlideDocument({
   const pendingImages: Array<{ readonly rId: string; readonly alt?: string }> = []
 
   const cSld = findChild(slideDoc, 'cSld')
+  const backgroundColor = cSld ? extractSlideBackgroundColor(cSld) : undefined
   const spTree = cSld ? findChild(cSld, 'spTree') : undefined
 
   if (spTree) {
-    walkShapeTree(spTree, textBoxes, tables, pendingImages, unsupportedSet)
+    walkShapeTree(spTree, decorations, textBoxes, tables, pendingImages, unsupportedSet)
   }
 
   if (findChild(slideDoc, 'timing')) {
@@ -434,6 +460,8 @@ async function parseSlideDocument({
   return {
     index: slideIndex,
     title,
+    backgroundColor,
+    decorations: decorations.length > 0 ? decorations : undefined,
     textBoxes,
     tables,
     images,
@@ -445,6 +473,7 @@ async function parseSlideDocument({
 
 function walkShapeTree(
   container: XmlElement,
+  decorations: SlideDecoration[],
   textBoxes: SlideTextBox[],
   tables: SlideTable[],
   pendingImages: Array<{ readonly rId: string; readonly alt?: string }>,
@@ -453,14 +482,16 @@ function walkShapeTree(
   for (const child of findChildren(container)) {
     switch (child.localName) {
       case 'sp': {
-        const textBox = extractTextBox(child, textBoxes.length + 1)
-        if (textBox) {
-          textBoxes.push(textBox)
+        const extracted = extractShapeOrTextBox(child, textBoxes.length + 1, decorations.length + 1)
+        if (extracted?.kind === 'textBox') {
+          textBoxes.push(extracted.box)
+        } else if (extracted?.kind === 'decoration') {
+          decorations.push(extracted.decoration)
         }
         break
       }
       case 'grpSp': {
-        walkShapeTree(child, textBoxes, tables, pendingImages, unsupportedSet)
+        walkShapeTree(child, decorations, textBoxes, tables, pendingImages, unsupportedSet)
         break
       }
       case 'pic': {
@@ -480,12 +511,78 @@ function walkShapeTree(
   }
 }
 
-function extractTextBox(sp: XmlElement, order: number): SlideTextBox | null {
-  const txBody = findChild(sp, 'txBody')
-  if (!txBody) {
-    return null
+const HEX_RGB_6_RE = /^[0-9a-fA-F]{6}$/
+
+function parseSrgbColor(container: XmlElement | undefined): string | undefined {
+  if (!container) return undefined
+  const solidFill = findChild(container, 'solidFill')
+  if (!solidFill) return undefined
+  const srgbClr = findChild(solidFill, 'srgbClr')
+  const val = srgbClr ? getAttr(srgbClr, 'val')?.trim() : undefined
+  return val && HEX_RGB_6_RE.test(val) ? `#${val.toUpperCase()}` : undefined
+}
+
+function extractSlideBackgroundColor(cSld: XmlElement): string | undefined {
+  const bg = findChild(cSld, 'bg')
+  const bgPr = bg ? findChild(bg, 'bgPr') : undefined
+  return parseSrgbColor(bgPr)
+}
+
+function extractShapeGeometry(sp: XmlElement): {
+  readonly bounds?: SlideBounds
+  readonly fill?: string
+  readonly stroke?: string
+  readonly radiusPx?: number
+} {
+  const spPr = findChild(sp, 'spPr')
+  if (!spPr) return {}
+
+  let bounds: SlideBounds | undefined
+  const xfrm = findChild(spPr, 'xfrm')
+  if (xfrm) {
+    const off = findChild(xfrm, 'off')
+    const ext = findChild(xfrm, 'ext')
+    const xEmu = off ? Number.parseInt(getAttr(off, 'x') ?? '', 10) : Number.NaN
+    const yEmu = off ? Number.parseInt(getAttr(off, 'y') ?? '', 10) : Number.NaN
+    const cxEmu = ext ? Number.parseInt(getAttr(ext, 'cx') ?? '', 10) : Number.NaN
+    const cyEmu = ext ? Number.parseInt(getAttr(ext, 'cy') ?? '', 10) : Number.NaN
+    if (
+      Number.isFinite(xEmu) &&
+      Number.isFinite(yEmu) &&
+      Number.isFinite(cxEmu) &&
+      Number.isFinite(cyEmu) &&
+      cxEmu > 0 &&
+      cyEmu > 0
+    ) {
+      bounds = {
+        x: Math.round(xEmu / EMU_PER_PIXEL),
+        y: Math.round(yEmu / EMU_PER_PIXEL),
+        width: Math.max(1, Math.round(cxEmu / EMU_PER_PIXEL)),
+        height: Math.max(1, Math.round(cyEmu / EMU_PER_PIXEL))
+      }
+    }
   }
 
+  const fill = parseSrgbColor(spPr)
+  const ln = findChild(spPr, 'ln')
+  const stroke = parseSrgbColor(ln)
+
+  const prstGeom = findChild(spPr, 'prstGeom')
+  const prst = prstGeom ? getAttr(prstGeom, 'prst') : undefined
+  const radiusPx =
+    prst === 'roundRect' ? 10 : prst === 'ellipse' ? 999 : prst === 'rect' ? 0 : undefined
+
+  return { bounds, fill, stroke, radiusPx }
+}
+
+function extractShapeOrTextBox(
+  sp: XmlElement,
+  textOrder: number,
+  decorOrder: number
+):
+  | { readonly kind: 'textBox'; readonly box: SlideTextBox }
+  | { readonly kind: 'decoration'; readonly decoration: SlideDecoration }
+  | null {
   const nvSpPr = findChild(sp, 'nvSpPr')
   const nvPr = nvSpPr ? findChild(nvSpPr, 'nvPr') : undefined
   const ph = nvPr ? findChild(nvPr, 'ph') : undefined
@@ -493,6 +590,27 @@ function extractTextBox(sp: XmlElement, order: number): SlideTextBox | null {
 
   // Skip slide number / footer / date placeholders unless they contain meaningful user copy.
   if (phType === 'sldnum') {
+    return null
+  }
+
+  const geom = extractShapeGeometry(sp)
+  const cNvPr = nvSpPr ? findChild(nvSpPr, 'cNvPr') : undefined
+  const rawId = cNvPr ? getAttr(cNvPr, 'id') : undefined
+
+  const txBody = findChild(sp, 'txBody')
+  if (!txBody) {
+    if (geom.bounds && (geom.fill || geom.stroke)) {
+      return {
+        kind: 'decoration',
+        decoration: {
+          id: rawId ? `dec-${rawId}-${decorOrder}` : `dec-${decorOrder}`,
+          bounds: geom.bounds,
+          fill: geom.fill,
+          stroke: geom.stroke,
+          radiusPx: geom.radiusPx
+        }
+      }
+    }
     return null
   }
 
@@ -508,6 +626,15 @@ function extractTextBox(sp: XmlElement, order: number): SlideTextBox | null {
     const pPr = findChild(pEl, 'pPr')
     const levelRaw = pPr ? getAttr(pPr, 'lvl') : undefined
     const level = levelRaw !== undefined ? Number.parseInt(levelRaw, 10) : undefined
+    const algnRaw = pPr ? getAttr(pPr, 'algn') : undefined
+    const align: SlideParagraph['align'] =
+      algnRaw === 'ctr'
+        ? 'center'
+        : algnRaw === 'r'
+          ? 'right'
+          : algnRaw === 'l'
+            ? 'left'
+            : undefined
     const hasBuNone = pPr ? Boolean(findChild(pPr, 'buNone')) : false
     const hasExplicitBullet = pPr
       ? Boolean(findChild(pPr, 'buChar') || findChild(pPr, 'buAutoNum'))
@@ -525,11 +652,17 @@ function extractTextBox(sp: XmlElement, order: number): SlideTextBox | null {
         const italic = rPr ? isTruthyOoxmlBool(getAttr(rPr, 'i')) : false
         const uAttr = rPr ? getAttr(rPr, 'u') : undefined
         const underline = Boolean(uAttr && uAttr !== 'none')
+        const szRaw = rPr ? Number.parseInt(getAttr(rPr, 'sz') ?? '', 10) : Number.NaN
+        const fontSizePx =
+          Number.isFinite(szRaw) && szRaw > 0 ? Math.round((szRaw / 100) * (96 / 72)) : undefined
+        const color = parseSrgbColor(rPr)
         runs.push({
           text,
           bold: bold || undefined,
           italic: italic || undefined,
-          underline: underline || undefined
+          underline: underline || undefined,
+          color,
+          fontSizePx
         })
       } else if (node.localName === 'br') {
         runs.push({ text: '\n' })
@@ -542,22 +675,39 @@ function extractTextBox(sp: XmlElement, order: number): SlideTextBox | null {
         runs,
         text: joined,
         level: Number.isFinite(level) ? level : undefined,
-        bullet: bullet || undefined
+        bullet: bullet || undefined,
+        align
       })
     }
   }
 
   if (paragraphs.length === 0) {
+    if (geom.bounds && (geom.fill || geom.stroke)) {
+      return {
+        kind: 'decoration',
+        decoration: {
+          id: rawId ? `dec-${rawId}-${decorOrder}` : `dec-${decorOrder}`,
+          bounds: geom.bounds,
+          fill: geom.fill,
+          stroke: geom.stroke,
+          radiusPx: geom.radiusPx
+        }
+      }
+    }
     return null
   }
 
-  const cNvPr = nvSpPr ? findChild(nvSpPr, 'cNvPr') : undefined
-  const rawId = cNvPr ? getAttr(cNvPr, 'id') : undefined
-
   return {
-    id: rawId ? `tx-${rawId}-${order}` : `tx-${order}`,
-    kind,
-    paragraphs
+    kind: 'textBox',
+    box: {
+      id: rawId ? `tx-${rawId}-${textOrder}` : `tx-${textOrder}`,
+      kind,
+      paragraphs,
+      bounds: geom.bounds,
+      fill: geom.fill,
+      stroke: geom.stroke,
+      radiusPx: geom.radiusPx
+    }
   }
 }
 

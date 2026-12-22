@@ -108,6 +108,9 @@ export interface FileViewerLabels {
   readonly closeFind: string
   readonly toggleOutline: string
   readonly toggleThumbnails: string
+  readonly showRail: string
+  readonly dockRail: string
+  readonly undockRail: string
   readonly moreActions: string
   readonly unsupportedTitle: string
   readonly unsupportedDescription: string
@@ -131,6 +134,8 @@ export interface FileViewerProps extends Omit<
   readonly toolbar?: boolean
   readonly toolbarStart?: ReactNode
   readonly toolbarEnd?: ReactNode
+  /** Whether the outline/thumbnail rail starts docked side-by-side instead of collapsed hover-reveal mode (defaults to false). */
+  readonly defaultRailDocked?: boolean
   readonly maxBytes?: number
   readonly onDownload?: (resource: ViewerResource) => void
   readonly onOpenResource?: (resource: ViewerResource) => void
@@ -188,6 +193,9 @@ export const DEFAULT_FILE_VIEWER_LABELS: FileViewerLabels = {
   closeFind: 'Close find',
   toggleOutline: 'Toggle outline',
   toggleThumbnails: 'Toggle thumbnails',
+  showRail: 'Show navigation sidebar',
+  dockRail: 'Dock sidebar',
+  undockRail: 'Undock sidebar',
   moreActions: 'More actions',
   unsupportedTitle: 'Preview unavailable',
   unsupportedDescription: 'This file format does not have a registered previewer.',

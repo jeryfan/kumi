@@ -12,6 +12,8 @@ export {
   validateZipEntryPath,
   type ParsedPresentation,
   type ParsedSlide,
+  type SlideBounds,
+  type SlideDecoration,
   type SlideImage,
   type SlideParagraph,
   type SlidesParseErrorCode,

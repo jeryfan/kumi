@@ -20,11 +20,13 @@ export interface ViewerThumbnailRailProps {
   readonly overscan?: number
   readonly title?: string
   readonly emptyMessage?: string
+  /** Hide the inner header when rendered inside FileViewer's floating/docked rail chrome. */
+  readonly hideHeader?: boolean
   readonly unstyled?: boolean
   readonly className?: string
 }
 
-const DEFAULT_ITEM_HEIGHT = 152
+const DEFAULT_ITEM_HEIGHT = 136
 const DEFAULT_OVERSCAN = 4
 const FALLBACK_VIEWPORT_HEIGHT = 600
 const EMPTY_THUMBNAILS: readonly ViewerThumbnailItem[] = []
@@ -38,6 +40,7 @@ export function ViewerThumbnailRail({
   overscan = DEFAULT_OVERSCAN,
   title = 'Pages',
   emptyMessage = 'No pages',
+  hideHeader = false,
   unstyled = false,
   className
 }: ViewerThumbnailRailProps): ReactNode {
@@ -69,6 +72,22 @@ export function ViewerThumbnailRail({
 
   const safeItemHeight = Math.max(48, itemHeight)
   const totalHeight = items.length * safeItemHeight
+
+  // Keep the active thumbnail scrolled comfortably into view when activePage changes.
+  useEffect(() => {
+    if (activePage === undefined || items.length === 0) return
+    const el = scrollRef.current
+    if (!el || el.clientHeight <= 0) return
+    const activeIdx = items.findIndex((item) => item.pageNumber === activePage)
+    if (activeIdx < 0) return
+    const itemTop = activeIdx * safeItemHeight
+    const itemBottom = itemTop + safeItemHeight
+    if (itemTop < el.scrollTop || itemBottom > el.scrollTop + el.clientHeight) {
+      const centeredTop = Math.max(0, itemTop - el.clientHeight / 2 + safeItemHeight / 2)
+      el.scrollTop = centeredTop
+      setScrollTop(centeredTop)
+    }
+  }, [activePage, items, safeItemHeight])
 
   const { startIndex, visibleItems } = useMemo(() => {
     if (items.length === 0) {
@@ -109,7 +128,9 @@ export function ViewerThumbnailRail({
       className={cx(!unstyled && 'kumi-thumbnail-rail', className) || undefined}
       onKeyDown={handleKeyDown}
     >
-      <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+      {!hideHeader ? (
+        <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+      ) : null}
       {items.length === 0 ? (
         <p className={cx(!unstyled && 'kumi-rail-empty') || undefined}>{emptyMessage}</p>
       ) : (
@@ -145,6 +166,9 @@ export function ViewerThumbnailRail({
                       onSelectPage(item.pageNumber)
                     }}
                   >
+                    <span className={cx(!unstyled && 'kumi-thumbnail-number') || undefined}>
+                      {item.pageNumber}
+                    </span>
                     <span
                       className={cx(!unstyled && 'kumi-thumbnail-preview') || undefined}
                       style={
@@ -167,9 +191,6 @@ export function ViewerThumbnailRail({
                           {item.pageNumber}
                         </span>
                       )}
-                    </span>
-                    <span className={cx(!unstyled && 'kumi-thumbnail-number') || undefined}>
-                      {item.pageNumber}
                     </span>
                   </button>
                 )

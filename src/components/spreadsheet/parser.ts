@@ -40,6 +40,8 @@ export interface SpreadsheetParseOptions {
 
 export type ParsedCellTuple = readonly [colIndex: number, value: string]
 
+export type ParsedFormulaTuple = readonly [rowIndex: number, colIndex: number, formula: string]
+
 export interface ParsedSheetRow {
   readonly rowIndex: number
   readonly cells: readonly ParsedCellTuple[]
@@ -51,6 +53,7 @@ export interface ParsedSheet {
   readonly colCount: number
   readonly columnWidths: readonly number[]
   readonly rows: readonly ParsedSheetRow[]
+  readonly formulas?: readonly ParsedFormulaTuple[]
 }
 
 export interface ParsedWorkbook {
@@ -188,6 +191,8 @@ export async function parseXlsx(
 
     const sharedStringsXml = await readTextEntry('xl/sharedStrings.xml')
     const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml) : []
+    const stylesXml = await readTextEntry('xl/styles.xml')
+    const numberFormatByStyle = stylesXml ? parseStylesNumberFormats(stylesXml) : null
 
     const workbookXml = await readTextEntry('xl/workbook.xml')
     const relsXml = await readTextEntry('xl/_rels/workbook.xml.rels')
@@ -233,7 +238,7 @@ export async function parseXlsx(
       throwIfAborted(signal)
       const sheetXml = await readTextEntry(spec.path)
       if (sheetXml === null) continue
-      const parsedSheet = parseWorksheetXml(spec.name, sheetXml, sharedStrings)
+      const parsedSheet = parseWorksheetXml(spec.name, sheetXml, sharedStrings, numberFormatByStyle)
       sheets.push(parsedSheet)
     }
 
@@ -511,7 +516,8 @@ function parseWorkbookRelationships(relsXml: string): Record<string, string> {
 function parseWorksheetXml(
   sheetName: string,
   xml: string,
-  sharedStrings: readonly string[]
+  sharedStrings: readonly string[],
+  numberFormatByStyle: readonly (string | null)[] | null = null
 ): ParsedSheet {
   const doc = parseXml(xml)
   const sheetData = findChild(doc, 'sheetData')
@@ -520,6 +526,7 @@ function parseWorksheetXml(
   }
 
   const rowMap = new Map<number, Map<number, string>>()
+  const formulas: ParsedFormulaTuple[] = []
   let lastRowIndex = -1
   let maxRowIndex = -1
   let maxColIndex = -1
@@ -544,7 +551,17 @@ function parseWorksheetXml(
         continue
       }
 
-      const cellValue = extractCellValue(cellEl, sharedStrings)
+      const fEl = findChild(cellEl, 'f')
+      const rawFormula = fEl ? getTextContent(fEl).trim() : ''
+      if (rawFormula.length > 0) {
+        formulas.push([
+          rowIndex,
+          colIndex,
+          rawFormula.startsWith('=') ? rawFormula : `=${rawFormula}`
+        ])
+      }
+
+      const cellValue = extractCellValue(cellEl, sharedStrings, numberFormatByStyle)
       if (cellValue.length === 0) {
         continue
       }
@@ -581,11 +598,90 @@ function parseWorksheetXml(
     rowCount,
     colCount,
     columnWidths,
-    rows
+    rows,
+    formulas: formulas.length > 0 ? formulas : undefined
   }
 }
 
-function extractCellValue(cellEl: XmlElement, sharedStrings: readonly string[]): string {
+const BUILTIN_NUM_FMTS: Readonly<Record<number, string>> = {
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%'
+}
+
+function parseStylesNumberFormats(stylesXml: string): readonly (string | null)[] | null {
+  try {
+    const doc = parseXml(stylesXml)
+    const customFormats = new Map<number, string>()
+    const numFmts = findChild(doc, 'numFmts')
+    if (numFmts) {
+      for (const fmt of findChildren(numFmts, 'numFmt')) {
+        const id = Number.parseInt(getAttr(fmt, 'numFmtId') ?? '', 10)
+        const code = getAttr(fmt, 'formatCode')
+        if (Number.isFinite(id) && code) {
+          customFormats.set(id, code)
+        }
+      }
+    }
+    const cellXfs = findChild(doc, 'cellXfs')
+    if (!cellXfs) return null
+    const result: Array<string | null> = []
+    for (const xf of findChildren(cellXfs, 'xf')) {
+      const fmtId = Number.parseInt(getAttr(xf, 'numFmtId') ?? '', 10)
+      if (!Number.isFinite(fmtId) || fmtId === 0) {
+        result.push(null)
+        continue
+      }
+      result.push(customFormats.get(fmtId) ?? BUILTIN_NUM_FMTS[fmtId] ?? null)
+    }
+    return result
+  } catch {
+    // Why: Malformed optional styles.xml must not fail worksheet parsing; gracefully fall back to raw cell values.
+    return null
+  }
+}
+
+function formatStyledNumber(rawValue: string, formatCode: string): string {
+  const num = Number(rawValue)
+  if (!Number.isFinite(num)) return rawValue
+  const primarySection = formatCode.split(';')[0] ?? formatCode
+  const suffixMatches = Array.from(primarySection.matchAll(/"([^"]*)"/g))
+  const suffix = suffixMatches.map((m) => m[1] ?? '').join('')
+  const cleaned = primarySection.replace(/"[^"]*"/g, '').trim()
+
+  const isPercent = cleaned.includes('%')
+  const scaled = isPercent ? num * 100 : num
+  const useGrouping = cleaned.includes(',')
+  const dotIdx = cleaned.indexOf('.')
+  let decimals = 0
+  if (dotIdx >= 0) {
+    const afterDot = cleaned.slice(dotIdx + 1)
+    for (let i = 0; i < afterDot.length; i += 1) {
+      const ch = afterDot[i]
+      if (ch === '0' || ch === '#') {
+        decimals += 1
+      } else {
+        break
+      }
+    }
+  }
+
+  const formatted = scaled.toLocaleString('en-US', {
+    useGrouping,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  })
+  return `${formatted}${isPercent ? '%' : ''}${suffix}`
+}
+
+function extractCellValue(
+  cellEl: XmlElement,
+  sharedStrings: readonly string[],
+  numberFormatByStyle: readonly (string | null)[] | null
+): string {
   const cellType = getAttr(cellEl, 't') ?? ''
 
   if (cellType === 'inlineStr') {
@@ -608,6 +704,14 @@ function extractCellValue(cellEl: XmlElement, sharedStrings: readonly string[]):
   }
 
   if (rawValue.length > 0) {
+    if ((cellType === '' || cellType === 'n') && numberFormatByStyle) {
+      const styleIdx = Number.parseInt(getAttr(cellEl, 's') ?? '', 10)
+      const fmtCode =
+        Number.isFinite(styleIdx) && styleIdx >= 0 ? (numberFormatByStyle[styleIdx] ?? null) : null
+      if (fmtCode) {
+        return formatStyledNumber(rawValue, fmtCode)
+      }
+    }
     return rawValue
   }
 

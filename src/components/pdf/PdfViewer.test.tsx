@@ -345,6 +345,12 @@ describe('PdfViewer', () => {
     )
 
     await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' })).toBeTruthy()
+    })
+
+    // Click left-edge tick strip to open the floating Pages/Outline drawer.
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' }))
+    await waitFor(() => {
       expect(screen.getByRole('navigation', { name: 'Pages' })).toBeTruthy()
     })
 
@@ -542,7 +548,8 @@ describe('PdfViewer', () => {
     // Off-screen page 10 must not be indexed before Find is opened.
     expect(session.pageProxies[9]?.getTextContent).not.toHaveBeenCalled()
 
-    // Rail tablist switches between Pages and Outline with ArrowRight / ArrowLeft.
+    // Dock the rail via toolbar toggle, then switch between Pages and Outline with ArrowRight / ArrowLeft.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle thumbnails' }))
     const pagesTab = screen.getByRole('tab', { name: 'Pages' })
     const outlineTab = screen.getByRole('tab', { name: 'Outline' })
     pagesTab.focus()

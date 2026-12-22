@@ -53,6 +53,7 @@
     min-height: 0;
     overflow: hidden;
     background-color: var(--kumi-surface);
+    background-clip: padding-box;
     color: var(--kumi-fg);
     outline: none;
     transition:

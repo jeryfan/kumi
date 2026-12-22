@@ -20,7 +20,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    padding: 16px;
+    padding: 16px 20px 16px 36px;
   }
 
   .kumi-slides-empty {
@@ -36,15 +36,54 @@
   }
 
   .kumi-slides-canvas {
+    position: relative;
     width: min(86vw, 880px);
     max-width: 100%;
-    border: 1px solid var(--kumi-border);
     border-radius: var(--kumi-radius-md);
     background-color: var(--kumi-surface);
-    box-shadow: var(--kumi-shadow-md);
-    overflow: auto;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--kumi-border-strong) 65%, transparent),
+      0 8px 24px -4px rgb(0 0 0 / 12%);
+    overflow: hidden;
     display: flex;
     flex-direction: column;
+  }
+
+  .kumi-slides-canvas[data-spatial] {
+    display: block;
+    overflow: hidden;
+  }
+
+  .kumi-slides-spatial-viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .kumi-slides-spatial-surface {
+    position: relative;
+    overflow: hidden;
+    transform-origin: top left;
+    font-family: var(--kumi-font-sans);
+  }
+
+  .kumi-slides-spatial-box {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 10px 14px;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  .kumi-slides-spatial-paragraph {
+    margin: 0;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 
   .kumi-slides-canvas-inner {
@@ -53,6 +92,7 @@
     gap: 14px;
     padding: 28px 34px;
     min-height: 100%;
+    overflow: auto;
   }
 
   .kumi-slides-title {
@@ -156,12 +196,95 @@
     font-size: 12px;
   }
 
+  /* Responsive multi-slide Grid View (inspired by codex PptxGridView) */
+  .kumi-slides-grid-view {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 24px 28px 36px;
+  }
+
+  .kumi-slides-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 16px;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  .kumi-slides-grid-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease,
+      transform 120ms ease;
+  }
+
+  .kumi-slides-grid-card:hover {
+    border-color: var(--kumi-border-strong);
+    box-shadow: var(--kumi-shadow-md);
+    transform: translateY(-1px);
+  }
+
+  .kumi-slides-grid-card[data-active] {
+    border-color: var(--kumi-accent);
+    box-shadow: 0 0 0 1px var(--kumi-accent);
+  }
+
+  .kumi-slides-grid-frame {
+    position: relative;
+    width: 100%;
+    border-radius: var(--kumi-radius-sm);
+    border: 1px solid var(--kumi-border);
+    overflow: hidden;
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-slides-grid-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kumi-slides-grid-num {
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-slides-grid-card[data-active] .kumi-slides-grid-num {
+    color: var(--kumi-accent);
+  }
+
+  .kumi-slides-grid-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .kumi-slides-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 6px 12px;
+    padding: 5px 12px;
     border-top: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface);
     flex-shrink: 0;
@@ -170,7 +293,7 @@
   .kumi-slides-nav {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
   .kumi-slides-nav-btn,
@@ -178,8 +301,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 28px;
-    padding: 0 10px;
+    height: 26px;
+    padding: 0 9px;
     border: 1px solid var(--kumi-border);
     border-radius: var(--kumi-radius-sm);
     background-color: var(--kumi-surface);
@@ -188,6 +311,7 @@
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
+    transition: background-color 120ms ease;
   }
 
   .kumi-slides-nav-btn:hover:not(:disabled),
@@ -200,18 +324,27 @@
     cursor: not-allowed;
   }
 
+  .kumi-slides-notes-chevron {
+    transition: transform 150ms ease;
+  }
+
+  .kumi-slides-notes-toggle[aria-expanded='true'] .kumi-slides-notes-chevron {
+    transform: rotate(180deg);
+  }
+
   .kumi-slides-counter {
     font-family: var(--kumi-font-mono);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     color: var(--kumi-fg-muted);
-    min-width: 84px;
+    min-width: 82px;
     text-align: center;
   }
 
   .kumi-slides-notes {
-    max-height: 160px;
+    max-height: 156px;
     overflow-y: auto;
-    padding: 10px 14px;
+    padding: 10px 16px;
     border-top: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface);
     flex-shrink: 0;
@@ -229,7 +362,7 @@
   .kumi-slides-notes-body {
     margin: 0;
     font-size: 13px;
-    line-height: 1.5;
+    line-height: 1.55;
     color: var(--kumi-fg);
     white-space: pre-wrap;
   }
@@ -239,6 +372,13 @@
     font-size: 12px;
     color: var(--kumi-fg-muted);
     font-style: italic;
+  }
+
+  .kumi-slides-thumb-live {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
   }
 
   .kumi-slides-thumb-card {
@@ -251,6 +391,7 @@
     padding: 6px;
     overflow: hidden;
     text-align: start;
+    background-color: var(--kumi-surface);
   }
 
   .kumi-slides-thumb-title {
@@ -272,7 +413,7 @@
   }
 
   .kumi-slides-highlight {
-    background-color: color-mix(in srgb, var(--kumi-warning) 35%, transparent);
+    background-color: rgb(250 204 21 / 42%);
     color: inherit;
     border-radius: 2px;
     padding: 0 1px;
@@ -285,9 +426,20 @@
     gap: 12px;
   }
 
+  .kumi-slides-fullscreen .kumi-slides-canvas {
+    width: min(84vw, 960px);
+  }
+
   .kumi-slides-fullscreen-nav {
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-slides-grid-card,
+    .kumi-slides-notes-chevron {
+      transition-duration: 0.01ms;
+    }
   }
 }

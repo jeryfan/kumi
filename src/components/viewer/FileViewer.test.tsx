@@ -1,5 +1,5 @@
 // Unit tests for FileViewer shell, registry, source limits, two-stage loading, built-in viewers, LightboxOverlay, and ThumbnailRail.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -10,6 +10,7 @@ import {
   FileViewer,
   useViewerStatus,
   useViewerToolbarActions,
+  ViewerRailPortal,
   ViewerThumbnailRail,
   type ViewerPlugin,
   type ViewerResolvedSource,
@@ -773,4 +774,90 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       vi.stubGlobal('ResizeObserver', originalRO)
     }
   })
+
+  it('mounts ViewerFindBar inside [data-slot="stage"] as a floating overlay without shifting outer body layout', () => {
+    const { container } = render(
+      <FileViewer
+        resource={{ name: 'doc.txt', source: { kind: 'text', text: 'alpha beta alpha' } }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const stage = container.querySelector('[data-slot="stage"]')
+    const findBar = container.querySelector('[data-slot="findBar"]')
+    expect(stage).not.toBeNull()
+    expect(findBar).not.toBeNull()
+    expect(stage?.contains(findBar)).toBe(true)
+  })
+
+  it('reveals floating left-edge rail on hover intent, dismisses on Escape, and toggles docked mode via Dock button', () => {
+    vi.useFakeTimers()
+    try {
+      const registry = createViewerRegistry().use({
+        id: 'test-rail-plugin',
+        capabilities: { thumbnails: true },
+        canHandle: () => true,
+        render: () => <TestHoverRailBody />
+      })
+
+      const { container } = render(
+        <FileViewer
+          registry={registry}
+          resource={{ name: 'deck.mock', source: { kind: 'text', text: 'slide' } }}
+        />
+      )
+
+      const trigger = screen.getByRole('button', { name: 'Show navigation sidebar: Slides' })
+      const railAside = container.querySelector('[data-slot="rail"]')
+      expect(railAside?.getAttribute('data-rail-mode')).toBe('floating')
+      expect(railAside?.hasAttribute('data-open')).toBe(false)
+      expect(trigger.querySelectorAll('.kumi-viewer-rail-tick')).toHaveLength(4)
+
+      // Pointer down cancels pending hover-intent so nearby resize drags never open the rail.
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' })
+      fireEvent.pointerDown(window)
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(railAside?.hasAttribute('data-open')).toBe(false)
+
+      // Hover for >= 120ms slides open the floating glassmorphic drawer.
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(150)
+      })
+      expect(railAside?.hasAttribute('data-open')).toBe(true)
+      expect(screen.getByText('Hover Rail Content')).toBeTruthy()
+
+      // Escape dismisses floating rail and restores focus to edge trigger.
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(railAside?.hasAttribute('data-open')).toBe(false)
+      expect(document.activeElement).toBe(trigger)
+
+      // Click opens drawer; clicking Dock pins it side-by-side and removes edge trigger.
+      fireEvent.click(trigger)
+      expect(railAside?.hasAttribute('data-open')).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Dock sidebar' }))
+      expect(railAside?.getAttribute('data-rail-mode')).toBe('docked')
+      expect(container.querySelector('[data-slot="rail-trigger"]')).toBeNull()
+
+      // Undock collapses it cleanly back to the left-edge tick strip.
+      fireEvent.click(screen.getByRole('button', { name: 'Undock sidebar' }))
+      expect(railAside?.getAttribute('data-rail-mode')).toBe('floating')
+      expect(container.querySelector('[data-slot="rail-trigger"]')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
+
+function TestHoverRailBody() {
+  return (
+    <>
+      <ViewerRailPortal active totalItems={4} activeItem={2} title="Slides" countLabel="2 / 4">
+        <div>Hover Rail Content</div>
+      </ViewerRailPortal>
+      <div>Slide Stage</div>
+    </>
+  )
+}

@@ -37,13 +37,26 @@ describe('MarkdownViewer', () => {
     expect(h1?.textContent).toBe('Architecture Overview')
     expect(h2?.textContent).toBe('Checklist')
 
+    // Collapsed left-edge tick strip opens the floating Outline rail without shifting content.
+    const railTrigger = screen.getByRole('button', { name: 'Show navigation sidebar: Outline' })
+    expect(railTrigger.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(railTrigger)
+
     const outlineNav = screen.getByRole('navigation', { name: 'Outline' })
     expect(outlineNav.textContent).toContain('Architecture Overview')
     expect(outlineNav.textContent).toContain('Checklist')
 
+    const railAside = container.querySelector('[data-slot="rail"]')
+    expect(railAside?.getAttribute('data-rail-mode')).toBe('floating')
+    expect(railAside?.hasAttribute('data-open')).toBe(true)
+
     const outlineBtn = screen.getByRole('button', { name: 'Checklist' })
     fireEvent.click(outlineBtn)
     expect(outlineBtn.getAttribute('aria-current')).toBe('location')
+
+    // Docking pins the rail side-by-side.
+    fireEvent.click(screen.getByRole('button', { name: 'Dock sidebar' }))
+    expect(railAside?.getAttribute('data-rail-mode')).toBe('docked')
 
     // GFM table & read-only task checkboxes
     expect(container.querySelector('table')).not.toBeNull()

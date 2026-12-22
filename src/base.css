@@ -15,6 +15,39 @@
     box-sizing: border-box;
   }
 
+  /* Scoped subtle scrollbars inside Kumi roots (zero global resets, zero !important). */
+  [data-kumi-scope],
+  [data-kumi-scope] * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--kumi-fg-muted) 28%, transparent) transparent;
+  }
+
+  [data-kumi-scope]::-webkit-scrollbar,
+  [data-kumi-scope] *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  [data-kumi-scope]::-webkit-scrollbar-track,
+  [data-kumi-scope] *::-webkit-scrollbar-track,
+  [data-kumi-scope]::-webkit-scrollbar-corner,
+  [data-kumi-scope] *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  [data-kumi-scope]::-webkit-scrollbar-thumb,
+  [data-kumi-scope] *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 26%, transparent);
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+
+  [data-kumi-scope]::-webkit-scrollbar-thumb:hover,
+  [data-kumi-scope] *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 48%, transparent);
+  }
+
   /* Out-of-flow portal anchor: zero Flex/Grid footprint and z-index: auto so overlays escape panel stacking contexts. */
   [data-kumi-portal-host] {
     position: absolute;
