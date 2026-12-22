@@ -822,7 +822,7 @@ function xlsxNumCell(ref: string, value: number, style = 0, formula?: string): s
   return `<c r="${ref}" s="${style}">${formula ? `<f>${escapeXml(formula)}</f>` : ''}<v>${value}</v></c>`
 }
 
-/** Build a valid 2-sheet OOXML .xlsx workbook with formulas and formatted metrics for SpreadsheetViewer. */
+/** Build a valid 2-sheet OOXML .xlsx workbook with formulas, <cols> widths, and formatted metrics for SpreadsheetViewer. */
 export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Array> {
   if (cachedXlsx) return cachedXlsx
 
@@ -832,19 +832,26 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
     'Core Footprint (kB)',
     'Gate Pass Rate',
     'Unit Tests',
+    'Updated',
     '@jeryfan/kumi/tab-group',
+    '@jeryfan/kumi/tab-group/dnd',
     '@jeryfan/kumi/panel-group',
     '@jeryfan/kumi/viewer',
-    '@jeryfan/kumi/viewers (plugins)',
+    '@jeryfan/kumi/viewer/sanitize',
+    '@jeryfan/kumi/pdf',
+    '@jeryfan/kumi/slides',
+    '@jeryfan/kumi/spreadsheet',
+    '@jeryfan/kumi/docx',
+    '@jeryfan/kumi/archive',
     'Total / Average',
     'Milestone',
     'Components',
     'Verified Specs',
-    'CLS Score',
+    'Cloud Cost',
     'Wave 0 (Adapters)',
     'Wave 1 (Shell + Viewers)',
     'Wave 2 (Pack Gates)',
-    'UX Polish (Rails + Find)'
+    'UX Polish (Rails + Find + Grid)'
   ]
 
   const sstIndex = new Map(sharedStrings.map((s, i) => [s, i]))
@@ -885,17 +892,20 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
 
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="2">
+  <numFmts count="3">
     <numFmt numFmtId="164" formatCode="0.0&quot; kB&quot;"/>
     <numFmt numFmtId="165" formatCode="#,##0"/>
+    <numFmt numFmtId="166" formatCode="&quot;$&quot;#,##0.00"/>
   </numFmts>
-  <cellXfs count="6">
+  <cellXfs count="8">
     <xf numFmtId="0"/>
     <xf numFmtId="0"/>
     <xf numFmtId="164"/>
     <xf numFmtId="10"/>
     <xf numFmtId="165"/>
     <xf numFmtId="164"/>
+    <xf numFmtId="14"/>
+    <xf numFmtId="166"/>
   </cellXfs>
 </styleSheet>`
 
@@ -906,24 +916,40 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
 
   const sheet1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>
+    <col min="1" max="1" width="30"/>
+    <col min="2" max="3" width="18"/>
+    <col min="4" max="5" width="15"/>
+    <col min="6" max="6" width="14"/>
+  </cols>
   <sheetData>
-    <row r="1">${strCell('A1', 'Subpath', 1)}${strCell('B1', 'Gzip Budget (kB)', 1)}${strCell('C1', 'Core Footprint (kB)', 1)}${strCell('D1', 'Gate Pass Rate', 1)}${strCell('E1', 'Unit Tests', 1)}</row>
-    <row r="2">${strCell('A2', '@jeryfan/kumi/tab-group')}${xlsxNumCell('B2', 12.4, 2)}${xlsxNumCell('C2', 6.8, 2)}${xlsxNumCell('D2', 1.0, 3)}${xlsxNumCell('E2', 33, 4)}</row>
-    <row r="3">${strCell('A3', '@jeryfan/kumi/panel-group')}${xlsxNumCell('B3', 16.2, 2)}${xlsxNumCell('C3', 9.4, 2)}${xlsxNumCell('D3', 1.0, 3)}${xlsxNumCell('E3', 31, 4)}</row>
-    <row r="4">${strCell('A4', '@jeryfan/kumi/viewer')}${xlsxNumCell('B4', 18.6, 2)}${xlsxNumCell('C4', 10.2, 2)}${xlsxNumCell('D4', 1.0, 3)}${xlsxNumCell('E4', 38, 4)}</row>
-    <row r="5">${strCell('A5', '@jeryfan/kumi/viewers (plugins)')}${xlsxNumCell('B5', 28.8, 2)}${xlsxNumCell('C5', 0.0, 2)}${xlsxNumCell('D5', 1.0, 3)}${xlsxNumCell('E5', 68, 4)}</row>
-    <row r="6">${strCell('A6', 'Total / Average', 1)}${xlsxNumCell('B6', 76.0, 5, 'SUM(B2:B5)')}${xlsxNumCell('C6', 6.6, 5, 'AVERAGE(C2:C5)')}${xlsxNumCell('D6', 1.0, 3, 'AVERAGE(D2:D5)')}${xlsxNumCell('E6', 170, 4, 'SUM(E2:E5)')}</row>
+    <row r="1">${strCell('A1', 'Subpath', 1)}${strCell('B1', 'Gzip Budget (kB)', 1)}${strCell('C1', 'Core Footprint (kB)', 1)}${strCell('D1', 'Gate Pass Rate', 1)}${strCell('E1', 'Unit Tests', 1)}${strCell('F1', 'Updated', 1)}</row>
+    <row r="2">${strCell('A2', '@jeryfan/kumi/tab-group')}${xlsxNumCell('B2', 12.4, 2)}${xlsxNumCell('C2', 6.8, 2)}${xlsxNumCell('D2', 1.0, 3)}${xlsxNumCell('E2', 36, 4)}${xlsxNumCell('F2', 46378, 6)}</row>
+    <row r="3">${strCell('A3', '@jeryfan/kumi/tab-group/dnd')}${xlsxNumCell('B3', 4.2, 2)}${xlsxNumCell('C3', 0.0, 2)}${xlsxNumCell('D3', 1.0, 3)}${xlsxNumCell('E3', 9, 4)}${xlsxNumCell('F3', 46378, 6)}</row>
+    <row r="4">${strCell('A4', '@jeryfan/kumi/panel-group')}${xlsxNumCell('B4', 16.2, 2)}${xlsxNumCell('C4', 9.4, 2)}${xlsxNumCell('D4', 1.0, 3)}${xlsxNumCell('E4', 34, 4)}${xlsxNumCell('F4', 46378, 6)}</row>
+    <row r="5">${strCell('A5', '@jeryfan/kumi/viewer')}${xlsxNumCell('B5', 18.6, 2)}${xlsxNumCell('C5', 10.2, 2)}${xlsxNumCell('D5', 1.0, 3)}${xlsxNumCell('E5', 42, 4)}${xlsxNumCell('F5', 46378, 6)}</row>
+    <row r="6">${strCell('A6', '@jeryfan/kumi/viewer/sanitize')}${xlsxNumCell('B6', 3.1, 2)}${xlsxNumCell('C6', 2.4, 2)}${xlsxNumCell('D6', 1.0, 3)}${xlsxNumCell('E6', 18, 4)}${xlsxNumCell('F6', 46378, 6)}</row>
+    <row r="7">${strCell('A7', '@jeryfan/kumi/pdf')}${xlsxNumCell('B7', 9.8, 2)}${xlsxNumCell('C7', 0.0, 2)}${xlsxNumCell('D7', 1.0, 3)}${xlsxNumCell('E7', 14, 4)}${xlsxNumCell('F7', 46378, 6)}</row>
+    <row r="8">${strCell('A8', '@jeryfan/kumi/slides')}${xlsxNumCell('B8', 11.4, 2)}${xlsxNumCell('C8', 0.0, 2)}${xlsxNumCell('D8', 1.0, 3)}${xlsxNumCell('E8', 16, 4)}${xlsxNumCell('F8', 46378, 6)}</row>
+    <row r="9">${strCell('A9', '@jeryfan/kumi/spreadsheet')}${xlsxNumCell('B9', 14.8, 2)}${xlsxNumCell('C9', 0.0, 2)}${xlsxNumCell('D9', 1.0, 3)}${xlsxNumCell('E9', 22, 4)}${xlsxNumCell('F9', 46378, 6)}</row>
+    <row r="10">${strCell('A10', '@jeryfan/kumi/docx')}${xlsxNumCell('B10', 5.6, 2)}${xlsxNumCell('C10', 0.0, 2)}${xlsxNumCell('D10', 1.0, 3)}${xlsxNumCell('E10', 10, 4)}${xlsxNumCell('F10', 46378, 6)}</row>
+    <row r="11">${strCell('A11', '@jeryfan/kumi/archive')}${xlsxNumCell('B11', 6.4, 2)}${xlsxNumCell('C11', 0.0, 2)}${xlsxNumCell('D11', 1.0, 3)}${xlsxNumCell('E11', 12, 4)}${xlsxNumCell('F11', 46378, 6)}</row>
+    <row r="12">${strCell('A12', 'Total / Average', 1)}${xlsxNumCell('B12', 102.5, 5, 'SUM(B2:B11)')}${xlsxNumCell('C12', 2.9, 5, 'AVERAGE(C2:C11)')}${xlsxNumCell('D12', 1.0, 3, 'AVERAGE(D2:D11)')}${xlsxNumCell('E12', 213, 4, 'SUM(E2:E11)')}${xlsxNumCell('F12', 46378, 6)}</row>
   </sheetData>
 </worksheet>`
 
   const sheet2Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>
+    <col min="1" max="1" width="30"/>
+    <col min="2" max="4" width="16"/>
+  </cols>
   <sheetData>
-    <row r="1">${strCell('A1', 'Milestone', 1)}${strCell('B1', 'Components', 1)}${strCell('C1', 'Verified Specs', 1)}${strCell('D1', 'CLS Score', 1)}</row>
-    <row r="2">${strCell('A2', 'Wave 0 (Adapters)')}${xlsxNumCell('B2', 5, 4)}${xlsxNumCell('C2', 24, 4)}${xlsxNumCell('D2', 0.0, 0)}</row>
-    <row r="3">${strCell('A3', 'Wave 1 (Shell + Viewers)')}${xlsxNumCell('B3', 11, 4)}${xlsxNumCell('C3', 146, 4)}${xlsxNumCell('D3', 0.0, 0)}</row>
-    <row r="4">${strCell('A4', 'Wave 2 (Pack Gates)')}${xlsxNumCell('B4', 11, 4)}${xlsxNumCell('C4', 155, 4)}${xlsxNumCell('D4', 0.0, 0)}</row>
-    <row r="5">${strCell('A5', 'UX Polish (Rails + Find)')}${xlsxNumCell('B5', 11, 4)}${xlsxNumCell('C5', 170, 4)}${xlsxNumCell('D5', 0.0, 0)}</row>
+    <row r="1">${strCell('A1', 'Milestone', 1)}${strCell('B1', 'Components', 1)}${strCell('C1', 'Verified Specs', 1)}${strCell('D1', 'Cloud Cost', 1)}</row>
+    <row r="2">${strCell('A2', 'Wave 0 (Adapters)')}${xlsxNumCell('B2', 5, 4)}${xlsxNumCell('C2', 24, 4)}${xlsxNumCell('D2', 0, 7)}</row>
+    <row r="3">${strCell('A3', 'Wave 1 (Shell + Viewers)')}${xlsxNumCell('B3', 11, 4)}${xlsxNumCell('C3', 146, 4)}${xlsxNumCell('D3', 0, 7)}</row>
+    <row r="4">${strCell('A4', 'Wave 2 (Pack Gates)')}${xlsxNumCell('B4', 11, 4)}${xlsxNumCell('C4', 155, 4)}${xlsxNumCell('D4', 0, 7)}</row>
+    <row r="5">${strCell('A5', 'UX Polish (Rails + Find + Grid)')}${xlsxNumCell('B5', 11, 4)}${xlsxNumCell('C5', 213, 4)}${xlsxNumCell('D5', 0, 7)}</row>
   </sheetData>
 </worksheet>`
 

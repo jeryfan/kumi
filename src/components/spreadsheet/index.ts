@@ -17,6 +17,8 @@ export {
   validateZipEntryPath,
   type ParsedCellTuple,
   type ParsedFormulaTuple,
+  type ParsedMergeRange,
+  type ParsedNumericTuple,
   type ParsedSheet,
   type ParsedSheetRow,
   type ParsedWorkbook,

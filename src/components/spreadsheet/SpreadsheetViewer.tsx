@@ -1,4 +1,4 @@
-// Virtualized 2D XLSX/CSV/TSV spreadsheet viewer with optional Web Worker parsing, safe buffer copying, multi-sheet tabs, and cell find.
+// Virtualized 2D XLSX/CSV/TSV spreadsheet viewer with optional Web Worker parsing, zoom, range selection, clipboard copy, merged cells, multi-sheet tabs, and find.
 import { Table2, X } from 'lucide-react'
 import {
   useCallback,
@@ -7,7 +7,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
@@ -34,6 +36,7 @@ import type { SpreadsheetWorkerRequest, SpreadsheetWorkerResponse } from './hand
 import {
   columnIndexToLabel,
   parseSpreadsheet,
+  type ParsedMergeRange,
   type ParsedSheet,
   type ParsedWorkbook,
   type SpreadsheetFormat
@@ -77,15 +80,38 @@ interface SpreadsheetFindHit {
   readonly colIndex: number
 }
 
+interface CellCoord {
+  readonly row: number
+  readonly col: number
+}
+
+interface CellSelection {
+  readonly anchor: CellCoord
+  readonly focus: CellCoord
+}
+
+type CopiedNotice = 'none' | 'copied' | 'truncated'
+
+type SpreadsheetZoomStyle = CSSProperties & {
+  readonly '--kumi-spreadsheet-zoom'?: string
+}
+
 const DEFAULT_ROW_HEIGHT = 32
 const DEFAULT_OVERSCAN_ROWS = 6
 const DEFAULT_OVERSCAN_COLS = 4
-const ROW_HEADER_WIDTH = 56
+const ROW_HEADER_WIDTH = 54
 const COL_HEADER_HEIGHT = 30
 const FALLBACK_VIEWPORT_HEIGHT = 480
 const FALLBACK_VIEWPORT_WIDTH = 900
+const MIN_SPREADSHEET_ZOOM = 0.5
+const MAX_SPREADSHEET_ZOOM = 2.0
+const WHEEL_ZOOM_STEP = 0.1
+const MAX_COPY_CELLS = 10_000
+const MAX_SUM_CELLS = 50_000
+const COPIED_NOTICE_MS = 1800
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
 const EMPTY_CELL_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map()
+const EMPTY_NUMERIC_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, number>> = new Map()
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
@@ -155,6 +181,7 @@ export function SpreadsheetViewer({
       priority: 20,
       initialStatus: 'loading',
       capabilities: {
+        zoom: true,
         find: true,
         fullscreen: true
       },
@@ -171,7 +198,16 @@ export function SpreadsheetViewer({
  * Internal spreadsheet view rendered inside FileViewer (used by both SpreadsheetViewer and spreadsheetViewerPlugin).
  */
 export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentProps): ReactNode {
-  const { resource, resolvedSource, findQuery, findCaseSensitive, labels, unstyled } = context
+  const {
+    resource,
+    resolvedSource,
+    zoom: contextZoom,
+    setZoom,
+    findQuery,
+    findCaseSensitive,
+    labels,
+    unstyled
+  } = context
   const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
@@ -186,12 +222,18 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const initialSheet = options?.initialSheet ?? 0
   const onSheetChange = options?.onSheetChange
 
+  const zoom = clamp(contextZoom, MIN_SPREADSHEET_ZOOM, MAX_SPREADSHEET_ZOOM)
+  const scaledRowHeight = Math.max(18, Math.round(safeRowHeight * zoom))
+  const scaledRowHeaderWidth = Math.max(38, Math.round(ROW_HEADER_WIDTH * zoom))
+  const scaledColHeaderHeight = Math.max(22, Math.round(COL_HEADER_HEIGHT * zoom))
+
   const [loadState, setLoadState] = useState<SpreadsheetLoadState | null>(null)
   const [activeSheetIndex, setActiveSheetIndex] = useState(() => Math.max(0, initialSheet))
-  const [selectedCell, setSelectedCell] = useState<{
-    readonly row: number
-    readonly col: number
-  }>({ row: 0, col: 0 })
+  const [selection, setSelection] = useState<CellSelection>({
+    anchor: { row: 0, col: 0 },
+    focus: { row: 0, col: 0 }
+  })
+  const [copiedNotice, setCopiedNotice] = useState<CopiedNotice>('none')
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const [scrollPos, setScrollPos] = useState<{ readonly top: number; readonly left: number }>({
     top: 0,
@@ -208,10 +250,37 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const scrollPosRef = useRef<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 })
   const dirRef = useRef(dir)
+  const isDraggingRef = useRef(false)
+  const pointerDownHandledRef = useRef(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
 
   useIsomorphicLayoutEffect(() => {
     dirRef.current = dir
   }, [dir])
+
+  useEffect(() => {
+    const endDrag = () => {
+      isDraggingRef.current = false
+    }
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', endDrag)
+    window.addEventListener('blur', endDrag)
+    return () => {
+      window.removeEventListener('pointerup', endDrag)
+      window.removeEventListener('pointercancel', endDrag)
+      window.removeEventListener('blur', endDrag)
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current)
+      }
+    }
+  }, [])
 
   const setViewportRef = useCallback((el: HTMLDivElement | null) => {
     viewportRef.current = el
@@ -262,7 +331,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         const clampedSheet =
           workbook.sheets.length > 0 ? clamp(initialSheet, 0, workbook.sheets.length - 1) : 0
         setActiveSheetIndex(clampedSheet)
-        setSelectedCell({ row: 0, col: 0 })
+        setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
         scrollPosRef.current = { top: 0, left: 0 }
         setScrollPos({ top: 0, left: 0 })
       } catch (err: unknown) {
@@ -334,12 +403,57 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
   }, [stageControls.fullscreenOpen, workbook])
 
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const direction = event.deltaY < 0 ? 1 : -1
+      const nextZoom = clamp(
+        Math.round((zoomRef.current + direction * WHEEL_ZOOM_STEP) * 100) / 100,
+        MIN_SPREADSHEET_ZOOM,
+        MAX_SPREADSHEET_ZOOM
+      )
+      setZoom(nextZoom)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+    }
+  }, [setZoom, stageControls.fullscreenOpen, workbook])
+
   useIsomorphicLayoutEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
     viewport.scrollTop = scrollPosRef.current.top
     viewport.scrollLeft = dir === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
   }, [dir, stageControls.fullscreenOpen])
+
+  useEffect(() => {
+    if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
+      return
+    }
+    const unscaledColsWidth = activeSheet
+      ? activeSheet.columnWidths.reduce((sum, w) => sum + w, 0)
+      : 0
+    if (!activeSheet || unscaledColsWidth <= 0) {
+      setZoom(1)
+      return
+    }
+    const availableWidth = Math.max(240, viewportSize.width - 8)
+    const totalUnscaledWidth = ROW_HEADER_WIDTH + unscaledColsWidth
+    if (stageControls.fitMode === 'width') {
+      const fitRatio = Math.floor((availableWidth / totalUnscaledWidth) * 100) / 100
+      setZoom(clamp(fitRatio, MIN_SPREADSHEET_ZOOM, MAX_SPREADSHEET_ZOOM))
+      return
+    }
+    const fitRatio =
+      totalUnscaledWidth > availableWidth
+        ? Math.floor((availableWidth / totalUnscaledWidth) * 100) / 100
+        : 1
+    setZoom(clamp(fitRatio, MIN_SPREADSHEET_ZOOM, 1))
+  }, [activeSheet, setZoom, stageControls.fitMode, stageControls.fitRequestKey, viewportSize.width])
 
   const cellLookup = useMemo<ReadonlyMap<number, ReadonlyMap<number, string>>>(() => {
     if (!activeSheet) {
@@ -356,6 +470,22 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return rowsMap
   }, [activeSheet])
 
+  const numericLookup = useMemo<ReadonlyMap<number, ReadonlyMap<number, number>>>(() => {
+    if (!activeSheet?.numericValues || activeSheet.numericValues.length === 0) {
+      return EMPTY_NUMERIC_LOOKUP
+    }
+    const rowsMap = new Map<number, Map<number, number>>()
+    for (const [rowIndex, colIndex, value] of activeSheet.numericValues) {
+      let rowNums = rowsMap.get(rowIndex)
+      if (!rowNums) {
+        rowNums = new Map<number, number>()
+        rowsMap.set(rowIndex, rowNums)
+      }
+      rowNums.set(colIndex, value)
+    }
+    return rowsMap
+  }, [activeSheet])
+
   const formulaLookup = useMemo<ReadonlyMap<string, string>>(() => {
     const map = new Map<string, string>()
     if (!activeSheet?.formulas) return map
@@ -365,14 +495,39 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return map
   }, [activeSheet])
 
-  const colOffsets = useMemo<readonly number[]>(() => {
-    if (!activeSheet) return [0]
-    const offsets: number[] = [0]
+  const mergeIndex = useMemo(() => {
+    const originMap = new Map<string, ParsedMergeRange>()
+    const coveredSet = new Set<string>()
+    const merges = activeSheet?.merges ?? []
+    for (const merge of merges) {
+      originMap.set(`${merge.startRow}:${merge.startCol}`, merge)
+      for (let r = merge.startRow; r <= merge.endRow; r += 1) {
+        for (let c = merge.startCol; c <= merge.endCol; c += 1) {
+          if (r === merge.startRow && c === merge.startCol) continue
+          coveredSet.add(`${r}:${c}`)
+        }
+      }
+    }
+    return { originMap, coveredSet, merges }
+  }, [activeSheet])
+
+  const scaledColumnWidths = useMemo<readonly number[]>(() => {
+    if (!activeSheet) return []
+    const widths: number[] = []
     for (let c = 0; c < activeSheet.colCount; c += 1) {
-      offsets.push((offsets[c] ?? 0) + (activeSheet.columnWidths[c] ?? 100))
+      const baseWidth = activeSheet.columnWidths[c] ?? 100
+      widths.push(Math.max(44, Math.round(baseWidth * zoom)))
+    }
+    return widths
+  }, [activeSheet, zoom])
+
+  const colOffsets = useMemo<readonly number[]>(() => {
+    const offsets: number[] = [0]
+    for (let c = 0; c < scaledColumnWidths.length; c += 1) {
+      offsets.push((offsets[c] ?? 0) + (scaledColumnWidths[c] ?? 100))
     }
     return offsets
-  }, [activeSheet])
+  }, [scaledColumnWidths])
 
   const findHits = useMemo<readonly SpreadsheetFindHit[]>(() => {
     if (!activeSheet || findQuery.length === 0) {
@@ -399,34 +554,95 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       : 0
   const activeHit = findHits.length > 0 ? (findHits[clampedMatchIdx] ?? null) : null
 
+  const applyScrollPosition = useCallback(
+    (top: number, left: number) => {
+      const safeTop = Math.max(0, top)
+      const safeLeft = Math.max(0, left)
+      const viewport = viewportRef.current
+      if (viewport) {
+        viewport.scrollTop = safeTop
+        viewport.scrollLeft = dir === 'rtl' ? -safeLeft : safeLeft
+      }
+      const next = { top: safeTop, left: safeLeft }
+      scrollPosRef.current = next
+      setScrollPos(next)
+    },
+    [dir]
+  )
+
   const scrollToCell = useCallback(
     (rowIndex: number, colIndex: number) => {
       const targetTop = Math.max(
         0,
-        rowIndex * safeRowHeight -
-          Math.floor(Math.max(0, viewportSize.height - COL_HEADER_HEIGHT) / 3)
+        rowIndex * scaledRowHeight -
+          Math.floor(Math.max(0, viewportSize.height - scaledColHeaderHeight) / 3)
       )
       const targetLeft = Math.max(
         0,
         (colOffsets[colIndex] ?? 0) -
-          Math.floor(Math.max(0, viewportSize.width - ROW_HEADER_WIDTH) / 4)
+          Math.floor(Math.max(0, viewportSize.width - scaledRowHeaderWidth) / 4)
       )
-      const viewport = viewportRef.current
-      if (viewport) {
-        viewport.scrollTop = targetTop
-        viewport.scrollLeft = dir === 'rtl' ? -targetLeft : targetLeft
-      }
-      const next = { top: targetTop, left: targetLeft }
-      scrollPosRef.current = next
-      setScrollPos(next)
+      applyScrollPosition(targetTop, targetLeft)
     },
-    [colOffsets, dir, safeRowHeight, viewportSize.height, viewportSize.width]
+    [
+      applyScrollPosition,
+      colOffsets,
+      scaledColHeaderHeight,
+      scaledRowHeaderWidth,
+      scaledRowHeight,
+      viewportSize.height,
+      viewportSize.width
+    ]
+  )
+
+  const ensureCellVisible = useCallback(
+    (rowIndex: number, colIndex: number) => {
+      const visibleHeight = Math.max(scaledRowHeight, viewportSize.height - scaledColHeaderHeight)
+      const visibleWidth = Math.max(60, viewportSize.width - scaledRowHeaderWidth)
+
+      const cellTop = rowIndex * scaledRowHeight
+      const cellBottom = cellTop + scaledRowHeight
+      const cellLeft = colOffsets[colIndex] ?? 0
+      const cellRight = cellLeft + (scaledColumnWidths[colIndex] ?? 100)
+
+      let nextTop = scrollPosRef.current.top
+      let nextLeft = scrollPosRef.current.left
+
+      if (cellTop < nextTop) {
+        nextTop = cellTop
+      } else if (cellBottom > nextTop + visibleHeight) {
+        nextTop = cellBottom - visibleHeight
+      }
+
+      if (cellLeft < nextLeft) {
+        nextLeft = cellLeft
+      } else if (cellRight > nextLeft + visibleWidth) {
+        nextLeft = cellRight - visibleWidth
+      }
+
+      if (nextTop !== scrollPosRef.current.top || nextLeft !== scrollPosRef.current.left) {
+        applyScrollPosition(nextTop, nextLeft)
+      }
+    },
+    [
+      applyScrollPosition,
+      colOffsets,
+      scaledColHeaderHeight,
+      scaledColumnWidths,
+      scaledRowHeaderWidth,
+      scaledRowHeight,
+      viewportSize.height,
+      viewportSize.width
+    ]
   )
 
   useEffect(() => {
     if (activeHit) {
       scrollToCell(activeHit.rowIndex, activeHit.colIndex)
-      setSelectedCell({ row: activeHit.rowIndex, col: activeHit.colIndex })
+      setSelection({
+        anchor: { row: activeHit.rowIndex, col: activeHit.colIndex },
+        focus: { row: activeHit.rowIndex, col: activeHit.colIndex }
+      })
     }
   }, [activeHit, scrollToCell])
 
@@ -460,7 +676,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const handleSelectSheet = useCallback((index: number) => {
     setActiveSheetIndex(index)
-    setSelectedCell({ row: 0, col: 0 })
+    setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
     const next = { top: 0, left: 0 }
     scrollPosRef.current = next
     setScrollPos(next)
@@ -470,36 +686,345 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
   }, [])
 
+  const normalizedSelection = useMemo(() => {
+    if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) {
+      return {
+        anchorRow: 0,
+        anchorCol: 0,
+        focusRow: 0,
+        focusCol: 0,
+        minRow: 0,
+        maxRow: 0,
+        minCol: 0,
+        maxCol: 0,
+        isMultiCell: false,
+        isFullSheet: false
+      }
+    }
+    const maxR = activeSheet.rowCount - 1
+    const maxC = activeSheet.colCount - 1
+    const anchorRow = clamp(selection.anchor.row, 0, maxR)
+    const anchorCol = clamp(selection.anchor.col, 0, maxC)
+    const focusRow = clamp(selection.focus.row, 0, maxR)
+    const focusCol = clamp(selection.focus.col, 0, maxC)
+    const minRow = Math.min(anchorRow, focusRow)
+    const maxRow = Math.max(anchorRow, focusRow)
+    const minCol = Math.min(anchorCol, focusCol)
+    const maxCol = Math.max(anchorCol, focusCol)
+    return {
+      anchorRow,
+      anchorCol,
+      focusRow,
+      focusCol,
+      minRow,
+      maxRow,
+      minCol,
+      maxCol,
+      isMultiCell: minRow !== maxRow || minCol !== maxCol,
+      isFullSheet: minRow === 0 && minCol === 0 && maxRow === maxR && maxCol === maxC
+    }
+  }, [activeSheet, selection])
+
+  const selectionSummary = useMemo(() => {
+    if (!activeSheet || !normalizedSelection.isMultiCell) {
+      return { numericCount: 0, sum: 0 }
+    }
+    const { minRow, maxRow, minCol, maxCol } = normalizedSelection
+    const totalCells = (maxRow - minRow + 1) * (maxCol - minCol + 1)
+    if (totalCells > MAX_SUM_CELLS) {
+      return { numericCount: 0, sum: 0 }
+    }
+    let numericCount = 0
+    let sum = 0
+    const hasParsedNumerics = numericLookup.size > 0
+    for (let r = minRow; r <= maxRow; r += 1) {
+      const rowNums = hasParsedNumerics ? numericLookup.get(r) : undefined
+      const rowCells = cellLookup.get(r)
+      if (!rowNums && !rowCells) continue
+      for (let c = minCol; c <= maxCol; c += 1) {
+        const parsedVal = rowNums?.get(c)
+        if (parsedVal !== undefined) {
+          numericCount += 1
+          sum += parsedVal
+        } else if (!hasParsedNumerics) {
+          const display = rowCells?.get(c)
+          if (display !== undefined) {
+            const fallbackNum = parseFallbackNumericDisplay(display)
+            if (fallbackNum !== null) {
+              numericCount += 1
+              sum += fallbackNum
+            }
+          }
+        }
+      }
+    }
+    return { numericCount, sum }
+  }, [activeSheet, cellLookup, normalizedSelection, numericLookup])
+
+  const flashCopiedNotice = useCallback((notice: CopiedNotice) => {
+    setCopiedNotice(notice)
+    if (copiedTimerRef.current !== null) {
+      clearTimeout(copiedTimerRef.current)
+    }
+    copiedTimerRef.current = setTimeout(() => {
+      setCopiedNotice('none')
+      copiedTimerRef.current = null
+    }, COPIED_NOTICE_MS)
+  }, [])
+
+  const copySelectionToClipboard = useCallback(async () => {
+    if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) return
+    const { minRow, maxRow, minCol, maxCol } = normalizedSelection
+    const lines: string[] = []
+    let count = 0
+    let truncated = false
+
+    for (let r = minRow; r <= maxRow; r += 1) {
+      const rowCells = cellLookup.get(r)
+      const cols: string[] = []
+      for (let c = minCol; c <= maxCol; c += 1) {
+        if (count >= MAX_COPY_CELLS) {
+          truncated = true
+          break
+        }
+        const rawVal = rowCells?.get(c) ?? ''
+        cols.push(rawVal.replaceAll('\t', ' ').replaceAll('\r\n', ' ').replaceAll('\n', ' '))
+        count += 1
+      }
+      lines.push(cols.join('\t'))
+      if (truncated) break
+    }
+
+    const tsv = lines.join('\n')
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(tsv)
+      }
+    } catch {
+      // Why: Clipboard permission or non-secure test contexts may reject writeText; still show non-fatal feedback cleanly.
+    }
+    flashCopiedNotice(truncated ? 'truncated' : 'copied')
+  }, [activeSheet, cellLookup, flashCopiedNotice, normalizedSelection])
+
+  const focusViewport = useCallback(() => {
+    viewportRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  const handleCellPointerDown = useCallback(
+    (rowIdx: number, colIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      pointerDownHandledRef.current = true
+      focusViewport()
+      if (event.shiftKey) {
+        setSelection((prev) => ({ anchor: prev.anchor, focus: { row: rowIdx, col: colIdx } }))
+      } else {
+        setSelection({
+          anchor: { row: rowIdx, col: colIdx },
+          focus: { row: rowIdx, col: colIdx }
+        })
+        isDraggingRef.current = true
+      }
+    },
+    [focusViewport]
+  )
+
+  const handleCellClick = useCallback(
+    (rowIdx: number, colIdx: number, shiftKey: boolean) => {
+      if (pointerDownHandledRef.current) {
+        pointerDownHandledRef.current = false
+        return
+      }
+      focusViewport()
+      if (shiftKey) {
+        setSelection((prev) => ({ anchor: prev.anchor, focus: { row: rowIdx, col: colIdx } }))
+      } else {
+        setSelection({
+          anchor: { row: rowIdx, col: colIdx },
+          focus: { row: rowIdx, col: colIdx }
+        })
+      }
+    },
+    [focusViewport]
+  )
+
+  const handleCellPointerEnter = useCallback((rowIdx: number, colIdx: number) => {
+    if (!isDraggingRef.current) return
+    setSelection((prev) =>
+      prev.focus.row === rowIdx && prev.focus.col === colIdx
+        ? prev
+        : { anchor: prev.anchor, focus: { row: rowIdx, col: colIdx } }
+    )
+  }, [])
+
+  const selectColumn = useCallback(
+    (colIdx: number, shiftKey: boolean) => {
+      if (!activeSheet || activeSheet.rowCount === 0) return
+      focusViewport()
+      const lastRow = activeSheet.rowCount - 1
+      if (shiftKey) {
+        setSelection((prev) => ({
+          anchor: { row: 0, col: prev.anchor.col },
+          focus: { row: lastRow, col: colIdx }
+        }))
+      } else {
+        setSelection({
+          anchor: { row: 0, col: colIdx },
+          focus: { row: lastRow, col: colIdx }
+        })
+      }
+    },
+    [activeSheet, focusViewport]
+  )
+
+  const selectRow = useCallback(
+    (rowIdx: number, shiftKey: boolean) => {
+      if (!activeSheet || activeSheet.colCount === 0) return
+      focusViewport()
+      const lastCol = activeSheet.colCount - 1
+      if (shiftKey) {
+        setSelection((prev) => ({
+          anchor: { row: prev.anchor.row, col: 0 },
+          focus: { row: rowIdx, col: lastCol }
+        }))
+      } else {
+        setSelection({
+          anchor: { row: rowIdx, col: 0 },
+          focus: { row: rowIdx, col: lastCol }
+        })
+      }
+    },
+    [activeSheet, focusViewport]
+  )
+
+  const handleColHeaderPointerDown = useCallback(
+    (colIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      pointerDownHandledRef.current = true
+      selectColumn(colIdx, event.shiftKey)
+    },
+    [selectColumn]
+  )
+
+  const handleRowHeaderPointerDown = useCallback(
+    (rowIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      pointerDownHandledRef.current = true
+      selectRow(rowIdx, event.shiftKey)
+    },
+    [selectRow]
+  )
+
+  const handleSelectAll = useCallback(() => {
+    if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) return
+    focusViewport()
+    setSelection({
+      anchor: { row: 0, col: 0 },
+      focus: { row: activeSheet.rowCount - 1, col: activeSheet.colCount - 1 }
+    })
+  }, [activeSheet, focusViewport])
+
   const handleGridKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) {
         return
       }
-      let nextRow = clamp(selectedCell.row, 0, activeSheet.rowCount - 1)
-      let nextCol = clamp(selectedCell.col, 0, activeSheet.colCount - 1)
+      const modKey = event.metaKey || event.ctrlKey
+      const lowerKey = event.key.toLowerCase()
+
+      if (modKey && lowerKey === 'c') {
+        event.preventDefault()
+        void copySelectionToClipboard()
+        return
+      }
+
+      if (modKey && lowerKey === 'a') {
+        event.preventDefault()
+        setSelection({
+          anchor: { row: 0, col: 0 },
+          focus: { row: activeSheet.rowCount - 1, col: activeSheet.colCount - 1 }
+        })
+        return
+      }
+
+      const maxRow = activeSheet.rowCount - 1
+      const maxCol = activeSheet.colCount - 1
+      const extend = event.shiftKey && event.key !== 'Tab' && event.key !== 'Enter'
+      const originRow = extend ? normalizedSelection.focusRow : normalizedSelection.anchorRow
+      const originCol = extend ? normalizedSelection.focusCol : normalizedSelection.anchorCol
+      let nextRow = originRow
+      let nextCol = originCol
       const stepRight = dir === 'rtl' ? -1 : 1
+      const pageRows = Math.max(
+        1,
+        Math.floor(
+          Math.max(scaledRowHeight, viewportSize.height - scaledColHeaderHeight) / scaledRowHeight
+        ) - 1
+      )
 
       switch (event.key) {
         case 'ArrowUp':
-          nextRow = Math.max(0, nextRow - 1)
+          nextRow = Math.max(0, originRow - 1)
           break
         case 'ArrowDown':
-          nextRow = Math.min(activeSheet.rowCount - 1, nextRow + 1)
+          nextRow = Math.min(maxRow, originRow + 1)
           break
         case 'ArrowRight':
-          nextCol = clamp(nextCol + stepRight, 0, activeSheet.colCount - 1)
+          nextCol = clamp(originCol + stepRight, 0, maxCol)
           break
         case 'ArrowLeft':
-          nextCol = clamp(nextCol - stepRight, 0, activeSheet.colCount - 1)
+          nextCol = clamp(originCol - stepRight, 0, maxCol)
+          break
+        case 'Tab':
+          nextCol = clamp(originCol + (event.shiftKey ? -stepRight : stepRight), 0, maxCol)
+          break
+        case 'Enter':
+          nextRow = clamp(originRow + (event.shiftKey ? -1 : 1), 0, maxRow)
+          break
+        case 'Home':
+          nextCol = 0
+          if (modKey) nextRow = 0
+          break
+        case 'End':
+          nextCol = maxCol
+          if (modKey) nextRow = maxRow
+          break
+        case 'PageUp':
+          nextRow = Math.max(0, originRow - pageRows)
+          break
+        case 'PageDown':
+          nextRow = Math.min(maxRow, originRow + pageRows)
           break
         default:
           return
       }
 
       event.preventDefault()
-      setSelectedCell({ row: nextRow, col: nextCol })
+      if (extend) {
+        setSelection({
+          anchor: { row: normalizedSelection.anchorRow, col: normalizedSelection.anchorCol },
+          focus: { row: nextRow, col: nextCol }
+        })
+      } else {
+        setSelection({
+          anchor: { row: nextRow, col: nextCol },
+          focus: { row: nextRow, col: nextCol }
+        })
+      }
+      ensureCellVisible(nextRow, nextCol)
     },
-    [activeSheet, dir, selectedCell.col, selectedCell.row]
+    [
+      activeSheet,
+      copySelectionToClipboard,
+      dir,
+      ensureCellVisible,
+      normalizedSelection.anchorCol,
+      normalizedSelection.anchorRow,
+      normalizedSelection.focusCol,
+      normalizedSelection.focusRow,
+      scaledColHeaderHeight,
+      scaledRowHeight,
+      viewportSize.height
+    ]
   )
 
   if (!workbook || loadError) {
@@ -523,6 +1048,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
               activeSheetIndex={safeSheetIndex}
               onSelectSheet={handleSelectSheet}
               activeSheet={activeSheet}
+              selectionNumericCount={0}
+              selectionSum={0}
               unstyled={unstyled}
             />
           ) : null}
@@ -530,23 +1057,27 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       )
     }
 
-    const safeSelectedRow = clamp(selectedCell.row, 0, Math.max(0, activeSheet.rowCount - 1))
-    const safeSelectedCol = clamp(selectedCell.col, 0, Math.max(0, activeSheet.colCount - 1))
-    const selectedCellRef = `${columnIndexToLabel(safeSelectedCol)}${safeSelectedRow + 1}`
-    const selectedFormula = formulaLookup.get(`${safeSelectedRow}:${safeSelectedCol}`)
-    const selectedDisplayValue = cellLookup.get(safeSelectedRow)?.get(safeSelectedCol) ?? ''
+    const { anchorRow, anchorCol, minRow, maxRow, minCol, maxCol, isMultiCell, isFullSheet } =
+      normalizedSelection
+
+    const anchorRef = `${columnIndexToLabel(anchorCol)}${anchorRow + 1}`
+    const selectedCellRef = isMultiCell
+      ? `${columnIndexToLabel(minCol)}${minRow + 1}:${columnIndexToLabel(maxCol)}${maxRow + 1}`
+      : anchorRef
+    const selectedFormula = formulaLookup.get(`${anchorRow}:${anchorCol}`)
+    const selectedDisplayValue = cellLookup.get(anchorRow)?.get(anchorCol) ?? ''
     const formulaBarValue = selectedFormula ?? selectedDisplayValue
 
     const totalGridWidth = colOffsets[activeSheet.colCount] ?? 0
-    const totalGridHeight = activeSheet.rowCount * safeRowHeight
+    const totalGridHeight = activeSheet.rowCount * scaledRowHeight
 
-    const visibleHeight = Math.max(1, viewportSize.height - COL_HEADER_HEIGHT)
-    const visibleWidth = Math.max(1, viewportSize.width - ROW_HEADER_WIDTH)
+    const visibleHeight = Math.max(1, viewportSize.height - scaledColHeaderHeight)
+    const visibleWidth = Math.max(1, viewportSize.width - scaledRowHeaderWidth)
 
-    const startRow = Math.max(0, Math.floor(scrollPos.top / safeRowHeight) - safeOverscanRows)
+    const startRow = Math.max(0, Math.floor(scrollPos.top / scaledRowHeight) - safeOverscanRows)
     const endRow = Math.min(
       activeSheet.rowCount,
-      Math.ceil((scrollPos.top + visibleHeight) / safeRowHeight) + safeOverscanRows
+      Math.ceil((scrollPos.top + visibleHeight) / scaledRowHeight) + safeOverscanRows
     )
 
     const startCol = Math.max(0, findOffsetIndex(colOffsets, scrollPos.left) - safeOverscanCols)
@@ -555,14 +1086,39 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       findOffsetIndex(colOffsets, scrollPos.left + visibleWidth) + 1 + safeOverscanCols
     )
 
-    const visibleCols: number[] = []
+    const visibleColSet = new Set<number>()
     for (let c = startCol; c < endCol; c += 1) {
-      visibleCols.push(c)
+      visibleColSet.add(c)
+    }
+    const visibleRowSet = new Set<number>()
+    for (let r = startRow; r < endRow; r += 1) {
+      visibleRowSet.add(r)
     }
 
-    const visibleRows: number[] = []
-    for (let r = startRow; r < endRow; r += 1) {
-      visibleRows.push(r)
+    // Include origins of merged cells that overlap the visible window so tall/wide merges stay mounted while scrolling.
+    for (const merge of mergeIndex.merges) {
+      if (
+        merge.endRow >= startRow &&
+        merge.startRow < endRow &&
+        merge.endCol >= startCol &&
+        merge.startCol < endCol
+      ) {
+        visibleRowSet.add(merge.startRow)
+        visibleColSet.add(merge.startCol)
+      }
+    }
+
+    const visibleCols = Array.from(visibleColSet).toSorted((a, b) => a - b)
+    const visibleRows = Array.from(visibleRowSet).toSorted((a, b) => a - b)
+
+    const overlayTop = scaledColHeaderHeight + minRow * scaledRowHeight
+    const overlayLeft = scaledRowHeaderWidth + (colOffsets[minCol] ?? 0)
+    const overlayWidth = (colOffsets[maxCol + 1] ?? 0) - (colOffsets[minCol] ?? 0)
+    const overlayHeight = (maxRow - minRow + 1) * scaledRowHeight
+    const canvasZoomStyle: SpreadsheetZoomStyle = {
+      width: `${scaledRowHeaderWidth + totalGridWidth}px`,
+      height: `${scaledColHeaderHeight + totalGridHeight}px`,
+      '--kumi-spreadsheet-zoom': String(zoom)
     }
 
     return (
@@ -573,6 +1129,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         <SpreadsheetFormulaBar
           cellRef={selectedCellRef}
           value={formulaBarValue}
+          copiedNotice={copiedNotice}
           unstyled={unstyled}
         />
 
@@ -590,10 +1147,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         >
           <div
             className={cx(!unstyled && 'kumi-spreadsheet-canvas') || undefined}
-            style={{
-              width: `${ROW_HEADER_WIDTH + totalGridWidth}px`,
-              height: `${COL_HEADER_HEIGHT + totalGridHeight}px`
-            }}
+            style={canvasZoomStyle}
           >
             <div
               role="row"
@@ -601,20 +1155,27 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
               data-slot="spreadsheet-header-row"
               className={cx(!unstyled && 'kumi-spreadsheet-header-row') || undefined}
               style={{
-                height: `${COL_HEADER_HEIGHT}px`,
-                width: `${ROW_HEADER_WIDTH + totalGridWidth}px`
+                height: `${scaledColHeaderHeight}px`,
+                width: `${scaledRowHeaderWidth + totalGridWidth}px`
               }}
             >
-              <div
+              <button
+                type="button"
                 role="columnheader"
                 aria-colindex={1}
+                aria-label="Select all cells"
+                data-selected={isFullSheet ? '' : undefined}
                 className={cx(!unstyled && 'kumi-spreadsheet-corner') || undefined}
-                style={{ width: `${ROW_HEADER_WIDTH}px`, height: `${COL_HEADER_HEIGHT}px` }}
+                style={{
+                  width: `${scaledRowHeaderWidth}px`,
+                  height: `${scaledColHeaderHeight}px`
+                }}
+                onClick={handleSelectAll}
               />
               {visibleCols.map((colIdx) => {
-                const colWidth = activeSheet.columnWidths[colIdx] ?? 100
-                const colLeft = ROW_HEADER_WIDTH + (colOffsets[colIdx] ?? 0)
-                const isSelectedCol = colIdx === safeSelectedCol
+                const colWidth = scaledColumnWidths[colIdx] ?? 100
+                const colLeft = scaledRowHeaderWidth + (colOffsets[colIdx] ?? 0)
+                const isSelectedCol = colIdx >= minCol && colIdx <= maxCol
                 return (
                   <div
                     key={`col-${colIdx}`}
@@ -625,7 +1186,17 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                     style={{
                       insetInlineStart: `${colLeft}px`,
                       width: `${colWidth}px`,
-                      height: `${COL_HEADER_HEIGHT}px`
+                      height: `${scaledColHeaderHeight}px`
+                    }}
+                    onPointerDown={(event) => {
+                      handleColHeaderPointerDown(colIdx, event)
+                    }}
+                    onClick={(event) => {
+                      if (pointerDownHandledRef.current) {
+                        pointerDownHandledRef.current = false
+                        return
+                      }
+                      selectColumn(colIdx, event.shiftKey)
                     }}
                   >
                     {columnIndexToLabel(colIdx)}
@@ -636,7 +1207,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
             {visibleRows.map((rowIdx) => {
               const rowCells = cellLookup.get(rowIdx)
-              const isSelectedRow = rowIdx === safeSelectedRow
+              const isSelectedRow = rowIdx >= minRow && rowIdx <= maxRow
               return (
                 <div
                   key={`row-${rowIdx}`}
@@ -646,9 +1217,9 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                   data-row-index={rowIdx}
                   className={cx(!unstyled && 'kumi-spreadsheet-row') || undefined}
                   style={{
-                    top: `${COL_HEADER_HEIGHT + rowIdx * safeRowHeight}px`,
-                    height: `${safeRowHeight}px`,
-                    width: `${ROW_HEADER_WIDTH + totalGridWidth}px`
+                    top: `${scaledColHeaderHeight + rowIdx * scaledRowHeight}px`,
+                    height: `${scaledRowHeight}px`,
+                    width: `${scaledRowHeaderWidth + totalGridWidth}px`
                   }}
                 >
                   <div
@@ -656,22 +1227,50 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                     aria-colindex={1}
                     data-selected={isSelectedRow ? '' : undefined}
                     className={cx(!unstyled && 'kumi-spreadsheet-row-header') || undefined}
-                    style={{ width: `${ROW_HEADER_WIDTH}px`, height: `${safeRowHeight}px` }}
+                    style={{
+                      width: `${scaledRowHeaderWidth}px`,
+                      height: `${scaledRowHeight}px`
+                    }}
+                    onPointerDown={(event) => {
+                      handleRowHeaderPointerDown(rowIdx, event)
+                    }}
+                    onClick={(event) => {
+                      if (pointerDownHandledRef.current) {
+                        pointerDownHandledRef.current = false
+                        return
+                      }
+                      selectRow(rowIdx, event.shiftKey)
+                    }}
                   >
                     {rowIdx + 1}
                   </div>
 
                   {visibleCols.map((colIdx) => {
-                    const colWidth = activeSheet.columnWidths[colIdx] ?? 100
-                    const colLeft = ROW_HEADER_WIDTH + (colOffsets[colIdx] ?? 0)
-                    const value = rowCells?.get(colIdx) ?? ''
                     const cellKey = `${rowIdx}:${colIdx}`
+                    if (mergeIndex.coveredSet.has(cellKey)) {
+                      return null
+                    }
+                    const merge = mergeIndex.originMap.get(cellKey)
+                    const colSpan = merge ? merge.endCol - merge.startCol + 1 : 1
+                    const rowSpan = merge ? merge.endRow - merge.startRow + 1 : 1
+                    const colWidth = merge
+                      ? (colOffsets[merge.endCol + 1] ?? 0) - (colOffsets[merge.startCol] ?? 0)
+                      : (scaledColumnWidths[colIdx] ?? 100)
+                    const cellHeight = rowSpan * scaledRowHeight
+                    const colLeft = scaledRowHeaderWidth + (colOffsets[colIdx] ?? 0)
+                    const value = rowCells?.get(colIdx) ?? ''
                     const isMatch = findHitKeySet.has(cellKey)
                     const isActiveMatch =
                       activeHit !== null &&
                       activeHit.rowIndex === rowIdx &&
                       activeHit.colIndex === colIdx
-                    const isActiveCell = rowIdx === safeSelectedRow && colIdx === safeSelectedCol
+                    const isActiveCell = rowIdx === anchorRow && colIdx === anchorCol
+                    const isInRange =
+                      isMultiCell &&
+                      rowIdx >= minRow &&
+                      rowIdx <= maxRow &&
+                      colIdx >= minCol &&
+                      colIdx <= maxCol
                     const isNumeric = rowIdx > 0 && isNumericDisplayValue(value)
                     const isError = isSpreadsheetErrorValue(value)
 
@@ -680,9 +1279,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                         key={`cell-${rowIdx}-${colIdx}`}
                         role="gridcell"
                         aria-colindex={colIdx + 2}
-                        aria-selected={isActiveCell ? true : undefined}
+                        aria-colspan={colSpan > 1 ? colSpan : undefined}
+                        aria-rowspan={rowSpan > 1 ? rowSpan : undefined}
+                        aria-selected={isActiveCell || isInRange ? true : undefined}
                         data-cell-ref={`${columnIndexToLabel(colIdx)}${rowIdx + 1}`}
                         data-active={isActiveCell ? '' : undefined}
+                        data-in-range={isInRange ? '' : undefined}
+                        data-merged={merge ? '' : undefined}
                         data-header-row={rowIdx === 0 ? '' : undefined}
                         data-numeric={isNumeric ? '' : undefined}
                         data-error={isError ? '' : undefined}
@@ -693,10 +1296,16 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                         style={{
                           insetInlineStart: `${colLeft}px`,
                           width: `${colWidth}px`,
-                          height: `${safeRowHeight}px`
+                          height: `${cellHeight}px`
                         }}
-                        onClick={() => {
-                          setSelectedCell({ row: rowIdx, col: colIdx })
+                        onPointerDown={(event) => {
+                          handleCellPointerDown(rowIdx, colIdx, event)
+                        }}
+                        onPointerEnter={() => {
+                          handleCellPointerEnter(rowIdx, colIdx)
+                        }}
+                        onClick={(event) => {
+                          handleCellClick(rowIdx, colIdx, event.shiftKey)
                         }}
                       >
                         {value}
@@ -706,6 +1315,20 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                 </div>
               )
             })}
+
+            {isMultiCell && overlayWidth > 0 && overlayHeight > 0 ? (
+              <div
+                aria-hidden="true"
+                data-slot="spreadsheet-selection-overlay"
+                className={cx(!unstyled && 'kumi-spreadsheet-selection-overlay') || undefined}
+                style={{
+                  top: `${overlayTop}px`,
+                  insetInlineStart: `${overlayLeft}px`,
+                  width: `${overlayWidth}px`,
+                  height: `${overlayHeight}px`
+                }}
+              />
+            ) : null}
           </div>
         </div>
 
@@ -714,6 +1337,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           activeSheetIndex={safeSheetIndex}
           onSelectSheet={handleSelectSheet}
           activeSheet={activeSheet}
+          selectionNumericCount={selectionSummary.numericCount}
+          selectionSum={selectionSummary.sum}
           unstyled={unstyled}
         />
       </div>
@@ -761,6 +1386,8 @@ interface SheetTabBarProps {
   readonly activeSheetIndex: number
   readonly onSelectSheet: (index: number) => void
   readonly activeSheet: ParsedSheet | null
+  readonly selectionNumericCount: number
+  readonly selectionSum: number
   readonly unstyled: boolean
 }
 
@@ -769,6 +1396,8 @@ function SheetTabBar({
   activeSheetIndex,
   onSelectSheet,
   activeSheet,
+  selectionNumericCount,
+  selectionSum,
   unstyled
 }: SheetTabBarProps): ReactNode {
   const { dir } = useKumi()
@@ -830,12 +1459,22 @@ function SheetTabBar({
       </div>
 
       {activeSheet ? (
-        <span
-          data-slot="spreadsheet-stats"
-          className={cx(!unstyled && 'kumi-spreadsheet-stats') || undefined}
-        >
-          {`${activeSheet.rowCount.toLocaleString('en-US')} rows × ${activeSheet.colCount.toLocaleString('en-US')} cols`}
-        </span>
+        <div className={cx(!unstyled && 'kumi-spreadsheet-summary') || undefined}>
+          {selectionNumericCount >= 2 ? (
+            <span
+              data-slot="spreadsheet-selection-sum"
+              className={cx(!unstyled && 'kumi-spreadsheet-summary-metric') || undefined}
+            >
+              {`Sum: ${formatSummaryNumber(selectionSum)}`}
+            </span>
+          ) : null}
+          <span
+            data-slot="spreadsheet-stats"
+            className={cx(!unstyled && 'kumi-spreadsheet-stats') || undefined}
+          >
+            {`${activeSheet.rowCount.toLocaleString('en-US')} rows × ${activeSheet.colCount.toLocaleString('en-US')} cols`}
+          </span>
+        </div>
       ) : null}
     </div>
   )
@@ -1016,11 +1655,28 @@ const FORMULA_TOKEN_RE =
 const NUMERIC_DISPLAY_RE =
   /^[+-]?(?:\$|€|£|¥)?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$|^[+-]?\d+(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$/
 const ERROR_VALUE_RE = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)$/
+const FALLBACK_NUMBER_RE = /^[+-]?(?:\$|€|£|¥)?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?(%)?$/
 
 function isNumericDisplayValue(value: string): boolean {
   const trimmed = value.trim()
   if (trimmed.length === 0) return false
   return NUMERIC_DISPLAY_RE.test(trimmed)
+}
+
+function parseFallbackNumericDisplay(value: string): number | null {
+  const trimmed = value.trim()
+  if (!FALLBACK_NUMBER_RE.test(trimmed)) return null
+  const isPercent = trimmed.endsWith('%')
+  const cleaned = trimmed.replaceAll(/[$€£¥,%]/g, '')
+  const parsed = Number(cleaned)
+  if (!Number.isFinite(parsed)) return null
+  return isPercent ? parsed / 100 : parsed
+}
+
+function formatSummaryNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  if (Number.isInteger(value)) return value.toLocaleString('en-US')
+  return Number(value.toPrecision(10)).toLocaleString('en-US', { maximumFractionDigits: 4 })
 }
 
 function isSpreadsheetErrorValue(value: string): boolean {
@@ -1075,12 +1731,14 @@ function formulaTokenClass(kind: FormulaTokenKind, unstyled: boolean): string | 
 interface SpreadsheetFormulaBarProps {
   readonly cellRef: string
   readonly value: string
+  readonly copiedNotice: CopiedNotice
   readonly unstyled: boolean
 }
 
 function SpreadsheetFormulaBar({
   cellRef,
   value,
+  copiedNotice,
   unstyled
 }: SpreadsheetFormulaBarProps): ReactNode {
   const tokens = useMemo(() => (value.startsWith('=') ? tokenizeFormula(value) : null), [value])
@@ -1095,6 +1753,7 @@ function SpreadsheetFormulaBar({
       <span
         data-slot="spreadsheet-active-ref"
         aria-label="Active cell"
+        title={cellRef}
         className={cx(!unstyled && 'kumi-spreadsheet-formula-ref') || undefined}
       >
         {cellRef}
@@ -1126,6 +1785,17 @@ function SpreadsheetFormulaBar({
             ))
           : value}
       </span>
+      {copiedNotice !== 'none' ? (
+        <span
+          role="status"
+          data-slot="spreadsheet-copied"
+          className={cx(!unstyled && 'kumi-spreadsheet-formula-copied') || undefined}
+        >
+          {copiedNotice === 'truncated'
+            ? `Copied first ${MAX_COPY_CELLS.toLocaleString('en-US')} cells`
+            : 'Copied'}
+        </span>
+      ) : null}
     </div>
   )
 }

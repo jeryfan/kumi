@@ -29,6 +29,7 @@ export function spreadsheetViewerPlugin(
     maxBytes: options.maxBytes,
     initialStatus: 'loading',
     capabilities: {
+      zoom: true,
       find: true,
       fullscreen: true
     },

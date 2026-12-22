@@ -42,6 +42,15 @@ export type ParsedCellTuple = readonly [colIndex: number, value: string]
 
 export type ParsedFormulaTuple = readonly [rowIndex: number, colIndex: number, formula: string]
 
+export type ParsedNumericTuple = readonly [rowIndex: number, colIndex: number, value: number]
+
+export interface ParsedMergeRange {
+  readonly startRow: number
+  readonly startCol: number
+  readonly endRow: number
+  readonly endCol: number
+}
+
 export interface ParsedSheetRow {
   readonly rowIndex: number
   readonly cells: readonly ParsedCellTuple[]
@@ -54,6 +63,8 @@ export interface ParsedSheet {
   readonly columnWidths: readonly number[]
   readonly rows: readonly ParsedSheetRow[]
   readonly formulas?: readonly ParsedFormulaTuple[]
+  readonly merges?: readonly ParsedMergeRange[]
+  readonly numericValues?: readonly ParsedNumericTuple[]
 }
 
 export interface ParsedWorkbook {
@@ -273,6 +284,7 @@ export function parseDelimitedSpreadsheet(
   }
 
   const parsedRows: ParsedSheetRow[] = []
+  const numericValues: ParsedNumericTuple[] = []
   let currentCells: ParsedCellTuple[] = []
   let field = ''
   let colIdx = 0
@@ -284,6 +296,10 @@ export function parseDelimitedSpreadsheet(
   const flushField = () => {
     if (field.length > 0 && colIdx < MAX_EXCEL_COLUMNS) {
       currentCells.push([colIdx, field])
+      const parsedNum = parsePlainNumericString(field)
+      if (parsedNum !== null) {
+        numericValues.push([rowIdx, colIdx, parsedNum])
+      }
     }
     colIdx += 1
     if (colIdx > maxCol) {
@@ -367,7 +383,8 @@ export function parseDelimitedSpreadsheet(
         rowCount,
         colCount,
         columnWidths,
-        rows: parsedRows
+        rows: parsedRows,
+        numericValues: numericValues.length > 0 ? numericValues : undefined
       }
     ]
   }
@@ -525,8 +542,11 @@ function parseWorksheetXml(
     return { name: sheetName, rowCount: 0, colCount: 0, columnWidths: [], rows: [] }
   }
 
+  const explicitWidths = parseWorksheetColumnWidths(doc)
+  const merges = parseWorksheetMerges(doc)
   const rowMap = new Map<number, Map<number, string>>()
   const formulas: ParsedFormulaTuple[] = []
+  const numericValues: ParsedNumericTuple[] = []
   let lastRowIndex = -1
   let maxRowIndex = -1
   let maxColIndex = -1
@@ -561,22 +581,35 @@ function parseWorksheetXml(
         ])
       }
 
-      const cellValue = extractCellValue(cellEl, sharedStrings, numberFormatByStyle)
-      if (cellValue.length === 0) {
+      const extracted = extractCellValue(cellEl, sharedStrings, numberFormatByStyle)
+      if (extracted.display.length === 0) {
         continue
+      }
+
+      if (extracted.numericValue !== null) {
+        numericValues.push([rowIndex, colIndex, extracted.numericValue])
       }
 
       if (!cellMap) {
         cellMap = new Map<number, string>()
         rowMap.set(rowIndex, cellMap)
       }
-      cellMap.set(colIndex, cellValue)
+      cellMap.set(colIndex, extracted.display)
       if (rowIndex > maxRowIndex) {
         maxRowIndex = rowIndex
       }
       if (colIndex > maxColIndex) {
         maxColIndex = colIndex
       }
+    }
+  }
+
+  for (const merge of merges) {
+    if (merge.endRow > maxRowIndex) {
+      maxRowIndex = merge.endRow
+    }
+    if (merge.endCol > maxColIndex) {
+      maxColIndex = merge.endCol
     }
   }
 
@@ -591,7 +624,7 @@ function parseWorksheetXml(
 
   const rowCount = maxRowIndex >= 0 ? maxRowIndex + 1 : 0
   const colCount = maxColIndex >= 0 ? maxColIndex + 1 : 0
-  const columnWidths = computeColumnWidths(rows, colCount)
+  const columnWidths = computeColumnWidths(rows, colCount, explicitWidths)
 
   return {
     name: sheetName,
@@ -599,8 +632,64 @@ function parseWorksheetXml(
     colCount,
     columnWidths,
     rows,
-    formulas: formulas.length > 0 ? formulas : undefined
+    formulas: formulas.length > 0 ? formulas : undefined,
+    merges: merges.length > 0 ? merges : undefined,
+    numericValues: numericValues.length > 0 ? numericValues : undefined
   }
+}
+
+function parseWorksheetColumnWidths(doc: XmlElement): ReadonlyMap<number, number> {
+  const widths = new Map<number, number>()
+  const colsEl = findChild(doc, 'cols')
+  if (!colsEl) return widths
+
+  for (const colEl of findChildren(colsEl, 'col')) {
+    const min = Number.parseInt(getAttr(colEl, 'min') ?? '', 10)
+    const max = Number.parseInt(getAttr(colEl, 'max') ?? '', 10)
+    const rawWidth = Number.parseFloat(getAttr(colEl, 'width') ?? '')
+    if (
+      !Number.isFinite(min) ||
+      !Number.isFinite(max) ||
+      !Number.isFinite(rawWidth) ||
+      rawWidth <= 0
+    ) {
+      continue
+    }
+    const startCol = Math.max(0, min - 1)
+    const endCol = Math.min(MAX_EXCEL_COLUMNS - 1, Math.min(max - 1, startCol + 256))
+    const px = Math.min(
+      MAX_COLUMN_WIDTH_PX,
+      Math.max(MIN_COLUMN_WIDTH_PX, Math.round(rawWidth * 7.5 + 14))
+    )
+    for (let col = startCol; col <= endCol; col += 1) {
+      widths.set(col, px)
+    }
+  }
+  return widths
+}
+
+function parseWorksheetMerges(doc: XmlElement): readonly ParsedMergeRange[] {
+  const mergeCellsEl = findChild(doc, 'mergeCells')
+  if (!mergeCellsEl) return []
+
+  const merges: ParsedMergeRange[] = []
+  for (const mergeEl of findChildren(mergeCellsEl, 'mergeCell')) {
+    const ref = getAttr(mergeEl, 'ref')
+    if (!ref) continue
+    const [startRaw, endRaw] = ref.split(':')
+    if (!startRaw || !endRaw) continue
+    const start = parseCellReference(startRaw)
+    const end = parseCellReference(endRaw)
+    if (!start || !end) continue
+    const startRow = Math.min(start.row, end.row)
+    const endRow = Math.max(start.row, end.row)
+    const startCol = Math.min(start.col, end.col)
+    const endCol = Math.max(start.col, end.col)
+    if (startRow === endRow && startCol === endCol) continue
+    if (endCol >= MAX_EXCEL_COLUMNS) continue
+    merges.push({ startRow, startCol, endRow, endCol })
+  }
+  return merges
 }
 
 const BUILTIN_NUM_FMTS: Readonly<Record<number, string>> = {
@@ -609,7 +698,33 @@ const BUILTIN_NUM_FMTS: Readonly<Record<number, string>> = {
   3: '#,##0',
   4: '#,##0.00',
   9: '0%',
-  10: '0.00%'
+  10: '0.00%',
+  14: 'yyyy-mm-dd',
+  15: 'd-mmm-yy',
+  16: 'd-mmm',
+  17: 'mmm-yy',
+  18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM',
+  20: 'h:mm',
+  21: 'h:mm:ss',
+  22: 'yyyy-mm-dd h:mm',
+  37: '#,##0;(#,##0)',
+  38: '#,##0;(#,##0)',
+  39: '#,##0.00;(#,##0.00)',
+  40: '#,##0.00;(#,##0.00)',
+  44: '"$"#,##0.00'
+}
+
+const CURRENCY_CHAR_RE = /[$€£¥]/g
+const PLAIN_NUMERIC_RE = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/
+
+function parsePlainNumericString(value: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || !PLAIN_NUMERIC_RE.test(trimmed)) {
+    return null
+  }
+  const num = Number(trimmed.replaceAll(',', ''))
+  return Number.isFinite(num) ? num : null
 }
 
 function parseStylesNumberFormats(stylesXml: string): readonly (string | null)[] | null {
@@ -644,13 +759,159 @@ function parseStylesNumberFormats(stylesXml: string): readonly (string | null)[]
   }
 }
 
+function splitPrimaryFormatSection(formatCode: string): string {
+  let inQuotes = false
+  for (let i = 0; i < formatCode.length; i += 1) {
+    const ch = formatCode[i]
+    if (ch === '\\') {
+      i += 1
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes
+      continue
+    }
+    if (ch === ';' && !inQuotes) {
+      return formatCode.slice(0, i)
+    }
+  }
+  return formatCode
+}
+
+function stripQuotedAndBrackets(section: string): string {
+  return section
+    .replace(/"[^"]*"/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\\./g, '')
+}
+
+function isDateFormatCode(formatCode: string): boolean {
+  const cleaned = stripQuotedAndBrackets(splitPrimaryFormatSection(formatCode))
+  if (/[0#?]/.test(cleaned)) {
+    return false
+  }
+  return /[ydhs]/i.test(cleaned)
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function formatExcelDateSerial(serial: number, formatCode: string): string {
+  const cleaned = stripQuotedAndBrackets(splitPrimaryFormatSection(formatCode)).toLowerCase()
+  const hasDate = /[yd]/.test(cleaned)
+  const hasTime = /[hs]/.test(cleaned)
+
+  const wholeDays = Math.floor(serial)
+  const fracDay = Math.max(0, serial - wholeDays)
+  const totalSeconds = Math.round(fracDay * 86_400)
+  const carryDays = totalSeconds >= 86_400 ? 1 : 0
+  const secOfDay = totalSeconds % 86_400
+
+  const hours = Math.floor(secOfDay / 3600)
+  const minutes = Math.floor((secOfDay % 3600) / 60)
+  const seconds = secOfDay % 60
+
+  const timeText = cleaned.includes('s')
+    ? `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
+    : `${pad2(hours)}:${pad2(minutes)}`
+
+  if (!hasDate && hasTime) {
+    return timeText
+  }
+
+  // Excel 1900 date system includes the historical Lotus 1-2-3 leap day (Feb 29, 1900 = serial 60).
+  const adjustedDays = wholeDays + carryDays
+  const epochMs = adjustedDays >= 61 ? Date.UTC(1899, 11, 30) : Date.UTC(1899, 11, 31)
+  const date = new Date(epochMs + adjustedDays * 86_400_000)
+  const dateText = `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+  return hasTime ? `${dateText} ${timeText}` : dateText
+}
+
+function extractAffixLiteral(segment: string): string {
+  let out = ''
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i]
+    if (ch === '"') {
+      const end = segment.indexOf('"', i + 1)
+      if (end >= 0) {
+        out += segment.slice(i + 1, end)
+        i = end
+      }
+      continue
+    }
+    if (ch === '[') {
+      const end = segment.indexOf(']', i + 1)
+      if (end >= 0) {
+        const inner = segment.slice(i + 1, end)
+        if (inner.startsWith('$')) {
+          const dash = inner.indexOf('-')
+          out += dash >= 0 ? inner.slice(1, dash) : inner.slice(1)
+        }
+        i = end
+      }
+      continue
+    }
+    if (ch === '_' || ch === '*') {
+      i += 1
+      continue
+    }
+    if (ch === '\\' && i + 1 < segment.length) {
+      out += segment[i + 1] ?? ''
+      i += 1
+      continue
+    }
+    if (ch && CURRENCY_CHAR_RE.test(ch)) {
+      CURRENCY_CHAR_RE.lastIndex = 0
+      out += ch
+    }
+  }
+  return out
+}
+
 function formatStyledNumber(rawValue: string, formatCode: string): string {
   const num = Number(rawValue)
   if (!Number.isFinite(num)) return rawValue
-  const primarySection = formatCode.split(';')[0] ?? formatCode
-  const suffixMatches = Array.from(primarySection.matchAll(/"([^"]*)"/g))
-  const suffix = suffixMatches.map((m) => m[1] ?? '').join('')
-  const cleaned = primarySection.replace(/"[^"]*"/g, '').trim()
+  if (isDateFormatCode(formatCode)) {
+    return formatExcelDateSerial(num, formatCode)
+  }
+
+  const primarySection = splitPrimaryFormatSection(formatCode)
+
+  // Locate the span of numeric placeholders outside quoted strings and bracket modifiers.
+  let firstPlaceholder = -1
+  let lastPlaceholder = -1
+  let inQuotes = false
+  let inBrackets = false
+  for (let i = 0; i < primarySection.length; i += 1) {
+    const ch = primarySection[i]
+    if (ch === '\\') {
+      i += 1
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes
+      continue
+    }
+    if (!inQuotes && ch === '[') {
+      inBrackets = true
+      continue
+    }
+    if (!inQuotes && ch === ']') {
+      inBrackets = false
+      continue
+    }
+    if (!inQuotes && !inBrackets && (ch === '0' || ch === '#' || ch === '?')) {
+      if (firstPlaceholder === -1) firstPlaceholder = i
+      lastPlaceholder = i
+    }
+  }
+
+  const prefix =
+    firstPlaceholder > 0 ? extractAffixLiteral(primarySection.slice(0, firstPlaceholder)) : ''
+  const suffix =
+    lastPlaceholder >= 0 ? extractAffixLiteral(primarySection.slice(lastPlaceholder + 1)) : ''
+  const cleaned = stripQuotedAndBrackets(primarySection).trim()
 
   const isPercent = cleaned.includes('%')
   const scaled = isPercent ? num * 100 : num
@@ -669,24 +930,30 @@ function formatStyledNumber(rawValue: string, formatCode: string): string {
     }
   }
 
-  const formatted = scaled.toLocaleString('en-US', {
+  const sign = scaled < 0 ? '-' : ''
+  const formatted = Math.abs(scaled).toLocaleString('en-US', {
     useGrouping,
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals
   })
-  return `${formatted}${isPercent ? '%' : ''}${suffix}`
+  return `${sign}${prefix}${formatted}${isPercent ? '%' : ''}${suffix}`
+}
+
+interface ExtractedCellValue {
+  readonly display: string
+  readonly numericValue: number | null
 }
 
 function extractCellValue(
   cellEl: XmlElement,
   sharedStrings: readonly string[],
   numberFormatByStyle: readonly (string | null)[] | null
-): string {
+): ExtractedCellValue {
   const cellType = getAttr(cellEl, 't') ?? ''
 
   if (cellType === 'inlineStr') {
     const isEl = findChild(cellEl, 'is')
-    return isEl ? extractRichTextElement(isEl) : ''
+    return { display: isEl ? extractRichTextElement(isEl) : '', numericValue: null }
   }
 
   const vEl = findChild(cellEl, 'v')
@@ -694,34 +961,50 @@ function extractCellValue(
 
   if (cellType === 's') {
     const idx = Number.parseInt(rawValue, 10)
-    return Number.isFinite(idx) && idx >= 0 && idx < sharedStrings.length
-      ? (sharedStrings[idx] ?? '')
-      : ''
+    const text =
+      Number.isFinite(idx) && idx >= 0 && idx < sharedStrings.length
+        ? (sharedStrings[idx] ?? '')
+        : ''
+    return { display: text, numericValue: null }
   }
 
   if (cellType === 'b') {
-    return rawValue === '1' || rawValue.toLowerCase() === 'true' ? 'TRUE' : 'FALSE'
+    return {
+      display: rawValue === '1' || rawValue.toLowerCase() === 'true' ? 'TRUE' : 'FALSE',
+      numericValue: null
+    }
   }
 
   if (rawValue.length > 0) {
-    if ((cellType === '' || cellType === 'n') && numberFormatByStyle) {
-      const styleIdx = Number.parseInt(getAttr(cellEl, 's') ?? '', 10)
-      const fmtCode =
-        Number.isFinite(styleIdx) && styleIdx >= 0 ? (numberFormatByStyle[styleIdx] ?? null) : null
-      if (fmtCode) {
-        return formatStyledNumber(rawValue, fmtCode)
+    if (cellType === '' || cellType === 'n') {
+      const parsedNum = Number(rawValue)
+      const numericCandidate = Number.isFinite(parsedNum) ? parsedNum : null
+      if (numberFormatByStyle) {
+        const styleIdx = Number.parseInt(getAttr(cellEl, 's') ?? '', 10)
+        const fmtCode =
+          Number.isFinite(styleIdx) && styleIdx >= 0
+            ? (numberFormatByStyle[styleIdx] ?? null)
+            : null
+        if (fmtCode) {
+          const isDate = isDateFormatCode(fmtCode)
+          return {
+            display: formatStyledNumber(rawValue, fmtCode),
+            numericValue: isDate ? null : numericCandidate
+          }
+        }
       }
+      return { display: rawValue, numericValue: numericCandidate }
     }
-    return rawValue
+    return { display: rawValue, numericValue: null }
   }
 
   const fEl = findChild(cellEl, 'f')
   if (fEl) {
     const formula = getTextContent(fEl).trim()
-    return formula.length > 0 ? `=${formula}` : ''
+    return { display: formula.length > 0 ? `=${formula}` : '', numericValue: null }
   }
 
-  return ''
+  return { display: '', numericValue: null }
 }
 
 function extractRichTextElement(container: XmlElement): string {
@@ -739,7 +1022,11 @@ function extractRichTextElement(container: XmlElement): string {
   return parts.join('')
 }
 
-function computeColumnWidths(rows: readonly ParsedSheetRow[], colCount: number): readonly number[] {
+function computeColumnWidths(
+  rows: readonly ParsedSheetRow[],
+  colCount: number,
+  explicitWidths?: ReadonlyMap<number, number>
+): readonly number[] {
   if (colCount <= 0) {
     return []
   }
@@ -764,7 +1051,9 @@ function computeColumnWidths(rows: readonly ParsedSheetRow[], colCount: number):
     const headerLen = columnIndexToLabel(col).length
     const chars = Math.max(headerLen, maxChars[col] ?? 3)
     const rawPx = Math.ceil(chars * CHAR_WIDTH_PX + CELL_HORIZONTAL_PADDING_PX)
-    widths.push(Math.min(MAX_COLUMN_WIDTH_PX, Math.max(MIN_COLUMN_WIDTH_PX, rawPx)))
+    const sampledPx = Math.min(MAX_COLUMN_WIDTH_PX, Math.max(MIN_COLUMN_WIDTH_PX, rawPx))
+    const explicitPx = explicitWidths?.get(col)
+    widths.push(explicitPx !== undefined ? Math.max(explicitPx, sampledPx) : sampledPx)
   }
   return widths
 }

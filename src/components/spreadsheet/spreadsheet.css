@@ -30,9 +30,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 52px;
+    min-width: 56px;
+    max-width: 140px;
     height: 22px;
-    padding: 0 6px;
+    padding: 0 7px;
     border: 1px solid var(--kumi-border);
     border-radius: var(--kumi-radius-sm);
     background-color: var(--kumi-surface-subtle);
@@ -41,6 +42,9 @@
     font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     flex-shrink: 0;
   }
 
@@ -67,9 +71,26 @@
     font-family: var(--kumi-font-mono);
     font-size: 12px;
     color: var(--kumi-fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
     white-space: nowrap;
+    user-select: text;
+  }
+
+  .kumi-spreadsheet-formula-value::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kumi-spreadsheet-formula-copied {
+    flex-shrink: 0;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--kumi-accent) 14%, transparent);
+    color: var(--kumi-accent);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 600;
   }
 
   .kumi-spreadsheet-tok-fn {
@@ -114,30 +135,42 @@
     overflow: auto;
     outline: none;
     background-color: var(--kumi-bg);
+    user-select: none;
   }
 
   .kumi-spreadsheet-canvas {
     position: relative;
+    background-color: var(--kumi-surface);
   }
 
   .kumi-spreadsheet-header-row {
     position: sticky;
     top: 0;
-    z-index: 3;
+    z-index: 5;
     display: block;
     background-color: var(--kumi-surface-subtle);
-    border-bottom: 1px solid var(--kumi-border-strong);
   }
 
   .kumi-spreadsheet-corner {
     position: sticky;
     inset-inline-start: 0;
-    z-index: 4;
+    z-index: 6;
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--kumi-surface-subtle);
+    padding: 0;
+    border: 0;
     border-inline-end: 1px solid var(--kumi-border-strong);
+    border-bottom: 1px solid var(--kumi-border-strong);
+    background-color: var(--kumi-surface-subtle);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background-color 100ms ease;
+  }
+
+  .kumi-spreadsheet-corner:hover,
+  .kumi-spreadsheet-corner[data-selected] {
+    background-color: color-mix(in srgb, var(--kumi-accent) 14%, var(--kumi-surface-subtle));
   }
 
   .kumi-spreadsheet-col-header {
@@ -148,18 +181,25 @@
     justify-content: center;
     padding: 0 6px;
     border-inline-end: 1px solid var(--kumi-border);
+    border-bottom: 1px solid var(--kumi-border-strong);
     background-color: var(--kumi-surface-subtle);
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-mono);
-    font-size: 11px;
+    font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
     font-weight: 600;
     user-select: none;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
+    box-sizing: border-box;
     transition:
       background-color 100ms ease,
       color 100ms ease;
+  }
+
+  .kumi-spreadsheet-col-header:hover {
+    background-color: var(--kumi-surface-hover);
   }
 
   .kumi-spreadsheet-col-header[data-selected] {
@@ -170,27 +210,33 @@
   .kumi-spreadsheet-row {
     position: absolute;
     inset-inline-start: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
   .kumi-spreadsheet-row-header {
     position: sticky;
     inset-inline-start: 0;
-    z-index: 2;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     padding: 0 8px;
     border-inline-end: 1px solid var(--kumi-border-strong);
+    border-bottom: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface-subtle);
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-mono);
-    font-size: 11px;
+    font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
     font-variant-numeric: tabular-nums;
     user-select: none;
+    cursor: pointer;
+    box-sizing: border-box;
     transition:
       background-color 100ms ease,
       color 100ms ease;
+  }
+
+  .kumi-spreadsheet-row-header:hover {
+    background-color: var(--kumi-surface-hover);
   }
 
   .kumi-spreadsheet-row-header[data-selected] {
@@ -202,19 +248,22 @@
   .kumi-spreadsheet-cell {
     position: absolute;
     top: 0;
+    z-index: 0;
     display: flex;
     align-items: center;
-    padding: 0 10px;
-    border-inline-end: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
+    padding: 0 9px;
+    border-inline-end: 1px solid var(--kumi-border);
+    border-bottom: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 13px;
+    font-size: calc(13px * var(--kumi-spreadsheet-zoom, 1));
     line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: cell;
+    box-sizing: border-box;
   }
 
   .kumi-spreadsheet-cell[data-header-row] {
@@ -230,23 +279,53 @@
   .kumi-spreadsheet-cell[data-error] {
     color: var(--kumi-danger);
     font-family: var(--kumi-font-mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  .kumi-spreadsheet-cell[data-merged] {
+    z-index: 1;
+  }
+
+  .kumi-spreadsheet-cell[data-in-range]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: color-mix(in srgb, var(--kumi-accent) 13%, transparent);
+    pointer-events: none;
   }
 
   .kumi-spreadsheet-cell[data-active] {
     box-shadow: inset 0 0 0 2px var(--kumi-accent);
-    background-color: color-mix(in srgb, var(--kumi-accent) 6%, var(--kumi-surface));
-    z-index: 1;
+    z-index: 2;
   }
 
-  .kumi-spreadsheet-cell[data-find-match] {
-    background-color: rgb(250 204 21 / 30%);
+  .kumi-spreadsheet-cell[data-find-match]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: rgb(250 204 21 / 32%);
+    pointer-events: none;
   }
 
   .kumi-spreadsheet-cell[data-find-active] {
-    background-color: rgb(249 115 22 / 44%);
+    box-shadow: inset 0 0 0 2px rgb(249 115 22);
+    z-index: 3;
+  }
+
+  .kumi-spreadsheet-cell[data-find-active]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: rgb(249 115 22 / 42%);
+    pointer-events: none;
+  }
+
+  .kumi-spreadsheet-selection-overlay {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    box-sizing: border-box;
     box-shadow: inset 0 0 0 2px var(--kumi-accent);
-    z-index: 2;
   }
 
   .kumi-spreadsheet-footer {
@@ -302,6 +381,25 @@
     color: var(--kumi-fg);
     font-weight: 600;
     box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-spreadsheet-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .kumi-spreadsheet-summary-metric {
+    padding: 1px 7px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-accent) 12%, transparent);
+    color: var(--kumi-accent);
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .kumi-spreadsheet-stats {

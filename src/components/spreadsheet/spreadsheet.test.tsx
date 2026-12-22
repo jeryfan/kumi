@@ -559,4 +559,144 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('B2')
     expect(formulaValue?.textContent).toBe('TRUE')
   })
+
+  it('formats prefix currency, Excel date serials, <cols> widths, and renders <mergeCells> cleanly', async () => {
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <numFmts count="2">
+          <numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/>
+          <numFmt numFmtId="165" formatCode="0.0&quot; kB&quot;"/>
+        </numFmts>
+        <cellXfs count="4">
+          <xf numFmtId="0"/>
+          <xf numFmtId="164"/>
+          <xf numFmtId="14"/>
+          <xf numFmtId="165"/>
+        </cellXfs>
+      </styleSheet>`
+    const sheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <cols>
+          <col min="1" max="1" width="32"/>
+        </cols>
+        <sheetData>
+          <row r="1">
+            <c r="A1" t="inlineStr"><is><t>Merged Title</t></is></c>
+          </row>
+          <row r="2">
+            <c r="A2" s="1"><v>1234.5</v></c>
+            <c r="B2" s="1"><v>-42.5</v></c>
+            <c r="C2" s="2"><v>44927</v></c>
+            <c r="D2" s="3"><v>12.4</v></c>
+          </row>
+        </sheetData>
+        <mergeCells count="1">
+          <mergeCell ref="A1:C1"/>
+        </mergeCells>
+      </worksheet>`
+    const xlsx = await buildZipArchive([
+      ['xl/styles.xml', stylesXml],
+      ['xl/worksheets/sheet1.xml', sheetXml]
+    ])
+
+    const parsed = await parseXlsx(xlsx)
+    const sheet = parsed.sheets[0]
+    expect(sheet?.rows[1]?.cells).toEqual([
+      [0, '$1,234.50'],
+      [1, '-$42.50'],
+      [2, '2023-01-01'],
+      [3, '12.4 kB']
+    ])
+    // Explicit <cols> width 32 -> round(32*7.5+14) = 254px
+    expect(sheet?.columnWidths[0]).toBe(254)
+    expect(sheet?.merges).toEqual([{ startRow: 0, startCol: 0, endRow: 0, endCol: 2 }])
+    // Numeric values include currency & unit numbers, and exclude Excel date serials (C2).
+    expect(sheet?.numericValues).toEqual([
+      [1, 0, 1234.5],
+      [1, 1, -42.5],
+      [1, 3, 12.4]
+    ])
+
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'bytes', bytes: xlsx }} name="styled.xlsx" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('$1,234.50')).toBeTruthy()
+    })
+    const mergedCell = container.querySelector('[data-cell-ref="A1"]')
+    expect(mergedCell?.getAttribute('aria-colspan')).toBe('3')
+    expect(mergedCell?.hasAttribute('data-merged')).toBe(true)
+    expect(container.querySelector('[data-cell-ref="B1"]')).toBeNull()
+    expect(container.querySelector('[data-cell-ref="C1"]')).toBeNull()
+  })
+
+  it('supports drag & Shift range selection, header selection, selection Sum, Ctrl+C TSV copy, arrow auto-scroll, and zoom', async () => {
+    const csv = ['Item,Cost,Qty', 'Alpha,10.5,2', 'Beta,20.25,3', 'Gamma,9.25,5'].join('\n')
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'text', text: csv }} name="budget.csv" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Alpha')).toBeTruthy()
+    })
+
+    // Drag across B2 -> B4 to select numeric Cost values (10.5 + 20.25 + 9.25 = 40)
+    const cellB2 = container.querySelector('[data-cell-ref="B2"]')
+    const cellB4 = container.querySelector('[data-cell-ref="B4"]')
+    expect(cellB2).not.toBeNull()
+    expect(cellB4).not.toBeNull()
+    if (cellB2 && cellB4) {
+      fireEvent.pointerDown(cellB2, { button: 0 })
+      fireEvent.pointerEnter(cellB4)
+      fireEvent.pointerUp(window)
+    }
+
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
+      'B2:B4'
+    )
+    expect(container.querySelector('[data-slot="spreadsheet-selection-sum"]')?.textContent).toBe(
+      'Sum: 40'
+    )
+    expect(container.querySelector('[data-slot="spreadsheet-selection-overlay"]')).not.toBeNull()
+
+    // Ctrl+C copies TSV to clipboard and flashes Copied status pill
+    const grid = container.querySelector('[data-slot="spreadsheet-viewport"]')
+    expect(grid).not.toBeNull()
+    if (grid) {
+      fireEvent.keyDown(grid, { key: 'c', ctrlKey: true })
+    }
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('10.5\n20.25\n9.25')
+      expect(container.querySelector('[data-slot="spreadsheet-copied"]')?.textContent).toBe(
+        'Copied'
+      )
+    })
+
+    // Clicking column header C selects entire column C (C1:C4, Sum = 2 + 3 + 5 = 10)
+    fireEvent.pointerDown(screen.getByRole('columnheader', { name: 'C' }), { button: 0 })
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
+      'C1:C4'
+    )
+    expect(container.querySelector('[data-slot="spreadsheet-selection-sum"]')?.textContent).toBe(
+      'Sum: 10'
+    )
+
+    // Clicking Select-all corner selects A1:C4
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Select all cells' }))
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
+      'A1:C4'
+    )
+
+    // Zoom in via toolbar + button updates zoom indicator and resets via clickable percentage button
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('125%')
+    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+  })
 })
