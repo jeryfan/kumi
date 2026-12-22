@@ -42,7 +42,7 @@ function getFileIcon(ext?: string): ReactNode {
 
 export function HomeView({ onOpenWorkspace, onOpenFile }: HomeViewProps): ReactNode {
   return (
-    <div className="h-full overflow-y-auto px-8 py-10">
+    <div className="h-full overflow-y-auto overscroll-contain px-8 py-10">
       <div className="mx-auto flex max-w-4xl flex-col gap-8">
         <header className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2.5 py-0.5 text-[11px] font-medium text-kumi-fg-muted">

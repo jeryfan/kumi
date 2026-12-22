@@ -37,8 +37,6 @@ import {
   Settings
 } from 'lucide-react'
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -48,7 +46,9 @@ import {
   type ReactNode
 } from 'react'
 import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
+import { FinderShowcase } from './FinderShowcase.js'
 import { HomeView } from './HomeView.js'
+import { IdeCockpitShowcase } from './IdeCockpitShowcase.js'
 import { SAMPLE_RESOURCES } from './sampleResources.js'
 import { SettingsView } from './SettingsView.js'
 import {
@@ -61,16 +61,7 @@ import {
   type StudioSettings,
   type StudioSettingsContextValue
 } from './studioSettings.js'
-
-const TabGroupShowcase = lazy(() =>
-  import('./TabGroupShowcase.js').then((m) => ({ default: m.TabGroupShowcase }))
-)
-const FinderShowcase = lazy(() =>
-  import('./FinderShowcase.js').then((m) => ({ default: m.FinderShowcase }))
-)
-const IdeCockpitShowcase = lazy(() =>
-  import('./IdeCockpitShowcase.js').then((m) => ({ default: m.IdeCockpitShowcase }))
-)
+import { TabGroupShowcase } from './TabGroupShowcase.js'
 
 interface WorkspaceTabMap {
   home: undefined
@@ -176,39 +167,21 @@ export function App(): ReactNode {
         icon: <FolderOpen size={14} />,
         dedupeKey: () => 'studio-finder',
         keepAlive: true,
-        render: () => (
-          <Suspense
-            fallback={<div className="p-6 text-xs text-kumi-fg-muted">Loading Finder…</div>}
-          >
-            <FinderShowcase />
-          </Suspense>
-        )
+        render: () => <FinderShowcase />
       })
       .register('ide', {
         title: 'IDE Cockpit',
         icon: <LayoutGrid size={14} />,
         dedupeKey: () => 'studio-ide',
         keepAlive: true,
-        render: () => (
-          <Suspense
-            fallback={<div className="p-6 text-xs text-kumi-fg-muted">Loading IDE Cockpit…</div>}
-          >
-            <IdeCockpitShowcase />
-          </Suspense>
-        )
+        render: () => <IdeCockpitShowcase />
       })
       .register('tabs', {
         title: 'TabGroup Lab',
         icon: <PanelTop size={14} />,
         dedupeKey: () => 'studio-tabs',
         keepAlive: true,
-        render: () => (
-          <Suspense
-            fallback={<div className="p-6 text-xs text-kumi-fg-muted">Loading TabGroup Lab…</div>}
-          >
-            <TabGroupShowcase />
-          </Suspense>
-        )
+        render: () => <TabGroupShowcase />
       })
       .register('file', {
         title: ({ resource }) => resource.name,

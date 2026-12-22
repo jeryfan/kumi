@@ -411,7 +411,7 @@ export function SettingsView(): ReactNode {
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
+      <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-8 py-6">
         {matchingCategories.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center justify-center py-20 text-center">
             <Search size={24} className="text-kumi-fg-muted opacity-50" />

@@ -65,7 +65,7 @@ export function FinderShowcase(): ReactNode {
         title: 'Files',
         closable: false,
         render: ({ controller }) => (
-          <div className="flex h-full flex-col gap-3 overflow-auto p-4 text-xs">
+          <div className="flex h-full flex-col gap-3 overflow-auto overscroll-contain p-4 text-xs">
             <div>
               <h3 className="text-sm font-semibold text-kumi-fg">Workspace Explorer</h3>
               <p className="mt-1 text-kumi-fg-muted">
