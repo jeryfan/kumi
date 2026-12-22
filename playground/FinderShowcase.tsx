@@ -66,8 +66,8 @@ export function FinderShowcase(): ReactNode {
               <h3 className="text-sm font-semibold text-kumi-fg">Workspace Explorer</h3>
               <p className="mt-1 text-kumi-fg-muted">
                 Open PDF, PPTX, XLSX, DOCX, Markdown, or ZIP files to auto-tile Bento cards. Hover
-                the left-edge ticks on PDF / PPTX / Markdown for floating thumbnails &amp; outline,
-                or click Search (<code>Cmd/Ctrl+F</code>) for floating Find.
+                the left-edge ticks on PDF / PPTX for floating thumbnails, or click Search (
+                <code>Cmd/Ctrl+F</code>) for floating Find.
               </p>
             </div>
             <ul className="space-y-1.5">
@@ -88,7 +88,7 @@ export function FinderShowcase(): ReactNode {
                       {renderResourceIcon(res.extension)}
                       {res.name}
                     </span>
-                    <span className="font-mono text-[11px] text-kumi-fg-muted">
+                    <span className="font-mono text-[10px] text-kumi-fg-muted opacity-75">
                       .{res.extension}
                     </span>
                   </button>

@@ -353,32 +353,42 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(createdWorkers[0]?.transferredBuffers[0]).not.toBe(callerBuffer)
     expect(createdWorkers[0]?.terminated).toBe(true)
 
-    // Embedded image, table, unsupported notice, and collapsed left-edge slide rail trigger rendered.
+    // Embedded image, table, unsupported notice, minimal left-edge rail trigger, and zero bottom footer bar.
     const img = container.querySelector('img.kumi-slides-image')
     expect(img?.getAttribute('src')).toBe('blob:kumi-slide-1')
     expect(screen.getByText('$4.2M')).toBeTruthy()
     expect(screen.getByRole('note').textContent).toContain('Animations')
+    expect(container.querySelector('.kumi-slides-footer')).toBeNull()
+    expect(screen.queryByText(/Slides \d+ \/ \d+/)).toBeNull()
     const railTrigger = await screen.findByRole('button', {
-      name: 'Show navigation sidebar: Slides'
+      name: 'Show navigation sidebar: Pages'
     })
     fireEvent.click(railTrigger)
     expect(await screen.findByRole('navigation', { name: 'Slides' })).toBeTruthy()
 
-    // Toggle speaker notes
-    fireEvent.click(screen.getByRole('button', { name: 'Speaker notes' }))
+    // Toggle speaker notes via toolbar action
+    fireEvent.click(screen.getByRole('button', { name: 'Show speaker notes' }))
     expect(screen.getByText('Emphasize enterprise retention.')).toBeTruthy()
 
-    // Navigate to slide 2 via Next button and back via keyboard
-    const nextButtons = screen.getAllByRole('button', { name: 'Next slide' })
-    const footerNext = nextButtons[nextButtons.length - 1]
-    expect(footerNext).toBeTruthy()
-    if (footerNext) fireEvent.click(footerNext)
-    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
-
-    // Keyboard ArrowLeft navigates back to slide 1
+    // Keyboard ArrowRight navigates to slide 2 and ArrowLeft navigates back to slide 1
     const slidesSurface = container.querySelector('[data-slot="slides-viewer"]')
     expect(slidesSurface).not.toBeNull()
+    if (slidesSurface) fireEvent.keyDown(slidesSurface, { key: 'ArrowRight' })
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
     if (slidesSurface) fireEvent.keyDown(slidesSurface, { key: 'ArrowLeft' })
+    expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+
+    // Mouse wheel down advances slide 1 -> slide 2, wheel up returns slide 2 -> slide 1
+    const stageViewport = container.querySelector('[data-slot="slides-stage-wrap"]')
+    expect(stageViewport).not.toBeNull()
+    const nowSpy = vi.spyOn(Date, 'now')
+    nowSpy.mockReturnValue(1000)
+    if (stageViewport) fireEvent.wheel(stageViewport, { deltaY: 60 })
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    nowSpy.mockReturnValue(1500)
+    if (stageViewport) fireEvent.wheel(stageViewport, { deltaY: -60 })
     expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
 
     // Thumbnail click jumps to slide 2
@@ -390,6 +400,21 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(screen.getByRole('region', { name: 'Slide grid overview' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Slide 1: Quarterly Review' }))
     expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+
+    // Cinema fullscreen presentation overlay: click anywhere advances slide, HUD buttons work, Escape exits.
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const presentationDialog = await screen.findByRole('dialog')
+    expect(presentationDialog.getAttribute('data-slot')).toBe('slides-presentation-overlay')
+    fireEvent.click(presentationDialog)
+    await waitFor(() => {
+      expect(presentationDialog.textContent).toContain('Roadmap 2027')
+      expect(presentationDialog.textContent).toContain('2 / 2')
+    })
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
 
     unmount()
     expect(revokedUrls).toEqual(createdUrls)

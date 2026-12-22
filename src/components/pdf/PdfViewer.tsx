@@ -1,5 +1,5 @@
-// PDF viewer with bundler-agnostic offline worker config, virtualized canvas + text layer, cross-page find, and outline/thumbnail rails.
-import { ChevronLeft, ChevronRight, LayoutGrid, ListTree } from 'lucide-react'
+// PDF viewer with bundler-agnostic offline worker config, virtualized canvas + text layer, cross-page find, and page thumbnail rail.
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -16,12 +16,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent as ReactChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
-import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -34,12 +32,9 @@ import {
   useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
-  ViewerOutlineRail,
   ViewerRailPortal,
   ViewerThumbnailRail,
-  ZoomableStage,
   type StandaloneViewerProps,
-  type ViewerOutlineItem,
   type ViewerPlugin,
   type ViewerRenderContext,
   type ViewerResource,
@@ -58,10 +53,8 @@ export interface PdfViewerOptions {
   readonly initialPage?: number
   /** Callback fired whenever the active page or total page count changes. */
   readonly onPageChange?: (page: number, totalPages: number) => void
-  /** Whether to expose the thumbnail rail when pages are loaded (defaults to true). */
+  /** Whether to expose the hover-reveal page thumbnail rail when pages are loaded (defaults to true). */
   readonly showThumbnails?: boolean
-  /** Whether to expose the PDF bookmark outline rail when bookmarks exist (defaults to true). */
-  readonly showOutline?: boolean
   /** Number of extra pages to render above and below the visible window (defaults to 2). */
   readonly overscan?: number
 }
@@ -94,11 +87,6 @@ interface PdfFindMatch {
   readonly globalIndex: number
 }
 
-interface PdfOutlineData {
-  readonly items: readonly ViewerOutlineItem[]
-  readonly pageById: ReadonlyMap<string, number>
-}
-
 interface PdfLoadedState {
   readonly source: ViewerRenderContext['resolvedSource']
   readonly status: 'loading' | 'ready' | 'error'
@@ -106,7 +94,6 @@ interface PdfLoadedState {
   readonly numPages: number
   readonly basePageWidth: number
   readonly basePageHeight: number
-  readonly outline: PdfOutlineData
   readonly error?: Error
 }
 
@@ -115,8 +102,6 @@ type ValidatedWorkerConfig =
   | { readonly ok: true; readonly kind: 'factory'; readonly factory: () => Worker }
   | { readonly ok: false; readonly error: Error }
 
-type PdfRailTab = 'thumbnails' | 'outline'
-
 type PdfDocumentInitParams = NonNullable<Parameters<typeof getDocument>[0]>
 
 const DEFAULT_PAGE_WIDTH = 612
@@ -124,8 +109,8 @@ const DEFAULT_PAGE_HEIGHT = 792
 const PAGE_VERTICAL_GAP = 24
 const DEFAULT_OVERSCAN = 2
 const THUMBNAIL_SCALE = 0.3
+const WHEEL_ZOOM_STEP = 0.12
 const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
-const EMPTY_OUTLINE: PdfOutlineData = { items: [], pageById: new Map() }
 const EMPTY_TEXT_SPANS: readonly PdfTextSpan[] = []
 const EMPTY_FIND_MATCHES: readonly PdfFindMatch[] = []
 
@@ -142,7 +127,7 @@ function enqueuePdfUrlInit<T>(fn: () => T): Promise<T> {
 
 /**
  * Standalone PDF viewer component sharing FileViewer chrome, two-stage loading, virtualized pages,
- * selectable text layer, cross-page find, and outline/thumbnail rails.
+ * selectable text layer, cross-page find, and page thumbnail rail.
  */
 export function PdfViewer({
   source,
@@ -154,7 +139,6 @@ export function PdfViewer({
   initialPage,
   onPageChange,
   showThumbnails = true,
-  showOutline = true,
   overscan,
   ...viewerProps
 }: PdfViewerProps): ReactNode {
@@ -177,19 +161,9 @@ export function PdfViewer({
       initialPage,
       onPageChange,
       showThumbnails,
-      showOutline,
       overscan
     }),
-    [
-      cMapUrl,
-      initialPage,
-      onPageChange,
-      overscan,
-      showOutline,
-      showThumbnails,
-      standardFontDataUrl,
-      workerSrc
-    ]
+    [cMapUrl, initialPage, onPageChange, overscan, showThumbnails, standardFontDataUrl, workerSrc]
   )
 
   const registry = useMemo(() => {
@@ -201,7 +175,6 @@ export function PdfViewer({
         zoom: true,
         rotate: true,
         find: true,
-        outline: showOutline,
         thumbnails: showThumbnails,
         fullscreen: true
       },
@@ -209,7 +182,7 @@ export function PdfViewer({
       render: (ctx) => <PdfDocument context={ctx} options={options} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options, showOutline, showThumbnails])
+  }, [options, showThumbnails])
 
   return <FileViewer {...viewerProps} resource={resource} registry={registry} />
 }
@@ -229,11 +202,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     labels,
     unstyled
   } = context
-  const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
   const showThumbnails = options?.showThumbnails ?? true
-  const showOutline = options?.showOutline ?? true
   const overscan = Math.max(0, options?.overscan ?? DEFAULT_OVERSCAN)
   const initialPageOption = options?.initialPage ?? 1
   const onPageChange = options?.onPageChange
@@ -244,14 +215,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     document: null,
     numPages: 0,
     basePageWidth: DEFAULT_PAGE_WIDTH,
-    basePageHeight: DEFAULT_PAGE_HEIGHT,
-    outline: EMPTY_OUTLINE
+    basePageHeight: DEFAULT_PAGE_HEIGHT
   })
 
   const [currentPage, setCurrentPage] = useState<number>(1)
-  const [pageInput, setPageInput] = useState<string>('1')
-  const [railTab, setRailTab] = useState<PdfRailTab>(showThumbnails ? 'thumbnails' : 'outline')
-  const [activeOutlineId, setActiveOutlineId] = useState<string | null>(null)
   const [scrollTop, setScrollTop] = useState<number>(0)
   const [viewportHeight, setViewportHeight] = useState<number>(0)
   const [pageTextMap, setPageTextMap] = useState<ReadonlyMap<number, PdfPageTextData>>(
@@ -260,12 +227,15 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const [activeMatchIdx, setActiveMatchIdx] = useState<number>(0)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
-  const thumbnailsTabRef = useRef<HTMLButtonElement | null>(null)
-  const outlineTabRef = useRef<HTMLButtonElement | null>(null)
   const indexedPagesRef = useRef<Set<number>>(new Set())
   const currentPageRef = useRef<number>(1)
+  const zoomRef = useRef<number>(zoom)
   const lastReportedPageRef = useRef<{ readonly page: number; readonly total: number } | null>(null)
   const suppressScrollSyncRef = useRef<boolean>(false)
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
 
   // Load PDF document safely via pdfjs-dist with strict offline worker validation and clean teardown.
   useEffect(() => {
@@ -278,7 +248,6 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         numPages: 0,
         basePageWidth: DEFAULT_PAGE_WIDTH,
         basePageHeight: DEFAULT_PAGE_HEIGHT,
-        outline: EMPTY_OUTLINE,
         error: workerConfig.error
       })
       return
@@ -297,12 +266,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       document: null,
       numPages: 0,
       basePageWidth: DEFAULT_PAGE_WIDTH,
-      basePageHeight: DEFAULT_PAGE_HEIGHT,
-      outline: EMPTY_OUTLINE
+      basePageHeight: DEFAULT_PAGE_HEIGHT
     })
     indexedPagesRef.current.clear()
     setPageTextMap(new Map())
-    setActiveOutlineId(null)
     setScrollTop(0)
 
     const run = async () => {
@@ -377,24 +344,16 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         }
       }
 
-      const outline = await extractPdfOutline(pdfDoc, controller.signal)
-      if (!active || controller.signal.aborted) {
-        await teardownPdfSession(task, pdfDoc, ownedPdfWorker, ownedWorkerPort)
-        return
-      }
-
       const startPage = numPages > 0 ? clamp(Math.trunc(initialPageOption), 1, numPages) : 1
       currentPageRef.current = startPage
       setCurrentPage(startPage)
-      setPageInput(String(startPage))
       setState({
         source: resolvedSource,
         status: 'ready',
         document: pdfDoc,
         numPages,
         basePageWidth: baseWidth,
-        basePageHeight: baseHeight,
-        outline
+        basePageHeight: baseHeight
       })
     }
 
@@ -408,7 +367,6 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         numPages: 0,
         basePageWidth: DEFAULT_PAGE_WIDTH,
         basePageHeight: DEFAULT_PAGE_HEIGHT,
-        outline: EMPTY_OUTLINE,
         error: normalized
       })
     })
@@ -431,7 +389,6 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const loadError = isCurrent ? state.error : undefined
   const pdfDocument = isCurrent ? state.document : null
   const numPages = isCurrent ? state.numPages : 0
-  const outlineData = isCurrent ? state.outline : EMPTY_OUTLINE
 
   useViewerStatus(status, loadError)
 
@@ -470,7 +427,60 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     }
   }, [status])
 
-  const pageStride = state.basePageHeight + PAGE_VERTICAL_GAP
+  // Support Ctrl/Cmd + wheel zoom directly inside the PDF scroll viewport.
+  useEffect(() => {
+    const el = scrollContainerRef.current
+    if (!el) return
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const factor = event.deltaY < 0 ? 1 + WHEEL_ZOOM_STEP : 1 / (1 + WHEEL_ZOOM_STEP)
+      setZoom(zoomRef.current * factor)
+    }
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', handleWheel)
+    }
+  }, [setZoom, status])
+
+  // Single-page Fit page / Fit width calculation (never shrinks the whole multi-page stack).
+  useEffect(() => {
+    if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
+      return
+    }
+    const el = scrollContainerRef.current
+    if (!el) return
+    const style = getComputedStyle(el)
+    const padX =
+      (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0)
+    const padY =
+      (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+    const availW = el.clientWidth - padX
+    const availH = el.clientHeight - padY
+    if (availW <= 0 || availH <= 0) return
+
+    const normalizedRotation = ((stageControls.rotation % 360) + 360) % 360
+    const swapped = normalizedRotation === 90 || normalizedRotation === 270
+    const pageW = swapped ? state.basePageHeight : state.basePageWidth
+    const pageH = swapped ? state.basePageWidth : state.basePageHeight
+    if (pageW <= 0 || pageH <= 0) return
+
+    const ratioW = availW / pageW
+    const ratioH = availH / pageH
+    const targetZoom = stageControls.fitMode === 'width' ? ratioW : Math.min(ratioW, ratioH)
+    setZoom(targetZoom)
+  }, [
+    setZoom,
+    stageControls.fitMode,
+    stageControls.fitRequestKey,
+    stageControls.rotation,
+    state.basePageHeight,
+    state.basePageWidth
+  ])
+
+  const scaledPageWidth = Math.max(1, Math.round(state.basePageWidth * zoom))
+  const scaledPageHeight = Math.max(1, Math.round(state.basePageHeight * zoom))
+  const scaledStride = scaledPageHeight + PAGE_VERTICAL_GAP
 
   const goToPage = useCallback(
     (targetPage: number) => {
@@ -478,11 +488,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       const clamped = clamp(Math.trunc(targetPage), 1, numPages)
       currentPageRef.current = clamped
       setCurrentPage(clamped)
-      setPageInput(String(clamped))
 
       const el = scrollContainerRef.current
       if (el) {
-        const targetTop = (clamped - 1) * pageStride * zoom
+        const targetTop = (clamped - 1) * scaledStride
         suppressScrollSyncRef.current = true
         el.scrollTop = targetTop
         setScrollTop(targetTop)
@@ -491,7 +500,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         })
       }
     },
-    [numPages, pageStride, zoom]
+    [numPages, scaledStride]
   )
 
   const goToPreviousPage = useCallback(() => {
@@ -548,11 +557,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       : null
   )
 
-  const hasThumbnails = showThumbnails && numPages > 0
-  const hasOutline = showOutline && outlineData.items.length > 0
-
-  const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(() => {
-    const actions: ViewerToolbarAction[] = [
+  const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
+    () => [
       {
         id: 'pdf-prev-page',
         label: 'Previous page',
@@ -567,31 +573,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         disabled: status !== 'ready' || currentPage >= numPages,
         onSelect: goToNextPage
       }
-    ]
-
-    if (hasThumbnails && hasOutline) {
-      actions.push({
-        id: 'pdf-toggle-rail-mode',
-        label: railTab === 'thumbnails' ? 'Show outline' : 'Show thumbnails',
-        icon: railTab === 'thumbnails' ? <ListTree size={15} /> : <LayoutGrid size={15} />,
-        active: railTab === 'outline',
-        onSelect: () => {
-          setRailTab((prev) => (prev === 'thumbnails' ? 'outline' : 'thumbnails'))
-        }
-      })
-    }
-
-    return actions
-  }, [
-    currentPage,
-    goToNextPage,
-    goToPreviousPage,
-    hasOutline,
-    hasThumbnails,
-    numPages,
-    railTab,
-    status
-  ])
+    ],
+    [currentPage, goToNextPage, goToPreviousPage, numPages, status]
+  )
 
   useViewerToolbarActions(toolbarActions)
 
@@ -602,40 +586,15 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       if (suppressScrollSyncRef.current || numPages <= 0) {
         return
       }
-      const scaledStride = pageStride * zoom
       if (scaledStride > 0) {
         const estimatedPage = clamp(Math.floor(nextTop / scaledStride) + 1, 1, numPages)
         if (estimatedPage !== currentPageRef.current) {
           currentPageRef.current = estimatedPage
           setCurrentPage(estimatedPage)
-          setPageInput(String(estimatedPage))
         }
       }
     },
-    [numPages, pageStride, zoom]
-  )
-
-  const handlePageInputChange = useCallback((event: ReactChangeEvent<HTMLInputElement>) => {
-    setPageInput(event.target.value)
-  }, [])
-
-  const commitPageInput = useCallback(() => {
-    const parsed = Number.parseInt(pageInput, 10)
-    if (Number.isFinite(parsed) && numPages > 0) {
-      goToPage(parsed)
-    } else {
-      setPageInput(String(currentPage))
-    }
-  }, [currentPage, goToPage, numPages, pageInput])
-
-  const handlePageInputKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        commitPageInput()
-      }
-    },
-    [commitPageInput]
+    [numPages, scaledStride]
   )
 
   const handleStageKeyDown = useCallback(
@@ -646,20 +605,15 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       } else if (event.key === 'PageUp') {
         event.preventDefault()
         goToPreviousPage()
+      } else if (event.key === 'Home') {
+        event.preventDefault()
+        goToPage(1)
+      } else if (event.key === 'End') {
+        event.preventDefault()
+        goToPage(numPages)
       }
     },
-    [goToNextPage, goToPreviousPage]
-  )
-
-  const handleSelectOutline = useCallback(
-    (item: ViewerOutlineItem) => {
-      setActiveOutlineId(item.id)
-      const targetPage = outlineData.pageById.get(item.id)
-      if (targetPage !== undefined) {
-        goToPage(targetPage)
-      }
-    },
-    [goToPage, outlineData.pageById]
+    [goToNextPage, goToPage, goToPreviousPage, numPages]
   )
 
   const thumbnailItems = useMemo<readonly ViewerThumbnailItem[]>(() => {
@@ -685,9 +639,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     let endPage: number
 
     if (viewportHeight > 0) {
-      const scaledStride = Math.max(1, pageStride * zoom)
-      const firstVisible = Math.floor(scrollTop / scaledStride) + 1
-      const visibleCount = Math.max(1, Math.ceil(viewportHeight / scaledStride))
+      const safeStride = Math.max(1, scaledStride)
+      const firstVisible = Math.floor(scrollTop / safeStride) + 1
+      const visibleCount = Math.max(1, Math.ceil(viewportHeight / safeStride))
       startPage = clamp(firstVisible - overscan, 1, numPages)
       endPage = clamp(firstVisible + visibleCount + overscan, 1, numPages)
     } else {
@@ -700,7 +654,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       pages.push(p)
     }
     return pages
-  }, [currentPage, numPages, overscan, pageStride, scrollTop, viewportHeight, zoom])
+  }, [currentPage, numPages, overscan, scaledStride, scrollTop, viewportHeight])
 
   const extractSinglePageText = useCallback(
     async (
@@ -786,44 +740,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   }, [extractSinglePageText, findOpen, findQuery, numPages, pdfDocument])
 
   const matchesByPage = useMemo(() => groupMatchesByPage(findMatches), [findMatches])
-
-  const effectiveRailTab: PdfRailTab =
-    railTab === 'outline' && hasOutline
-      ? 'outline'
-      : hasThumbnails
-        ? 'thumbnails'
-        : hasOutline
-          ? 'outline'
-          : 'thumbnails'
-
-  const handleRailTabKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-      if (!hasThumbnails || !hasOutline) return
-      let nextTab: PdfRailTab | null = null
-      if (event.key === 'Home') {
-        nextTab = 'thumbnails'
-      } else if (event.key === 'End') {
-        nextTab = 'outline'
-      } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        const order: readonly PdfRailTab[] = ['thumbnails', 'outline']
-        const currentIdx = order.indexOf(effectiveRailTab)
-        const forward = event.key === 'ArrowRight' ? dir !== 'rtl' : dir === 'rtl'
-        const delta = forward ? 1 : -1
-        nextTab = order[(currentIdx + delta + order.length) % order.length] ?? null
-      }
-      if (!nextTab) return
-      event.preventDefault()
-      setRailTab(nextTab)
-      if (nextTab === 'thumbnails') {
-        thumbnailsTabRef.current?.focus()
-      } else {
-        outlineTabRef.current?.focus()
-      }
-    },
-    [dir, effectiveRailTab, hasOutline, hasThumbnails]
-  )
-
-  const showRail = status === 'ready' && (hasThumbnails || hasOutline)
+  const showRail = status === 'ready' && showThumbnails && numPages > 0
 
   const renderThumbnail = useCallback(
     (item: ViewerThumbnailItem) =>
@@ -841,7 +758,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return null
   }
 
-  const totalStackHeight = Math.max(0, numPages * pageStride - PAGE_VERTICAL_GAP)
+  const totalStackHeight = Math.max(0, numPages * scaledStride - PAGE_VERTICAL_GAP)
 
   return (
     <div
@@ -849,100 +766,20 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       className={cx(!unstyled && 'kumi-pdf-viewer') || undefined}
       onKeyDown={handleStageKeyDown}
     >
-      <ViewerRailPortal
-        active={showRail}
-        totalItems={numPages}
-        activeItem={currentPage}
-        title={effectiveRailTab === 'outline' ? 'Outline' : 'Pages'}
-        countLabel={numPages > 0 ? `${currentPage} / ${numPages}` : undefined}
-      >
+      <ViewerRailPortal active={showRail} totalItems={numPages} activeItem={currentPage}>
         <div data-slot="pdf-rail" className={cx(!unstyled && 'kumi-pdf-rail') || undefined}>
-          {hasThumbnails && hasOutline ? (
-            <div
-              role="tablist"
-              aria-label="PDF navigation panels"
-              className={cx(!unstyled && 'kumi-pdf-rail-tabs') || undefined}
-            >
-              <button
-                ref={thumbnailsTabRef}
-                type="button"
-                role="tab"
-                tabIndex={effectiveRailTab === 'thumbnails' ? 0 : -1}
-                aria-selected={effectiveRailTab === 'thumbnails'}
-                data-active={effectiveRailTab === 'thumbnails' ? '' : undefined}
-                className={cx(!unstyled && 'kumi-pdf-rail-tab') || undefined}
-                onClick={() => {
-                  setRailTab('thumbnails')
-                }}
-                onKeyDown={handleRailTabKeyDown}
-              >
-                Pages
-              </button>
-              <button
-                ref={outlineTabRef}
-                type="button"
-                role="tab"
-                tabIndex={effectiveRailTab === 'outline' ? 0 : -1}
-                aria-selected={effectiveRailTab === 'outline'}
-                data-active={effectiveRailTab === 'outline' ? '' : undefined}
-                className={cx(!unstyled && 'kumi-pdf-rail-tab') || undefined}
-                onClick={() => {
-                  setRailTab('outline')
-                }}
-                onKeyDown={handleRailTabKeyDown}
-              >
-                Outline
-              </button>
-            </div>
-          ) : null}
-
-          {effectiveRailTab === 'outline' && hasOutline ? (
-            <ViewerOutlineRail
-              items={outlineData.items}
-              activeId={activeOutlineId}
-              onSelect={handleSelectOutline}
-              title="Outline"
-              emptyMessage="No bookmarks"
-              hideHeader
-              unstyled={unstyled}
-            />
-          ) : (
-            <ViewerThumbnailRail
-              items={thumbnailItems}
-              activePage={currentPage}
-              onSelectPage={goToPage}
-              renderThumbnail={renderThumbnail}
-              itemHeight={148}
-              title="Pages"
-              hideHeader
-              unstyled={unstyled}
-            />
-          )}
+          <ViewerThumbnailRail
+            items={thumbnailItems}
+            activePage={currentPage}
+            onSelectPage={goToPage}
+            renderThumbnail={renderThumbnail}
+            itemHeight={136}
+            title="Pages"
+            hideHeader
+            unstyled={unstyled}
+          />
         </div>
       </ViewerRailPortal>
-
-      <div data-slot="pdf-page-bar" className={cx(!unstyled && 'kumi-pdf-page-bar') || undefined}>
-        <label className={cx(!unstyled && 'kumi-pdf-page-input-group') || undefined}>
-          <span>Page</span>
-          <input
-            type="number"
-            aria-label="Page number"
-            min={1}
-            max={numPages}
-            value={pageInput}
-            onChange={handlePageInputChange}
-            onBlur={commitPageInput}
-            onKeyDown={handlePageInputKeyDown}
-            className={cx(!unstyled && 'kumi-pdf-page-input') || undefined}
-          />
-          <span
-            data-slot="pdf-page-count"
-            className={cx(!unstyled && 'kumi-pdf-page-count') || undefined}
-          >
-            {`/ ${numPages}`}
-          </span>
-        </label>
-      </div>
 
       <div
         ref={scrollContainerRef}
@@ -950,47 +787,37 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         className={cx(!unstyled && 'kumi-pdf-scroll-viewport') || undefined}
         onScroll={handleScroll}
       >
-        <ZoomableStage
-          zoom={zoom}
-          onZoomChange={setZoom}
-          rotation={stageControls.rotation}
-          fitMode={stageControls.fitMode}
-          fitRequestKey={stageControls.fitRequestKey}
-          pannable={false}
-          unstyled={unstyled}
-          className={cx(!unstyled && 'kumi-pdf-zoom-stage') || undefined}
+        <div
+          data-slot="pdf-page-stack"
+          className={cx(!unstyled && 'kumi-pdf-page-stack') || undefined}
+          style={{
+            width: `${scaledPageWidth}px`,
+            height: `${totalStackHeight}px`
+          }}
         >
-          <div
-            data-slot="pdf-page-stack"
-            className={cx(!unstyled && 'kumi-pdf-page-stack') || undefined}
-            style={{
-              width: `${state.basePageWidth}px`,
-              height: `${totalStackHeight}px`
-            }}
-          >
-            {visiblePageNumbers.map((pageNumber) => {
-              const pageText = pageTextMap.get(pageNumber)
-              const pageMatches = matchesByPage.get(pageNumber) ?? EMPTY_FIND_MATCHES
-              const topOffset = (pageNumber - 1) * pageStride
-              return (
-                <PdfPageView
-                  key={pageNumber}
-                  pdfDocument={pdfDocument}
-                  pageNumber={pageNumber}
-                  zoom={zoom}
-                  fallbackWidth={state.basePageWidth}
-                  fallbackHeight={state.basePageHeight}
-                  topOffset={topOffset}
-                  textSpans={pageText?.spans ?? EMPTY_TEXT_SPANS}
-                  matches={pageMatches}
-                  activeMatchGlobalIndex={activeMatch ? activeMatch.globalIndex : -1}
-                  isCurrent={pageNumber === currentPage}
-                  unstyled={unstyled}
-                />
-              )
-            })}
-          </div>
-        </ZoomableStage>
+          {visiblePageNumbers.map((pageNumber) => {
+            const pageText = pageTextMap.get(pageNumber)
+            const pageMatches = matchesByPage.get(pageNumber) ?? EMPTY_FIND_MATCHES
+            const topOffset = (pageNumber - 1) * scaledStride
+            return (
+              <PdfPageView
+                key={pageNumber}
+                pdfDocument={pdfDocument}
+                pageNumber={pageNumber}
+                zoom={zoom}
+                rotation={stageControls.rotation}
+                fallbackWidth={state.basePageWidth}
+                fallbackHeight={state.basePageHeight}
+                topOffset={topOffset}
+                textSpans={pageText?.spans ?? EMPTY_TEXT_SPANS}
+                matches={pageMatches}
+                activeMatchGlobalIndex={activeMatch ? activeMatch.globalIndex : -1}
+                isCurrent={pageNumber === currentPage}
+                unstyled={unstyled}
+              />
+            )
+          })}
+        </div>
       </div>
 
       <LightboxOverlay
@@ -1008,7 +835,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           <PdfPageView
             pdfDocument={pdfDocument}
             pageNumber={currentPage}
-            zoom={zoom}
+            zoom={1}
+            rotation={0}
             fallbackWidth={state.basePageWidth}
             fallbackHeight={state.basePageHeight}
             textSpans={pageTextMap.get(currentPage)?.spans ?? EMPTY_TEXT_SPANS}
@@ -1028,6 +856,7 @@ interface PdfPageViewProps {
   readonly pdfDocument: PDFDocumentProxy
   readonly pageNumber: number
   readonly zoom: number
+  readonly rotation: number
   readonly fallbackWidth: number
   readonly fallbackHeight: number
   readonly topOffset?: number
@@ -1043,6 +872,7 @@ function PdfPageView({
   pdfDocument,
   pageNumber,
   zoom,
+  rotation,
   fallbackWidth,
   fallbackHeight,
   topOffset = 0,
@@ -1113,6 +943,9 @@ function PdfPageView({
   }, [pageNumber, pdfDocument, zoom])
 
   const matchesBySpan = useMemo(() => groupMatchesBySpan(matches), [matches])
+  const displayWidth = Math.max(1, Math.round(pageSize.width * zoom))
+  const displayHeight = Math.max(1, Math.round(pageSize.height * zoom))
+  const normalizedRotation = ((rotation % 360) + 360) % 360
 
   return (
     <div
@@ -1121,16 +954,17 @@ function PdfPageView({
       data-current={isCurrent ? '' : undefined}
       className={cx(!unstyled && 'kumi-pdf-page') || undefined}
       style={{
-        width: `${pageSize.width}px`,
-        height: `${pageSize.height}px`,
-        ...(positioned ? { position: 'absolute' as const, top: `${topOffset}px`, left: 0 } : {})
+        width: `${displayWidth}px`,
+        height: `${displayHeight}px`,
+        ...(positioned ? { position: 'absolute' as const, top: `${topOffset}px`, left: 0 } : {}),
+        ...(normalizedRotation !== 0 ? { transform: `rotate(${normalizedRotation}deg)` } : {})
       }}
     >
       <canvas
         ref={canvasRef}
         aria-label={`Page ${pageNumber}`}
         className={cx(!unstyled && 'kumi-pdf-canvas') || undefined}
-        style={{ width: `${pageSize.width}px`, height: `${pageSize.height}px` }}
+        style={{ width: `${displayWidth}px`, height: `${displayHeight}px` }}
       />
       <div
         data-slot="pdf-text-layer"
@@ -1144,9 +978,9 @@ function PdfPageView({
               dir={span.dir === 'rtl' ? 'rtl' : 'ltr'}
               className={cx(!unstyled && 'kumi-pdf-text-span') || undefined}
               style={{
-                left: `${span.left}px`,
-                top: `${span.top}px`,
-                fontSize: `${span.fontSize}px`
+                left: `${Math.round(span.left * zoom * 10) / 10}px`,
+                top: `${Math.round(span.top * zoom * 10) / 10}px`,
+                fontSize: `${Math.round(span.fontSize * zoom * 10) / 10}px`
               }}
             >
               {spanMatches && spanMatches.length > 0
@@ -1329,113 +1163,6 @@ async function teardownPdfSession(
       // Why: Worker termination on teardown is best-effort after PDFWorker.destroy().
     }
   }
-}
-
-interface RawOutlineNode {
-  readonly title: string
-  readonly dest: string | readonly unknown[] | null
-  readonly items?: readonly RawOutlineNode[]
-}
-
-async function extractPdfOutline(
-  pdfDocument: PDFDocumentProxy,
-  signal: AbortSignal
-): Promise<PdfOutlineData> {
-  if (typeof pdfDocument.getOutline !== 'function') {
-    return EMPTY_OUTLINE
-  }
-
-  let rawNodes: readonly RawOutlineNode[] | null
-  try {
-    rawNodes = await pdfDocument.getOutline()
-  } catch {
-    // Why: PDFs with malformed or missing bookmark dictionaries should still render pages normally.
-    return EMPTY_OUTLINE
-  }
-
-  if (!Array.isArray(rawNodes) || rawNodes.length === 0 || signal.aborted) {
-    return EMPTY_OUTLINE
-  }
-
-  const pageById = new Map<string, number>()
-  let counter = 0
-
-  const convertNodes = async (
-    nodes: readonly RawOutlineNode[],
-    level: number
-  ): Promise<readonly ViewerOutlineItem[]> => {
-    const items: ViewerOutlineItem[] = []
-    for (const node of nodes) {
-      if (signal.aborted) break
-      counter += 1
-      const id = `pdf-outline-${counter}`
-      const resolvedPage = await resolveOutlineDestinationPage(pdfDocument, node.dest)
-      if (resolvedPage !== null) {
-        pageById.set(id, resolvedPage)
-      }
-      const children =
-        Array.isArray(node.items) && node.items.length > 0
-          ? await convertNodes(node.items, level + 1)
-          : undefined
-      items.push({
-        id,
-        label: node.title || `Bookmark ${counter}`,
-        level,
-        children: children && children.length > 0 ? children : undefined
-      })
-    }
-    return items
-  }
-
-  const items = await convertNodes(rawNodes, 1)
-  return { items, pageById }
-}
-
-async function resolveOutlineDestinationPage(
-  pdfDocument: PDFDocumentProxy,
-  dest: string | readonly unknown[] | null | undefined
-): Promise<number | null> {
-  if (!dest) return null
-
-  let explicitDest: readonly unknown[] | null = null
-  if (typeof dest === 'string') {
-    try {
-      explicitDest = await pdfDocument.getDestination(dest)
-    } catch {
-      // Why: Broken named destinations in PDF bookmarks should not fail outline loading.
-      return null
-    }
-  } else if (Array.isArray(dest)) {
-    explicitDest = dest
-  }
-
-  if (!explicitDest || explicitDest.length === 0) {
-    return null
-  }
-
-  const refOrIndex = explicitDest[0]
-  if (typeof refOrIndex === 'number' && Number.isFinite(refOrIndex)) {
-    return clamp(Math.trunc(refOrIndex) + 1, 1, Math.max(1, pdfDocument.numPages))
-  }
-  if (isRefProxy(refOrIndex)) {
-    try {
-      const zeroBased = await pdfDocument.getPageIndex(refOrIndex)
-      if (Number.isFinite(zeroBased)) {
-        return clamp(Math.trunc(zeroBased) + 1, 1, Math.max(1, pdfDocument.numPages))
-      }
-    } catch {
-      // Why: Dangling indirect page references in PDF bookmarks are safely ignored.
-      return null
-    }
-  }
-
-  return null
-}
-
-function isRefProxy(value: unknown): value is { readonly num: number; readonly gen: number } {
-  if (!value || typeof value !== 'object') return false
-  const record = value as Record<string, unknown> // Why: Type guard narrowing PDF.js destination RefProxy object.
-  return typeof record.num === 'number' && typeof record.gen === 'number'
 }
 
 function extractTextSpans(

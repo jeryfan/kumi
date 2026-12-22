@@ -15,17 +15,26 @@
     box-sizing: border-box;
   }
 
-  /* Scoped subtle scrollbars inside Kumi roots (zero global resets, zero !important). */
-  [data-kumi-scope],
-  [data-kumi-scope] * {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--kumi-fg-muted) 28%, transparent) transparent;
+  /* Scoped subtle arrow-free scrollbars inside Kumi roots (zero global resets, zero !important). */
+  @supports not selector(::-webkit-scrollbar) {
+    [data-kumi-scope],
+    [data-kumi-scope] * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--kumi-fg-muted) 28%, transparent) transparent;
+    }
   }
 
   [data-kumi-scope]::-webkit-scrollbar,
   [data-kumi-scope] *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
+  }
+
+  [data-kumi-scope]::-webkit-scrollbar-button,
+  [data-kumi-scope] *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
   }
 
   [data-kumi-scope]::-webkit-scrollbar-track,

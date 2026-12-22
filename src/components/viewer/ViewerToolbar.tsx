@@ -2,14 +2,10 @@
 import {
   Download,
   Expand,
-  LayoutGrid,
-  ListTree,
   Maximize2,
   Minimize2,
   MoreHorizontal,
-  MoveHorizontal,
   RotateCw,
-  Scan,
   Search,
   ZoomIn,
   ZoomOut
@@ -63,15 +59,11 @@ export function ViewerToolbar({
   maxZoom = 5,
   onZoomIn,
   onZoomOut,
-  onFitWidth,
   onFitPage,
   onActualSize,
   onRotateClockwise,
   findOpen = false,
   onToggleFind,
-  railOpen = false,
-  hasRail = false,
-  onToggleRail,
   fullscreenOpen = false,
   onToggleFullscreen,
   onDownload,
@@ -102,10 +94,6 @@ export function ViewerToolbar({
     }
   }, [])
 
-  const showRailToggle = Boolean(onToggleRail && hasRail)
-  const railLabel = capabilities?.thumbnails ? labels.toggleThumbnails : labels.toggleOutline
-  const railIcon = capabilities?.thumbnails ? <LayoutGrid size={15} /> : <ListTree size={15} />
-
   const zoomPercent = `${Math.round(zoom * 100)}%`
 
   const primaryPluginActions = useMemo(
@@ -123,31 +111,13 @@ export function ViewerToolbar({
     const items: AdapterMenuItem[] = []
 
     if (compact) {
-      if (capabilities?.zoom) {
-        if (onFitWidth) {
-          items.push({
-            id: 'kumi-fit-width',
-            label: labels.fitWidth,
-            icon: <MoveHorizontal size={14} />,
-            onSelect: onFitWidth
-          })
-        }
-        if (onFitPage) {
-          items.push({
-            id: 'kumi-fit-page',
-            label: labels.fitPage,
-            icon: <Expand size={14} />,
-            onSelect: onFitPage
-          })
-        }
-        if (onActualSize) {
-          items.push({
-            id: 'kumi-actual-size',
-            label: labels.actualSize,
-            icon: <Scan size={14} />,
-            onSelect: onActualSize
-          })
-        }
+      if (capabilities?.zoom && onFitPage) {
+        items.push({
+          id: 'kumi-fit-page',
+          label: labels.fitPage,
+          icon: <Expand size={14} />,
+          onSelect: onFitPage
+        })
       }
       if (capabilities?.rotate && onRotateClockwise) {
         items.push({
@@ -190,13 +160,9 @@ export function ViewerToolbar({
     capabilities?.zoom,
     compact,
     explicitOverflowActions,
-    labels.actualSize,
     labels.fitPage,
-    labels.fitWidth,
     labels.rotateClockwise,
-    onActualSize,
     onFitPage,
-    onFitWidth,
     onRotateClockwise,
     primaryPluginActions
   ])
@@ -214,16 +180,6 @@ export function ViewerToolbar({
         data-slot="toolbar-start"
         className={cx(!unstyled && 'kumi-viewer-toolbar-start') || undefined}
       >
-        {showRailToggle ? (
-          <IconButtonAdapter
-            label={railLabel}
-            icon={railIcon}
-            active={railOpen}
-            aria-pressed={railOpen}
-            unstyled={unstyled}
-            onClick={onToggleRail}
-          />
-        ) : null}
         {toolbarStart}
         {title ? (
           <span
@@ -254,12 +210,16 @@ export function ViewerToolbar({
               unstyled={unstyled}
               onClick={onZoomOut}
             />
-            <span
+            <button
+              type="button"
               data-slot="zoom-level"
+              aria-label={labels.actualSize}
+              title={labels.actualSize}
               className={cx(!unstyled && 'kumi-viewer-zoom-level') || undefined}
+              onClick={onActualSize}
             >
               {zoomPercent}
-            </span>
+            </button>
             <IconButtonAdapter
               label={labels.zoomIn}
               icon={<ZoomIn size={15} />}
@@ -275,33 +235,13 @@ export function ViewerToolbar({
         data-slot="toolbar-end"
         className={cx(!unstyled && 'kumi-viewer-toolbar-end') || undefined}
       >
-        {!compact && capabilities?.zoom ? (
-          <>
-            {onFitWidth ? (
-              <IconButtonAdapter
-                label={labels.fitWidth}
-                icon={<MoveHorizontal size={15} />}
-                unstyled={unstyled}
-                onClick={onFitWidth}
-              />
-            ) : null}
-            {onFitPage ? (
-              <IconButtonAdapter
-                label={labels.fitPage}
-                icon={<Expand size={15} />}
-                unstyled={unstyled}
-                onClick={onFitPage}
-              />
-            ) : null}
-            {onActualSize ? (
-              <IconButtonAdapter
-                label={labels.actualSize}
-                icon={<Scan size={15} />}
-                unstyled={unstyled}
-                onClick={onActualSize}
-              />
-            ) : null}
-          </>
+        {!compact && capabilities?.zoom && onFitPage ? (
+          <IconButtonAdapter
+            label={labels.fitPage}
+            icon={<Expand size={15} />}
+            unstyled={unstyled}
+            onClick={onFitPage}
+          />
         ) : null}
 
         {!compact && capabilities?.rotate && onRotateClockwise ? (

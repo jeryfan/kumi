@@ -607,13 +607,11 @@ export function FileViewer({
     [railMeta.activeItem, railMeta.totalItems]
   )
 
-  const resolvedRailTitle =
-    railMeta.title ?? (plugin?.capabilities?.thumbnails ? 'Pages' : 'Outline')
-  const resolvedRailCount =
-    railMeta.countLabel ??
-    (railMeta.totalItems && railMeta.totalItems > 0
-      ? `${railMeta.activeItem ?? 1} / ${railMeta.totalItems}`
-      : undefined)
+  const resolvedRailTitle = railMeta.title
+  const resolvedRailCount = railMeta.countLabel
+  const hasRailHeading = Boolean(resolvedRailTitle || resolvedRailCount)
+  const railAriaTopic =
+    resolvedRailTitle ?? (plugin?.capabilities?.thumbnails ? 'Pages' : 'Outline')
 
   const liveAnnouncement = effectiveStatus === 'loading' ? labels.loading : ''
 
@@ -700,7 +698,7 @@ export function FileViewer({
               type="button"
               data-slot="rail-trigger"
               data-open={railHoverOpen ? '' : undefined}
-              aria-label={`${labels.showRail}: ${resolvedRailTitle}`}
+              aria-label={`${labels.showRail}: ${railAriaTopic}`}
               aria-expanded={railHoverOpen}
               className={cx(!unstyled && 'kumi-viewer-rail-trigger') || undefined}
               onClick={() => {
@@ -738,18 +736,23 @@ export function FileViewer({
             >
               <div
                 data-slot="rail-chrome"
+                data-minimal={hasRailHeading ? undefined : ''}
                 className={cx(!unstyled && 'kumi-viewer-rail-chrome') || undefined}
               >
-                <div className={cx(!unstyled && 'kumi-viewer-rail-heading') || undefined}>
-                  <span className={cx(!unstyled && 'kumi-viewer-rail-title') || undefined}>
-                    {resolvedRailTitle}
-                  </span>
-                  {resolvedRailCount ? (
-                    <span className={cx(!unstyled && 'kumi-viewer-rail-count') || undefined}>
-                      {resolvedRailCount}
-                    </span>
-                  ) : null}
-                </div>
+                {hasRailHeading ? (
+                  <div className={cx(!unstyled && 'kumi-viewer-rail-heading') || undefined}>
+                    {resolvedRailTitle ? (
+                      <span className={cx(!unstyled && 'kumi-viewer-rail-title') || undefined}>
+                        {resolvedRailTitle}
+                      </span>
+                    ) : null}
+                    {resolvedRailCount ? (
+                      <span className={cx(!unstyled && 'kumi-viewer-rail-count') || undefined}>
+                        {resolvedRailCount}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 <IconButtonAdapter
                   label={railDocked ? labels.undockRail : labels.dockRail}
                   icon={railDocked ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}

@@ -1,12 +1,12 @@
-// PPTX slide deck viewer with optional Web Worker parsing, safe buffer copying, thumbnail rail, speaker notes, find, and fullscreen mode.
+// PPTX slide deck viewer with optional Web Worker parsing, wheel navigation, thumbnail rail, grid view, speaker notes, find, and cinema presentation mode.
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Info,
   LayoutGrid,
   MessageSquareText,
-  Presentation
+  Presentation,
+  X
 } from 'lucide-react'
 import {
   useCallback,
@@ -17,13 +17,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
+import { PortalAdapter } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
   createViewerRegistry,
   FileViewer,
   isAbortError,
-  LightboxOverlay,
   readSourceAsBytes,
   useViewerFindMatch,
   useViewerStageControls,
@@ -82,10 +82,14 @@ interface SlideFindHit {
   readonly localIndex: number
 }
 
+const WHEEL_FLIP_THRESHOLD_PX = 24
+const WHEEL_FLIP_COOLDOWN_MS = 220
+const PRESENTATION_HUD_HIDE_MS = 2500
+
 let nextSlidesWorkerRequestId = 1
 
 /**
- * Standalone PPTX slide deck viewer sharing the full FileViewer chrome, two-stage loading, thumbnails, zoom, find, and fullscreen mode.
+ * Standalone PPTX slide deck viewer sharing the full FileViewer chrome, two-stage loading, thumbnails, zoom, find, and presentation mode.
  */
 export function SlidesViewer({
   source,
@@ -186,6 +190,13 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const stageWrapRef = useRef<HTMLDivElement | null>(null)
   const [stageFitWidth, setStageFitWidth] = useState<number | undefined>(undefined)
+  const zoomRef = useRef(zoom)
+  const slideIndexRef = useRef(slideIndex)
+  const lastWheelFlipRef = useRef(0)
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -272,12 +283,24 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const totalSlides = deck?.slides.length ?? 0
   const safeSlideIndex = totalSlides > 0 ? clamp(slideIndex, 0, totalSlides - 1) : 0
   const currentSlide = deck?.slides[safeSlideIndex] ?? null
+  const deckHasNotes = Boolean(deck?.slides.some((slide) => slide.notes.trim().length > 0))
+
+  useEffect(() => {
+    slideIndexRef.current = safeSlideIndex
+  }, [safeSlideIndex])
 
   useEffect(() => {
     if (totalSlides > 0) {
       onSlideChange?.(safeSlideIndex + 1, totalSlides)
     }
   }, [onSlideChange, safeSlideIndex, totalSlides])
+
+  // Fit page resets stage zoom cleanly back to 1 (2-axis fitted stage).
+  useEffect(() => {
+    if (stageControls.fitRequestKey > 0 && stageControls.fitMode !== 'none') {
+      setZoom(1)
+    }
+  }, [setZoom, stageControls.fitMode, stageControls.fitRequestKey])
 
   const goToSlide = useCallback(
     (nextIndex: number) => {
@@ -288,29 +311,15 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   )
 
   const goPrevious = useCallback(() => {
-    goToSlide(safeSlideIndex - 1)
-  }, [goToSlide, safeSlideIndex])
+    goToSlide(slideIndexRef.current - 1)
+  }, [goToSlide])
 
   const goNext = useCallback(() => {
-    goToSlide(safeSlideIndex + 1)
-  }, [goToSlide, safeSlideIndex])
+    goToSlide(slideIndexRef.current + 1)
+  }, [goToSlide])
 
-  const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
-    () => [
-      {
-        id: 'slides-prev',
-        label: 'Previous slide',
-        icon: <ChevronLeft size={15} />,
-        disabled: totalSlides <= 1 || safeSlideIndex <= 0,
-        onSelect: goPrevious
-      },
-      {
-        id: 'slides-next',
-        label: 'Next slide',
-        icon: <ChevronRight size={15} />,
-        disabled: totalSlides <= 1 || safeSlideIndex >= totalSlides - 1,
-        onSelect: goNext
-      },
+  const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(() => {
+    const actions: ViewerToolbarAction[] = [
       {
         id: 'slides-toggle-grid',
         label: gridView ? 'Single slide view' : 'Grid view',
@@ -320,8 +329,10 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         onSelect: () => {
           setGridView((prev) => !prev)
         }
-      },
-      {
+      }
+    ]
+    if (deckHasNotes || notesOpen) {
+      actions.push({
         id: 'slides-toggle-notes',
         label: notesOpen ? 'Hide speaker notes' : 'Show speaker notes',
         icon: <MessageSquareText size={15} />,
@@ -330,10 +341,10 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         onSelect: () => {
           setNotesOpen((prev) => !prev)
         }
-      }
-    ],
-    [goNext, goPrevious, gridView, notesOpen, safeSlideIndex, totalSlides]
-  )
+      })
+    }
+    return actions
+  }, [deckHasNotes, gridView, notesOpen, totalSlides])
   useViewerToolbarActions(toolbarActions)
 
   const findHits = useMemo<readonly SlideFindHit[]>(
@@ -427,6 +438,39 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     }
   }, [deck, deckAspectRatio, gridView, totalSlides])
 
+  // Mouse wheel navigation between slides when fitted (Ctrl/Cmd + wheel stays reserved for zoom).
+  useEffect(() => {
+    if (gridView || !deck || totalSlides <= 1) {
+      return
+    }
+    const node = stageWrapRef.current
+    if (!node) {
+      return
+    }
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return
+      if (zoomRef.current > 1.02) return
+      if (Math.abs(event.deltaY) < WHEEL_FLIP_THRESHOLD_PX) return
+
+      const now = Date.now()
+      if (now - lastWheelFlipRef.current < WHEEL_FLIP_COOLDOWN_MS) {
+        event.preventDefault()
+        return
+      }
+      lastWheelFlipRef.current = now
+      event.preventDefault()
+      if (event.deltaY > 0) {
+        goNext()
+      } else {
+        goPrevious()
+      }
+    }
+    node.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      node.removeEventListener('wheel', handleWheel)
+    }
+  }, [deck, goNext, goPrevious, gridView, totalSlides])
+
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (isEditableTarget(event.target) || totalSlides <= 1) {
@@ -475,7 +519,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               slideHeightPx={deck.slideHeightPx}
               findQuery=""
               findCaseSensitive={false}
-              fallbackWidth={136}
+              fallbackWidth={118}
               interactive={false}
               unstyled={unstyled}
             />
@@ -513,8 +557,6 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         active={showThumbnails && totalSlides > 0}
         totalItems={totalSlides}
         activeItem={safeSlideIndex + 1}
-        title="Slides"
-        countLabel={totalSlides > 0 ? `${safeSlideIndex + 1} / ${totalSlides}` : undefined}
       >
         <ViewerThumbnailRail
           items={thumbnailItems}
@@ -524,7 +566,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
             setGridView(false)
           }}
           renderThumbnail={renderThumbnailPreview}
-          itemHeight={98}
+          itemHeight={78}
           title="Slides"
           emptyMessage="No slides"
           hideHeader
@@ -611,13 +653,13 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
             ) : (
               <div
                 ref={stageWrapRef}
+                data-slot="slides-stage-wrap"
                 className={cx(!unstyled && 'kumi-slides-stage-wrap') || undefined}
               >
                 <ZoomableStage
                   zoom={zoom}
                   onZoomChange={setZoom}
-                  fitMode={stageControls.fitMode}
-                  fitRequestKey={stageControls.fitRequestKey}
+                  pannable={zoom > 1.02}
                   unstyled={unstyled}
                 >
                   <SlideCanvas
@@ -635,65 +677,26 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               </div>
             )}
 
-            <div
-              data-slot="slides-footer"
-              className={cx(!unstyled && 'kumi-slides-footer') || undefined}
-            >
-              <div className={cx(!unstyled && 'kumi-slides-nav') || undefined}>
-                <button
-                  type="button"
-                  aria-label="Previous slide"
-                  disabled={safeSlideIndex <= 0}
-                  className={cx(!unstyled && 'kumi-slides-nav-btn') || undefined}
-                  onClick={goPrevious}
-                >
-                  <ChevronLeft size={15} aria-hidden="true" />
-                  <span>Prev</span>
-                </button>
-                <span
-                  data-slot="slides-counter"
-                  className={cx(!unstyled && 'kumi-slides-counter') || undefined}
-                >
-                  {`Slide ${safeSlideIndex + 1} / ${totalSlides}`}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Next slide"
-                  disabled={safeSlideIndex >= totalSlides - 1}
-                  className={cx(!unstyled && 'kumi-slides-nav-btn') || undefined}
-                  onClick={goNext}
-                >
-                  <span>Next</span>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                aria-expanded={notesOpen}
-                className={cx(!unstyled && 'kumi-slides-notes-toggle') || undefined}
-                onClick={() => {
-                  setNotesOpen((prev) => !prev)
-                }}
-              >
-                <MessageSquareText size={14} aria-hidden="true" />
-                <span>{notesOpen ? 'Hide notes' : 'Speaker notes'}</span>
-                <ChevronDown
-                  size={13}
-                  aria-hidden="true"
-                  className={cx(!unstyled && 'kumi-slides-notes-chevron') || undefined}
-                />
-              </button>
-            </div>
-
             {notesOpen ? (
               <section
                 aria-label="Speaker notes"
                 data-slot="slides-notes"
                 className={cx(!unstyled && 'kumi-slides-notes') || undefined}
               >
-                <div className={cx(!unstyled && 'kumi-slides-notes-heading') || undefined}>
-                  Speaker notes
+                <div className={cx(!unstyled && 'kumi-slides-notes-header') || undefined}>
+                  <span className={cx(!unstyled && 'kumi-slides-notes-heading') || undefined}>
+                    Speaker notes
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close speaker notes"
+                    className={cx(!unstyled && 'kumi-slides-notes-close') || undefined}
+                    onClick={() => {
+                      setNotesOpen(false)
+                    }}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
                 </div>
                 {currentSlide.notes.length > 0 ? (
                   <p className={cx(!unstyled && 'kumi-slides-notes-body') || undefined}>
@@ -712,63 +715,277 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               </section>
             ) : null}
 
-            <LightboxOverlay
-              open={stageControls.fullscreenOpen}
-              onOpenChange={stageControls.setFullscreenOpen}
-              title={`${resource.name} — Slide ${safeSlideIndex + 1} / ${totalSlides}`}
-              zoom={zoom}
-              onZoomChange={setZoom}
-              labels={labels}
-              unstyled={unstyled}
-            >
-              <div
-                data-slot="slides-fullscreen"
-                className={cx(!unstyled && 'kumi-slides-fullscreen') || undefined}
-                onKeyDown={handleKeyDown}
-              >
-                <SlideCanvas
-                  slide={currentSlide}
-                  slideWidthPx={deck.slideWidthPx}
-                  slideHeightPx={deck.slideHeightPx}
-                  aspectRatio={deck.aspectRatio}
-                  imageUrls={imageUrls}
-                  findQuery={findQuery}
-                  findCaseSensitive={findCaseSensitive}
-                  unstyled={unstyled}
-                />
-                {totalSlides > 1 ? (
-                  <div className={cx(!unstyled && 'kumi-slides-fullscreen-nav') || undefined}>
-                    <button
-                      type="button"
-                      aria-label="Previous slide in presentation"
-                      disabled={safeSlideIndex <= 0}
-                      className={cx(!unstyled && 'kumi-slides-nav-btn') || undefined}
-                      onClick={goPrevious}
-                    >
-                      <ChevronLeft size={15} aria-hidden="true" />
-                      <span>Prev</span>
-                    </button>
-                    <span className={cx(!unstyled && 'kumi-slides-counter') || undefined}>
-                      {`${safeSlideIndex + 1} / ${totalSlides}`}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Next slide in presentation"
-                      disabled={safeSlideIndex >= totalSlides - 1}
-                      className={cx(!unstyled && 'kumi-slides-nav-btn') || undefined}
-                      onClick={goNext}
-                    >
-                      <span>Next</span>
-                      <ChevronRight size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            </LightboxOverlay>
+            {stageControls.fullscreenOpen ? (
+              <SlidesPresentationOverlay
+                deck={deck}
+                activeIndex={safeSlideIndex}
+                title={resource.name}
+                imageUrls={imageUrls}
+                exitLabel={labels.exitFullscreen}
+                unstyled={unstyled}
+                onSelectIndex={goToSlide}
+                onExit={() => {
+                  stageControls.setFullscreenOpen(false)
+                }}
+              />
+            ) : null}
           </>
         )}
       </div>
     </>
+  )
+}
+
+interface SlidesPresentationOverlayProps {
+  readonly deck: ParsedPresentation
+  readonly activeIndex: number
+  readonly title: string
+  readonly imageUrls: ReadonlyMap<string, string>
+  readonly exitLabel: string
+  readonly unstyled: boolean
+  readonly onSelectIndex: (index: number) => void
+  readonly onExit: () => void
+}
+
+function SlidesPresentationOverlay({
+  deck,
+  activeIndex,
+  title,
+  imageUrls,
+  exitLabel,
+  unstyled,
+  onSelectIndex,
+  onExit
+}: SlidesPresentationOverlayProps): ReactNode {
+  const overlayRef = useRef<HTMLDivElement | null>(null)
+  const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastWheelRef = useRef(0)
+  const [hudVisible, setHudVisible] = useState(true)
+  const [canvasWidth, setCanvasWidth] = useState<number | undefined>(undefined)
+
+  const totalSlides = deck.slides.length
+  const safeIndex = totalSlides > 0 ? clamp(activeIndex, 0, totalSlides - 1) : 0
+  const currentSlide = deck.slides[safeIndex] ?? null
+  const canGoPrev = safeIndex > 0
+  const canGoNext = safeIndex < totalSlides - 1
+
+  const bumpHud = useCallback(() => {
+    setHudVisible(true)
+    if (hudTimerRef.current !== null) {
+      clearTimeout(hudTimerRef.current)
+    }
+    hudTimerRef.current = setTimeout(() => {
+      hudTimerRef.current = null
+      setHudVisible(false)
+    }, PRESENTATION_HUD_HIDE_MS)
+  }, [])
+
+  const stepSlide = useCallback(
+    (delta: number) => {
+      if (totalSlides <= 0) return
+      onSelectIndex(clamp(safeIndex + delta, 0, totalSlides - 1))
+      bumpHud()
+    },
+    [bumpHud, onSelectIndex, safeIndex, totalSlides]
+  )
+
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    overlayRef.current?.focus({ preventScroll: true })
+    bumpHud()
+    return () => {
+      if (hudTimerRef.current !== null) {
+        clearTimeout(hudTimerRef.current)
+        hudTimerRef.current = null
+      }
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true })
+      }
+    }
+  }, [bumpHud])
+
+  useEffect(() => {
+    const node = overlayRef.current
+    if (!node) return
+    const measure = () => {
+      const availW = node.clientWidth - 48
+      const availH = node.clientHeight - 48
+      if (availW <= 0 || availH <= 0) return
+      const next = Math.max(240, Math.floor(Math.min(availW, availH * deck.aspectRatio)))
+      setCanvasWidth((prev) => (prev === next ? prev : next))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+    }
+  }, [deck.aspectRatio])
+
+  useEffect(() => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onExit()
+        return
+      }
+      if (
+        event.key === ' ' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowDown' ||
+        event.key === 'PageDown'
+      ) {
+        if (
+          event.key === ' ' &&
+          event.target instanceof HTMLElement &&
+          event.target.closest('button')
+        ) {
+          return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        stepSlide(1)
+        return
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepSlide(-1)
+        return
+      }
+      if (event.key === 'Home') {
+        event.preventDefault()
+        event.stopPropagation()
+        onSelectIndex(0)
+        bumpHud()
+        return
+      }
+      if (event.key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        onSelectIndex(Math.max(0, totalSlides - 1))
+        bumpHud()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [bumpHud, onExit, onSelectIndex, stepSlide, totalSlides])
+
+  useEffect(() => {
+    const node = overlayRef.current
+    if (!node || totalSlides <= 1) return
+    const handleWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < WHEEL_FLIP_THRESHOLD_PX) return
+      event.preventDefault()
+      const now = Date.now()
+      if (now - lastWheelRef.current < WHEEL_FLIP_COOLDOWN_MS) return
+      lastWheelRef.current = now
+      stepSlide(event.deltaY > 0 ? 1 : -1)
+    }
+    node.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      node.removeEventListener('wheel', handleWheel)
+    }
+  }, [stepSlide, totalSlides])
+
+  if (!currentSlide) return null
+
+  return (
+    <PortalAdapter>
+      <div
+        ref={overlayRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        data-kumi-scope={unstyled ? undefined : ''}
+        data-slot="slides-presentation-overlay"
+        className={cx(!unstyled && 'kumi-slides-presentation-overlay') || undefined}
+        onPointerMove={bumpHud}
+        onClick={(event) => {
+          const target = event.target
+          if (target instanceof Element && target.closest('button, a') !== null) {
+            return
+          }
+          if (canGoNext) {
+            stepSlide(1)
+          }
+        }}
+      >
+        <div className={cx(!unstyled && 'kumi-slides-presentation-stage') || undefined}>
+          <SlideCanvas
+            slide={currentSlide}
+            slideWidthPx={deck.slideWidthPx}
+            slideHeightPx={deck.slideHeightPx}
+            aspectRatio={deck.aspectRatio}
+            canvasWidth={canvasWidth}
+            imageUrls={imageUrls}
+            findQuery=""
+            findCaseSensitive={false}
+            unstyled={unstyled}
+          />
+        </div>
+
+        <div
+          data-slot="slides-presentation-hud"
+          data-visible={hudVisible ? 'true' : 'false'}
+          className={cx(!unstyled && 'kumi-slides-presentation-hud') || undefined}
+          onClick={(event) => {
+            event.stopPropagation()
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Previous slide in presentation"
+            disabled={!canGoPrev}
+            className={cx(!unstyled && 'kumi-slides-presentation-hud-btn') || undefined}
+            onClick={() => {
+              stepSlide(-1)
+            }}
+          >
+            <ChevronLeft size={15} aria-hidden="true" />
+          </button>
+
+          <span
+            data-slot="slides-presentation-counter"
+            className={cx(!unstyled && 'kumi-slides-presentation-counter') || undefined}
+          >
+            {`${safeIndex + 1} / ${totalSlides}`}
+          </span>
+
+          <button
+            type="button"
+            aria-label="Next slide in presentation"
+            disabled={!canGoNext}
+            className={cx(!unstyled && 'kumi-slides-presentation-hud-btn') || undefined}
+            onClick={() => {
+              stepSlide(1)
+            }}
+          >
+            <ChevronRight size={15} aria-hidden="true" />
+          </button>
+
+          <span
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-slides-presentation-hud-divider') || undefined}
+          />
+
+          <button
+            type="button"
+            aria-label={exitLabel}
+            className={cx(!unstyled && 'kumi-slides-presentation-hud-btn') || undefined}
+            onClick={onExit}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </PortalAdapter>
   )
 }
 

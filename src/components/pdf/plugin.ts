@@ -24,7 +24,6 @@ export function pdfViewerPlugin(options: PdfViewerPluginOptions = {}): ViewerPlu
       zoom: true,
       rotate: true,
       find: true,
-      outline: options.showOutline ?? true,
       thumbnails: options.showThumbnails ?? true,
       fullscreen: true
     },

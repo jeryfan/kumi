@@ -217,7 +217,7 @@ describe('PdfViewer', () => {
     })
   })
 
-  it('renders virtualized multi-page canvases + text layers and navigates via toolbar and page input', async () => {
+  it('renders virtualized multi-page canvases + text layers and navigates via toolbar and keyboard without page-bar chrome', async () => {
     const pages: MockPageSpec[] = Array.from({ length: 12 }, (_, idx) => ({
       textItems: [{ str: `Content for page ${idx + 1}` }]
     }))
@@ -243,6 +243,7 @@ describe('PdfViewer', () => {
     const mountedPages = container.querySelectorAll('[data-slot="pdf-page"]')
     expect(mountedPages.length).toBeLessThanOrEqual(3)
     expect(container.querySelector('.kumi-pdf-text-layer')).not.toBeNull()
+    expect(container.querySelector('[data-slot="pdf-page-bar"]')).toBeNull()
     expect(onPageChange).toHaveBeenLastCalledWith(1, 12)
 
     // Navigate via toolbar Next page action.
@@ -251,20 +252,21 @@ describe('PdfViewer', () => {
       expect(onPageChange).toHaveBeenLastCalledWith(2, 12)
     })
 
-    // Navigate via direct page input.
-    const pageInput = screen.getByRole('spinbutton', { name: 'Page number' })
-    fireEvent.change(pageInput, { target: { value: '9' } })
-    fireEvent.keyDown(pageInput, { key: 'Enter' })
-
+    // Navigate via End / Home / Previous page keys & toolbar buttons.
+    const pdfViewport = container.querySelector('[data-slot="pdf-viewer"]')
+    expect(pdfViewport).not.toBeNull()
+    if (pdfViewport) {
+      fireEvent.keyDown(pdfViewport, { key: 'End' })
+    }
     await waitFor(() => {
-      expect(onPageChange).toHaveBeenLastCalledWith(9, 12)
-      expect(screen.getByText('Content for page 9')).toBeTruthy()
+      expect(onPageChange).toHaveBeenLastCalledWith(12, 12)
+      expect(screen.getByText('Content for page 12')).toBeTruthy()
     })
 
-    // Previous page button steps back to page 8.
+    // Previous page button steps back to page 11.
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
     await waitFor(() => {
-      expect(onPageChange).toHaveBeenLastCalledWith(8, 12)
+      expect(onPageChange).toHaveBeenLastCalledWith(11, 12)
     })
   })
 
@@ -317,25 +319,18 @@ describe('PdfViewer', () => {
     expect(activeMarkPage3?.textContent).toBe('Kumi')
   })
 
-  it('integrates ViewerThumbnailRail and ViewerOutlineRail with destination page navigation', async () => {
+  it('opens thumbnails-only floating rail via left-edge ticks without Outline tabs or redundant header counts', async () => {
     const session = createMockPdfSession({
       pages: [
         { textItems: [{ str: 'Cover page' }] },
         { textItems: [{ str: 'Chapter One' }] },
         { textItems: [{ str: 'Chapter Two' }] }
-      ],
-      outline: [
-        { title: 'Chapter One', dest: [{ num: 1, gen: 0 }] },
-        { title: 'Chapter Two', dest: 'dest-ch2' }
-      ],
-      namedDestinations: {
-        'dest-ch2': [{ num: 2, gen: 0 }]
-      }
+      ]
     })
     pdfMocks.getDocument.mockReturnValue(session.loadingTask)
 
     const onPageChange = vi.fn()
-    render(
+    const { container } = render(
       <PdfViewer
         source={{ kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) }}
         name="book.pdf"
@@ -348,26 +343,23 @@ describe('PdfViewer', () => {
       expect(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' })).toBeTruthy()
     })
 
-    // Click left-edge tick strip to open the floating Pages/Outline drawer.
+    // No left-of-filename toolbar toggle button and no Fit width / Actual size buttons.
+    expect(screen.queryByRole('button', { name: 'Toggle thumbnails' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Fit width' })).toBeNull()
+
+    // Click left-edge tick strip to open the minimal thumbnails-only drawer.
     fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' }))
     await waitFor(() => {
       expect(screen.getByRole('navigation', { name: 'Pages' })).toBeTruthy()
     })
+    expect(screen.queryByRole('tab', { name: 'Outline' })).toBeNull()
+    expect(screen.queryByText(/Pages \d+ \/ \d+/)).toBeNull()
+    expect(container.querySelector('.kumi-viewer-rail-chrome[data-minimal]')).not.toBeNull()
 
     // Click page 2 thumbnail in ViewerThumbnailRail.
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
     await waitFor(() => {
       expect(onPageChange).toHaveBeenLastCalledWith(2, 3)
-    })
-
-    // Switch rail tab to Outline and click bookmark pointing to named destination on page 3.
-    fireEvent.click(screen.getByRole('tab', { name: 'Outline' }))
-    const outlineNav = await screen.findByRole('navigation', { name: 'Outline' })
-    expect(outlineNav.textContent).toContain('Chapter Two')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Chapter Two' }))
-    await waitFor(() => {
-      expect(onPageChange).toHaveBeenLastCalledWith(3, 3)
     })
   })
 
@@ -417,7 +409,6 @@ describe('PdfViewer', () => {
       zoom: true,
       rotate: true,
       find: true,
-      outline: true,
       thumbnails: true,
       fullscreen: true
     })
@@ -522,17 +513,16 @@ describe('PdfViewer', () => {
     expect(container.querySelector('[data-slot="pdf-text-layer"]')).not.toBeNull()
   })
 
-  it('defers off-screen page text extraction until Find is opened and supports ArrowRight/ArrowLeft on rail tablist', async () => {
+  it('defers off-screen page text extraction until Find is opened and fits a single page on Fit page', async () => {
     const pages: MockPageSpec[] = Array.from({ length: 10 }, (_, idx) => ({
+      width: 600,
+      height: 800,
       textItems: [{ str: idx === 9 ? 'SecretPageTenTerm' : `Page ${idx + 1} text` }]
     }))
-    const session = createMockPdfSession({
-      pages,
-      outline: [{ title: 'Appendix', dest: [{ num: 9, gen: 0 }] }]
-    })
+    const session = createMockPdfSession({ pages })
     pdfMocks.getDocument.mockReturnValue(session.loadingTask)
 
-    render(
+    const { container } = render(
       <PdfViewer
         source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
         name="long.pdf"
@@ -548,18 +538,24 @@ describe('PdfViewer', () => {
     // Off-screen page 10 must not be indexed before Find is opened.
     expect(session.pageProxies[9]?.getTextContent).not.toHaveBeenCalled()
 
-    // Dock the rail via toolbar toggle, then switch between Pages and Outline with ArrowRight / ArrowLeft.
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle thumbnails' }))
-    const pagesTab = screen.getByRole('tab', { name: 'Pages' })
-    const outlineTab = screen.getByRole('tab', { name: 'Outline' })
-    pagesTab.focus()
-    fireEvent.keyDown(pagesTab, { key: 'ArrowRight' })
-    expect(outlineTab.getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(outlineTab)
+    // Fit page computes ratio against ONE 600x800 page (never shrinking the 10-page stack).
+    const scrollViewport = container.querySelector('.kumi-pdf-scroll-viewport')
+    expect(scrollViewport).not.toBeNull()
+    if (scrollViewport) {
+      vi.spyOn(scrollViewport, 'clientWidth', 'get').mockReturnValue(900)
+      vi.spyOn(scrollViewport, 'clientHeight', 'get').mockReturnValue(600)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+    await waitFor(() => {
+      // 600 / 800 = 75% (rather than 600 / 8000 = 8%!)
+      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('75%')
+    })
 
-    fireEvent.keyDown(outlineTab, { key: 'ArrowLeft' })
-    expect(pagesTab.getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(pagesTab)
+    // Clicking the zoom percentage button resets cleanly to 100%.
+    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+    })
 
     // Opening Find lazily triggers indexing across off-screen pages including page 10.
     fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
