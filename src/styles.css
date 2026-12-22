@@ -3,6 +3,7 @@
 @import './base.css';
 @import './components/tab-group/tab-group.css';
 @import './components/panel-group/panel-group.css';
+@import './components/workbench/workbench.css';
 @import './components/viewer/viewer.css';
 @import './components/markdown/markdown.css';
 @import './components/mermaid/mermaid.css';

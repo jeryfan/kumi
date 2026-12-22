@@ -12,6 +12,7 @@ export interface TooltipAdapterProps {
   readonly label: ReactNode
   readonly children: ReactElement
   readonly container?: AdapterPortalContainer
+  readonly side?: 'top' | 'bottom' | 'left' | 'right' | 'inline-start' | 'inline-end'
   readonly sideOffset?: number
   readonly unstyled?: boolean
   readonly popupClassName?: string
@@ -21,6 +22,7 @@ export function TooltipAdapter({
   label,
   children,
   container,
+  side,
   sideOffset = 6,
   unstyled = false,
   popupClassName
@@ -34,6 +36,7 @@ export function TooltipAdapter({
       <Tooltip.Portal container={portalTarget}>
         <Tooltip.Positioner
           positionMethod="fixed"
+          side={side}
           sideOffset={sideOffset}
           data-kumi-scope={unstyled ? undefined : ''}
           className={cx(!unstyled && 'kumi-tooltip-positioner')}

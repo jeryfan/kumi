@@ -64,6 +64,7 @@ export const VALID_DOMAINS = new Set(['shell', 'viewers', 'editors', 'ai'])
 export const COMPONENT_DOMAINS = new Map([
   ['tab-group', 'shell'],
   ['panel-group', 'shell'],
+  ['workbench', 'shell'],
   ['viewer', 'viewers'],
   ['markdown', 'viewers'],
   ['mermaid', 'viewers'],

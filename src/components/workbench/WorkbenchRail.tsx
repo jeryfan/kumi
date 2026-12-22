@@ -1,0 +1,219 @@
+// Vertical icon navigation rail with controlled/uncontrolled active item, roving keyboard navigation, tooltips, and footer slot.
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { TooltipAdapter } from '../../adapters/index.js'
+import { cx } from '../../utils/index.js'
+import { useWorkbenchContext } from './context.js'
+import type { WorkbenchRailItem, WorkbenchRailProps } from './types.js'
+
+const DEFAULT_RAIL_LABEL = 'Primary navigation'
+
+function findFirstEnabledId(items: readonly WorkbenchRailItem[]): string | null {
+  return items.find((item) => !item.disabled)?.id ?? null
+}
+
+function findNextEnabledIndex(
+  items: readonly WorkbenchRailItem[],
+  startIndex: number,
+  step: 1 | -1
+): number {
+  const count = items.length
+  if (count === 0) return -1
+  for (let offset = 1; offset <= count; offset += 1) {
+    const candidate = (startIndex + offset * step + count) % count
+    if (!items[candidate]?.disabled) {
+      return candidate
+    }
+  }
+  return -1
+}
+
+export function WorkbenchRail({
+  items,
+  activeId: controlledActiveId,
+  defaultActiveId,
+  onActiveIdChange,
+  header,
+  footer,
+  showTooltips = true,
+  ariaLabel = DEFAULT_RAIL_LABEL,
+  unstyled: propUnstyled,
+  className,
+  classNames,
+  ref,
+  ...rest
+}: WorkbenchRailProps): ReactNode {
+  const shellContext = useWorkbenchContext()
+  const unstyled = propUnstyled ?? shellContext.unstyled
+
+  const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string | null>(() => {
+    if (defaultActiveId !== undefined) return defaultActiveId
+    return findFirstEnabledId(items)
+  })
+
+  const currentActiveId =
+    controlledActiveId !== undefined ? controlledActiveId : uncontrolledActiveId
+
+  const focusableId = useMemo<string | null>(() => {
+    if (currentActiveId !== null) {
+      const activeMatch = items.find((item) => item.id === currentActiveId && !item.disabled)
+      if (activeMatch) return activeMatch.id
+    }
+    return findFirstEnabledId(items)
+  }, [currentActiveId, items])
+
+  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+
+  const selectItem = useCallback(
+    (id: string) => {
+      if (controlledActiveId === undefined) {
+        setUncontrolledActiveId(id)
+      }
+      onActiveIdChange?.(id)
+    },
+    [controlledActiveId, onActiveIdChange]
+  )
+
+  const handleItemKeyDown = useCallback(
+    (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+      let targetIndex = -1
+      switch (event.key) {
+        case 'ArrowDown':
+          targetIndex = findNextEnabledIndex(items, index, 1)
+          break
+        case 'ArrowUp':
+          targetIndex = findNextEnabledIndex(items, index, -1)
+          break
+        case 'Home':
+          targetIndex = items.findIndex((item) => !item.disabled)
+          break
+        case 'End':
+          for (let i = items.length - 1; i >= 0; i -= 1) {
+            if (!items[i]?.disabled) {
+              targetIndex = i
+              break
+            }
+          }
+          break
+        default:
+          return
+      }
+
+      if (targetIndex < 0) return
+      const targetItem = items[targetIndex]
+      if (!targetItem) return
+
+      event.preventDefault()
+      buttonRefs.current.get(targetItem.id)?.focus()
+      selectItem(targetItem.id)
+    },
+    [items, selectItem]
+  )
+
+  return (
+    <nav
+      {...rest}
+      ref={ref}
+      aria-label={ariaLabel}
+      data-kumi-scope={unstyled ? undefined : ''}
+      data-slot="rail"
+      className={cx(!unstyled && 'kumi-workbench-rail', className, classNames?.root) || undefined}
+    >
+      {header ? (
+        <div
+          data-slot="rail-header"
+          className={cx(!unstyled && 'kumi-workbench-rail-header', classNames?.header) || undefined}
+        >
+          {header}
+        </div>
+      ) : null}
+
+      <div
+        data-slot="rail-nav"
+        className={cx(!unstyled && 'kumi-workbench-rail-nav', classNames?.nav) || undefined}
+      >
+        {items.map((item, index) => {
+          const isActive = item.id === currentActiveId
+          const isFocusable = item.id === focusableId
+          const button = (
+            <button
+              key={item.id}
+              ref={(node) => {
+                if (node) {
+                  buttonRefs.current.set(item.id, node)
+                } else {
+                  buttonRefs.current.delete(item.id)
+                }
+              }}
+              type="button"
+              disabled={item.disabled}
+              tabIndex={item.disabled ? -1 : isFocusable ? 0 : -1}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
+              title={showTooltips ? undefined : (item.title ?? item.label)}
+              data-slot="rail-item"
+              data-item-id={item.id}
+              data-active={isActive ? '' : undefined}
+              data-disabled={item.disabled ? '' : undefined}
+              className={cx(!unstyled && 'kumi-workbench-rail-item', classNames?.item) || undefined}
+              onClick={() => {
+                if (!item.disabled) {
+                  selectItem(item.id)
+                }
+              }}
+              onKeyDown={(event) => {
+                handleItemKeyDown(index, event)
+              }}
+            >
+              <span
+                aria-hidden="true"
+                data-slot="rail-item-icon"
+                className={
+                  cx(!unstyled && 'kumi-workbench-rail-item-icon', classNames?.itemIcon) ||
+                  undefined
+                }
+              >
+                {item.icon}
+              </span>
+              {item.badge !== undefined && item.badge !== null ? (
+                <span
+                  data-slot="rail-item-badge"
+                  className={
+                    cx(!unstyled && 'kumi-workbench-rail-item-badge', classNames?.itemBadge) ||
+                    undefined
+                  }
+                >
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          )
+
+          if (showTooltips && !item.disabled) {
+            return (
+              <TooltipAdapter
+                key={item.id}
+                label={item.title ?? item.label}
+                side="inline-end"
+                sideOffset={8}
+                unstyled={unstyled}
+              >
+                {button}
+              </TooltipAdapter>
+            )
+          }
+
+          return button
+        })}
+      </div>
+
+      {footer ? (
+        <div
+          data-slot="rail-footer"
+          className={cx(!unstyled && 'kumi-workbench-rail-footer', classNames?.footer) || undefined}
+        >
+          {footer}
+        </div>
+      ) : null}
+    </nav>
+  )
+}

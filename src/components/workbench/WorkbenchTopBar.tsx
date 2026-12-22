@@ -1,0 +1,60 @@
+// Unified workbench top chrome header with leading, center (e.g. detached TabGroup.Bar), and trailing slots plus optional desktop drag region.
+import type { ReactNode } from 'react'
+import { cx } from '../../utils/index.js'
+import { useWorkbenchContext } from './context.js'
+import type { WorkbenchTopBarProps } from './types.js'
+
+export function WorkbenchTopBar({
+  leading,
+  center,
+  trailing,
+  windowDragRegion = false,
+  unstyled: propUnstyled,
+  className,
+  classNames,
+  ref,
+  ...rest
+}: WorkbenchTopBarProps): ReactNode {
+  const shellContext = useWorkbenchContext()
+  const unstyled = propUnstyled ?? shellContext.unstyled
+
+  return (
+    <header
+      {...rest}
+      ref={ref}
+      data-kumi-scope={unstyled ? undefined : ''}
+      data-slot="top-bar"
+      data-drag-region={windowDragRegion ? '' : undefined}
+      className={cx(!unstyled && 'kumi-workbench-topbar', className, classNames?.root) || undefined}
+    >
+      {leading !== undefined && leading !== null ? (
+        <div
+          data-slot="top-bar-leading"
+          className={
+            cx(!unstyled && 'kumi-workbench-topbar-leading', classNames?.leading) || undefined
+          }
+        >
+          {leading}
+        </div>
+      ) : null}
+
+      <div
+        data-slot="top-bar-center"
+        className={cx(!unstyled && 'kumi-workbench-topbar-center', classNames?.center) || undefined}
+      >
+        {center}
+      </div>
+
+      {trailing !== undefined && trailing !== null ? (
+        <div
+          data-slot="top-bar-trailing"
+          className={
+            cx(!unstyled && 'kumi-workbench-topbar-trailing', classNames?.trailing) || undefined
+          }
+        >
+          {trailing}
+        </div>
+      ) : null}
+    </header>
+  )
+}

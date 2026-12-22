@@ -44,6 +44,11 @@
       "import": "./dist/components/panel-group/index.js"
     },
     "./panel-group.css": "./src/components/panel-group/panel-group.css",
+    "./workbench": {
+      "types": "./dist/components/workbench/index.d.ts",
+      "import": "./dist/components/workbench/index.js"
+    },
+    "./workbench.css": "./src/components/workbench/workbench.css",
     "./viewer": {
       "types": "./dist/components/viewer/index.d.ts",
       "import": "./dist/components/viewer/index.js"

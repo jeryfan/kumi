@@ -18,7 +18,7 @@
       └── ai               AI 交互表面
 ```
 
-> `src/components/` 已落地 11 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域（`tab-group`、`panel-group`）与 `viewers` 域（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
+> `src/components/` 已落地 12 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域（`tab-group`、`panel-group`、`workbench`）与 `viewers` 域（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
 
 ### 依赖矩阵
 
