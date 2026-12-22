@@ -5,6 +5,7 @@ import {
   createTabRegistry,
   TabGroup,
   type TabActionsButtonMode,
+  type TabCloseButtonVisibility,
   type TabStatus
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar, TabGroupDndProvider } from '@jeryfan/kumi/tab-group/dnd'
@@ -22,6 +23,8 @@ export function TabGroupShowcase(): ReactNode {
   const [scenario, setScenario] = useState<ScenarioId>('desktop')
   const [contextMenuEnabled, setContextMenuEnabled] = useState(true)
   const [actionsButton, setActionsButton] = useState<TabActionsButtonMode>('auto')
+  const [closeButtonVisibility, setCloseButtonVisibility] =
+    useState<TabCloseButtonVisibility>('auto')
   const [enableDnd, setEnableDnd] = useState(true)
   const [loadingOverlay, setLoadingOverlay] = useState(false)
   const [modalOpen, setModalOpen] = useState(true)
@@ -198,6 +201,23 @@ export function TabGroupShowcase(): ReactNode {
             </select>
           </label>
           <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
+            closeButton:
+            <select
+              aria-label="closeButtonVisibility"
+              value={closeButtonVisibility}
+              onChange={(e) => {
+                // Why: Select options are strictly the four TabCloseButtonVisibility literal values.
+                setCloseButtonVisibility(e.target.value as TabCloseButtonVisibility)
+              }}
+              className="rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 py-0.5 text-kumi-fg"
+            >
+              <option value="auto">auto</option>
+              <option value="always">always</option>
+              <option value="active">active</option>
+              <option value="hover">hover</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1 text-kumi-fg-muted">
             <input
               type="checkbox"
               checked={enableDnd}
@@ -227,6 +247,7 @@ export function TabGroupShowcase(): ReactNode {
                     windowDragRegion
                     contextMenu={contextMenuEnabled}
                     actionsButton={actionsButton}
+                    closeButtonVisibility={closeButtonVisibility}
                     onNewTab={openDesktopTab}
                     leading={
                       <span className="px-2 text-[11px] font-semibold tracking-wide text-kumi-fg-muted">
@@ -250,6 +271,7 @@ export function TabGroupShowcase(): ReactNode {
                     windowDragRegion
                     contextMenu={contextMenuEnabled}
                     actionsButton={actionsButton}
+                    closeButtonVisibility={closeButtonVisibility}
                     onNewTab={openDesktopTab}
                     leading={
                       <span className="px-2 text-[11px] font-semibold tracking-wide text-kumi-fg-muted">
@@ -318,6 +340,7 @@ export function TabGroupShowcase(): ReactNode {
                 barVisibility="multiple"
                 contextMenu={contextMenuEnabled}
                 actionsButton={actionsButton}
+                closeButtonVisibility={closeButtonVisibility}
                 onEmpty={() => {
                   setModalOpen(false)
                   setModalEmptyNotice(true)
@@ -369,6 +392,7 @@ export function TabGroupShowcase(): ReactNode {
               loadingOverlay={loadingOverlay}
               contextMenu={contextMenuEnabled}
               actionsButton={actionsButton}
+              closeButtonVisibility={closeButtonVisibility}
               onNewTab={openDesktopTab}
               className="min-h-0 flex-1"
             />

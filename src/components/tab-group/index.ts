@@ -14,6 +14,7 @@ export type {
   SortableTabBarProps,
   TabActionsButtonMode,
   TabBarVisibility,
+  TabCloseButtonVisibility,
   TabController,
   TabControllerHandle,
   TabControllerSnapshot,

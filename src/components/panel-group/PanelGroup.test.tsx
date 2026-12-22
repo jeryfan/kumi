@@ -1043,4 +1043,48 @@ describe('PanelGroup — Phase 3 Drag Docking, Tear-out, External Drop & Respons
     fireEvent.click(screen.getByRole('button', { name: 'More panel actions' }))
     expect(await screen.findByText('Split panel')).toBeTruthy()
   })
+
+  it('supports closeButtonVisibility (auto default, always, active, hover) on grouped panel header tabs', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'grouped',
+        activeItemId: 'a',
+        items: [
+          { id: 'a', title: 'Item A' },
+          { id: 'b', title: 'Item B' }
+        ]
+      }
+    })
+
+    const { container, rerender } = render(
+      <PanelGroup
+        controller={ctrl}
+        headerMode="always"
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+
+    expect(
+      container.querySelector('[data-slot="panel-header"]')?.getAttribute('data-close-visibility')
+    ).toBe('auto')
+
+    rerender(
+      <PanelGroup
+        controller={ctrl}
+        headerMode="always"
+        closeButtonVisibility="active"
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+    expect(
+      container.querySelector('[data-slot="panel-header"]')?.getAttribute('data-close-visibility')
+    ).toBe('active')
+
+    const tabA = container.querySelector('[data-slot="panel-tab"][data-item-id="a"]')
+    const tabB = container.querySelector('[data-slot="panel-tab"][data-item-id="b"]')
+    expect(tabA?.querySelector('button')?.hasAttribute('disabled')).toBe(false)
+    expect(tabB?.querySelector('button')?.getAttribute('aria-hidden')).toBe('true')
+    expect(tabB?.querySelector('button')?.hasAttribute('disabled')).toBe(true)
+  })
 })

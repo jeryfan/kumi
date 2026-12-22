@@ -926,4 +926,55 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
       expect(onCloseMany).toHaveBeenCalledWith(['b'])
     })
   })
+
+  it('supports closeButtonVisibility modes (auto default, always, active, hover) and keeps dirty dot visible on inactive tabs in active mode', () => {
+    const items = [
+      { id: 't1', title: 'Active Tab' },
+      { id: 't2', title: 'Inactive Clean' },
+      { id: 't3', title: 'Inactive Dirty', dirty: true }
+    ]
+
+    // Default mode is "auto"
+    const { container, rerender } = render(
+      <TabGroup items={items} activeId="t1" onClose={vi.fn()} />
+    )
+    expect(
+      container.querySelector('[data-slot="bar"]')?.getAttribute('data-close-visibility')
+    ).toBe('auto')
+    expect(screen.getByRole('button', { name: 'Close Active Tab' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Close Inactive Clean' })).toBeTruthy()
+
+    // In "active" mode, only the active tab's close button is interactive; inactive dirty tab shows a non-interactive dirty dot.
+    rerender(
+      <TabGroup items={items} activeId="t1" closeButtonVisibility="active" onClose={vi.fn()} />
+    )
+    expect(
+      container.querySelector('[data-slot="bar"]')?.getAttribute('data-close-visibility')
+    ).toBe('active')
+    const activeCloseBtn = screen.getByRole('button', { name: 'Close Active Tab' })
+    expect(activeCloseBtn.hasAttribute('disabled')).toBe(false)
+
+    const inactiveTab = screen.getByRole('tab', { name: 'Inactive Clean' })
+    const inactiveCloseBtn = inactiveTab.querySelector('[data-slot="tabClose"]')
+    expect(inactiveCloseBtn?.getAttribute('aria-hidden')).toBe('true')
+    expect(inactiveCloseBtn?.hasAttribute('disabled')).toBe(true)
+
+    const dirtyTab = screen.getByRole('tab', { name: 'Inactive Dirty' })
+    expect(dirtyTab.querySelector('[data-slot="dirty-dot"]')).not.toBeNull()
+
+    // "always" and "hover" propagate data-close-visibility accurately
+    rerender(
+      <TabGroup items={items} activeId="t1" closeButtonVisibility="hover" onClose={vi.fn()} />
+    )
+    expect(
+      container.querySelector('[data-slot="bar"]')?.getAttribute('data-close-visibility')
+    ).toBe('hover')
+
+    rerender(
+      <TabGroup items={items} activeId="t1" closeButtonVisibility="always" onClose={vi.fn()} />
+    )
+    expect(
+      container.querySelector('[data-slot="bar"]')?.getAttribute('data-close-visibility')
+    ).toBe('always')
+  })
 })

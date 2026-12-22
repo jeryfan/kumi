@@ -246,6 +246,8 @@
     .kumi-tab:not([data-pinned]) {
     flex: 0 1 180px;
     min-width: 56px;
+    container-type: inline-size;
+    container-name: kumi-tab;
   }
 
   .kumi-tab-bar[data-orientation='vertical'] .kumi-tab {
@@ -480,7 +482,8 @@
     cursor: pointer;
     transition:
       background-color 100ms ease,
-      color 100ms ease;
+      color 100ms ease,
+      opacity 120ms ease;
   }
 
   .kumi-tab-close:hover {
@@ -514,6 +517,97 @@
   .kumi-tab[data-dirty] .kumi-tab-close:hover .kumi-tab-close-icon,
   .kumi-tab[data-dirty] .kumi-tab-close:focus-visible .kumi-tab-close-icon {
     display: inline-flex;
+  }
+
+  /* Close button visibility policies: auto | always | active | hover */
+  .kumi-tab-bar[data-close-visibility='auto']
+    .kumi-tab:not([data-active]):not([data-dirty])
+    .kumi-tab-close {
+    opacity: 0;
+  }
+
+  .kumi-tab-bar[data-close-visibility='auto']
+    .kumi-tab:not([data-active]):not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+    .kumi-tab-close {
+    opacity: 1;
+  }
+
+  .kumi-tab-bar[data-close-visibility='active'] .kumi-tab:not([data-active]) .kumi-tab-close {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .kumi-tab-bar[data-close-visibility='active'][data-overflow-mode='shrink']
+    .kumi-tab:not([data-active])
+    .kumi-tab-close,
+  .kumi-tab-bar[data-close-visibility='active'][data-orientation='vertical']
+    .kumi-tab:not([data-active])
+    .kumi-tab-close {
+    width: 0;
+    overflow: hidden;
+  }
+
+  .kumi-tab-bar[data-close-visibility='hover'] .kumi-tab:not([data-dirty]) .kumi-tab-close {
+    opacity: 0;
+  }
+
+  .kumi-tab-bar[data-close-visibility='hover']
+    .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+    .kumi-tab-close {
+    opacity: 1;
+  }
+
+  /* Compressed shrunk tabs (< 104px): reclaim space for titles and prevent accidental closes */
+  @container kumi-tab (max-width: 104px) {
+    .kumi-tab-bar[data-close-visibility='auto']
+      .kumi-tab:not([data-active]):not([data-dirty])
+      .kumi-tab-close {
+      width: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .kumi-tab-bar[data-close-visibility='hover'] .kumi-tab:not([data-dirty]) .kumi-tab-close {
+      width: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .kumi-tab-bar[data-close-visibility='hover']
+      .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+      .kumi-tab-close {
+      position: absolute;
+      inset-inline-end: 4px;
+      width: 18px;
+      overflow: visible;
+      opacity: 1;
+      pointer-events: auto;
+      background-color: var(--kumi-surface-hover);
+      box-shadow: -6px 0 6px var(--kumi-surface-hover);
+    }
+  }
+
+  /* Touch / coarse-pointer fallback: keep active tab close button always accessible */
+  @media (hover: none), (pointer: coarse) {
+    .kumi-tab-bar[data-close-visibility='auto']
+      .kumi-tab:not([data-active]):not([data-dirty])
+      .kumi-tab-close {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .kumi-tab-bar[data-close-visibility='hover'] .kumi-tab[data-active] .kumi-tab-close {
+      position: relative;
+      inset-inline-end: auto;
+      width: 18px;
+      overflow: visible;
+      opacity: 1;
+      pointer-events: auto;
+      background-color: transparent;
+      box-shadow: none;
+    }
   }
 
   /* Overflow dropdown menu */

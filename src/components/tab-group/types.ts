@@ -22,6 +22,7 @@ export type TabGroupOrientation = 'horizontal' | 'vertical'
 export type TabBarVisibility = 'always' | 'non-empty' | 'multiple' | 'never'
 export type TabOverflowMode = 'scroll' | 'shrink'
 export type TabActionsButtonMode = 'auto' | 'always' | 'never'
+export type TabCloseButtonVisibility = 'auto' | 'always' | 'active' | 'hover'
 
 export interface TabPointerPayload {
   readonly clientX: number
@@ -234,6 +235,8 @@ export interface TabGroupSharedProps<TParams = unknown> extends Omit<
   readonly contextMenu?: boolean
   /** Trailing active-tab actions button mode (default 'auto': shown on coarse pointer or contextMenu=false). */
   readonly actionsButton?: TabActionsButtonMode
+  /** Controls when closable tabs reveal their close button (default 'auto'). */
+  readonly closeButtonVisibility?: TabCloseButtonVisibility
   readonly getMenuItems?: (tab: TabItem<TParams>) => TabMenuResult | readonly TabMenuItem[]
   readonly renderTab?: (tab: TabItem<TParams>, state: TabRenderState) => ReactNode
   readonly renderStatusIndicator?: (ctx: {
@@ -309,6 +312,7 @@ export interface TabGroupBarProps
       | 'onNewTab'
       | 'contextMenu'
       | 'actionsButton'
+      | 'closeButtonVisibility'
       | 'getMenuItems'
       | 'renderTab'
       | 'renderStatusIndicator'

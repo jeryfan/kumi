@@ -6,6 +6,7 @@ export { PanelHandle } from './PanelHandle.js'
 export { createPanelRegistry } from './registry.js'
 export type {
   PanelBranchNode,
+  PanelCloseButtonVisibility,
   PanelConstraints,
   PanelController,
   PanelControllerHandle,

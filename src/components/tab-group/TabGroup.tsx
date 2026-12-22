@@ -212,6 +212,7 @@ function TabGroupControllerView({
   onEmpty,
   contextMenu,
   actionsButton,
+  closeButtonVisibility,
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -259,6 +260,7 @@ function TabGroupControllerView({
           onNewTab={onNewTab}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
+          closeButtonVisibility={closeButtonVisibility}
           getMenuItems={getMenuItems}
           renderTab={renderTab}
           renderStatusIndicator={renderStatusIndicator}
@@ -307,6 +309,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
   onEmpty,
   contextMenu,
   actionsButton,
+  closeButtonVisibility,
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -620,6 +623,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
           onNewTab={onNewTab}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
+          closeButtonVisibility={closeButtonVisibility}
           getMenuItems={bridgedGetMenuItems}
           renderTab={bridgedRenderTab}
           renderStatusIndicator={bridgedRenderStatusIndicator}

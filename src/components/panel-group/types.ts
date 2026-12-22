@@ -21,6 +21,7 @@ export type PanelFocusDirection = 'left' | 'right' | 'up' | 'down'
 export type PanelDropZone = PanelSplitEdge | 'center'
 export type PanelVariant = 'cards' | 'hairline'
 export type PanelHeaderMode = 'auto' | 'always' | 'never'
+export type PanelCloseButtonVisibility = 'auto' | 'always' | 'active' | 'hover'
 export type PanelTileStrategy = 'auto-grid' | 'columns' | 'rows' | 'dwindle'
 export type PanelLayoutMode = 'split' | 'grouped'
 export type PanelItemStatus = 'idle' | 'loading' | 'running' | 'error'
@@ -291,6 +292,8 @@ export interface PanelGroupDeclarativeProps extends PanelGroupSharedProps {
 export interface PanelGroupControllerProps extends PanelGroupSharedProps {
   readonly controller: PanelControllerHandle
   readonly headerMode?: PanelHeaderMode
+  /** Controls when grouped panel tabs reveal their close button (default 'auto'). */
+  readonly closeButtonVisibility?: PanelCloseButtonVisibility
   readonly draggable?: boolean
   readonly preserveState?: boolean
   readonly loadingOverlay?: boolean

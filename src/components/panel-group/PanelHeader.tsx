@@ -16,6 +16,7 @@ import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import type { PanelControllerInternalBridge } from './controller.js'
 import type {
+  PanelCloseButtonVisibility,
   PanelControllerHandle,
   PanelGroupClassNames,
   PanelGroupLabels,
@@ -56,6 +57,7 @@ export interface PanelHeaderProps {
   readonly totalPanels: number
   readonly secondaryPanelCount: number
   readonly layoutMode?: PanelLayoutMode
+  readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
   readonly unstyled: boolean
@@ -87,6 +89,7 @@ export function PanelHeader({
   totalPanels,
   secondaryPanelCount,
   layoutMode,
+  closeButtonVisibility,
   draggable,
   contextMenu,
   unstyled,
@@ -279,6 +282,7 @@ export function PanelHeader({
       data-slot="panel-header"
       data-active={active ? '' : undefined}
       data-draggable={draggable ? '' : undefined}
+      data-close-visibility={closeButtonVisibility}
       className={cx(!unstyled && 'kumi-panel-header', classNames?.panelHeader) || undefined}
       onPointerDown={handleHeaderPointerDown}
       onContextMenuCapture={handleHeaderContextMenuCapture}
@@ -370,6 +374,10 @@ export function PanelHeader({
                     data-panel-no-drag=""
                     data-slot="panel-tab-close"
                     aria-label={labels.closePanel(item.title)}
+                    aria-hidden={
+                      closeButtonVisibility === 'active' && !isTabActive ? true : undefined
+                    }
+                    disabled={closeButtonVisibility === 'active' && !isTabActive ? true : undefined}
                     className={cx(!unstyled && 'kumi-panel-tab-close') || undefined}
                     onClick={(event) => {
                       event.stopPropagation()

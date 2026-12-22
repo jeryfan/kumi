@@ -75,6 +75,7 @@ function ControllerPanelGroup({
   controller,
   variant = 'cards',
   headerMode = 'auto',
+  closeButtonVisibility = 'auto',
   draggable = false,
   preserveState = true,
   loadingOverlay = false,
@@ -282,6 +283,7 @@ function ControllerPanelGroup({
           secondaryPanelCount={secondaryPanelCount}
           layoutMode={snapshot.layoutMode}
           headerMode={headerMode}
+          closeButtonVisibility={closeButtonVisibility}
           draggable={draggable}
           contextMenu={contextMenu}
           usePortalPool={usePortalPool}

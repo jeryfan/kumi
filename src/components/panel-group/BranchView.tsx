@@ -17,6 +17,7 @@ import type { PanelPortalEntryData, PortalHostRegistry } from './PanelPortalPool
 import { PRIMARY_ROOT_BRANCH_ID } from './tiling.js'
 import type {
   PanelBranchNode,
+  PanelCloseButtonVisibility,
   PanelConstraints,
   PanelControllerHandle,
   PanelGroupClassNames,
@@ -40,6 +41,7 @@ export interface BranchViewProps {
   readonly secondaryPanelCount: number
   readonly layoutMode?: PanelLayoutMode
   readonly headerMode: PanelHeaderMode
+  readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
   readonly usePortalPool: boolean
@@ -95,6 +97,7 @@ export function BranchView(props: BranchViewProps): ReactNode {
         secondaryPanelCount={props.secondaryPanelCount}
         layoutMode={props.layoutMode}
         headerMode={props.headerMode}
+        closeButtonVisibility={props.closeButtonVisibility}
         draggable={props.draggable}
         contextMenu={props.contextMenu}
         usePortalPool={props.usePortalPool}
@@ -131,6 +134,7 @@ function BranchContainer({
   secondaryPanelCount,
   layoutMode,
   headerMode,
+  closeButtonVisibility,
   draggable,
   contextMenu,
   usePortalPool,
@@ -246,6 +250,7 @@ function BranchContainer({
               secondaryPanelCount={secondaryPanelCount}
               layoutMode={layoutMode}
               headerMode={headerMode}
+              closeButtonVisibility={closeButtonVisibility}
               draggable={draggable}
               contextMenu={contextMenu}
               usePortalPool={usePortalPool}

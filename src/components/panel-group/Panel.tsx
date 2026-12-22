@@ -7,6 +7,7 @@ import type { PanelControllerInternalBridge } from './controller.js'
 import { PanelHeader } from './PanelHeader.js'
 import type { PanelPortalEntryData, PortalHostRegistry } from './PanelPortalPool.js'
 import type {
+  PanelCloseButtonVisibility,
   PanelControllerHandle,
   PanelGroupClassNames,
   PanelGroupLabels,
@@ -29,6 +30,7 @@ export interface ControllerPanelViewProps {
   readonly secondaryPanelCount: number
   readonly layoutMode?: PanelLayoutMode
   readonly headerMode: PanelHeaderMode
+  readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
   readonly usePortalPool: boolean
@@ -102,6 +104,7 @@ export function ControllerPanelView({
   secondaryPanelCount,
   layoutMode,
   headerMode,
+  closeButtonVisibility,
   draggable,
   contextMenu,
   usePortalPool,
@@ -232,6 +235,7 @@ export function ControllerPanelView({
             totalPanels={totalPanels}
             secondaryPanelCount={secondaryPanelCount}
             layoutMode={layoutMode}
+            closeButtonVisibility={closeButtonVisibility}
             draggable={draggable}
             contextMenu={contextMenu}
             unstyled={unstyled}

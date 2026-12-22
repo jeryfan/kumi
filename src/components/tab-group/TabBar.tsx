@@ -254,6 +254,7 @@ export function TabBarBase({
   onNewTab,
   contextMenu = true,
   actionsButton = 'auto',
+  closeButtonVisibility = 'auto',
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -830,12 +831,14 @@ export function TabBarBase({
         }}
       >
         {tooltipWrappedContent}
-        {showCloseButton ? (
+        {showCloseButton && !(closeButtonVisibility === 'active' && !isActive && tab.dirty) ? (
           <button
             type="button"
             tabIndex={-1}
             data-slot="tabClose"
             aria-label={labels.closeTab(tab.title)}
+            aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
+            disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
             className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
             onPointerDown={(event) => {
               event.stopPropagation()
@@ -932,6 +935,7 @@ export function TabBarBase({
       data-density={density}
       data-orientation={orientation}
       data-overflow-mode={overflowMode}
+      data-close-visibility={closeButtonVisibility}
       data-window-drag-region={windowDragRegion ? '' : undefined}
       data-close-locked={isLocked ? '' : undefined}
       style={style}

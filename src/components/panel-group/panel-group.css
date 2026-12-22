@@ -364,11 +364,62 @@
     color: var(--kumi-fg-muted);
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease,
+      opacity 120ms ease;
   }
 
   .kumi-panel-tab-close:hover {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
+  }
+
+  .kumi-panel-header[data-close-visibility='auto']
+    .kumi-panel-tab:not([data-active])
+    .kumi-panel-tab-close {
+    opacity: 0;
+  }
+
+  .kumi-panel-header[data-close-visibility='auto']
+    .kumi-panel-tab:not([data-active]):is(:hover, :focus-visible, :focus-within)
+    .kumi-panel-tab-close {
+    opacity: 1;
+  }
+
+  .kumi-panel-header[data-close-visibility='active']
+    .kumi-panel-tab:not([data-active])
+    .kumi-panel-tab-close {
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .kumi-panel-header[data-close-visibility='hover'] .kumi-panel-tab .kumi-panel-tab-close {
+    opacity: 0;
+  }
+
+  .kumi-panel-header[data-close-visibility='hover']
+    .kumi-panel-tab:is(:hover, :focus-visible, :focus-within)
+    .kumi-panel-tab-close {
+    opacity: 1;
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .kumi-panel-header[data-close-visibility='auto']
+      .kumi-panel-tab:not([data-active])
+      .kumi-panel-tab-close {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .kumi-panel-header[data-close-visibility='hover']
+      .kumi-panel-tab[data-active]
+      .kumi-panel-tab-close {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 
   .kumi-panel-actions {
