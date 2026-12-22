@@ -1,6 +1,12 @@
-// Sample in-memory ViewerResources (including a real @zip.js/zip.js archive) for the Kumi Playground.
+// Sample in-memory ViewerResources (including PDF, PPTX, XLSX, DOCX, and ZIP) for the Kumi Playground.
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import type { ViewerResource } from '@jeryfan/kumi/viewer'
+import {
+  buildKumiDocxBytes,
+  buildKumiPdfBytes,
+  buildKumiPptxBytes,
+  buildKumiXlsxBytes
+} from './officeFixtures.js'
 
 const SAMPLE_MARKDOWN = `# @jeryfan/kumi Workbench Architecture
 
@@ -169,6 +175,46 @@ export const SAMPLE_RESOURCES: readonly ViewerResource[] = [
     mimeType: 'text/markdown',
     extension: 'md',
     source: { kind: 'text', text: SAMPLE_MARKDOWN }
+  },
+  {
+    id: 'res-spec-pdf',
+    name: 'kumi-spec.pdf',
+    mimeType: 'application/pdf',
+    extension: 'pdf',
+    source: {
+      kind: 'loader',
+      load: async () => ({ kind: 'bytes', bytes: buildKumiPdfBytes() })
+    }
+  },
+  {
+    id: 'res-deck-pptx',
+    name: 'kumi-deck.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    extension: 'pptx',
+    source: {
+      kind: 'loader',
+      load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiPptxBytes(signal) })
+    }
+  },
+  {
+    id: 'res-budgets-xlsx',
+    name: 'bundle-budgets.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    extension: 'xlsx',
+    source: {
+      kind: 'loader',
+      load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiXlsxBytes(signal) })
+    }
+  },
+  {
+    id: 'res-memo-docx',
+    name: 'design-memo.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    extension: 'docx',
+    source: {
+      kind: 'loader',
+      load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiDocxBytes(signal) })
+    }
   },
   {
     id: 'res-metrics-csv',

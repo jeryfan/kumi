@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import { createViteConfig } from './scripts/create-vite-config.mjs'
 import { NON_CLIENT_MODULES } from './scripts/non-client-modules.mjs'
+import { kumiPdfAssetsPlugin } from './src/components/pdf/vite.js'
 
 export { NON_CLIENT_MODULES }
 export const SERVER_SAFE_MODULES = NON_CLIENT_MODULES
@@ -85,7 +86,7 @@ export default defineConfig(({ command, mode }) => {
 
   if (isPlaygroundDev || isPlaygroundBuild) {
     return {
-      plugins: [react(), tailwindcss()],
+      plugins: [react(), tailwindcss(), kumiPdfAssetsPlugin()],
       resolve: {
         alias: buildPlaygroundAliases(pkgDir)
       },
@@ -103,6 +104,8 @@ export default defineConfig(({ command, mode }) => {
                 },
                 { name: 'vendor-base-ui', test: /node_modules[\\/]@base-ui[\\/]/ },
                 { name: 'vendor-dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
+                { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/ },
+                { name: 'vendor-docx', test: /node_modules[\\/](?:docx-preview|jszip)[\\/]/ },
                 { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ }
               ]
             }

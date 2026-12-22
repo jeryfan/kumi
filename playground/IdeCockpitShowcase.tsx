@@ -1,7 +1,4 @@
 // Playground showcase combining PanelGroup + TabGroup + FileViewer (IDE Cockpit) and declarative PanelGroup.
-import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
-import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
-import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
 import {
   createPanelController,
   Panel,
@@ -9,7 +6,6 @@ import {
   PanelHandle,
   type PanelControllerHandle
 } from '@jeryfan/kumi/panel-group'
-import { spreadsheetViewerPlugin } from '@jeryfan/kumi/spreadsheet'
 import {
   createTabController,
   createTabRegistry,
@@ -19,15 +15,14 @@ import {
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar, TabGroupDndProvider } from '@jeryfan/kumi/tab-group/dnd'
 import {
-  builtinViewerPlugins,
-  createViewerRegistry,
   FileViewer,
-  type ViewerResource,
   type ViewerRegistry,
+  type ViewerResource,
   type ViewerStatus
 } from '@jeryfan/kumi/viewer'
 import { Columns2, Rows2 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
 import { SAMPLE_RESOURCES } from './sampleResources.js'
 
 interface IdeTabMap {
@@ -136,16 +131,7 @@ export function IdeCockpitShowcase(): ReactNode {
   const [mode, setMode] = useState<'cockpit' | 'declarative'>('cockpit')
   const paneCounterRef = useRef(3)
 
-  const viewerRegistry = useMemo(
-    () =>
-      createViewerRegistry()
-        .use(builtinViewerPlugins())
-        .use(markdownViewerPlugin())
-        .use(notebookViewerPlugin())
-        .use(spreadsheetViewerPlugin())
-        .use(archiveViewerPlugin()),
-    []
-  )
+  const viewerRegistry = useMemo(() => createPlaygroundViewerRegistry(), [])
 
   const tabControllersRef = useRef<Map<string, TabController<IdeTabMap>>>(new Map())
   const getOrCreateTabController = (paneId: string, seed: readonly ViewerResource[]) => {
@@ -157,8 +143,8 @@ export function IdeCockpitShowcase(): ReactNode {
   }
 
   const panelController = useMemo(() => {
-    getOrCreateTabController('pane-1', [SAMPLE_RESOURCES[0], SAMPLE_RESOURCES[3]])
-    getOrCreateTabController('pane-2', [SAMPLE_RESOURCES[1], SAMPLE_RESOURCES[5]])
+    getOrCreateTabController('pane-1', [SAMPLE_RESOURCES[0], SAMPLE_RESOURCES[2]])
+    getOrCreateTabController('pane-2', [SAMPLE_RESOURCES[3], SAMPLE_RESOURCES[1]])
     return createPanelController({
       initialRoot: {
         type: 'branch',

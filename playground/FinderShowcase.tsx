@@ -1,7 +1,4 @@
-// Playground showcase integrating PanelGroup (finder-ui master-detail tiling) with FileViewer & Archive drill-down.
-import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
-import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
-import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
+// Playground showcase integrating PanelGroup (finder-ui master-detail tiling) with FileViewer & all format plugins.
 import {
   createPanelController,
   createPanelRegistry,
@@ -9,16 +6,20 @@ import {
   type PanelItemStatus,
   type PanelLayoutMode
 } from '@jeryfan/kumi/panel-group'
-import { spreadsheetViewerPlugin } from '@jeryfan/kumi/spreadsheet'
+import { FileViewer, type ViewerResource, type ViewerStatus } from '@jeryfan/kumi/viewer'
 import {
-  builtinViewerPlugins,
-  createViewerRegistry,
-  FileViewer,
-  type ViewerResource,
-  type ViewerStatus
-} from '@jeryfan/kumi/viewer'
-import { FileCode, FolderArchive, Layers, RotateCcw, Undo2 } from 'lucide-react'
+  BookOpen,
+  FileCode,
+  FileSpreadsheet,
+  FileText,
+  FolderArchive,
+  Layers,
+  Presentation,
+  RotateCcw,
+  Undo2
+} from 'lucide-react'
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
 import { SAMPLE_RESOURCES } from './sampleResources.js'
 
 interface FinderPanelMap {
@@ -32,17 +33,27 @@ function toPanelStatus(status: ViewerStatus): PanelItemStatus {
   return 'idle'
 }
 
+function renderResourceIcon(ext?: string): ReactNode {
+  switch (ext) {
+    case 'pdf':
+      return <BookOpen size={14} className="text-kumi-danger" />
+    case 'pptx':
+      return <Presentation size={14} className="text-kumi-warning" />
+    case 'xlsx':
+    case 'csv':
+      return <FileSpreadsheet size={14} className="text-kumi-success" />
+    case 'docx':
+    case 'md':
+      return <FileText size={14} className="text-kumi-info" />
+    case 'zip':
+      return <FolderArchive size={14} className="text-kumi-info" />
+    default:
+      return <FileCode size={14} className="text-kumi-fg-muted" />
+  }
+}
+
 export function FinderShowcase(): ReactNode {
-  const viewerRegistry = useMemo(
-    () =>
-      createViewerRegistry()
-        .use(builtinViewerPlugins())
-        .use(markdownViewerPlugin())
-        .use(notebookViewerPlugin())
-        .use(spreadsheetViewerPlugin())
-        .use(archiveViewerPlugin()),
-    []
-  )
+  const viewerRegistry = useMemo(() => createPlaygroundViewerRegistry(), [])
 
   const panelController = useMemo(() => {
     const registry = createPanelRegistry<FinderPanelMap>()
@@ -54,9 +65,9 @@ export function FinderShowcase(): ReactNode {
             <div>
               <h3 className="text-sm font-semibold text-kumi-fg">Workspace Explorer</h3>
               <p className="mt-1 text-kumi-fg-muted">
-                Starts as a 100% zero-chrome single page (<code>headerMode=&quot;auto&quot;</code>).
-                Click files to auto-tile Bento cards (1 -&gt; 1x2 -&gt; 2x2), toggle Split &lt;-&gt;
-                Grouped, or drill down inside <code>release-bundle.zip</code>.
+                Open PDF, PPTX, XLSX, DOCX, Markdown, or ZIP files to auto-tile Bento cards. Hover
+                the left-edge ticks on PDF / PPTX / Markdown for floating thumbnails &amp; outline,
+                or click Search (<code>Cmd/Ctrl+F</code>) for floating Find.
               </p>
             </div>
             <ul className="space-y-1.5">
@@ -74,11 +85,7 @@ export function FinderShowcase(): ReactNode {
                     className="flex w-full items-center justify-between rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3 py-2 text-left text-xs text-kumi-fg hover:bg-kumi-surface-hover"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
-                      {res.extension === 'zip' ? (
-                        <FolderArchive size={14} className="text-kumi-info" />
-                      ) : (
-                        <FileCode size={14} className="text-kumi-fg-muted" />
-                      )}
+                      {renderResourceIcon(res.extension)}
                       {res.name}
                     </span>
                     <span className="font-mono text-[11px] text-kumi-fg-muted">
