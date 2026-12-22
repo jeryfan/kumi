@@ -649,6 +649,10 @@ export function FileViewer({
             onZoomOut={() => {
               setZoom(currentZoom - ZOOM_STEP)
             }}
+            onZoomSelect={(nextZoom) => {
+              setFitMode('none')
+              setZoom(nextZoom)
+            }}
             onFitWidth={() => {
               setFitMode('width')
               setFitRequestKey((k) => k + 1)

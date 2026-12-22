@@ -664,6 +664,9 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       'Sum: 40'
     )
     expect(container.querySelector('[data-slot="spreadsheet-selection-overlay"]')).not.toBeNull()
+    expect(cellB2?.hasAttribute('data-range-anchor')).toBe(true)
+    expect(cellB2?.hasAttribute('data-in-range')).toBe(false)
+    expect(cellB4?.hasAttribute('data-in-range')).toBe(true)
 
     // Ctrl+C copies TSV to clipboard and flashes Copied status pill
     const grid = container.querySelector('[data-slot="spreadsheet-viewport"]')
@@ -693,10 +696,13 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       'A1:C4'
     )
 
-    // Zoom in via toolbar + button updates zoom indicator and resets via clickable percentage button
+    // Zoom in via segmented pill + button updates zoom indicator and resets via dropdown 100% preset
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
     expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('125%')
     fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
-    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+    fireEvent.click(await screen.findByRole('menuitem', { name: '100%' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+    })
   })
 })

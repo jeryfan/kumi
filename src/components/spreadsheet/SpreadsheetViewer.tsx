@@ -1284,7 +1284,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                         aria-selected={isActiveCell || isInRange ? true : undefined}
                         data-cell-ref={`${columnIndexToLabel(colIdx)}${rowIdx + 1}`}
                         data-active={isActiveCell ? '' : undefined}
-                        data-in-range={isInRange ? '' : undefined}
+                        data-range-anchor={isMultiCell && isActiveCell ? '' : undefined}
+                        data-in-range={isInRange && !isActiveCell ? '' : undefined}
                         data-merged={merge ? '' : undefined}
                         data-header-row={rowIdx === 0 ? '' : undefined}
                         data-numeric={isNumeric ? '' : undefined}

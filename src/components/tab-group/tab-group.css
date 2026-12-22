@@ -245,6 +245,7 @@
   .kumi-tab-bar[data-overflow-mode='shrink'][data-orientation='horizontal']
     .kumi-tab:not([data-pinned]) {
     flex: 0 1 180px;
+    width: 180px;
     min-width: 56px;
     container-type: inline-size;
     container-name: kumi-tab;

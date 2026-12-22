@@ -3,6 +3,7 @@
 
 @layer components.kumi {
   .kumi-slides-viewer {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -283,14 +284,33 @@
     white-space: nowrap;
   }
 
-  /* Optional collapsible speaker notes drawer (only shown when explicitly opened from toolbar) */
+  @keyframes kumi-slides-notes-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Optional floating speaker notes drawer (overlays stage bottom without shifting slide height) */
   .kumi-slides-notes {
-    max-height: 156px;
+    position: absolute;
+    inset-inline: 16px;
+    bottom: 12px;
+    z-index: var(--kumi-z-panel);
+    max-height: min(38%, 220px);
     overflow-y: auto;
-    padding: 8px 16px 12px;
-    border-top: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface);
-    flex-shrink: 0;
+    padding: 10px 14px 12px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: var(--kumi-shadow-md);
+    animation: kumi-slides-notes-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .kumi-slides-notes-header {
@@ -480,6 +500,10 @@
     .kumi-slides-grid-card,
     .kumi-slides-presentation-hud {
       transition-duration: 0.01ms;
+    }
+
+    .kumi-slides-notes {
+      animation: none;
     }
   }
 }

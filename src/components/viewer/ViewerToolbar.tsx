@@ -1,14 +1,14 @@
 // Responsive FileViewer toolbar with filename/format badge, zoom/find/rail/fullscreen/download controls, and ResizeObserver overflow menu.
 import {
+  ChevronDown,
   Download,
-  Expand,
   Maximize2,
   Minimize2,
+  Minus,
   MoreHorizontal,
+  Plus,
   RotateCw,
-  Search,
-  ZoomIn,
-  ZoomOut
+  Search
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -28,6 +28,7 @@ export interface ViewerToolbarProps {
   readonly maxZoom?: number
   readonly onZoomIn?: () => void
   readonly onZoomOut?: () => void
+  readonly onZoomSelect?: (zoom: number) => void
   readonly onFitWidth?: () => void
   readonly onFitPage?: () => void
   readonly onActualSize?: () => void
@@ -49,6 +50,29 @@ export interface ViewerToolbarProps {
 }
 
 const COMPACT_TOOLBAR_BREAKPOINT = 540
+const ZOOM_PRESETS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+
+function FitPageIcon({ size = 15 }: { readonly size?: number }): ReactNode {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8" />
+      <path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8" />
+      <path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16" />
+      <path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" />
+      <rect x="8" y="6.5" width="8" height="11" rx="1" />
+    </svg>
+  )
+}
 
 export function ViewerToolbar({
   title,
@@ -59,6 +83,7 @@ export function ViewerToolbar({
   maxZoom = 5,
   onZoomIn,
   onZoomOut,
+  onZoomSelect,
   onFitPage,
   onActualSize,
   onRotateClockwise,
@@ -96,6 +121,38 @@ export function ViewerToolbar({
 
   const zoomPercent = `${Math.round(zoom * 100)}%`
 
+  const zoomMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
+    const items: AdapterMenuItem[] = []
+    if (onFitPage) {
+      items.push({
+        id: 'kumi-zoom-fit-page',
+        label: labels.fitPage,
+        icon: <FitPageIcon size={14} />,
+        onSelect: onFitPage
+      })
+      items.push({ type: 'separator', id: 'kumi-zoom-sep' })
+    }
+    for (const preset of ZOOM_PRESETS) {
+      if (preset < minZoom || preset > maxZoom) {
+        continue
+      }
+      const label = `${Math.round(preset * 100)}%`
+      items.push({
+        id: `kumi-zoom-${Math.round(preset * 100)}`,
+        label,
+        active: Math.abs(zoom - preset) < 0.015,
+        onSelect: () => {
+          if (onZoomSelect) {
+            onZoomSelect(preset)
+          } else if (preset === 1) {
+            onActualSize?.()
+          }
+        }
+      })
+    }
+    return items
+  }, [labels.fitPage, maxZoom, minZoom, onActualSize, onFitPage, onZoomSelect, zoom])
+
   const primaryPluginActions = useMemo(
     () => pluginActions.filter((action) => action.priority !== 'overflow'),
     [pluginActions]
@@ -115,7 +172,7 @@ export function ViewerToolbar({
         items.push({
           id: 'kumi-fit-page',
           label: labels.fitPage,
-          icon: <Expand size={14} />,
+          icon: <FitPageIcon size={14} />,
           onSelect: onFitPage
         })
       }
@@ -202,32 +259,54 @@ export function ViewerToolbar({
         className={cx(!unstyled && 'kumi-viewer-toolbar-center') || undefined}
       >
         {capabilities?.zoom ? (
-          <>
-            <IconButtonAdapter
-              label={labels.zoomOut}
-              icon={<ZoomOut size={15} />}
+          <div
+            role="group"
+            aria-label={labels.actualSize}
+            data-slot="zoom-controls"
+            className={cx(!unstyled && 'kumi-viewer-zoom-pill') || undefined}
+          >
+            <button
+              type="button"
+              data-slot="zoom-out"
+              aria-label={labels.zoomOut}
+              title={labels.zoomOut}
               disabled={zoom <= minZoom}
-              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
               onClick={onZoomOut}
+            >
+              <Minus size={12} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            <DropdownMenuAdapter
+              ariaLabel={labels.actualSize}
+              items={zoomMenuItems}
+              side="bottom"
+              align="center"
+              unstyled={unstyled}
+              trigger={
+                <button
+                  type="button"
+                  data-slot="zoom-level"
+                  aria-label={labels.actualSize}
+                  title={labels.actualSize}
+                  className={cx(!unstyled && 'kumi-viewer-zoom-level') || undefined}
+                >
+                  <span>{zoomPercent}</span>
+                  <ChevronDown size={11} strokeWidth={2} aria-hidden="true" />
+                </button>
+              }
             />
             <button
               type="button"
-              data-slot="zoom-level"
-              aria-label={labels.actualSize}
-              title={labels.actualSize}
-              className={cx(!unstyled && 'kumi-viewer-zoom-level') || undefined}
-              onClick={onActualSize}
-            >
-              {zoomPercent}
-            </button>
-            <IconButtonAdapter
-              label={labels.zoomIn}
-              icon={<ZoomIn size={15} />}
+              data-slot="zoom-in"
+              aria-label={labels.zoomIn}
+              title={labels.zoomIn}
               disabled={zoom >= maxZoom}
-              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
               onClick={onZoomIn}
-            />
-          </>
+            >
+              <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -238,7 +317,7 @@ export function ViewerToolbar({
         {!compact && capabilities?.zoom && onFitPage ? (
           <IconButtonAdapter
             label={labels.fitPage}
-            icon={<Expand size={15} />}
+            icon={<FitPageIcon size={15} />}
             unstyled={unstyled}
             onClick={onFitPage}
           />

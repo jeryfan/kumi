@@ -366,13 +366,15 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     fireEvent.click(railTrigger)
     expect(await screen.findByRole('navigation', { name: 'Slides' })).toBeTruthy()
 
-    // Toggle speaker notes via toolbar action
+    // Toggle floating speaker notes drawer via toolbar action and dismiss via Escape
     fireEvent.click(screen.getByRole('button', { name: 'Show speaker notes' }))
     expect(screen.getByText('Emphasize enterprise retention.')).toBeTruthy()
-
-    // Keyboard ArrowRight navigates to slide 2 and ArrowLeft navigates back to slide 1
     const slidesSurface = container.querySelector('[data-slot="slides-viewer"]')
     expect(slidesSurface).not.toBeNull()
+    if (slidesSurface) fireEvent.keyDown(slidesSurface, { key: 'Escape' })
+    expect(screen.queryByText('Emphasize enterprise retention.')).toBeNull()
+
+    // Keyboard ArrowRight navigates to slide 2 and ArrowLeft navigates back to slide 1
     if (slidesSurface) fireEvent.keyDown(slidesSurface, { key: 'ArrowRight' })
     expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
 

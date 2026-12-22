@@ -551,8 +551,9 @@ describe('PdfViewer', () => {
       expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('75%')
     })
 
-    // Clicking the zoom percentage button resets cleanly to 100%.
+    // Opening the zoom preset pill dropdown and selecting 100% resets cleanly.
     fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '100%' }))
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
     })

@@ -473,7 +473,16 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (isEditableTarget(event.target) || totalSlides <= 1) {
+      if (isEditableTarget(event.target)) {
+        return
+      }
+      if (event.key === 'Escape' && notesOpen && !stageControls.fullscreenOpen) {
+        event.preventDefault()
+        event.stopPropagation()
+        setNotesOpen(false)
+        return
+      }
+      if (totalSlides <= 1) {
         return
       }
       switch (event.key) {
@@ -501,7 +510,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
           break
       }
     },
-    [goNext, goPrevious, goToSlide, totalSlides]
+    [goNext, goPrevious, goToSlide, notesOpen, stageControls.fullscreenOpen, totalSlides]
   )
 
   const renderThumbnailPreview = useCallback(

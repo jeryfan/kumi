@@ -294,7 +294,7 @@
     pointer-events: none;
   }
 
-  .kumi-spreadsheet-cell[data-active] {
+  .kumi-spreadsheet-cell[data-active]:not([data-range-anchor]) {
     box-shadow: inset 0 0 0 2px var(--kumi-accent);
     z-index: 2;
   }
