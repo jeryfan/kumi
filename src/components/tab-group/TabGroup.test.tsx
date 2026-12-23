@@ -1296,4 +1296,95 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
     fireEvent.click(closeItem)
     expect(onClose).toHaveBeenCalledWith('t1')
   })
+
+  it('supports custom actionsButtonIcon and contextual horizontal overflow scroll arrows without snapping back on resize', () => {
+    let resizeCallback: ResizeObserverCallback | null = null
+    const origResizeObserver = globalThis.ResizeObserver
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView
+    const scrollIntoViewMock = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock
+
+    class MockResizeObserver implements ResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver
+
+    try {
+      const { container } = render(
+        <KumiProvider>
+          <TabGroup
+            items={[
+              { id: 't1', title: 'Tab One' },
+              { id: 't2', title: 'Tab Two' },
+              { id: 't3', title: 'Tab Three' }
+            ]}
+            activeId="t3"
+            actionsButton="always"
+            actionsButtonIcon={<span data-testid="vertical-dots">⋮</span>}
+          />
+        </KumiProvider>
+      )
+
+      expect(screen.getByTestId('vertical-dots').textContent).toBe('⋮')
+
+      // Initially no overflow -> zero scroll arrows rendered
+      expect(container.querySelector('[data-slot="scroll-start"]')).toBeNull()
+      expect(container.querySelector('[data-slot="scroll-end"]')).toBeNull()
+
+      // Simulate horizontal overflow scrolled to the far right (active rightmost tab)
+      const listEl = screen.getByRole('tablist')
+      let mockScrollLeft = 400
+      Object.defineProperty(listEl, 'clientWidth', { value: 240, configurable: true })
+      Object.defineProperty(listEl, 'scrollWidth', { value: 640, configurable: true })
+      Object.defineProperty(listEl, 'scrollLeft', {
+        get: () => mockScrollLeft,
+        set: (val: number) => {
+          mockScrollLeft = val
+        },
+        configurable: true
+      })
+      Object.defineProperty(listEl, 'scrollBy', {
+        value: ({ left }: { readonly left: number }) => {
+          mockScrollLeft = Math.max(0, Math.min(400, mockScrollLeft + left))
+        },
+        configurable: true
+      })
+
+      fireEvent.scroll(listEl)
+      expect(container.querySelector('[data-slot="scroll-end"]')).toBeNull()
+      const scrollStartBtn = screen.getByRole('button', { name: 'Scroll to previous tabs' })
+
+      scrollIntoViewMock.mockClear()
+      fireEvent.click(scrollStartBtn)
+      expect(mockScrollLeft).toBeLessThan(400)
+
+      // Mounting the trailing scroll-end arrow shrinks the tablist and triggers ResizeObserver;
+      // this must NOT snap scroll position back to the active tab via scrollIntoView.
+      const scrollEndBtn = screen.getByRole('button', { name: 'Scroll to next tabs' })
+      expect(scrollEndBtn).toBeTruthy()
+      expect(resizeCallback).not.toBeNull()
+      const observerStub: ResizeObserver = {
+        observe: () => {},
+        unobserve: () => {},
+        disconnect: () => {}
+      }
+      act(() => {
+        resizeCallback?.([], observerStub)
+      })
+      expect(scrollIntoViewMock).not.toHaveBeenCalled()
+
+      // Clicking the next arrow scrolls forward again
+      const beforeForward = mockScrollLeft
+      fireEvent.click(scrollEndBtn)
+      expect(mockScrollLeft).toBeGreaterThan(beforeForward)
+    } finally {
+      globalThis.ResizeObserver = origResizeObserver
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView
+    }
+  })
 })

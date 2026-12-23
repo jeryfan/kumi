@@ -238,6 +238,19 @@
     );
   }
 
+  /* Contextual horizontal overflow scroll buttons (rendered only when canScrollStart / canScrollEnd) */
+  .kumi-tab-scroll-btn {
+    align-self: center;
+    width: 22px;
+    height: 24px;
+    border-radius: var(--kumi-radius-sm);
+    flex: 0 0 auto;
+  }
+
+  .kumi-tab-scroll-btn:dir(rtl) svg {
+    transform: scaleX(-1);
+  }
+
   /* Tab item base */
   .kumi-tab {
     position: relative;

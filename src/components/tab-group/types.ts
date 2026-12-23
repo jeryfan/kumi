@@ -106,6 +106,8 @@ export interface TabGroupLabels {
   readonly closeAll: string
   readonly reopenClosed: string
   readonly overflowMenu: string
+  readonly scrollPrevious?: string
+  readonly scrollNext?: string
   readonly moreActions: string
   readonly newTab: string
   readonly newTabMenu: string
@@ -245,6 +247,8 @@ export interface TabGroupSharedProps<TParams = unknown> extends Omit<
   readonly contextMenu?: boolean
   /** Trailing active-tab actions button mode (default 'auto': shown on coarse pointer or contextMenu=false). */
   readonly actionsButton?: TabActionsButtonMode
+  /** Custom icon replacing the default bar-level actions (⋯) icon when actionsButton is visible. */
+  readonly actionsButtonIcon?: ReactNode
   /** Controls when closable tabs reveal their close button (default 'auto'). */
   readonly closeButtonVisibility?: TabCloseButtonVisibility
   /** Trailing per-tab button behavior: 'close' (default) closes the tab, 'menu' opens the tab's action dropdown menu. */
@@ -335,6 +339,7 @@ export interface TabGroupBarProps
       | 'newTabButton'
       | 'contextMenu'
       | 'actionsButton'
+      | 'actionsButtonIcon'
       | 'closeButtonVisibility'
       | 'tabAction'
       | 'closeIcon'

@@ -15,6 +15,8 @@ export const DEFAULT_TAB_GROUP_LABELS: TabGroupLabels = {
   closeAll: 'Close All',
   reopenClosed: 'Reopen Closed Tab',
   overflowMenu: 'All Tabs',
+  scrollPrevious: 'Scroll to previous tabs',
+  scrollNext: 'Scroll to next tabs',
   moreActions: 'Tab Actions',
   newTab: 'New Tab',
   newTabMenu: 'New Tab Options',

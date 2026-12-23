@@ -497,6 +497,7 @@ export function createTabController<TMap extends object = Record<string, unknown
       return Promise.resolve(false)
     }
 
+    let settled = false
     const task = (async (): Promise<boolean> => {
       try {
         const def = getTabRegistryDefinition(registry, initialTab.type)
@@ -528,11 +529,14 @@ export function createTabController<TMap extends object = Record<string, unknown
         emit(prevCount)
         return true
       } finally {
+        settled = true
         pendingCloses.delete(id)
       }
     })()
 
-    pendingCloses.set(id, task)
+    if (!settled) {
+      pendingCloses.set(id, task)
+    }
     return task
   }
 

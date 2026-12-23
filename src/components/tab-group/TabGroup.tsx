@@ -238,6 +238,7 @@ function TabGroupControllerView({
   onEmpty,
   contextMenu,
   actionsButton,
+  actionsButtonIcon,
   closeButtonVisibility,
   tabAction,
   closeIcon,
@@ -294,6 +295,7 @@ function TabGroupControllerView({
           newTabButton={newTabButton}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
+          actionsButtonIcon={actionsButtonIcon}
           closeButtonVisibility={closeButtonVisibility}
           tabAction={tabAction}
           closeIcon={closeIcon}
@@ -351,6 +353,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
   onEmpty,
   contextMenu,
   actionsButton,
+  actionsButtonIcon,
   closeButtonVisibility,
   tabAction,
   closeIcon,
@@ -425,6 +428,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
         return Promise.resolve(false)
       }
 
+      let settled = false
       const task = (async (): Promise<boolean> => {
         try {
           if (onBeforeClose) {
@@ -441,11 +445,14 @@ function TabGroupDeclarativeView<TParams = unknown>({
           }
           return true
         } finally {
+          settled = true
           pendingClosesRef.current.delete(id)
         }
       })()
 
-      pendingClosesRef.current.set(id, task)
+      if (!settled) {
+        pendingClosesRef.current.set(id, task)
+      }
       return task
     },
     [allowCloseLast, onBeforeClose, onClose, onCloseMany]
@@ -700,6 +707,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
           newTabButton={newTabButton}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
+          actionsButtonIcon={actionsButtonIcon}
           closeButtonVisibility={closeButtonVisibility}
           tabAction={tabAction}
           closeIcon={closeIcon}

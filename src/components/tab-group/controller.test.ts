@@ -431,4 +431,25 @@ describe('createTabRegistry & createTabController', () => {
     expect(snap.tabs.find((t) => t.id === 't1')?.pinned).toBe(true)
     expect(snap.tabs.map((t) => t.id)).toEqual(['t1', 't2'])
   })
+
+  it('allows closing a deterministic-ID tab repeatedly after reopening without leaking pendingCloses', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 'doc:deck', title: 'kumi-deck.pptx' },
+        { id: 'doc:notes', title: 'Notes.md' }
+      ],
+      initialActiveId: 'doc:deck'
+    })
+
+    // First synchronous close (no onBeforeClose hook)
+    await expect(controller.close('doc:deck')).resolves.toBe(true)
+    expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['doc:notes'])
+
+    // Reopen with the exact same deterministic ID and close again
+    controller.open({ id: 'doc:deck', title: 'kumi-deck.pptx' })
+    expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['doc:notes', 'doc:deck'])
+
+    await expect(controller.close('doc:deck')).resolves.toBe(true)
+    expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['doc:notes'])
+  })
 })

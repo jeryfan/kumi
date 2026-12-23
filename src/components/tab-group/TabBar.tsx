@@ -1,5 +1,15 @@
 // Five-segment accessible TabBar: variants, sizes, density, RTL keyboard, inline rename, status, 3-way menu, overflow search, pointer close lock, and hover preview.
-import { ChevronDown, Loader2, MoreHorizontal, Pin, Plus, Search, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  MoreHorizontal,
+  Pin,
+  Plus,
+  Search,
+  X
+} from 'lucide-react'
 import {
   Fragment,
   useCallback,
@@ -266,6 +276,7 @@ export function TabBarBase({
   newTabButton,
   contextMenu = true,
   actionsButton = 'auto',
+  actionsButtonIcon,
   closeButtonVisibility = 'auto',
   tabAction = 'close',
   closeIcon,
@@ -338,6 +349,24 @@ export function TabBarBase({
     }
   }, [])
 
+  const scrollTabsBy = useCallback(
+    (direction: 'start' | 'end') => {
+      const el = listRef.current
+      if (!el || orientation !== 'horizontal') return
+      const step = Math.max(160, Math.round(el.clientWidth * 0.65))
+      const isRtl = isElementRtl(el, dir)
+      const sign = direction === 'end' ? 1 : -1
+      const delta = (isRtl ? -sign : sign) * step
+      if (typeof el.scrollBy === 'function') {
+        el.scrollBy({ left: delta, behavior: 'smooth' })
+      } else {
+        el.scrollLeft += delta
+      }
+      updateOverflow()
+    },
+    [dir, orientation, updateOverflow]
+  )
+
   const setListRef = useCallback(
     (el: HTMLDivElement | null) => {
       listRef.current = el
@@ -357,13 +386,12 @@ export function TabBarBase({
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       updateOverflow()
-      scrollActiveTabIntoView()
     })
     observer.observe(el)
     return () => {
       observer.disconnect()
     }
-  }, [isVisible, scrollActiveTabIntoView, updateOverflow])
+  }, [isVisible, updateOverflow])
 
   useIsomorphicLayoutEffect(() => {
     if (!isVisible || !activeId) return
@@ -1147,6 +1175,18 @@ export function TabBarBase({
         data-slot="tabs-region"
         className={cx(!unstyled && 'kumi-tab-bar-tabs-region') || undefined}
       >
+        {orientation === 'horizontal' && overflowState.canScrollStart ? (
+          <IconButtonAdapter
+            label={labels.scrollPrevious ?? 'Scroll to previous tabs'}
+            icon={<ChevronLeft size={14} aria-hidden="true" />}
+            showTooltip={false}
+            unstyled={unstyled}
+            data-slot="scroll-start"
+            className={cx(!unstyled && 'kumi-tab-scroll-btn') || undefined}
+            onClick={() => scrollTabsBy('start')}
+          />
+        ) : null}
+
         <div
           ref={setListRef}
           role="tablist"
@@ -1168,6 +1208,18 @@ export function TabBarBase({
         >
           {listContent}
         </div>
+
+        {orientation === 'horizontal' && overflowState.canScrollEnd ? (
+          <IconButtonAdapter
+            label={labels.scrollNext ?? 'Scroll to next tabs'}
+            icon={<ChevronRight size={14} aria-hidden="true" />}
+            showTooltip={false}
+            unstyled={unstyled}
+            data-slot="scroll-end"
+            className={cx(!unstyled && 'kumi-tab-scroll-btn') || undefined}
+            onClick={() => scrollTabsBy('end')}
+          />
+        ) : null}
 
         {newTabControlNode !== null || inlineTrailing !== undefined ? (
           <div
@@ -1341,7 +1393,7 @@ export function TabBarBase({
               trigger={
                 <IconButtonAdapter
                   label={labels.moreActions}
-                  icon={<MoreHorizontal size={14} aria-hidden="true" />}
+                  icon={actionsButtonIcon ?? <MoreHorizontal size={14} aria-hidden="true" />}
                   showTooltip={false}
                   unstyled={unstyled}
                   data-slot="actions-button"
