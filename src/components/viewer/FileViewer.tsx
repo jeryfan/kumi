@@ -55,14 +55,16 @@ type Stage1Resolution =
   | { readonly phase: 'error'; readonly error: Error }
 
 interface ScopedStage1State {
-  readonly resource: ViewerResource
+  readonly source: ViewerResource['source']
+  readonly pluginId: string
   readonly attemptKey: number
   readonly maxBytes: number | undefined
+  readonly declaredSize: number | undefined
   readonly result: Stage1Resolution
 }
 
 interface ScopedPluginStatusState {
-  readonly resource: ViewerResource
+  readonly source: ViewerResource['source']
   readonly pluginId: string
   readonly attemptKey: number
   readonly status: ViewerStatus
@@ -112,6 +114,10 @@ export function FileViewer({
     return effectiveRegistry.resolve(resource)
   }, [effectiveRegistry, resource])
 
+  const pluginId = plugin?.id ?? null
+  const resourceSource = resource?.source ?? null
+  const resourceSize = resource?.size
+  const resourceIdentityKey = resource ? `${resource.id ?? ''}\u0000${resource.name}` : null
   const effectiveMaxBytes = propMaxBytes ?? plugin?.maxBytes
 
   const [attemptKey, setAttemptKey] = useState(0)
@@ -146,8 +152,12 @@ export function FileViewer({
   const railTriggerRef = useRef<HTMLButtonElement | null>(null)
   const railPanelRef = useRef<HTMLElement | null>(null)
   const railHoverOpenRef = useRef(false)
+  const railDockedRef = useRef(railDocked)
+  railDockedRef.current = railDocked
+  const resourceRef = useRef(resource)
+  resourceRef.current = resource
 
-  // Reset transient per-resource UI state when switching resources.
+  // Reset transient per-resource UI state when switching resources (docking/undocking sidebar never resets state).
   useEffect(() => {
     setRotation(0)
     setFitMode('none')
@@ -156,8 +166,8 @@ export function FileViewer({
     setFindQuery('')
     setFullscreenOpen(false)
     setRailHoverOpen(false)
-    setHasOpenedRailOnce(railDocked)
-  }, [railDocked, resource])
+    setHasOpenedRailOnce(railDockedRef.current)
+  }, [resourceIdentityKey, resourceSource])
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, MIN_ZOOM, MAX_ZOOM)
 
@@ -178,37 +188,42 @@ export function FileViewer({
 
   // Synchronous fast-path for non-async sources (avoids unnecessary Stage 1 flicker while enforcing maxBytes).
   const syncStage1 = useMemo<Stage1Resolution | null>(() => {
-    if (!resource || !plugin) {
+    if (!resourceSource || !pluginId) {
       return null
     }
-    return tryResolveSynchronously(resource, effectiveMaxBytes)
-  }, [effectiveMaxBytes, plugin, resource])
+    return tryResolveSynchronously(resourceSource, resourceSize, effectiveMaxBytes)
+  }, [effectiveMaxBytes, pluginId, resourceSize, resourceSource])
 
-  // Stage 1 async resolution for `loader` sources and bounded `url` streams with AbortController cancellation.
+  // Stage 1 async resolution keyed on pluginId + resourceSource so recreated plugin objects never abort/reload.
   useEffect(() => {
-    if (!resource || !plugin || syncStage1 !== null) {
+    const activeResource = resourceRef.current
+    if (!activeResource || !resourceSource || !pluginId || syncStage1 !== null) {
       return
     }
     const controller = new AbortController()
     let active = true
 
     setStage1Async({
-      resource,
+      source: resourceSource,
+      pluginId,
       attemptKey,
       maxBytes: effectiveMaxBytes,
+      declaredSize: resourceSize,
       result: { phase: 'loading' }
     })
 
-    resolveViewerSource(resource, {
+    resolveViewerSource(activeResource, {
       maxBytes: effectiveMaxBytes,
       signal: controller.signal
     }).then(
       (resolved) => {
         if (!active || controller.signal.aborted) return
         setStage1Async({
-          resource,
+          source: resourceSource,
+          pluginId,
           attemptKey,
           maxBytes: effectiveMaxBytes,
+          declaredSize: resourceSize,
           result: { phase: 'resolved', source: resolved }
         })
       },
@@ -216,9 +231,11 @@ export function FileViewer({
         if (!active || controller.signal.aborted || isAbortError(err)) return
         if (err instanceof ViewerTooLargeError) {
           setStage1Async({
-            resource,
+            source: resourceSource,
+            pluginId,
             attemptKey,
             maxBytes: effectiveMaxBytes,
+            declaredSize: resourceSize,
             result: {
               phase: 'too-large',
               actualBytes: err.actualBytes,
@@ -230,9 +247,11 @@ export function FileViewer({
         }
         const normalizedError = err instanceof Error ? err : new Error(String(err))
         setStage1Async({
-          resource,
+          source: resourceSource,
+          pluginId,
           attemptKey,
           maxBytes: effectiveMaxBytes,
+          declaredSize: resourceSize,
           result: { phase: 'error', error: normalizedError }
         })
       }
@@ -242,10 +261,10 @@ export function FileViewer({
       active = false
       controller.abort()
     }
-  }, [attemptKey, effectiveMaxBytes, plugin, resource, syncStage1])
+  }, [attemptKey, effectiveMaxBytes, pluginId, resourceSize, resourceSource, syncStage1])
 
   const stage1Result: Stage1Resolution | null = useMemo(() => {
-    if (!resource || !plugin) {
+    if (!resourceSource || !pluginId) {
       return null
     }
     if (syncStage1 !== null) {
@@ -253,31 +272,43 @@ export function FileViewer({
     }
     if (
       stage1Async &&
-      stage1Async.resource === resource &&
+      stage1Async.source === resourceSource &&
+      stage1Async.pluginId === pluginId &&
       stage1Async.attemptKey === attemptKey &&
-      stage1Async.maxBytes === effectiveMaxBytes
+      stage1Async.maxBytes === effectiveMaxBytes &&
+      stage1Async.declaredSize === resourceSize
     ) {
       return stage1Async.result
     }
     return { phase: 'loading' }
-  }, [attemptKey, effectiveMaxBytes, plugin, resource, stage1Async, syncStage1])
+  }, [
+    attemptKey,
+    effectiveMaxBytes,
+    pluginId,
+    resourceSize,
+    resourceSource,
+    stage1Async,
+    syncStage1
+  ])
 
-  // Stage 2 status initializes deterministically from `plugin.initialStatus ?? 'ready'` for each (resource, plugin, attemptKey).
+  const pluginInitialStatus = plugin?.initialStatus ?? 'ready'
+
+  // Stage 2 status initializes deterministically from `plugin.initialStatus ?? 'ready'` for each (source, pluginId, attemptKey).
   const currentPluginStatus: { readonly status: ViewerStatus; readonly error?: Error } =
     useMemo(() => {
-      if (!resource || !plugin) {
+      if (!resourceSource || !pluginId) {
         return { status: 'idle' }
       }
       if (
         pluginStatusState &&
-        pluginStatusState.resource === resource &&
-        pluginStatusState.pluginId === plugin.id &&
+        pluginStatusState.source === resourceSource &&
+        pluginStatusState.pluginId === pluginId &&
         pluginStatusState.attemptKey === attemptKey
       ) {
         return { status: pluginStatusState.status, error: pluginStatusState.error }
       }
-      return { status: plugin.initialStatus ?? 'ready' }
-    }, [attemptKey, plugin, pluginStatusState, resource])
+      return { status: pluginInitialStatus }
+    }, [attemptKey, pluginId, pluginInitialStatus, pluginStatusState, resourceSource])
 
   // Derive unified effective status and error across Stage 1 and Stage 2.
   let effectiveStatus: ViewerStatus
@@ -336,24 +367,24 @@ export function FileViewer({
 
   const reportStatus = useCallback(
     (status: ViewerStatus, error?: Error) => {
-      if (!resource || !plugin) {
+      if (!resourceSource || !pluginId) {
         return
       }
       setPluginStatusState((prev) => {
         if (
           prev &&
-          prev.resource === resource &&
-          prev.pluginId === plugin.id &&
+          prev.source === resourceSource &&
+          prev.pluginId === pluginId &&
           prev.attemptKey === attemptKey &&
           prev.status === status &&
           prev.error === error
         ) {
           return prev
         }
-        return { resource, pluginId: plugin.id, attemptKey, status, error }
+        return { source: resourceSource, pluginId, attemptKey, status, error }
       })
     },
-    [attemptKey, plugin, resource]
+    [attemptKey, pluginId, resourceSource]
   )
 
   const syncFindMatch = useCallback(
@@ -445,6 +476,7 @@ export function FileViewer({
       setRotation,
       rotateClockwise,
       fitMode,
+      setFitMode,
       fitRequestKey,
       fullscreenOpen,
       setFullscreenOpen,
@@ -652,6 +684,7 @@ export function FileViewer({
     },
     onActualSize: () => {
       setFitMode('none')
+      setFitRequestKey((k) => k + 1)
       setZoom(1)
     },
     onRotateClockwise: rotateClockwise,
@@ -956,17 +989,17 @@ export function FileViewer({
 }
 
 function tryResolveSynchronously(
-  resource: ViewerResource,
+  source: ViewerResource['source'],
+  declaredSize: number | undefined,
   maxBytes?: number
 ): Stage1Resolution | null {
-  if (typeof resource.size === 'number' && Number.isFinite(resource.size)) {
-    if (maxBytes !== undefined && Number.isFinite(maxBytes) && resource.size > maxBytes) {
-      const error = new ViewerTooLargeError(resource.size, maxBytes)
-      return { phase: 'too-large', actualBytes: resource.size, maxBytes, error }
+  if (typeof declaredSize === 'number' && Number.isFinite(declaredSize)) {
+    if (maxBytes !== undefined && Number.isFinite(maxBytes) && declaredSize > maxBytes) {
+      const error = new ViewerTooLargeError(declaredSize, maxBytes)
+      return { phase: 'too-large', actualBytes: declaredSize, maxBytes, error }
     }
   }
 
-  const source = resource.source
   if (source.kind === 'loader') {
     return null
   }

@@ -166,6 +166,17 @@ const SVG_NAMED_ENTITIES: Readonly<Record<string, string>> = {
 const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g
 const CSS_HEX_ESCAPE_RE = /\\([0-9a-f]{1,6})\s?/gi
 const SAFE_SVG_FRAGMENT_URL_RE = /^#[a-zA-Z0-9_.:-]+$/
+const SVG_FUNCIRI_ATTRS = new Set([
+  'fill',
+  'stroke',
+  'filter',
+  'clip-path',
+  'mask',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'cursor'
+])
 const DANGEROUS_CSS_RULES_RE =
   /@(?:import|charset|namespace|font-face|page)\b[^;{]*(?:;|\{[^{}]*\})?|expression\s*\([^)]*\)|-moz-binding\s*:[^;"]*|behavior\s*:[^;"]*/gi
 
@@ -203,7 +214,7 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
       out.push(escapeSvgText(svg.slice(pos, lt)))
     }
 
-    // Drop comments completely (supporting both --> and HTML5 --!>).
+    // Drop comments completely (supporting -->, --!>, <!-->, and <!--->).
     if (svg.startsWith('<!--', lt)) {
       const end = findSvgCommentEnd(svg, lt + 4)
       if (end === -1) break
@@ -252,7 +263,11 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
     }
 
     // Handle <style> elements: drop if inside foreignObject, sanitize CSS if in SVG scope.
+    // Guard self-closing <style/> in SVG namespace so it never swallows the rest of the SVG.
     if (!isClosing && tagName === 'style') {
+      if (selfClosing && foreignObjectDepth === 0) {
+        continue
+      }
       const closeStart = findClosingTagStart(svg, pos, 'style')
       const rawCss = closeStart === -1 ? svg.slice(pos) : svg.slice(pos, closeStart)
       const afterStyle =
@@ -282,7 +297,7 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
       (SVG_DROP_BODY_TAGS.has(tagName) ||
         (foreignObjectDepth > 0 && (tagName === 'svg' || tagName === 'math')))
     ) {
-      if (!selfClosing) {
+      if (!selfClosing || (foreignObjectDepth > 0 && tagName === 'script')) {
         if (tagName === 'script') {
           const closeStart = findClosingTagStart(svg, pos, 'script')
           if (closeStart === -1) break
@@ -535,7 +550,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
             fitRequestKey={stageControls.fitRequestKey}
             unstyled={unstyled}
           >
-            {diagramMarkup}
+            {stageControls.fullscreenOpen ? null : diagramMarkup}
           </ZoomableStage>
 
           <LightboxOverlay
@@ -549,7 +564,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
             labels={labels}
             unstyled={unstyled}
           >
-            {diagramMarkup}
+            {stageControls.fullscreenOpen ? diagramMarkup : null}
           </LightboxOverlay>
         </>
       ) : null}
@@ -608,7 +623,10 @@ function filterSvgAttributes(attrs: readonly ScannedSvgAttr[]): string[] {
 
     seen.add(lower)
     const decodedValue = decodeSvgEntitiesRepeated(attr.value)
-    const sanitizedValue = lower === 'style' ? sanitizeSvgCss(decodedValue) : decodedValue
+    const sanitizedValue =
+      lower === 'style' || SVG_FUNCIRI_ATTRS.has(lower)
+        ? sanitizeSvgCss(decodedValue)
+        : decodedValue
     result.push(`${attr.rawName}="${escapeSvgAttr(sanitizedValue)}"`)
   }
 
@@ -618,7 +636,7 @@ function filterSvgAttributes(attrs: readonly ScannedSvgAttr[]): string[] {
 function sanitizeSvgCss(css: string): string {
   // Strip comments, decode escapes, and remove tag-like sequences so foreign-content <style> elements can never break out.
   let cleaned = css
-  for (let pass = 0; pass < 3; pass += 1) {
+  for (let pass = 0; pass < 4; pass += 1) {
     const prev = cleaned
     cleaned = cleaned
       .replace(CSS_COMMENT_RE, '')
@@ -757,7 +775,100 @@ function stripMatchingCssQuotes(value: string): string {
   return value
 }
 
+const CSS_KEYFRAME_PRELUDE_RE = /^(@(?:-webkit-)?keyframes)\s+(.+)$/i
+const CSS_KEYFRAME_NAME_RE = /^[a-zA-Z_-][a-zA-Z0-9_-]*$/
+const CSS_ANIMATION_PROPS = new Set([
+  'animation',
+  '-webkit-animation',
+  'animation-name',
+  '-webkit-animation-name'
+])
+const CSS_ANIMATION_RESERVED_KEYWORDS = new Set([
+  'none',
+  'initial',
+  'inherit',
+  'unset',
+  'revert',
+  'revert-layer',
+  'normal',
+  'reverse',
+  'alternate',
+  'alternate-reverse',
+  'forwards',
+  'backwards',
+  'both',
+  'running',
+  'paused',
+  'infinite',
+  'linear',
+  'ease',
+  'ease-in',
+  'ease-out',
+  'ease-in-out',
+  'step-start',
+  'step-end'
+])
+
 function scopeSvgCssRules(css: string, scopeSelector: string): string {
+  const keyframePrefix = deriveKeyframePrefix(scopeSelector)
+  const keyframeMap = new Map<string, string>()
+  collectKeyframeNames(css, keyframePrefix, keyframeMap)
+  return scopeSvgCssRulesWithKeyframes(css, scopeSelector, keyframeMap)
+}
+
+function deriveKeyframePrefix(scopeSelector: string): string {
+  const attrMatch = scopeSelector.match(/="([^"]+)"/)
+  const raw = attrMatch?.[1] ?? scopeSelector
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+  return `kumi-kf-${cleaned || 'scope'}-`
+}
+
+function parseKeyframesPrelude(
+  prelude: string
+): { readonly atRule: string; readonly name: string } | null {
+  const match = prelude.match(CSS_KEYFRAME_PRELUDE_RE)
+  if (!match?.[1] || !match[2]) {
+    return null
+  }
+  const name = stripMatchingCssQuotes(match[2].trim())
+  if (!CSS_KEYFRAME_NAME_RE.test(name) || CSS_ANIMATION_RESERVED_KEYWORDS.has(name.toLowerCase())) {
+    return null
+  }
+  return { atRule: match[1].toLowerCase(), name }
+}
+
+function collectKeyframeNames(css: string, prefix: string, map: Map<string, string>): void {
+  let pos = 0
+  while (pos < css.length) {
+    const openIdx = findNextTopLevelBrace(css, pos)
+    if (openIdx === -1) break
+    const closeIdx = findMatchingBraceEnd(css, openIdx)
+    if (closeIdx === -1) break
+
+    const prelude = css.slice(pos, openIdx).trim()
+    const body = css.slice(openIdx + 1, closeIdx)
+    pos = closeIdx + 1
+
+    const lowerPrelude = prelude.toLowerCase()
+    if (lowerPrelude.startsWith('@media') || lowerPrelude.startsWith('@supports')) {
+      collectKeyframeNames(body, prefix, map)
+    } else if (
+      lowerPrelude.startsWith('@keyframes') ||
+      lowerPrelude.startsWith('@-webkit-keyframes')
+    ) {
+      const parsed = parseKeyframesPrelude(prelude)
+      if (parsed) {
+        map.set(parsed.name, `${prefix}${parsed.name}`)
+      }
+    }
+  }
+}
+
+function scopeSvgCssRulesWithKeyframes(
+  css: string,
+  scopeSelector: string,
+  keyframeMap: ReadonlyMap<string, string>
+): string {
   const out: string[] = []
   let pos = 0
 
@@ -786,12 +897,16 @@ function scopeSvgCssRules(css: string, scopeSelector: string): string {
 
     const lowerPrelude = prelude.toLowerCase()
     if (lowerPrelude.startsWith('@media') || lowerPrelude.startsWith('@supports')) {
-      out.push(`${prelude} { ${scopeSvgCssRules(body, scopeSelector)} }`)
+      out.push(`${prelude} { ${scopeSvgCssRulesWithKeyframes(body, scopeSelector, keyframeMap)} }`)
     } else if (
       lowerPrelude.startsWith('@keyframes') ||
       lowerPrelude.startsWith('@-webkit-keyframes')
     ) {
-      out.push(`${prelude} { ${body} }`)
+      const parsed = parseKeyframesPrelude(prelude)
+      const prefixedName = parsed ? keyframeMap.get(parsed.name) : undefined
+      if (parsed && prefixedName) {
+        out.push(`${parsed.atRule} ${prefixedName} { ${body} }`)
+      }
     } else if (prelude.startsWith('@')) {
       // Drop unknown or global at-rules inside Light DOM SVG styles.
       continue
@@ -801,12 +916,150 @@ function scopeSvgCssRules(css: string, scopeSelector: string): string {
         .filter((sel) => sel.length > 0)
         .map((sel) => `${scopeSelector} ${sel}`)
       if (selectors.length > 0) {
-        out.push(`${selectors.join(', ')} {${body}}`)
+        const rewrittenBody =
+          keyframeMap.size > 0 ? rewriteAnimationDeclarations(body, keyframeMap) : body
+        out.push(`${selectors.join(', ')} {${rewrittenBody}}`)
       }
     }
   }
 
   return out.join('\n')
+}
+
+function rewriteAnimationDeclarations(
+  body: string,
+  keyframeMap: ReadonlyMap<string, string>
+): string {
+  const declarations = splitTopLevelDeclarations(body)
+  return declarations
+    .map((decl) => {
+      const colonIdx = findTopLevelColon(decl)
+      if (colonIdx === -1) {
+        return decl
+      }
+      const propName = decl.slice(0, colonIdx).trim().toLowerCase()
+      if (!CSS_ANIMATION_PROPS.has(propName)) {
+        return decl
+      }
+      const value = decl.slice(colonIdx + 1)
+      return `${decl.slice(0, colonIdx + 1)}${rewriteAnimationValue(value, keyframeMap)}`
+    })
+    .join(';')
+}
+
+function splitTopLevelDeclarations(body: string): string[] {
+  const parts: string[] = []
+  let quote: '"' | "'" | null = null
+  let parenDepth = 0
+  let start = 0
+
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i]
+    if (quote) {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '(') {
+      parenDepth += 1
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1
+    } else if (ch === ';' && parenDepth === 0) {
+      parts.push(body.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(body.slice(start))
+  return parts
+}
+
+function findTopLevelColon(decl: string): number {
+  let quote: '"' | "'" | null = null
+  let parenDepth = 0
+  for (let i = 0; i < decl.length; i += 1) {
+    const ch = decl[i]
+    if (quote) {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '(') {
+      parenDepth += 1
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1
+    } else if (ch === ':' && parenDepth === 0) {
+      return i
+    }
+  }
+  return -1
+}
+
+function rewriteAnimationValue(value: string, keyframeMap: ReadonlyMap<string, string>): string {
+  const out: string[] = []
+  let i = 0
+  while (i < value.length) {
+    const ch = value[i]
+    if (ch === '"' || ch === "'") {
+      const quote = ch
+      let end = i + 1
+      while (end < value.length && value[end] !== quote) {
+        if (value[end] === '\\') {
+          end += 2
+        } else {
+          end += 1
+        }
+      }
+      const rawInner = value.slice(i + 1, end)
+      const mapped = keyframeMap.get(rawInner)
+      if (mapped) {
+        out.push(`${quote}${mapped}${quote}`)
+      } else {
+        out.push(value.slice(i, Math.min(value.length, end + 1)))
+      }
+      i = end + 1
+      continue
+    }
+
+    const code = value.charCodeAt(i)
+    const prevCode = i > 0 ? value.charCodeAt(i - 1) : 0
+    if (isCssIdentStart(code) && !isCssIdentChar(prevCode)) {
+      let end = i + 1
+      while (end < value.length && isCssIdentChar(value.charCodeAt(end))) {
+        end += 1
+      }
+      const token = value.slice(i, end)
+      const mapped = value[end] !== '(' ? keyframeMap.get(token) : undefined
+      out.push(mapped ?? token)
+      i = end
+      continue
+    }
+
+    out.push(ch ?? '')
+    i += 1
+  }
+  return out.join('')
+}
+
+function isCssIdentStart(code: number): boolean {
+  return isAsciiAlpha(code) || code === 0x5f || code === 0x2d
+}
+
+function isCssIdentChar(code: number): boolean {
+  return isCssIdentStart(code) || (code >= 0x30 && code <= 0x39)
 }
 
 function findNextTopLevelBrace(css: string, from: number): number {
@@ -942,6 +1195,8 @@ function safeSvgCodePoint(codePoint: number, fallback: string): string {
 }
 
 function findSvgCommentEnd(svg: string, start: number): number {
+  if (svg[start] === '>') return start + 1
+  if (svg[start] === '-' && svg[start + 1] === '>') return start + 2
   const len = svg.length
   let pos = start
   while (pos < len) {
@@ -949,7 +1204,7 @@ function findSvgCommentEnd(svg: string, start: number): number {
     if (idx === -1) return -1
     if (svg[idx + 2] === '>') return idx + 3
     if (svg[idx + 2] === '!' && svg[idx + 3] === '>') return idx + 4
-    pos = idx + 2
+    pos = idx + 1
   }
   return -1
 }

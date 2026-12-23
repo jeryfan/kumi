@@ -110,50 +110,17 @@ export function kumiPdfAssetsPlugin(options: KumiPdfAssetsPluginOptions = {}): P
     configureServer(server) {
       const assets = resolvePdfjsAssets(options.resolveFrom)
       const routePrefix = joinUrlBase(resolvedConfig?.base ?? '/', normalizedBasePath)
+      server.middlewares.use(
+        createPdfAssetsMiddleware(assets, routePrefix, { copyCmaps, copyStandardFonts })
+      )
+    },
 
-      server.middlewares.use((req, res, next) => {
-        const method = req.method ?? 'GET'
-        if (method !== 'GET' && method !== 'HEAD') {
-          next()
-          return
-        }
-
-        const rawUrl = req.url ?? ''
-        const pathname = stripQueryAndHash(rawUrl)
-        const prefixWithSlash = `${routePrefix}/`
-        if (!pathname.startsWith(prefixWithSlash)) {
-          next()
-          return
-        }
-
-        const relAssetPath = decodePathnameSafe(pathname.slice(prefixWithSlash.length))
-        if (relAssetPath === null) {
-          res.statusCode = 400
-          res.end('Invalid asset path')
-          return
-        }
-
-        const targetFile = resolveServedAssetFile(assets, relAssetPath, {
-          copyCmaps,
-          copyStandardFonts
-        })
-        if (!targetFile) {
-          res.statusCode = 404
-          res.end('PDF asset not found')
-          return
-        }
-
-        const body = readFileSync(targetFile)
-        res.statusCode = 200
-        res.setHeader('Content-Type', getContentType(targetFile))
-        res.setHeader('Content-Length', String(body.byteLength))
-        res.setHeader('Cache-Control', 'public, max-age=3600')
-        if (method === 'HEAD') {
-          res.end()
-        } else {
-          res.end(body)
-        }
-      })
+    configurePreviewServer(server) {
+      const assets = resolvePdfjsAssets(options.resolveFrom)
+      const routePrefix = joinUrlBase(resolvedConfig?.base ?? '/', normalizedBasePath)
+      server.middlewares.use(
+        createPdfAssetsMiddleware(assets, routePrefix, { copyCmaps, copyStandardFonts })
+      )
     },
 
     closeBundle() {
@@ -181,6 +148,61 @@ export function kumiPdfAssetsPlugin(options: KumiPdfAssetsPluginOptions = {}): P
   }
 }
 
+function createPdfAssetsMiddleware(
+  assets: ResolvedPdfAssetPaths,
+  routePrefix: string,
+  flags: { readonly copyCmaps: boolean; readonly copyStandardFonts: boolean }
+): (
+  req: { readonly method?: string; readonly url?: string },
+  res: {
+    statusCode: number
+    setHeader: (name: string, value: string) => void
+    end: (body?: Buffer | string) => void
+  },
+  next: () => void
+) => void {
+  const prefixWithSlash = `${routePrefix}/`
+  return (req, res, next) => {
+    const method = req.method ?? 'GET'
+    if (method !== 'GET' && method !== 'HEAD') {
+      next()
+      return
+    }
+
+    const rawUrl = req.url ?? ''
+    const pathname = stripQueryAndHash(rawUrl)
+    if (!pathname.startsWith(prefixWithSlash)) {
+      next()
+      return
+    }
+
+    const relAssetPath = decodePathnameSafe(pathname.slice(prefixWithSlash.length))
+    if (relAssetPath === null) {
+      res.statusCode = 400
+      res.end('Invalid asset path')
+      return
+    }
+
+    const targetFile = resolveServedAssetFile(assets, relAssetPath, flags)
+    if (!targetFile) {
+      res.statusCode = 404
+      res.end('PDF asset not found')
+      return
+    }
+
+    const body = readFileSync(targetFile)
+    res.statusCode = 200
+    res.setHeader('Content-Type', getContentType(targetFile))
+    res.setHeader('Content-Length', String(body.byteLength))
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+    if (method === 'HEAD') {
+      res.end()
+    } else {
+      res.end(body)
+    }
+  }
+}
+
 function normalizeBasePath(input: string): string {
   const trimmed = input.trim().replaceAll('\\', '/')
   if (trimmed.length === 0) {
@@ -194,7 +216,21 @@ function normalizeBasePath(input: string): string {
 }
 
 function joinUrlBase(viteBase: string, assetBasePath: string): string {
-  const cleanViteBase = viteBase.trim().replace(/\/+$/, '')
+  let cleanViteBase = viteBase.trim()
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(cleanViteBase)) {
+    try {
+      cleanViteBase = new URL(cleanViteBase).pathname
+    } catch {
+      // Why: Fall back to raw configured base if URL parsing fails on a malformed base value.
+    }
+  } else if (cleanViteBase.startsWith('//')) {
+    try {
+      cleanViteBase = new URL(`https:${cleanViteBase}`).pathname
+    } catch {
+      // Why: Fall back to raw configured base if protocol-relative URL parsing fails.
+    }
+  }
+  cleanViteBase = cleanViteBase.replace(/\/+$/, '')
   if (cleanViteBase.length === 0 || cleanViteBase === '/' || cleanViteBase === '.') {
     return assetBasePath
   }

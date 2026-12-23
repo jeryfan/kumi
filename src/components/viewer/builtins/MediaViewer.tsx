@@ -24,12 +24,17 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
     readonly source: ViewerRenderContext['resolvedSource']
     readonly error: Error
   } | null>(null)
-  const [metadata, setMetadata] = useState<MediaMetadata>({})
+  const [metadataState, setMetadataState] = useState<{
+    readonly source: ViewerRenderContext['resolvedSource']
+    readonly metadata: MediaMetadata
+  } | null>(null)
 
   const isAudio = isAudioResource(resource.name, resource.mimeType, resource.extension)
   const mediaUrl = useManagedObjectUrl(resolvedSource, resource.mimeType)
 
   const currentError = mediaError?.source === resolvedSource ? mediaError.error : undefined
+  const metadata: MediaMetadata =
+    metadataState?.source === resolvedSource ? metadataState.metadata : {}
   useViewerStatus(currentError ? 'error' : 'ready', currentError)
 
   if (!mediaUrl || currentError) {
@@ -53,7 +58,10 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
           aria-label={resource.name}
           className={cx(!unstyled && 'kumi-media-audio') || undefined}
           onLoadedMetadata={(event) => {
-            setMetadata({ duration: event.currentTarget.duration })
+            setMetadataState({
+              source: resolvedSource,
+              metadata: { duration: event.currentTarget.duration }
+            })
           }}
           onError={() => {
             setMediaError({
@@ -69,10 +77,13 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
           aria-label={resource.name}
           className={cx(!unstyled && 'kumi-media-video') || undefined}
           onLoadedMetadata={(event) => {
-            setMetadata({
-              duration: event.currentTarget.duration,
-              width: event.currentTarget.videoWidth,
-              height: event.currentTarget.videoHeight
+            setMetadataState({
+              source: resolvedSource,
+              metadata: {
+                duration: event.currentTarget.duration,
+                width: event.currentTarget.videoWidth,
+                height: event.currentTarget.videoHeight
+              }
             })
           }}
           onError={() => {

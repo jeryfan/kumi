@@ -1,4 +1,5 @@
 // Unit tests for FileViewer shell, registry, source limits, two-stage loading, built-in viewers, LightboxOverlay, and ThumbnailRail.
+import { runInNewContext } from 'node:vm'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +9,7 @@ import {
   copyToArrayBuffer,
   createViewerRegistry,
   FileViewer,
+  useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
   ViewerRailPortal,
@@ -355,26 +357,47 @@ describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', 
     window.dispatchEvent(
       new MessageEvent('message', {
         data: { type: 'kumi:html-viewer:navigate', href: 'https://docs.example.com' },
+        origin: 'null',
         source: window
       })
     )
     expect(onNavigate).not.toHaveBeenCalled()
 
-    // Unsafe URL even from matching iframe contentWindow is rejected.
+    // Message from matching iframe contentWindow with non-opaque origin is rejected.
     const iframeWindow = iframe?.contentWindow
     expect(iframeWindow).not.toBeNull()
     window.dispatchEvent(
       new MessageEvent('message', {
-        data: { type: 'kumi:html-viewer:navigate', href: 'javascript:alert(1)' },
+        data: { type: 'kumi:html-viewer:navigate', href: 'https://docs.example.com' },
+        origin: 'https://spoofed.example',
         source: iframeWindow
       })
     )
     expect(onNavigate).not.toHaveBeenCalled()
 
-    // Safe URL from matching iframe contentWindow is forwarded.
+    // Unsafe URLs and control-char / entity obfuscated data: URLs from matching iframe are rejected.
+    for (const blockedHref of [
+      'javascript:alert(1)',
+      'data:image/png;base64,iVBORw0KGgo=',
+      'da\x09ta:image/png;base64,iVBORw0KGgo=',
+      '&#100;ata:image/png;base64,iVBORw0KGgo=',
+      'data&colon;image/png;base64,iVBORw0KGgo='
+    ]) {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'kumi:html-viewer:navigate', href: blockedHref },
+          origin: 'null',
+          source: iframeWindow
+        })
+      )
+    }
+    expect(onNavigate).not.toHaveBeenCalled()
+
+    // Safe URL from matching iframe contentWindow with opaque 'null' origin is forwarded.
     window.dispatchEvent(
       new MessageEvent('message', {
         data: { type: 'kumi:html-viewer:navigate', href: 'https://docs.example.com' },
+        origin: 'null',
         source: iframeWindow
       })
     )
@@ -710,6 +733,7 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       window.dispatchEvent(
         new MessageEvent('message', {
           source: fakeSource,
+          origin: 'null',
           data: {
             type: 'kumi:html-viewer:navigate',
             href: 'data:image/png;base64,iVBORw0KGgo='
@@ -1052,6 +1076,316 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     expect(container.querySelector('[data-slot="rail-trigger"]')).not.toBeNull()
     expect(container.querySelector('[data-slot="rail"]')).not.toBeNull()
   })
+
+  it('preserves rotation, find query, fit mode, and mounted rail state when docking and undocking the sidebar (P1-1)', () => {
+    const registry = createViewerRegistry().use({
+      id: 'test-stateful-rail',
+      capabilities: { thumbnails: true, rotate: true, find: true, zoom: true },
+      canHandle: () => true,
+      render: (ctx) => <TestStatefulRailBody findQuery={ctx.findQuery} />
+    })
+    const resource: ViewerResource = {
+      name: 'deck.mock',
+      source: { kind: 'text', text: 'slides' }
+    }
+
+    render(<FileViewer registry={registry} resource={resource} />)
+
+    // Mutate rotation, fit mode, and find query.
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate clockwise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'hello' } })
+
+    expect(screen.getByTestId('stage-rotation').textContent).toBe('90')
+    expect(screen.getByTestId('stage-fit').textContent).toBe('page')
+    expect(screen.getByTestId('stage-query').textContent).toBe('hello')
+
+    // Open floating rail, dock it, then undock it — none of the viewer state may be wiped.
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Slides' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dock sidebar' }))
+    expect(screen.getByTestId('stage-rotation').textContent).toBe('90')
+    expect(screen.getByTestId('stage-fit').textContent).toBe('page')
+    expect(screen.getByTestId('stage-query').textContent).toBe('hello')
+    expect(screen.getByText('Hover Rail Content')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undock sidebar' }))
+    expect(screen.getByTestId('stage-rotation').textContent).toBe('90')
+    expect(screen.getByTestId('stage-fit').textContent).toBe('page')
+    expect(screen.getByTestId('stage-query').textContent).toBe('hello')
+    expect(screen.getByText('Hover Rail Content')).toBeTruthy()
+  })
+
+  it('does not abort or reload Stage 1 async loader when registry recreates a plugin with the same id (P1-2)', async () => {
+    let loadCalls = 0
+    let aborted = false
+    let resolveLoad: ((src: ViewerResolvedSource) => void) | undefined
+
+    const stableSource: ViewerResource['source'] = {
+      kind: 'loader',
+      load: (signal) => {
+        loadCalls += 1
+        signal.addEventListener('abort', () => {
+          aborted = true
+        })
+        return new Promise<ViewerResolvedSource>((resolve) => {
+          resolveLoad = resolve
+        })
+      }
+    }
+
+    const { rerender } = render(
+      <FileViewer
+        registry={buildStablePluginRegistry('v1')}
+        resource={{ name: 'doc.custom', source: stableSource }}
+      />
+    )
+    expect(loadCalls).toBe(1)
+    expect(aborted).toBe(false)
+
+    // Recreate plugin object (same id) and resource wrapper (same source) while loader is in flight.
+    rerender(
+      <FileViewer
+        registry={buildStablePluginRegistry('v2')}
+        resource={{ name: 'doc.custom', source: stableSource }}
+      />
+    )
+    expect(loadCalls).toBe(1)
+    expect(aborted).toBe(false)
+
+    resolveLoad?.({ kind: 'text', text: 'Loaded Once' })
+    expect(await screen.findByTestId('stable-body')).toBeTruthy()
+    expect(screen.getByTestId('stable-body').textContent).toBe('v2:Loaded Once')
+
+    // Recreating plugin object again after resolution must not re-invoke loader.
+    rerender(
+      <FileViewer
+        registry={buildStablePluginRegistry('v3')}
+        resource={{ name: 'doc.custom', source: stableSource }}
+      />
+    )
+    expect(loadCalls).toBe(1)
+    expect(screen.getByTestId('stable-body').textContent).toBe('v3:Loaded Once')
+  })
+
+  it('auto-recenters ZoomableStage pan when zooming back to <=102%, clears fitMode on Ctrl+wheel, and ignores 3+ touch pointers (P1-8)', () => {
+    const { container } = render(
+      <FileViewer
+        resource={{
+          name: 'diagram.png',
+          mimeType: 'image/png',
+          source: { kind: 'url', url: 'https://example.test/diagram.png' }
+        }}
+      />
+    )
+    const viewport = container.querySelector('[data-slot="zoom-viewport"]')
+    const canvas = container.querySelector('[data-slot="zoom-canvas"]')
+    expect(viewport).not.toBeNull()
+    expect(canvas).not.toBeNull()
+    if (!viewport || !canvas) return
+
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 432 })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 432 })
+    Object.defineProperty(canvas, 'offsetWidth', { configurable: true, value: 200 })
+    Object.defineProperty(canvas, 'offsetHeight', { configurable: true, value: 100 })
+
+    // Fit page zooms to 200%; Ctrl+wheel clears fitMode so rotating does not snap zoom back.
+    fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('200%')
+
+    fireEvent(
+      viewport,
+      new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true })
+    )
+    const wheelZoomText = container.querySelector('[data-slot="zoom-level"]')?.textContent
+    expect(wheelZoomText).not.toBe('200%')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate clockwise' }))
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe(wheelZoomText)
+
+    // Pan while zoomed in.
+    fireEvent.pointerDown(viewport, {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 10,
+      clientY: 10
+    })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 90,
+      clientY: 60
+    })
+    expect(canvas.getAttribute('style')).toContain('translate3d(80px, 50px, 0px)')
+
+    // Adding a 2nd and 3rd touch pointer must not trigger a pan jump on pointer 3.
+    fireEvent.pointerDown(viewport, {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 120,
+      clientY: 60
+    })
+    fireEvent.pointerDown(viewport, {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 150,
+      clientY: 60
+    })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 300,
+      clientY: 200
+    })
+    expect(canvas.getAttribute('style')).toContain('translate3d(80px, 50px, 0px)')
+    fireEvent.pointerUp(viewport, { pointerId: 3, pointerType: 'touch' })
+    fireEvent.pointerUp(viewport, { pointerId: 2, pointerType: 'touch' })
+    fireEvent.pointerUp(viewport, { pointerId: 1, pointerType: 'touch' })
+
+    // Zooming back down to <= 1.02 via toolbar Zoom out auto-recenters pan to (0, 0).
+    const zoomOutBtn = screen.getByRole('button', { name: 'Zoom out' })
+    for (let i = 0; i < 6; i += 1) {
+      fireEvent.click(zoomOutBtn)
+    }
+    expect(canvas.getAttribute('style')).toContain('translate3d(0px, 0px, 0px)')
+  })
+
+  it('handles cross-realm ArrayBuffer and Uint8Array in copyToArrayBuffer (P1-8)', () => {
+    const crossRealmBuffer: ArrayBuffer = runInNewContext('new Uint8Array([11, 22, 33, 44]).buffer')
+    expect(crossRealmBuffer instanceof ArrayBuffer).toBe(false)
+    const copiedFromBuffer = copyToArrayBuffer(crossRealmBuffer)
+    expect(copiedFromBuffer instanceof ArrayBuffer).toBe(true)
+    expect(Array.from(new Uint8Array(copiedFromBuffer))).toEqual([11, 22, 33, 44])
+
+    const crossRealmSubarray: Uint8Array = runInNewContext(
+      'new Uint8Array([1, 2, 3, 4, 5]).subarray(1, 4)'
+    )
+    const copiedFromView = copyToArrayBuffer(crossRealmSubarray)
+    expect(copiedFromView instanceof ArrayBuffer).toBe(true)
+    expect(Array.from(new Uint8Array(copiedFromView))).toEqual([2, 3, 4])
+  })
+
+  it('resets MediaViewer metadata when resolvedSource changes (P1-8)', () => {
+    const { container, rerender } = render(
+      <FileViewer
+        resource={{
+          id: 'vid-1',
+          name: 'clip.mp4',
+          mimeType: 'video/mp4',
+          source: { kind: 'url', url: 'https://example.test/clip-1.mp4' }
+        }}
+      />
+    )
+    const video = container.querySelector('video')
+    expect(video).not.toBeNull()
+    if (!video) return
+    Object.defineProperty(video, 'duration', { configurable: true, value: 125 })
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1920 })
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1080 })
+    fireEvent.loadedMetadata(video)
+    expect(container.querySelector('.kumi-media-details')?.textContent).toContain('1920 × 1080')
+    expect(container.querySelector('.kumi-media-details')?.textContent).toContain('2:05')
+
+    // Keep same resource id/name so MediaViewer stays mounted while resolvedSource changes.
+    rerender(
+      <FileViewer
+        resource={{
+          id: 'vid-1',
+          name: 'clip.mp4',
+          mimeType: 'video/mp4',
+          source: { kind: 'url', url: 'https://example.test/clip-2.mp4' }
+        }}
+      />
+    )
+    const detailsAfter = container.querySelector('.kumi-media-details')?.textContent ?? ''
+    expect(detailsAfter).not.toContain('1920 × 1080')
+    expect(detailsAfter).not.toContain('2:05')
+  })
+
+  it('highlights matches across large multi-line text in linear time and navigates cleanly (P1-7)', () => {
+    const lines = Array.from({ length: 600 }, (_, i) => `line-${i}: alpha foo alpha`)
+    const { container } = render(
+      <FileViewer
+        resource={{
+          name: 'large.txt',
+          source: { kind: 'text', text: lines.join('\n') }
+        }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'alpha' } })
+
+    expect(screen.getByText('1 / 1200')).toBeTruthy()
+    const marks = container.querySelectorAll('mark.kumi-find-mark')
+    expect(marks).toHaveLength(1200)
+    expect(marks[0]?.hasAttribute('data-active')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(screen.getByText('2 / 1200')).toBeTruthy()
+    expect(marks[0]?.hasAttribute('data-active')).toBe(false)
+    expect(marks[1]?.hasAttribute('data-active')).toBe(true)
+  })
+
+  it('infers loading skeleton variant from filename when resource.extension is omitted (P2-5)', () => {
+    const mockRegistry = createViewerRegistry().use({
+      id: 'mock-office',
+      canHandle: () => true,
+      render: () => <div />
+    })
+
+    const { container, rerender } = render(
+      <FileViewer
+        registry={mockRegistry}
+        resource={{
+          id: 'no-ext-sheet',
+          name: 'budget.xlsx',
+          source: { kind: 'loader', load: pendingNeverSource }
+        }}
+      />
+    )
+    expect(
+      container
+        .querySelector('[data-slot="state"][data-state="loading"]')
+        ?.getAttribute('data-loading-variant')
+    ).toBe('sheet')
+
+    rerender(
+      <FileViewer
+        registry={mockRegistry}
+        resource={{
+          id: 'no-ext-slide',
+          name: 'roadmap.pptx',
+          source: { kind: 'loader', load: pendingNeverSource }
+        }}
+      />
+    )
+    expect(
+      container
+        .querySelector('[data-slot="state"][data-state="loading"]')
+        ?.getAttribute('data-loading-variant')
+    ).toBe('slide')
+  })
+
+  it('renders non-interactive lightbox zoom readout inside an LTR zoom group', async () => {
+    render(
+      <FileViewer
+        resource={{
+          name: 'photo.png',
+          source: { kind: 'url', url: 'https://example.test/photo.png' }
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    await screen.findByRole('button', { name: 'Exit fullscreen' })
+
+    const zoomGroup = document.querySelector('[data-slot="lightbox-zoom-group"]')
+    const zoomLevel = document.querySelector('[data-slot="lightbox-zoom-level"]')
+    expect(zoomGroup?.classList.contains('kumi-viewer-zoom-group')).toBe(true)
+    expect(zoomLevel?.classList.contains('kumi-lightbox-zoom-level')).toBe(true)
+    expect(zoomLevel?.classList.contains('kumi-viewer-zoom-level')).toBe(false)
+    expect(zoomLevel?.textContent).toBe('100%')
+  })
 })
 
 function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {
@@ -1065,6 +1399,34 @@ function TestHoverRailBody() {
         <div>Hover Rail Content</div>
       </ViewerRailPortal>
       <div>Slide Stage</div>
+    </>
+  )
+}
+
+function buildStablePluginRegistry(label: string) {
+  return createViewerRegistry().use({
+    id: 'kumi:standalone-stable',
+    canHandle: () => true,
+    render: (ctx) => (
+      <div data-testid="stable-body">
+        {label}:{ctx.resolvedSource.kind === 'text' ? ctx.resolvedSource.text : ''}
+      </div>
+    )
+  })
+}
+
+function TestStatefulRailBody({ findQuery }: { readonly findQuery: string }) {
+  const stageControls = useViewerStageControls()
+  return (
+    <>
+      <ViewerRailPortal active totalItems={4} activeItem={2} title="Slides" countLabel="2 / 4">
+        <div>Hover Rail Content</div>
+      </ViewerRailPortal>
+      <div>
+        <span data-testid="stage-rotation">{stageControls.rotation}</span>
+        <span data-testid="stage-fit">{stageControls.fitMode}</span>
+        <span data-testid="stage-query">{findQuery}</span>
+      </div>
     </>
   )
 }

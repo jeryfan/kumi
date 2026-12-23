@@ -564,4 +564,188 @@ describe('PdfViewer', () => {
       expect(session.pageProxies[9]?.getTextContent).toHaveBeenCalledTimes(1)
     })
   })
+
+  it('does not snap the user back to active Find match when navigating pages freely (P0-6)', async () => {
+    const session = createMockPdfSession({
+      pages: [
+        { textItems: [{ str: 'Cover page' }] },
+        { textItems: [{ str: 'Target alpha match' }] },
+        { textItems: [{ str: 'Target beta match' }] }
+      ]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    const onPageChange = vi.fn()
+    render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) }}
+        name="find-free-nav.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={0}
+        onPageChange={onPageChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Cover page')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Target' } })
+
+    await waitFor(() => {
+      expect(screen.getByText('1 / 2')).toBeTruthy()
+      expect(onPageChange).toHaveBeenLastCalledWith(2, 3)
+    })
+
+    // User manually navigates back to page 1 while Find stays open -> must NOT snap back to page 2!
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
+    await waitFor(() => {
+      expect(onPageChange).toHaveBeenLastCalledWith(1, 3)
+      expect(screen.getByText('Cover page')).toBeTruthy()
+    })
+
+    // Clicking Next match still jumps to match 2 on page 3.
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    await waitFor(() => {
+      expect(screen.getByText('2 / 2')).toBeTruthy()
+      expect(onPageChange).toHaveBeenLastCalledWith(3, 3)
+    })
+  })
+
+  it('does not destroy or re-parse the PDF when inline workerSrc factory, onPageChange, or initialPage change (P1-2)', async () => {
+    const session = createMockPdfSession({
+      pages: [{ textItems: [{ str: 'Stable document' }] }]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+    const fakePort = { postMessage: vi.fn(), terminate: vi.fn() }
+    const fakePdfWorker = { destroy: vi.fn() }
+    pdfMocks.createWorker.mockReturnValue(fakePdfWorker)
+
+    const source = { kind: 'bytes' as const, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }
+
+    const { rerender } = render(
+      <PdfViewer
+        source={source}
+        name="stable.pdf"
+        // Why: Test double satisfying Worker port contract for factory stabilization test.
+        workerSrc={() => fakePort as unknown as Worker}
+        initialPage={1}
+        onPageChange={() => {}}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Stable document')).toBeTruthy()
+    })
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <PdfViewer
+        source={source}
+        name="stable.pdf"
+        // Why: New inline factory reference simulating parent component re-render.
+        workerSrc={() => fakePort as unknown as Worker}
+        initialPage={2}
+        onPageChange={() => {}}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Stable document')).toBeTruthy()
+    })
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+    expect(session.destroyTask).not.toHaveBeenCalled()
+  })
+
+  it('scrolls to initialPage > 1, preserves scroll on zoom without cleaning up pageProxy, focuses scroll stage, and rotates via pdf.js viewport (P1-3)', async () => {
+    const pageProxyList = Array.from({ length: 4 }, (_, idx) => ({
+      pageNumber: idx + 1,
+      rotate: 0,
+      getViewport: vi.fn(
+        ({ scale = 1, rotation = 0 }: { readonly scale: number; readonly rotation?: number }) => {
+          const norm = ((rotation % 360) + 360) % 360
+          const swapped = norm === 90 || norm === 270
+          const w = (swapped ? 800 : 600) * scale
+          const h = (swapped ? 600 : 800) * scale
+          return { width: w, height: h, scale, transform: [scale, 0, 0, -scale, 0, h] }
+        }
+      ),
+      getTextContent: vi.fn(async () => ({
+        items: [
+          {
+            str: `Page ${idx + 1} body`,
+            dir: 'ltr',
+            transform: [12, 0, 0, 12, 40, 720],
+            width: 80,
+            height: 12,
+            fontName: 'g_d0_f1',
+            hasEOL: true
+          }
+        ],
+        styles: {},
+        lang: null
+      })),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+      cleanup: vi.fn(() => true)
+    }))
+
+    const pdfDocument = {
+      numPages: pageProxyList.length,
+      getPage: vi.fn(async (n: number) => pageProxyList[n - 1]),
+      cleanup: vi.fn(async () => undefined)
+    }
+    pdfMocks.getDocument.mockReturnValue({
+      promise: Promise.resolve(pdfDocument),
+      destroy: vi.fn(async () => undefined)
+    })
+
+    const { container, unmount } = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="rotated.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        initialPage={3}
+        overscan={0}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 3 body')).toBeTruthy()
+    })
+
+    const scrollViewport = container.querySelector(
+      '[data-slot="pdf-scroll-viewport"]'
+    ) as HTMLElement
+    expect(scrollViewport.getAttribute('tabindex')).toBe('0')
+    // (3 - 1) * (800 + 24) = 1648
+    expect(scrollViewport.scrollTop).toBe(1648)
+
+    // Zooming in rescales scrollTop proportionally and must NOT call pageProxy.cleanup().
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => {
+      // Stride changes 824 -> 1024; round(1648 * 1024 / 824) = 2048
+      expect(scrollViewport.scrollTop).toBe(2048)
+    })
+    expect(pageProxyList[2]?.cleanup).not.toHaveBeenCalled()
+
+    // Rotate 90deg passes rotation to pdf.js getViewport (no CSS transform: rotate) and swaps stack width.
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate clockwise' }))
+    await waitFor(() => {
+      const pageEl = container.querySelector(
+        '[data-slot="pdf-page"][data-page-number="3"]'
+      ) as HTMLElement | null
+      expect(pageEl?.style.transform).toBe('')
+      expect(pageEl?.style.width).toBe('1000px') // 800 * 1.25
+      expect(pageEl?.style.height).toBe('750px') // 600 * 1.25
+    })
+    expect(pageProxyList[2]?.getViewport).toHaveBeenCalledWith(
+      expect.objectContaining({ rotation: 90 })
+    )
+    expect(pageProxyList[2]?.cleanup).not.toHaveBeenCalled()
+
+    // Unmount triggers pageProxy.cleanup().
+    unmount()
+    expect(pageProxyList[2]?.cleanup).toHaveBeenCalledTimes(1)
+  })
 })

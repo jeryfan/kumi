@@ -9,7 +9,9 @@ import {
   X
 } from 'lucide-react'
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -85,8 +87,21 @@ interface SlideFindHit {
 const WHEEL_FLIP_THRESHOLD_PX = 24
 const WHEEL_FLIP_COOLDOWN_MS = 220
 const PRESENTATION_HUD_HIDE_MS = 2500
+const LIGHT_SURFACE_INK = '#181a1f'
+const DARK_SURFACE_INK = '#f8fafc'
 
 let nextSlidesWorkerRequestId = 1
+
+const SlidesStandaloneOptionsContext = createContext<SlidesViewerOptions | null>(null)
+
+function SlidesStandaloneDocument({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(SlidesStandaloneOptionsContext)
+  return <SlidesDocument context={context} options={options ?? undefined} />
+}
 
 /**
  * Standalone PPTX slide deck viewer sharing the full FileViewer chrome, two-stage loading, thumbnails, zoom, find, and presentation mode.
@@ -151,12 +166,16 @@ export function SlidesViewer({
         fullscreen: true
       },
       canHandle: () => true,
-      render: (ctx) => <SlidesDocument context={ctx} options={options} />
+      render: (ctx) => <SlidesStandaloneDocument context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options, showThumbnails])
+  }, [showThumbnails])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <SlidesStandaloneOptionsContext.Provider value={options}>
+      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+    </SlidesStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -176,6 +195,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const stageControls = useViewerStageControls()
 
   const workerSrc = options?.workerSrc
+  const workerSrcKey = getSlidesWorkerSrcKey(workerSrc)
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
@@ -193,26 +213,46 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const zoomRef = useRef(zoom)
   const slideIndexRef = useRef(slideIndex)
   const lastWheelFlipRef = useRef(0)
+  const workerSrcRef = useRef(workerSrc)
+  const onSlideChangeRef = useRef(onSlideChange)
+  const initialSlideRef = useRef(initialSlide)
+  const lastReportedSlideRef = useRef<{ readonly index: number; readonly total: number } | null>(
+    null
+  )
 
   useEffect(() => {
     zoomRef.current = zoom
   }, [zoom])
 
   useEffect(() => {
+    workerSrcRef.current = workerSrc
+  }, [workerSrc])
+
+  useEffect(() => {
+    onSlideChangeRef.current = onSlideChange
+  }, [onSlideChange])
+
+  useEffect(() => {
+    initialSlideRef.current = initialSlide
+  }, [initialSlide])
+
+  useEffect(() => {
     const controller = new AbortController()
     let active = true
     let activeWorker: Worker | null = null
     const createdUrls: string[] = []
+    lastReportedSlideRef.current = null
 
     const run = async () => {
       try {
         const bytes = await readSourceAsBytes(resolvedSource, { signal: controller.signal })
         if (!active || controller.signal.aborted) return
 
-        const deck = workerSrc
+        const activeWorkerSrc = workerSrcRef.current
+        const deck = activeWorkerSrc
           ? await parseSlidesInWorker(
               bytes,
-              workerSrc,
+              activeWorkerSrc,
               { maxUncompressedBytes, maxCompressionRatio, maxEntryCount },
               controller.signal,
               (worker) => {
@@ -240,7 +280,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
         setLoadState({ source: resolvedSource, deck, imageUrls: urlsMap })
         const clampedInitial =
-          deck.slides.length > 0 ? clamp(initialSlide - 1, 0, deck.slides.length - 1) : 0
+          deck.slides.length > 0 ? clamp(initialSlideRef.current - 1, 0, deck.slides.length - 1) : 0
         setSlideIndex(clampedInitial)
         setGridView(false)
       } catch (err: unknown) {
@@ -264,14 +304,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         URL.revokeObjectURL(url)
       }
     }
-  }, [
-    initialSlide,
-    maxCompressionRatio,
-    maxEntryCount,
-    maxUncompressedBytes,
-    resolvedSource,
-    workerSrc
-  ])
+  }, [maxCompressionRatio, maxEntryCount, maxUncompressedBytes, resolvedSource, workerSrcKey])
 
   const isCurrent = loadState !== null && loadState.source === resolvedSource
   const deck = isCurrent ? loadState.deck : null
@@ -290,17 +323,17 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   }, [safeSlideIndex])
 
   useEffect(() => {
-    if (totalSlides > 0) {
-      onSlideChange?.(safeSlideIndex + 1, totalSlides)
+    if (totalSlides <= 0) {
+      return
     }
-  }, [onSlideChange, safeSlideIndex, totalSlides])
-
-  // Fit page resets stage zoom cleanly back to 1 (2-axis fitted stage).
-  useEffect(() => {
-    if (stageControls.fitRequestKey > 0 && stageControls.fitMode !== 'none') {
-      setZoom(1)
+    const nextPage = safeSlideIndex + 1
+    const prev = lastReportedSlideRef.current
+    if (prev && prev.index === nextPage && prev.total === totalSlides) {
+      return
     }
-  }, [setZoom, stageControls.fitMode, stageControls.fitRequestKey])
+    lastReportedSlideRef.current = { index: nextPage, total: totalSlides }
+    onSlideChangeRef.current?.(nextPage, totalSlides)
+  }, [safeSlideIndex, totalSlides])
 
   const goToSlide = useCallback(
     (nextIndex: number) => {
@@ -526,6 +559,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
               slide={slide}
               slideWidthPx={deck.slideWidthPx}
               slideHeightPx={deck.slideHeightPx}
+              imageUrls={imageUrls}
               findQuery=""
               findCaseSensitive={false}
               fallbackWidth={118}
@@ -628,6 +662,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
                               slide={slide}
                               slideWidthPx={deck.slideWidthPx}
                               slideHeightPx={deck.slideHeightPx}
+                              imageUrls={imageUrls}
                               findQuery={findQuery}
                               findCaseSensitive={findCaseSensitive}
                               fallbackWidth={220}
@@ -668,6 +703,8 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
                 <ZoomableStage
                   zoom={zoom}
                   onZoomChange={setZoom}
+                  fitMode={stageControls.fitMode}
+                  fitRequestKey={stageControls.fitRequestKey}
                   pannable={zoom > 1.02}
                   unstyled={unstyled}
                 >
@@ -905,7 +942,7 @@ function SlidesPresentationOverlay({
   if (!currentSlide) return null
 
   return (
-    <PortalAdapter>
+    <PortalAdapter unstyled={unstyled}>
       <div
         ref={overlayRef}
         role="dialog"
@@ -1027,6 +1064,7 @@ function SlideCanvas({
   if (spatial) {
     return (
       <article
+        dir="ltr"
         aria-label={`Slide ${slide.index}: ${slide.title}`}
         data-slot="slides-canvas"
         data-slide-index={slide.index}
@@ -1041,6 +1079,7 @@ function SlideCanvas({
           slide={slide}
           slideWidthPx={slideWidthPx}
           slideHeightPx={slideHeightPx}
+          imageUrls={imageUrls}
           findQuery={findQuery}
           findCaseSensitive={findCaseSensitive}
           fallbackWidth={canvasWidth ?? 760}
@@ -1053,6 +1092,7 @@ function SlideCanvas({
 
   return (
     <article
+      dir="ltr"
       aria-label={`Slide ${slide.index}: ${slide.title}`}
       data-slot="slides-canvas"
       data-slide-index={slide.index}
@@ -1135,6 +1175,7 @@ interface SpatialSlideSurfaceProps {
   readonly slide: ParsedSlide
   readonly slideWidthPx: number
   readonly slideHeightPx: number
+  readonly imageUrls: ReadonlyMap<string, string>
   readonly findQuery: string
   readonly findCaseSensitive: boolean
   readonly fallbackWidth: number
@@ -1146,6 +1187,7 @@ function SpatialSlideSurface({
   slide,
   slideWidthPx,
   slideHeightPx,
+  imageUrls,
   findQuery,
   findCaseSensitive,
   fallbackWidth,
@@ -1173,16 +1215,57 @@ function SpatialSlideSurface({
   }, [])
 
   const scale = slideWidthPx > 0 ? measuredWidth / slideWidthPx : 1
+  const surfaceBg = slide.backgroundColor ?? '#FFFFFF'
+  const surfaceInk = getContrastInkColor(surfaceBg)
+
+  const boundedTextBoxes = slide.textBoxes.filter((box) => box.bounds !== undefined)
+  const unboundedTextBoxes = slide.textBoxes.filter((box) => box.bounds === undefined)
+  const boundedImages = slide.images.filter((img) => img.bounds !== undefined)
+  const unboundedImages = slide.images.filter((img) => img.bounds === undefined)
+  const boundedTables = slide.tables.filter((tbl) => tbl.bounds !== undefined)
+  const unboundedTables = slide.tables.filter((tbl) => tbl.bounds === undefined)
+
+  const hasFallbackFlow =
+    unboundedTextBoxes.length > 0 || unboundedImages.length > 0 || unboundedTables.length > 0
+  const showOmittedNotice = interactive && slide.unsupportedElements.length > 0
+
+  let maxPositionedBottom = 0
+  for (const box of boundedTextBoxes) {
+    if (box.bounds) {
+      maxPositionedBottom = Math.max(maxPositionedBottom, box.bounds.y + box.bounds.height)
+    }
+  }
+  for (const img of boundedImages) {
+    if (img.bounds) {
+      maxPositionedBottom = Math.max(maxPositionedBottom, img.bounds.y + img.bounds.height)
+    }
+  }
+  for (const tbl of boundedTables) {
+    if (tbl.bounds) {
+      maxPositionedBottom = Math.max(maxPositionedBottom, tbl.bounds.y + tbl.bounds.height)
+    }
+  }
+  const fallbackTop =
+    maxPositionedBottom > 0
+      ? Math.min(maxPositionedBottom + 16, Math.round(slideHeightPx * 0.5))
+      : 28
 
   return (
-    <div ref={viewportRef} className={cx(!unstyled && 'kumi-slides-spatial-viewport') || undefined}>
+    <div
+      ref={viewportRef}
+      dir="ltr"
+      data-slot="slides-spatial-viewport"
+      className={cx(!unstyled && 'kumi-slides-spatial-viewport') || undefined}
+    >
       <div
+        data-slot="slides-spatial-surface"
         className={cx(!unstyled && 'kumi-slides-spatial-surface') || undefined}
         style={{
           width: `${slideWidthPx}px`,
           height: `${slideHeightPx}px`,
           transform: `scale(${scale})`,
-          backgroundColor: slide.backgroundColor ?? '#FFFFFF',
+          backgroundColor: surfaceBg,
+          color: surfaceInk,
           pointerEvents: interactive ? 'auto' : 'none',
           userSelect: interactive ? 'text' : 'none'
         }}
@@ -1203,7 +1286,27 @@ function SpatialSlideSurface({
             }}
           />
         ))}
-        {slide.textBoxes.map((box) => {
+        {boundedImages.map((img) => {
+          if (!img.bounds) return null
+          const src = imageUrls.get(img.id)
+          if (!src) return null
+          return (
+            <img
+              key={img.id}
+              src={src}
+              alt={img.alt ?? img.name}
+              draggable={false}
+              className={cx(!unstyled && 'kumi-slides-spatial-image') || undefined}
+              style={{
+                left: `${img.bounds.x}px`,
+                top: `${img.bounds.y}px`,
+                width: `${img.bounds.width}px`,
+                height: `${img.bounds.height}px`
+              }}
+            />
+          )
+        })}
+        {boundedTextBoxes.map((box) => {
           if (!box.bounds) return null
           return (
             <div
@@ -1215,6 +1318,7 @@ function SpatialSlideSurface({
                 width: `${box.bounds.width}px`,
                 height: `${box.bounds.height}px`,
                 backgroundColor: box.fill,
+                color: box.fill ? getContrastInkColor(box.fill) : undefined,
                 border: box.stroke ? `1px solid ${box.stroke}` : undefined,
                 borderRadius: box.radiusPx !== undefined ? `${box.radiusPx}px` : undefined
               }}
@@ -1222,15 +1326,156 @@ function SpatialSlideSurface({
               {box.paragraphs.map((para, idx) => (
                 <p
                   key={`${box.id}-sp-${idx}`}
-                  className={cx(!unstyled && 'kumi-slides-spatial-paragraph') || undefined}
-                  style={{ textAlign: para.align }}
+                  data-bullet={para.bullet ? '' : undefined}
+                  className={
+                    cx(
+                      !unstyled && 'kumi-slides-spatial-paragraph',
+                      !unstyled && para.bullet && 'kumi-slides-spatial-paragraph-bullet'
+                    ) || undefined
+                  }
+                  style={{
+                    textAlign: para.align,
+                    paddingInlineStart: para.level ? `${para.level * 18}px` : undefined
+                  }}
                 >
-                  {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+                  {para.bullet ? (
+                    <span
+                      aria-hidden="true"
+                      className={cx(!unstyled && 'kumi-slides-bullet-dot') || undefined}
+                    >
+                      •
+                    </span>
+                  ) : null}
+                  <span>
+                    {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+                  </span>
                 </p>
               ))}
             </div>
           )
         })}
+        {boundedTables.map((table) => {
+          if (!table.bounds) return null
+          return (
+            <div
+              key={table.id}
+              className={cx(!unstyled && 'kumi-slides-spatial-table-box') || undefined}
+              style={{
+                left: `${table.bounds.x}px`,
+                top: `${table.bounds.y}px`,
+                width: `${table.bounds.width}px`,
+                height: `${table.bounds.height}px`
+              }}
+            >
+              <table className={cx(!unstyled && 'kumi-slides-table') || undefined}>
+                <tbody>
+                  {table.rows.map((row, rowIdx) => (
+                    <tr key={`${table.id}-r-${rowIdx}`}>
+                      {row.map((cell, cellIdx) => {
+                        const CellTag = rowIdx === 0 ? 'th' : 'td'
+                        return (
+                          <CellTag key={`${table.id}-r-${rowIdx}-c-${cellIdx}`}>
+                            {renderHighlightedText(
+                              cell.text,
+                              findQuery,
+                              findCaseSensitive,
+                              unstyled
+                            )}
+                          </CellTag>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        })}
+        {hasFallbackFlow ? (
+          <div
+            data-slot="slides-spatial-fallback"
+            className={cx(!unstyled && 'kumi-slides-spatial-fallback') || undefined}
+            style={{
+              top: `${fallbackTop}px`,
+              bottom: showOmittedNotice ? '52px' : '20px',
+              overflow: interactive ? 'auto' : 'hidden'
+            }}
+          >
+            {unboundedTextBoxes.map((box) => (
+              <SlideTextBoxView
+                key={box.id}
+                box={box}
+                findQuery={findQuery}
+                findCaseSensitive={findCaseSensitive}
+                unstyled={unstyled}
+              />
+            ))}
+            {unboundedImages.length > 0 ? (
+              <div className={cx(!unstyled && 'kumi-slides-images') || undefined}>
+                {unboundedImages.map((img) => {
+                  const src = imageUrls.get(img.id)
+                  if (!src) return null
+                  return (
+                    <figure
+                      key={img.id}
+                      className={cx(!unstyled && 'kumi-slides-figure') || undefined}
+                    >
+                      <img
+                        src={src}
+                        alt={img.alt ?? img.name}
+                        draggable={false}
+                        className={cx(!unstyled && 'kumi-slides-image') || undefined}
+                      />
+                    </figure>
+                  )
+                })}
+              </div>
+            ) : null}
+            {unboundedTables.map((table) => (
+              <div
+                key={table.id}
+                className={cx(!unstyled && 'kumi-slides-table-wrap') || undefined}
+              >
+                <table className={cx(!unstyled && 'kumi-slides-table') || undefined}>
+                  <tbody>
+                    {table.rows.map((row, rowIdx) => (
+                      <tr key={`${table.id}-r-${rowIdx}`}>
+                        {row.map((cell, cellIdx) => {
+                          const CellTag = rowIdx === 0 ? 'th' : 'td'
+                          return (
+                            <CellTag key={`${table.id}-r-${rowIdx}-c-${cellIdx}`}>
+                              {renderHighlightedText(
+                                cell.text,
+                                findQuery,
+                                findCaseSensitive,
+                                unstyled
+                              )}
+                            </CellTag>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {showOmittedNotice ? (
+          <div
+            role="note"
+            data-slot="slides-omitted-notice"
+            className={
+              cx(!unstyled && 'kumi-slides-notice', !unstyled && 'kumi-slides-spatial-notice') ||
+              undefined
+            }
+          >
+            <Info size={14} aria-hidden="true" />
+            <span>
+              {`Preview omits unsupported elements: ${slide.unsupportedElements.join(', ')}.`}
+            </span>
+          </div>
+        ) : null}
       </div>
     </div>
   )
@@ -1239,8 +1484,35 @@ function SpatialSlideSurface({
 function hasSpatialElements(slide: ParsedSlide): boolean {
   return (
     slide.textBoxes.some((box) => box.bounds !== undefined) ||
+    slide.images.some((img) => img.bounds !== undefined) ||
+    slide.tables.some((tbl) => tbl.bounds !== undefined) ||
     Boolean(slide.decorations && slide.decorations.length > 0)
   )
+}
+
+function getSlidesWorkerSrcKey(workerSrc: SlidesViewerOptions['workerSrc']): string {
+  if (workerSrc === undefined || workerSrc === null) return 'none'
+  if (typeof workerSrc === 'function') return 'factory'
+  return `url:${workerSrc}`
+}
+
+function srgbChannelToLinear(channel: number): number {
+  return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+}
+
+function getContrastInkColor(backgroundColor: string): string {
+  const hex = backgroundColor.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+    return LIGHT_SURFACE_INK
+  }
+  const r = Number.parseInt(hex.slice(0, 2), 16) / 255
+  const g = Number.parseInt(hex.slice(2, 4), 16) / 255
+  const b = Number.parseInt(hex.slice(4, 6), 16) / 255
+  const luminance =
+    0.2126 * srgbChannelToLinear(r) +
+    0.7152 * srgbChannelToLinear(g) +
+    0.0722 * srgbChannelToLinear(b)
+  return luminance < 0.4 ? DARK_SURFACE_INK : LIGHT_SURFACE_INK
 }
 
 interface SlideTextBoxViewProps {

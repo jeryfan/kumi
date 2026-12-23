@@ -389,7 +389,6 @@ export function buildArchiveTree(entries: readonly ArchiveEntrySummary[]): {
   readonly totalFolders: number
 } {
   const rootChildren = new Map<string, MutableTreeNode>()
-  let totalFiles = 0
 
   const ensureFolder = (
     parentMap: Map<string, MutableTreeNode>,
@@ -438,7 +437,6 @@ export function buildArchiveTree(entries: readonly ArchiveEntrySummary[]): {
     if (!entry.directory) {
       const fileName = segments[segments.length - 1]
       if (!fileName) continue
-      totalFiles += 1
       currentMap.set(fileName, {
         kind: 'file',
         data: {
@@ -453,6 +451,7 @@ export function buildArchiveTree(entries: readonly ArchiveEntrySummary[]): {
     }
   }
 
+  let totalFiles = 0
   let totalFolders = 0
   const freeze = (map: Map<string, MutableTreeNode>): readonly ArchiveTreeNode[] => {
     const nodes: ArchiveTreeNode[] = []
@@ -477,6 +476,7 @@ export function buildArchiveTree(entries: readonly ArchiveEntrySummary[]): {
           children
         })
       } else {
+        totalFiles += 1
         nodes.push({
           path: item.data.path,
           name: item.data.name,

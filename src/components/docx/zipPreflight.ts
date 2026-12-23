@@ -62,7 +62,8 @@ const DEFAULT_MAX_COMPRESSION_RATIO = 100
 const DEFAULT_MAX_ENTRY_COUNT = 2000
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 64 * 1024
 const DRIVE_LETTER_RE = /^[a-zA-Z]:/
-const REMOTE_URL_PREFIX_RE = /^\s*(?:https?:|\/\/|ftp:|file:|javascript:|vbscript:)/i
+const REMOTE_URL_PREFIX_RE =
+  /^\s*(?:https?:|\/\/|\/\\|\\\\|\\\/|ftp:|file:|javascript:|vbscript:|data:)/i
 
 /**
  * Validates an untrusted DOCX ZIP archive with real streaming byte metering (never trusting central-directory
@@ -410,24 +411,55 @@ function shouldStripRelationship(relElement: XmlElement): boolean {
   const targetMode = (getAttr(relElement, 'TargetMode') ?? '').trim().toLowerCase()
   const relType = (getAttr(relElement, 'Type') ?? '').trim().toLowerCase()
   const target = (getAttr(relElement, 'Target') ?? '').trim()
+  const cleanedTarget = stripAsciiControlChars(target).trim()
+
+  // Unconditionally strip OOXML altChunk relationships (embedded HTML/MHTML/RTF parts).
+  const isAltChunk = relType.endsWith('/afchunk') || relType.includes('/relationships/afchunk')
+  if (isAltChunk) {
+    return true
+  }
 
   const isHyperlink = relType.endsWith('/hyperlink') || relType.endsWith('/relationships/hyperlink')
-  const isImage = relType.endsWith('/image') || relType.includes('/relationships/image')
 
   if (targetMode === 'external') {
-    // Only safe hyperlinks are allowed to remain external; external images (tracking pixels), templates, frames, and OLE objects are stripped.
-    if (isHyperlink && target.length > 0 && isSafeViewerUrl(target)) {
+    // Only safe non-data hyperlinks are allowed to remain external; external images (tracking pixels), templates, frames, and OLE objects are stripped.
+    if (
+      isHyperlink &&
+      cleanedTarget.length > 0 &&
+      isSafeViewerUrl(target) &&
+      !/^data:/i.test(cleanedTarget)
+    ) {
       return false
     }
     return true
   }
 
-  // Belt-and-suspenders: strip any image/media relationship pointing to a remote or active URL even if TargetMode="External" was omitted.
-  if (isImage && REMOTE_URL_PREFIX_RE.test(target)) {
+  if (isHyperlink) {
+    if (cleanedTarget.length > 0 && (!isSafeViewerUrl(target) || /^data:/i.test(cleanedTarget))) {
+      return true
+    }
+    return false
+  }
+
+  // Belt-and-suspenders: strip ALL non-hyperlink relationships (image, oleObject, attachedTemplate, audio, video, etc.)
+  // pointing to a remote or active URL even if TargetMode="External" was omitted.
+  if (REMOTE_URL_PREFIX_RE.test(cleanedTarget)) {
     return true
   }
 
   return false
+}
+
+function stripAsciiControlChars(input: string): string {
+  let result = ''
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) {
+      continue
+    }
+    result += input[i] ?? ''
+  }
+  return result
 }
 
 function serializeXmlElement(element: XmlElement): string {

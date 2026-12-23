@@ -1,7 +1,16 @@
 // Markdown viewer with GFM tables/task lists/footnotes, heading outline rail, math/code-highlight/custom-block callbacks, and strict sanitization.
 import { Code, Eye } from 'lucide-react'
 import { Marked, type Token, type Tokens, type TokensList } from 'marked'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import { cx } from '../../utils/index.js'
 import {
   createViewerRegistry,
@@ -60,6 +69,17 @@ interface ParsedMarkdownOutput {
 const FOOTNOTE_DEF_RE = /^\[\^([a-zA-Z0-9_-]+)\]:\s*(.+)$/
 const FOOTNOTE_REF_RE = /\[\^([a-zA-Z0-9_-]+)\]/g
 
+const MarkdownStandaloneOptionsContext = createContext<MarkdownViewerOptions | null>(null)
+
+function MarkdownStandaloneDocument({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(MarkdownStandaloneOptionsContext)
+  return <MarkdownDocument context={context} options={options ?? undefined} />
+}
+
 /**
  * Standalone Markdown viewer component sharing the full FileViewer chrome, two-stage loading, find bar, and outline rail.
  */
@@ -106,12 +126,16 @@ export function MarkdownViewer({
         sourceToggle: true
       },
       canHandle: () => true,
-      render: (ctx) => <MarkdownDocument context={ctx} options={options} />
+      render: (ctx) => <MarkdownStandaloneDocument context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options, showOutline])
+  }, [showOutline])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <MarkdownStandaloneOptionsContext.Provider value={options}>
+      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+    </MarkdownStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -136,6 +160,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   )
 
   const articleRef = useRef<HTMLDivElement | null>(null)
+  const pendingHeadingIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (resolvedSource.kind === 'text') {
@@ -187,9 +212,10 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
       compileMarkdownDocument(markdownText, {
         highlightCode: options?.highlightCode,
         renderMath: options?.renderMath,
-        renderCodeBlock: options?.renderCodeBlock
+        renderCodeBlock: options?.renderCodeBlock,
+        unstyled
       }),
-    [markdownText, options?.highlightCode, options?.renderCodeBlock, options?.renderMath]
+    [markdownText, options?.highlightCode, options?.renderCodeBlock, options?.renderMath, unstyled]
   )
 
   const searchTarget = viewMode === 'source' ? markdownText : parsed.plainText
@@ -226,21 +252,31 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
       : null
   )
 
-  const handleSelectOutline = useCallback((item: ViewerOutlineItem) => {
-    setActiveHeadingId(item.id)
-    setViewMode('rendered')
+  const handleSelectOutline = useCallback(
+    (item: ViewerOutlineItem) => {
+      setActiveHeadingId(item.id)
+      const root = articleRef.current
+      if (viewMode === 'rendered' && root) {
+        pendingHeadingIdRef.current = null
+        scrollToHeadingElement(root, item.id)
+        return
+      }
+      pendingHeadingIdRef.current = item.id
+      setViewMode('rendered')
+    },
+    [viewMode]
+  )
+
+  // Flush deferred outline jump once switching from Source mode mounts the rendered article DOM.
+  useEffect(() => {
+    if (viewMode !== 'rendered') return
+    const pendingId = pendingHeadingIdRef.current
+    if (!pendingId) return
     const root = articleRef.current
     if (!root) return
-    const headings = root.querySelectorAll('[id]')
-    for (const el of headings) {
-      if (el.id === item.id) {
-        if (typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
-        break
-      }
-    }
-  }, [])
+    pendingHeadingIdRef.current = null
+    scrollToHeadingElement(root, pendingId)
+  }, [parsed, viewMode])
 
   const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
   const activeOutlineIndex = useMemo(() => {
@@ -307,20 +343,35 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   )
 }
 
+function scrollToHeadingElement(root: HTMLElement, headingId: string): void {
+  const headings = root.querySelectorAll('[id]')
+  for (const el of headings) {
+    if (el.id === headingId) {
+      if (typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+      break
+    }
+  }
+}
+
 function compileMarkdownDocument(
   rawMarkdown: string,
   options: {
     readonly highlightCode?: (code: string, lang: string) => string
     readonly renderMath?: (expression: string, displayMode: boolean) => string
     readonly renderCodeBlock?: (ctx: MarkdownCodeBlockContext) => ReactNode
+    readonly unstyled: boolean
   }
 ): ParsedMarkdownOutput {
   if (rawMarkdown.length === 0) {
     return { segments: [], outline: [], plainText: '' }
   }
 
+  const { unstyled } = options
   const { body, footnotes } = extractFootnotes(rawMarkdown)
   const slugCounts = new Map<string, number>()
+  const footnoteRefCounts = new Map<string, number>()
   const flatHeadings: Array<{
     readonly id: string
     readonly label: string
@@ -331,6 +382,8 @@ function compileMarkdownDocument(
 
   if (options.renderMath) {
     const mathRenderer = options.renderMath
+    const blockClassAttr = unstyled ? '' : ' class="kumi-markdown-math-block"'
+    const inlineClassAttr = unstyled ? '' : ' class="kumi-markdown-math-inline"'
     instance.use({
       extensions: [
         {
@@ -350,9 +403,7 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<div class="kumi-markdown-math-block">${sanitizeMarkdownHtml(
-              mathRenderer(expr, true)
-            )}</div>`
+            return `<div${blockClassAttr}>${sanitizeMarkdownHtml(mathRenderer(expr, true))}</div>`
           }
         },
         {
@@ -372,15 +423,14 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<span class="kumi-markdown-math-inline">${sanitizeMarkdownHtml(
-              mathRenderer(expr, false)
-            )}</span>`
+            return `<span${inlineClassAttr}>${sanitizeMarkdownHtml(mathRenderer(expr, false))}</span>`
           }
         }
       ]
     })
   }
 
+  const preClassAttr = unstyled ? '' : ' class="kumi-markdown-pre"'
   instance.use({
     renderer: {
       heading({ tokens, depth }: Tokens.Heading) {
@@ -401,9 +451,9 @@ function compileMarkdownDocument(
           : ''
         if (options.highlightCode) {
           const highlighted = sanitizeMarkdownHtml(options.highlightCode(text, cleanLang))
-          return `<pre class="kumi-markdown-pre"><code${langClass}>${highlighted}</code></pre>\n`
+          return `<pre${preClassAttr}><code${langClass}>${highlighted}</code></pre>\n`
         }
-        return `<pre class="kumi-markdown-pre"><code${langClass}>${escapeText(text)}</code></pre>\n`
+        return `<pre${preClassAttr}><code${langClass}>${escapeText(text)}</code></pre>\n`
       }
     }
   })
@@ -416,7 +466,7 @@ function compileMarkdownDocument(
     if (buffer.length === 0) return
     const slice = attachLinks(buffer, tokensList.links)
     const rendered = instance.parser(slice)
-    const withFootnotes = replaceFootnoteRefs(rendered, footnotes)
+    const withFootnotes = replaceFootnoteRefs(rendered, footnotes, footnoteRefCounts, unstyled)
     const safeHtml = sanitizeMarkdownHtml(withFootnotes)
     if (safeHtml.length > 0) {
       segments.push({ kind: 'html', key: `md-html-${segmentIndex}`, html: safeHtml })
@@ -442,7 +492,7 @@ function compileMarkdownDocument(
   flushBuffer(tokensList.length)
 
   if (footnotes.size > 0) {
-    const fnHtml = renderFootnotesSection(instance, footnotes)
+    const fnHtml = renderFootnotesSection(instance, footnotes, unstyled)
     const safeFnHtml = sanitizeMarkdownHtml(fnHtml)
     if (safeFnHtml.length > 0) {
       segments.push({ kind: 'html', key: 'md-footnotes', html: safeFnHtml })
@@ -468,20 +518,42 @@ function extractFootnotes(markdown: string): {
   const lines = markdown.split('\n')
   const footnotes = new Map<string, string>()
   const keptLines: string[] = []
-  let inFence = false
+  let fenceChar: '`' | '~' | null = null
+  let fenceLen = 0
 
   for (const line of lines) {
-    if (/^\s*(?:```|~~~)/.test(line)) {
-      inFence = !inFence
+    if (fenceChar === null) {
+      const openMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+      if (openMatch && openMatch[1]) {
+        const marker = openMatch[1]
+        const ch = marker[0] === '~' ? '~' : '`'
+        const info = line.slice(openMatch[0].length)
+        if (ch !== '`' || !info.includes('`')) {
+          fenceChar = ch
+          fenceLen = marker.length
+          keptLines.push(line)
+          continue
+        }
+      }
+    } else {
+      const closeMatch = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
+      if (
+        closeMatch &&
+        closeMatch[1] &&
+        closeMatch[1][0] === fenceChar &&
+        closeMatch[1].length >= fenceLen
+      ) {
+        fenceChar = null
+        fenceLen = 0
+      }
       keptLines.push(line)
       continue
     }
-    if (!inFence) {
-      const match = FOOTNOTE_DEF_RE.exec(line)
-      if (match && match[1] && match[2]) {
-        footnotes.set(match[1], match[2].trim())
-        continue
-      }
+
+    const match = FOOTNOTE_DEF_RE.exec(line)
+    if (match && match[1] && match[2]) {
+      footnotes.set(match[1], match[2].trim())
+      continue
     }
     keptLines.push(line)
   }
@@ -489,7 +561,12 @@ function extractFootnotes(markdown: string): {
   return { body: keptLines.join('\n'), footnotes }
 }
 
-function replaceFootnoteRefs(html: string, footnotes: ReadonlyMap<string, string>): string {
+function replaceFootnoteRefs(
+  html: string,
+  footnotes: ReadonlyMap<string, string>,
+  refCounts: Map<string, number>,
+  unstyled: boolean
+): string {
   if (footnotes.size === 0 || !html.includes('[^')) {
     return html
   }
@@ -502,18 +579,18 @@ function replaceFootnoteRefs(html: string, footnotes: ReadonlyMap<string, string
     const lt = html.indexOf('<', pos)
     if (lt === -1) {
       const text = html.slice(pos)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order) : text)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order, refCounts, unstyled) : text)
       break
     }
     if (lt > pos) {
       const text = html.slice(pos, lt)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order) : text)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order, refCounts, unstyled) : text)
     }
 
     const gt = html.indexOf('>', lt + 1)
     if (gt === -1) {
       const rest = html.slice(lt)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(rest, order) : rest)
+      out.push(codeDepth === 0 ? replaceFootnotesInText(rest, order, refCounts, unstyled) : rest)
       break
     }
 
@@ -536,21 +613,34 @@ function replaceFootnoteRefs(html: string, footnotes: ReadonlyMap<string, string
   return out.join('')
 }
 
-function replaceFootnotesInText(text: string, order: readonly string[]): string {
+function replaceFootnotesInText(
+  text: string,
+  order: readonly string[],
+  refCounts: Map<string, number>,
+  unstyled: boolean
+): string {
   if (!text.includes('[^')) {
     return text
   }
+  const supClassAttr = unstyled ? '' : ' class="kumi-markdown-fn-ref"'
   FOOTNOTE_REF_RE.lastIndex = 0
   return text.replace(FOOTNOTE_REF_RE, (full, id: string) => {
     const idx = order.indexOf(id)
     if (idx === -1) return full
     const num = idx + 1
     const safeId = escapeAttr(id)
-    return `<sup class="kumi-markdown-fn-ref"><a href="#kumi-fn-${safeId}" id="kumi-fnref-${safeId}" data-footnote-ref="${safeId}">[${num}]</a></sup>`
+    const count = refCounts.get(id) ?? 0
+    refCounts.set(id, count + 1)
+    const refId = count === 0 ? `kumi-fnref-${safeId}` : `kumi-fnref-${safeId}-${count + 1}`
+    return `<sup${supClassAttr}><a href="#kumi-fn-${safeId}" id="${refId}" data-footnote-ref="${safeId}">[${num}]</a></sup>`
   })
 }
 
-function renderFootnotesSection(instance: Marked, footnotes: ReadonlyMap<string, string>): string {
+function renderFootnotesSection(
+  instance: Marked,
+  footnotes: ReadonlyMap<string, string>,
+  unstyled: boolean
+): string {
   const items: string[] = []
   for (const [id, content] of footnotes.entries()) {
     const safeId = escapeAttr(id)
@@ -559,7 +649,8 @@ function renderFootnotesSection(instance: Marked, footnotes: ReadonlyMap<string,
       `<li id="kumi-fn-${safeId}">${inlineParsed} <a href="#kumi-fnref-${safeId}" data-footnote-backref="${safeId}" aria-label="Back to reference">↩</a></li>`
     )
   }
-  return `<section class="kumi-markdown-footnotes" aria-label="Footnotes"><hr><ol>${items.join('')}</ol></section>`
+  const sectionClassAttr = unstyled ? '' : ' class="kumi-markdown-footnotes"'
+  return `<section${sectionClassAttr} aria-label="Footnotes"><hr><ol>${items.join('')}</ol></section>`
 }
 
 function buildOutlineTree(

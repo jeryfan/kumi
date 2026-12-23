@@ -178,4 +178,86 @@ describe('MarkdownViewer', () => {
     expect(container.querySelector('pre code')?.textContent).toContain('Fenced literal [^1]')
     expect(container.querySelector('pre a[data-footnote-ref]')).toBeNull()
   })
+
+  it('jumps to outline heading after clicking an outline item while in Source mode (P1-7)', () => {
+    const scrollSpy = vi.fn()
+    const origScrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollSpy
+
+    try {
+      const markdown = '# Intro\n\nSome text.\n\n## Deep Section\n\nMore details.'
+      const { container } = render(
+        <MarkdownViewer
+          source={{ kind: 'text', text: markdown }}
+          name="outline-source.md"
+          showOutline
+          defaultViewMode="source"
+        />
+      )
+
+      expect(container.querySelector('[data-slot="markdown-source"]')).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Deep Section' }))
+
+      expect(container.querySelector('[data-slot="markdown-viewer"]')).not.toBeNull()
+      expect(scrollSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView
+    }
+  })
+
+  it('omits .kumi-markdown-* classes inside compiled HTML when unstyled=true (P1-7)', () => {
+    const markdown = [
+      'Inline $a+b$ and footnote[^1].',
+      '',
+      '$$',
+      'c^2',
+      '$$',
+      '',
+      '```js',
+      'const n = 1',
+      '```',
+      '',
+      '[^1]: Note body.'
+    ].join('\n')
+
+    const { container } = render(
+      <MarkdownViewer
+        source={{ kind: 'text', text: markdown }}
+        name="unstyled.md"
+        unstyled
+        renderMath={(expr) => `<span>${expr}</span>`}
+      />
+    )
+
+    expect(container.innerHTML).not.toContain('kumi-markdown-')
+    expect(container.querySelector('a[data-footnote-ref="1"]')).not.toBeNull()
+  })
+
+  it('tracks fence delimiter characters in extractFootnotes and assigns unique IDs to repeated footnote refs (P2)', () => {
+    const markdown = [
+      'First ref[^1] and second ref[^1].',
+      '',
+      '```md',
+      '~~~',
+      '[^fake]: Inside backtick fence after tilde line.',
+      '```',
+      '',
+      '[^1]: Real shared footnote.'
+    ].join('\n')
+
+    const { container } = render(
+      <MarkdownViewer source={{ kind: 'text', text: markdown }} name="fences.md" />
+    )
+
+    // Mismatched ~~~ inside ``` fence must NOT close the fence prematurely.
+    expect(container.querySelector('pre code')?.textContent).toContain('[^fake]: Inside backtick')
+    expect(container.querySelector('#kumi-fn-fake')).toBeNull()
+
+    // Repeated references to [^1] get distinct DOM IDs.
+    const refs = Array.from(container.querySelectorAll('a[data-footnote-ref="1"]'))
+    expect(refs).toHaveLength(2)
+    expect(refs[0]?.id).toBe('kumi-fnref-1')
+    expect(refs[1]?.id).toBe('kumi-fnref-1-2')
+  })
 })

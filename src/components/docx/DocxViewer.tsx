@@ -80,6 +80,11 @@ const SHADOW_THEME_STYLES = `
   border-radius: var(--kumi-radius-sm, 6px);
 }
 
+.kumi-docx-body > .docx,
+.kumi-docx-body > section.docx {
+  color: var(--kumi-fg, #181a1f);
+}
+
 mark[data-kumi-find-mark] {
   border-radius: 2px;
   background-color: color-mix(in srgb, var(--kumi-warning, #d97706) 35%, transparent);
@@ -93,8 +98,19 @@ mark[data-kumi-find-mark][data-active] {
 `
 
 const SAFE_DOCX_IMAGE_SRC_RE =
-  /^\s*(?:blob:|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)$/i
+  /^\s*(?:blob:[^\s]+|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)\s*$/i
 const SAFE_DOCX_CSS_FRAGMENT_RE = /^#[a-zA-Z0-9_.:-]+$/
+const SVG_FUNCIRI_ATTRS = new Set([
+  'fill',
+  'stroke',
+  'filter',
+  'clip-path',
+  'mask',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'cursor'
+])
 const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g
 const CSS_HEX_ESCAPE_RE = /\\([0-9a-fA-F]{1,6})\s?/g
 const CSS_NON_HEX_ESCAPE_RE = /\\([^\r\n\f0-9a-fA-F])/g
@@ -192,12 +208,21 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   const inWrapper = options?.inWrapper ?? true
   const breakPages = options?.breakPages ?? true
 
-  // Preflight, sanitize, render into detached DOM, harden, and atomically mount into ShadowRoot.
+  const unstyledRef = useRef(unstyled)
+  unstyledRef.current = unstyled
+
+  useEffect(() => {
+    const host = shadowHostRef.current
+    if (!host || !host.shadowRoot) return
+    ensureShadowContainers(host, unstyled)
+  }, [unstyled])
+
+  // Preflight, sanitize, render into inert detached DOM, harden, and atomically mount into ShadowRoot.
   useEffect(() => {
     const host = shadowHostRef.current
     if (!host) return
 
-    const containers = ensureShadowContainers(host)
+    const containers = ensureShadowContainers(host, unstyledRef.current)
     containersRef.current = containers
 
     const controller = new AbortController()
@@ -224,14 +249,16 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
       })
       if (!active || controller.signal.aborted) return
 
-      const stagingStyle = document.createElement('div')
-      const stagingBody = document.createElement('div')
+      const inertDoc = document.implementation.createHTMLDocument('')
+      const stagingStyle = inertDoc.createElement('div')
+      const stagingBody = inertDoc.createElement('div')
       const sanitizedBuffer = copyToArrayBuffer(preflight.sanitizedBytes)
       await renderAsync(sanitizedBuffer, stagingBody, stagingStyle, {
         inWrapper,
         breakPages,
         useBase64URL: true,
-        ignoreLastRenderedPageBreak: true
+        ignoreLastRenderedPageBreak: true,
+        renderAltChunks: false
       })
 
       if (!active || controller.signal.aborted) return
@@ -242,8 +269,13 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
       const hardenedStyleHtml = stagingStyle.innerHTML
       const hardenedBodyHtml = stagingBody.innerHTML
 
-      containers.styleContainer.replaceChildren(...Array.from(stagingStyle.childNodes))
-      containers.bodyContainer.replaceChildren(...Array.from(stagingBody.childNodes))
+      const targetDoc = containers.bodyContainer.ownerDocument
+      containers.styleContainer.replaceChildren(
+        ...Array.from(stagingStyle.childNodes).map((node) => targetDoc.adoptNode(node))
+      )
+      containers.bodyContainer.replaceChildren(
+        ...Array.from(stagingBody.childNodes).map((node) => targetDoc.adoptNode(node))
+      )
 
       setState((prev) => ({
         source: resolvedSource,
@@ -414,16 +446,22 @@ function DocxShadowMirror({ styleHtml, bodyHtml, unstyled }: DocxShadowMirrorPro
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const containers = ensureShadowContainers(host)
-    const stagingStyle = document.createElement('div')
-    const stagingBody = document.createElement('div')
+    const containers = ensureShadowContainers(host, unstyled)
+    const inertDoc = document.implementation.createHTMLDocument('')
+    const stagingStyle = inertDoc.createElement('div')
+    const stagingBody = inertDoc.createElement('div')
     stagingStyle.innerHTML = styleHtml
     stagingBody.innerHTML = bodyHtml
     hardenShadowStyles(stagingStyle)
     hardenRenderedShadowDom(stagingBody)
-    containers.styleContainer.replaceChildren(...Array.from(stagingStyle.childNodes))
-    containers.bodyContainer.replaceChildren(...Array.from(stagingBody.childNodes))
-  }, [bodyHtml, styleHtml])
+    const targetDoc = containers.bodyContainer.ownerDocument
+    containers.styleContainer.replaceChildren(
+      ...Array.from(stagingStyle.childNodes).map((node) => targetDoc.adoptNode(node))
+    )
+    containers.bodyContainer.replaceChildren(
+      ...Array.from(stagingBody.childNodes).map((node) => targetDoc.adoptNode(node))
+    )
+  }, [bodyHtml, styleHtml, unstyled])
 
   return (
     <div
@@ -434,16 +472,8 @@ function DocxShadowMirror({ styleHtml, bodyHtml, unstyled }: DocxShadowMirrorPro
   )
 }
 
-function ensureShadowContainers(host: HTMLDivElement): ShadowContainers {
+function ensureShadowContainers(host: HTMLDivElement, unstyled: boolean): ShadowContainers {
   const shadowRoot = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
-
-  let themeStyle = shadowRoot.querySelector('style[data-kumi-docx-theme]')
-  if (!themeStyle) {
-    themeStyle = document.createElement('style')
-    themeStyle.setAttribute('data-kumi-docx-theme', '')
-    themeStyle.textContent = SHADOW_THEME_STYLES
-    shadowRoot.appendChild(themeStyle)
-  }
 
   const existingStyle = shadowRoot.querySelector('div[data-kumi-docx-styles]')
   let styleContainer: HTMLDivElement
@@ -455,6 +485,16 @@ function ensureShadowContainers(host: HTMLDivElement): ShadowContainers {
     shadowRoot.appendChild(styleContainer)
   }
 
+  let themeStyle = shadowRoot.querySelector('style[data-kumi-docx-theme]')
+  if (unstyled) {
+    themeStyle?.remove()
+  } else if (!themeStyle) {
+    themeStyle = document.createElement('style')
+    themeStyle.setAttribute('data-kumi-docx-theme', '')
+    themeStyle.textContent = SHADOW_THEME_STYLES
+    shadowRoot.insertBefore(themeStyle, styleContainer.nextSibling)
+  }
+
   const existingBody = shadowRoot.querySelector('div[data-kumi-docx-body]')
   let bodyContainer: HTMLDivElement
   if (existingBody instanceof HTMLDivElement) {
@@ -462,8 +502,13 @@ function ensureShadowContainers(host: HTMLDivElement): ShadowContainers {
   } else {
     bodyContainer = document.createElement('div')
     bodyContainer.setAttribute('data-kumi-docx-body', '')
-    bodyContainer.className = 'kumi-docx-body'
     shadowRoot.appendChild(bodyContainer)
+  }
+
+  if (unstyled) {
+    bodyContainer.removeAttribute('class')
+  } else {
+    bodyContainer.className = 'kumi-docx-body'
   }
 
   return {
@@ -485,29 +530,50 @@ function hardenShadowStyles(container: HTMLElement): void {
   }
 }
 
-function sanitizeDocxCss(rawCss: string): string {
-  let css = rawCss.replace(CSS_COMMENT_RE, '')
-  css = css.replace(CSS_HEX_ESCAPE_RE, (_match, hex: string) => {
-    const codePoint = Number.parseInt(hex, 16)
-    if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) {
-      return ''
+function normalizeDocxCssEscapes(rawCss: string): string {
+  let css = rawCss
+  for (let pass = 0; pass < 4; pass += 1) {
+    const prev = css
+    css = css
+      .replace(CSS_COMMENT_RE, '')
+      .replace(CSS_HEX_ESCAPE_RE, (_match, hex: string) => {
+        const codePoint = Number.parseInt(hex, 16)
+        if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) {
+          return ''
+        }
+        return String.fromCodePoint(codePoint)
+      })
+      .replace(CSS_NON_HEX_ESCAPE_RE, '$1')
+    if (css === prev) {
+      break
     }
-    return String.fromCodePoint(codePoint)
-  })
-  css = css.replace(CSS_NON_HEX_ESCAPE_RE, '$1')
+  }
+  return css.replace(CSS_COMMENT_RE, '')
+}
+
+/**
+ * Sanitizes DOCX stylesheet and inline style text against comment/escape smuggling, dangerous at-rules,
+ * and external network functions (`url()`, `image-set()`, `-webkit-image-set()`).
+ */
+export function sanitizeDocxCss(rawCss: string): string {
+  let css = normalizeDocxCssEscapes(rawCss)
 
   for (let i = 0; i < 4; i += 1) {
     const stripped = css.replace(CSS_AT_RULE_RE, '')
     if (stripped === css) {
       break
     }
-    css = stripped
+    css = normalizeDocxCssEscapes(stripped)
   }
 
   return stripUnsafeDocxCssFunctions(css)
 }
 
-function stripUnsafeDocxCssFunctions(css: string): string {
+function stripUnsafeDocxCssFunctions(
+  css: string,
+  options: { readonly allowImageUrls?: boolean } = {}
+): string {
+  const allowImageUrls = options.allowImageUrls ?? true
   const lower = css.toLowerCase()
   const out: string[] = []
   let pos = 0
@@ -534,7 +600,7 @@ function stripUnsafeDocxCssFunctions(css: string): string {
       if (
         inner.length === 0 ||
         SAFE_DOCX_CSS_FRAGMENT_RE.test(inner) ||
-        SAFE_DOCX_IMAGE_SRC_RE.test(inner)
+        (allowImageUrls && SAFE_DOCX_IMAGE_SRC_RE.test(inner))
       ) {
         out.push(css.slice(nextIdx.start, closeIdx + 1))
       } else {
@@ -629,7 +695,11 @@ function stripMatchingCssQuotes(value: string): string {
   return value
 }
 
-function hardenRenderedShadowDom(root: HTMLElement): void {
+/**
+ * Hardens a detached docx-preview DOM tree prior to mounting into the ShadowRoot:
+ * strips executable/foreign tags, event handlers, xlink:href, unsafe CSS/SVG funciri attributes, and untrusted URLs.
+ */
+export function hardenRenderedShadowDom(root: HTMLElement): void {
   // Remove any executable HTML or SVG elements if produced by docx-preview altChunks or malformed OOXML.
   for (const dangerous of root.querySelectorAll(
     'script, iframe, object, embed, link, use, feImage, feimage, animate, animateTransform, animateMotion, set, foreignObject, foreignobject'
@@ -645,6 +715,15 @@ function hardenRenderedShadowDom(root: HTMLElement): void {
       const lowerAttr = attr.name.toLowerCase()
       if (lowerAttr.startsWith('on') || lowerAttr === 'xlink:href' || lowerAttr.endsWith(':href')) {
         el.removeAttribute(attr.name)
+        continue
+      }
+      if (SVG_FUNCIRI_ATTRS.has(lowerAttr)) {
+        const sanitizedAttr = stripUnsafeDocxCssFunctions(normalizeDocxCssEscapes(attr.value), {
+          allowImageUrls: false
+        })
+        if (sanitizedAttr !== attr.value) {
+          el.setAttribute(attr.name, sanitizedAttr)
+        }
       }
     }
 
@@ -658,10 +737,11 @@ function hardenRenderedShadowDom(root: HTMLElement): void {
 
     if (tag === 'a') {
       const href = el.getAttribute('href')
-      if (href && (!isSafeViewerUrl(href) || /^data:/i.test(href.trim()))) {
-        el.removeAttribute('href')
-      } else if (href) {
-        if (!href.trim().startsWith('#')) {
+      if (href) {
+        const cleanedHref = stripControlChars(href).trim()
+        if (!isSafeViewerUrl(href) || /^data:/i.test(cleanedHref)) {
+          el.removeAttribute('href')
+        } else if (!cleanedHref.startsWith('#')) {
           el.setAttribute('rel', 'noopener noreferrer')
           el.setAttribute('target', '_blank')
         }
@@ -682,6 +762,18 @@ function hardenRenderedShadowDom(root: HTMLElement): void {
       }
     }
   }
+}
+
+function stripControlChars(input: string): string {
+  let result = ''
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) {
+      continue
+    }
+    result += input[i] ?? ''
+  }
+  return result
 }
 
 function clearShadowFindMarks(root: HTMLElement): void {

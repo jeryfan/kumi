@@ -25,12 +25,16 @@ afterEach(() => {
 })
 
 async function buildZipArchive(
-  entries: ReadonlyArray<readonly [path: string, content: string]>
+  entries: ReadonlyArray<readonly [path: string, content: string]>,
+  options?: { level?: number }
 ): Promise<Uint8Array<ArrayBuffer>> {
   const writer = new Uint8ArrayWriter()
   const zip = new ZipWriter(writer, { useWebWorkers: false })
   for (const [path, content] of entries) {
-    await zip.add(path, new TextReader(content), { useWebWorkers: false })
+    await zip.add(path, new TextReader(content), {
+      useWebWorkers: false,
+      ...(options?.level !== undefined ? { level: options.level } : {})
+    })
   }
   await zip.close()
   return writer.getData()
@@ -704,5 +708,218 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
     })
+  })
+
+  it('enforces scaled XML maxNodes for large sheets, maxSheetCount cap, and CSV/TSV maxUncompressedBytes + AbortSignal (P0-7)', async () => {
+    // 85,000 <si><t>a</t></si> entries exceed default 250k XML node cap (~255k nodes) yet parse cleanly with scaled maxNodes.
+    const sharedParts: string[] = [
+      '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    ]
+    for (let i = 0; i < 85_000; i += 1) {
+      sharedParts.push('<si><t>a</t></si>')
+    }
+    sharedParts.push('</sst>')
+    const largeSstXlsx = await buildZipArchive(
+      [
+        ['xl/sharedStrings.xml', sharedParts.join('')],
+        [
+          'xl/worksheets/sheet1.xml',
+          '<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="s"><v>84999</v></c></row></sheetData></worksheet>'
+        ]
+      ],
+      { level: 0 }
+    )
+    const parsedLarge = await parseXlsx(largeSstXlsx)
+    expect(parsedLarge.sheets[0]?.rows[0]?.cells).toEqual([[0, 'a']])
+
+    // Repeated rId sheet amplification exceeding maxSheetCount throws MAX_SHEETS_EXCEEDED.
+    const repeatedSheets = Array.from(
+      { length: 6 },
+      (_, idx) => `<sheet name="S${idx + 1}" sheetId="${idx + 1}" r:id="rId1"/>`
+    ).join('')
+    const amplifiedXlsx = await buildZipArchive([
+      [
+        'xl/workbook.xml',
+        `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${repeatedSheets}</sheets></workbook>`
+      ],
+      [
+        'xl/_rels/workbook.xml.rels',
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+      ],
+      ['xl/worksheets/sheet1.xml', '<worksheet><sheetData/></worksheet>']
+    ])
+    await expect(parseXlsx(amplifiedXlsx, { maxSheetCount: 5 })).rejects.toMatchObject({
+      name: 'SpreadsheetParseError',
+      code: 'MAX_SHEETS_EXCEEDED'
+    })
+
+    // CSV/TSV inputs enforce maxUncompressedBytes and AbortSignal.
+    const bigCsv = 'A,B\n' + 'x,y\n'.repeat(500)
+    await expect(
+      parseSpreadsheet(bigCsv, { format: 'csv', maxUncompressedBytes: 64 })
+    ).rejects.toMatchObject({ name: 'SpreadsheetParseError', code: 'MAX_BYTES_EXCEEDED' })
+    await expect(
+      parseSpreadsheet(new TextEncoder().encode(bigCsv), {
+        format: 'tsv',
+        maxUncompressedBytes: 64
+      })
+    ).rejects.toMatchObject({ name: 'SpreadsheetParseError', code: 'MAX_BYTES_EXCEEDED' })
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      parseSpreadsheet('A,B\n1,2', { format: 'csv', signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('navigates merged cells onto origin, detects RTL without KumiProvider, gives honest clipboard feedback, handles clicks after drag, supports [0.25, 4.0] zoom, sums CSV currency/percent, and stabilizes refs (P1-5)', async () => {
+    const mergeSheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetData>
+          <row r="1">
+            <c r="A1"><f>SUM(10,20)</f><v>30</v></c>
+            <c r="D1" t="inlineStr"><is><t>RightOfMerge</t></is></c>
+          </row>
+          <row r="2">
+            <c r="A2" t="inlineStr"><is><t>BelowA</t></is></c>
+            <c r="C2" t="inlineStr"><is><t>BelowC</t></is></c>
+          </row>
+        </sheetData>
+        <mergeCells count="1"><mergeCell ref="A1:C1"/></mergeCells>
+      </worksheet>`
+    const mergeXlsx = await buildZipArchive([['xl/worksheets/sheet1.xml', mergeSheetXml]])
+
+    const { container, unmount } = render(
+      <SpreadsheetViewer source={{ kind: 'bytes', bytes: mergeXlsx }} name="merged.xlsx" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('RightOfMerge')).toBeTruthy()
+    })
+
+    const grid = container.querySelector('[data-slot="spreadsheet-viewport"]') as HTMLElement
+    // Start at A1 (merged A1:C1). ArrowRight skips covered B1/C1 and lands on D1.
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A1')
+    expect(container.querySelector('[data-slot="spreadsheet-formula-value"]')?.textContent).toBe(
+      '=SUM(10,20)'
+    )
+
+    fireEvent.keyDown(grid, { key: 'ArrowRight' })
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('D1')
+
+    // ArrowLeft from D1 lands on covered C1 and resolves back to merge origin A1 + formula!
+    fireEvent.keyDown(grid, { key: 'ArrowLeft' })
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A1')
+    expect(container.querySelector('[data-slot="spreadsheet-formula-value"]')?.textContent).toBe(
+      '=SUM(10,20)'
+    )
+
+    // ArrowUp from C2 lands on covered C1 and resolves onto A1!
+    const cellC2 = container.querySelector('[data-cell-ref="C2"]') as HTMLElement
+    fireEvent.click(cellC2)
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('C2')
+    fireEvent.keyDown(grid, { key: 'ArrowUp' })
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A1')
+    unmount()
+
+    // RTL without <KumiProvider dir="rtl"> reverses keyboard navigation via DOM dir detection.
+    const sampleXlsx = await createSampleXlsx()
+    const rtlRender = render(
+      <div dir="rtl">
+        <SpreadsheetViewer source={{ kind: 'bytes', bytes: sampleXlsx }} name="plain-rtl.xlsx" />
+      </div>
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    })
+    const rtlGrid = rtlRender.container.querySelector(
+      '[data-slot="spreadsheet-viewport"]'
+    ) as HTMLElement
+    fireEvent.keyDown(rtlGrid, { key: 'ArrowLeft' })
+    expect(
+      rtlRender.container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent
+    ).toBe('B1')
+    rtlRender.unmount()
+
+    // Honest clipboard feedback (no false "Copied" on reject), click after drag, CSV mixed $/%, zoom 400%, ref stability.
+    const rejectWriteText = vi.fn(async () => {
+      throw new Error('Permission denied')
+    })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: rejectWriteText }
+    })
+
+    const csv = ['Item,Price,Rate,Qty', 'A,"$1,000.50",50%,2', 'B,-$250.25,25%,3'].join('\n')
+    const workers: MockSpreadsheetWorker[] = []
+    const csvSource = { kind: 'text' as const, text: csv }
+    const csvView = render(
+      <SpreadsheetViewer
+        source={csvSource}
+        name="mixed.csv"
+        defaultZoom={3.5}
+        workerSrc={() => {
+          const worker = new MockSpreadsheetWorker({ autoRespond: true })
+          workers.push(worker)
+          // Why: Test double satisfying Worker surface for stabilization check.
+          return worker as unknown as Worker
+        }}
+        initialSheet={0}
+        onSheetChange={() => {}}
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('$1,000.50')).toBeTruthy()
+    })
+    expect(workers).toHaveLength(1)
+
+    // Zoom above 2.0 (3.5) is preserved under widened [0.25, 4.0] clamp.
+    const canvas = csvView.container.querySelector('.kumi-spreadsheet-canvas') as HTMLElement
+    expect(canvas.style.getPropertyValue('--kumi-spreadsheet-zoom')).toBe('3.5')
+
+    // Rerendering with new inline workerSrc factory & onSheetChange does NOT re-spawn Worker.
+    csvView.rerender(
+      <SpreadsheetViewer
+        source={csvSource}
+        name="mixed.csv"
+        defaultZoom={3.5}
+        workerSrc={() => {
+          const worker = new MockSpreadsheetWorker({ autoRespond: true })
+          workers.push(worker)
+          // Why: New inline factory reference simulating parent re-render.
+          return worker as unknown as Worker
+        }}
+        initialSheet={0}
+        onSheetChange={() => {}}
+      />
+    )
+    expect(workers).toHaveLength(1)
+
+    // Drag across B2 -> B3 ($1,000.50 + -$250.25 = 750.25) even though Qty column has plain numbers!
+    const b2 = csvView.container.querySelector('[data-cell-ref="B2"]') as HTMLElement
+    const b3 = csvView.container.querySelector('[data-cell-ref="B3"]') as HTMLElement
+    const d2 = csvView.container.querySelector('[data-cell-ref="D2"]') as HTMLElement
+    fireEvent.pointerDown(b2, { button: 0 })
+    fireEvent.pointerEnter(b3)
+    fireEvent.pointerUp(window)
+    expect(
+      csvView.container.querySelector('[data-slot="spreadsheet-selection-sum"]')?.textContent
+    ).toBe('Sum: 750.25')
+
+    // Rejected clipboard writeText must NOT flash "Copied".
+    const csvGrid = csvView.container.querySelector(
+      '[data-slot="spreadsheet-viewport"]'
+    ) as HTMLElement
+    fireEvent.keyDown(csvGrid, { key: 'c', ctrlKey: true })
+    await waitFor(() => {
+      expect(rejectWriteText).toHaveBeenCalledTimes(1)
+    })
+    expect(csvView.container.querySelector('[data-slot="spreadsheet-copied"]')).toBeNull()
+
+    // Clicking another cell immediately after drag-selection must NOT be dropped!
+    fireEvent.click(d2)
+    expect(
+      csvView.container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent
+    ).toBe('D2')
   })
 })

@@ -14,6 +14,7 @@ export type SlidesParseErrorCode =
   | 'INVALID_ARCHIVE'
   | 'ZIP_SLIP'
   | 'MAX_ENTRIES_EXCEEDED'
+  | 'MAX_SLIDES_EXCEEDED'
   | 'MAX_BYTES_EXCEEDED'
   | 'MAX_RATIO_EXCEEDED'
   | 'ABORTED'
@@ -32,6 +33,7 @@ export interface SlidesParseOptions {
   readonly maxUncompressedBytes?: number
   readonly maxCompressionRatio?: number
   readonly maxEntryCount?: number
+  readonly maxSlideCount?: number
   readonly signal?: AbortSignal
 }
 
@@ -84,6 +86,7 @@ export interface SlideTableCell {
 export interface SlideTable {
   readonly id: string
   readonly rows: readonly (readonly SlideTableCell[])[]
+  readonly bounds?: SlideBounds
 }
 
 export interface SlideImage {
@@ -92,6 +95,7 @@ export interface SlideImage {
   readonly mimeType: string
   readonly bytes: Uint8Array
   readonly alt?: string
+  readonly bounds?: SlideBounds
 }
 
 export interface ParsedSlide {
@@ -130,6 +134,7 @@ interface OoxmlRelationship {
 const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 const DEFAULT_MAX_COMPRESSION_RATIO = 100
 const DEFAULT_MAX_ENTRY_COUNT = 2_000
+const DEFAULT_MAX_SLIDE_COUNT = 500
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
 const DEFAULT_SLIDE_WIDTH_PX = 960
 const DEFAULT_SLIDE_HEIGHT_PX = 540
@@ -156,6 +161,7 @@ export async function parsePptx(
   const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
   const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
   const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
+  const maxSlideCount = options.maxSlideCount ?? DEFAULT_MAX_SLIDE_COUNT
 
   const budget: ZipSecurityBudget = {
     archiveByteLength: bytes.byteLength,
@@ -264,6 +270,13 @@ export async function parsePptx(
       throw new SlidesParseError(
         'INVALID_ARCHIVE',
         'Archive does not contain a valid PPTX presentation.'
+      )
+    }
+
+    if (slidePaths.length > maxSlideCount) {
+      throw new SlidesParseError(
+        'MAX_SLIDES_EXCEEDED',
+        `Presentation exceeds maximum allowed slide count (${maxSlideCount}).`
       )
     }
 
@@ -387,7 +400,11 @@ async function parseSlideDocument({
   const tables: SlideTable[] = []
   const images: SlideImage[] = []
   const unsupportedSet = new Set<string>()
-  const pendingImages: Array<{ readonly rId: string; readonly alt?: string }> = []
+  const pendingImages: Array<{
+    readonly rId: string
+    readonly alt?: string
+    readonly bounds?: SlideBounds
+  }> = []
 
   const cSld = findChild(slideDoc, 'cSld')
   const backgroundColor = cSld ? extractSlideBackgroundColor(cSld) : undefined
@@ -415,7 +432,8 @@ async function parseSlideDocument({
       name: fileName,
       mimeType: inferImageMimeType(fileName),
       bytes: imageBytes,
-      alt: imgRef.alt || fileName
+      alt: imgRef.alt || fileName,
+      bounds: imgRef.bounds
     })
   }
 
@@ -476,7 +494,11 @@ function walkShapeTree(
   decorations: SlideDecoration[],
   textBoxes: SlideTextBox[],
   tables: SlideTable[],
-  pendingImages: Array<{ readonly rId: string; readonly alt?: string }>,
+  pendingImages: Array<{
+    readonly rId: string
+    readonly alt?: string
+    readonly bounds?: SlideBounds
+  }>,
   unsupportedSet: Set<string>
 ): void {
   for (const child of findChildren(container)) {
@@ -528,6 +550,32 @@ function extractSlideBackgroundColor(cSld: XmlElement): string | undefined {
   return parseSrgbColor(bgPr)
 }
 
+function extractXfrmBounds(xfrm: XmlElement | undefined): SlideBounds | undefined {
+  if (!xfrm) return undefined
+  const off = findChild(xfrm, 'off')
+  const ext = findChild(xfrm, 'ext')
+  const xEmu = off ? Number.parseInt(getAttr(off, 'x') ?? '', 10) : Number.NaN
+  const yEmu = off ? Number.parseInt(getAttr(off, 'y') ?? '', 10) : Number.NaN
+  const cxEmu = ext ? Number.parseInt(getAttr(ext, 'cx') ?? '', 10) : Number.NaN
+  const cyEmu = ext ? Number.parseInt(getAttr(ext, 'cy') ?? '', 10) : Number.NaN
+  if (
+    !Number.isFinite(xEmu) ||
+    !Number.isFinite(yEmu) ||
+    !Number.isFinite(cxEmu) ||
+    !Number.isFinite(cyEmu) ||
+    cxEmu <= 0 ||
+    cyEmu <= 0
+  ) {
+    return undefined
+  }
+  return {
+    x: Math.round(xEmu / EMU_PER_PIXEL),
+    y: Math.round(yEmu / EMU_PER_PIXEL),
+    width: Math.max(1, Math.round(cxEmu / EMU_PER_PIXEL)),
+    height: Math.max(1, Math.round(cyEmu / EMU_PER_PIXEL))
+  }
+}
+
 function extractShapeGeometry(sp: XmlElement): {
   readonly bounds?: SlideBounds
   readonly fill?: string
@@ -537,32 +585,7 @@ function extractShapeGeometry(sp: XmlElement): {
   const spPr = findChild(sp, 'spPr')
   if (!spPr) return {}
 
-  let bounds: SlideBounds | undefined
-  const xfrm = findChild(spPr, 'xfrm')
-  if (xfrm) {
-    const off = findChild(xfrm, 'off')
-    const ext = findChild(xfrm, 'ext')
-    const xEmu = off ? Number.parseInt(getAttr(off, 'x') ?? '', 10) : Number.NaN
-    const yEmu = off ? Number.parseInt(getAttr(off, 'y') ?? '', 10) : Number.NaN
-    const cxEmu = ext ? Number.parseInt(getAttr(ext, 'cx') ?? '', 10) : Number.NaN
-    const cyEmu = ext ? Number.parseInt(getAttr(ext, 'cy') ?? '', 10) : Number.NaN
-    if (
-      Number.isFinite(xEmu) &&
-      Number.isFinite(yEmu) &&
-      Number.isFinite(cxEmu) &&
-      Number.isFinite(cyEmu) &&
-      cxEmu > 0 &&
-      cyEmu > 0
-    ) {
-      bounds = {
-        x: Math.round(xEmu / EMU_PER_PIXEL),
-        y: Math.round(yEmu / EMU_PER_PIXEL),
-        width: Math.max(1, Math.round(cxEmu / EMU_PER_PIXEL)),
-        height: Math.max(1, Math.round(cyEmu / EMU_PER_PIXEL))
-      }
-    }
-  }
-
+  const bounds = extractXfrmBounds(findChild(spPr, 'xfrm'))
   const fill = parseSrgbColor(spPr)
   const ln = findChild(spPr, 'ln')
   const stroke = parseSrgbColor(ln)
@@ -713,7 +736,7 @@ function extractShapeOrTextBox(
 
 function extractPictureRef(
   pic: XmlElement
-): { readonly rId: string; readonly alt?: string } | null {
+): { readonly rId: string; readonly alt?: string; readonly bounds?: SlideBounds } | null {
   const blipFill = findChild(pic, 'blipFill')
   const blip = blipFill ? findChild(blipFill, 'blip') : findDescendants(pic, 'blip')[0]
   if (!blip) {
@@ -728,10 +751,13 @@ function extractPictureRef(
   const cNvPr = nvPicPr ? findChild(nvPicPr, 'cNvPr') : undefined
   const descr = cNvPr ? getAttr(cNvPr, 'descr') : undefined
   const name = cNvPr ? getAttr(cNvPr, 'name') : undefined
+  const spPr = findChild(pic, 'spPr')
+  const bounds = spPr ? extractXfrmBounds(findChild(spPr, 'xfrm')) : undefined
 
   return {
     rId,
-    alt: descr?.trim() || name?.trim() || undefined
+    alt: descr?.trim() || name?.trim() || undefined,
+    bounds
   }
 }
 
@@ -751,6 +777,7 @@ function extractGraphicFrame(
     unsupportedSet.add('Charts')
   }
 
+  const frameBounds = extractXfrmBounds(findChild(frame, 'xfrm'))
   const tblElements = findDescendants(frame, 'tbl')
   for (const tbl of tblElements) {
     const rows: SlideTableCell[][] = []
@@ -777,7 +804,8 @@ function extractGraphicFrame(
     if (rows.length > 0) {
       tables.push({
         id: `tbl-${tables.length + 1}`,
-        rows
+        rows,
+        bounds: frameBounds
       })
     }
   }

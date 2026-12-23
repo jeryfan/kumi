@@ -156,6 +156,10 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
   }, [findQuery.length, highlightCode, language, visibleText])
 
   const plainLines = useMemo(() => splitLinesWithOffsets(visibleText), [visibleText])
+  const matchesByLine = useMemo(
+    () => groupMatchesByLine(plainLines, matches),
+    [matches, plainLines]
+  )
 
   if (!isCurrent || loadError) {
     return null
@@ -224,7 +228,7 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
                   {renderHighlightedLine(
                     line.text,
                     line.startOffset,
-                    matches,
+                    matchesByLine.get(idx),
                     clampedMatchIndex,
                     unstyled
                   )}
@@ -234,6 +238,12 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
       </div>
     </div>
   )
+}
+
+interface IndexedTextMatch {
+  readonly index: number
+  readonly start: number
+  readonly end: number
 }
 
 function findAllMatches(
@@ -270,34 +280,80 @@ function splitLinesWithOffsets(
   return result
 }
 
+function groupMatchesByLine(
+  lines: ReadonlyArray<{ readonly text: string; readonly startOffset: number }>,
+  matches: readonly TextMatchRange[]
+): ReadonlyMap<number, readonly IndexedTextMatch[]> {
+  const grouped = new Map<number, IndexedTextMatch[]>()
+  if (matches.length === 0 || lines.length === 0) {
+    return grouped
+  }
+  let matchCursor = 0
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx]
+    if (!line) continue
+    const lineStart = line.startOffset
+    const lineEnd = lineStart + line.text.length
+
+    while (matchCursor < matches.length) {
+      const m = matches[matchCursor]
+      if (m && m.end <= lineStart) {
+        matchCursor += 1
+      } else {
+        break
+      }
+    }
+
+    let scan = matchCursor
+    let lineMatches: IndexedTextMatch[] | undefined
+    while (scan < matches.length) {
+      const m = matches[scan]
+      if (!m || m.start >= lineEnd) {
+        break
+      }
+      if (!lineMatches) {
+        lineMatches = []
+      }
+      lineMatches.push({ index: scan, start: m.start, end: m.end })
+      if (m.end <= lineEnd) {
+        matchCursor = scan + 1
+      }
+      scan += 1
+    }
+
+    if (lineMatches) {
+      grouped.set(lineIdx, lineMatches)
+    }
+  }
+
+  return grouped
+}
+
 function renderHighlightedLine(
   lineText: string,
   lineStart: number,
-  matches: readonly TextMatchRange[],
+  lineMatches: readonly IndexedTextMatch[] | undefined,
   activeMatchIndex: number,
   unstyled: boolean
 ): ReactNode {
-  if (matches.length === 0) {
+  if (!lineMatches || lineMatches.length === 0) {
     return lineText.length > 0 ? lineText : '\u00A0'
   }
   const lineEnd = lineStart + lineText.length
   const nodes: ReactNode[] = []
   let cursor = lineStart
 
-  for (let i = 0; i < matches.length; i += 1) {
-    const match = matches[i]
-    if (!match || match.end <= lineStart) continue
-    if (match.start >= lineEnd) break
-
+  for (const match of lineMatches) {
     const segStart = Math.max(match.start, lineStart)
     const segEnd = Math.min(match.end, lineEnd)
     if (segStart > cursor) {
       nodes.push(lineText.slice(cursor - lineStart, segStart - lineStart))
     }
-    const isActive = i === activeMatchIndex
+    const isActive = match.index === activeMatchIndex
     nodes.push(
       <mark
-        key={`${i}-${segStart}`}
+        key={`${match.index}-${segStart}`}
         data-active={isActive ? '' : undefined}
         className={cx(!unstyled && 'kumi-find-mark') || undefined}
       >

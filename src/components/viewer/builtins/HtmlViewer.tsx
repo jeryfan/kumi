@@ -7,6 +7,7 @@ import {
   injectBeforeDocumentBodyClose,
   injectIntoDocumentHead,
   isSafeViewerUrl,
+  normalizeViewerUrl,
   rewriteStaticHtmlLinks,
   stripUnsafeDocumentTags
 } from '../sanitize.js'
@@ -83,13 +84,14 @@ export function HtmlViewer({ context, options }: HtmlViewerProps): ReactNode {
     }
     const handleMessage = (event: MessageEvent<unknown>) => {
       const iframeWindow = iframeRef.current?.contentWindow
-      if (!iframeWindow || event.source !== iframeWindow) {
+      // sandbox="allow-scripts" without allow-same-origin always sends from opaque 'null' origin.
+      if (!iframeWindow || event.source !== iframeWindow || event.origin !== 'null') {
         return
       }
       if (!isLinkBridgeMessage(event.data)) {
         return
       }
-      const href = event.data.href.trim()
+      const href = normalizeViewerUrl(event.data.href)
       if (!isSafeViewerUrl(href) || /^data:/i.test(href)) {
         return
       }

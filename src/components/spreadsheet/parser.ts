@@ -15,6 +15,7 @@ export type SpreadsheetParseErrorCode =
   | 'INVALID_ARCHIVE'
   | 'ZIP_SLIP'
   | 'MAX_ENTRIES_EXCEEDED'
+  | 'MAX_SHEETS_EXCEEDED'
   | 'MAX_BYTES_EXCEEDED'
   | 'MAX_RATIO_EXCEEDED'
   | 'ABORTED'
@@ -35,6 +36,7 @@ export interface SpreadsheetParseOptions {
   readonly maxUncompressedBytes?: number
   readonly maxCompressionRatio?: number
   readonly maxEntryCount?: number
+  readonly maxSheetCount?: number
   readonly signal?: AbortSignal
 }
 
@@ -82,7 +84,10 @@ interface ZipSecurityBudget {
 const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 const DEFAULT_MAX_COMPRESSION_RATIO = 100
 const DEFAULT_MAX_ENTRY_COUNT = 2_000
+const DEFAULT_MAX_SHEET_COUNT = 200
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
+const MIN_XML_NODES = 250_000
+const MAX_XML_NODES = 4_000_000
 const MAX_EXCEL_COLUMNS = 16_384
 const MAX_WIDTH_SAMPLE_ROWS = 250
 const MIN_COLUMN_WIDTH_PX = 76
@@ -104,12 +109,29 @@ export async function parseSpreadsheet(
   throwIfAborted(signal)
 
   const format = options.format ?? (typeof input === 'string' ? 'csv' : 'xlsx')
+  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
 
   if (format === 'csv' || format === 'tsv') {
-    const text =
-      typeof input === 'string' ? input : new TextDecoder('utf-8').decode(toUint8Array(input))
+    let text: string
+    if (typeof input === 'string') {
+      assertStringWithinByteLimit(input, maxUncompressedBytes)
+      text = input
+    } else {
+      const bytes = toUint8Array(input)
+      if (bytes.byteLength > maxUncompressedBytes) {
+        throw new SpreadsheetParseError(
+          'MAX_BYTES_EXCEEDED',
+          `Spreadsheet input exceeds maximum allowed size (${maxUncompressedBytes} bytes).`
+        )
+      }
+      text = new TextDecoder('utf-8').decode(bytes)
+    }
+    throwIfAborted(signal)
     const sheetName = options.sheetName || (format === 'tsv' ? 'TSV' : 'CSV')
-    return parseDelimitedSpreadsheet(text, format === 'tsv' ? '\t' : ',', sheetName, format)
+    return parseDelimitedSpreadsheet(text, format === 'tsv' ? '\t' : ',', sheetName, format, {
+      maxUncompressedBytes,
+      signal
+    })
   }
 
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : toUint8Array(input)
@@ -136,6 +158,11 @@ export async function parseXlsx(
   const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
   const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
   const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
+  const maxSheetCount = options.maxSheetCount ?? DEFAULT_MAX_SHEET_COUNT
+  const maxXmlNodes = Math.max(
+    MIN_XML_NODES,
+    Math.min(MAX_XML_NODES, Math.ceil(maxUncompressedBytes / 16))
+  )
 
   const budget: ZipSecurityBudget = {
     archiveByteLength: bytes.byteLength,
@@ -201,7 +228,7 @@ export async function parseXlsx(
     }
 
     const sharedStringsXml = await readTextEntry('xl/sharedStrings.xml')
-    const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml) : []
+    const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml, maxXmlNodes) : []
     const stylesXml = await readTextEntry('xl/styles.xml')
     const numberFormatByStyle = stylesXml ? parseStylesNumberFormats(stylesXml) : null
 
@@ -244,12 +271,25 @@ export async function parseXlsx(
       )
     }
 
+    if (sheetSpecs.length > maxSheetCount) {
+      throw new SpreadsheetParseError(
+        'MAX_SHEETS_EXCEEDED',
+        `Spreadsheet workbook exceeds maximum allowed sheet count (${maxSheetCount}).`
+      )
+    }
+
     const sheets: ParsedSheet[] = []
     for (const spec of sheetSpecs) {
       throwIfAborted(signal)
       const sheetXml = await readTextEntry(spec.path)
       if (sheetXml === null) continue
-      const parsedSheet = parseWorksheetXml(spec.name, sheetXml, sharedStrings, numberFormatByStyle)
+      const parsedSheet = parseWorksheetXml(
+        spec.name,
+        sheetXml,
+        sharedStrings,
+        numberFormatByStyle,
+        maxXmlNodes
+      )
       sheets.push(parsedSheet)
     }
 
@@ -273,8 +313,15 @@ export function parseDelimitedSpreadsheet(
   rawText: string,
   delimiter: ',' | '\t',
   sheetName = 'Sheet1',
-  format: 'csv' | 'tsv' = delimiter === '\t' ? 'tsv' : 'csv'
+  format: 'csv' | 'tsv' = delimiter === '\t' ? 'tsv' : 'csv',
+  options: { readonly maxUncompressedBytes?: number; readonly signal?: AbortSignal } = {}
 ): ParsedWorkbook {
+  const signal = options.signal
+  throwIfAborted(signal)
+  if (options.maxUncompressedBytes !== undefined) {
+    assertStringWithinByteLimit(rawText, options.maxUncompressedBytes)
+  }
+
   const text = rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText
   if (text.length === 0) {
     return {
@@ -319,6 +366,9 @@ export function parseDelimitedSpreadsheet(
   }
 
   for (let i = 0; i < text.length; i += 1) {
+    if (signal && (i & 4095) === 0) {
+      throwIfAborted(signal)
+    }
     const ch = text[i]
     if (inQuotes) {
       if (ch === '"') {
@@ -363,6 +413,8 @@ export function parseDelimitedSpreadsheet(
     field += ch
     fieldStarted = true
   }
+
+  throwIfAborted(signal)
 
   // Flush final row if there is any pending field or cell on the last line without a trailing newline.
   if (field.length > 0 || fieldStarted || currentCells.length > 0) {
@@ -503,8 +555,8 @@ function assertSafeZipEntry(entry: Entry): void {
   }
 }
 
-function parseSharedStrings(xml: string): readonly string[] {
-  const doc = parseXml(xml)
+function parseSharedStrings(xml: string, maxNodes?: number): readonly string[] {
+  const doc = parseXml(xml, maxNodes !== undefined ? { maxNodes } : undefined)
   const strings: string[] = []
   for (const si of findChildren(doc, 'si')) {
     strings.push(extractRichTextElement(si))
@@ -534,9 +586,10 @@ function parseWorksheetXml(
   sheetName: string,
   xml: string,
   sharedStrings: readonly string[],
-  numberFormatByStyle: readonly (string | null)[] | null = null
+  numberFormatByStyle: readonly (string | null)[] | null = null,
+  maxNodes?: number
 ): ParsedSheet {
-  const doc = parseXml(xml)
+  const doc = parseXml(xml, maxNodes !== undefined ? { maxNodes } : undefined)
   const sheetData = findChild(doc, 'sheetData')
   if (!sheetData) {
     return { name: sheetName, rowCount: 0, colCount: 0, columnWidths: [], rows: [] }
@@ -1213,6 +1266,35 @@ function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
 
 function isZipJsUnsafeFilenameError(err: unknown): boolean {
   return err instanceof Error && /unsafe filename/i.test(err.message)
+}
+
+function assertStringWithinByteLimit(text: string, maxBytes: number): void {
+  if (text.length > maxBytes) {
+    throw new SpreadsheetParseError(
+      'MAX_BYTES_EXCEEDED',
+      `Spreadsheet input exceeds maximum allowed size (${maxBytes} bytes).`
+    )
+  }
+  let utf8Bytes = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) {
+      utf8Bytes += 1
+    } else if (code < 0x800) {
+      utf8Bytes += 2
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      utf8Bytes += 4
+      i += 1
+    } else {
+      utf8Bytes += 3
+    }
+    if (utf8Bytes > maxBytes) {
+      throw new SpreadsheetParseError(
+        'MAX_BYTES_EXCEEDED',
+        `Spreadsheet input exceeds maximum allowed size (${maxBytes} bytes).`
+      )
+    }
+  }
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

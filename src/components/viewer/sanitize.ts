@@ -173,6 +173,14 @@ interface SanitizeOptions {
 }
 
 /**
+ * Decodes HTML entities (up to 4 passes), strips ASCII control characters, and trims whitespace
+ * so URL scheme checks cannot be bypassed via control characters or entity obfuscation.
+ */
+export function normalizeViewerUrl(url: string): string {
+  return stripAsciiControlChars(decodeHtmlEntitiesRepeated(url)).trim()
+}
+
+/**
  * Validates whether a URL is safe for untrusted viewer content (Markdown, HTML, Notebooks).
  * Decodes HTML entities, strips ASCII control characters, blocks protocol-relative URLs and
  * dangerous schemes (javascript:, vbscript:, data:text/html, data:image/svg+xml), and permits
@@ -182,8 +190,7 @@ export function isSafeViewerUrl(url: string): boolean {
   if (typeof url !== 'string') {
     return false
   }
-  const decoded = decodeHtmlEntitiesRepeated(url)
-  const cleaned = stripAsciiControlChars(decoded).trim()
+  const cleaned = normalizeViewerUrl(url)
   if (cleaned.length === 0) {
     return false
   }
@@ -246,6 +253,8 @@ const STATIC_DOCUMENT_RAW_TEXT_TAGS = new Set([
 ])
 const INTERACTIVE_DOCUMENT_RAW_TEXT_TAGS = new Set([...STATIC_DOCUMENT_RAW_TEXT_TAGS, 'noscript'])
 const DOCUMENT_NESTED_SUBTREE_TAGS = new Set(['svg', 'math', 'template'])
+const FOREIGN_CONTAINER_TAGS = new Set(['svg', 'math'])
+const HTML_INTEGRATION_POINT_TAGS = new Set(['foreignobject', 'desc', 'annotation-xml'])
 
 export interface HtmlDocumentProcessOptions {
   /** Whether the target iframe runs with scripting enabled (determines whether `<noscript>` is rawtext). */
@@ -254,6 +263,34 @@ export interface HtmlDocumentProcessOptions {
 
 function getDocumentRawTextTags(scriptingEnabled: boolean): ReadonlySet<string> {
   return scriptingEnabled ? INTERACTIVE_DOCUMENT_RAW_TEXT_TAGS : STATIC_DOCUMENT_RAW_TEXT_TAGS
+}
+
+function isForeignNamespace(stack: readonly string[]): boolean {
+  const top = stack[stack.length - 1]
+  return top === 'svg' || top === 'math'
+}
+
+function updateForeignStack(
+  stack: string[],
+  tagName: string,
+  isClosing: boolean,
+  selfClosing: boolean
+): void {
+  if (isClosing) {
+    const idx = stack.lastIndexOf(tagName)
+    if (idx !== -1) {
+      stack.length = idx
+    }
+    return
+  }
+  if (selfClosing) {
+    return
+  }
+  if (FOREIGN_CONTAINER_TAGS.has(tagName)) {
+    stack.push(tagName)
+  } else if (isForeignNamespace(stack) && HTML_INTEGRATION_POINT_TAGS.has(tagName)) {
+    stack.push(tagName)
+  }
 }
 
 /**
@@ -266,6 +303,7 @@ export function rewriteStaticHtmlLinks(html: string): string {
   }
 
   const rawTextTags = getDocumentRawTextTags(false)
+  const foreignStack: string[] = []
   const out: string[] = []
   const len = html.length
   let pos = 0
@@ -312,16 +350,18 @@ export function rewriteStaticHtmlLinks(html: string): string {
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
+    const inForeign = isForeignNamespace(foreignStack)
 
     // HTML5 <plaintext> switches the tokenizer to PLAINTEXT until EOF with no closing tag.
-    if (!isClosing && tagName === 'plaintext') {
+    if (!isClosing && !inForeign && tagName === 'plaintext') {
       out.push(html.slice(lt))
       break
     }
 
-    // Keep raw text elements (<style>, <script>, <iframe>, etc.) untouched until their closing tag.
+    // Keep raw text elements (<style>, <script>, <iframe>, <textarea>, etc.) untouched until their closing tag.
+    // In HTML namespace, raw-text tags are never self-closing (<textarea/> still consumes until </textarea>).
     // Note: <noscript> is NOT treated as rawtext here because scripts are disabled in static sandbox="" mode.
-    if (!isClosing && !selfClosing && rawTextTags.has(tagName)) {
+    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) {
         out.push(html.slice(lt))
@@ -336,6 +376,8 @@ export function rewriteStaticHtmlLinks(html: string): string {
       pos = closeEnd + 1
       continue
     }
+
+    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
 
     // Strip <base> and <meta http-equiv="refresh"> to prevent anchor hijacking or redirects.
     if (!isClosing && tagName === 'base') {
@@ -373,6 +415,7 @@ export function stripUnsafeDocumentTags(
   }
 
   const rawTextTags = getDocumentRawTextTags(options.scriptingEnabled ?? true)
+  const foreignStack: string[] = []
   const out: string[] = []
   const len = html.length
   let pos = 0
@@ -417,12 +460,14 @@ export function stripUnsafeDocumentTags(
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
-    if (!isClosing && tagName === 'plaintext') {
+    const inForeign = isForeignNamespace(foreignStack)
+
+    if (!isClosing && !inForeign && tagName === 'plaintext') {
       out.push(html.slice(lt))
       break
     }
 
-    if (!isClosing && !selfClosing && rawTextTags.has(tagName)) {
+    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) {
         out.push(html.slice(lt))
@@ -437,6 +482,8 @@ export function stripUnsafeDocumentTags(
       pos = closeEnd + 1
       continue
     }
+
+    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
 
     if (!isClosing && (tagName === 'base' || (tagName === 'meta' && isMetaRefresh(attrs)))) {
       pos = endIndex
@@ -537,6 +584,7 @@ export function injectBeforeDocumentBodyClose(
 ): string {
   const rawTextTags = getDocumentRawTextTags(options.scriptingEnabled ?? true)
   const nestedStack: string[] = []
+  const foreignStack: string[] = []
   const len = html.length
   let pos = 0
   let lastBodyCloseStart: number | null = null
@@ -568,11 +616,13 @@ export function injectBeforeDocumentBodyClose(
     }
 
     const { tagName, isClosing, selfClosing, endIndex } = parsed
-    if (!isClosing && tagName === 'plaintext') {
+    const inForeign = isForeignNamespace(foreignStack)
+
+    if (!isClosing && !inForeign && tagName === 'plaintext') {
       break
     }
 
-    if (!isClosing && !selfClosing && rawTextTags.has(tagName)) {
+    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) break
       const closeEnd = html.indexOf('>', closeStart)
@@ -580,6 +630,8 @@ export function injectBeforeDocumentBodyClose(
       pos = closeEnd + 1
       continue
     }
+
+    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
 
     if (DOCUMENT_NESTED_SUBTREE_TAGS.has(tagName)) {
       if (!isClosing && !selfClosing) {
@@ -631,7 +683,7 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
       out.push(escapeHtmlText(decodeHtmlEntitiesOnce(html.slice(pos, lt))))
     }
 
-    // Drop comments completely (<!-- ... --> or <!-- ... --!>).
+    // Drop comments completely (<!-- ... -->, <!-- ... --!>, <!-->, <!--->).
     if (html.startsWith('<!--', lt)) {
       const end = findCommentEnd(html, lt + 4)
       if (end === -1) {
@@ -665,15 +717,23 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
 
     // Handle active drop-body nesting (e.g. <svg>, <math>, <template>, <form>).
     if (dropStack.length > 0) {
-      if (!isClosing && !selfClosing && DROP_BODY_TAGS.has(tagName)) {
-        if (RAW_TEXT_TAGS.has(tagName)) {
-          const afterRaw = skipRawElementBody(html, pos, tagName)
-          if (afterRaw === -1) break
-          pos = afterRaw
-        } else {
+      const inForeign = isForeignNamespace(dropStack)
+      if (!isClosing) {
+        if (!inForeign && tagName === 'plaintext') {
+          break
+        }
+        if (DROP_BODY_TAGS.has(tagName)) {
+          if (RAW_TEXT_TAGS.has(tagName) && (!selfClosing || !inForeign)) {
+            const afterRaw = skipRawElementBody(html, pos, tagName)
+            if (afterRaw === -1) break
+            pos = afterRaw
+          } else if (!selfClosing) {
+            dropStack.push(tagName)
+          }
+        } else if (!selfClosing && inForeign && HTML_INTEGRATION_POINT_TAGS.has(tagName)) {
           dropStack.push(tagName)
         }
-      } else if (isClosing) {
+      } else {
         const idx = dropStack.lastIndexOf(tagName)
         if (idx !== -1) {
           dropStack.length = idx
@@ -682,16 +742,17 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
       continue
     }
 
-    // Enter drop-body mode for dangerous/foreign elements.
+    // Enter drop-body mode for dangerous/foreign elements (HTML namespace: raw-text tags are never self-closing).
     if (!isClosing && DROP_BODY_TAGS.has(tagName)) {
-      if (!selfClosing) {
-        if (RAW_TEXT_TAGS.has(tagName)) {
-          const afterRaw = skipRawElementBody(html, pos, tagName)
-          if (afterRaw === -1) break
-          pos = afterRaw
-        } else {
-          dropStack.push(tagName)
-        }
+      if (tagName === 'plaintext') {
+        break
+      }
+      if (RAW_TEXT_TAGS.has(tagName)) {
+        const afterRaw = skipRawElementBody(html, pos, tagName)
+        if (afterRaw === -1) break
+        pos = afterRaw
+      } else if (!selfClosing) {
+        dropStack.push(tagName)
       }
       continue
     }
@@ -799,7 +860,11 @@ function serializeAllowedOpenTag(
 
     const value = attr.value
     if (name === 'href' || name === 'src' || name === 'cite') {
-      if (!isSafeViewerUrl(value)) {
+      const normalizedUrl = normalizeViewerUrl(value)
+      if (!isSafeViewerUrl(normalizedUrl)) {
+        continue
+      }
+      if (/^data:/i.test(normalizedUrl) && !(tagName === 'img' && name === 'src')) {
         continue
       }
       seen.add(name)
@@ -882,10 +947,10 @@ function serializeStaticRewrittenLinkTag(
   let blockedHref: string | null = null
 
   for (const attr of attrs) {
-    if (attr.name === 'href') {
-      const cleaned = stripAsciiControlChars(decodeHtmlEntitiesRepeated(attr.value)).trim()
+    if (attr.name === 'href' || attr.name === 'xlink:href' || attr.name.endsWith(':href')) {
+      const cleaned = normalizeViewerUrl(attr.value)
       if (cleaned.startsWith('#')) {
-        parts.push(`href="${escapeHtmlAttr(cleaned)}"`)
+        parts.push(`${attr.name}="${escapeHtmlAttr(cleaned)}"`)
       } else {
         blockedHref = attr.value
       }
@@ -1046,6 +1111,13 @@ function findRawCloseTagStart(html: string, start: number, tagName: string): num
 }
 
 function findCommentEnd(html: string, start: number): number {
+  // HTML5 §13.2.5.43–44: abrupt closing of empty comments (`<!-->` and `<!--->`).
+  if (html[start] === '>') {
+    return start + 1
+  }
+  if (html[start] === '-' && html[start + 1] === '>') {
+    return start + 2
+  }
   const len = html.length
   let pos = start
   while (pos < len) {
@@ -1059,7 +1131,7 @@ function findCommentEnd(html: string, start: number): number {
     if (html[idx + 2] === '!' && html[idx + 3] === '>') {
       return idx + 4
     }
-    pos = idx + 2
+    pos = idx + 1
   }
   return -1
 }

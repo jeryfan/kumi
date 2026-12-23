@@ -554,5 +554,169 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(
       container.querySelector('[data-slot="slides-canvas"]')?.hasAttribute('data-spatial')
     ).toBe(true)
+    const darkSurface = container.querySelector(
+      '[data-slot="slides-spatial-surface"]'
+    ) as HTMLElement | null
+    expect(darkSurface?.style.color).toBe('rgb(248, 250, 252)')
+  })
+
+  it('sets dark ink on default white spatial slides, preserves images/tables/bullets/unbounded boxes/notices, enforces LTR, and passes unstyled to PortalAdapter (P0-5 & P1-4)', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-spatial-img')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const mixedSpatialXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:cSld>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="381000" y="285750"/><a:ext cx="6858000" cy="762000"/></a:xfrm>
+              </p:spPr>
+              <p:txBody>
+                <a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:t>Spatial Bullet Title</a:t></a:r></a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="3" name="FallbackNotes"/><p:nvPr/></p:nvSpPr>
+              <p:txBody>
+                <a:p><a:r><a:t>Unbounded fallback copy</a:t></a:r></a:p>
+              </p:txBody>
+            </p:sp>
+            <p:pic>
+              <p:nvPicPr><p:cNvPr id="4" name="Logo" descr="Spatial diagram"/></p:nvPicPr>
+              <p:blipFill><a:blip r:embed="rIdImg1"/></p:blipFill>
+              <p:spPr>
+                <a:xfrm><a:off x="381000" y="1333500"/><a:ext cx="1905000" cy="1143000"/></a:xfrm>
+              </p:spPr>
+            </p:pic>
+            <p:graphicFrame>
+              <a:graphic>
+                <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                  <a:tbl>
+                    <a:tr><a:tc><a:txBody><a:p><a:r><a:t>SpatialTableVal</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
+                  </a:tbl>
+                </a:graphicData>
+              </a:graphic>
+            </p:graphicFrame>
+          </p:spTree>
+        </p:cSld>
+        <p:timing/>
+      </p:sld>`
+
+    const slideRels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/pixel.png"/>
+      </Relationships>`
+
+    const pptx = await buildZipArchive([
+      ['ppt/slides/slide1.xml', mixedSpatialXml],
+      ['ppt/slides/_rels/slide1.xml.rels', slideRels],
+      ['ppt/media/pixel.png', MINIMAL_PNG_BYTES]
+    ])
+
+    const { container } = render(
+      <div dir="rtl" data-theme="dark">
+        <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="mixed.pptx" unstyled />
+      </div>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Spatial Bullet Title')).toBeTruthy()
+    })
+
+    // Dark Mode legibility: default #FFFFFF slide surface enforces dark ink (#181a1f).
+    const surface = container.querySelector(
+      '[data-slot="slides-spatial-surface"]'
+    ) as HTMLElement | null
+    expect(surface?.style.backgroundColor).toBe('rgb(255, 255, 255)')
+    expect(surface?.style.color).toBe('rgb(24, 26, 31)')
+
+    // RTL protection: canvas and spatial viewport stay dir="ltr".
+    expect(container.querySelector('[data-slot="slides-canvas"]')?.getAttribute('dir')).toBe('ltr')
+    expect(
+      container.querySelector('[data-slot="slides-spatial-viewport"]')?.getAttribute('dir')
+    ).toBe('ltr')
+
+    // Zero silent data loss: bullets, bounded image, unbounded text box, table, and unsupported notice all render!
+    expect(container.querySelector('p[data-bullet]')).not.toBeNull()
+    expect(screen.getByAltText('Spatial diagram').getAttribute('src')).toBe('blob:kumi-spatial-img')
+    expect(screen.getByText('Unbounded fallback copy')).toBeTruthy()
+    expect(screen.getByText('SpatialTableVal')).toBeTruthy()
+    expect(screen.getByRole('note').textContent).toContain('Animations')
+
+    // Presentation overlay forwards unstyled to PortalAdapter (no .kumi-portal-root wrapper).
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.parentElement?.classList.contains('kumi-portal-root')).toBe(false)
+    expect(dialog.hasAttribute('data-kumi-scope')).toBe(false)
+  })
+
+  it('stabilizes workerSrc/onSlideChange/initialSlide across re-renders and caps slide count in parsePptx (P1-4 & P2)', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-stable')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const createdWorkers: MockSlidesWorker[] = []
+    const source = { kind: 'bytes' as const, bytes: pptx }
+
+    const { rerender } = render(
+      <SlidesViewer
+        source={source}
+        name="stable.pptx"
+        workerSrc={() => {
+          const worker = new MockSlidesWorker({ autoRespond: true })
+          createdWorkers.push(worker)
+          // Why: Test double satisfying Worker surface for stabilization test.
+          return worker as unknown as Worker
+        }}
+        initialSlide={1}
+        onSlideChange={() => {}}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+    expect(createdWorkers).toHaveLength(1)
+
+    rerender(
+      <SlidesViewer
+        source={source}
+        name="stable.pptx"
+        workerSrc={() => {
+          const worker = new MockSlidesWorker({ autoRespond: true })
+          createdWorkers.push(worker)
+          // Why: New inline factory reference simulating parent re-render.
+          return worker as unknown as Worker
+        }}
+        initialSlide={2}
+        onSlideChange={() => {}}
+      />
+    )
+    expect(createdWorkers).toHaveLength(1)
+
+    // Repeated rId amplification exceeding maxSlideCount throws SlidesParseError('MAX_SLIDES_EXCEEDED').
+    const repeatedIds = Array.from(
+      { length: 6 },
+      (_, idx) => `<p:sldId id="${256 + idx}" r:id="rId1"/>`
+    ).join('')
+    const amplifiedPptx = await buildZipArchive([
+      [
+        'ppt/presentation.xml',
+        `<?xml version="1.0"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>${repeatedIds}</p:sldIdLst></p:presentation>`
+      ],
+      [
+        'ppt/_rels/presentation.xml.rels',
+        `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>`
+      ],
+      ['ppt/slides/slide1.xml', '<p:sld><p:cSld><p:spTree/></p:cSld></p:sld>']
+    ])
+    await expect(parsePptx(amplifiedPptx, { maxSlideCount: 5 })).rejects.toMatchObject({
+      name: 'SlidesParseError',
+      code: 'MAX_SLIDES_EXCEEDED'
+    })
   })
 })

@@ -1,7 +1,9 @@
 // Virtualized 2D XLSX/CSV/TSV spreadsheet viewer with optional Web Worker parsing, zoom, range selection, clipboard copy, merged cells, multi-sheet tabs, and find.
 import { Table2, X } from 'lucide-react'
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -103,8 +105,8 @@ const ROW_HEADER_WIDTH = 54
 const COL_HEADER_HEIGHT = 30
 const FALLBACK_VIEWPORT_HEIGHT = 480
 const FALLBACK_VIEWPORT_WIDTH = 900
-const MIN_SPREADSHEET_ZOOM = 0.5
-const MAX_SPREADSHEET_ZOOM = 2.0
+const MIN_SPREADSHEET_ZOOM = 0.25
+const MAX_SPREADSHEET_ZOOM = 4.0
 const WHEEL_ZOOM_STEP = 0.1
 const MAX_COPY_CELLS = 10_000
 const MAX_SUM_CELLS = 50_000
@@ -116,6 +118,17 @@ const EMPTY_NUMERIC_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, number>> = n
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 let nextSpreadsheetWorkerRequestId = 1
+
+const SpreadsheetStandaloneOptionsContext = createContext<SpreadsheetViewerOptions | null>(null)
+
+function SpreadsheetStandaloneDocument({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(SpreadsheetStandaloneOptionsContext)
+  return <SpreadsheetDocument context={context} options={options ?? undefined} />
+}
 
 /**
  * Standalone XLSX/CSV/TSV viewer sharing the full FileViewer chrome, two-stage loading, 2D virtualized grid, and find bar.
@@ -186,12 +199,16 @@ export function SpreadsheetViewer({
         fullscreen: true
       },
       canHandle: () => true,
-      render: (ctx) => <SpreadsheetDocument context={ctx} options={options} />
+      render: (ctx) => <SpreadsheetStandaloneDocument context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options])
+  }, [])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <SpreadsheetStandaloneOptionsContext.Provider value={options}>
+      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+    </SpreadsheetStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -213,6 +230,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const resolvedFormat = options?.format ?? inferSpreadsheetFormat(resource)
   const workerSrc = options?.workerSrc
+  const workerSrcKey = getSpreadsheetWorkerSrcKey(workerSrc)
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
@@ -251,18 +269,40 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const scrollPosRef = useRef<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 })
   const dirRef = useRef(dir)
   const isDraggingRef = useRef(false)
-  const pointerDownHandledRef = useRef(false)
+  const pointerDownTargetRef = useRef<string | null>(null)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const zoomRef = useRef(zoom)
-  zoomRef.current = zoom
+  const workerSrcRef = useRef(workerSrc)
+  const onSheetChangeRef = useRef(onSheetChange)
+  const initialSheetRef = useRef(initialSheet)
+  const lastReportedSheetRef = useRef<{ readonly index: number; readonly name: string } | null>(
+    null
+  )
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
+
+  useEffect(() => {
+    workerSrcRef.current = workerSrc
+  }, [workerSrc])
+
+  useEffect(() => {
+    onSheetChangeRef.current = onSheetChange
+  }, [onSheetChange])
+
+  useEffect(() => {
+    initialSheetRef.current = initialSheet
+  }, [initialSheet])
 
   useIsomorphicLayoutEffect(() => {
-    dirRef.current = dir
+    dirRef.current = resolveEffectiveDirection(viewportRef.current, dir)
   }, [dir])
 
   useEffect(() => {
     const endDrag = () => {
       isDraggingRef.current = false
+      pointerDownTargetRef.current = null
     }
     window.addEventListener('pointerup', endDrag)
     window.addEventListener('pointercancel', endDrag)
@@ -282,18 +322,24 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
   }, [])
 
-  const setViewportRef = useCallback((el: HTMLDivElement | null) => {
-    viewportRef.current = el
-    if (!el) return
-    el.scrollTop = scrollPosRef.current.top
-    el.scrollLeft =
-      dirRef.current === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
-  }, [])
+  const setViewportRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      viewportRef.current = el
+      if (!el) return
+      const effectiveDir = resolveEffectiveDirection(el, dir)
+      dirRef.current = effectiveDir
+      el.scrollTop = scrollPosRef.current.top
+      el.scrollLeft =
+        effectiveDir === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
+    },
+    [dir]
+  )
 
   useEffect(() => {
     const controller = new AbortController()
     let active = true
     let activeWorker: Worker | null = null
+    lastReportedSheetRef.current = null
 
     const run = async () => {
       try {
@@ -301,11 +347,12 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         if (!active || controller.signal.aborted) return
 
         const defaultSheetName = stripExtension(resource.name) || 'Sheet1'
-        const workbook = workerSrc
+        const activeWorkerSrc = workerSrcRef.current
+        const workbook = activeWorkerSrc
           ? await parseSpreadsheetInWorker(
               bytes,
               resolvedFormat,
-              workerSrc,
+              activeWorkerSrc,
               {
                 sheetName: defaultSheetName,
                 maxUncompressedBytes,
@@ -329,7 +376,9 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         if (!active || controller.signal.aborted) return
         setLoadState({ source: resolvedSource, workbook })
         const clampedSheet =
-          workbook.sheets.length > 0 ? clamp(initialSheet, 0, workbook.sheets.length - 1) : 0
+          workbook.sheets.length > 0
+            ? clamp(initialSheetRef.current, 0, workbook.sheets.length - 1)
+            : 0
         setActiveSheetIndex(clampedSheet)
         setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
         scrollPosRef.current = { top: 0, left: 0 }
@@ -353,14 +402,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       }
     }
   }, [
-    initialSheet,
     maxCompressionRatio,
     maxEntryCount,
     maxUncompressedBytes,
     resolvedFormat,
     resolvedSource,
     resource.name,
-    workerSrc
+    workerSrcKey
   ])
 
   const isCurrent = loadState !== null && loadState.source === resolvedSource
@@ -374,10 +422,14 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const activeSheet: ParsedSheet | null = workbook?.sheets[safeSheetIndex] ?? null
 
   useEffect(() => {
-    if (activeSheet) {
-      onSheetChange?.(safeSheetIndex, activeSheet.name)
+    if (!activeSheet) return
+    const prev = lastReportedSheetRef.current
+    if (prev && prev.index === safeSheetIndex && prev.name === activeSheet.name) {
+      return
     }
-  }, [activeSheet, onSheetChange, safeSheetIndex])
+    lastReportedSheetRef.current = { index: safeSheetIndex, name: activeSheet.name }
+    onSheetChangeRef.current?.(safeSheetIndex, activeSheet.name)
+  }, [activeSheet, safeSheetIndex])
 
   useEffect(() => {
     const el = viewportRef.current
@@ -426,8 +478,11 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   useIsomorphicLayoutEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
+    const effectiveDir = resolveEffectiveDirection(viewport, dir)
+    dirRef.current = effectiveDir
     viewport.scrollTop = scrollPosRef.current.top
-    viewport.scrollLeft = dir === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
+    viewport.scrollLeft =
+      effectiveDir === 'rtl' ? -scrollPosRef.current.left : scrollPosRef.current.left
   }, [dir, stageControls.fullscreenOpen])
 
   useEffect(() => {
@@ -497,18 +552,21 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const mergeIndex = useMemo(() => {
     const originMap = new Map<string, ParsedMergeRange>()
+    const cellToMergeMap = new Map<string, ParsedMergeRange>()
     const coveredSet = new Set<string>()
     const merges = activeSheet?.merges ?? []
     for (const merge of merges) {
       originMap.set(`${merge.startRow}:${merge.startCol}`, merge)
       for (let r = merge.startRow; r <= merge.endRow; r += 1) {
         for (let c = merge.startCol; c <= merge.endCol; c += 1) {
+          const key = `${r}:${c}`
+          cellToMergeMap.set(key, merge)
           if (r === merge.startRow && c === merge.startCol) continue
-          coveredSet.add(`${r}:${c}`)
+          coveredSet.add(key)
         }
       }
     }
-    return { originMap, coveredSet, merges }
+    return { originMap, cellToMergeMap, coveredSet, merges }
   }, [activeSheet])
 
   const scaledColumnWidths = useMemo<readonly number[]>(() => {
@@ -560,8 +618,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       const safeLeft = Math.max(0, left)
       const viewport = viewportRef.current
       if (viewport) {
+        const effectiveDir = resolveEffectiveDirection(viewport, dir)
+        dirRef.current = effectiveDir
         viewport.scrollTop = safeTop
-        viewport.scrollLeft = dir === 'rtl' ? -safeLeft : safeLeft
+        viewport.scrollLeft = effectiveDir === 'rtl' ? -safeLeft : safeLeft
       }
       const next = { top: safeTop, left: safeLeft }
       scrollPosRef.current = next
@@ -638,13 +698,16 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   useEffect(() => {
     if (activeHit) {
-      scrollToCell(activeHit.rowIndex, activeHit.colIndex)
+      const hitMerge = mergeIndex.cellToMergeMap.get(`${activeHit.rowIndex}:${activeHit.colIndex}`)
+      const targetRow = hitMerge ? hitMerge.startRow : activeHit.rowIndex
+      const targetCol = hitMerge ? hitMerge.startCol : activeHit.colIndex
+      scrollToCell(targetRow, targetCol)
       setSelection({
-        anchor: { row: activeHit.rowIndex, col: activeHit.colIndex },
-        focus: { row: activeHit.rowIndex, col: activeHit.colIndex }
+        anchor: { row: targetRow, col: targetCol },
+        focus: { row: targetRow, col: targetCol }
       })
     }
-  }, [activeHit, scrollToCell])
+  }, [activeHit, mergeIndex.cellToMergeMap, scrollToCell])
 
   const handleNextMatch = useCallback(() => {
     if (findHits.length === 0) return
@@ -737,6 +800,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     let numericCount = 0
     let sum = 0
     const hasParsedNumerics = numericLookup.size > 0
+    const allowFormattedTextFallback =
+      !hasParsedNumerics || workbook?.format === 'csv' || workbook?.format === 'tsv'
     for (let r = minRow; r <= maxRow; r += 1) {
       const rowNums = hasParsedNumerics ? numericLookup.get(r) : undefined
       const rowCells = cellLookup.get(r)
@@ -746,7 +811,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         if (parsedVal !== undefined) {
           numericCount += 1
           sum += parsedVal
-        } else if (!hasParsedNumerics) {
+        } else if (allowFormattedTextFallback) {
           const display = rowCells?.get(c)
           if (display !== undefined) {
             const fallbackNum = parseFallbackNumericDisplay(display)
@@ -759,7 +824,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       }
     }
     return { numericCount, sum }
-  }, [activeSheet, cellLookup, normalizedSelection, numericLookup])
+  }, [activeSheet, cellLookup, normalizedSelection, numericLookup, workbook?.format])
 
   const flashCopiedNotice = useCallback((notice: CopiedNotice) => {
     setCopiedNotice(notice)
@@ -796,12 +861,14 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
 
     const tsv = lines.join('\n')
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+      return
+    }
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(tsv)
-      }
+      await navigator.clipboard.writeText(tsv)
     } catch {
-      // Why: Clipboard permission or non-secure test contexts may reject writeText; still show non-fatal feedback cleanly.
+      // Why: Clipboard permission denial or non-secure context failure must not display false copy feedback.
+      return
     }
     flashCopiedNotice(truncated ? 'truncated' : 'copied')
   }, [activeSheet, cellLookup, flashCopiedNotice, normalizedSelection])
@@ -813,7 +880,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const handleCellPointerDown = useCallback(
     (rowIdx: number, colIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return
-      pointerDownHandledRef.current = true
+      pointerDownTargetRef.current = `cell:${rowIdx}:${colIdx}`
       focusViewport()
       if (event.shiftKey) {
         setSelection((prev) => ({ anchor: prev.anchor, focus: { row: rowIdx, col: colIdx } }))
@@ -830,10 +897,12 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const handleCellClick = useCallback(
     (rowIdx: number, colIdx: number, shiftKey: boolean) => {
-      if (pointerDownHandledRef.current) {
-        pointerDownHandledRef.current = false
+      const targetKey = `cell:${rowIdx}:${colIdx}`
+      if (pointerDownTargetRef.current === targetKey) {
+        pointerDownTargetRef.current = null
         return
       }
+      pointerDownTargetRef.current = null
       focusViewport()
       if (shiftKey) {
         setSelection((prev) => ({ anchor: prev.anchor, focus: { row: rowIdx, col: colIdx } }))
@@ -849,6 +918,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const handleCellPointerEnter = useCallback((rowIdx: number, colIdx: number) => {
     if (!isDraggingRef.current) return
+    pointerDownTargetRef.current = null
     setSelection((prev) =>
       prev.focus.row === rowIdx && prev.focus.col === colIdx
         ? prev
@@ -899,7 +969,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const handleColHeaderPointerDown = useCallback(
     (colIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return
-      pointerDownHandledRef.current = true
+      pointerDownTargetRef.current = `col:${colIdx}`
       selectColumn(colIdx, event.shiftKey)
     },
     [selectColumn]
@@ -908,7 +978,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const handleRowHeaderPointerDown = useCallback(
     (rowIdx: number, event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return
-      pointerDownHandledRef.current = true
+      pointerDownTargetRef.current = `row:${rowIdx}`
       selectRow(rowIdx, event.shiftKey)
     },
     [selectRow]
@@ -951,9 +1021,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       const extend = event.shiftKey && event.key !== 'Tab' && event.key !== 'Enter'
       const originRow = extend ? normalizedSelection.focusRow : normalizedSelection.anchorRow
       const originCol = extend ? normalizedSelection.focusCol : normalizedSelection.anchorCol
+      const originMerge = !extend
+        ? mergeIndex.cellToMergeMap.get(`${originRow}:${originCol}`)
+        : undefined
       let nextRow = originRow
       let nextCol = originCol
-      const stepRight = dir === 'rtl' ? -1 : 1
+      const effectiveDir = resolveEffectiveDirection(viewportRef.current, dir)
+      const stepRight = effectiveDir === 'rtl' ? -1 : 1
       const pageRows = Math.max(
         1,
         Math.floor(
@@ -961,24 +1035,42 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         ) - 1
       )
 
+      const stepVertical = (delta: number) => {
+        if (originMerge) {
+          const edgeRow = delta > 0 ? originMerge.endRow : originMerge.startRow
+          nextRow = clamp(edgeRow + delta, 0, maxRow)
+        } else {
+          nextRow = clamp(originRow + delta, 0, maxRow)
+        }
+      }
+
+      const stepHorizontal = (delta: number) => {
+        if (originMerge) {
+          const edgeCol = delta > 0 ? originMerge.endCol : originMerge.startCol
+          nextCol = clamp(edgeCol + delta, 0, maxCol)
+        } else {
+          nextCol = clamp(originCol + delta, 0, maxCol)
+        }
+      }
+
       switch (event.key) {
         case 'ArrowUp':
-          nextRow = Math.max(0, originRow - 1)
+          stepVertical(-1)
           break
         case 'ArrowDown':
-          nextRow = Math.min(maxRow, originRow + 1)
+          stepVertical(1)
           break
         case 'ArrowRight':
-          nextCol = clamp(originCol + stepRight, 0, maxCol)
+          stepHorizontal(stepRight)
           break
         case 'ArrowLeft':
-          nextCol = clamp(originCol - stepRight, 0, maxCol)
+          stepHorizontal(-stepRight)
           break
         case 'Tab':
-          nextCol = clamp(originCol + (event.shiftKey ? -stepRight : stepRight), 0, maxCol)
+          stepHorizontal(event.shiftKey ? -stepRight : stepRight)
           break
         case 'Enter':
-          nextRow = clamp(originRow + (event.shiftKey ? -1 : 1), 0, maxRow)
+          stepVertical(event.shiftKey ? -1 : 1)
           break
         case 'Home':
           nextCol = 0
@@ -989,13 +1081,21 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           if (modKey) nextRow = maxRow
           break
         case 'PageUp':
-          nextRow = Math.max(0, originRow - pageRows)
+          stepVertical(-pageRows)
           break
         case 'PageDown':
-          nextRow = Math.min(maxRow, originRow + pageRows)
+          stepVertical(pageRows)
           break
         default:
           return
+      }
+
+      if (!extend) {
+        const landedMerge = mergeIndex.cellToMergeMap.get(`${nextRow}:${nextCol}`)
+        if (landedMerge) {
+          nextRow = landedMerge.startRow
+          nextCol = landedMerge.startCol
+        }
       }
 
       event.preventDefault()
@@ -1017,6 +1117,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       copySelectionToClipboard,
       dir,
       ensureCellVisible,
+      mergeIndex.cellToMergeMap,
       normalizedSelection.anchorCol,
       normalizedSelection.anchorRow,
       normalizedSelection.focusCol,
@@ -1060,12 +1161,16 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const { anchorRow, anchorCol, minRow, maxRow, minCol, maxCol, isMultiCell, isFullSheet } =
       normalizedSelection
 
-    const anchorRef = `${columnIndexToLabel(anchorCol)}${anchorRow + 1}`
+    const anchorMerge = mergeIndex.cellToMergeMap.get(`${anchorRow}:${anchorCol}`)
+    const activeOriginRow = anchorMerge ? anchorMerge.startRow : anchorRow
+    const activeOriginCol = anchorMerge ? anchorMerge.startCol : anchorCol
+
+    const anchorRef = `${columnIndexToLabel(activeOriginCol)}${activeOriginRow + 1}`
     const selectedCellRef = isMultiCell
       ? `${columnIndexToLabel(minCol)}${minRow + 1}:${columnIndexToLabel(maxCol)}${maxRow + 1}`
       : anchorRef
-    const selectedFormula = formulaLookup.get(`${anchorRow}:${anchorCol}`)
-    const selectedDisplayValue = cellLookup.get(anchorRow)?.get(anchorCol) ?? ''
+    const selectedFormula = formulaLookup.get(`${activeOriginRow}:${activeOriginCol}`)
+    const selectedDisplayValue = cellLookup.get(activeOriginRow)?.get(activeOriginCol) ?? ''
     const formulaBarValue = selectedFormula ?? selectedDisplayValue
 
     const totalGridWidth = colOffsets[activeSheet.colCount] ?? 0
@@ -1192,10 +1297,12 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                       handleColHeaderPointerDown(colIdx, event)
                     }}
                     onClick={(event) => {
-                      if (pointerDownHandledRef.current) {
-                        pointerDownHandledRef.current = false
+                      const targetKey = `col:${colIdx}`
+                      if (pointerDownTargetRef.current === targetKey) {
+                        pointerDownTargetRef.current = null
                         return
                       }
+                      pointerDownTargetRef.current = null
                       selectColumn(colIdx, event.shiftKey)
                     }}
                   >
@@ -1235,10 +1342,12 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                       handleRowHeaderPointerDown(rowIdx, event)
                     }}
                     onClick={(event) => {
-                      if (pointerDownHandledRef.current) {
-                        pointerDownHandledRef.current = false
+                      const targetKey = `row:${rowIdx}`
+                      if (pointerDownTargetRef.current === targetKey) {
+                        pointerDownTargetRef.current = null
                         return
                       }
+                      pointerDownTargetRef.current = null
                       selectRow(rowIdx, event.shiftKey)
                     }}
                   >
@@ -1264,7 +1373,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                       activeHit !== null &&
                       activeHit.rowIndex === rowIdx &&
                       activeHit.colIndex === colIdx
-                    const isActiveCell = rowIdx === anchorRow && colIdx === anchorCol
+                    const isActiveCell = rowIdx === activeOriginRow && colIdx === activeOriginCol
                     const isInRange =
                       isMultiCell &&
                       rowIdx >= minRow &&
@@ -1412,7 +1521,8 @@ function SheetTabBar({
     } else if (event.key === 'End') {
       nextIdx = sheets.length - 1
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const forward = event.key === 'ArrowRight' ? dir !== 'rtl' : dir === 'rtl'
+      const effectiveDir = resolveEffectiveDirection(event.currentTarget, dir)
+      const forward = event.key === 'ArrowRight' ? effectiveDir !== 'rtl' : effectiveDir === 'rtl'
       const delta = forward ? 1 : -1
       nextIdx = (idx + delta + sheets.length) % sheets.length
     }
@@ -1656,7 +1766,8 @@ const FORMULA_TOKEN_RE =
 const NUMERIC_DISPLAY_RE =
   /^[+-]?(?:\$|€|£|¥)?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$|^[+-]?\d+(?:\.\d+)?(?:\s?(?:%|kB|MB|GB|ms|fps))?$/
 const ERROR_VALUE_RE = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)$/
-const FALLBACK_NUMBER_RE = /^[+-]?(?:\$|€|£|¥)?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?(%)?$/
+const FALLBACK_NUMBER_RE =
+  /^(?:[+-]?\s*(?:\$|€|£|¥)|(?:\$|€|£|¥)\s*[+-]?|[+-]?)\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?$/
 
 function isNumericDisplayValue(value: string): boolean {
   const trimmed = value.trim()
@@ -1668,10 +1779,30 @@ function parseFallbackNumericDisplay(value: string): number | null {
   const trimmed = value.trim()
   if (!FALLBACK_NUMBER_RE.test(trimmed)) return null
   const isPercent = trimmed.endsWith('%')
-  const cleaned = trimmed.replaceAll(/[$€£¥,%]/g, '')
+  const cleaned = trimmed.replaceAll(/[$€£¥,%\s]/g, '')
   const parsed = Number(cleaned)
   if (!Number.isFinite(parsed)) return null
   return isPercent ? parsed / 100 : parsed
+}
+
+function getSpreadsheetWorkerSrcKey(workerSrc: SpreadsheetViewerOptions['workerSrc']): string {
+  if (workerSrc === undefined || workerSrc === null) return 'none'
+  if (typeof workerSrc === 'function') return 'factory'
+  return `url:${workerSrc}`
+}
+
+function resolveEffectiveDirection(
+  el: HTMLElement | null,
+  contextDir: 'ltr' | 'rtl'
+): 'ltr' | 'rtl' {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return 'rtl'
+    const closestDir = el.closest('[dir]')?.getAttribute('dir')?.toLowerCase()
+    if (closestDir === 'rtl') return 'rtl'
+    if (closestDir === 'ltr') return 'ltr'
+  }
+  return contextDir
 }
 
 function formatSummaryNumber(value: number): string {

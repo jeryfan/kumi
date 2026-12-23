@@ -55,9 +55,17 @@ export function formatBytes(bytes: number): string {
 
 /**
  * Returns a fresh ArrayBuffer copy so transferring to a Web Worker never neuters a caller's buffer.
+ * Uses `ArrayBuffer.isView` for cross-realm `ArrayBuffer` / `Uint8Array` safety.
  */
 export function copyToArrayBuffer(bytes: Uint8Array | ArrayBuffer): ArrayBuffer {
-  return bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes.slice().buffer
+  if (ArrayBuffer.isView(bytes)) {
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+    return copy.buffer
+  }
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(new Uint8Array(bytes))
+  return copy.buffer
 }
 
 /**
@@ -116,7 +124,7 @@ export async function readSourceAsText(
     }
     case 'bytes': {
       assertWithinMaxBytes(source.bytes.byteLength, maxBytes)
-      const view = source.bytes instanceof Uint8Array ? source.bytes : new Uint8Array(source.bytes)
+      const view = ArrayBuffer.isView(source.bytes) ? source.bytes : new Uint8Array(source.bytes)
       return new TextDecoder('utf-8').decode(view)
     }
     case 'blob': {

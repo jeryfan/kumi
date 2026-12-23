@@ -2,6 +2,7 @@
 import { AlertCircle, Download, FileQuestion, FileText, FileWarning, RefreshCw } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cx } from '../../utils/index.js'
+import { getResourceExtension } from './registry.js'
 import { formatBytes } from './source.js'
 import type { FileViewerLabels, ViewerResource } from './types.js'
 
@@ -23,7 +24,7 @@ export interface ViewerStateViewProps {
 type LoadingSkeletonVariant = 'document' | 'slide' | 'sheet'
 
 function resolveLoadingVariant(resource?: ViewerResource | null): LoadingSkeletonVariant {
-  const ext = resource?.extension?.toLowerCase().replace(/^\./, '') ?? ''
+  const ext = resource ? getResourceExtension(resource) : ''
   const mime = resource?.mimeType?.toLowerCase() ?? ''
   if (
     ext === 'xlsx' ||

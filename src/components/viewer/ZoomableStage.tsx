@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react'
 import { clamp, cx } from '../../utils/index.js'
+import { useViewerStageControls } from './context.js'
 
 export type ZoomableFitMode = 'none' | 'width' | 'page'
 
@@ -19,6 +20,7 @@ export interface ZoomableStageProps {
   readonly maxZoom?: number
   readonly rotation?: number
   readonly fitMode?: ZoomableFitMode
+  readonly onFitModeChange?: (mode: ZoomableFitMode) => void
   readonly fitRequestKey?: number
   readonly pannable?: boolean
   readonly wheelZoom?: boolean
@@ -41,6 +43,7 @@ interface PointerPoint {
 const DEFAULT_MIN_ZOOM = 0.25
 const DEFAULT_MAX_ZOOM = 5
 const WHEEL_ZOOM_STEP = 0.12
+const AUTO_RECENTER_ZOOM_THRESHOLD = 1.02
 
 export function ZoomableStage({
   zoom: controlledZoom,
@@ -50,6 +53,7 @@ export function ZoomableStage({
   maxZoom = DEFAULT_MAX_ZOOM,
   rotation = 0,
   fitMode = 'none',
+  onFitModeChange,
   fitRequestKey = 0,
   pannable = true,
   wheelZoom = true,
@@ -58,6 +62,7 @@ export function ZoomableStage({
   className,
   children
 }: ZoomableStageProps): ReactNode {
+  const stageControls = useViewerStageControls()
   const [uncontrolledZoom, setUncontrolledZoom] = useState<number>(() =>
     clamp(defaultZoom, minZoom, maxZoom)
   )
@@ -78,12 +83,18 @@ export function ZoomableStage({
     readonly distance: number
     readonly startZoom: number
   } | null>(null)
+  const lastFitRequestKeyRef = useRef(fitRequestKey)
+  const manualZoomOverrideRef = useRef(false)
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, minZoom, maxZoom)
   const isControlledRef = useRef(controlledZoom !== undefined)
   isControlledRef.current = controlledZoom !== undefined
   const onZoomChangeRef = useRef(onZoomChange)
   onZoomChangeRef.current = onZoomChange
+  const onFitModeChangeRef = useRef(onFitModeChange)
+  onFitModeChangeRef.current = onFitModeChange
+  const stageControlsRef = useRef(stageControls)
+  stageControlsRef.current = stageControls
 
   const commitZoom = useCallback(
     (nextZoom: number) => {
@@ -96,8 +107,42 @@ export function ZoomableStage({
     [maxZoom, minZoom]
   )
 
+  const clearFitMode = useCallback(() => {
+    manualZoomOverrideRef.current = true
+    onFitModeChangeRef.current?.('none')
+    stageControlsRef.current.setFitMode('none')
+  }, [])
+
+  // Reset pan whenever an explicit fit or actual-size request fires so content never stays off-center.
   useEffect(() => {
-    if (fitRequestKey <= 0 || fitMode === 'none') {
+    if (fitRequestKey > 0) {
+      setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }))
+    }
+  }, [fitRequestKey])
+
+  // Auto-recenter whenever zoom drops to <= 1.02 (prevents trapped off-center state when zooming out).
+  useEffect(() => {
+    if (currentZoom <= AUTO_RECENTER_ZOOM_THRESHOLD) {
+      setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }))
+    }
+  }, [currentZoom])
+
+  // Clear in-flight pointer gestures if pannable turns off (e.g. SlidesViewer zooming back to <= 1.02).
+  useEffect(() => {
+    if (!pannable) {
+      activePointersRef.current.clear()
+      dragOriginRef.current = null
+      pinchOriginRef.current = null
+      setDragging(false)
+    }
+  }, [pannable])
+
+  useEffect(() => {
+    if (fitRequestKey !== lastFitRequestKeyRef.current) {
+      lastFitRequestKeyRef.current = fitRequestKey
+      manualZoomOverrideRef.current = false
+    }
+    if (fitRequestKey <= 0 || fitMode === 'none' || manualZoomOverrideRef.current) {
       return
     }
     const viewport = viewportRef.current
@@ -142,6 +187,7 @@ export function ZoomableStage({
         return
       }
       event.preventDefault()
+      clearFitMode()
       const factor = event.deltaY < 0 ? 1 + WHEEL_ZOOM_STEP : 1 / (1 + WHEEL_ZOOM_STEP)
       commitZoom(currentZoomRef.current * factor)
     }
@@ -149,7 +195,7 @@ export function ZoomableStage({
     return () => {
       viewport.removeEventListener('wheel', onNativeWheel)
     }
-  }, [commitZoom, wheelZoom])
+  }, [clearFitMode, commitZoom, wheelZoom])
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -168,7 +214,8 @@ export function ZoomableStage({
         }
       }
 
-      if (activePointersRef.current.size === 2) {
+      const pointerCount = activePointersRef.current.size
+      if (pointerCount === 2) {
         const points = Array.from(activePointersRef.current.values())
         if (points[0] && points[1]) {
           pinchOriginRef.current = {
@@ -178,6 +225,13 @@ export function ZoomableStage({
           dragOriginRef.current = null
           setDragging(false)
         }
+        return
+      }
+
+      if (pointerCount !== 1) {
+        pinchOriginRef.current = null
+        dragOriginRef.current = null
+        setDragging(false)
         return
       }
 
@@ -200,13 +254,19 @@ export function ZoomableStage({
       }
       activePointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
 
-      if (activePointersRef.current.size === 2 && pinchOriginRef.current) {
+      const pointerCount = activePointersRef.current.size
+      if (pointerCount === 2 && pinchOriginRef.current) {
         const points = Array.from(activePointersRef.current.values())
         if (points[0] && points[1] && pinchOriginRef.current.distance > 0) {
           const nextDistance = measureDistance(points[0], points[1])
           const scaleRatio = nextDistance / pinchOriginRef.current.distance
+          clearFitMode()
           commitZoom(pinchOriginRef.current.startZoom * scaleRatio)
         }
+        return
+      }
+
+      if (pointerCount !== 1) {
         return
       }
 
@@ -222,12 +282,12 @@ export function ZoomableStage({
         y: origin.originPanY + deltaY
       })
     },
-    [commitZoom]
+    [clearFitMode, commitZoom]
   )
 
   const releasePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     activePointersRef.current.delete(event.pointerId)
-    if (activePointersRef.current.size < 2) {
+    if (activePointersRef.current.size !== 2) {
       pinchOriginRef.current = null
     }
     if (dragOriginRef.current?.pointerId === event.pointerId) {
@@ -238,10 +298,11 @@ export function ZoomableStage({
 
   const handleDoubleClick = useCallback(() => {
     setPan({ x: 0, y: 0 })
+    clearFitMode()
     if (currentZoom !== 1) {
       commitZoom(1)
     }
-  }, [commitZoom, currentZoom])
+  }, [clearFitMode, commitZoom, currentZoom])
 
   return (
     <div

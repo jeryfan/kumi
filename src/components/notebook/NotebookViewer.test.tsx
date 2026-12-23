@@ -1,5 +1,5 @@
 // Unit tests for zero-peer NotebookViewer and notebookViewerPlugin (text/html sanitization, SVG <img> isolation, JSON errors).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
 import { NotebookViewer, notebookViewerPlugin } from './index.js'
@@ -131,5 +131,66 @@ describe('NotebookViewer', () => {
     expect(screen.getByText('Raw notebook content')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show notebook JSON' }))
     expect(screen.getByText(/"nbformat":4/)).toBeTruthy()
+  })
+
+  it('does not run renderMath inside inline backtick spans or fenced code blocks and keeps standalone registry stable (P1-7 & P1-2)', async () => {
+    const renderMath = vi.fn((expr: string, display: boolean) =>
+      display ? `<div data-math-block>${expr}</div>` : `<span data-math-inline>${expr}</span>`
+    )
+    const ipynb = JSON.stringify({
+      nbformat: 4,
+      cells: [
+        {
+          id: 'md-code-math',
+          cell_type: 'markdown',
+          source: [
+            'Run `$HOME` and `$USER` with prose math $x + 1$.\n\n',
+            '```bash\n',
+            'echo $FOO $BAR\n',
+            'echo $$not_block$$\n',
+            '```\n\n',
+            '$$\n',
+            'E = mc^2\n',
+            '$$'
+          ]
+        }
+      ]
+    })
+
+    const loaderSpy = vi.fn(async () => ({ kind: 'text' as const, text: ipynb }))
+    const source = { kind: 'loader' as const, load: loaderSpy }
+
+    const { container, rerender } = render(
+      <NotebookViewer
+        name="shell-math.ipynb"
+        source={source}
+        renderMath={renderMath}
+        renderMarkdown={(md) => md}
+      />
+    )
+
+    await waitFor(() => {
+      expect(loaderSpy).toHaveBeenCalledTimes(1)
+      expect(renderMath).toHaveBeenCalledWith('x + 1', false)
+      expect(renderMath).toHaveBeenCalledWith('E = mc^2', true)
+    })
+
+    expect(renderMath).not.toHaveBeenCalledWith(expect.stringContaining('HOME'), expect.anything())
+    expect(renderMath).not.toHaveBeenCalledWith(expect.stringContaining('FOO'), expect.anything())
+    expect(renderMath).not.toHaveBeenCalledWith('not_block', expect.anything())
+    expect(container.textContent).toContain('`$HOME`')
+    expect(container.textContent).toContain('echo $FOO $BAR')
+
+    // Rerendering with fresh inline callbacks must NOT rebuild registry or re-invoke loader.
+    rerender(
+      <NotebookViewer
+        name="shell-math.ipynb"
+        source={source}
+        renderMath={(expr) => `<span>${expr}</span>`}
+        renderMarkdown={(md) => md}
+        highlightCode={(c) => c}
+      />
+    )
+    expect(loaderSpy).toHaveBeenCalledTimes(1)
   })
 })

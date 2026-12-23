@@ -209,4 +209,63 @@ describe('kumiPdfAssetsPlugin', () => {
     expect(existsSync(join(targetDir, 'cmaps'))).toBe(false)
     expect(existsSync(join(targetDir, 'standard_fonts'))).toBe(false)
   })
+
+  it('handles absolute URL vite base without prepending a slash and registers configurePreviewServer', () => {
+    const plugin = kumiPdfAssetsPlugin({ basePath: '/static/pdf' })
+    const configResolved =
+      typeof plugin.configResolved === 'function'
+        ? plugin.configResolved
+        : plugin.configResolved?.handler
+    // Why: Supplying minimal ResolvedConfig with an absolute CDN base URL.
+    configResolved?.call(
+      {} as never,
+      {
+        command: 'serve',
+        root: process.cwd(),
+        base: 'https://cdn.example.com/app/',
+        build: { outDir: 'dist' }
+      } as unknown as ResolvedConfig
+    )
+
+    const previewMiddlewares: Connect.NextHandleFunction[] = []
+    const fakePreviewServer = {
+      middlewares: {
+        use: (fn: Connect.NextHandleFunction) => {
+          previewMiddlewares.push(fn)
+        }
+      }
+    }
+
+    const configurePreviewServer =
+      typeof plugin.configurePreviewServer === 'function'
+        ? plugin.configurePreviewServer
+        : plugin.configurePreviewServer?.handler
+    expect(typeof configurePreviewServer).toBe('function')
+    // Why: Invoking Vite preview server hook with minimal Connect middleware container double.
+    configurePreviewServer?.call({} as never, fakePreviewServer as unknown as never)
+    expect(previewMiddlewares).toHaveLength(1)
+
+    const headers = new Map<string, string>()
+    let body: Buffer | string | undefined
+    const res = {
+      statusCode: 200,
+      setHeader: (name: string, value: string) => {
+        headers.set(name.toLowerCase(), value)
+      },
+      end: (chunk?: Buffer | string) => {
+        body = chunk
+      }
+    }
+    const next = vi.fn()
+    // Why: Minimal IncomingMessage / ServerResponse test doubles for preview middleware check.
+    previewMiddlewares[0]?.(
+      { url: '/app/static/pdf/pdf.worker.min.mjs', method: 'GET' } as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+      next
+    )
+    expect(next).not.toHaveBeenCalled()
+    expect(res.statusCode).toBe(200)
+    expect(headers.get('content-type')).toBe('application/javascript; charset=utf-8')
+    expect(Buffer.isBuffer(body) && body.byteLength > 1000).toBe(true)
+  })
 })

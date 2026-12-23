@@ -79,27 +79,35 @@ export function LightboxOverlay({
       >
         <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>{title}</span>
         <div className={cx(!unstyled && 'kumi-lightbox-actions') || undefined}>
-          <IconButtonAdapter
-            label={labels.zoomOut}
-            icon={<ZoomOut size={16} />}
-            disabled={currentZoom <= MIN_LIGHTBOX_ZOOM}
-            unstyled={unstyled}
-            onClick={() => {
-              updateZoom(currentZoom - ZOOM_STEP)
-            }}
-          />
-          <span className={cx(!unstyled && 'kumi-viewer-zoom-level') || undefined}>
-            {`${Math.round(currentZoom * 100)}%`}
-          </span>
-          <IconButtonAdapter
-            label={labels.zoomIn}
-            icon={<ZoomIn size={16} />}
-            disabled={currentZoom >= MAX_LIGHTBOX_ZOOM}
-            unstyled={unstyled}
-            onClick={() => {
-              updateZoom(currentZoom + ZOOM_STEP)
-            }}
-          />
+          <div
+            data-slot="lightbox-zoom-group"
+            className={cx(!unstyled && 'kumi-viewer-zoom-group') || undefined}
+          >
+            <IconButtonAdapter
+              label={labels.zoomOut}
+              icon={<ZoomOut size={16} />}
+              disabled={currentZoom <= MIN_LIGHTBOX_ZOOM}
+              unstyled={unstyled}
+              onClick={() => {
+                updateZoom(currentZoom - ZOOM_STEP)
+              }}
+            />
+            <span
+              data-slot="lightbox-zoom-level"
+              className={cx(!unstyled && 'kumi-lightbox-zoom-level') || undefined}
+            >
+              {`${Math.round(currentZoom * 100)}%`}
+            </span>
+            <IconButtonAdapter
+              label={labels.zoomIn}
+              icon={<ZoomIn size={16} />}
+              disabled={currentZoom >= MAX_LIGHTBOX_ZOOM}
+              unstyled={unstyled}
+              onClick={() => {
+                updateZoom(currentZoom + ZOOM_STEP)
+              }}
+            />
+          </div>
           <IconButtonAdapter
             label={labels.rotateClockwise}
             icon={<RotateCw size={16} />}

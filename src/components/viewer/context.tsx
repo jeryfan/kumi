@@ -23,6 +23,7 @@ export interface ViewerStageControls {
   readonly setRotation: (next: number) => void
   readonly rotateClockwise: () => void
   readonly fitMode: 'none' | 'width' | 'page'
+  readonly setFitMode: (mode: 'none' | 'width' | 'page') => void
   readonly fitRequestKey: number
   readonly fullscreenOpen: boolean
   readonly setFullscreenOpen: (open: boolean) => void
@@ -61,6 +62,7 @@ const DEFAULT_STAGE_CONTROLS: ViewerStageControls = {
   setRotation: () => {},
   rotateClockwise: () => {},
   fitMode: 'none',
+  setFitMode: () => {},
   fitRequestKey: 0,
   fullscreenOpen: false,
   setFullscreenOpen: () => {},

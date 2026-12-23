@@ -107,6 +107,55 @@ describe('sanitizeMermaidSvg', () => {
     expect(scoped).toContain('[data-mermaid-scope="m1"] body { display: none; }')
     expect(scoped).toContain('[data-mermaid-scope="m1"] #id > g { fill: red; }')
   })
+
+  it('sanitizes all SVG <funciri> presentation attributes while preserving #fragment references', () => {
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<path fill="url(https://evil.example/fill.svg#p)" stroke="url(\'https://evil.example/stroke.svg#s\')" filter="url(https://evil.example/f.svg#blur)" clip-path="url(https://evil.example/c.svg#clip)" mask="url(https://evil.example/m.svg#mask)" marker-start="url(https://evil.example/ms.svg#a)" marker-mid="url(https://evil.example/mm.svg#b)" marker-end="url(#safe-arrow)" cursor="url(https://evil.example/c.cur), pointer" />',
+      '<rect fill="u/**/rl(https://evil.example/comment)" stroke="&#117;rl(https://evil.example/entity)" />',
+      '<circle fill="url(#local-grad)" stroke="#2563eb" />',
+      '</svg>'
+    ].join('')
+
+    const clean = sanitizeMermaidSvg(svg)
+    expect(clean.toLowerCase()).not.toContain('evil.example')
+    expect(clean).toContain('marker-end="url(#safe-arrow)"')
+    expect(clean).toContain('fill="url(#local-grad)"')
+    expect(clean).toContain('stroke="#2563eb"')
+    expect(clean).toContain('cursor="none, pointer"')
+  })
+
+  it('namespaces @keyframes / @-webkit-keyframes and rewrites matching animation references', () => {
+    const svg = [
+      '<svg><style>',
+      '@keyframes kumi-viewer-shimmer { from { opacity: 0; } to { opacity: 1; } }',
+      '@-webkit-keyframes dash { to { stroke-dashoffset: 0; } }',
+      '.edge { animation: dash 1.5s linear infinite; animation-name: kumi-viewer-shimmer; }',
+      '</style><path class="edge" /></svg>'
+    ].join('')
+
+    const scoped = sanitizeMermaidSvg(svg, { scopeSelector: '[data-mermaid-scope="m42"]' })
+    expect(scoped).not.toContain('@keyframes kumi-viewer-shimmer {')
+    expect(scoped).not.toContain('@-webkit-keyframes dash {')
+    expect(scoped).toContain('@keyframes kumi-kf-m42-kumi-viewer-shimmer {')
+    expect(scoped).toContain('@-webkit-keyframes kumi-kf-m42-dash {')
+    expect(scoped).toContain('animation: kumi-kf-m42-dash 1.5s linear infinite')
+    expect(scoped).toContain('animation-name: kumi-kf-m42-kumi-viewer-shimmer')
+  })
+
+  it('handles self-closing <style/> without swallowing subsequent SVG nodes and closes abrupt <!--> / <!---> comments', () => {
+    const selfClosingStyle = sanitizeMermaidSvg(
+      '<svg><style/><script>alert(1)</script><text>Visible After Self-Closing Style</text></svg>'
+    )
+    expect(selfClosingStyle.toLowerCase()).not.toContain('<script')
+    expect(selfClosingStyle).toContain('<text>Visible After Self-Closing Style</text>')
+
+    const abruptComment = sanitizeMermaidSvg(
+      '<svg><!--><script>alert(1)</script><!---><text>After Abrupt</text></svg>'
+    )
+    expect(abruptComment.toLowerCase()).not.toContain('<script')
+    expect(abruptComment).toContain('<text>After Abrupt</text>')
+  })
 })
 
 describe('MermaidViewer serial render queue and integration', () => {
@@ -163,8 +212,10 @@ describe('MermaidViewer serial render queue and integration', () => {
     expect(container.querySelector('script')).toBeNull()
   })
 
-  it('supports mermaidViewerPlugin() with source toggle and error reporting', async () => {
-    renderMock.mockResolvedValue({ svg: '<svg><text>Diagram OK</text></svg>' })
+  it('supports mermaidViewerPlugin() with source toggle, error reporting, and avoids duplicate SVG IDs in fullscreen', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg id="diagram-unique-svg"><defs><marker id="arrowhead"></marker></defs><text>Diagram OK</text></svg>'
+    })
     const registry = createViewerRegistry().use(mermaidViewerPlugin())
 
     render(
@@ -178,6 +229,20 @@ describe('MermaidViewer serial render queue and integration', () => {
     )
 
     expect(await screen.findByText('Diagram OK')).toBeTruthy()
+    expect(document.querySelectorAll('#diagram-unique-svg')).toHaveLength(1)
+
+    // Opening fullscreen moves SVG ownership to LightboxOverlay so only 1 copy of SVG IDs exists in DOM.
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    await screen.findByRole('button', { name: 'Exit fullscreen' })
+    expect(document.querySelectorAll('#diagram-unique-svg')).toHaveLength(1)
+    expect(document.querySelectorAll('#arrowhead')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull()
+    })
+    expect(document.querySelectorAll('#diagram-unique-svg')).toHaveLength(1)
+
     fireEvent.click(screen.getByRole('button', { name: 'Show Mermaid source' }))
     expect(screen.getByText(/flowchart LR/)).toBeTruthy()
   })

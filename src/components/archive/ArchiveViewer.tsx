@@ -12,7 +12,16 @@ import {
   Search,
   X
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -69,6 +78,17 @@ interface FlattenedVisibleNode {
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 
+const ArchiveStandaloneOptionsContext = createContext<ArchiveViewerOptions | null>(null)
+
+function ArchiveStandaloneDocument({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(ArchiveStandaloneOptionsContext)
+  return <ArchiveDocument context={context} options={options ?? undefined} />
+}
+
 /**
  * Standalone ZIP archive browser sharing the full FileViewer chrome, two-stage loading, find bar, and lazy entry extraction.
  */
@@ -121,12 +141,16 @@ export function ArchiveViewer({
         fullscreen: true
       },
       canHandle: () => true,
-      render: (ctx) => <ArchiveDocument context={ctx} options={options} />
+      render: (ctx) => <ArchiveStandaloneDocument context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options])
+  }, [])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <ArchiveStandaloneOptionsContext.Provider value={options}>
+      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+    </ArchiveStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -164,6 +188,12 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   const extractAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
+    extractAbortRef.current?.abort()
+    extractAbortRef.current = null
+    setExtractingPath(null)
+    setExtractError(null)
+    setSelectedEntry(null)
+
     const controller = new AbortController()
     let active = true
 
@@ -182,6 +212,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
         if (!active || controller.signal.aborted) return
         setLoadState({ source: resolvedSource, bytes, index })
         setExpandedFolders(collectInitialExpandedFolders(index.tree, defaultExpandedDepth))
+        setExtractingPath(null)
         setExtractError(null)
         setSelectedEntry(null)
       } catch (err: unknown) {
@@ -199,6 +230,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       controller.abort()
       extractAbortRef.current?.abort()
       extractAbortRef.current = null
+      setExtractingPath(null)
     }
   }, [
     defaultExpandedDepth,
@@ -292,7 +324,8 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
           signal: controller.signal
         })
 
-        if (controller.signal.aborted) return
+        if (extractAbortRef.current !== controller || controller.signal.aborted) return
+        extractAbortRef.current = null
         setExtractingPath(null)
 
         if (onOpenResource) {
@@ -313,8 +346,15 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
           setSelectedEntry({ node, extracted })
         }
       } catch (err: unknown) {
-        if (controller.signal.aborted || isAbortError(err)) return
-        // Why: Surface single-entry extraction/security failures inline without crashing the archive tree browser.
+        // Why: Ignore superseded/aborted extractions and surface single-entry extraction/security failures inline without crashing the archive tree browser.
+        if (
+          extractAbortRef.current !== controller ||
+          controller.signal.aborted ||
+          isAbortError(err)
+        ) {
+          return
+        }
+        extractAbortRef.current = null
         setExtractingPath(null)
         setExtractError(err instanceof Error ? err.message : String(err))
       }
@@ -594,12 +634,21 @@ function flattenArchiveTree(
     return haystack.includes(needle)
   }
 
+  const subtreeCache = new Map<ArchiveTreeNode, boolean>()
   const subtreeHasMatch = (node: ArchiveTreeNode): boolean => {
-    if (matchesNode(node)) return true
-    for (const child of node.children) {
-      if (subtreeHasMatch(child)) return true
+    const cached = subtreeCache.get(node)
+    if (cached !== undefined) return cached
+    let found = matchesNode(node)
+    if (!found) {
+      for (const child of node.children) {
+        if (subtreeHasMatch(child)) {
+          found = true
+          break
+        }
+      }
     }
-    return false
+    subtreeCache.set(node, found)
+    return found
   }
 
   const visit = (list: readonly ArchiveTreeNode[], depth: number) => {

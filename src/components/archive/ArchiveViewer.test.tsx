@@ -274,10 +274,59 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     }
 
     const index = await readArchiveIndex(bytes)
+    expect(index.totalFiles).toBe(1)
     const treeNode = index.tree.find((item) => item.path === 'dup.txt')
     expect(treeNode).toBeDefined()
     const extracted = await extractArchiveEntry(bytes, 'dup.txt')
     expect(new TextDecoder().decode(extracted.bytes)).toBe('second version')
     expect(treeNode?.uncompressedSize).toBe('second version'.length)
+  })
+
+  it('resets extractingPath and cancels stale extraction when switching archives (P1-8)', async () => {
+    const archiveA = await buildZipArchive([['shared.txt', 'from archive A']])
+    const archiveB = await buildZipArchive([['shared.txt', 'from archive B']])
+    const opened: ViewerResource[] = []
+
+    const { rerender } = render(
+      <ArchiveViewer
+        source={{ kind: 'bytes', bytes: archiveA }}
+        name="a.zip"
+        onOpenResource={(child) => {
+          opened.push(child)
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('shared.txt')).toBeTruthy()
+    })
+
+    // Click shared.txt in archive A and immediately switch to archive B before extraction completes.
+    fireEvent.click(screen.getByRole('button', { name: /shared\.txt/i }))
+    rerender(
+      <ArchiveViewer
+        source={{ kind: 'bytes', bytes: archiveB }}
+        name="b.zip"
+        onOpenResource={(child) => {
+          opened.push(child)
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Archive contents of b.zip')).toBeTruthy()
+    })
+
+    // Button for shared.txt in archive B must NOT remain stuck in "Extracting..." / disabled state.
+    const btnB = screen.getByRole('button', { name: /shared\.txt/i }) as HTMLButtonElement
+    expect(btnB.disabled).toBe(false)
+    expect(btnB.textContent).not.toContain('Extracting...')
+
+    // Clicking shared.txt in archive B extracts archive B's contents cleanly.
+    fireEvent.click(btnB)
+    await waitFor(() => {
+      expect(opened).toHaveLength(1)
+      expect(opened[0]?.meta?.archiveName).toBe('b.zip')
+    })
   })
 })

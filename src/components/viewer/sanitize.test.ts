@@ -209,4 +209,103 @@ describe('rewriteStaticHtmlLinks', () => {
       injectedBody.indexOf('</template>')
     )
   })
+
+  it('closes HTML5 abrupt empty comments (<!--> and <!--->) across CSP, tag strip, link rewrite, and sanitizeHtml', () => {
+    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">'
+
+    // <!--> and <!---> end immediately in HTML5, so following <base>, <meta refresh>, <a href>, and <script> are live.
+    for (const abrupt of ['<!-->', '<!--->']) {
+      const html = `<html>${abrupt}<base href="https://evil.test/"><meta http-equiv="refresh" content="0;url=https://evil.test"><a href="https://evil.test">Click</a>--><head></head></html>`
+
+      const withCsp = injectIntoDocumentHead(html, csp)
+      expect(withCsp.indexOf(csp)).toBeLessThan(withCsp.indexOf(abrupt))
+
+      const stripped = stripUnsafeDocumentTags(html, { scriptingEnabled: true })
+      expect(stripped).not.toContain('<base')
+      expect(stripped).not.toContain('http-equiv="refresh"')
+
+      const rewritten = rewriteStaticHtmlLinks(html)
+      expect(rewritten).not.toContain('<base')
+      expect(rewritten).not.toContain('http-equiv="refresh"')
+      expect(rewritten).not.toMatch(/\shref="https:\/\/evil\.test"/)
+      expect(rewritten).toContain('data-kumi-blocked-href="https://evil.test"')
+
+      const sanitized = sanitizeHtml(`${abrupt}<script>alert(1)</script><p>Safe</p>`)
+      expect(sanitized.toLowerCase()).not.toContain('<script')
+      expect(sanitized).not.toContain('alert(1)')
+      expect(sanitized).toContain('<p>Safe</p>')
+    }
+
+    // Overlapping dashes (`--->`) also terminate comments properly.
+    const tripleDash = '<!-- comment ---><a href="https://evil.test">Go</a>'
+    const rewrittenTriple = rewriteStaticHtmlLinks(tripleDash)
+    expect(rewrittenTriple).not.toMatch(/\shref="https:\/\/evil\.test"/)
+    expect(rewrittenTriple).toContain('data-kumi-blocked-href="https://evil.test"')
+  })
+
+  it('does not treat HTML raw-text tags as self-closing in HTML namespace (blocking <textarea/> and <script/> bypasses)', () => {
+    // <textarea/></body></textarea> must NOT trap bridge script injection inside textarea raw text.
+    const textareaTrap = '<html><body><textarea/></body></textarea><p>live</p></body></html>'
+    const injected = injectBeforeDocumentBodyClose(textareaTrap, '<script id="bridge"></script>', {
+      scriptingEnabled: true
+    })
+    expect(injected.indexOf('<script id="bridge"></script>')).toBeGreaterThan(
+      injected.indexOf('</textarea>')
+    )
+
+    // <title/> and <iframe/> with /> also consume raw text until their real close tag.
+    const titleTrap = '<html><body><title/></body></title><p>ok</p></body></html>'
+    const injectedTitle = injectBeforeDocumentBodyClose(titleTrap, '<script id="b"></script>')
+    expect(injectedTitle.indexOf('<script id="b"></script>')).toBeGreaterThan(
+      injectedTitle.indexOf('</title>')
+    )
+
+    // In sanitizeHtml, <script/>alert(1)</script> drops the raw text body cleanly.
+    expect(sanitizeHtml('<p>A</p><script/>alert(1)</script><p>B</p>')).toBe('<p>A</p><p>B</p>')
+    expect(sanitizeHtml('<p>A</p><textarea/>secret</textarea><p>B</p>')).toBe('<p>A</p><p>B</p>')
+    expect(sanitizeHtml('<p>A</p><style/>body{display:none}</style><p>B</p>')).toBe(
+      '<p>A</p><p>B</p>'
+    )
+    expect(sanitizeHtml('<p>A</p><xmp/><img src=x onerror=1></xmp><p>B</p>')).toBe(
+      '<p>A</p><p>B</p>'
+    )
+
+    // In SVG foreign namespace, self-closing <style/> does not hide following SVG links from rewriting.
+    const svgWithSelfClosingStyle =
+      '<svg><style/><a xlink:href="https://evil.test/nav"><text>Click</text></a></svg>'
+    const rewrittenSvg = rewriteStaticHtmlLinks(svgWithSelfClosingStyle)
+    expect(rewrittenSvg).not.toContain('xlink:href="https://evil.test/nav"')
+    expect(rewrittenSvg).toContain('data-kumi-blocked-href="https://evil.test/nav"')
+  })
+
+  it('rewrites and strips xlink:href and custom *:href attributes on static links', () => {
+    const svgLinkHtml =
+      '<svg><a xlink:href="https://evil.test/out" foo:href="javascript:alert(1)"><text>Bad</text></a><a xlink:href="#local"><text>Good</text></a></svg>'
+    const rewritten = rewriteStaticHtmlLinks(svgLinkHtml)
+    expect(rewritten).not.toContain('xlink:href="https://evil.test/out"')
+    expect(rewritten).not.toContain('foo:href=')
+    expect(rewritten).toContain('data-kumi-blocked-href=')
+    expect(rewritten).toContain('aria-disabled="true"')
+    expect(rewritten).toContain('xlink:href="#local"')
+  })
+
+  it('restricts data:image/* URLs in sanitizeHtml to img[src] only (rejects a[href] and cite)', () => {
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const html = [
+      `<img src="${pngDataUrl}" alt="ok">`,
+      `<a href="${pngDataUrl}">Download</a>`,
+      `<a href="&#100;ata:image/png;base64,iVBORw0KGgo=">Encoded</a>`,
+      `<a href="da&#9;ta:image/png;base64,iVBORw0KGgo=">TabEncoded</a>`,
+      `<blockquote cite="${pngDataUrl}">Quote</blockquote>`,
+      `<q cite="${pngDataUrl}">Short</q>`
+    ].join('')
+
+    const sanitized = sanitizeHtml(html)
+    expect(sanitized).toContain(`<img src="${pngDataUrl}" alt="ok">`)
+    expect(sanitized).not.toContain('<a href=')
+    expect(sanitized).not.toContain('cite=')
+    expect(sanitized).toContain('<a>Download</a>')
+    expect(sanitized).toContain('<blockquote>Quote</blockquote>')
+    expect(sanitized).toContain('<q>Short</q>')
+  })
 })

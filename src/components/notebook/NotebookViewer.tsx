@@ -1,6 +1,14 @@
 // Zero-optional-peer Jupyter Notebook (.ipynb) viewer with sanitized text/html outputs and <img>-isolated image/svg+xml outputs.
 import { Code, Eye } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode
+} from 'react'
 import { cx } from '../../utils/index.js'
 import {
   createViewerRegistry,
@@ -68,6 +76,17 @@ type ParsedNotebookOutput =
       readonly data: Readonly<Record<string, unknown>>
     }
 
+const NotebookStandaloneOptionsContext = createContext<NotebookViewerOptions | null>(null)
+
+function NotebookStandaloneDocument({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(NotebookStandaloneOptionsContext)
+  return <NotebookDocument context={context} options={options ?? undefined} />
+}
+
 /**
  * Standalone Jupyter Notebook viewer sharing FileViewer chrome, two-stage loading, and find bar.
  */
@@ -111,12 +130,16 @@ export function NotebookViewer({
         sourceToggle: true
       },
       canHandle: () => true,
-      render: (ctx) => <NotebookDocument context={ctx} options={options} />
+      render: (ctx) => <NotebookStandaloneDocument context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options])
+  }, [])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <NotebookStandaloneOptionsContext.Provider value={options}>
+      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+    </NotebookStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -540,12 +563,113 @@ function applyMathCallback(
   text: string,
   renderMath: (expression: string, displayMode: boolean) => string
 ): string {
-  const afterBlock = text.replace(/\$\$([\s\S]+?)\$\$/g, (_full, expr: string) =>
-    sanitizeMarkdownHtml(renderMath(expr.trim(), true))
-  )
-  return afterBlock.replace(/\$(?!\$)([^\n$]+?)\$(?!\$)/g, (_full, expr: string) =>
-    sanitizeMarkdownHtml(renderMath(expr.trim(), false))
-  )
+  const replaceMathInProse = (prose: string): string => {
+    if (!prose.includes('$')) return prose
+    const afterBlock = prose.replace(/\$\$([\s\S]+?)\$\$/g, (_full, expr: string) =>
+      sanitizeMarkdownHtml(renderMath(expr.trim(), true))
+    )
+    return afterBlock.replace(/\$(?!\$)([^\n$]+?)\$(?!\$)/g, (_full, expr: string) =>
+      sanitizeMarkdownHtml(renderMath(expr.trim(), false))
+    )
+  }
+
+  const out: string[] = []
+  let proseStart = 0
+  let i = 0
+  let atLineStart = true
+  const len = text.length
+
+  const flushProse = (end: number) => {
+    if (end > proseStart) {
+      out.push(replaceMathInProse(text.slice(proseStart, end)))
+    }
+  }
+
+  while (i < len) {
+    // Check for fenced code blocks starting at the beginning of a line (up to 3 leading spaces).
+    if (atLineStart) {
+      const lineEnd = text.indexOf('\n', i)
+      const nextLineStart = lineEnd === -1 ? len : lineEnd + 1
+      const line = text.slice(i, lineEnd === -1 ? len : lineEnd)
+      const openMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+      if (openMatch && openMatch[1]) {
+        const marker = openMatch[1]
+        const fenceChar = marker[0] === '~' ? '~' : '`'
+        const fenceLen = marker.length
+        const info = line.slice(openMatch[0].length)
+        if (fenceChar !== '`' || !info.includes('`')) {
+          flushProse(i)
+          let cursor = nextLineStart
+          while (cursor < len) {
+            const closeLineEnd = text.indexOf('\n', cursor)
+            const closeNextStart = closeLineEnd === -1 ? len : closeLineEnd + 1
+            const closeLine = text.slice(cursor, closeLineEnd === -1 ? len : closeLineEnd)
+            const closeMatch = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(closeLine)
+            cursor = closeNextStart
+            if (
+              closeMatch &&
+              closeMatch[1] &&
+              closeMatch[1][0] === fenceChar &&
+              closeMatch[1].length >= fenceLen
+            ) {
+              break
+            }
+          }
+          out.push(text.slice(i, cursor))
+          i = cursor
+          proseStart = cursor
+          atLineStart = true
+          continue
+        }
+      }
+    }
+
+    const ch = text[i]
+    if (ch === '`') {
+      let tickCount = 1
+      while (i + tickCount < len && text[i + tickCount] === '`') {
+        tickCount += 1
+      }
+      const closeEnd = findMatchingBackticks(text, i + tickCount, tickCount)
+      if (closeEnd !== -1) {
+        flushProse(i)
+        out.push(text.slice(i, closeEnd))
+        atLineStart = text[closeEnd - 1] === '\n'
+        i = closeEnd
+        proseStart = closeEnd
+        continue
+      }
+      i += tickCount
+      atLineStart = false
+      continue
+    }
+
+    atLineStart = ch === '\n'
+    i += 1
+  }
+
+  flushProse(len)
+  return out.join('')
+}
+
+function findMatchingBackticks(text: string, searchFrom: number, count: number): number {
+  let pos = searchFrom
+  const len = text.length
+  while (pos < len) {
+    if (text[pos] === '`') {
+      let run = 1
+      while (pos + run < len && text[pos + run] === '`') {
+        run += 1
+      }
+      if (run === count) {
+        return pos + run
+      }
+      pos += run
+      continue
+    }
+    pos += 1
+  }
+  return -1
 }
 
 function parseNotebookJson(rawText: string): ParsedNotebook {
