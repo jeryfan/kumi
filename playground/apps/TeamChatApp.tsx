@@ -69,15 +69,15 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
   {
     id: 'release-room',
     name: 'Core Release Room',
-    subtitle: 'Product & Engineering · 8 members',
+    subtitle: 'Product & Engineering · 8',
     members: 8,
     unread: 2,
     avatarTint: 'bg-kumi-ring/18 text-kumi-ring',
-    pinnedNoteTitle: 'Release Readiness Checklist',
+    pinnedNoteTitle: 'Release Checklist',
     pinnedNoteLines: [
-      'Review final Series A slide deck (kumi-deck.pptx) before 16:00 sync.',
-      'Cross-check Q2 gzip budgets in bundle-budgets.xlsx against PDF spec.',
-      'Click any attached file in chat to open multiple tabs in the floating Sub-Window.'
+      'Review kumi-deck.pptx before 16:00 sync.',
+      'Verify Q2 gzip budgets in bundle-budgets.xlsx.',
+      'Sign off on kumi-spec.pdf.'
     ],
     messages: [
       {
@@ -86,7 +86,7 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'LC',
         role: 'Product Lead',
         time: '10:12',
-        text: 'Morning team — I uploaded the refreshed 4-slide deck with updated speaker notes for this afternoon review.'
+        text: 'Uploaded the updated deck for this afternoon.'
       },
       {
         id: 'm-2',
@@ -94,9 +94,9 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'LC',
         role: 'Product Lead',
         time: '10:12',
-        text: 'Open it directly in the floating multi-tab reader so we can keep chatting while flipping slides:',
+        text: 'Latest slides:',
         attachmentFileId: 'file-kumi-deck',
-        attachmentMeta: 'PPTX · 4 slides · Speaker notes'
+        attachmentMeta: 'PPTX · 4 slides'
       },
       {
         id: 'm-3',
@@ -104,9 +104,9 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'MZ',
         role: 'Engineering',
         time: '10:18',
-        text: 'Also attaching the latest multi-sheet budget workbook and PDF architecture spec — click both to compare them side by side as tabs in the same sub-window.',
+        text: 'Budget numbers for Q2:',
         attachmentFileId: 'file-bundle-budgets',
-        attachmentMeta: 'XLSX · 2 sheets · Budgets & Milestones'
+        attachmentMeta: 'XLSX · 2 sheets'
       },
       {
         id: 'm-4',
@@ -114,24 +114,23 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'MZ',
         role: 'Engineering',
         time: '10:19',
-        text: 'Architecture contract PDF for reference:',
+        text: 'Spec PDF:',
         attachmentFileId: 'file-kumi-spec',
-        attachmentMeta: 'PDF · Multi-page · Hover thumbnail rail'
+        attachmentMeta: 'PDF'
       }
     ]
   },
   {
     id: 'design-review',
     name: 'Design & Experience',
-    subtitle: 'Design Systems · 5 members',
+    subtitle: 'Design Systems · 5',
     members: 5,
     unread: 1,
     avatarTint: 'bg-kumi-info/18 text-kumi-info',
-    pinnedNoteTitle: 'Visual Polish Priorities',
+    pinnedNoteTitle: 'Review Notes',
     pinnedNoteLines: [
-      'Tender Silk presets harmonize Light & Dark surface ramps.',
-      'Soft focus rings use --kumi-ring without harsh black outlines.',
-      'Floating cards rely on layered ambient elevation without forced headers.'
+      'Check surface contrast in dark mode.',
+      'Confirm focus ring balance across panels.'
     ],
     messages: [
       {
@@ -140,9 +139,9 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'ST',
         role: 'Staff Designer',
         time: '09:40',
-        text: 'Updated the shell topology diagram and visual language spec. Let me know how the elevation shadows feel in dark mode.',
+        text: 'Updated topology diagram:',
         attachmentFileId: 'file-layout-diagram',
-        attachmentMeta: 'SVG · Vector diagram · Zoom & Fit'
+        attachmentMeta: 'SVG'
       },
       {
         id: 'd-2',
@@ -150,23 +149,23 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'ST',
         role: 'Staff Designer',
         time: '09:42',
-        text: 'Full living Markdown specification here:',
+        text: 'Design spec:',
         attachmentFileId: 'file-design-spec',
-        attachmentMeta: 'Markdown · Editable living spec'
+        attachmentMeta: 'Markdown'
       }
     ]
   },
   {
     id: 'legal-partner',
     name: 'Partner & Delivery',
-    subtitle: 'Legal & Ops · 4 members',
+    subtitle: 'Legal & Ops · 4',
     members: 4,
     unread: 0,
     avatarTint: 'bg-kumi-warning/18 text-kumi-warning',
-    pinnedNoteTitle: 'Delivery Sign-off',
+    pinnedNoteTitle: 'Sign-off',
     pinnedNoteLines: [
-      'Confirm Word memo formatting inside Shadow DOM viewer.',
-      'Inspect release-bundle.zip contents lazily before external handoff.'
+      'Finalize memo formatting before handoff.',
+      'Confirm release-bundle.zip contents.'
     ],
     messages: [
       {
@@ -175,9 +174,9 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'AR',
         role: 'Operations',
         time: 'Yesterday',
-        text: 'Please review the design & architecture memo before we package the final partner bundle.',
+        text: 'Memo draft for review:',
         attachmentFileId: 'file-design-memo',
-        attachmentMeta: 'DOCX · Word document'
+        attachmentMeta: 'DOCX'
       },
       {
         id: 'l-2',
@@ -185,24 +184,21 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         initials: 'AR',
         role: 'Operations',
         time: 'Yesterday',
-        text: 'Here is the portable archive — you can inspect nested files directly inside the sub-window:',
+        text: 'Release archive:',
         attachmentFileId: 'file-release-bundle',
-        attachmentMeta: 'ZIP · 3 bundled files'
+        attachmentMeta: 'ZIP · 3 files'
       }
     ]
   },
   {
     id: 'file-transfer',
     name: 'File Transfer',
-    subtitle: 'Personal sync & local dropbox',
+    subtitle: 'Personal sync',
     members: 1,
     unread: 0,
     avatarTint: 'bg-kumi-success/18 text-kumi-success',
-    pinnedNoteTitle: 'Personal Scratchpad',
-    pinnedNoteLines: [
-      'Attach any local PDF, PPTX, XLSX, DOCX, or ZIP via the paperclip button below.',
-      'Right-click this floating note card for quick actions or drag its left edge to resize.'
-    ],
+    pinnedNoteTitle: 'Scratchpad',
+    pinnedNoteLines: ['Drop local files with the paperclip button.'],
     messages: [
       {
         id: 'f-1',
@@ -211,9 +207,9 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
         role: 'Personal',
         time: '08:55',
         isMe: true,
-        text: 'Saved the Q1–Q2 roadmap note here for quick access across devices.',
+        text: 'Q1–Q2 roadmap backup.',
         attachmentFileId: 'file-product-roadmap',
-        attachmentMeta: 'Markdown · Live note'
+        attachmentMeta: 'Markdown'
       }
     ]
   }
@@ -335,9 +331,9 @@ export function TeamChatApp(): ReactNode {
         role: 'Member',
         time,
         isMe: true,
-        text: `Shared ${file.name} — click to inspect in the floating multi-tab sub-window.`,
+        text: `Shared ${file.name}.`,
         attachmentFileId: file.id,
-        attachmentMeta: `${file.extension.toUpperCase() || 'FILE'} · Local attachment`
+        attachmentMeta: file.extension.toUpperCase() || 'FILE'
       }))
 
       setChannels((prev) =>
@@ -443,11 +439,7 @@ export function TeamChatApp(): ReactNode {
               }
             }}
             header={<TaskViewBackButton compact />}
-            footer={
-              <div className="flex flex-col items-center gap-1.5">
-                <QuickThemeControls showAppearanceLink />
-              </div>
-            }
+            footer={<QuickThemeControls showAppearanceLink vertical />}
             ariaLabel="Team Chat navigation"
           />
         }
@@ -602,13 +594,7 @@ export function TeamChatApp(): ReactNode {
             <div className="min-h-0 flex-1 overflow-y-auto bg-kumi-surface-subtle/40 p-6">
               <div className="mx-auto max-w-4xl">
                 <div className="mb-4 flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-kumi-fg">All Shared Files</h2>
-                    <p className="mt-0.5 text-xs text-kumi-fg-muted">
-                      Click any document to open it inside the floating multi-tab reader without
-                      leaving Team Chat.
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-semibold text-kumi-fg">All Shared Files</h2>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {sharedChatFiles.map(({ file, channelName }) => (
@@ -795,10 +781,7 @@ export function TeamChatApp(): ReactNode {
                       ))}
                     </ul>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-kumi-border/70 pt-3">
-                      <span className="text-[10.5px] text-kumi-fg-muted">
-                        Drag left edge · Right-click card
-                      </span>
+                    <div className="mt-4 flex items-center justify-end border-t border-kumi-border/70 pt-3">
                       <button
                         type="button"
                         onClick={handleCopyGroupNote}

@@ -22,8 +22,7 @@ import {
   GitBranch,
   Home,
   Plus,
-  Presentation,
-  Sparkles
+  Presentation
 } from 'lucide-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -69,57 +68,18 @@ const DOCS_TAB_REGISTRY = createTabRegistry<DocsTabMap>()
   })
 
 const FEATURED_DOCS = [
-  {
-    fileId: 'file-product-roadmap',
-    category: 'Strategy',
-    summary: 'Q1–Q2 delivery milestones, release checklist, and live editable working notes.'
-  },
-  {
-    fileId: 'file-design-spec',
-    category: 'Design System',
-    summary: 'Elevation hierarchy, soft focus halo policy, and cross-menu alignment principles.'
-  },
-  {
-    fileId: 'file-weekly-sync',
-    category: 'Operations',
-    summary: 'Week 14 engineering & product agenda with tracked action items.'
-  },
-  {
-    fileId: 'file-system-flow',
-    category: 'Architecture',
-    summary: 'End-to-end loading, Worker parsing, and security pipeline diagram.'
-  },
-  {
-    fileId: 'file-analysis-ipynb',
-    category: 'Analytics',
-    summary: 'Interactive Jupyter notebook tracking cold preview render latencies.'
-  },
-  {
-    fileId: 'file-kumi-spec',
-    category: 'Specification',
-    summary: 'Multi-page PDF architecture contract with hover thumbnail rail.'
-  }
+  { fileId: 'file-product-roadmap', category: 'Strategy' },
+  { fileId: 'file-design-spec', category: 'Design System' },
+  { fileId: 'file-weekly-sync', category: 'Operations' },
+  { fileId: 'file-system-flow', category: 'Architecture' },
+  { fileId: 'file-analysis-ipynb', category: 'Analytics' },
+  { fileId: 'file-kumi-spec', category: 'Specification' }
 ] as const
 
 const OKR_CARDS = [
-  {
-    label: 'Q2 Delivery Progress',
-    metric: '86%',
-    detail: '12 of 14 roadmap milestones shipped and verified across desktop shells.',
-    progress: 86
-  },
-  {
-    label: 'Knowledge Base Coverage',
-    metric: '14 Docs',
-    detail: 'Living Markdown notes, architecture diagrams, notebooks, and PDF specs.',
-    progress: 78
-  },
-  {
-    label: 'Cold Render Latency',
-    metric: '54 ms',
-    detail: 'Median cold document open across Markdown, XLSX, PPTX, and PDF.',
-    progress: 94
-  }
+  { label: 'Q2 Delivery Progress', metric: '86%', progress: 86 },
+  { label: 'Knowledge Base Coverage', metric: '14 Docs', progress: 78 },
+  { label: 'Cold Render Latency', metric: '54 ms', progress: 94 }
 ] as const
 
 export function KnowledgeBrowserApp(): ReactNode {
@@ -311,20 +271,10 @@ export function KnowledgeBrowserApp(): ReactNode {
           <div className="h-full overflow-y-auto bg-kumi-surface-subtle/45 px-6 py-8">
             <div className="mx-auto max-w-5xl space-y-8">
               {/* Editorial Hub Hero */}
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-kumi-border bg-kumi-surface px-2.5 py-0.5 text-[11px] font-medium text-kumi-fg-muted">
-                    <Sparkles size={11} className="text-kumi-ring" />
-                    <span>Atlas Team Knowledge</span>
-                  </div>
-                  <h1 className="mt-2.5 text-2xl font-semibold tracking-tight text-kumi-fg">
-                    Q2 Product & Engineering Hub
-                  </h1>
-                  <p className="mt-1 text-xs text-kumi-fg-muted">
-                    Every page opens as a full-width tab above. Pin key briefs, drag tabs to
-                    organize, or draft new notes anytime.
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <h1 className="text-xl font-semibold tracking-tight text-kumi-fg">
+                  Q2 Product & Engineering Hub
+                </h1>
 
                 <div className="flex items-center gap-2">
                   <button
@@ -365,20 +315,14 @@ export function KnowledgeBrowserApp(): ReactNode {
                         style={{ width: `${card.progress}%` }}
                       />
                     </div>
-                    <p className="mt-2.5 text-[11.5px] leading-relaxed text-kumi-fg-muted">
-                      {card.detail}
-                    </p>
                   </Content>
                 ))}
               </div>
 
               {/* Featured Living Docs Grid */}
               <div>
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-3">
                   <h2 className="text-sm font-semibold text-kumi-fg">Featured Pages & Specs</h2>
-                  <span className="text-[11px] text-kumi-fg-muted">
-                    {snapshot.tabs.length} tabs open · {files.length} indexed pages
-                  </span>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {FEATURED_DOCS.map((entry) => {
@@ -413,9 +357,6 @@ export function KnowledgeBrowserApp(): ReactNode {
                             <div className="mt-3 text-sm font-semibold text-kumi-fg">
                               {file.name}
                             </div>
-                            <p className="mt-1.5 text-[11.5px] leading-relaxed text-kumi-fg-muted">
-                              {entry.summary}
-                            </p>
                           </div>
                         </button>
                       </Content>
@@ -424,7 +365,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                 </div>
               </div>
 
-              {/* Quick Open Extra Library Items (also lets users naturally open many tabs & scroll!) */}
+              {/* Quick Open Extra Library Items */}
               <div>
                 <div className="mb-2.5 text-xs font-semibold text-kumi-fg-muted">
                   All Workspace Artifacts
@@ -455,6 +396,7 @@ export function KnowledgeBrowserApp(): ReactNode {
           <FileViewer
             resource={params.resource}
             registry={viewerRegistry}
+            toolbar="embedded"
             defaultRailDocked={settings.viewerDefaultRailDocked}
             onDownload={downloadWorkspaceResource}
             onOpenResource={openResourceTab}
@@ -500,6 +442,7 @@ export function KnowledgeBrowserApp(): ReactNode {
         <FileViewer
           resource={file.resource}
           registry={viewerRegistry}
+          toolbar="embedded"
           defaultRailDocked={settings.viewerDefaultRailDocked}
           onDownload={downloadWorkspaceResource}
           onOpenResource={openResourceTab}
@@ -520,7 +463,6 @@ export function KnowledgeBrowserApp(): ReactNode {
       openDocTab,
       openResourceTab,
       settings.viewerDefaultRailDocked,
-      snapshot.tabs.length,
       starredIds,
       viewerRegistry
     ]

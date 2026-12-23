@@ -29,14 +29,16 @@ export function TaskViewBackButton({
 }
 
 export function QuickThemeControls({
-  showAppearanceLink = true
+  showAppearanceLink = true,
+  vertical = false
 }: {
   readonly showAppearanceLink?: boolean
+  readonly vertical?: boolean
 }): ReactNode {
   const { resolvedTheme, updateSettings } = useStudioSettings()
 
   return (
-    <div className="flex items-center gap-1">
+    <div className={vertical ? 'flex flex-col items-center gap-1' : 'flex items-center gap-1'}>
       <button
         type="button"
         onClick={() => updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })}

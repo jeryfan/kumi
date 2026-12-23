@@ -1,15 +1,7 @@
 // Route #/dealroom: Deal Room — side-by-side pitch deck, spreadsheet, PDF spec, DOCX memo, and ZIP archive review workspace (playground-only).
 import { createPanelController, PanelGroup, type PanelNode } from '@jeryfan/kumi/panel-group'
 import { FileViewer, type ViewerResource } from '@jeryfan/kumi/viewer'
-import {
-  Columns2,
-  Download,
-  FolderOpen,
-  PanelLeft,
-  PictureInPicture2,
-  Square,
-  Upload
-} from 'lucide-react'
+import { Columns2, FolderOpen, PanelLeft, PictureInPicture2, Square, Upload } from 'lucide-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   useCallback,
@@ -43,34 +35,24 @@ interface DealPanelMap {
 interface DealCategory {
   readonly id: string
   readonly label: string
-  readonly items: ReadonlyArray<{ readonly fileId: string; readonly subtitle: string }>
+  readonly fileIds: readonly string[]
 }
 
 const DEAL_CATEGORIES: readonly DealCategory[] = [
   {
     id: 'executive',
     label: 'Pitch & Executive',
-    items: [
-      { fileId: 'file-kumi-deck', subtitle: '4-slide deck · Speaker notes' },
-      { fileId: 'file-design-memo', subtitle: 'Executive review memo (DOCX)' }
-    ]
+    fileIds: ['file-kumi-deck', 'file-design-memo']
   },
   {
     id: 'financials',
     label: 'Budgets & Data',
-    items: [
-      { fileId: 'file-bundle-budgets', subtitle: 'Multi-sheet workbook (XLSX)' },
-      { fileId: 'file-metrics-csv', subtitle: 'Module footprint breakdown' }
-    ]
+    fileIds: ['file-bundle-budgets', 'file-metrics-csv']
   },
   {
     id: 'technical',
     label: 'Technical & Archive',
-    items: [
-      { fileId: 'file-kumi-spec', subtitle: 'Architecture spec (PDF)' },
-      { fileId: 'file-release-bundle', subtitle: 'Expandable archive (ZIP)' },
-      { fileId: 'file-layout-diagram', subtitle: 'System topology (SVG)' }
-    ]
+    fileIds: ['file-kumi-spec', 'file-release-bundle', 'file-layout-diagram']
   }
 ] as const
 
@@ -377,14 +359,7 @@ export function DealRoomApp(): ReactNode {
           </button>
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
           <FolderOpen size={15} className="flex-shrink-0 text-kumi-warning" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-xs font-semibold text-kumi-fg">Deal Room</span>
-              <span className="hidden rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted md:inline">
-                Series A Technical Review
-              </span>
-            </div>
-          </div>
+          <span className="truncate text-xs font-semibold text-kumi-fg">Deal Room</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -453,17 +428,14 @@ export function DealRoomApp(): ReactNode {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className={`mb-4 flex w-full flex-col items-center gap-1 rounded-kumi-lg border border-dashed px-3 py-3 text-center transition-colors ${
+                className={`mb-4 flex w-full items-center justify-center gap-2 rounded-kumi-lg border border-dashed px-3 py-2.5 text-center transition-colors ${
                   isDragOver
                     ? 'border-kumi-ring bg-kumi-ring/10 text-kumi-fg'
                     : 'border-kumi-border-strong/75 bg-kumi-surface/80 text-kumi-fg-muted hover:border-kumi-ring/55 hover:text-kumi-fg'
                 }`}
               >
-                <Upload size={14} className="text-kumi-ring" />
-                <span className="text-[11.5px] font-medium text-kumi-fg">Drop local documents</span>
-                <span className="text-[10.5px] text-kumi-fg-muted">
-                  PPTX · PDF · XLSX · DOCX · ZIP
-                </span>
+                <Upload size={13} className="text-kumi-ring" />
+                <span className="text-[11.5px] font-medium text-kumi-fg">Drop local files</span>
               </button>
 
               <div className="space-y-4">
@@ -473,14 +445,14 @@ export function DealRoomApp(): ReactNode {
                       {category.label}
                     </div>
                     <div className="flex flex-col gap-1">
-                      {category.items.map(({ fileId, subtitle }) => {
+                      {category.fileIds.map((fileId) => {
                         const file = filesById.get(fileId)
                         if (!file) return null
                         const isOpen = openFileIds.has(file.id)
                         return (
                           <div
                             key={file.id}
-                            className={`group flex items-center justify-between gap-1 rounded-kumi-md border px-2.5 py-2 transition-colors ${
+                            className={`group flex items-center justify-between gap-1 rounded-kumi-md border px-2.5 py-1.5 transition-colors ${
                               isOpen
                                 ? 'border-kumi-ring/40 bg-kumi-surface shadow-2xs'
                                 : 'border-transparent hover:border-kumi-border hover:bg-kumi-surface/80'
@@ -489,18 +461,11 @@ export function DealRoomApp(): ReactNode {
                             <button
                               type="button"
                               onClick={() => openArtifact(file, false)}
-                              className="flex min-w-0 flex-1 items-start gap-2 text-start"
+                              className="flex min-w-0 flex-1 items-center gap-2 text-start"
                             >
-                              <span className="mt-0.5 flex-shrink-0">
-                                {renderWorkspaceFileIcon(file.extension, false, 14)}
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-medium text-kumi-fg">
-                                  {file.name}
-                                </span>
-                                <span className="block truncate text-[10.5px] text-kumi-fg-muted">
-                                  {subtitle}
-                                </span>
+                              {renderWorkspaceFileIcon(file.extension, false, 14)}
+                              <span className="truncate text-xs font-medium text-kumi-fg">
+                                {file.name}
                               </span>
                             </button>
                             <button
@@ -577,34 +542,17 @@ export function DealRoomApp(): ReactNode {
               if (!item) return null
               const params = item.params as Partial<DealPaneParams> | undefined // Why: PanelHeaderActionsContext.item.params is typed unknown.
               const file = params?.fileId ? filesById.get(params.fileId) : undefined
-              const resource = params?.extractedResource ?? file?.resource
+              if (!file) return null
               return (
-                <div className="flex items-center gap-0.5">
-                  {file ? (
-                    <button
-                      type="button"
-                      onClick={() => onPopoutFile(file.id)}
-                      title="Open in Pop-out Sub-Window"
-                      aria-label="Open in Pop-out Sub-Window"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                    >
-                      <PictureInPicture2 size={13} />
-                    </button>
-                  ) : null}
-                  {resource ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void downloadWorkspaceResource(resource)
-                      }}
-                      title={`Download ${resource.name}`}
-                      aria-label={`Download ${resource.name}`}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                    >
-                      <Download size={13} />
-                    </button>
-                  ) : null}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onPopoutFile(file.id)}
+                  title="Open in Pop-out Sub-Window"
+                  aria-label="Open in Pop-out Sub-Window"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                >
+                  <PictureInPicture2 size={13} />
+                </button>
               )
             }}
             renderContent={({ item }) => {
@@ -615,7 +563,7 @@ export function DealRoomApp(): ReactNode {
               if (!resource) {
                 return (
                   <div className="flex h-full items-center justify-center text-xs text-kumi-fg-muted">
-                    Select any document from the Deal Room vault to preview.
+                    Select a document to preview.
                   </div>
                 )
               }
@@ -623,6 +571,7 @@ export function DealRoomApp(): ReactNode {
                 <FileViewer
                   resource={resource}
                   registry={viewerRegistry}
+                  toolbar="embedded"
                   defaultRailDocked={settings.viewerDefaultRailDocked}
                   onDownload={downloadWorkspaceResource}
                   onOpenResource={openExtractedResource}

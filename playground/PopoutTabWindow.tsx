@@ -29,7 +29,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type MouseEvent,
   type ReactNode
 } from 'react'
@@ -194,12 +193,6 @@ export function PopoutTabWindow({
   const scratchpadCounterRef = useRef(1)
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
 
-  const snapshot = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-    controller.getServerSnapshot
-  )
-
   // Focus the dialog frame on open and close cleanly on Escape (without colliding with portaled menus).
   useEffect(() => {
     if (!open) return
@@ -272,7 +265,7 @@ export function PopoutTabWindow({
       title: seq === 1 ? 'Quick Note' : `Quick Note ${seq}`,
       params: {
         noteId,
-        initialContent: `# Quick Note ${seq}\n\nCapture independent notes in this floating multi-tab window without interrupting your main workspace.\n`
+        initialContent: `# Quick Note ${seq}\n\n`
       }
     })
   }, [controller])
@@ -492,16 +485,7 @@ export function PopoutTabWindow({
                   <div className="inline-flex h-11 w-11 items-center justify-center rounded-kumi-lg bg-kumi-ring/12 text-kumi-ring">
                     <PictureInPicture2 size={20} />
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-kumi-fg">
-                      All sub-window tabs are closed
-                    </h3>
-                    <p className="max-w-sm text-xs leading-relaxed text-kumi-fg-muted">
-                      Open any document or quick note below, or click the{' '}
-                      <span className="font-medium text-kumi-fg">+</span> button in the titlebar to
-                      manage multiple independent pages here.
-                    </p>
-                  </div>
+                  <h3 className="text-sm font-semibold text-kumi-fg">No open tabs</h3>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
@@ -526,17 +510,6 @@ export function PopoutTabWindow({
                 </div>
               }
             />
-
-            {/* Subtle footer status line */}
-            <div className="flex h-7 flex-shrink-0 items-center justify-between border-t border-kumi-border bg-kumi-surface-subtle/60 px-3 text-[11px] text-kumi-fg-muted">
-              <span>
-                Independent multi-tab modal · {snapshot.tabs.length}{' '}
-                {snapshot.tabs.length === 1 ? 'tab' : 'tabs'} open
-              </span>
-              <span className="hidden sm:inline">
-                Drag tabs to reorder · Right-click for tab actions · Esc to hide
-              </span>
-            </div>
           </TabGroup.Root>
         </TabGroupDndProvider>
       </div>

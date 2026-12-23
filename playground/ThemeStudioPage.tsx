@@ -8,24 +8,9 @@ import {
   type KumiThemePreset
 } from '@jeryfan/kumi/themes'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
-import {
-  Check,
-  Copy,
-  Monitor,
-  Moon,
-  Palette,
-  Pipette,
-  RotateCcw,
-  Sparkles,
-  Sun
-} from 'lucide-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import {
-  getContrastAccentFg,
-  isValidHexColor,
-  useStudioSettings,
-  type PlaygroundThemeMode
-} from './studioSettings.js'
+import { Check, Monitor, Moon, Pipette, RotateCcw, Sun } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { isValidHexColor, useStudioSettings, type PlaygroundThemeMode } from './studioSettings.js'
 
 const CUSTOM_COLOR_SWATCHES = [
   { label: 'Steel Slate', hex: '#4b718a' },
@@ -40,21 +25,16 @@ const CUSTOM_COLOR_SWATCHES = [
 
 function SettingToggleRow({
   title,
-  description,
   checked,
   onChange
 }: {
   readonly title: string
-  readonly description: string
   readonly checked: boolean
   readonly onChange: (next: boolean) => void
 }): ReactNode {
   return (
     <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
-      <div className="min-w-0">
-        <div className="text-xs font-semibold text-kumi-fg">{title}</div>
-        <div className="mt-0.5 text-[11.5px] leading-relaxed text-kumi-fg-muted">{description}</div>
-      </div>
+      <div className="min-w-0 text-xs font-semibold text-kumi-fg">{title}</div>
       <button
         type="button"
         role="switch"
@@ -149,25 +129,17 @@ function PresetCard({
         </div>
       </div>
 
-      {/* Preset Title & Tagline */}
-      <div className="flex flex-1 flex-col justify-between gap-1 px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold tracking-[-0.01em] text-kumi-fg">
-            {preset.name}
-          </span>
-          {selected ? (
-            <span className="text-[10px] font-semibold text-kumi-ring">Active</span>
-          ) : null}
-        </div>
-        <p className="line-clamp-2 text-[11px] leading-snug text-kumi-fg-muted">{preset.tagline}</p>
+      {/* Preset Title */}
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+        <span className="text-xs font-semibold tracking-[-0.01em] text-kumi-fg">{preset.name}</span>
+        {selected ? <span className="text-[10px] font-semibold text-kumi-ring">Active</span> : null}
       </div>
     </button>
   )
 }
 
 export function ThemeStudioPage(): ReactNode {
-  const { settings, resolvedTheme, updateSettings, resetSettings } = useStudioSettings()
-  const [copiedCode, setCopiedCode] = useState(false)
+  const { settings, resolvedTheme, updateSettings } = useStudioSettings()
   const [hexDraft, setHexDraft] = useState<string | null>(null)
 
   const activePreset = getThemePreset(settings.themePreset)
@@ -177,140 +149,32 @@ export function ThemeStudioPage(): ReactNode {
   const effectivePickerHex = settings.customAccentColor ?? activePresetRing
   const hexInputValue = hexDraft ?? effectivePickerHex
 
-  const snippet = useMemo(() => {
-    const hasPreset = settings.themePreset !== 'neutral'
-    const hasCustom = Boolean(settings.customAccentColor)
-    const themeImports: string[] = []
-    if (hasPreset) themeImports.push('getThemePresetVariables')
-    if (hasCustom) themeImports.push('createThemeVariables')
-
-    const varLines: string[] = []
-    if (hasPreset && hasCustom && settings.customAccentColor) {
-      varLines.push(
-        `const themeVars = {`,
-        `  ...getThemePresetVariables('${settings.themePreset}', '${resolvedTheme}'),`,
-        `  ...createThemeVariables({ accent: '${settings.customAccentColor}', accentFg: '${getContrastAccentFg(settings.customAccentColor)}', ring: '${settings.customAccentColor}' })`,
-        `}`
-      )
-    } else if (hasPreset) {
-      varLines.push(
-        `const themeVars = getThemePresetVariables('${settings.themePreset}', '${resolvedTheme}')`
-      )
-    } else if (hasCustom && settings.customAccentColor) {
-      varLines.push(
-        `const themeVars = createThemeVariables({ accent: '${settings.customAccentColor}', accentFg: '${getContrastAccentFg(settings.customAccentColor)}', ring: '${settings.customAccentColor}' })`
-      )
-    } else {
-      varLines.push(
-        `// Studio Neutral is built into @jeryfan/kumi/styles.css — pass getThemePresetVariables() or createThemeVariables() to customize.`
-      )
-    }
-
-    const styleProp = hasPreset || hasCustom ? ' style={themeVars}' : ''
-    const densityProp = settings.density !== 'comfortable' ? ` density="${settings.density}"` : ''
-    const dirProp = settings.dir !== 'ltr' ? ` dir="${settings.dir}"` : ''
-    const bridgeProp = settings.shadcnBridge ? ' className="kumi-shadcn-bridge"' : ''
-
-    return [
-      `import { KumiProvider } from '@jeryfan/kumi'`,
-      ...(themeImports.length > 0
-        ? [`import { ${themeImports.join(', ')} } from '@jeryfan/kumi/themes'`]
-        : []),
-      '',
-      ...varLines,
-      '',
-      `export function App() {`,
-      `  return (`,
-      `    <KumiProvider data-theme="${resolvedTheme}"${densityProp}${dirProp}${styleProp}${bridgeProp}>`,
-      `      {/* Your Kumi workbench, tabs, panels, and viewers */}`,
-      `    </KumiProvider>`,
-      `  )`,
-      `}`
-    ].join('\n')
-  }, [
-    resolvedTheme,
-    settings.customAccentColor,
-    settings.density,
-    settings.dir,
-    settings.shadcnBridge,
-    settings.themePreset
-  ])
-
-  const handleCopySnippet = useCallback(() => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(snippet).catch(() => undefined)
-    }
-    setCopiedCode(true)
-    window.setTimeout(() => setCopiedCode(false), 1600)
-  }, [snippet])
-
   const polarityOptions: readonly {
     readonly id: PlaygroundThemeMode
     readonly label: string
-    readonly subtitle: string
     readonly icon: ReactNode
   }[] = [
-    { id: 'light', label: 'Light', subtitle: 'Crisp daylight surfaces', icon: <Sun size={15} /> },
-    { id: 'dark', label: 'Dark', subtitle: 'Deep obsidian contrast', icon: <Moon size={15} /> },
-    {
-      id: 'system',
-      label: 'System',
-      subtitle: 'Matches OS appearance',
-      icon: <Monitor size={15} />
-    }
+    { id: 'light', label: 'Light', icon: <Sun size={15} /> },
+    { id: 'dark', label: 'Dark', icon: <Moon size={15} /> },
+    { id: 'system', label: 'System', icon: <Monitor size={15} /> }
   ]
 
   const closePolicyOptions: readonly {
     readonly id: TabCloseButtonVisibility
     readonly label: string
-    readonly desc: string
   }[] = [
-    { id: 'auto', label: 'Auto', desc: 'Active tab + hover' },
-    { id: 'always', label: 'Always', desc: 'Visible on all tabs' },
-    { id: 'active', label: 'Active Only', desc: 'Only selected tab' },
-    { id: 'hover', label: 'Hover Only', desc: 'Revealed on pointer' }
+    { id: 'auto', label: 'Auto' },
+    { id: 'always', label: 'Always' },
+    { id: 'active', label: 'Active Only' },
+    { id: 'hover', label: 'Hover Only' }
   ]
 
   return (
     <div className="h-full overflow-y-auto bg-kumi-surface text-kumi-fg">
-      <div className="mx-auto max-w-5xl space-y-8 px-6 py-8">
-        {/* Header */}
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-kumi-border pb-5">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-kumi-ring/40 bg-kumi-ring/8 px-2.5 py-0.5 text-[11px] font-medium text-kumi-ring">
-              <Palette size={12} />
-              <span>@jeryfan/kumi/themes</span>
-            </div>
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-kumi-fg">
-              Theme &amp; Appearance Studio
-            </h1>
-            <p className="max-w-2xl text-xs leading-relaxed text-kumi-fg-muted">
-              Explore Studio Neutral alongside seven curated Tender Silk palettes — each tuned for
-              harmonized Light and Dark contrast with calm{' '}
-              <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[11px]">
-                --kumi-ring
-              </code>{' '}
-              focus accents.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={resetSettings}
-            className="inline-flex h-8 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover hover:text-kumi-fg"
-          >
-            <RotateCcw size={13} />
-            <span>Reset Defaults</span>
-          </button>
-        </header>
-
+      <div className="mx-auto max-w-5xl space-y-7 px-6 py-7">
         {/* Section 1: Polarity */}
         <section className="space-y-3">
-          <div>
-            <h2 className="text-sm font-semibold text-kumi-fg">Polarity</h2>
-            <p className="text-xs text-kumi-fg-muted">
-              Switch base illumination mode. Every palette includes dedicated Light and Dark tokens.
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-kumi-fg">Polarity</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {polarityOptions.map((opt) => {
               const active = settings.themeMode === opt.id
@@ -335,10 +199,7 @@ export function ThemeStudioPage(): ReactNode {
                     >
                       {opt.icon}
                     </span>
-                    <div>
-                      <div className="text-xs font-semibold text-kumi-fg">{opt.label}</div>
-                      <div className="text-[11px] text-kumi-fg-muted">{opt.subtitle}</div>
-                    </div>
+                    <span className="text-xs font-semibold text-kumi-fg">{opt.label}</span>
                   </div>
                   {active ? (
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-kumi-ring text-white">
@@ -353,19 +214,9 @@ export function ThemeStudioPage(): ReactNode {
 
         {/* Section 2: All 8 Curated Palettes */}
         <section className="space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-kumi-fg">
-                Curated Palettes ({KUMI_THEME_PRESET_IDS.length})
-              </h2>
-              <p className="text-xs text-kumi-fg-muted">
-                Currently active:{' '}
-                <strong className="font-medium text-kumi-fg">{activePreset.name}</strong> (
-                {resolvedTheme}). Click any card to apply instantly across the workbench and pop-out
-                window.
-              </p>
-            </div>
-          </div>
+          <h2 className="text-sm font-semibold text-kumi-fg">
+            Palettes ({KUMI_THEME_PRESET_IDS.length})
+          </h2>
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {KUMI_THEME_PRESET_IDS.map((presetId) => (
@@ -389,26 +240,7 @@ export function ThemeStudioPage(): ReactNode {
                 <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-ring/12 text-kumi-ring">
                   <Pipette size={15} />
                 </span>
-                <div>
-                  <div className="text-xs font-semibold text-kumi-fg">
-                    Custom Accent &amp; Focus Color
-                  </div>
-                  <div className="text-[11px] text-kumi-fg-muted">
-                    Pick any hex color to override{' '}
-                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
-                      --kumi-accent
-                    </code>{' '}
-                    and{' '}
-                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
-                      --kumi-ring
-                    </code>{' '}
-                    via{' '}
-                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
-                      createThemeVariables()
-                    </code>
-                    .
-                  </div>
-                </div>
+                <div className="text-xs font-semibold text-kumi-fg">Custom Accent Color</div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -461,7 +293,6 @@ export function ThemeStudioPage(): ReactNode {
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-kumi-border/70 pt-3">
-              <span className="me-1 text-[11px] text-kumi-fg-muted">Quick tones:</span>
               {CUSTOM_COLOR_SWATCHES.map((swatch) => {
                 const isSelected = settings.customAccentColor === swatch.hex
                 return (
@@ -493,29 +324,18 @@ export function ThemeStudioPage(): ReactNode {
           </div>
         </section>
 
-        {/* Section 3: Chrome Atmosphere & Shell Surface */}
+        {/* Section 3: Chrome Surface */}
         <section className="space-y-3">
-          <div>
-            <h2 className="text-sm font-semibold text-kumi-fg">Chrome Atmosphere &amp; Surface</h2>
-            <p className="text-xs text-kumi-fg-muted">
-              Control the outer chrome backdrop while keeping reading canvases sharp and readable.
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-kumi-fg">Chrome &amp; Surface</h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <SettingToggleRow
-              title="Silk Atmosphere Backdrop"
-              description="Apply the preset's subtle gradient behind the outer framed top bar and canvas margin."
+              title="Silk Backdrop"
               checked={settings.silkBackdrop}
               onChange={(silkBackdrop) => updateSettings({ silkBackdrop })}
             />
 
             <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
-              <div>
-                <div className="text-xs font-semibold text-kumi-fg">Shell Surface</div>
-                <div className="mt-0.5 text-[11.5px] text-kumi-fg-muted">
-                  Floating framed card vs edge-to-edge hairline canvas.
-                </div>
-              </div>
+              <div className="text-xs font-semibold text-kumi-fg">Shell Surface</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['framed', 'flat'] as readonly WorkbenchSurface[]).map((mode) => (
                   <button
@@ -538,25 +358,11 @@ export function ThemeStudioPage(): ReactNode {
 
         {/* Section 4: Density, Direction & Tab Ergonomics */}
         <section className="space-y-3">
-          <div>
-            <h2 className="text-sm font-semibold text-kumi-fg">Layout &amp; Interaction</h2>
-            <p className="text-xs text-kumi-fg-muted">
-              Runtime context props inherited by every Kumi component inside{' '}
-              <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[11px]">
-                &lt;KumiProvider&gt;
-              </code>
-              .
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-kumi-fg">Layout &amp; Interaction</h2>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
-              <div>
-                <div className="text-xs font-semibold text-kumi-fg">Density</div>
-                <div className="mt-0.5 text-[11.5px] text-kumi-fg-muted">
-                  Adjusts top bar height, tab chrome spacing, and controls.
-                </div>
-              </div>
+              <div className="text-xs font-semibold text-kumi-fg">Density</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['comfortable', 'compact'] as readonly KumiDensity[]).map((mode) => (
                   <button
@@ -576,12 +382,7 @@ export function ThemeStudioPage(): ReactNode {
             </div>
 
             <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
-              <div>
-                <div className="text-xs font-semibold text-kumi-fg">Writing Direction</div>
-                <div className="mt-0.5 text-[11.5px] text-kumi-fg-muted">
-                  Mirrors logical layout, sidebars, and tab strip order.
-                </div>
-              </div>
+              <div className="text-xs font-semibold text-kumi-fg">Direction</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['ltr', 'rtl'] as readonly KumiDirection[]).map((dir) => (
                   <button
@@ -602,7 +403,7 @@ export function ThemeStudioPage(): ReactNode {
           </div>
 
           <div className="space-y-2 rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
-            <div className="text-xs font-semibold text-kumi-fg">Tab Close Button Visibility</div>
+            <div className="text-xs font-semibold text-kumi-fg">Tab Close Button</div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {closePolicyOptions.map((opt) => {
                 const active = settings.tabCloseButtonVisibility === opt.id
@@ -611,17 +412,14 @@ export function ThemeStudioPage(): ReactNode {
                     key={opt.id}
                     type="button"
                     onClick={() => updateSettings({ tabCloseButtonVisibility: opt.id })}
-                    className={`rounded-kumi-md border p-2.5 text-start transition-colors ${
+                    className={`flex items-center justify-between rounded-kumi-md border px-3 py-2 text-start transition-colors ${
                       active
                         ? 'border-kumi-ring/55 bg-kumi-ring/[0.06] shadow-kumi-sm'
                         : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-kumi-fg">{opt.label}</span>
-                      {active ? <Check size={12} className="text-kumi-ring" /> : null}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-kumi-fg-muted">{opt.desc}</div>
+                    <span className="text-xs font-semibold text-kumi-fg">{opt.label}</span>
+                    {active ? <Check size={12} className="text-kumi-ring" /> : null}
                   </button>
                 )
               })}
@@ -630,48 +428,16 @@ export function ThemeStudioPage(): ReactNode {
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <SettingToggleRow
-              title="Tab Drag-and-Drop Reorder"
-              description="Enable pointer and keyboard tab sorting in the top bar and pop-out window."
+              title="Tab Drag Reorder"
               checked={settings.tabEnableDnd}
               onChange={(tabEnableDnd) => updateSettings({ tabEnableDnd })}
             />
             <SettingToggleRow
-              title="Host CSS Bridge (.kumi-shadcn-bridge)"
-              description="Simulate inheriting shadcn/ui --background, --primary, and --ring host CSS variables."
+              title="shadcn/ui CSS Bridge"
               checked={settings.shadcnBridge}
               onChange={(shadcnBridge) => updateSettings({ shadcnBridge })}
             />
           </div>
-        </section>
-
-        {/* Section 5: Live Integration Snippet */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles size={14} className="text-kumi-ring" />
-              <h2 className="text-sm font-semibold text-kumi-fg">Ready-to-Use Integration Code</h2>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopySnippet}
-              className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
-            >
-              {copiedCode ? (
-                <>
-                  <Check size={12} className="text-kumi-success" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy size={12} className="text-kumi-fg-muted" />
-                  <span>Copy Snippet</span>
-                </>
-              )}
-            </button>
-          </div>
-          <pre className="overflow-x-auto rounded-kumi-lg border border-kumi-border bg-kumi-surface-subtle/75 p-4 font-mono text-xs leading-relaxed text-kumi-fg">
-            <code>{snippet}</code>
-          </pre>
         </section>
       </div>
     </div>

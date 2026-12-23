@@ -398,16 +398,8 @@ export function TaskViewLauncher(): ReactNode {
 
       {/* Win+Tab Window Overview Grid */}
       <main className="mx-auto flex w-full max-w-[1160px] flex-1 flex-col justify-center px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
-            <p className="mt-1 text-xs text-kumi-fg-muted">
-              Five independent desktop & web products built with Kumi. Choose a window to focus.
-            </p>
-          </div>
-          <div className="text-[11px] font-medium text-kumi-fg-muted">
-            {WORKSPACE_APPS.length} active windows
-          </div>
+        <div className="mb-5">
+          <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-6">
@@ -436,28 +428,23 @@ export function TaskViewLauncher(): ReactNode {
                           <span className="truncate">{app.name}</span>
                         </span>
                       </div>
-                      <span className="flex-shrink-0 rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
-                        {getDynamicBadge(app.id, app.badge)}
-                      </span>
+                      <div className="flex flex-shrink-0 items-center gap-1.5">
+                        <span className="rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+                          {getDynamicBadge(app.id, app.badge)}
+                        </span>
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
+                          <ArrowUpRight size={12} />
+                        </span>
+                      </div>
                     </div>
 
                     {/* Live Miniature App Preview */}
                     <div
-                      className={`w-full bg-kumi-surface-subtle/45 p-3.5 ${
-                        index < 3 ? 'h-44' : 'h-48'
+                      className={`w-full flex-1 bg-kumi-surface-subtle/45 p-3.5 ${
+                        index < 3 ? 'h-48' : 'h-52'
                       }`}
                     >
                       {renderMiniPreview(app.id)}
-                    </div>
-
-                    {/* Footer Description */}
-                    <div className="flex items-center justify-between gap-3 border-t border-kumi-border/70 bg-kumi-surface px-4 py-3">
-                      <p className="line-clamp-2 text-[11.5px] leading-relaxed text-kumi-fg-muted">
-                        {app.tagline}
-                      </p>
-                      <span className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted transition-all group-hover:border-kumi-ring/50 group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
-                        <ArrowUpRight size={14} />
-                      </span>
                     </div>
                   </Link>
                 </Content>

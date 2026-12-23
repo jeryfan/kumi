@@ -331,11 +331,7 @@ export function IdeStudioApp(): ReactNode {
               }
             }}
             header={<TaskViewBackButton compact />}
-            footer={
-              <div className="flex flex-col items-center gap-1.5">
-                <QuickThemeControls showAppearanceLink />
-              </div>
-            }
+            footer={<QuickThemeControls showAppearanceLink vertical />}
             ariaLabel="Code Studio activity bar"
           />
         }
@@ -381,11 +377,7 @@ export function IdeStudioApp(): ReactNode {
                     className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-2 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
                   />
                 </div>
-                {searchQuery.trim() === '' ? (
-                  <p className="px-1 text-[11px] leading-relaxed text-kumi-fg-muted">
-                    Search across TypeScript modules, tokens, Markdown specs, and notebooks.
-                  </p>
-                ) : searchHits.length === 0 ? (
+                {searchQuery.trim() === '' ? null : searchHits.length === 0 ? (
                   <p className="px-1 text-[11px] text-kumi-fg-muted">No matching files.</p>
                 ) : (
                   <div className="flex flex-col gap-1">
@@ -412,9 +404,6 @@ export function IdeStudioApp(): ReactNode {
               </div>
             ) : railSection === 'architecture' ? (
               <div className="flex flex-col gap-1.5">
-                <p className="px-1 text-[11px] leading-relaxed text-kumi-fg-muted">
-                  Jump directly to visual architecture diagrams, telemetry notebooks, and specs.
-                </p>
                 {[
                   {
                     id: 'file-system-flow',
@@ -515,7 +504,7 @@ export function IdeStudioApp(): ReactNode {
       >
         <WorkbenchCanvas className="flex flex-col overflow-hidden bg-kumi-surface">
           {/* Sleek IDE Editor Toolbar */}
-          <div className="flex h-10 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3">
+          <div className="flex h-9 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3">
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -526,11 +515,7 @@ export function IdeStudioApp(): ReactNode {
               >
                 <PanelLeft size={14} />
               </button>
-              <span className="truncate text-xs font-semibold text-kumi-fg">Code Studio</span>
-              <span className="hidden text-xs text-kumi-fg-muted sm:inline">·</span>
-              <span className="hidden truncate font-mono text-[11px] text-kumi-fg-muted sm:inline">
-                Drag any pane header to dock
-              </span>
+              <span className="truncate text-xs font-semibold text-kumi-fg">kumi-core</span>
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -633,6 +618,7 @@ export function IdeStudioApp(): ReactNode {
                     <FileViewer
                       resource={params.extractedResource}
                       registry={viewerRegistry}
+                      toolbar="embedded"
                       defaultRailDocked={settings.viewerDefaultRailDocked}
                       onDownload={downloadWorkspaceResource}
                       onOpenResource={openExtractedResource}
@@ -672,6 +658,7 @@ export function IdeStudioApp(): ReactNode {
                   <FileViewer
                     resource={file.resource}
                     registry={viewerRegistry}
+                    toolbar="embedded"
                     defaultRailDocked={settings.viewerDefaultRailDocked}
                     onDownload={downloadWorkspaceResource}
                     onOpenResource={openExtractedResource}
