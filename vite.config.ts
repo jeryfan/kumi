@@ -133,6 +133,10 @@ export default defineConfig(({ command, mode }) => {
                 {
                   name: 'kumi-editors',
                   test: /[\\/]src[\\/]components[\\/](?:canvas|data-grid)[\\/]/
+                },
+                {
+                  name: 'kumi-ai',
+                  test: /[\\/]src[\\/]components[\\/]ai[\\/]/
                 }
               ]
             }

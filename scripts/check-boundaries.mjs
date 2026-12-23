@@ -75,7 +75,8 @@ export const COMPONENT_DOMAINS = new Map([
   ['slides', 'viewers'],
   ['spreadsheet', 'viewers'],
   ['archive', 'viewers'],
-  ['canvas', 'editors']
+  ['canvas', 'editors'],
+  ['ai', 'ai']
 ])
 
 const CODE_FILE_RE = /\.(?:[cm]?[jt]sx?)$/

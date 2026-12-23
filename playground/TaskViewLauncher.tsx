@@ -11,6 +11,7 @@ import {
   Moon,
   Palette,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Workflow
 } from 'lucide-react'
@@ -482,6 +483,52 @@ function FlowCanvasMiniPreview(): ReactNode {
   )
 }
 
+function AgentStudioMiniPreview(): ReactNode {
+  return (
+    <div className="grid h-full w-full grid-cols-12 overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
+      {/* Left Agent Thread */}
+      <div className="col-span-7 flex flex-col gap-1.5 border-e border-kumi-border p-2">
+        <div className="ms-auto h-3.5 w-3/4 rounded-[5px] bg-kumi-surface-subtle px-1.5 py-1">
+          <span className="block h-1.5 w-4/5 rounded-full bg-kumi-fg/45" />
+        </div>
+        <div className="flex items-center gap-1 rounded-[4px] border border-kumi-border bg-kumi-surface-subtle/60 px-1.5 py-1">
+          <span className="h-2 w-2 rounded-full bg-kumi-ring/80" />
+          <span className="h-1.5 w-14 rounded-full bg-kumi-fg-muted/45" />
+        </div>
+        <div className="flex items-center gap-1 rounded-[4px] border border-kumi-border bg-kumi-surface px-1.5 py-1">
+          <span className="h-2 w-2 rounded-full bg-kumi-success/80" />
+          <span className="h-1.5 w-16 rounded-full bg-kumi-fg/50" />
+        </div>
+        <div className="space-y-1 px-0.5">
+          <span className="block h-1.5 w-full rounded-full bg-kumi-fg-muted/32" />
+          <span className="block h-1.5 w-4/5 rounded-full bg-kumi-fg-muted/24" />
+        </div>
+        {/* Composer bar */}
+        <div className="mt-auto flex items-center justify-between rounded-[5px] border border-kumi-border-strong bg-kumi-surface px-1.5 py-1">
+          <span className="h-1.5 w-14 rounded-full bg-kumi-fg-muted/30" />
+          <span className="h-3 w-3 rounded-[3px] bg-kumi-accent" />
+        </div>
+      </div>
+      {/* Right Artifact Viewer */}
+      <div className="col-span-5 flex flex-col bg-kumi-surface-subtle/45 p-2">
+        <div className="mb-1.5 flex items-center justify-between border-b border-kumi-border pb-1">
+          <span className="h-1.5 w-12 rounded-full bg-kumi-fg/55" />
+          <span className="h-2.5 w-6 rounded-full bg-kumi-ring/18" />
+        </div>
+        <div className="space-y-1.5">
+          <span className="block h-2 w-4/5 rounded-full bg-kumi-fg/45" />
+          <span className="block h-1.5 w-full rounded-full bg-kumi-fg-muted/28" />
+          <span className="block h-1.5 w-5/6 rounded-full bg-kumi-fg-muted/22" />
+          <div className="rounded-[4px] border border-kumi-border bg-kumi-surface p-1.5">
+            <span className="block h-1.5 w-3/4 rounded-full bg-kumi-ring/55" />
+            <span className="mt-1 block h-1.5 w-1/2 rounded-full bg-kumi-fg-muted/30" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
   switch (id) {
     case 'ide':
@@ -494,6 +541,8 @@ function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
       return <MessageSquare size={14} className="text-kumi-success" />
     case 'canvas':
       return <Workflow size={14} className="text-kumi-ring" />
+    case 'agent':
+      return <Sparkles size={14} className="text-kumi-ring" />
     case 'settings':
       return <SlidersHorizontal size={14} className="text-kumi-ring" />
   }
@@ -511,6 +560,8 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
       return <TeamChatMiniPreview />
     case 'canvas':
       return <FlowCanvasMiniPreview />
+    case 'agent':
+      return <AgentStudioMiniPreview />
     case 'settings':
       return <AppearanceMiniPreview />
   }

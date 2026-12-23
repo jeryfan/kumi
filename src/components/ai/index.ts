@@ -1,0 +1,30 @@
+// Public barrel for @jeryfan/kumi/ai (explicit named exports only — zero export *, zero optional peers).
+export { AgentThread } from './AgentThread.js'
+export { PromptComposer } from './PromptComposer.js'
+export { ReasoningBlock } from './ReasoningBlock.js'
+export { ToolCallCard } from './ToolCallCard.js'
+export { DEFAULT_AI_LABELS } from './types.js'
+export type {
+  AgentArtifactPart,
+  AgentArtifactRef,
+  AgentAttachment,
+  AgentMessage,
+  AgentMessagePart,
+  AgentMessageStatus,
+  AgentReasoningPart,
+  AgentRole,
+  AgentStarterPrompt,
+  AgentTextPart,
+  AgentThreadProps,
+  AgentThreadSlot,
+  AgentToolCallPart,
+  AiLabels,
+  PromptComposerProps,
+  PromptComposerSlot,
+  ReasoningBlockProps,
+  ReasoningBlockSlot,
+  ReasoningStatus,
+  ToolCallCardProps,
+  ToolCallCardSlot,
+  ToolCallStatus
+} from './types.js'

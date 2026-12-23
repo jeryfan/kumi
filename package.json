@@ -148,6 +148,11 @@
       "import": "./dist/components/canvas/index.js"
     },
     "./canvas.css": "./src/components/canvas/canvas.css",
+    "./ai": {
+      "types": "./dist/components/ai/index.d.ts",
+      "import": "./dist/components/ai/index.js"
+    },
+    "./ai.css": "./src/components/ai/ai.css",
     "./tokens.css": "./src/tokens.css",
     "./base.css": "./src/base.css",
     "./styles.css": "./src/styles.css",
