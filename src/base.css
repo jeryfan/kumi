@@ -117,7 +117,8 @@
     color: var(--kumi-fg);
   }
 
-  .kumi-icon-btn[data-active] {
+  .kumi-icon-btn[data-active],
+  .kumi-icon-btn[data-popup-open] {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
   }
@@ -190,7 +191,8 @@
       color 80ms ease;
   }
 
-  .kumi-menu-item[data-highlighted] {
+  .kumi-menu-item[data-highlighted],
+  .kumi-menu-item[data-popup-open] {
     background-color: var(--kumi-surface-hover);
   }
 

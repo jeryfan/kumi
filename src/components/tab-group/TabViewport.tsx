@@ -127,7 +127,7 @@ export function TabViewport({
                   ) : (
                     <div className={cx(!unstyled && 'kumi-tab-panel-loading-default') || undefined}>
                       <Loader2
-                        size={18}
+                        size={14}
                         aria-hidden="true"
                         className={cx(!unstyled && 'kumi-tab-spinner') || undefined}
                       />

@@ -18,7 +18,7 @@ const DEFAULT_SIDEBAR_WIDTH = 240
 const DEFAULT_MIN_WIDTH = 180
 const DEFAULT_MAX_WIDTH = 420
 const KEYBOARD_STEP = 16
-const KEYBOARD_FINE_STEP = 4
+const KEYBOARD_LARGE_STEP = 48
 
 function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
   if (el && typeof getComputedStyle === 'function') {
@@ -181,10 +181,22 @@ export function WorkbenchSidebar({
     [releaseDragCapture]
   )
 
+  const handleResizePointerCancel = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      const drag = dragStateRef.current
+      if (!drag || drag.pointerId !== event.pointerId) return
+      dragStateRef.current = null
+      setResizing(false)
+      releaseDragCapture(event.currentTarget, event.pointerId)
+      commitWidth(drag.startWidth)
+    },
+    [commitWidth, releaseDragCapture]
+  )
+
   const handleResizeKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!resizable) return
-      const step = event.shiftKey ? KEYBOARD_FINE_STEP : KEYBOARD_STEP
+      const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP
       const dirMultiplier = isElementRtl(event.currentTarget, dir) ? -1 : 1
       switch (event.key) {
         case 'ArrowRight':
@@ -277,7 +289,7 @@ export function WorkbenchSidebar({
           onPointerDown={handleResizePointerDown}
           onPointerMove={handleResizePointerMove}
           onPointerUp={finishResize}
-          onPointerCancel={finishResize}
+          onPointerCancel={handleResizePointerCancel}
           onKeyDown={handleResizeKeyDown}
           onDoubleClick={() => {
             commitWidth(defaultWidth)

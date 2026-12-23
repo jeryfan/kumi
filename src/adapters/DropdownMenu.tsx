@@ -48,6 +48,10 @@ export function DropdownMenuAdapter({
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
 
+  const hasItems = Boolean(items && items.length > 0)
+  const hasChildren = children !== undefined && children !== null && children !== false
+  const canRenderPortal = hasItems || hasChildren
+
   return (
     <Menu.Root
       open={open}
@@ -58,26 +62,26 @@ export function DropdownMenuAdapter({
       }}
     >
       <Menu.Trigger render={trigger} />
-      <Menu.Portal container={portalTarget}>
-        <Menu.Positioner
-          positionMethod="fixed"
-          side={side}
-          align={align}
-          sideOffset={sideOffset}
-          data-kumi-scope={unstyled ? undefined : ''}
-          className={cx(!unstyled && 'kumi-menu-positioner', positionerClassName) || undefined}
-        >
-          <Menu.Popup
-            aria-label={ariaLabel}
-            className={cx(!unstyled && 'kumi-menu-popup', popupClassName) || undefined}
+      {canRenderPortal ? (
+        <Menu.Portal container={portalTarget}>
+          <Menu.Positioner
+            positionMethod="fixed"
+            side={side}
+            align={align}
+            sideOffset={sideOffset}
+            data-kumi-scope={unstyled ? undefined : ''}
+            className={cx(!unstyled && 'kumi-menu-positioner', positionerClassName) || undefined}
           >
-            {items && items.length > 0
-              ? renderAdapterMenuItems({ items, portalTarget, unstyled })
-              : null}
-            {children}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
+            <Menu.Popup
+              aria-label={ariaLabel}
+              className={cx(!unstyled && 'kumi-menu-popup', popupClassName) || undefined}
+            >
+              {hasItems && items ? renderAdapterMenuItems({ items, portalTarget, unstyled }) : null}
+              {children}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      ) : null}
     </Menu.Root>
   )
 }

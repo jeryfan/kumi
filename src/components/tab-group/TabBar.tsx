@@ -303,6 +303,8 @@ export function TabBarBase({
   const tabElementRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const renameInputRef = useRef<HTMLInputElement | null>(null)
   const renameHandledRef = useRef<boolean>(false)
+  const pendingFocusAfterDeleteRef = useRef<boolean>(false)
+  const overflowMenuRef = useRef<HTMLDivElement | null>(null)
   const activeIdRef = useRef<string | null>(activeId)
   activeIdRef.current = activeId
 
@@ -325,7 +327,7 @@ export function TabBarBase({
 
   const normalTabCount = useMemo(() => tabs.filter((tab) => !tab.pinned).length, [tabs])
   const { lockedWidth, isLocked, lockForElement, releaseLock } = usePointerCloseLock({
-    enabled: orientation === 'horizontal',
+    enabled: orientation === 'horizontal' && overflowMode === 'shrink',
     normalTabCount
   })
 
@@ -416,7 +418,9 @@ export function TabBarBase({
       if (el.scrollWidth <= el.clientWidth) return
       if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
         const isRtl = isElementRtl(el, dir)
-        el.scrollLeft += isRtl ? -event.deltaY : event.deltaY
+        const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientWidth : 1
+        const delta = event.deltaY * multiplier
+        el.scrollLeft += isRtl ? -delta : delta
         event.preventDefault()
         updateOverflow()
       }
@@ -426,6 +430,18 @@ export function TabBarBase({
       el.removeEventListener('wheel', handleNativeWheel)
     }
   }, [dir, isVisible, orientation, updateOverflow])
+
+  useEffect(() => {
+    if (!pendingFocusAfterDeleteRef.current) return
+    pendingFocusAfterDeleteRef.current = false
+    const nextFocusId =
+      (activeId && tabs.some((tab) => tab.id === activeId && !tab.disabled) ? activeId : null) ??
+      tabs.find((tab) => !tab.disabled)?.id ??
+      null
+    if (nextFocusId) {
+      tabElementRefs.current.get(nextFocusId)?.focus()
+    }
+  }, [tabs, activeId])
 
   useEffect(() => {
     if (renamingTabId === null) return
@@ -532,13 +548,21 @@ export function TabBarBase({
     (tabId: string, target: HTMLElement, isRenaming: boolean, isDragging: boolean) => {
       if (!hoverPreviewRenderer || isRenaming || isDragging) return
       const rect = target.getBoundingClientRect()
+      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280
+      const viewportH = typeof window !== 'undefined' ? window.innerHeight : 720
+      const isRtl = isElementRtl(target, dir)
+      const previewW = 240
+      const previewH = 120
+      const rawLeft =
+        orientation === 'vertical' ? (isRtl ? rect.left - previewW - 6 : rect.right + 6) : rect.left
+      const rawTop = orientation === 'vertical' ? rect.top : rect.bottom + 6
       setHoverPreview({
         tabId,
-        top: orientation === 'vertical' ? rect.top : rect.bottom + 6,
-        left: orientation === 'vertical' ? rect.right + 6 : rect.left
+        top: Math.max(8, Math.min(rawTop, Math.max(8, viewportH - previewH - 8))),
+        left: Math.max(8, Math.min(rawLeft, Math.max(8, viewportW - previewW - 8)))
       })
     },
-    [hoverPreviewRenderer, orientation]
+    [dir, hoverPreviewRenderer, orientation]
   )
 
   useEffect(() => {
@@ -578,7 +602,8 @@ export function TabBarBase({
       if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
         event.preventDefault()
         event.stopPropagation()
-        if (buildMenuForTab(tab).length > 0) {
+        if (!tab.disabled && buildMenuForTab(tab).length > 0) {
+          setHoverPreview(null)
           setKeyboardMenu({ tabId: tab.id, anchor: event.currentTarget })
         }
         return
@@ -591,9 +616,14 @@ export function TabBarBase({
       }
 
       if (event.key === 'Delete') {
-        if (!tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
+        if (!tab.disabled && !tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
           event.preventDefault()
-          void ctx.close(tab.id)
+          pendingFocusAfterDeleteRef.current = true
+          void ctx.close(tab.id).then((closed) => {
+            if (!closed) {
+              pendingFocusAfterDeleteRef.current = false
+            }
+          })
         }
         return
       }
@@ -663,10 +693,6 @@ export function TabBarBase({
     [onNewTab]
   )
 
-  if (!isVisible) {
-    return null
-  }
-
   const renderSingleTab = (
     tab: TabItem<unknown>,
     index: number,
@@ -679,7 +705,11 @@ export function TabBarBase({
     const isCompactPinned = Boolean(tab.pinned && pinnedCompact)
     const resolvedIcon = resolveTabIcon(tab.icon, renderState)
     const showCloseButton =
-      ctx.capabilities.canClose && !tab.pinned && tab.closable !== false && !isLastTabCloseLocked
+      ctx.capabilities.canClose &&
+      !tab.disabled &&
+      !tab.pinned &&
+      tab.closable !== false &&
+      !isLastTabCloseLocked
     const isNormalLocked = !tab.pinned && lockedWidth !== null
 
     const customStatusNode = renderStatusIndicator
@@ -729,6 +759,8 @@ export function TabBarBase({
         data-slot="rename-input"
         className={cx(!unstyled && 'kumi-tab-rename-input') || undefined}
         onChange={(event) => setRenameDraft(event.target.value)}
+        onPointerDown={(event) => event.stopPropagation()}
+        onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
@@ -849,7 +881,7 @@ export function TabBarBase({
         }}
         onAuxClick={(event) => {
           if (event.button !== 1) return
-          if (!tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
+          if (!tab.disabled && !tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
             event.preventDefault()
             void ctx.close(tab.id)
           }
@@ -937,6 +969,10 @@ export function TabBarBase({
               <DropdownMenuAdapter
                 open={isMenuOpen}
                 onOpenChange={(nextOpen) => {
+                  if (nextOpen) {
+                    setHoverPreview(null)
+                    if (buildMenuForTab(tab).length === 0) return
+                  }
                   setTabActionMenuTabId(nextOpen ? tab.id : null)
                 }}
                 items={menuItems}
@@ -1059,7 +1095,12 @@ export function TabBarBase({
       <Fragment key={tab.id}>
         {dropBefore}
         <ContextMenuAdapter
-          disabled={!contextMenu || isRenaming || !hasPotentialMenuActions}
+          disabled={!contextMenu || Boolean(tab.disabled) || isRenaming || !hasPotentialMenuActions}
+          onOpenChange={(nextOpen) => {
+            if (nextOpen) {
+              setHoverPreview(null)
+            }
+          }}
           getItems={() => buildMenuForTab(tab)}
           unstyled={unstyled}
           ariaLabel={labels.moreActions}
@@ -1110,7 +1151,14 @@ export function TabBarBase({
     hasNewTabMenu ? (
       <DropdownMenuAdapter
         open={newTabMenuOpen}
-        onOpenChange={setNewTabMenuOpen}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            setHoverPreview(null)
+            const nextItems = getNewTabMenuItems ? getNewTabMenuItems() : (newTabMenuItems ?? [])
+            if (nextItems.length === 0) return
+          }
+          setNewTabMenuOpen(nextOpen)
+        }}
         items={resolvedNewTabMenuItems}
         unstyled={unstyled}
         ariaLabel={labels.newTabMenu}
@@ -1139,6 +1187,63 @@ export function TabBarBase({
 
   const showOverflowMenu = tabs.length > 0 && overflowState.isOverflowing
   const showActiveActionsMenu = tabs.length > 0 && showActionsButton && activeTab !== null
+
+  useEffect(() => {
+    if (!showOverflowMenu && (overflowOpen || overflowQuery !== '')) {
+      setOverflowOpen(false)
+      setOverflowQuery('')
+    }
+  }, [showOverflowMenu, overflowOpen, overflowQuery])
+
+  useEffect(() => {
+    if (!showActiveActionsMenu && actionsMenuOpen) {
+      setActionsMenuOpen(false)
+    }
+  }, [showActiveActionsMenu, actionsMenuOpen])
+
+  useEffect(() => {
+    if ((!shouldRenderNewTabControl || !hasNewTabMenu) && newTabMenuOpen) {
+      setNewTabMenuOpen(false)
+    }
+  }, [shouldRenderNewTabControl, hasNewTabMenu, newTabMenuOpen])
+
+  const handleOverflowKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    const key = event.key
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') {
+      return
+    }
+    const container = overflowMenuRef.current
+    if (!container) return
+    const focusables: HTMLElement[] = []
+    const searchEl = container.querySelector<HTMLInputElement>('[data-slot="overflow-search"]')
+    if (searchEl) focusables.push(searchEl)
+    const buttons = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="overflow-item-select"]:not(:disabled)'
+    )
+    for (const btn of buttons) {
+      focusables.push(btn)
+    }
+    if (focusables.length === 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const currentEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const currentIdx = currentEl ? focusables.indexOf(currentEl) : -1
+    let nextIdx = 0
+    if (key === 'Home') {
+      nextIdx = 0
+    } else if (key === 'End') {
+      nextIdx = focusables.length - 1
+    } else if (key === 'ArrowDown') {
+      nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % focusables.length
+    } else {
+      nextIdx = currentIdx <= 0 ? focusables.length - 1 : currentIdx - 1
+    }
+    focusables[nextIdx]?.focus()
+  }, [])
+
+  if (!isVisible) {
+    return null
+  }
 
   return (
     <div
@@ -1244,6 +1349,7 @@ export function TabBarBase({
             <DropdownMenuAdapter
               open={overflowOpen}
               onOpenChange={(nextOpen) => {
+                if (nextOpen) setHoverPreview(null)
                 setOverflowOpen(nextOpen)
                 if (!nextOpen) {
                   setOverflowQuery('')
@@ -1264,8 +1370,10 @@ export function TabBarBase({
               }
             >
               <div
+                ref={overflowMenuRef}
                 data-slot="overflow-menu"
                 className={cx(!unstyled && 'kumi-tab-overflow-menu') || undefined}
+                onKeyDown={handleOverflowKeyDown}
               >
                 <div
                   data-slot="overflow-search-box"
@@ -1285,9 +1393,25 @@ export function TabBarBase({
                     className={cx(!unstyled && 'kumi-tab-overflow-search') || undefined}
                     onChange={(event) => setOverflowQuery(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key !== 'Escape') {
-                        event.stopPropagation()
+                      if (event.key === 'Escape') return
+                      if (
+                        event.key === 'ArrowDown' ||
+                        event.key === 'ArrowUp' ||
+                        event.key === 'Home' ||
+                        event.key === 'End'
+                      ) {
+                        return
                       }
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        const firstEnabled = filteredOverflowTabs.find((t) => !t.disabled)
+                        if (firstEnabled) {
+                          event.preventDefault()
+                          ctx.activate(firstEnabled.id)
+                          setOverflowOpen(false)
+                          setOverflowQuery('')
+                        }
+                      }
+                      event.stopPropagation()
                     }}
                   />
                 </div>
@@ -1308,6 +1432,7 @@ export function TabBarBase({
                       const isTabActive = tab.id === activeId
                       const canCloseInList =
                         ctx.capabilities.canClose &&
+                        !tab.disabled &&
                         !tab.pinned &&
                         tab.closable !== false &&
                         !isLastTabCloseLocked
@@ -1386,7 +1511,13 @@ export function TabBarBase({
           {showActiveActionsMenu && activeTab ? (
             <DropdownMenuAdapter
               open={actionsMenuOpen}
-              onOpenChange={setActionsMenuOpen}
+              onOpenChange={(nextOpen) => {
+                if (nextOpen) {
+                  setHoverPreview(null)
+                  if (buildMenuForTab(activeTab).length === 0) return
+                }
+                setActionsMenuOpen(nextOpen)
+              }}
               items={actionsMenuOpen ? buildMenuForTab(activeTab) : []}
               unstyled={unstyled}
               ariaLabel={labels.moreActions}
@@ -1437,7 +1568,7 @@ export function TabBarBase({
               position: 'fixed',
               top: `${hoverPreview.top}px`,
               left: `${hoverPreview.left}px`,
-              zIndex: 'var(--kumi-z-popover)'
+              zIndex: 'var(--kumi-z-tooltip)'
             }}
             className={cx(!unstyled && 'kumi-tab-hover-preview') || undefined}
           >

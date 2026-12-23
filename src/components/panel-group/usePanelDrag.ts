@@ -75,6 +75,10 @@ export function usePanelDrag({
     const handlePointerMove = (event: globalThis.PointerEvent) => {
       const current = dragRef.current
       if (!current || event.pointerId !== current.pointerId) return
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        clearDrag()
+        return
+      }
 
       const movedDist = Math.hypot(event.clientX - current.startX, event.clientY - current.startY)
       const isNowActive = current.active || movedDist >= DRAG_THRESHOLD_PX
@@ -144,12 +148,14 @@ export function usePanelDrag({
     window.addEventListener('pointerup', handlePointerUp)
     window.addEventListener('pointercancel', handlePointerCancel)
     window.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('blur', clearDrag)
 
     return () => {
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
       window.removeEventListener('pointercancel', handlePointerCancel)
       window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('blur', clearDrag)
     }
   }, [clearDrag, controller, isTrackingDrag])
 
@@ -202,8 +208,8 @@ function computeIsSelfNoOp(
 }
 
 function isInteractiveDragExclusion(target: EventTarget | null, boundary: HTMLElement): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  let node: HTMLElement | null = target
+  if (!(target instanceof Element)) return false
+  let node: Element | null = target
   while (node && node !== boundary) {
     const tag = node.tagName.toLowerCase()
     if (

@@ -38,7 +38,7 @@ export function IconButtonAdapter({
       aria-label={label}
       title={showTooltip ? title : (title ?? label)}
       data-active={active ? '' : undefined}
-      className={cx(!unstyled && 'kumi-icon-btn', className)}
+      className={cx(!unstyled && 'kumi-icon-btn', className) || undefined}
     >
       {icon}
     </button>
@@ -49,7 +49,12 @@ export function IconButtonAdapter({
   }
 
   return (
-    <TooltipAdapter label={label} container={portalContainer} unstyled={unstyled}>
+    <TooltipAdapter
+      label={label}
+      container={portalContainer}
+      disabled={Boolean(rest.disabled)}
+      unstyled={unstyled}
+    >
       {button}
     </TooltipAdapter>
   )

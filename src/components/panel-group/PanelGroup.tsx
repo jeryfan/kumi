@@ -631,6 +631,7 @@ function DeclarativePanelGroup({
               ? idx + 1
               : -1
 
+          const isCollapsedEmpty = isCollapsed && size <= 0
           return (
             <Fragment key={id}>
               <div
@@ -639,6 +640,7 @@ function DeclarativePanelGroup({
                 data-slot="panel"
                 data-panel-id={id}
                 data-collapsed={isCollapsed ? '' : undefined}
+                data-collapsed-empty={isCollapsedEmpty ? '' : undefined}
                 className={
                   cx(!unstyled && 'kumi-panel', classNames?.panel, panelClassName) || undefined
                 }
@@ -651,6 +653,8 @@ function DeclarativePanelGroup({
               >
                 <div
                   data-slot="panel-body"
+                  inert={isCollapsedEmpty || undefined}
+                  aria-hidden={isCollapsedEmpty ? true : undefined}
                   className={cx(!unstyled && 'kumi-panel-body', classNames?.panelBody) || undefined}
                 >
                   {panelChildren}

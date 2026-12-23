@@ -566,7 +566,8 @@ export function createTabController<TMap extends object = Record<string, unknown
   const closeAll = async (): Promise<void> => {
     if (!allowCloseLast) {
       if (tabs.length <= 1) return
-      const keepId = activeId ?? tabs[0]?.id
+      const hasProtectedTab = tabs.some((tab) => tab.pinned || tab.closable === false)
+      const keepId = hasProtectedTab ? null : (activeId ?? tabs[0]?.id ?? null)
       const targets = tabs
         .filter((tab) => tab.id !== keepId && !tab.pinned && tab.closable !== false)
         .map((tab) => tab.id)

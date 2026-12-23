@@ -562,11 +562,11 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     // 1. Root KumiProvider
     const r1 = render(
       <KumiProvider>
-        <TabGroup items={items} actionsButton="always" />
+        <TabGroup items={items} actionsButton="always" onPinChange={vi.fn()} />
       </KumiProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Tab Actions' }))
-    const menu1 = await screen.findByText('Scope Tab')
+    const menu1 = await screen.findByText('Pin Tab')
     expect(menu1).toBeTruthy()
     const popup1 = r1.container.querySelector('[data-kumi-portal-host] [role="menu"]')
     expect(popup1).not.toBeNull()
@@ -720,7 +720,7 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
       initialActiveId: 't1'
     })
 
-    const { container } = render(<TabGroup controller={controller} />)
+    const { container } = render(<TabGroup controller={controller} overflowMode="shrink" />)
     const tab1 = screen.getByRole('tab', { name: 'One' })
     vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 150, 36))
 
@@ -1386,5 +1386,41 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
       globalThis.ResizeObserver = origResizeObserver
       HTMLElement.prototype.scrollIntoView = origScrollIntoView
     }
+  })
+
+  it('closes all closable tabs on closeAll when allowCloseLast is false and a protected tab exists', async () => {
+    const controller = createTabController({
+      allowCloseLast: false,
+      initialTabs: [
+        { id: 'pin-home', title: 'Home', pinned: true, closable: false },
+        { id: 't1', title: 'Doc One' },
+        { id: 't2', title: 'Doc Two' }
+      ],
+      initialActiveId: 't1'
+    })
+
+    await act(async () => {
+      await controller.closeAll()
+    })
+
+    expect(controller.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['pin-home'])
+    expect(controller.getSnapshot().activeId).toBe('pin-home')
+
+    const nonClosableController = createTabController({
+      allowCloseLast: false,
+      initialTabs: [
+        { id: 'locked', title: 'Locked', closable: false },
+        { id: 'a', title: 'Alpha' },
+        { id: 'b', title: 'Beta' }
+      ],
+      initialActiveId: 'a'
+    })
+
+    await act(async () => {
+      await nonClosableController.closeAll()
+    })
+
+    expect(nonClosableController.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['locked'])
+    expect(nonClosableController.getSnapshot().activeId).toBe('locked')
   })
 })

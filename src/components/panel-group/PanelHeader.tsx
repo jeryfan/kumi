@@ -166,7 +166,10 @@ export function PanelHeader({
         const computedDir =
           typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
         const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
-        el.scrollLeft += isRtl ? -event.deltaY : event.deltaY
+        const multiplier =
+          event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, el.clientWidth) : 1
+        const delta = event.deltaY * multiplier
+        el.scrollLeft += isRtl ? -delta : delta
         event.preventDefault()
       }
     }
@@ -357,6 +360,12 @@ export function PanelHeader({
             isCoarsePointer
           )
 
+  useEffect(() => {
+    if (!showMoreActionsButton && dropdownOpen) {
+      setDropdownOpen(false)
+    }
+  }, [dropdownOpen, showMoreActionsButton])
+
   const headerContent = (
     <div
       data-slot="panel-header"
@@ -469,6 +478,7 @@ export function PanelHeader({
                     }
                     disabled={closeButtonVisibility === 'active' && !isTabActive ? true : undefined}
                     className={cx(!unstyled && 'kumi-panel-tab-close') || undefined}
+                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation()
                       controller.closeItem(item.id)
@@ -582,7 +592,10 @@ export function PanelHeader({
         {showMoreActionsButton ? (
           <DropdownMenuAdapter
             open={dropdownOpen}
-            onOpenChange={setDropdownOpen}
+            onOpenChange={(nextOpen) => {
+              if (nextOpen && buildMenuItems(activeItem).length === 0) return
+              setDropdownOpen(nextOpen)
+            }}
             items={dropdownItems}
             unstyled={unstyled}
             ariaLabel={labels.moreActions}
@@ -590,6 +603,7 @@ export function PanelHeader({
               <button
                 type="button"
                 aria-label={labels.moreActions}
+                title={labels.moreActions}
                 data-slot="panel-more-btn"
                 data-panel-no-drag=""
                 className={cx(!unstyled && 'kumi-icon-btn') || undefined}

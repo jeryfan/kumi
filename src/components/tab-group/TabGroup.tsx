@@ -135,10 +135,13 @@ function useControllerContextValue({
         if (!allowCloseLast) {
           const current = controller.getSnapshot()
           if (current.tabs.length <= 1) return
-          const keepId = current.activeId ?? current.tabs[0]?.id
-          if (keepId) {
-            await controller.closeOthers(keepId)
-            return
+          const hasProtectedTab = current.tabs.some((tab) => tab.pinned || tab.closable === false)
+          if (!hasProtectedTab) {
+            const keepId = current.activeId ?? current.tabs[0]?.id
+            if (keepId) {
+              await controller.closeOthers(keepId)
+              return
+            }
           }
         }
         await controller.closeAll()
@@ -529,7 +532,10 @@ function TabGroupDeclarativeView<TParams = unknown>({
   const closeAll = useCallback(async (): Promise<void> => {
     if (!allowCloseLast) {
       if (itemsRef.current.length <= 1) return
-      const keepId = effectiveActiveId ?? itemsRef.current[0]?.id
+      const hasProtectedTab = itemsRef.current.some(
+        (item) => item.pinned || item.closable === false
+      )
+      const keepId = hasProtectedTab ? null : (effectiveActiveId ?? itemsRef.current[0]?.id ?? null)
       const targets = itemsRef.current.filter(
         (item) => item.id !== keepId && !item.pinned && item.closable !== false
       )

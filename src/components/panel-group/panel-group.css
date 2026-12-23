@@ -89,16 +89,24 @@
     box-shadow: inset 0 1.5px 0 0 color-mix(in srgb, var(--kumi-ring) 62%, transparent);
   }
 
-  .kumi-panel:focus-visible {
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 58%, transparent);
+  .kumi-panel-group .kumi-panel:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 58%, transparent);
+    outline-offset: -1.5px;
   }
 
-  .kumi-panel[data-maximized] {
+  .kumi-panel[data-collapsed-empty] {
+    border-width: 0;
+    box-shadow: none;
+  }
+
+  .kumi-panel[data-maximized],
+  .kumi-panel-group[data-variant] .kumi-panel[data-maximized] {
     position: absolute;
     inset: 0;
-    z-index: var(--kumi-z-modal);
+    z-index: var(--kumi-z-panel);
     width: 100%;
     height: 100%;
+    border: none;
     border-radius: 0;
     box-shadow: var(--kumi-shadow-md);
   }
@@ -224,11 +232,11 @@
   }
 
   @media (pointer: coarse) {
-    .kumi-panel-handle[data-orientation='horizontal'] {
+    .kumi-panel-group[data-variant='cards'] .kumi-panel-handle[data-orientation='horizontal'] {
       min-width: 16px;
     }
 
-    .kumi-panel-handle[data-orientation='vertical'] {
+    .kumi-panel-group[data-variant='cards'] .kumi-panel-handle[data-orientation='vertical'] {
       min-height: 16px;
     }
 
@@ -309,6 +317,10 @@
     flex: 1 1 auto;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .kumi-panel-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .kumi-panel-tab {
@@ -499,6 +511,25 @@
     white-space: nowrap;
   }
 
+  .kumi-panel-branch[data-orientation='vertical'] > .kumi-panel > .kumi-panel-collapsed-rail {
+    flex-direction: row;
+    padding: 4px 8px;
+  }
+
+  .kumi-panel-branch[data-orientation='vertical']
+    > .kumi-panel
+    > .kumi-panel-collapsed-rail
+    .kumi-panel-collapsed-title {
+    writing-mode: horizontal-tb;
+  }
+
+  .kumi-panel-branch[data-orientation='vertical']
+    > .kumi-panel
+    > .kumi-panel-collapsed-rail
+    .kumi-panel-collapsed-chevron {
+    transform: rotate(90deg);
+  }
+
   /* Panel Body, Portal Slots, and Layer 2 Loading Overlay */
   .kumi-panel-body {
     position: relative;
@@ -528,6 +559,10 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
+  }
+
+  .kumi-panel-slot:has(> .kumi-panel-portal-item) {
+    overflow: hidden;
   }
 
   .kumi-panel-portal-item {
@@ -618,6 +653,10 @@
     font-size: 12px;
     font-weight: 500;
     box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-panel-loading-indicator .kumi-panel-status-spinner {
+    color: var(--kumi-fg-muted);
   }
 
   .kumi-panel-empty {

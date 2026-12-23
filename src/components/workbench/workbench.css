@@ -164,7 +164,7 @@
     align-items: center;
     width: var(--kumi-workbench-rail-width, 48px);
     height: 100%;
-    padding-block: 8px;
+    padding-block: 5px 8px;
     padding-inline: 0;
     gap: 6px;
     background-color: var(--kumi-workbench-chrome, var(--kumi-surface-subtle));
@@ -193,6 +193,7 @@
     align-items: center;
     gap: 4px;
     width: 100%;
+    padding-block: 3px;
     padding-inline: 6px;
     flex: 1 1 auto;
     min-height: 0;
@@ -364,6 +365,15 @@
     background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
+  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]) {
+    user-select: none;
+    cursor: col-resize;
+  }
+
+  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]) .kumi-workbench-main {
+    pointer-events: none;
+  }
+
   /* Main canvas surface (framed card vs flat workspace) */
   .kumi-workbench-canvas {
     display: flex;
@@ -423,7 +433,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 40px;
+    min-height: var(--kumi-workbench-topbar-height, 40px);
     padding: 6px 14px;
     border-bottom: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface);
@@ -437,7 +447,7 @@
 
   .kumi-workbench-canvas-header .kumi-tab-bar {
     width: 100%;
-    height: 40px;
+    height: var(--kumi-workbench-topbar-height, 40px);
     background-color: transparent;
     border-bottom: 0;
     padding-inline: 0;
@@ -453,10 +463,14 @@
   }
 
   /* Flush blend for embedded TabViewport / PanelGroup / FileViewer inside WorkbenchCanvas */
+  .kumi-workbench-canvas-body > .kumi-tab-viewport {
+    background-color: transparent;
+  }
+
   .kumi-workbench-canvas-body > .kumi-tab-viewport,
   .kumi-workbench-canvas-body > .kumi-tab-group,
   .kumi-workbench-canvas-body > .kumi-panel-group,
-  .kumi-workbench-canvas-body > .kumi-viewer {
+  .kumi-workbench-canvas-body .kumi-viewer {
     border: 0;
     border-radius: 0;
   }

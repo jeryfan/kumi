@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { createPanelController } from './controller.js'
+import { DockOverlay } from './DockOverlay.js'
 import { DEFAULT_PANEL_GROUP_LABELS } from './index.js'
 import { Panel } from './Panel.js'
 import { PanelGroup } from './PanelGroup.js'
@@ -1490,5 +1491,82 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
       </KumiProvider>
     )
     expect(screen.queryAllByRole('button', { name: 'More panel actions' })).toHaveLength(0)
+  })
+
+  it('omits dock-preview for group-scope drop targets and renders it for panel-scope targets', () => {
+    const previewRect = new DOMRect(0, 0, 300, 120)
+    const { rerender } = render(
+      <KumiProvider>
+        <DockOverlay
+          dragState={null}
+          externalDropTarget={{
+            scope: 'group',
+            targetPanelId: null,
+            zone: 'top',
+            previewRect
+          }}
+          targetPanelRect={null}
+          unstyled={false}
+        />
+      </KumiProvider>
+    )
+
+    expect(document.body.querySelector('[data-slot="dock-edge-bar"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-slot="dock-preview"]')).toBeNull()
+
+    rerender(
+      <KumiProvider>
+        <DockOverlay
+          dragState={null}
+          externalDropTarget={{
+            scope: 'panel',
+            targetPanelId: 'right',
+            zone: 'center',
+            previewRect
+          }}
+          targetPanelRect={new DOMRect(300, 0, 300, 300)}
+          unstyled={false}
+        />
+      </KumiProvider>
+    )
+
+    expect(document.body.querySelector('[data-slot="dock-preview"]')).not.toBeNull()
+  })
+
+  it('marks collapsed size-0 panels with data-collapsed-empty and sets body inert', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'root',
+        orientation: 'horizontal',
+        sizes: [0, 100],
+        children: [
+          {
+            type: 'leaf',
+            id: 'sidebar',
+            collapsed: true,
+            constraints: { collapsible: true, collapsedSize: '0%' },
+            activeItemId: 's1',
+            items: [{ id: 's1', title: 'Sidebar' }]
+          },
+          {
+            type: 'leaf',
+            id: 'main',
+            activeItemId: 'm1',
+            items: [{ id: 'm1', title: 'Main' }]
+          }
+        ]
+      }
+    })
+
+    const { container } = render(
+      <PanelGroup controller={ctrl} renderContent={({ item }) => <div>{item.title}</div>} />
+    )
+
+    const sidebarPanel = container.querySelector('[data-panel-id="sidebar"]')
+    const sidebarBody = sidebarPanel?.querySelector('[data-slot="panel-body"]')
+    expect(sidebarPanel?.hasAttribute('data-collapsed-empty')).toBe(true)
+    expect(sidebarBody?.hasAttribute('inert')).toBe(true)
+    expect(sidebarBody?.getAttribute('aria-hidden')).toBe('true')
   })
 })

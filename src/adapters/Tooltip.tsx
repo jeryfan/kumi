@@ -45,9 +45,9 @@ export function TooltipAdapter({
           side={side}
           sideOffset={sideOffset}
           data-kumi-scope={unstyled ? undefined : ''}
-          className={cx(!unstyled && 'kumi-tooltip-positioner')}
+          className={cx(!unstyled && 'kumi-tooltip-positioner') || undefined}
         >
-          <Tooltip.Popup className={cx(!unstyled && 'kumi-tooltip', popupClassName)}>
+          <Tooltip.Popup className={cx(!unstyled && 'kumi-tooltip', popupClassName) || undefined}>
             {label}
           </Tooltip.Popup>
         </Tooltip.Positioner>

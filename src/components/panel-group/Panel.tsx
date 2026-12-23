@@ -173,6 +173,8 @@ export function ControllerPanelView({
     }
   }, [controller, isObscuredByMaximize, panel.id])
 
+  const isCollapsedEmpty = isCollapsed && sizePercent <= 0
+
   return (
     <div
       ref={panelRef}
@@ -185,6 +187,7 @@ export function ControllerPanelView({
       data-active={isActive ? '' : undefined}
       data-maximized={isMaximized ? '' : undefined}
       data-collapsed={isCollapsed ? '' : undefined}
+      data-collapsed-empty={isCollapsedEmpty ? '' : undefined}
       data-status={activeStatus}
       className={cx(!unstyled && 'kumi-panel', classNames?.panel) || undefined}
       style={
@@ -274,6 +277,7 @@ export function ControllerPanelView({
         data-slot="panel-body"
         hidden={isCollapsed}
         inert={isCollapsed || undefined}
+        aria-hidden={isCollapsedEmpty ? true : undefined}
         aria-busy={isBusy ? 'true' : undefined}
         className={cx(!unstyled && 'kumi-panel-body', classNames?.panelBody) || undefined}
       >
@@ -409,7 +413,7 @@ function DefaultLoadingOverlay({
       data-slot="panel-loading-indicator"
       className={cx(!unstyled && 'kumi-panel-loading-indicator') || undefined}
     >
-      <Loader2 size={18} className={cx(!unstyled && 'kumi-panel-status-spinner') || undefined} />
+      <Loader2 size={14} className={cx(!unstyled && 'kumi-panel-status-spinner') || undefined} />
       <span>{label}</span>
     </div>
   )

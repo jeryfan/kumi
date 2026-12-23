@@ -161,6 +161,22 @@
     box-shadow: var(--kumi-shadow-md);
   }
 
+  .kumi-content[data-maximized][data-surface='transparent'] {
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-content-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .kumi-content[data-resizing] {
     user-select: none;
   }

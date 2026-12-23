@@ -187,11 +187,56 @@ export function Content({
     setMaximized(!currentMaximized)
   }, [currentMaximized, setMaximized])
 
-  // Allow pressing Escape to restore a maximized Content container when no menu or dialog is open.
+  // Allow pressing Escape to cancel an active resize (capture) or restore a maximized Content container (bubble).
+  useEffect(() => {
+    if (resizingEdge === null) return
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      const gesture = gestureRef.current
+      if (!gesture) return
+      event.preventDefault()
+      event.stopPropagation()
+      gestureRef.current = null
+      setResizingEdge(null)
+      const handleEl = activeHandleElRef.current
+      activeHandleElRef.current = null
+      if (handleEl && typeof handleEl.releasePointerCapture === 'function') {
+        try {
+          handleEl.releasePointerCapture(gesture.pointerId)
+        } catch {
+          // Why: Pointer capture may already have been released before Escape cancel.
+        }
+      }
+      const restored: ContentSize = {
+        width: gesture.startWidth,
+        height: gesture.startHeight
+      }
+      latestSizeRef.current = restored
+      if (gesture.edge === 'left' || gesture.edge === 'right') {
+        if (controlledWidth === undefined) {
+          setUncontrolledWidth(gesture.startWidth)
+        }
+        onWidthChange?.(gesture.startWidth)
+      } else {
+        if (controlledHeight === undefined) {
+          setUncontrolledHeight(gesture.startHeight)
+        }
+        onHeightChange?.(gesture.startHeight)
+      }
+      onResize?.(restored, gesture.edge)
+      onResizeEndRef.current?.(restored, gesture.edge)
+    }
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [controlledHeight, controlledWidth, onHeightChange, onResize, onWidthChange, resizingEdge])
+
   useEffect(() => {
     if (!currentMaximized) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (gestureRef.current) return
       if (document.querySelector('[role="menu"], [role="dialog"]')) return
       event.preventDefault()
       setMaximized(false)
@@ -435,6 +480,42 @@ export function Content({
     [onResizeEnd]
   )
 
+  const handleResizePointerCancel = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const gesture = gestureRef.current
+      if (!gesture || gesture.pointerId !== event.pointerId) return
+      gestureRef.current = null
+      activeHandleElRef.current = null
+      setResizingEdge(null)
+      if (typeof event.currentTarget.releasePointerCapture === 'function') {
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        } catch {
+          // Why: Pointer capture may already have been released before pointercancel.
+        }
+      }
+      const restored: ContentSize = {
+        width: gesture.startWidth,
+        height: gesture.startHeight
+      }
+      latestSizeRef.current = restored
+      if (gesture.edge === 'left' || gesture.edge === 'right') {
+        if (controlledWidth === undefined) {
+          setUncontrolledWidth(gesture.startWidth)
+        }
+        onWidthChange?.(gesture.startWidth)
+      } else {
+        if (controlledHeight === undefined) {
+          setUncontrolledHeight(gesture.startHeight)
+        }
+        onHeightChange?.(gesture.startHeight)
+      }
+      onResize?.(restored, gesture.edge)
+      onResizeEnd?.(restored, gesture.edge)
+    },
+    [controlledHeight, controlledWidth, onHeightChange, onResize, onResizeEnd, onWidthChange]
+  )
+
   const handleResizeKeyDown = useCallback(
     (edge: ContentResizeEdge, event: KeyboardEvent<HTMLDivElement>) => {
       const step = event.shiftKey ? KEYBOARD_RESIZE_STEP_LARGE : KEYBOARD_RESIZE_STEP
@@ -445,7 +526,22 @@ export function Content({
       const isHorizontal = edge === 'left' || edge === 'right'
       const dirSign = isElementRtl(event.currentTarget, dir) ? -1 : 1
 
-      if (isHorizontal && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      if (event.key === 'Home') {
+        event.preventDefault()
+        const nextSize = isHorizontal
+          ? applyResizedDimension(edge, minWidth, undefined)
+          : applyResizedDimension(edge, undefined, minHeight)
+        onResizeEnd?.(nextSize, edge)
+      } else if (event.key === 'End') {
+        const targetMax = isHorizontal ? maxResizeWidth : maxResizeHeight
+        if (targetMax !== undefined) {
+          event.preventDefault()
+          const nextSize = isHorizontal
+            ? applyResizedDimension(edge, targetMax, undefined)
+            : applyResizedDimension(edge, undefined, targetMax)
+          onResizeEnd?.(nextSize, edge)
+        }
+      } else if (isHorizontal && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
         event.preventDefault()
         const rawDelta = (event.key === 'ArrowRight' ? step : -step) * dirSign
         const delta = edge === 'right' ? rawDelta : -rawDelta
@@ -459,7 +555,17 @@ export function Content({
         onResizeEnd?.(nextSize, edge)
       }
     },
-    [applyResizedDimension, currentHeight, currentWidth, dir, minHeight, minWidth, onResizeEnd]
+    [
+      applyResizedDimension,
+      currentHeight,
+      currentWidth,
+      dir,
+      maxResizeHeight,
+      maxResizeWidth,
+      minHeight,
+      minWidth,
+      onResizeEnd
+    ]
   )
 
   const handleDragEnter = useCallback(
@@ -487,6 +593,12 @@ export function Content({
     (event: DragEvent<HTMLDivElement>) => {
       onDragLeave?.(event)
       if (!onFileDrop) return
+      if (
+        event.relatedTarget instanceof Node &&
+        event.currentTarget.contains(event.relatedTarget)
+      ) {
+        return
+      }
       dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
       if (dragDepthRef.current === 0) {
         setDropActive(false)
@@ -605,6 +717,7 @@ export function Content({
         <div
           ref={bodyElRef}
           data-slot="body"
+          aria-busy={loading ? true : undefined}
           inert={loading ? true : undefined}
           className={cx(!unstyled && 'kumi-content-body', classNames?.body) || undefined}
         >
@@ -630,11 +743,19 @@ export function Content({
           )}
         </div>
 
+        <span
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className={cx(!unstyled && 'kumi-content-sr-only') || undefined}
+        >
+          {loading ? labels.loading : ''}
+        </span>
+
         {loading ? (
           <div
-            role="status"
-            aria-live="polite"
             data-slot="loading"
+            aria-hidden="true"
             className={cx(!unstyled && 'kumi-content-loading', classNames?.loading) || undefined}
           >
             {loadingOverlay ?? (
@@ -705,7 +826,7 @@ export function Content({
             onPointerDown={(event) => handleResizePointerDown(edge, event)}
             onPointerMove={handleResizePointerMove}
             onPointerUp={finishResizeGesture}
-            onPointerCancel={finishResizeGesture}
+            onPointerCancel={handleResizePointerCancel}
             onKeyDown={(event) => handleResizeKeyDown(edge, event)}
           />
         )

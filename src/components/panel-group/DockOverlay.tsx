@@ -35,7 +35,7 @@ export function DockOverlay({
         data-slot="dock-overlay"
         className={cx(!unstyled && 'kumi-panel-dock-overlay', className) || undefined}
       >
-        {dropTarget ? (
+        {dropTarget && dropTarget.scope === 'panel' ? (
           <div
             data-slot="dock-preview"
             data-scope={dropTarget.scope}
