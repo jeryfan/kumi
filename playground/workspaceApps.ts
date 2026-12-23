@@ -1,4 +1,4 @@
-// Pure static metadata for the five routed desktop & web workspaces shown in Task View (playground-only).
+// Pure static metadata for the routed desktop & web workspaces shown in Task View (playground-only).
 export type WorkspaceAppRouteId =
   | 'ide'
   | 'dealroom'
@@ -6,6 +6,7 @@ export type WorkspaceAppRouteId =
   | 'im'
   | 'canvas'
   | 'agent'
+  | 'data'
   | 'settings'
 
 export type WorkspaceRoutePath =
@@ -16,6 +17,7 @@ export type WorkspaceRoutePath =
   | '/im'
   | '/canvas'
   | '/agent'
+  | '/data'
   | '/settings'
 
 export interface WorkspaceAppMeta {
@@ -61,6 +63,12 @@ export const WORKSPACE_APPS: readonly WorkspaceAppMeta[] = [
     to: '/agent',
     name: 'Agent Studio',
     badge: 'Reasoning · Artifacts'
+  },
+  {
+    id: 'data',
+    to: '/data',
+    name: 'Operations Grid',
+    badge: '1,000 rows · Virtual'
   },
   {
     id: 'settings',

@@ -15,4 +15,5 @@
 @import './components/spreadsheet/spreadsheet.css';
 @import './components/archive/archive.css';
 @import './components/canvas/canvas.css';
+@import './components/data-grid/data-grid.css';
 @import './components/ai/ai.css';

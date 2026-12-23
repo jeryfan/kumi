@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Table2,
   Workflow
 } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -529,6 +530,55 @@ function AgentStudioMiniPreview(): ReactNode {
   )
 }
 
+function DataGridMiniPreview(): ReactNode {
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
+      {/* Toolbar strip */}
+      <div className="flex items-center justify-between gap-1.5 border-b border-kumi-border bg-kumi-surface-subtle/75 px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <span className="h-2.5 w-8 rounded-[3px] bg-kumi-surface shadow-2xs" />
+          <span className="h-2.5 w-6 rounded-[3px] bg-kumi-fg-muted/15" />
+          <span className="h-2.5 w-6 rounded-[3px] bg-kumi-fg-muted/15" />
+        </div>
+        <span className="h-2.5 w-14 rounded-[3px] border border-kumi-border bg-kumi-surface" />
+      </div>
+      {/* Column header row */}
+      <div className="grid grid-cols-12 items-center gap-1 border-b border-kumi-border bg-kumi-surface-subtle/45 px-2 py-1">
+        <span className="col-span-4 h-1.5 w-12 rounded-full bg-kumi-fg/55" />
+        <span className="col-span-3 h-1.5 w-8 rounded-full bg-kumi-fg-muted/40" />
+        <span className="col-span-2 ms-auto h-1.5 w-6 rounded-full bg-kumi-ring/70" />
+        <span className="col-span-3 ms-auto h-1.5 w-9 rounded-full bg-kumi-fg-muted/35" />
+      </div>
+      {/* Virtualized rows */}
+      <div className="flex flex-1 flex-col divide-y divide-kumi-border/55">
+        {[
+          { dot: 'bg-kumi-danger', pill: 'bg-kumi-danger/25', selected: true },
+          { dot: 'bg-kumi-warning', pill: 'bg-kumi-warning/25', selected: false },
+          { dot: 'bg-kumi-success', pill: 'bg-kumi-success/25', selected: false },
+          { dot: 'bg-kumi-success', pill: 'bg-kumi-success/25', selected: false }
+        ].map((row, idx) => (
+          <div
+            key={idx}
+            className={`grid flex-1 grid-cols-12 items-center gap-1 px-2 ${
+              row.selected ? 'bg-kumi-ring/10' : idx % 2 === 1 ? 'bg-kumi-surface-subtle/25' : ''
+            }`}
+          >
+            <div className="col-span-4 flex items-center gap-1">
+              <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${row.dot}`} />
+              <span className="h-1.5 w-14 rounded-full bg-kumi-fg/50" />
+            </div>
+            <div className="col-span-3">
+              <span className={`block h-2.5 w-10 rounded-full ${row.pill}`} />
+            </div>
+            <span className="col-span-2 ms-auto h-1.5 w-7 rounded-full bg-kumi-fg-muted/35" />
+            <span className="col-span-3 ms-auto h-1.5 w-10 rounded-full bg-kumi-fg-muted/28" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
   switch (id) {
     case 'ide':
@@ -543,6 +593,8 @@ function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
       return <Workflow size={14} className="text-kumi-ring" />
     case 'agent':
       return <Sparkles size={14} className="text-kumi-ring" />
+    case 'data':
+      return <Table2 size={14} className="text-kumi-info" />
     case 'settings':
       return <SlidersHorizontal size={14} className="text-kumi-ring" />
   }
@@ -562,6 +614,8 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
       return <FlowCanvasMiniPreview />
     case 'agent':
       return <AgentStudioMiniPreview />
+    case 'data':
+      return <DataGridMiniPreview />
     case 'settings':
       return <AppearanceMiniPreview />
   }
@@ -640,14 +694,14 @@ export function TaskViewLauncher(): ReactNode {
       </header>
 
       {/* Win+Tab Window Overview Grid */}
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col justify-center px-6 py-8">
+      <main className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col justify-center px-6 py-8">
         <div className="mb-5">
           <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {WORKSPACE_APPS.map((app) => (
-            <div key={app.id}>
+            <div key={app.id} className="h-full">
               <Content
                 surface="default"
                 shadow="md"
@@ -660,28 +714,28 @@ export function TaskViewLauncher(): ReactNode {
                   to={app.to}
                   className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
                 >
-                  {/* Miniature Window Titlebar */}
-                  <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3.5 py-2.5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <WindowDots />
-                      <span className="ms-1 flex items-center gap-1.5 truncate text-xs font-semibold text-kumi-fg">
-                        {renderAppIcon(app.id)}
-                        <span className="truncate">{app.name}</span>
-                      </span>
-                    </div>
-                    <div className="flex flex-shrink-0 items-center gap-1.5">
-                      <span className="rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
-                        {getDynamicBadge(app.id, app.badge)}
-                      </span>
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
-                        <ArrowUpRight size={12} />
-                      </span>
-                    </div>
+                  {/* Miniature Window Titlebar (full untruncated title) */}
+                  <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold tracking-tight text-kumi-fg">
+                      <span className="flex-shrink-0">{renderAppIcon(app.id)}</span>
+                      <span className="truncate">{app.name}</span>
+                    </span>
+                    <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
+                      <ArrowUpRight size={12} />
+                    </span>
                   </div>
 
-                  {/* Live Miniature App Preview */}
-                  <div className="h-48 w-full flex-1 bg-kumi-surface-subtle/45 p-3.5">
+                  {/* Live Miniature App Preview (uniform height across all 8 cards) */}
+                  <div className="h-44 w-full flex-shrink-0 bg-kumi-surface-subtle/45 p-3">
                     {renderMiniPreview(app.id)}
+                  </div>
+
+                  {/* Compact Window Status Footer */}
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-kumi-border/60 bg-kumi-surface px-3 py-1.5">
+                    <WindowDots />
+                    <span className="truncate rounded-full border border-kumi-border/80 bg-kumi-surface-subtle/60 px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+                      {getDynamicBadge(app.id, app.badge)}
+                    </span>
                   </div>
                 </Link>
               </Content>

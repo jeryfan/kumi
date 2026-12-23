@@ -30,6 +30,9 @@ const LazyFlowCanvasApp = lazy(() =>
 const LazyAgentStudioApp = lazy(() =>
   import('./apps/AgentStudioApp.js').then((mod) => ({ default: mod.AgentStudioApp }))
 )
+const LazyDataGridApp = lazy(() =>
+  import('./apps/DataGridApp.js').then((mod) => ({ default: mod.DataGridApp }))
+)
 const LazyAppearanceApp = lazy(() =>
   import('./apps/AppearanceApp.js').then((mod) => ({ default: mod.AppearanceApp }))
 )
@@ -139,6 +142,16 @@ export const agentRoute = createRoute({
   )
 })
 
+export const dataRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/data',
+  component: () => (
+    <Suspense fallback={<RouteSuspenseFallback />}>
+      <LazyDataGridApp />
+    </Suspense>
+  )
+})
+
 export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -157,6 +170,7 @@ const routeTree = rootRoute.addChildren([
   teamChatRoute,
   canvasRoute,
   agentRoute,
+  dataRoute,
   settingsRoute
 ])
 
