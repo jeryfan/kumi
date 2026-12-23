@@ -1,22 +1,26 @@
 // Root route (#/): Win+Tab-style Desktop Task View displaying live-themed miniature window cards for each independent product workspace (playground-only).
+import { CommandPalette, type CommandItem } from '@jeryfan/kumi/command-palette'
 import { Content } from '@jeryfan/kumi/content'
 import { getThemePreset, KUMI_THEME_PRESET_IDS } from '@jeryfan/kumi/themes'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ArrowUpRight,
+  Check,
   Code2,
   FolderKanban,
   Globe,
   MessageSquare,
   Moon,
   Palette,
+  Rows3,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Table2,
   Workflow
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useStudioSettings } from './studioSettings.js'
 import { WORKSPACE_APPS, type WorkspaceAppRouteId } from './workspaceApps.js'
 import { usePlaygroundWorkspace } from './workspaceContext.js'
@@ -622,23 +626,249 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
 }
 
 export function TaskViewLauncher(): ReactNode {
+  const navigate = useNavigate()
   const { settings, resolvedTheme, updateSettings } = useStudioSettings()
   const { files, popoutTabCount } = usePlaygroundWorkspace()
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [recentCommandIds, setRecentCommandIds] = useState<readonly string[]>(() => [
+    'app:canvas',
+    'app:data'
+  ])
   const fileCount = files.length
   const activePreset = getThemePreset(settings.themePreset)
 
-  const getDynamicBadge = (id: WorkspaceAppRouteId, fallback: string): string => {
-    if (id === 'dealroom') return `${fileCount} artifacts · Compare`
-    if (id === 'im') {
-      return popoutTabCount > 0 ? `Pop-out · ${popoutTabCount} tabs` : fallback
-    }
-    if (id === 'settings') {
-      return settings.customAccentColor
-        ? `${activePreset.name} · ${settings.customAccentColor}`
-        : activePreset.name
-    }
-    return fallback
-  }
+  const recordRecent = useCallback((id: string) => {
+    setRecentCommandIds((prev) => [id, ...prev.filter((item) => item !== id)].slice(0, 4))
+  }, [])
+
+  const getDynamicBadge = useCallback(
+    (id: WorkspaceAppRouteId, fallback: string): string => {
+      if (id === 'dealroom') return `${fileCount} artifacts · Compare`
+      if (id === 'im') {
+        return popoutTabCount > 0 ? `Pop-out · ${popoutTabCount} tabs` : fallback
+      }
+      if (id === 'settings') {
+        return settings.customAccentColor
+          ? `${activePreset.name} · ${settings.customAccentColor}`
+          : activePreset.name
+      }
+      return fallback
+    },
+    [fileCount, popoutTabCount, settings.customAccentColor, activePreset.name]
+  )
+
+  const commandItems = useMemo<readonly CommandItem[]>(() => {
+    const workspaceItems: CommandItem[] = WORKSPACE_APPS.map((app) => ({
+      id: `app:${app.id}`,
+      label: app.name,
+      subtitle: getDynamicBadge(app.id, app.badge),
+      group: 'Workspaces',
+      keywords: [app.id, app.badge],
+      icon: renderAppIcon(app.id),
+      preview: (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            {renderAppIcon(app.id)}
+            <span className="text-xs font-semibold text-kumi-fg">{app.name}</span>
+          </div>
+          <div className="h-32 w-full overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface p-2">
+            {renderMiniPreview(app.id)}
+          </div>
+          <span className="inline-flex w-fit rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+            {getDynamicBadge(app.id, app.badge)}
+          </span>
+        </div>
+      ),
+      onSelect: () => {
+        recordRecent(`app:${app.id}`)
+        void navigate({ to: app.to })
+      }
+    }))
+
+    const themePresetChildren: CommandItem[] = KUMI_THEME_PRESET_IDS.map((presetId) => {
+      const preset = getThemePreset(presetId)
+      const isCurrent = settings.themePreset === presetId && !settings.customAccentColor
+      return {
+        id: `theme:${presetId}`,
+        label: preset.name,
+        subtitle: preset.tagline,
+        group: 'Tender Silk Presets',
+        keepOpen: true,
+        icon: (
+          <span
+            className="h-3 w-3 rounded-full border border-kumi-border-strong"
+            style={{ backgroundColor: preset.swatches[preset.swatches.length - 1] }}
+          />
+        ),
+        badge: isCurrent ? <Check size={13} className="text-kumi-ring" /> : undefined,
+        preview: (
+          <div className="flex flex-col gap-3">
+            <div
+              className="flex h-28 flex-col justify-between rounded-kumi-md border border-kumi-border-strong/70 p-3"
+              style={{ backgroundImage: preset.backdrop[resolvedTheme] }}
+            >
+              <div className="flex items-center gap-1.5">
+                {preset.swatches.map((hex) => (
+                  <span
+                    key={hex}
+                    className="h-3 w-3 rounded-full border border-kumi-border-strong/60"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+              <span className="rounded-kumi-sm border border-kumi-border/80 bg-kumi-surface/85 px-2 py-1 text-[11px] font-medium text-kumi-fg backdrop-blur-xs">
+                {preset.name}
+              </span>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-kumi-fg-muted">{preset.tagline}</p>
+          </div>
+        ),
+        onSelect: () => {
+          updateSettings({ themePreset: presetId, customAccentColor: null })
+        }
+      }
+    })
+
+    const appearanceItems: CommandItem[] = [
+      {
+        id: 'action:themes',
+        label: 'Switch Theme Preset',
+        subtitle: `Current: ${activePreset.name}`,
+        group: 'Appearance',
+        keywords: ['color', 'palette', 'silk', 'preset'],
+        icon: <Palette size={14} className="text-kumi-ring" />,
+        pageTitle: 'Theme Presets',
+        pagePlaceholder: 'Filter Tender Silk presets…',
+        children: themePresetChildren,
+        preview: (
+          <div className="flex flex-col gap-2.5">
+            <span className="text-xs font-semibold text-kumi-fg">Tender Silk Palettes</span>
+            <div className="grid grid-cols-2 gap-2">
+              {KUMI_THEME_PRESET_IDS.slice(0, 4).map((id) => {
+                const preset = getThemePreset(id)
+                const modeTokens = preset[resolvedTheme]
+                return (
+                  <div
+                    key={id}
+                    className="flex h-14 flex-col justify-between overflow-hidden rounded-kumi-sm border p-1.5"
+                    style={{
+                      backgroundImage: preset.backdrop[resolvedTheme],
+                      borderColor: modeTokens.borderStrong ?? 'var(--kumi-border-strong)',
+                      color: modeTokens.fg ?? 'var(--kumi-fg)'
+                    }}
+                  >
+                    <div className="flex items-center gap-1">
+                      {preset.swatches.slice(0, 3).map((hex) => (
+                        <span
+                          key={hex}
+                          className="h-2 w-2 rounded-full border border-black/15"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                    <span className="truncate text-[10px] font-semibold">{preset.name}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      },
+      {
+        id: 'action:toggle-mode',
+        label: resolvedTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        subtitle: `Currently ${resolvedTheme}`,
+        group: 'Appearance',
+        keywords: ['dark', 'light', 'theme', 'mode'],
+        keepOpen: true,
+        icon: resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />,
+        preview: (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-kumi-fg">
+              {resolvedTheme === 'dark' ? (
+                <Sun size={14} className="text-kumi-warning" />
+              ) : (
+                <Moon size={14} className="text-kumi-ring" />
+              )}
+              <span>Color Scheme</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div
+                className={`flex h-16 flex-col justify-between rounded-kumi-sm border p-2 ${
+                  resolvedTheme === 'light'
+                    ? 'border-kumi-ring bg-[#fafaf9] text-[#111827]'
+                    : 'border-kumi-border bg-[#f4f4f5] text-[#18181b] opacity-75'
+                }`}
+              >
+                <Sun size={12} />
+                <span className="text-[10.5px] font-medium">Light</span>
+              </div>
+              <div
+                className={`flex h-16 flex-col justify-between rounded-kumi-sm border p-2 ${
+                  resolvedTheme === 'dark'
+                    ? 'border-kumi-ring bg-[#15171b] text-[#f4f4f5]'
+                    : 'border-kumi-border bg-[#18181b] text-[#e4e4e7] opacity-75'
+                }`}
+              >
+                <Moon size={12} />
+                <span className="text-[10.5px] font-medium">Dark</span>
+              </div>
+            </div>
+          </div>
+        ),
+        onSelect: () => {
+          updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })
+        }
+      },
+      {
+        id: 'action:toggle-density',
+        label: settings.density === 'compact' ? 'Use Comfortable Density' : 'Use Compact Density',
+        subtitle: `Current density: ${settings.density}`,
+        group: 'Appearance',
+        keywords: ['compact', 'comfortable', 'spacing'],
+        keepOpen: true,
+        icon: <Rows3 size={14} />,
+        preview: (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-kumi-fg">
+              <Rows3 size={14} className="text-kumi-ring" />
+              <span>Workspace Density</span>
+            </div>
+            <div className="flex flex-col gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface p-2">
+              {[0, 1, 2].map((row) => (
+                <div
+                  key={row}
+                  className={`flex items-center gap-2 rounded-[4px] bg-kumi-surface-subtle px-2 ${
+                    settings.density === 'compact' ? 'h-4' : 'h-6'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-kumi-ring/70" />
+                  <span className="h-1.5 flex-1 rounded-full bg-kumi-fg-muted/35" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ),
+        onSelect: () => {
+          updateSettings({
+            density: settings.density === 'compact' ? 'comfortable' : 'compact'
+          })
+        }
+      }
+    ]
+
+    return [...workspaceItems, ...appearanceItems]
+  }, [
+    activePreset.name,
+    getDynamicBadge,
+    navigate,
+    recordRecent,
+    resolvedTheme,
+    settings.customAccentColor,
+    settings.density,
+    settings.themePreset,
+    updateSettings
+  ])
 
   return (
     <div
@@ -663,6 +893,16 @@ export function TaskViewLauncher(): ReactNode {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Quick search"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-kumi-border bg-kumi-surface/90 px-3 text-xs font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+          >
+            <Search size={12.5} aria-hidden="true" />
+            <span>Search…</span>
+          </button>
+
           <Link
             to="/settings"
             className="inline-flex h-8 items-center gap-2 rounded-full border border-kumi-border bg-kumi-surface/90 px-3 text-xs font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
@@ -743,6 +983,14 @@ export function TaskViewLauncher(): ReactNode {
           ))}
         </div>
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        items={commandItems}
+        recentIds={recentCommandIds}
+        labels={{ searchPlaceholder: 'Jump to workspace or change appearance…' }}
+      />
     </div>
   )
 }

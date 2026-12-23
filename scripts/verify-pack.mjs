@@ -66,6 +66,7 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/workbench',
   '@jeryfan/kumi/content',
   '@jeryfan/kumi/tree-view',
+  '@jeryfan/kumi/command-palette',
   '@jeryfan/kumi/viewer',
   '@jeryfan/kumi/viewer/sanitize',
   '@jeryfan/kumi/notebook',

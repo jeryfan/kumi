@@ -67,6 +67,7 @@ export const COMPONENT_DOMAINS = new Map([
   ['workbench', 'shell'],
   ['content', 'shell'],
   ['tree-view', 'shell'],
+  ['command-palette', 'shell'],
   ['viewer', 'viewers'],
   ['markdown', 'viewers'],
   ['mermaid', 'viewers'],

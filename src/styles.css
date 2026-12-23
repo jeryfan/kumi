@@ -6,6 +6,7 @@
 @import './components/workbench/workbench.css';
 @import './components/content/content.css';
 @import './components/tree-view/tree-view.css';
+@import './components/command-palette/command-palette.css';
 @import './components/viewer/viewer.css';
 @import './components/markdown/markdown.css';
 @import './components/mermaid/mermaid.css';

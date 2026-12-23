@@ -19,7 +19,11 @@ export {
   type AdapterMenuSeparator,
   type AdapterMenuSubmenuItem
 } from './menuTypes.js'
-export { ModalOverlayAdapter, type ModalOverlayAdapterProps } from './ModalOverlay.js'
+export {
+  ModalOverlayAdapter,
+  type ModalOverlayAdapterProps,
+  type ModalOverlayOpenChangeDetails
+} from './ModalOverlay.js'
 export { PopoverAdapter, type PopoverAdapterProps } from './Popover.js'
 export { PortalAdapter, type PortalAdapterProps } from './Portal.js'
 export {
