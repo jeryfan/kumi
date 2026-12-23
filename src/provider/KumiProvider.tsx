@@ -63,8 +63,10 @@ const DEFAULT_INTERNAL_CONTEXT: InternalKumiContextValue = {
 
 const KumiContext = createContext<InternalKumiContextValue>(DEFAULT_INTERNAL_CONTEXT)
 
-function hasDataAttribute(props: Record<string, unknown>): boolean {
-  return Object.keys(props).some((key) => key.startsWith('data-'))
+function hasVisualScopeDataAttribute(props: Record<string, unknown>): boolean {
+  return Object.keys(props).some(
+    (key) => (key === 'data-theme' || key.startsWith('data-kumi-')) && props[key] !== undefined
+  )
 }
 
 export function useKumi(): KumiContextValue {
@@ -95,7 +97,7 @@ export function KumiProvider({
     propDir !== undefined ||
     propDensity !== undefined ||
     unstyled !== parent.unstyled ||
-    hasDataAttribute(rest)
+    hasVisualScopeDataAttribute(rest)
   )
 
   let portalContainer: KumiPortalContainer

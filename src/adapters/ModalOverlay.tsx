@@ -2,6 +2,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import type { ReactNode } from 'react'
 import { cx } from '../utils/index.js'
+import { useAdapterDirection } from './Direction.js'
 import {
   resolveAdapterPortalTarget,
   useAdapterPortalContainer,
@@ -33,6 +34,8 @@ export function ModalOverlayAdapter({
   popupClassName,
   children
 }: ModalOverlayAdapterProps): ReactNode {
+  const adapterDir = useAdapterDirection()
+  const portalDir = adapterDir === 'rtl' ? 'rtl' : undefined
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
 
@@ -44,7 +47,11 @@ export function ModalOverlayAdapter({
         onOpenChange(nextOpen)
       }}
     >
-      <Dialog.Portal container={portalTarget} data-kumi-scope={unstyled ? undefined : ''}>
+      <Dialog.Portal
+        container={portalTarget}
+        dir={portalDir}
+        data-kumi-scope={unstyled ? undefined : ''}
+      >
         <Dialog.Backdrop
           className={cx(!unstyled && 'kumi-modal-backdrop', backdropClassName) || undefined}
         />

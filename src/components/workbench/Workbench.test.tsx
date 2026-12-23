@@ -443,4 +443,81 @@ describe('@jeryfan/kumi/workbench', () => {
     // Disabled rail item preserves native title fallback even when showTooltips={true}
     expect(disabledBtn.getAttribute('title')).toBe('Disabled')
   })
+
+  it('sets inert on closed WorkbenchSidebar and guards pointer resize against re-entry, window blur, buttons===0, and lostpointercapture', () => {
+    const onWidthChange = vi.fn()
+    const { rerender } = render(
+      <WorkbenchSidebar
+        data-testid="guarded-sidebar"
+        open
+        defaultWidth={240}
+        minWidth={180}
+        maxWidth={360}
+        onWidthChange={onWidthChange}
+      >
+        <button type="button">Inner Action</button>
+      </WorkbenchSidebar>
+    )
+
+    const sidebar = screen.getByTestId('guarded-sidebar')
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    expect(sidebar.hasAttribute('inert')).toBe(false)
+
+    // Re-entry guard: second pointerDown during active drag is ignored
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 240 })
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 300 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 280
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('280')
+
+    // Window blur cancels drag and restores startWidth (240)
+    fireEvent(window, new Event('blur'))
+    expect(sidebar.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('240')
+    expect(onWidthChange).toHaveBeenLastCalledWith(240)
+
+    // Mouse move with buttons === 0 finishes drag cleanly
+    fireEvent.pointerDown(handle, { pointerId: 3, button: 0, clientX: 240 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 270
+    })
+    fireEvent.pointerMove(handle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 310
+    })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('270')
+
+    // onLostPointerCapture clears resizing cleanly
+    fireEvent.pointerDown(handle, { pointerId: 4, button: 0, clientX: 270 })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.lostPointerCapture(handle, { pointerId: 4 })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(false)
+
+    // Closed sidebar sets both hidden and inert
+    rerender(
+      <WorkbenchSidebar
+        data-testid="guarded-sidebar"
+        open={false}
+        defaultWidth={240}
+        minWidth={180}
+        maxWidth={360}
+        onWidthChange={onWidthChange}
+      >
+        <button type="button">Inner Action</button>
+      </WorkbenchSidebar>
+    )
+    const closedSidebar = screen.getByTestId('guarded-sidebar')
+    expect(closedSidebar.hasAttribute('hidden')).toBe(true)
+    expect(closedSidebar.hasAttribute('inert')).toBe(true)
+  })
 })

@@ -61,6 +61,8 @@ interface DeclarativeStructure {
 interface DeclarativeDragDraft {
   readonly startSizes: readonly number[]
   readonly startCollapsed: readonly boolean[]
+  readonly startHasUserResized: boolean
+  readonly startPreCollapse: ReadonlyMap<string, number>
 }
 
 export function PanelGroup(props: PanelGroupProps): ReactNode {
@@ -172,12 +174,19 @@ function ControllerPanelGroup({
     }
   }, [internalBridge])
 
-  // Escape exits Solo Maximize cleanly when no menu or dialog popup is handling Escape.
+  // Escape exits Solo Maximize cleanly when no visible popup or deeper maximized descendant claims it.
   useEffect(() => {
     if (snapshot.maximizedPanelId === null) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      if (document.querySelector('[role="menu"], [role="dialog"]')) return
+      if (hasVisibleBlockingPopup()) return
+      const maximizedHost =
+        (snapshot.maximizedPanelId
+          ? internalBridge?.getPanelElement(snapshot.maximizedPanelId)
+          : null) ??
+        rootElRef.current?.querySelector<HTMLElement>('[data-slot="panel"][data-maximized]') ??
+        null
+      if (maximizedHost && maximizedHost.querySelector('[data-maximized]') !== null) return
       event.preventDefault()
       controller.unmaximizePanel()
     }
@@ -185,7 +194,7 @@ function ControllerPanelGroup({
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [controller, snapshot.maximizedPanelId])
+  }, [controller, internalBridge, snapshot.maximizedPanelId])
 
   const renderItemContent = useCallback(
     (entry: PanelPortalEntryData): ReactNode => {
@@ -264,10 +273,7 @@ function ControllerPanelGroup({
 
   const activeDropTarget = dragState?.active ? dragState.dropTarget : externalDropTarget
   const targetPanelRect =
-    activeDropTarget?.scope === 'panel' && activeDropTarget.targetPanelId
-      ? (internalBridge?.getPanelElement(activeDropTarget.targetPanelId)?.getBoundingClientRect() ??
-        null)
-      : null
+    activeDropTarget?.scope === 'panel' ? (activeDropTarget.targetPanelRect ?? null) : null
 
   return (
     <div
@@ -676,7 +682,9 @@ function DeclarativePanelGroup({
                   onDragStart={() => {
                     dragDraftRef.current = {
                       startSizes: [...effectiveSizes],
-                      startCollapsed: [...collapsedList]
+                      startCollapsed: [...collapsedList],
+                      startHasUserResized: hasUserResizedRef.current,
+                      startPreCollapse: new Map(preCollapseRef.current)
                     }
                     hasUserResizedRef.current = true
                     setResizing(true)
@@ -692,6 +700,16 @@ function DeclarativePanelGroup({
                       draft.startCollapsed,
                       getMainPx()
                     )
+                    for (let i = 0; i < structure.panels.length; i += 1) {
+                      const panel = structure.panels[i]
+                      if (!panel) continue
+                      if (!draft.startCollapsed[i] && computed.collapsed[i]) {
+                        const prevSize = draft.startSizes[i] ?? 0
+                        if (prevSize > 0) {
+                          preCollapseRef.current.set(panel.props.id, prevSize)
+                        }
+                      }
+                    }
                     applyNextState(computed.sizes, computed.collapsed)
                   }}
                   onDragEnd={() => {
@@ -703,6 +721,8 @@ function DeclarativePanelGroup({
                     dragDraftRef.current = null
                     setResizing(false)
                     if (!draft) return
+                    hasUserResizedRef.current = draft.startHasUserResized
+                    preCollapseRef.current = new Map(draft.startPreCollapse)
                     applyNextState(draft.startSizes, draft.startCollapsed)
                   }}
                   onStepResize={(deltaPercent) => {
@@ -715,6 +735,16 @@ function DeclarativePanelGroup({
                       collapsedList,
                       getMainPx()
                     )
+                    for (let i = 0; i < structure.panels.length; i += 1) {
+                      const panel = structure.panels[i]
+                      if (!panel) continue
+                      if (!collapsedList[i] && computed.collapsed[i]) {
+                        const prevSize = effectiveSizes[i] ?? 0
+                        if (prevSize > 0) {
+                          preCollapseRef.current.set(panel.props.id, prevSize)
+                        }
+                      }
+                    }
                     applyNextState(computed.sizes, computed.collapsed)
                   }}
                   onResizeToMin={() => {
@@ -727,6 +757,16 @@ function DeclarativePanelGroup({
                       collapsedList,
                       getMainPx()
                     )
+                    for (let i = 0; i < structure.panels.length; i += 1) {
+                      const panel = structure.panels[i]
+                      if (!panel) continue
+                      if (!collapsedList[i] && computed.collapsed[i]) {
+                        const prevSize = effectiveSizes[i] ?? 0
+                        if (prevSize > 0) {
+                          preCollapseRef.current.set(panel.props.id, prevSize)
+                        }
+                      }
+                    }
                     applyNextState(computed.sizes, computed.collapsed)
                   }}
                   onResizeToMax={() => {
@@ -739,10 +779,21 @@ function DeclarativePanelGroup({
                       collapsedList,
                       getMainPx()
                     )
+                    for (let i = 0; i < structure.panels.length; i += 1) {
+                      const panel = structure.panels[i]
+                      if (!panel) continue
+                      if (!collapsedList[i] && computed.collapsed[i]) {
+                        const prevSize = effectiveSizes[i] ?? 0
+                        if (prevSize > 0) {
+                          preCollapseRef.current.set(panel.props.id, prevSize)
+                        }
+                      }
+                    }
                     applyNextState(computed.sizes, computed.collapsed)
                   }}
                   onReset={() => {
                     hasUserResizedRef.current = false
+                    preCollapseRef.current.clear()
                     const resetCollapsed = structure.panels.map((p) =>
                       p.props.collapsed !== undefined
                         ? p.props.collapsed
@@ -787,6 +838,30 @@ function DeclarativePanelGroup({
       </div>
     </div>
   )
+}
+
+function isPopupVisible(el: Element): boolean {
+  if (el.hasAttribute('hidden') || el.hasAttribute('data-closed')) return false
+  if (el.getAttribute('aria-hidden') === 'true') return false
+  if (el.closest('[hidden], [aria-hidden="true"]')) return false
+  if (typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+  }
+  return true
+}
+
+function hasVisibleBlockingPopup(): boolean {
+  const active = document.activeElement
+  if (active instanceof Element) {
+    const activePopup = active.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')
+    if (activePopup && isPopupVisible(activePopup)) return true
+  }
+  const popups = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')
+  for (const popup of popups) {
+    if (isPopupVisible(popup)) return true
+  }
+  return false
 }
 
 function parseDeclarativeChildren(children: ReactNode): DeclarativeStructure {

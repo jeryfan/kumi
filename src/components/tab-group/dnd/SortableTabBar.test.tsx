@@ -1,8 +1,9 @@
 // Unit and integration tests for Phase 3 SortableTabBar, TabGroupDndProvider, DropIndicator, pinned boundary policies, tear-out, and external drops.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../../provider/index.js'
 import { createTabController, getTabControllerInternals } from '../controller.js'
+import { TabBarBase } from '../TabBar.js'
 import { TabGroup } from '../TabGroup.js'
 import type { TabItem } from '../types.js'
 import { DropIndicator } from './DropIndicator.js'
@@ -221,7 +222,7 @@ describe('Pinned boundary drop planning & external drop index', () => {
 })
 
 describe('SortableTabBar integration', () => {
-  it('preserves WAI-ARIA tab semantics, renders hover previews via PortalAdapter, and handles external drops with DropIndicator', () => {
+  it('preserves WAI-ARIA tab semantics, renders hover previews via PortalAdapter, and handles external drops with DropIndicator', async () => {
     const controller = createTabController({
       initialTabs: [
         { id: 't1', title: 'First' },
@@ -250,9 +251,10 @@ describe('SortableTabBar integration', () => {
     expect(tab1.tabIndex).toBe(0)
     expect(tab2.tabIndex).toBe(-1)
 
-    // Hover preview still renders inside scoped KumiProvider portal host.
+    // Hover preview still renders inside scoped KumiProvider portal host after hover delay.
     fireEvent.mouseEnter(tab1)
-    const previewCard = screen.getByTestId('dnd-preview')
+    expect(screen.queryByTestId('dnd-preview')).toBeNull()
+    const previewCard = await waitFor(() => screen.getByTestId('dnd-preview'))
     expect(container.querySelector('[data-kumi-portal-host]')?.contains(previewCard)).toBe(true)
     fireEvent.mouseLeave(tab1)
 
@@ -472,4 +474,149 @@ describe('SortableTabBar integration', () => {
     expect(tab1.hasAttribute('data-dragging')).toBe(false)
     expect(onTearOut).not.toHaveBeenCalled()
   })
+
+  it('keeps per-tab dnd ref callbacks stable across re-renders without null/element churn', () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First' },
+        { id: 't2', title: 'Second' }
+      ],
+      initialActiveId: 't1'
+    })
+    const refCalls = new Map<string, Array<HTMLElement | null>>()
+    const stableRefs = new Map<string, (el: HTMLElement | null) => void>()
+    const getStableRef = (id: string): ((el: HTMLElement | null) => void) => {
+      let fn = stableRefs.get(id)
+      if (!fn) {
+        refCalls.set(id, [])
+        fn = (el: HTMLElement | null) => {
+          refCalls.get(id)?.push(el)
+        }
+        stableRefs.set(id, fn)
+      }
+      return fn
+    }
+
+    render(
+      <TabGroup.Root controller={controller}>
+        <TabBarBase
+          dndIntegration={{
+            wrapTab: (tab, _index, renderTabItem) => renderTabItem({ ref: getStableRef(tab.id) })
+          }}
+        />
+      </TabGroup.Root>
+    )
+
+    expect(refCalls.get('t1')).toHaveLength(1)
+    expect(refCalls.get('t2')).toHaveLength(1)
+
+    // Re-render by activating another tab: ref callbacks must NOT be re-invoked with null -> el
+    act(() => {
+      controller.activate('t2')
+    })
+
+    expect(refCalls.get('t1')).toHaveLength(1)
+    expect(refCalls.get('t2')).toHaveLength(1)
+  })
+
+  it('completes pointer reorder when pointer wanders outside bar without onTearOut, and hides drop indicator when onTearOut is defined', async () => {
+    // 1) Without onTearOut: wandering outside the bar rect vertically still completes reorder
+    const reorderCtrl = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First' },
+        { id: 't2', title: 'Second' }
+      ],
+      initialActiveId: 't1'
+    })
+    const firstRender = render(
+      <TabGroup.Root controller={reorderCtrl}>
+        <SortableTabBar dndGroupId="no-tearout" />
+      </TabGroup.Root>
+    )
+
+    const list1 = screen.getByRole('tablist')
+    const tab1 = screen.getByRole('tab', { name: 'First' })
+    const tab2 = screen.getByRole('tab', { name: 'Second' })
+    vi.spyOn(list1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 240, 36))
+    vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+    vi.spyOn(tab2, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+
+    dispatchPointer(tab1, 'pointerdown', 40, 18)
+    dispatchPointer(document, 'pointermove', 190, 18)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    // Move slightly outside the vertical tear-out margin (y = 140 > 36 + 48)
+    dispatchPointer(document, 'pointermove', 190, 140)
+    dispatchPointer(document, 'pointerup', 190, 140)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(reorderCtrl.getSnapshot().tabs.map((t) => t.id)).toEqual(['t2', 't1'])
+    firstRender.unmount()
+
+    // 2) With onTearOut: moving outside tear-out rect hides dropIndicator and triggers onTearOut on drop
+    const tearOutCtrl = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First' },
+        { id: 't2', title: 'Second' }
+      ],
+      initialActiveId: 't1'
+    })
+    const onTearOut = vi.fn()
+    const { container } = render(
+      <TabGroup.Root controller={tearOutCtrl}>
+        <SortableTabBar dndGroupId="with-tearout" onTearOut={onTearOut} />
+      </TabGroup.Root>
+    )
+
+    const list2 = screen.getByRole('tablist')
+    const tearTab1 = screen.getByRole('tab', { name: 'First' })
+    const tearTab2 = screen.getByRole('tab', { name: 'Second' })
+    vi.spyOn(list2, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 240, 36))
+    vi.spyOn(tearTab1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+    vi.spyOn(tearTab2, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+
+    dispatchPointer(tearTab1, 'pointerdown', 40, 18)
+    dispatchPointer(document, 'pointermove', 52, 18)
+    dispatchPointer(document, 'pointermove', 190, 18)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(container.querySelector('[data-slot="drop-indicator"]')).not.toBeNull()
+
+    // Move outside tear-out margin -> drop indicator clears
+    dispatchPointer(document, 'pointermove', 190, 140)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(container.querySelector('[data-slot="drop-indicator"]')).toBeNull()
+
+    dispatchPointer(document, 'pointerup', 190, 140)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(onTearOut).toHaveBeenCalledTimes(1)
+    expect(tearOutCtrl.getSnapshot().tabs.map((t) => t.id)).toEqual(['t1', 't2'])
+  })
 })
+
+function dispatchPointer(
+  target: Document | Element | Node | Window,
+  type: string,
+  clientX: number,
+  clientY: number
+): void {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    buttons: type === 'pointerup' ? 0 : 1,
+    clientX,
+    clientY
+  })
+  Object.defineProperty(event, 'pointerId', { value: 1 })
+  Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+  Object.defineProperty(event, 'isPrimary', { value: true })
+  fireEvent(target, event)
+}

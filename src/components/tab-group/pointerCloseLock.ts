@@ -66,6 +66,17 @@ export function usePointerCloseLock({
     }
   }, [enabled, normalTabCount])
 
+  useEffect(() => {
+    if (!enabled || state.lockedWidth === null || typeof window === 'undefined') return
+    const handleResize = () => {
+      setState((prev) => releasePointerCloseLock(prev))
+    }
+    window.addEventListener('resize', handleResize)
+    return () => {
+      window.removeEventListener('resize', handleResize)
+    }
+  }, [enabled, state.lockedWidth])
+
   return {
     lockedWidth: enabled ? state.lockedWidth : null,
     isLocked: enabled && state.lockedWidth !== null,

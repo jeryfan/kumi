@@ -10,12 +10,14 @@ export interface MenuItemsRendererProps {
   readonly items: readonly AdapterMenuItem[]
   readonly portalTarget: Exclude<AdapterPortalContainer, null> | undefined
   readonly unstyled: boolean
+  readonly portalDir?: 'rtl'
 }
 
 export function renderAdapterMenuItems({
   items,
   portalTarget,
-  unstyled
+  unstyled,
+  portalDir
 }: MenuItemsRendererProps): ReactNode {
   const hasAnyIcon = items.some((item) => item.type !== 'separator' && item.icon !== undefined)
 
@@ -52,6 +54,7 @@ export function renderAdapterMenuItems({
             <Menu.Positioner
               positionMethod="fixed"
               sideOffset={4}
+              dir={portalDir}
               data-kumi-scope={unstyled ? undefined : ''}
               className={cx(!unstyled && 'kumi-menu-positioner') || undefined}
             >
@@ -59,7 +62,8 @@ export function renderAdapterMenuItems({
                 {renderAdapterMenuItems({
                   items: item.items,
                   portalTarget,
-                  unstyled
+                  unstyled,
+                  portalDir
                 })}
               </Menu.Popup>
             </Menu.Positioner>

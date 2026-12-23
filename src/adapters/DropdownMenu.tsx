@@ -2,8 +2,9 @@
 import { Menu } from '@base-ui/react/menu'
 import type { ReactElement, ReactNode } from 'react'
 import { cx } from '../utils/index.js'
+import { useAdapterDirection } from './Direction.js'
 import { renderAdapterMenuItems } from './MenuItems.js'
-import type { AdapterMenuItem } from './menuTypes.js'
+import type { AdapterFocusTarget, AdapterMenuItem } from './menuTypes.js'
 import {
   resolveAdapterPortalTarget,
   useAdapterPortalContainer,
@@ -14,6 +15,7 @@ export interface DropdownMenuAdapterProps {
   readonly trigger: ReactElement
   readonly items?: readonly AdapterMenuItem[]
   readonly children?: ReactNode
+  readonly disabled?: boolean
   readonly open?: boolean
   readonly defaultOpen?: boolean
   readonly onOpenChange?: (open: boolean) => void
@@ -21,6 +23,7 @@ export interface DropdownMenuAdapterProps {
   readonly side?: 'top' | 'bottom' | 'left' | 'right' | 'inline-start' | 'inline-end'
   readonly align?: 'start' | 'center' | 'end'
   readonly sideOffset?: number
+  readonly finalFocus?: AdapterFocusTarget
   readonly container?: AdapterPortalContainer
   readonly unstyled?: boolean
   readonly popupClassName?: string
@@ -32,6 +35,7 @@ export function DropdownMenuAdapter({
   trigger,
   items,
   children,
+  disabled = false,
   open,
   defaultOpen,
   onOpenChange,
@@ -39,21 +43,26 @@ export function DropdownMenuAdapter({
   side = 'bottom',
   align = 'end',
   sideOffset = 6,
+  finalFocus,
   container,
   unstyled = false,
   popupClassName,
   positionerClassName,
   ariaLabel
 }: DropdownMenuAdapterProps): ReactNode {
+  const adapterDir = useAdapterDirection()
+  const portalDir = adapterDir === 'rtl' ? 'rtl' : undefined
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
 
   const hasItems = Boolean(items && items.length > 0)
   const hasChildren = children !== undefined && children !== null && children !== false
   const canRenderPortal = hasItems || hasChildren
+  const effectiveDisabled = disabled || (open === undefined && !canRenderPortal)
 
   return (
     <Menu.Root
+      disabled={effectiveDisabled}
       open={open}
       defaultOpen={defaultOpen}
       modal={modal}
@@ -69,14 +78,18 @@ export function DropdownMenuAdapter({
             side={side}
             align={align}
             sideOffset={sideOffset}
+            dir={portalDir}
             data-kumi-scope={unstyled ? undefined : ''}
             className={cx(!unstyled && 'kumi-menu-positioner', positionerClassName) || undefined}
           >
             <Menu.Popup
+              finalFocus={finalFocus}
               aria-label={ariaLabel}
               className={cx(!unstyled && 'kumi-menu-popup', popupClassName) || undefined}
             >
-              {hasItems && items ? renderAdapterMenuItems({ items, portalTarget, unstyled }) : null}
+              {hasItems && items
+                ? renderAdapterMenuItems({ items, portalTarget, unstyled, portalDir })
+                : null}
               {children}
             </Menu.Popup>
           </Menu.Positioner>

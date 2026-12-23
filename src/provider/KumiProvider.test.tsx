@@ -132,4 +132,23 @@ describe('KumiProvider', () => {
     expect(container.querySelectorAll('[data-kumi-portal-host]').length).toBe(2)
     expect(screen.getByTestId('nested-portal-synced').textContent).toBe('yes')
   })
+
+  it('does not spawn an extra portal host for benign nested data attributes like data-testid, but does for data-kumi-* overrides', () => {
+    const { container } = render(
+      <KumiProvider>
+        <KumiProvider data-testid="benign-nested" data-analytics="home">
+          <ContextProbe testIdPrefix="benign-" />
+        </KumiProvider>
+        <KumiProvider data-kumi-surface="elevated">
+          <ContextProbe testIdPrefix="scoped-" />
+        </KumiProvider>
+      </KumiProvider>
+    )
+
+    // Root provider + data-kumi-* override = 2 hosts; benign data-testid nested provider reuses root host.
+    expect(container.querySelectorAll('[data-kumi-portal-host]').length).toBe(2)
+    expect(screen.getByTestId('benign-nested').querySelector('[data-kumi-portal-host]')).toBeNull()
+    expect(screen.getByTestId('benign-portal-synced').textContent).toBe('yes')
+    expect(screen.getByTestId('scoped-portal-synced').textContent).toBe('yes')
+  })
 })

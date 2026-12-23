@@ -97,6 +97,7 @@ export interface PanelDropTarget {
   readonly targetPanelId: string | null
   readonly zone: PanelDropZone
   readonly previewRect: DOMRectReadOnly
+  readonly targetPanelRect?: DOMRectReadOnly
 }
 
 export interface PanelGroupLabels {

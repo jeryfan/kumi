@@ -8,12 +8,16 @@ import type { ActivePanelDrag } from './usePanelDrag.js'
 export interface DockOverlayProps {
   readonly dragState: ActivePanelDrag | null
   readonly externalDropTarget: PanelDropTarget | null
-  readonly targetPanelRect: DOMRect | null
+  readonly targetPanelRect: DOMRectReadOnly | null
   readonly unstyled: boolean
   readonly className?: string
 }
 
 const COMPASS_ZONES: readonly PanelDropZone[] = ['top', 'left', 'center', 'right', 'bottom']
+const DRAG_GHOST_OFFSET_PX = 12
+const DRAG_GHOST_MAX_WIDTH_PX = 220
+const DRAG_GHOST_EST_HEIGHT_PX = 32
+const VIEWPORT_MARGIN_PX = 8
 
 export function DockOverlay({
   dragState,
@@ -28,6 +32,27 @@ export function DockOverlay({
   if (!activePointerDrag && !dropTarget) {
     return null
   }
+
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 720
+  const ghostLeft = activePointerDrag
+    ? Math.max(
+        VIEWPORT_MARGIN_PX,
+        Math.min(
+          activePointerDrag.currentX + DRAG_GHOST_OFFSET_PX,
+          Math.max(VIEWPORT_MARGIN_PX, viewportW - DRAG_GHOST_MAX_WIDTH_PX - VIEWPORT_MARGIN_PX)
+        )
+      )
+    : 0
+  const ghostTop = activePointerDrag
+    ? Math.max(
+        VIEWPORT_MARGIN_PX,
+        Math.min(
+          activePointerDrag.currentY + DRAG_GHOST_OFFSET_PX,
+          Math.max(VIEWPORT_MARGIN_PX, viewportH - DRAG_GHOST_EST_HEIGHT_PX - VIEWPORT_MARGIN_PX)
+        )
+      )
+    : 0
 
   return (
     <PortalAdapter unstyled={unstyled}>
@@ -90,8 +115,8 @@ export function DockOverlay({
             data-slot="drag-ghost"
             className={cx(!unstyled && 'kumi-panel-drag-ghost') || undefined}
             style={{
-              left: `${activePointerDrag.currentX + 12}px`,
-              top: `${activePointerDrag.currentY + 12}px`
+              left: `${ghostLeft}px`,
+              top: `${ghostTop}px`
             }}
           >
             {activePointerDrag.item.icon ? (

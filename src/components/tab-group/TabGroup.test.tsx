@@ -660,10 +660,11 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
       </KumiProvider>
     )
 
-    // Hover preview renders inside PortalAdapter.
+    // Hover preview renders inside PortalAdapter after hover delay.
     const alphaTab = screen.getByRole('tab', { name: /Alpha File/ })
     fireEvent.mouseEnter(alphaTab)
-    const hoverCard = screen.getByTestId('preview-card')
+    expect(screen.queryByTestId('preview-card')).toBeNull()
+    const hoverCard = await waitFor(() => screen.getByTestId('preview-card'))
     expect(hoverCard.textContent).toBe('Preview: Alpha File')
     const tooltipEl = hoverCard.closest('[role="tooltip"]')
     expect(tooltipEl?.id).toBeTruthy()
@@ -672,7 +673,7 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     expect(screen.queryByTestId('preview-card')).toBeNull()
     expect(alphaTab.getAttribute('aria-describedby')).toBeNull()
 
-    // Focus opens hover preview, Escape closes it, and blur closes it.
+    // Focus opens hover preview immediately (0ms), Escape closes it, and blur closes it.
     fireEvent.focus(alphaTab)
     expect(screen.getByTestId('preview-card').textContent).toBe('Preview: Alpha File')
     fireEvent.keyDown(alphaTab, { key: 'Escape' })
@@ -683,11 +684,13 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     fireEvent.blur(alphaTab)
     expect(screen.queryByTestId('preview-card')).toBeNull()
 
-    // Overflow dropdown trigger appears and supports search + close + activate.
+    // Overflow popover dialog appears and supports listbox search + close + activate.
     const overflowBtn = screen.getByRole('button', { name: 'All Tabs' })
     fireEvent.click(overflowBtn)
 
     const searchInput = await screen.findByPlaceholderText('Filter tabs...')
+    expect(screen.getByRole('dialog', { name: 'All Tabs' })).toBeTruthy()
+    expect(screen.getByRole('listbox', { name: 'All Tabs' })).toBeTruthy()
     fireEvent.change(searchInput, { target: { value: 'zzz' } })
     expect(screen.getByText('No matching tabs')).toBeTruthy()
 
@@ -702,7 +705,7 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     })
 
     fireEvent.change(searchInput, { target: { value: 'Gamma' } })
-    const selectGamma = screen.getByRole('button', { name: /^Gamma File/ })
+    const selectGamma = screen.getByRole('option', { name: /^Gamma File/ })
     fireEvent.click(selectGamma)
     expect(controller.getSnapshot().activeId).toBe('t3')
 
@@ -1356,17 +1359,18 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
       })
 
       fireEvent.scroll(listEl)
-      expect(container.querySelector('[data-slot="scroll-end"]')).toBeNull()
       const scrollStartBtn = screen.getByRole('button', { name: 'Scroll to previous tabs' })
+      const scrollEndBtn = screen.getByRole('button', { name: 'Scroll to next tabs' })
+      // Both scroll buttons remain mounted during overflow (with disabled state at boundary) to prevent layout jumps
+      expect((scrollStartBtn as HTMLButtonElement).disabled).toBe(false) // Why: narrowing button element for disabled check in test.
+      expect((scrollEndBtn as HTMLButtonElement).disabled).toBe(true) // Why: narrowing button element for disabled check in test.
 
       scrollIntoViewMock.mockClear()
       fireEvent.click(scrollStartBtn)
       expect(mockScrollLeft).toBeLessThan(400)
 
-      // Mounting the trailing scroll-end arrow shrinks the tablist and triggers ResizeObserver;
-      // this must NOT snap scroll position back to the active tab via scrollIntoView.
-      const scrollEndBtn = screen.getByRole('button', { name: 'Scroll to next tabs' })
-      expect(scrollEndBtn).toBeTruthy()
+      // Enabling scroll-end and triggering ResizeObserver must NOT snap scroll position back via scrollIntoView.
+      expect((scrollEndBtn as HTMLButtonElement).disabled).toBe(false) // Why: narrowing button element for disabled check in test.
       expect(resizeCallback).not.toBeNull()
       const observerStub: ResizeObserver = {
         observe: () => {},
@@ -1422,5 +1426,287 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
 
     expect(nonClosableController.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['locked'])
     expect(nonClosableController.getSnapshot().activeId).toBe('locked')
+  })
+
+  it('keeps rename input mounted and focused after triggering Rename from dropdown menu (microtask focus guard)', async () => {
+    const onRename = vi.fn()
+    const { container } = render(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 't1', title: 'Draft', renameable: true }]}
+          activeId="t1"
+          tabAction="menu"
+          onRename={onRename}
+        />
+      </KumiProvider>
+    )
+
+    const tab = screen.getByRole('tab', { name: 'Draft' })
+    tab.focus()
+    const actionBtn = container.querySelector<HTMLButtonElement>('[data-slot="tabAction"]')
+    expect(actionBtn).not.toBeNull()
+    if (actionBtn) {
+      actionBtn.focus()
+      fireEvent.click(actionBtn)
+    }
+
+    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' })
+    fireEvent.click(renameItem)
+
+    // Flush microtasks + macrotask where Base UI FloatingFocusManager would restore focus to trigger
+    await act(async () => {
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    const renameInput = container.querySelector<HTMLInputElement>('[data-slot="rename-input"]')
+    expect(renameInput).not.toBeNull()
+    expect(document.activeElement).toBe(renameInput)
+    if (renameInput) {
+      fireEvent.change(renameInput, { target: { value: 'Final Title' } })
+      fireEvent.keyDown(renameInput, { key: 'Enter' })
+    }
+    expect(onRename).toHaveBeenCalledWith('t1', 'Final Title')
+  })
+
+  it('restores focus to tab on Shift+F10 menu Escape and focuses rename input when Rename is chosen', async () => {
+    const onRename = vi.fn()
+    const { container } = render(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 't1', title: 'Notes', renameable: true }]}
+          activeId="t1"
+          onRename={onRename}
+        />
+      </KumiProvider>
+    )
+
+    const tab = screen.getByRole('tab', { name: 'Notes' })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: 'F10', shiftKey: true })
+
+    const menu = await screen.findByRole('menu', { name: 'Tab Actions' })
+    expect(menu).toBeTruthy()
+    fireEvent.keyDown(menu, { key: 'Escape' })
+
+    await act(async () => {
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(tab)
+
+    // Re-open via Shift+F10 and choose Rename -> focus stays on rename input
+    fireEvent.keyDown(tab, { key: 'F10', shiftKey: true })
+    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' })
+    fireEvent.click(renameItem)
+    await act(async () => {
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    const renameInput = container.querySelector<HTMLInputElement>('[data-slot="rename-input"]')
+    expect(renameInput).not.toBeNull()
+    expect(document.activeElement).toBe(renameInput)
+  })
+
+  it('supports overflow popover keyboard nav without hijacking Home/End in search input', async () => {
+    const scrollWidthSpy = vi
+      .spyOn(HTMLDivElement.prototype, 'scrollWidth', 'get')
+      .mockReturnValue(800)
+    const clientWidthSpy = vi
+      .spyOn(HTMLDivElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(240)
+
+    try {
+      render(
+        <KumiProvider>
+          <TabGroup
+            items={[
+              { id: 't1', title: 'Alpha' },
+              { id: 't2', title: 'Beta' },
+              { id: 't3', title: 'Gamma' }
+            ]}
+            activeId="t1"
+          />
+        </KumiProvider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'All Tabs' }))
+      const searchInput = await screen.findByPlaceholderText('Filter tabs...')
+      await waitFor(() => {
+        expect(document.activeElement).toBe(searchInput)
+      })
+
+      // Home/End inside search input must NOT be prevented or steal focus
+      const homeEvt = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })
+      searchInput.dispatchEvent(homeEvt)
+      expect(homeEvt.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(searchInput)
+
+      const endEvt = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
+      searchInput.dispatchEvent(endEvt)
+      expect(endEvt.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(searchInput)
+
+      // ArrowDown from search moves directly to first option; ArrowUp returns to search
+      const options = screen.getAllByRole('option')
+      expect(options).toHaveLength(3)
+      expect(options[0]?.getAttribute('aria-selected')).toBe('true')
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(options[0])
+
+      if (options[0]) {
+        fireEvent.keyDown(options[0], { key: 'End' })
+        expect(document.activeElement).toBe(options[2])
+      }
+      if (options[2]) {
+        fireEvent.keyDown(options[2], { key: 'Home' })
+        expect(document.activeElement).toBe(options[0])
+      }
+      if (options[0]) {
+        fireEvent.keyDown(options[0], { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(searchInput)
+      }
+
+      // ArrowUp from search jumps to last option
+      fireEvent.keyDown(searchInput, { key: 'ArrowUp' })
+      expect(document.activeElement).toBe(options[2])
+    } finally {
+      scrollWidthSpy.mockRestore()
+      clientWidthSpy.mockRestore()
+    }
+  })
+
+  it('passes boundary horizontal wheel events through without preventDefault', () => {
+    render(
+      <TabGroup
+        items={[
+          { id: 'a', title: 'Alpha' },
+          { id: 'b', title: 'Beta' }
+        ]}
+      />
+    )
+    const tablist = screen.getByRole('tablist')
+    const swSpy = vi.spyOn(tablist, 'scrollWidth', 'get').mockReturnValue(600)
+    const cwSpy = vi.spyOn(tablist, 'clientWidth', 'get').mockReturnValue(200)
+    try {
+      // At start boundary (scrollLeft = 0), scrolling backward must NOT preventDefault
+      tablist.scrollLeft = 0
+      const startEvt = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: -60,
+        deltaX: 0
+      })
+      tablist.dispatchEvent(startEvt)
+      expect(startEvt.defaultPrevented).toBe(false)
+      expect(tablist.scrollLeft).toBe(0)
+
+      // Scrolling forward when room exists consumes the wheel event
+      const midEvt = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 60,
+        deltaX: 0
+      })
+      tablist.dispatchEvent(midEvt)
+      expect(midEvt.defaultPrevented).toBe(true)
+      expect(tablist.scrollLeft).toBe(60)
+
+      // At end boundary (scrollLeft = 400), scrolling further forward must NOT preventDefault
+      tablist.scrollLeft = 400
+      const endEvt = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 60,
+        deltaX: 0
+      })
+      tablist.dispatchEvent(endEvt)
+      expect(endEvt.defaultPrevented).toBe(false)
+      expect(tablist.scrollLeft).toBe(400)
+    } finally {
+      swSpy.mockRestore()
+      cwSpy.mockRestore()
+    }
+  })
+
+  it('aligns hover preview from rect.right in RTL and dismisses on tablist scroll, window resize, and window blur', () => {
+    render(
+      <KumiProvider dir="rtl">
+        <TabGroup
+          items={[{ id: 't1', title: 'RTL Tab', status: 'running' }]}
+          activeId="t1"
+          renderHoverPreview={(tab) => <div data-testid="rtl-preview">{tab.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    // Status indicator exposes role="img" with accessible label
+    expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy()
+
+    const tab = screen.getByRole('tab', { name: /RTL Tab/ })
+    vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(new DOMRect(400, 10, 120, 32))
+
+    fireEvent.focus(tab)
+    const tooltip = screen.getByTestId('rtl-preview').closest('[role="tooltip"]')
+    expect(tooltip).not.toBeNull()
+    // rect.right = 520, previewW = 240 => left = 280px
+    expect((tooltip as HTMLElement).style.left).toBe('280px') // Why: asserting fixed tooltip horizontal alignment in test.
+
+    // Tablist scroll dismisses preview
+    fireEvent.scroll(screen.getByRole('tablist'))
+    expect(screen.queryByTestId('rtl-preview')).toBeNull()
+
+    // Window resize dismisses preview
+    fireEvent.focus(tab)
+    expect(screen.getByTestId('rtl-preview')).toBeTruthy()
+    fireEvent(window, new Event('resize'))
+    expect(screen.queryByTestId('rtl-preview')).toBeNull()
+
+    // Window blur dismisses preview
+    fireEvent.focus(tab)
+    expect(screen.getByTestId('rtl-preview')).toBeTruthy()
+    fireEvent(window, new Event('blur'))
+    expect(screen.queryByTestId('rtl-preview')).toBeNull()
+  })
+
+  it('releases pointer close lock when onBeforeClose rejects or window resizes', async () => {
+    let allowClose = false
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'One' },
+        { id: 't2', title: 'Two' },
+        { id: 't3', title: 'Three' }
+      ],
+      initialActiveId: 't1',
+      onBeforeClose: () => allowClose
+    })
+
+    const { container } = render(<TabGroup controller={controller} overflowMode="shrink" />)
+    const tab1 = screen.getByRole('tab', { name: 'One' })
+    vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 150, 36))
+
+    // Rejected close must release lock
+    fireEvent.click(screen.getByRole('button', { name: 'Close One' }), { detail: 1 })
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="bar"]')?.hasAttribute('data-close-locked')).toBe(
+        false
+      )
+    })
+
+    // Accepted close locks width, then window resize releases lock
+    allowClose = true
+    fireEvent.click(screen.getByRole('button', { name: 'Close One' }), { detail: 1 })
+    await waitFor(() => {
+      expect(controller.getSnapshot().tabs).toHaveLength(2)
+    })
+    expect(container.querySelector('[data-slot="bar"]')?.hasAttribute('data-close-locked')).toBe(
+      true
+    )
+
+    fireEvent(window, new Event('resize'))
+    expect(container.querySelector('[data-slot="bar"]')?.hasAttribute('data-close-locked')).toBe(
+      false
+    )
   })
 })

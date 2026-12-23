@@ -19,14 +19,13 @@ export interface ScrollOffset {
 }
 
 export interface PortalHostRegistry {
-  subscribe(listener: () => void): () => void
-  getVersion(): number
+  subscribeItem(itemId: string, listener: () => void): () => void
+  getItemVersion(itemId: string): number
   mountHost(itemId: string, el: HTMLElement): void
   unmountHost(itemId: string, el: HTMLElement): void
   getHost(itemId: string): HTMLElement | null
   setParkingHost(el: HTMLElement | null): void
   getParkingHost(): HTMLElement | null
-  getOrCreateItemContainer(itemId: string, unstyled: boolean): HTMLDivElement | null
   attachItemContainer(itemId: string, container: HTMLDivElement): void
   releaseItemContainer(itemId: string, container: HTMLDivElement): void
   saveScroll(itemId: string, top: number, left: number): void
@@ -62,13 +61,15 @@ export function createPortalHostRegistry(): PortalHostRegistry {
   const hosts = new Map<string, HTMLElement>()
   const itemContainers = new Map<string, HTMLDivElement>()
   const scrollOffsets = new Map<string, ScrollOffset>()
-  const listeners = new Set<() => void>()
+  const itemListeners = new Map<string, Set<() => void>>()
+  const itemVersions = new Map<string, number>()
   let parkingHost: HTMLElement | null = null
-  let version = 0
 
-  const notify = (): void => {
-    version += 1
-    for (const listener of listeners) {
+  const notifyItem = (itemId: string): void => {
+    itemVersions.set(itemId, (itemVersions.get(itemId) ?? 0) + 1)
+    const listenersForItem = itemListeners.get(itemId)
+    if (!listenersForItem) return
+    for (const listener of listenersForItem) {
       listener()
     }
   }
@@ -90,15 +91,25 @@ export function createPortalHostRegistry(): PortalHostRegistry {
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener)
+    subscribeItem(itemId, listener) {
+      let set = itemListeners.get(itemId)
+      if (!set) {
+        set = new Set()
+        itemListeners.set(itemId, set)
+      }
+      set.add(listener)
       return () => {
-        listeners.delete(listener)
+        const current = itemListeners.get(itemId)
+        if (!current) return
+        current.delete(listener)
+        if (current.size === 0) {
+          itemListeners.delete(itemId)
+        }
       }
     },
 
-    getVersion() {
-      return version
+    getItemVersion(itemId) {
+      return itemVersions.get(itemId) ?? 0
     },
 
     mountHost(itemId, el) {
@@ -109,7 +120,7 @@ export function createPortalHostRegistry(): PortalHostRegistry {
       if (container) {
         attachContainer(itemId, container)
       }
-      notify()
+      notifyItem(itemId)
     },
 
     unmountHost(itemId, el) {
@@ -120,7 +131,7 @@ export function createPortalHostRegistry(): PortalHostRegistry {
       if (container && parkingHost && container.parentNode === el) {
         parkingHost.appendChild(container)
       }
-      notify()
+      notifyItem(itemId)
     },
 
     getHost(itemId) {
@@ -130,33 +141,27 @@ export function createPortalHostRegistry(): PortalHostRegistry {
     setParkingHost(el) {
       if (parkingHost === el) return
       parkingHost = el
+      const parkedItemIds = new Set<string>()
       if (parkingHost) {
         for (const [itemId, container] of itemContainers.entries()) {
           if (!hosts.has(itemId) && container.parentNode !== parkingHost) {
             parkingHost.appendChild(container)
+            parkedItemIds.add(itemId)
           }
         }
       }
-      notify()
+      for (const itemId of itemListeners.keys()) {
+        if (!hosts.has(itemId)) {
+          parkedItemIds.add(itemId)
+        }
+      }
+      for (const itemId of parkedItemIds) {
+        notifyItem(itemId)
+      }
     },
 
     getParkingHost() {
       return parkingHost
-    },
-
-    getOrCreateItemContainer(itemId, unstyled) {
-      const existing = itemContainers.get(itemId)
-      if (existing) {
-        existing.className = cx(!unstyled && 'kumi-panel-portal-item')
-        return existing
-      }
-      if (typeof document === 'undefined') return null
-      const container = document.createElement('div')
-      container.setAttribute('data-slot', 'panel-portal-item')
-      container.setAttribute('data-panel-item-id', itemId)
-      container.className = cx(!unstyled && 'kumi-panel-portal-item')
-      itemContainers.set(itemId, container)
-      return container
     },
 
     attachItemContainer(itemId, container) {
@@ -242,11 +247,26 @@ function PortalEntry({
   renderItem,
   onActivatePanel
 }: PortalEntryProps): ReactNode {
-  useSyncExternalStore(registry.subscribe, registry.getVersion, registry.getVersion)
+  const subscribe = useCallback(
+    (listener: () => void) => registry.subscribeItem(entry.item.id, listener),
+    [entry.item.id, registry]
+  )
+  const getItemVersion = useCallback(
+    () => registry.getItemVersion(entry.item.id),
+    [entry.item.id, registry]
+  )
+  useSyncExternalStore(subscribe, getItemVersion, getItemVersion)
 
-  // Stable per-item container created outside render ensures React's createPortal NEVER sees a
-  // changed containerInfo, guaranteeing zero unmount/remount while reparenting live DOM.
-  const [stableContainer, setStableContainer] = useState<HTMLDivElement | null>(null)
+  // Stable per-item container initialized once (behind hydrated client gate) so React's createPortal
+  // NEVER sees a changed containerInfo across layout reparents, StrictMode, or <Activity> effect remounts.
+  const [stableContainer] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === 'undefined') return null
+    const container = document.createElement('div')
+    container.setAttribute('data-slot', 'panel-portal-item')
+    container.setAttribute('data-panel-item-id', entry.item.id)
+    container.className = cx(!unstyled && 'kumi-panel-portal-item')
+    return container
+  })
   const hostEl = registry.getHost(entry.item.id)
   const parkingEl = registry.getParkingHost()
 
@@ -258,15 +278,8 @@ function PortalEntry({
   }, [entry.panel.id])
 
   useLayoutEffect(() => {
-    const container = registry.getOrCreateItemContainer(entry.item.id, unstyled)
-    if (!container) return
-    container.className = cx(!unstyled && 'kumi-panel-portal-item')
-    registry.attachItemContainer(entry.item.id, container)
-    setStableContainer((prev) => (prev === container ? prev : container))
-  }, [entry.item.id, registry, unstyled])
-
-  useLayoutEffect(() => {
     if (!stableContainer) return
+    stableContainer.className = cx(!unstyled && 'kumi-panel-portal-item')
     registry.attachItemContainer(entry.item.id, stableContainer)
     if (hostEl) {
       const saved = registry.getScroll(entry.item.id)
@@ -279,7 +292,7 @@ function PortalEntry({
         }
       }
     }
-  }, [entry.item.id, hostEl, parkingEl, registry, stableContainer])
+  }, [entry.item.id, hostEl, parkingEl, registry, stableContainer, unstyled])
 
   useEffect(() => {
     if (!stableContainer) return undefined

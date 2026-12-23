@@ -1,5 +1,10 @@
 // Internal L1 structurally compatible menu item types (private — never export publicly or import L2).
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
+
+export type AdapterFocusTarget =
+  | boolean
+  | RefObject<HTMLElement | null>
+  | (() => boolean | HTMLElement | null | void)
 
 export interface AdapterMenuActionItem {
   readonly type?: 'item'

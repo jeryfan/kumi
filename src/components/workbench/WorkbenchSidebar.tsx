@@ -118,7 +118,7 @@ export function WorkbenchSidebar({
     }
   }, [releaseDragCapture])
 
-  // Pressing Escape during an active pointer resize cancels the drag and restores startWidth.
+  // Pressing Escape or losing window focus during an active pointer resize cancels and restores startWidth.
   useEffect(() => {
     if (!resizing) return
     const handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -132,15 +132,25 @@ export function WorkbenchSidebar({
       releaseDragCapture(resizeHandleRef.current, drag.pointerId)
       commitWidthRef.current(drag.startWidth)
     }
+    const handleWindowBlur = () => {
+      const drag = dragStateRef.current
+      if (!drag) return
+      dragStateRef.current = null
+      setResizing(false)
+      releaseDragCapture(resizeHandleRef.current, drag.pointerId)
+      commitWidthRef.current(drag.startWidth)
+    }
     window.addEventListener('keydown', handleWindowKeyDown, true)
+    window.addEventListener('blur', handleWindowBlur)
     return () => {
       window.removeEventListener('keydown', handleWindowKeyDown, true)
+      window.removeEventListener('blur', handleWindowBlur)
     }
   }, [releaseDragCapture, resizing])
 
   const handleResizePointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      if (!resizable || event.button !== 0) return
+      if (!resizable || event.button !== 0 || dragStateRef.current !== null) return
       event.preventDefault()
       const isRtl = isElementRtl(event.currentTarget, dir)
 
@@ -164,10 +174,16 @@ export function WorkbenchSidebar({
     (event: PointerEvent<HTMLDivElement>) => {
       const drag = dragStateRef.current
       if (!drag || drag.pointerId !== event.pointerId) return
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        dragStateRef.current = null
+        setResizing(false)
+        releaseDragCapture(event.currentTarget, event.pointerId)
+        return
+      }
       const delta = (event.clientX - drag.startX) * drag.dirMultiplier
       commitWidth(drag.startWidth + delta)
     },
-    [commitWidth]
+    [commitWidth, releaseDragCapture]
   )
 
   const finishResize = useCallback(
@@ -232,6 +248,7 @@ export function WorkbenchSidebar({
       {...rest}
       ref={ref}
       hidden={!isOpen}
+      inert={!isOpen || undefined}
       aria-label={rest['aria-label'] ?? ariaLabel}
       data-kumi-scope={unstyled ? undefined : ''}
       data-slot="sidebar"
@@ -290,6 +307,7 @@ export function WorkbenchSidebar({
           onPointerMove={handleResizePointerMove}
           onPointerUp={finishResize}
           onPointerCancel={handleResizePointerCancel}
+          onLostPointerCapture={finishResize}
           onKeyDown={handleResizeKeyDown}
           onDoubleClick={() => {
             commitWidth(defaultWidth)

@@ -10,6 +10,7 @@ import { DEFAULT_PANEL_GROUP_LABELS } from './index.js'
 import { Panel } from './Panel.js'
 import { PanelGroup } from './PanelGroup.js'
 import { PanelHandle } from './PanelHandle.js'
+import { createPortalHostRegistry } from './PanelPortalPool.js'
 import { createPanelRegistry } from './registry.js'
 import { collectLeaves } from './tree.js'
 import type { PanelGroupClassNames, PanelLeafNode } from './types.js'
@@ -1568,5 +1569,255 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
     expect(sidebarPanel?.hasAttribute('data-collapsed-empty')).toBe(true)
     expect(sidebarBody?.hasAttribute('inert')).toBe(true)
     expect(sidebarBody?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('guards PanelHandle against pointer re-entry, cancels on window blur, and finishes on lostpointercapture / buttons===0', () => {
+    const onSizesChange = vi.fn()
+    render(
+      <PanelGroup
+        orientation="horizontal"
+        defaultSizes={[40, 60]}
+        onSizesChange={onSizesChange}
+        data-testid="guard-group"
+      >
+        <Panel id="p1" collapsible minSize="20%" collapsedSize="0%" collapseThreshold="10%">
+          <div>One</div>
+        </Panel>
+        <PanelHandle data-testid="guard-handle" />
+        <Panel id="p2">
+          <div>Two</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    const root = screen.getByTestId('guard-group')
+    const handle = screen.getByTestId('guard-handle')
+    mockRect(root, { left: 0, top: 0, width: 1000, height: 400 })
+
+    // Start drag with pointer 1; second pointerDown (pointer 2) must be ignored
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 400, clientY: 100 })
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 600, clientY: 100 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 550,
+      clientY: 100
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('55')
+
+    // Window blur cancels active resize and restores initial size (40)
+    fireEvent(window, new Event('blur'))
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('40')
+
+    // Mouse pointerMove with buttons === 0 finishes drag cleanly
+    fireEvent.pointerDown(handle, { pointerId: 3, button: 0, clientX: 400, clientY: 100 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 520,
+      clientY: 100
+    })
+    fireEvent.pointerMove(handle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 580,
+      clientY: 100
+    })
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('52')
+
+    // onLostPointerCapture ends drag cleanly
+    fireEvent.pointerDown(handle, { pointerId: 4, button: 0, clientX: 520, clientY: 100 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 4,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 600,
+      clientY: 100
+    })
+    expect(root.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.lostPointerCapture(handle, { pointerId: 4 })
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+  })
+
+  it('ignores hidden dialogs on Escape and yields Escape priority to inner maximized descendants', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'root',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          { type: 'leaf', id: 'p1', activeItemId: 'i1', items: [{ id: 'i1', title: 'One' }] },
+          { type: 'leaf', id: 'p2', activeItemId: 'i2', items: [{ id: 'i2', title: 'Two' }] }
+        ]
+      }
+    })
+    ctrl.maximizePanel('p1')
+
+    function Host({ innerMaximized }: { readonly innerMaximized: boolean }): ReactNode {
+      return (
+        <div>
+          <div role="dialog" hidden>
+            Hidden Dialog
+          </div>
+          <PanelGroup
+            controller={ctrl}
+            renderContent={({ item }) => (
+              <div data-maximized={item.id === 'i1' && innerMaximized ? '' : undefined}>
+                {item.title}
+              </div>
+            )}
+          />
+        </div>
+      )
+    }
+
+    const { rerender } = render(<Host innerMaximized />)
+
+    // While inner descendant has [data-maximized], outer PanelGroup must NOT unmaximize on Escape
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(ctrl.getSnapshot().maximizedPanelId).toBe('p1')
+
+    // Once inner descendant clears [data-maximized], hidden dialog must NOT block Escape
+    rerender(<Host innerMaximized={false} />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+  })
+
+  it('isolates PortalHostRegistry subscriptions per itemId without global fan-out', () => {
+    const registry = createPortalHostRegistry()
+    const listenerA = vi.fn()
+    const listenerB = vi.fn()
+    const unsubA = registry.subscribeItem('item-a', listenerA)
+    const unsubB = registry.subscribeItem('item-b', listenerB)
+
+    const hostA = document.createElement('div')
+    const hostB = document.createElement('div')
+
+    registry.mountHost('item-a', hostA)
+    expect(listenerA).toHaveBeenCalledTimes(1)
+    expect(listenerB).toHaveBeenCalledTimes(0)
+
+    registry.mountHost('item-b', hostB)
+    expect(listenerA).toHaveBeenCalledTimes(1)
+    expect(listenerB).toHaveBeenCalledTimes(1)
+
+    registry.unmountHost('item-b', hostB)
+    expect(listenerA).toHaveBeenCalledTimes(1)
+    expect(listenerB).toHaveBeenCalledTimes(2)
+
+    unsubA()
+    unsubB()
+  })
+
+  it('passes boundary wheel events in PanelHeader, scrolls focused grouped tab into view, exposes role="img" status, and clamps DockOverlay ghost', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'grouped',
+        activeItemId: 'a',
+        items: [
+          { id: 'a', title: 'Alpha', status: 'running' },
+          { id: 'b', title: 'Beta', status: 'error' }
+        ]
+      }
+    })
+
+    const scrollIntoViewMock = vi.fn()
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock
+
+    try {
+      const { container } = render(
+        <KumiProvider>
+          <PanelGroup
+            controller={ctrl}
+            headerMode="always"
+            renderContent={({ item }) => <div>{item.title}</div>}
+          />
+          <DockOverlay
+            dragState={{
+              kind: 'item',
+              fromPanelId: 'grouped',
+              panel: {
+                type: 'leaf',
+                id: 'grouped',
+                activeItemId: 'a',
+                items: [{ id: 'a', title: 'Alpha' }]
+              },
+              item: { id: 'a', title: 'Alpha' },
+              pointerId: 1,
+              startX: 100,
+              startY: 100,
+              currentX: window.innerWidth + 200,
+              currentY: window.innerHeight + 200,
+              active: true,
+              dropTarget: null,
+              isSelfNoOp: false
+            }}
+            externalDropTarget={null}
+            targetPanelRect={null}
+            unstyled={false}
+          />
+        </KumiProvider>
+      )
+
+      // Status indicators expose role="img" with accessible labels
+      expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy()
+      expect(screen.getByRole('img', { name: 'Error' })).toBeTruthy()
+
+      // Boundary wheel event on grouped panel tabs passes through when scrollLeft does not change
+      const tablist = screen.getByRole('tablist', { name: 'Panel tabs' })
+      const swSpy = vi.spyOn(tablist, 'scrollWidth', 'get').mockReturnValue(600)
+      const cwSpy = vi.spyOn(tablist, 'clientWidth', 'get').mockReturnValue(200)
+      tablist.scrollLeft = 0
+
+      const boundaryEvt = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: -60,
+        deltaX: 0
+      })
+      tablist.dispatchEvent(boundaryEvt)
+      expect(boundaryEvt.defaultPrevented).toBe(false)
+
+      const forwardEvt = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 60,
+        deltaX: 0
+      })
+      tablist.dispatchEvent(forwardEvt)
+      expect(forwardEvt.defaultPrevented).toBe(true)
+      expect(tablist.scrollLeft).toBe(60)
+      swSpy.mockRestore()
+      cwSpy.mockRestore()
+
+      // ArrowRight on grouped tab calls scrollIntoView on newly focused tab
+      const alphaTab = container.querySelector<HTMLElement>(
+        '[data-slot="panel-tab"][data-item-id="a"]'
+      )
+      expect(alphaTab).not.toBeNull()
+      if (alphaTab) {
+        alphaTab.focus()
+        fireEvent.keyDown(alphaTab, { key: 'ArrowRight' })
+      }
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+
+      // DockOverlay drag ghost clamps within viewport bounds
+      const ghost = container.querySelector<HTMLElement>('[data-slot="drag-ghost"]')
+      expect(ghost).not.toBeNull()
+      if (ghost) {
+        expect(Number.parseFloat(ghost.style.left)).toBeLessThanOrEqual(window.innerWidth - 228)
+        expect(Number.parseFloat(ghost.style.top)).toBeLessThanOrEqual(window.innerHeight - 40)
+      }
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView
+    }
   })
 })

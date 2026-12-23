@@ -155,9 +155,17 @@ export function InteractivePanelHandle({
       finishSession(handleElRef.current, session.pointerId)
       cancelCallbackRef.current()
     }
+    const handleWindowBlur = () => {
+      const session = sessionRef.current
+      if (!session) return
+      finishSession(handleElRef.current, session.pointerId)
+      cancelCallbackRef.current()
+    }
     window.addEventListener('keydown', handleWindowKeyDown, true)
+    window.addEventListener('blur', handleWindowBlur)
     return () => {
       window.removeEventListener('keydown', handleWindowKeyDown, true)
+      window.removeEventListener('blur', handleWindowBlur)
     }
   }, [dragging, finishSession])
 
@@ -169,7 +177,9 @@ export function InteractivePanelHandle({
   const handlePointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       handleProps?.onPointerDown?.(event)
-      if (disabled || event.button !== 0 || event.defaultPrevented) return
+      if (disabled || event.button !== 0 || event.defaultPrevented || sessionRef.current !== null) {
+        return
+      }
 
       event.preventDefault()
       const el = event.currentTarget
@@ -198,6 +208,11 @@ export function InteractivePanelHandle({
       handleProps?.onPointerMove?.(event)
       const session = sessionRef.current
       if (!session || event.pointerId !== session.pointerId) return
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        finishSession(event.currentTarget, session.pointerId)
+        onDragEnd()
+        return
+      }
 
       const currentPos = isHorizontal ? event.clientX : event.clientY
       let deltaPx = currentPos - session.startClientPos
@@ -207,7 +222,7 @@ export function InteractivePanelHandle({
       const deltaPercent = (deltaPx / session.containerMainPx) * 100
       onDragMove(deltaPercent)
     },
-    [dir, handleProps, isHorizontal, onDragMove]
+    [dir, finishSession, handleProps, isHorizontal, onDragEnd, onDragMove]
   )
 
   const handlePointerUp = useCallback(
@@ -230,6 +245,17 @@ export function InteractivePanelHandle({
       onDragCancel()
     },
     [finishSession, handleProps, onDragCancel]
+  )
+
+  const handleLostPointerCapture = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      handleProps?.onLostPointerCapture?.(event)
+      const session = sessionRef.current
+      if (!session || event.pointerId !== session.pointerId) return
+      finishSession(event.currentTarget, session.pointerId)
+      onDragEnd()
+    },
+    [finishSession, handleProps, onDragEnd]
   )
 
   const handleDoubleClick = useCallback(
@@ -326,6 +352,7 @@ export function InteractivePanelHandle({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handleLostPointerCapture}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}
     >
@@ -350,6 +377,7 @@ function stripHandledProps(
     onPointerMove: _pm,
     onPointerUp: _pu,
     onPointerCancel: _pc,
+    onLostPointerCapture: _lpc,
     onDoubleClick: _dc,
     onKeyDown: _kd,
     ...rest

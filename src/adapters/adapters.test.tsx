@@ -7,7 +7,9 @@ import {
   ContextMenuAdapter,
   DropdownMenuAdapter,
   ModalOverlayAdapter,
+  PopoverAdapter,
   PortalAdapter,
+  TooltipAdapter,
   type AdapterMenuItem
 } from './index.js'
 
@@ -240,3 +242,117 @@ describe('IconButtonAdapter', () => {
     expect(btn.getAttribute('title')).toBe('Split Right')
   })
 })
+
+describe('Adapter hardening (RTL propagation, detached Portal ref, empty DropdownMenu, PopoverAdapter)', () => {
+  it('falls back to document.body when a previously connected PortalAdapter ref host is detached', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const hostRef = createRef<HTMLElement>()
+    // Why: test simulates imperative DOM host ref lifecycle before and after detachment.
+    ;(hostRef as { current: HTMLElement | null }).current = host
+
+    const { rerender } = render(
+      <PortalAdapter container={hostRef}>
+        <span data-testid="detachable-portal">Portal Content</span>
+      </PortalAdapter>
+    )
+    expect(host.contains(screen.getByTestId('detachable-portal'))).toBe(true)
+
+    host.remove()
+    rerender(
+      <PortalAdapter container={hostRef}>
+        <span data-testid="detachable-portal">Portal Content Updated</span>
+      </PortalAdapter>
+    )
+    const child = screen.getByTestId('detachable-portal')
+    expect(document.body.contains(child)).toBe(true)
+    expect(host.contains(child)).toBe(false)
+  })
+
+  it('disables empty uncontrolled DropdownMenuAdapter so trigger never sticks in aria-expanded=true', () => {
+    render(<DropdownMenuAdapter trigger={<button type="button">Empty Menu</button>} items={[]} />)
+    const trigger = screen.getByRole('button', { name: 'Empty Menu' })
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).not.toBe('true')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('propagates dir="rtl" onto portaled scope roots when portalContainer={null}', async () => {
+    const { rerender } = render(
+      <KumiProvider dir="rtl" portalContainer={null}>
+        <PortalAdapter>
+          <span data-testid="rtl-portal-child">RTL Portal</span>
+        </PortalAdapter>
+        <DropdownMenuAdapter
+          trigger={<button type="button">RTL Dropdown</button>}
+          items={[{ id: 'a', label: 'RTL Action', onSelect: vi.fn() }]}
+        />
+        <ContextMenuAdapter items={[{ id: 'b', label: 'RTL Context', onSelect: vi.fn() }]}>
+          <div data-testid="rtl-ctx-target">Target</div>
+        </ContextMenuAdapter>
+        <TooltipAdapter label="RTL Tip">
+          <button type="button">RTL Tooltip Trigger</button>
+        </TooltipAdapter>
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('rtl-portal-child').closest('[dir="rtl"]')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'RTL Dropdown' }))
+    const dropdownItem = await screen.findByText('RTL Action')
+    expect(dropdownItem.closest('[dir="rtl"]')).not.toBeNull()
+
+    fireEvent.contextMenu(screen.getByTestId('rtl-ctx-target'))
+    const ctxItem = await screen.findByText('RTL Context')
+    expect(ctxItem.closest('[dir="rtl"]')).not.toBeNull()
+    fireEvent.click(ctxItem)
+
+    fireEvent.focus(screen.getByRole('button', { name: 'RTL Tooltip Trigger' }))
+    const tip = await screen.findByText('RTL Tip')
+    expect(tip.closest('[dir="rtl"]')).not.toBeNull()
+
+    rerender(
+      <KumiProvider dir="rtl" portalContainer={null}>
+        <ModalOverlayAdapter open onOpenChange={vi.fn()} title="RTL Dialog">
+          <span data-testid="rtl-modal-child">Modal Body</span>
+        </ModalOverlayAdapter>
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('rtl-modal-child').closest('[dir="rtl"]')).not.toBeNull()
+  })
+
+  it('mounts PopoverAdapter as role="dialog" with initialFocus, RTL dir propagation, and Escape close', async () => {
+    const { container } = render(<PopoverHarness />)
+    const trigger = screen.getByRole('button', { name: 'Open Popover' })
+    fireEvent.click(trigger)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Filter Popover' })
+    const search = screen.getByLabelText('Popover Search')
+    expect(container.querySelector('[data-kumi-portal-host]')?.contains(dialog)).toBe(true)
+    expect(dialog.closest('[data-kumi-scope]')).not.toBeNull()
+    expect(dialog.closest('[dir="rtl"]')).not.toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement).toBe(search)
+    })
+
+    fireEvent.keyDown(search, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Filter Popover' })).toBeNull()
+    })
+  })
+})
+
+function PopoverHarness(): ReactNode {
+  const inputRef = createRef<HTMLInputElement>()
+  return (
+    <KumiProvider dir="rtl" data-theme="dark">
+      <PopoverAdapter
+        initialFocus={inputRef}
+        ariaLabel="Filter Popover"
+        trigger={<button type="button">Open Popover</button>}
+      >
+        <input ref={inputRef} aria-label="Popover Search" />
+      </PopoverAdapter>
+    </KumiProvider>
+  )
+}

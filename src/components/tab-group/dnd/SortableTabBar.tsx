@@ -312,12 +312,40 @@ function resolvePointerPayload(
   return null
 }
 
+function isPointerOutsideRegisteredGroups(
+  groups: Iterable<RegisteredDndGroup>,
+  pointerPayload: TabPointerPayload | null,
+  hasOver: boolean
+): boolean {
+  if (!pointerPayload) return !hasOver
+  let hasMeasuredAnyRect = false
+  for (const group of groups) {
+    const rect = group.getListElement()?.getBoundingClientRect()
+    if (rect && (rect.width > 0 || rect.height > 0)) {
+      hasMeasuredAnyRect = true
+      if (
+        isPointInsideExpandedRect(
+          pointerPayload.clientX,
+          pointerPayload.clientY,
+          rect,
+          TEAR_OUT_MARGIN_PX
+        )
+      ) {
+        return false
+      }
+    }
+  }
+  if (hasMeasuredAnyRect) return true
+  return !hasOver
+}
+
 function useDndCoordinatorEngine(unstyled: boolean): {
   readonly value: SharedDndCoordinatorValue
   readonly renderProvider: (children: ReactNode) => ReactNode
 } {
   const groupsRef = useRef<Map<string, RegisteredDndGroup>>(new Map())
   const lastPointerRef = useRef<globalThis.PointerEvent | null>(null)
+  const activeSourceGroupIdRef = useRef<string | null>(null)
   const isPointerDragRef = useRef<boolean>(false)
   const cleanupPointerListenersRef = useRef<(() => void) | null>(null)
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null)
@@ -347,6 +375,18 @@ function useDndCoordinatorEngine(unstyled: boolean): {
     if (typeof document === 'undefined') return
     const recordPointer = (event: globalThis.PointerEvent): void => {
       lastPointerRef.current = event
+      const sourceGroupId = activeSourceGroupIdRef.current
+      if (!sourceGroupId) return
+      const sourceGroup = groupsRef.current.get(sourceGroupId)
+      if (!sourceGroup?.onTearOut) return
+      const payload: TabPointerPayload = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        nativeEvent: event
+      }
+      if (isPointerOutsideRegisteredGroups(groupsRef.current.values(), payload, true)) {
+        setDropIndicator((prev) => (prev === null ? prev : null))
+      }
     }
     document.addEventListener('pointermove', recordPointer, { capture: true, passive: true })
     document.addEventListener('pointerup', recordPointer, { capture: true, passive: true })
@@ -374,6 +414,7 @@ function useDndCoordinatorEngine(unstyled: boolean): {
       if (!isSortableTabData(activeData)) return
       const isPointerDrag = isPointerActivatorEvent(event.activatorEvent)
       isPointerDragRef.current = isPointerDrag
+      activeSourceGroupIdRef.current = activeData.groupId
       if (isPointerDrag) {
         if (typeof PointerEvent !== 'undefined' && event.activatorEvent instanceof PointerEvent) {
           lastPointerRef.current = event.activatorEvent
@@ -403,6 +444,18 @@ function useDndCoordinatorEngine(unstyled: boolean): {
     if (!sourceGroup) {
       setDropIndicator(null)
       return
+    }
+
+    if (isPointerDragRef.current && sourceGroup.onTearOut && lastPointerRef.current) {
+      const pointerPayload: TabPointerPayload = {
+        clientX: lastPointerRef.current.clientX,
+        clientY: lastPointerRef.current.clientY,
+        nativeEvent: lastPointerRef.current
+      }
+      if (isPointerOutsideRegisteredGroups(groupsRef.current.values(), pointerPayload, true)) {
+        setDropIndicator(null)
+        return
+      }
     }
 
     if (isSortableTabData(overData)) {
@@ -478,6 +531,7 @@ function useDndCoordinatorEngine(unstyled: boolean): {
 
   const handleDragCancel = useCallback(() => {
     stopTrackingPointer()
+    activeSourceGroupIdRef.current = null
     isPointerDragRef.current = false
     setActiveDrag(null)
     setDropIndicator(null)
@@ -495,6 +549,7 @@ function useDndCoordinatorEngine(unstyled: boolean): {
         : null
 
       stopTrackingPointer()
+      activeSourceGroupIdRef.current = null
       isPointerDragRef.current = false
       setActiveDrag(null)
       setDropIndicator(null)
@@ -504,53 +559,30 @@ function useDndCoordinatorEngine(unstyled: boolean): {
       const sourceGroup = groupsRef.current.get(activeData.groupId)
       if (!sourceGroup) return
 
-      // Detect tear-out only for pointer/mouse drags released outside every registered tab bar.
-      const sourceRect = sourceGroup.getListElement()?.getBoundingClientRect() ?? null
-      const pointerOutsideAllGroups = wasPointerDrag
-        ? (() => {
-            if (!pointerPayload) return event.over === null
-            let hasMeasuredAnyRect = false
-            for (const group of groupsRef.current.values()) {
-              const rect = group.getListElement()?.getBoundingClientRect()
-              if (rect && (rect.width > 0 || rect.height > 0)) {
-                hasMeasuredAnyRect = true
-                if (
-                  isPointInsideExpandedRect(
-                    pointerPayload.clientX,
-                    pointerPayload.clientY,
-                    rect,
-                    TEAR_OUT_MARGIN_PX
-                  )
-                ) {
-                  return false
-                }
-              }
-            }
-            if (hasMeasuredAnyRect) return true
-            return event.over === null
-          })()
-        : false
-
-      if (pointerOutsideAllGroups) {
-        if (sourceGroup.onTearOut && pointerPayload) {
-          sourceGroup.onTearOut(activeData.tab, pointerPayload)
-        } else if (
-          sourceGroup.onTearOut &&
-          event.over === null &&
-          sourceRect &&
-          typeof PointerEvent !== 'undefined'
-        ) {
-          const synthetic = new PointerEvent('pointerup', {
-            clientX: sourceRect.left,
-            clientY: sourceRect.bottom + TEAR_OUT_MARGIN_PX
-          })
-          sourceGroup.onTearOut(activeData.tab, {
-            clientX: synthetic.clientX,
-            clientY: synthetic.clientY,
-            nativeEvent: synthetic
-          })
+      // Detect tear-out only for pointer/mouse drags when the source group actually handles onTearOut.
+      if (wasPointerDrag && sourceGroup.onTearOut) {
+        const pointerOutsideAllGroups = isPointerOutsideRegisteredGroups(
+          groupsRef.current.values(),
+          pointerPayload,
+          event.over !== null
+        )
+        if (pointerOutsideAllGroups) {
+          const sourceRect = sourceGroup.getListElement()?.getBoundingClientRect() ?? null
+          if (pointerPayload) {
+            sourceGroup.onTearOut(activeData.tab, pointerPayload)
+          } else if (event.over === null && sourceRect && typeof PointerEvent !== 'undefined') {
+            const synthetic = new PointerEvent('pointerup', {
+              clientX: sourceRect.left,
+              clientY: sourceRect.bottom + TEAR_OUT_MARGIN_PX
+            })
+            sourceGroup.onTearOut(activeData.tab, {
+              clientX: synthetic.clientX,
+              clientY: synthetic.clientY,
+              nativeEvent: synthetic
+            })
+          }
+          return
         }
-        return
       }
 
       if (!overData) return

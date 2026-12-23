@@ -166,8 +166,11 @@ export function usePanelDrag({
       item: PanelItem<unknown>,
       kind: 'panel' | 'item'
     ) => {
-      if (!enabled || event.button !== 0 || event.defaultPrevented) return
+      if (!enabled || event.button !== 0 || event.defaultPrevented || dragRef.current !== null) {
+        return
+      }
       if (isInteractiveDragExclusion(event.target, event.currentTarget)) return
+      event.preventDefault()
 
       const initial: ActivePanelDrag = {
         kind,

@@ -45,6 +45,13 @@ describe('createThemeVariables', () => {
     )
     const tsVars = new Set<string>(Object.values(KUMI_THEME_TOKEN_KEYS))
     expect(Array.from(cssVars).toSorted()).toEqual(Array.from(tsVars).toSorted())
+
+    const lightBlockMatch = css.match(/\[data-theme='light'\]\s*\{([\s\S]*?)\}/)
+    expect(lightBlockMatch).not.toBeNull()
+    expect(rootBlockMatch?.[1]).toContain('--kumi-warning: #9a5b00;')
+    expect(rootBlockMatch?.[1]).toContain('--kumi-danger: #c81e1e;')
+    expect(lightBlockMatch?.[1]).toContain('--kumi-warning: #9a5b00;')
+    expect(lightBlockMatch?.[1]).toContain('--kumi-danger: #c81e1e;')
   })
 })
 

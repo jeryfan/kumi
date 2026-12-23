@@ -178,12 +178,15 @@ export function createPanelController<TMap extends object = Record<string, unkno
     return groupElement.closest('[dir]')?.getAttribute('dir') === 'rtl'
   }
 
-  const mapPhysicalZoneToTreeZone = (zone: PanelDropZone): PanelDropZone => {
-    if (!isEffectiveRtl()) return zone
-    if (zone === 'left') return 'right'
-    if (zone === 'right') return 'left'
-    return zone
+  const mapPhysicalEdgeToTreeEdge = (edge: PanelSplitEdge): PanelSplitEdge => {
+    if (!isEffectiveRtl()) return edge
+    if (edge === 'left') return 'right'
+    if (edge === 'right') return 'left'
+    return edge
   }
+
+  const mapPhysicalZoneToTreeZone = (zone: PanelDropZone): PanelDropZone =>
+    zone === 'center' ? 'center' : mapPhysicalEdgeToTreeEdge(zone)
 
   const past: InternalHistoryState[] = []
   const future: InternalHistoryState[] = []
@@ -545,6 +548,9 @@ export function createPanelController<TMap extends object = Record<string, unkno
               root = added.root
               rememberedSplitSecondary = null
               syncPrimarySizeRuleIfNeeded()
+              if (maximizedPanelId && maximizedPanelId !== targetSecondary.id) {
+                maximizedPanelId = null
+              }
               reconcileActiveAndMaximized(targetSecondary.id)
               commit()
               return
@@ -571,10 +577,11 @@ export function createPanelController<TMap extends object = Record<string, unkno
             createBranchId: nextBranchId
           })
           const loc = findItemLocation(root, item.id)
-          if (maximizedPanelId && loc && maximizedPanelId !== loc.panel.id) {
+          const targetPanelId = loc?.panel.id ?? newSecondary.id
+          if (maximizedPanelId && maximizedPanelId !== targetPanelId) {
             maximizedPanelId = null
           }
-          reconcileActiveAndMaximized(loc?.panel.id ?? newSecondary.id)
+          reconcileActiveAndMaximized(targetPanelId)
           commit()
           return
         }
@@ -587,6 +594,9 @@ export function createPanelController<TMap extends object = Record<string, unkno
 
       const added = addItemToPanel(root, targetPanelId, item)
       root = added.root
+      if (maximizedPanelId && added.panelId && maximizedPanelId !== added.panelId) {
+        maximizedPanelId = null
+      }
       reconcileActiveAndMaximized(added.panelId)
       commit()
     },
@@ -620,7 +630,8 @@ export function createPanelController<TMap extends object = Record<string, unkno
         activeItemId: item.id
       }
 
-      const res = splitPanelNode(root, panelId, edge, newLeaf, nextBranchId)
+      const mappedEdge = mapPhysicalEdgeToTreeEdge(edge)
+      const res = splitPanelNode(root, panelId, mappedEdge, newLeaf, nextBranchId)
       if (!res.changed) return
 
       pushHistory(prevState)
@@ -634,12 +645,14 @@ export function createPanelController<TMap extends object = Record<string, unkno
     },
 
     activateItem(panelId, itemId) {
-      if (!root) return
+      if (!root || !findLeaf(root, panelId)) return
       const nextRoot = activatePanelItem(root, panelId, itemId)
-      if (nextRoot === root && activePanelId === panelId) return
+      const shouldUnmaximize = maximizedPanelId !== null && maximizedPanelId !== panelId
+      if (nextRoot === root && activePanelId === panelId && !shouldUnmaximize) return
       root = nextRoot
-      if (findLeaf(root, panelId)) {
-        activePanelId = panelId
+      activePanelId = panelId
+      if (shouldUnmaximize) {
+        maximizedPanelId = null
       }
       commit()
     },
@@ -957,8 +970,12 @@ export function createPanelController<TMap extends object = Record<string, unkno
 
     focusPanel(panelId) {
       if (!root || !findLeaf(root, panelId)) return
-      const changed = activePanelId !== panelId
+      const shouldUnmaximize = maximizedPanelId !== null && maximizedPanelId !== panelId
+      const changed = activePanelId !== panelId || shouldUnmaximize
       activePanelId = panelId
+      if (shouldUnmaximize) {
+        maximizedPanelId = null
+      }
       if (changed) {
         commit()
       }
@@ -1081,7 +1098,8 @@ export function createPanelController<TMap extends object = Record<string, unkno
             scope: 'panel',
             targetPanelId: leaf.id,
             zone,
-            previewRect: computePanelZonePreviewRect(rect, zone)
+            previewRect: computePanelZonePreviewRect(rect, zone),
+            targetPanelRect: createDOMRectReadOnly(rect.left, rect.top, rect.width, rect.height)
           }
         }
 
@@ -1108,7 +1126,13 @@ export function createPanelController<TMap extends object = Record<string, unkno
           scope: 'panel',
           targetPanelId: closestPanel.id,
           zone,
-          previewRect: computePanelZonePreviewRect(closestPanel.rect, zone)
+          previewRect: computePanelZonePreviewRect(closestPanel.rect, zone),
+          targetPanelRect: createDOMRectReadOnly(
+            closestPanel.rect.left,
+            closestPanel.rect.top,
+            closestPanel.rect.width,
+            closestPanel.rect.height
+          )
         }
       }
 

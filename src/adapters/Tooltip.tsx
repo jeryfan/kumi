@@ -2,6 +2,7 @@
 import { Tooltip } from '@base-ui/react/tooltip'
 import { useMemo, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react'
 import { cx, mergeRefs } from '../utils/index.js'
+import { useAdapterDirection } from './Direction.js'
 import {
   resolveAdapterPortalTarget,
   useAdapterPortalContainer,
@@ -32,6 +33,8 @@ export function TooltipAdapter({
   ref,
   ...triggerRest
 }: TooltipAdapterProps): ReactNode {
+  const adapterDir = useAdapterDirection()
+  const portalDir = adapterDir === 'rtl' ? 'rtl' : undefined
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
   const triggerRef = useMemo(() => (ref ? mergeRefs<HTMLElement>(ref) : undefined), [ref])
@@ -44,6 +47,7 @@ export function TooltipAdapter({
           positionMethod="fixed"
           side={side}
           sideOffset={sideOffset}
+          dir={portalDir}
           data-kumi-scope={unstyled ? undefined : ''}
           className={cx(!unstyled && 'kumi-tooltip-positioner') || undefined}
         >

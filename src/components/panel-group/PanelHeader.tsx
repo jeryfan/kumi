@@ -7,7 +7,12 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
-  Rows2,
+  PanelBottom,
+  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRight,
+  PanelTop,
   SlidersHorizontal,
   X
 } from 'lucide-react'
@@ -161,16 +166,32 @@ export function PanelHeader({
     const el = tabsListRef.current
     if (!el) return
     const handleWheel = (event: globalThis.WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+      if (maxScroll <= 0) return
       if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        const prevScrollLeft = el.scrollLeft
         const computedDir =
           typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
         const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
         const multiplier =
           event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, el.clientWidth) : 1
         const delta = event.deltaY * multiplier
-        el.scrollLeft += isRtl ? -delta : delta
-        event.preventDefault()
+        if (isRtl) {
+          const rawNext = prevScrollLeft - delta
+          const clampedNext =
+            prevScrollLeft <= 0 ? Math.max(-maxScroll, Math.min(0, rawNext)) : rawNext
+          if (clampedNext !== prevScrollLeft) {
+            el.scrollLeft = clampedNext
+          }
+        } else {
+          const clampedNext = Math.max(0, Math.min(maxScroll, prevScrollLeft + delta))
+          if (clampedNext !== prevScrollLeft) {
+            el.scrollLeft = clampedNext
+          }
+        }
+        if (el.scrollLeft !== prevScrollLeft) {
+          event.preventDefault()
+        }
       }
     }
     el.addEventListener('wheel', handleWheel, { passive: false })
@@ -209,23 +230,25 @@ export function PanelHeader({
             {
               id: 'kumi:split-right',
               label: labels.splitRight,
-              icon: <Columns2 size={14} />,
+              icon: <PanelRight size={14} />,
               onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'right')
             },
             {
               id: 'kumi:split-down',
               label: labels.splitDown,
-              icon: <Rows2 size={14} />,
+              icon: <PanelBottom size={14} />,
               onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'bottom')
             },
             {
               id: 'kumi:split-left',
               label: labels.splitLeft,
+              icon: <PanelLeft size={14} />,
               onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'left')
             },
             {
               id: 'kumi:split-up',
               label: labels.splitUp,
+              icon: <PanelTop size={14} />,
               onSelect: () => controller.moveItem(panel.id, targetItem.id, panel.id, 'top')
             }
           ]
@@ -281,6 +304,7 @@ export function PanelHeader({
         builtin.push({
           id: 'kumi:collapse',
           label: panel.collapsed ? labels.expandPanel : labels.collapsePanel,
+          icon: panel.collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />,
           onSelect: () => controller.toggleCollapse(panel.id)
         })
       }
@@ -441,7 +465,13 @@ export function PanelHeader({
                   controller.activateItem(panel.id, targetItem.id)
                   const tablist = event.currentTarget.parentElement
                   const tabs = tablist?.querySelectorAll<HTMLElement>('[data-slot="panel-tab"]')
-                  tabs?.[nextIdx]?.focus()
+                  const targetTab = tabs?.[nextIdx]
+                  if (targetTab) {
+                    targetTab.focus()
+                    if (typeof targetTab.scrollIntoView === 'function') {
+                      targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                    }
+                  }
                 }}
               >
                 {item.icon !== undefined ? (
@@ -685,6 +715,7 @@ function StatusIndicator({
   if (status === 'loading') {
     return (
       <span
+        role="img"
         data-slot="panel-status"
         data-status="loading"
         aria-label={labels.loading}
@@ -702,6 +733,7 @@ function StatusIndicator({
   if (status === 'running') {
     return (
       <span
+        role="img"
         data-slot="panel-status"
         data-status="running"
         aria-label={labels.running}
@@ -717,6 +749,7 @@ function StatusIndicator({
 
   return (
     <span
+      role="img"
       data-slot="panel-status"
       data-status="error"
       aria-label={labels.error}

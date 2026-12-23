@@ -9,16 +9,18 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { ContextMenuAdapter } from '../../adapters/index.js'
+import { ContextMenuAdapter, type AdapterVirtualAnchor } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, hasRenderableNode, mergeRefs } from '../../utils/index.js'
 import { ContentContext } from './context.js'
 import type {
   ContentContextValue,
   ContentLabels,
+  ContentMenuItem,
   ContentProps,
   ContentResizeEdge,
   ContentSize
@@ -42,6 +44,73 @@ interface ResizeGesture {
   readonly startY: number
   readonly startWidth: number
   readonly startHeight: number
+  readonly initialWidth: number | undefined
+  readonly initialHeight: number | undefined
+}
+
+interface ActiveContextMenuState {
+  readonly anchor: AdapterVirtualAnchor
+  readonly items: readonly ContentMenuItem[]
+}
+
+function createPointAnchor(clientX: number, clientY: number): AdapterVirtualAnchor {
+  return {
+    getBoundingClientRect: (): DOMRect => {
+      if (typeof DOMRect === 'function') {
+        return new DOMRect(clientX, clientY, 0, 0)
+      }
+      return {
+        x: clientX,
+        y: clientY,
+        left: clientX,
+        top: clientY,
+        right: clientX,
+        bottom: clientY,
+        width: 0,
+        height: 0,
+        toJSON: () => ({})
+      }
+    }
+  }
+}
+
+function isPopupVisible(el: Element): boolean {
+  if (
+    el.hasAttribute('hidden') ||
+    el.hasAttribute('data-closed') ||
+    el.getAttribute('aria-hidden') === 'true'
+  ) {
+    return false
+  }
+  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) {
+    return false
+  }
+  if (typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      return false
+    }
+  }
+  return true
+}
+
+function hasVisibleBlockingPopup(): boolean {
+  const active = document.activeElement
+  if (active instanceof Element) {
+    const activePopup = active.closest(
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+    )
+    if (activePopup && isPopupVisible(activePopup)) {
+      return true
+    }
+  }
+  const popups = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')
+  for (const popup of popups) {
+    if (isPopupVisible(popup)) {
+      return true
+    }
+  }
+  return false
 }
 
 function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
@@ -116,6 +185,7 @@ export function Content({
   style,
   ref,
   children,
+  onContextMenu,
   onDragEnter,
   onDragOver,
   onDragLeave,
@@ -137,13 +207,13 @@ export function Content({
   const latestSizeRef = useRef<ContentSize>({})
   const onResizeEndRef = useRef(onResizeEnd)
   onResizeEndRef.current = onResizeEnd
-  const dragDepthRef = useRef(0)
 
   const [uncontrolledWidth, setUncontrolledWidth] = useState<number | undefined>(defaultWidth)
   const [uncontrolledHeight, setUncontrolledHeight] = useState<number | undefined>(defaultHeight)
   const [uncontrolledMaximized, setUncontrolledMaximized] = useState<boolean>(defaultMaximized)
   const [resizingEdge, setResizingEdge] = useState<ContentResizeEdge | null>(null)
   const [dropActive, setDropActive] = useState<boolean>(false)
+  const [contextMenuState, setContextMenuState] = useState<ActiveContextMenuState | null>(null)
   const [measuredSize, setMeasuredSize] = useState<{
     readonly width: number
     readonly height: number
@@ -187,57 +257,108 @@ export function Content({
     setMaximized(!currentMaximized)
   }, [currentMaximized, setMaximized])
 
-  // Allow pressing Escape to cancel an active resize (capture) or restore a maximized Content container (bubble).
+  const releaseResizeCapture = useCallback((el: HTMLDivElement | null, pointerId: number) => {
+    if (el && typeof el.releasePointerCapture === 'function') {
+      try {
+        el.releasePointerCapture(pointerId)
+      } catch {
+        // Why: Pointer capture may already have been released or unsupported on synthetic jsdom events.
+      }
+    }
+  }, [])
+
+  const cancelActiveResize = useCallback(
+    (handleEl: HTMLDivElement | null) => {
+      const gesture = gestureRef.current
+      if (!gesture) return
+      gestureRef.current = null
+      activeHandleElRef.current = null
+      setResizingEdge(null)
+      releaseResizeCapture(handleEl, gesture.pointerId)
+
+      const isHorizontal = gesture.edge === 'left' || gesture.edge === 'right'
+      const restoredWidth = isHorizontal ? gesture.initialWidth : currentWidth
+      const restoredHeight = isHorizontal ? currentHeight : gesture.initialHeight
+      const restored: ContentSize = {
+        ...(restoredWidth !== undefined ? { width: restoredWidth } : undefined),
+        ...(restoredHeight !== undefined ? { height: restoredHeight } : undefined)
+      }
+      latestSizeRef.current = restored
+
+      if (isHorizontal) {
+        if (controlledWidth === undefined) {
+          setUncontrolledWidth(gesture.initialWidth)
+        }
+        if (gesture.initialWidth !== undefined) {
+          onWidthChange?.(gesture.initialWidth)
+        }
+      } else {
+        if (controlledHeight === undefined) {
+          setUncontrolledHeight(gesture.initialHeight)
+        }
+        if (gesture.initialHeight !== undefined) {
+          onHeightChange?.(gesture.initialHeight)
+        }
+      }
+
+      onResize?.(restored, gesture.edge)
+      onResizeEndRef.current?.(restored, gesture.edge)
+    },
+    [
+      controlledHeight,
+      controlledWidth,
+      currentHeight,
+      currentWidth,
+      onHeightChange,
+      onResize,
+      onWidthChange,
+      releaseResizeCapture
+    ]
+  )
+
+  const finishActiveResize = useCallback(
+    (handleEl: HTMLDivElement | null) => {
+      const gesture = gestureRef.current
+      if (!gesture) return
+      gestureRef.current = null
+      activeHandleElRef.current = null
+      setResizingEdge(null)
+      releaseResizeCapture(handleEl, gesture.pointerId)
+      onResizeEndRef.current?.(latestSizeRef.current, gesture.edge)
+    },
+    [releaseResizeCapture]
+  )
+
+  // Allow Escape (capture) and window blur to cancel an active resize cleanly.
   useEffect(() => {
     if (resizingEdge === null) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      const gesture = gestureRef.current
-      if (!gesture) return
+      if (!gestureRef.current) return
       event.preventDefault()
       event.stopPropagation()
-      gestureRef.current = null
-      setResizingEdge(null)
-      const handleEl = activeHandleElRef.current
-      activeHandleElRef.current = null
-      if (handleEl && typeof handleEl.releasePointerCapture === 'function') {
-        try {
-          handleEl.releasePointerCapture(gesture.pointerId)
-        } catch {
-          // Why: Pointer capture may already have been released before Escape cancel.
-        }
-      }
-      const restored: ContentSize = {
-        width: gesture.startWidth,
-        height: gesture.startHeight
-      }
-      latestSizeRef.current = restored
-      if (gesture.edge === 'left' || gesture.edge === 'right') {
-        if (controlledWidth === undefined) {
-          setUncontrolledWidth(gesture.startWidth)
-        }
-        onWidthChange?.(gesture.startWidth)
-      } else {
-        if (controlledHeight === undefined) {
-          setUncontrolledHeight(gesture.startHeight)
-        }
-        onHeightChange?.(gesture.startHeight)
-      }
-      onResize?.(restored, gesture.edge)
-      onResizeEndRef.current?.(restored, gesture.edge)
+      cancelActiveResize(activeHandleElRef.current)
+    }
+    const handleWindowBlur = () => {
+      if (!gestureRef.current) return
+      cancelActiveResize(activeHandleElRef.current)
     }
     window.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('blur', handleWindowBlur)
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('blur', handleWindowBlur)
     }
-  }, [controlledHeight, controlledWidth, onHeightChange, onResize, onWidthChange, resizingEdge])
+  }, [cancelActiveResize, resizingEdge])
 
+  // Escape restores a maximized Content container when no visible popup or deeper maximized descendant claims it.
   useEffect(() => {
     if (!currentMaximized) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       if (gestureRef.current) return
-      if (document.querySelector('[role="menu"], [role="dialog"]')) return
+      if (hasVisibleBlockingPopup()) return
+      if (rootElRef.current?.querySelector('[data-maximized]') !== null) return
       event.preventDefault()
       setMaximized(false)
     }
@@ -247,23 +368,38 @@ export function Content({
     }
   }, [currentMaximized, setMaximized])
 
+  // Guarantee OS file drop overlay clears even if drag leaves the browser window or drops elsewhere.
+  useEffect(() => {
+    if (!dropActive) return
+    const clearDrop = () => {
+      setDropActive(false)
+    }
+    window.addEventListener('drop', clearDrop)
+    window.addEventListener('dragend', clearDrop)
+    return () => {
+      window.removeEventListener('drop', clearDrop)
+      window.removeEventListener('dragend', clearDrop)
+    }
+  }, [dropActive])
+
+  useEffect(() => {
+    if (!onFileDrop && dropActive) {
+      setDropActive(false)
+    }
+  }, [dropActive, onFileDrop])
+
+  useEffect(() => {
+    if (!hasContextMenu && contextMenuState !== null) {
+      setContextMenuState(null)
+    }
+  }, [contextMenuState, hasContextMenu])
+
   // Finish any active resize gesture if resizing is disabled or the container maximizes mid-drag.
   useEffect(() => {
     const gesture = gestureRef.current
     if (!gesture || resizeEdges.includes(gesture.edge)) return
-    gestureRef.current = null
-    setResizingEdge(null)
-    const handleEl = activeHandleElRef.current
-    activeHandleElRef.current = null
-    if (handleEl && typeof handleEl.releasePointerCapture === 'function') {
-      try {
-        handleEl.releasePointerCapture(gesture.pointerId)
-      } catch {
-        // Why: Pointer capture may already have been released when resize edge became unavailable.
-      }
-    }
-    onResizeEndRef.current?.(latestSizeRef.current, gesture.edge)
-  }, [resizeEdges])
+    finishActiveResize(activeHandleElRef.current)
+  }, [finishActiveResize, resizeEdges])
 
   // Clean up any active resize gesture on unmount.
   useEffect(() => {
@@ -406,6 +542,7 @@ export function Content({
 
   const handleResizePointerDown = useCallback(
     (edge: ContentResizeEdge, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (gestureRef.current !== null) return
       if (event.pointerType === 'mouse' && event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
@@ -421,10 +558,15 @@ export function Content({
         startX: event.clientX,
         startY: event.clientY,
         startWidth,
-        startHeight
+        startHeight,
+        initialWidth: currentWidth,
+        initialHeight: currentHeight
       }
       activeHandleElRef.current = event.currentTarget
-      latestSizeRef.current = { width: startWidth, height: startHeight }
+      latestSizeRef.current = {
+        ...(currentWidth !== undefined ? { width: currentWidth } : undefined),
+        ...(currentHeight !== undefined ? { height: currentHeight } : undefined)
+      }
       setResizingEdge(edge)
 
       if (typeof event.currentTarget.setPointerCapture === 'function') {
@@ -442,6 +584,10 @@ export function Content({
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const gesture = gestureRef.current
       if (!gesture || gesture.pointerId !== event.pointerId) return
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        finishActiveResize(event.currentTarget)
+        return
+      }
       event.preventDefault()
 
       const dx = event.clientX - gesture.startX
@@ -458,62 +604,34 @@ export function Content({
         applyResizedDimension(gesture.edge, undefined, gesture.startHeight - dy)
       }
     },
-    [applyResizedDimension, dir]
+    [applyResizedDimension, dir, finishActiveResize]
   )
 
   const finishResizeGesture = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const gesture = gestureRef.current
       if (!gesture || gesture.pointerId !== event.pointerId) return
-      gestureRef.current = null
-      activeHandleElRef.current = null
-      setResizingEdge(null)
-      if (typeof event.currentTarget.releasePointerCapture === 'function') {
-        try {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        } catch {
-          // Why: Pointer capture may already have been released on pointercancel or unmount.
-        }
-      }
-      onResizeEnd?.(latestSizeRef.current, gesture.edge)
+      finishActiveResize(event.currentTarget)
     },
-    [onResizeEnd]
+    [finishActiveResize]
   )
 
   const handleResizePointerCancel = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const gesture = gestureRef.current
       if (!gesture || gesture.pointerId !== event.pointerId) return
-      gestureRef.current = null
-      activeHandleElRef.current = null
-      setResizingEdge(null)
-      if (typeof event.currentTarget.releasePointerCapture === 'function') {
-        try {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        } catch {
-          // Why: Pointer capture may already have been released before pointercancel.
-        }
-      }
-      const restored: ContentSize = {
-        width: gesture.startWidth,
-        height: gesture.startHeight
-      }
-      latestSizeRef.current = restored
-      if (gesture.edge === 'left' || gesture.edge === 'right') {
-        if (controlledWidth === undefined) {
-          setUncontrolledWidth(gesture.startWidth)
-        }
-        onWidthChange?.(gesture.startWidth)
-      } else {
-        if (controlledHeight === undefined) {
-          setUncontrolledHeight(gesture.startHeight)
-        }
-        onHeightChange?.(gesture.startHeight)
-      }
-      onResize?.(restored, gesture.edge)
-      onResizeEnd?.(restored, gesture.edge)
+      cancelActiveResize(event.currentTarget)
     },
-    [controlledHeight, controlledWidth, onHeightChange, onResize, onResizeEnd, onWidthChange]
+    [cancelActiveResize]
+  )
+
+  const handleResizeLostPointerCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const gesture = gestureRef.current
+      if (!gesture || gesture.pointerId !== event.pointerId) return
+      finishActiveResize(event.currentTarget)
+    },
+    [finishActiveResize]
   )
 
   const handleResizeKeyDown = useCallback(
@@ -573,7 +691,6 @@ export function Content({
       onDragEnter?.(event)
       if (!onFileDrop || !isFileDragEvent(event)) return
       event.preventDefault()
-      dragDepthRef.current += 1
       setDropActive(true)
     },
     [onDragEnter, onFileDrop]
@@ -599,10 +716,7 @@ export function Content({
       ) {
         return
       }
-      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-      if (dragDepthRef.current === 0) {
-        setDropActive(false)
-      }
+      setDropActive(false)
     },
     [onDragLeave, onFileDrop]
   )
@@ -611,7 +725,6 @@ export function Content({
     (event: DragEvent<HTMLDivElement>) => {
       onDrop?.(event)
       if (!onFileDrop) return
-      dragDepthRef.current = 0
       setDropActive(false)
       const files = Array.from(event.dataTransfer?.files ?? [])
       if (files.length === 0) return
@@ -627,6 +740,21 @@ export function Content({
     }
     return contextMenuItems ?? []
   }, [contextMenuItems, getContextMenuItems])
+
+  const handleContextMenu = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      onContextMenu?.(event)
+      if (!hasContextMenu || event.defaultPrevented) return
+      const items = resolveContextMenu()
+      if (items.length === 0) return
+      event.preventDefault()
+      setContextMenuState({
+        anchor: createPointAnchor(event.clientX, event.clientY),
+        items
+      })
+    },
+    [hasContextMenu, onContextMenu, resolveContextMenu]
+  )
 
   const contextValue = useMemo<ContentContextValue>(
     () => ({
@@ -675,175 +803,183 @@ export function Content({
   const fallbackHeight =
     measuredSize.height > 0 ? measuredSize.height : (defaultHeight ?? minHeight)
 
-  const rootElement = (
-    <div
-      {...rest}
-      ref={setMergedRef}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-slot="root"
-      data-surface={surface}
-      data-padding={padding}
-      data-radius={radius}
-      data-shadow={shadow}
-      data-bordered={bordered ? '' : undefined}
-      data-scrollable={scrollable ? '' : undefined}
-      data-active={active ? '' : undefined}
-      data-loading={loading ? '' : undefined}
-      data-maximized={currentMaximized ? '' : undefined}
-      data-resizing={resizingEdge ?? undefined}
-      data-drop-active={dropActive ? '' : undefined}
-      data-scroll-top={scrollShadow && scrollEdge.top ? '' : undefined}
-      data-scroll-bottom={scrollShadow && scrollEdge.bottom ? '' : undefined}
-      style={mergedStyle}
-      className={cx(!unstyled && 'kumi-content', classNames?.root, className) || undefined}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      {hasHeader ? (
-        <div
-          data-slot="header"
-          className={cx(!unstyled && 'kumi-content-header', classNames?.header) || undefined}
-        >
-          {header}
-        </div>
-      ) : null}
-
-      <div
-        data-slot="body-shell"
-        className={cx(!unstyled && 'kumi-content-body-shell') || undefined}
-      >
-        <div
-          ref={bodyElRef}
-          data-slot="body"
-          aria-busy={loading ? true : undefined}
-          inert={loading ? true : undefined}
-          className={cx(!unstyled && 'kumi-content-body', classNames?.body) || undefined}
-        >
-          {maxWidth !== undefined ? (
-            <div
-              ref={innerElRef}
-              data-slot="inner"
-              style={innerStyle}
-              className={cx(!unstyled && 'kumi-content-inner', classNames?.inner) || undefined}
-            >
-              {children}
-            </div>
-          ) : scrollShadow && scrollable ? (
-            <div
-              ref={innerElRef}
-              data-slot="scroll-content"
-              className={cx(!unstyled && 'kumi-content-scroll-content') || undefined}
-            >
-              {children}
-            </div>
-          ) : (
-            children
-          )}
-        </div>
-
-        <span
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className={cx(!unstyled && 'kumi-content-sr-only') || undefined}
-        >
-          {loading ? labels.loading : ''}
-        </span>
-
-        {loading ? (
-          <div
-            data-slot="loading"
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-content-loading', classNames?.loading) || undefined}
-          >
-            {loadingOverlay ?? (
-              <span className={cx(!unstyled && 'kumi-content-loading-pill') || undefined}>
-                <Loader2
-                  size={14}
-                  aria-hidden="true"
-                  className={cx(!unstyled && 'kumi-content-spinner') || undefined}
-                />
-                <span>{labels.loading}</span>
-              </span>
-            )}
-          </div>
-        ) : null}
-
-        {dropActive ? (
-          <div
-            aria-live="polite"
-            data-slot="dropOverlay"
-            className={
-              cx(!unstyled && 'kumi-content-drop-overlay', classNames?.dropOverlay) || undefined
-            }
-          >
-            {dropOverlay ?? (
-              <div className={cx(!unstyled && 'kumi-content-drop-card') || undefined}>
-                <Upload size={18} aria-hidden="true" />
-                <span>{labels.dropFiles}</span>
-              </div>
-            )}
-          </div>
-        ) : null}
-      </div>
-
-      {hasFooter ? (
-        <div
-          data-slot="footer"
-          className={cx(!unstyled && 'kumi-content-footer', classNames?.footer) || undefined}
-        >
-          {footer}
-        </div>
-      ) : null}
-
-      {resizeEdges.map((edge) => {
-        const isHorizontal = edge === 'left' || edge === 'right'
-        const ariaValueNow = isHorizontal
-          ? (currentWidth ?? fallbackWidth)
-          : (currentHeight ?? fallbackHeight)
-        return (
-          <div
-            key={edge}
-            role="separator"
-            tabIndex={0}
-            aria-label={labels.resizeHandle(edge)}
-            aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
-            aria-valuemin={isHorizontal ? minWidth : minHeight}
-            aria-valuemax={isHorizontal ? maxResizeWidth : maxResizeHeight}
-            aria-valuenow={ariaValueNow}
-            data-slot="resizeHandle"
-            data-edge={edge}
-            data-active={resizingEdge === edge ? '' : undefined}
-            className={
-              cx(
-                !unstyled && 'kumi-content-resize-handle',
-                !unstyled && `kumi-content-resize-${edge}`,
-                classNames?.resizeHandle
-              ) || undefined
-            }
-            onPointerDown={(event) => handleResizePointerDown(edge, event)}
-            onPointerMove={handleResizePointerMove}
-            onPointerUp={finishResizeGesture}
-            onPointerCancel={handleResizePointerCancel}
-            onKeyDown={(event) => handleResizeKeyDown(edge, event)}
-          />
-        )
-      })}
-    </div>
-  )
-
   return (
     <ContentContext value={contextValue}>
-      <ContextMenuAdapter
-        disabled={!hasContextMenu}
-        getItems={hasContextMenu ? resolveContextMenu : undefined}
-        unstyled={unstyled}
-        ariaLabel={labels.contextMenu}
+      <div
+        {...rest}
+        ref={setMergedRef}
+        data-kumi-scope={unstyled ? undefined : ''}
+        data-slot="root"
+        data-surface={surface}
+        data-padding={padding}
+        data-radius={radius}
+        data-shadow={shadow}
+        data-bordered={bordered ? '' : undefined}
+        data-scrollable={scrollable ? '' : undefined}
+        data-active={active ? '' : undefined}
+        data-loading={loading ? '' : undefined}
+        data-maximized={currentMaximized ? '' : undefined}
+        data-resizing={resizingEdge ?? undefined}
+        data-drop-active={dropActive ? '' : undefined}
+        data-scroll-top={scrollShadow && scrollEdge.top ? '' : undefined}
+        data-scroll-bottom={scrollShadow && scrollEdge.bottom ? '' : undefined}
+        style={mergedStyle}
+        className={cx(!unstyled && 'kumi-content', classNames?.root, className) || undefined}
+        onContextMenu={hasContextMenu || onContextMenu ? handleContextMenu : undefined}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
-        {rootElement}
-      </ContextMenuAdapter>
+        {hasHeader ? (
+          <div
+            data-slot="header"
+            className={cx(!unstyled && 'kumi-content-header', classNames?.header) || undefined}
+          >
+            {header}
+          </div>
+        ) : null}
+
+        <div
+          data-slot="body-shell"
+          className={cx(!unstyled && 'kumi-content-body-shell') || undefined}
+        >
+          <div
+            ref={bodyElRef}
+            data-slot="body"
+            aria-busy={loading ? true : undefined}
+            inert={loading ? true : undefined}
+            className={cx(!unstyled && 'kumi-content-body', classNames?.body) || undefined}
+          >
+            {maxWidth !== undefined ? (
+              <div
+                ref={innerElRef}
+                data-slot="inner"
+                style={innerStyle}
+                className={cx(!unstyled && 'kumi-content-inner', classNames?.inner) || undefined}
+              >
+                {children}
+              </div>
+            ) : scrollShadow && scrollable ? (
+              <div
+                ref={innerElRef}
+                data-slot="scroll-content"
+                className={cx(!unstyled && 'kumi-content-scroll-content') || undefined}
+              >
+                {children}
+              </div>
+            ) : (
+              children
+            )}
+          </div>
+
+          <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className={cx(!unstyled && 'kumi-content-sr-only') || undefined}
+          >
+            {loading ? labels.loading : ''}
+          </span>
+
+          {loading ? (
+            <div
+              data-slot="loading"
+              aria-hidden="true"
+              className={cx(!unstyled && 'kumi-content-loading', classNames?.loading) || undefined}
+            >
+              {loadingOverlay ?? (
+                <span className={cx(!unstyled && 'kumi-content-loading-pill') || undefined}>
+                  <Loader2
+                    size={14}
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-content-spinner') || undefined}
+                  />
+                  <span>{labels.loading}</span>
+                </span>
+              )}
+            </div>
+          ) : null}
+
+          {dropActive ? (
+            <div
+              aria-live="polite"
+              data-slot="dropOverlay"
+              className={
+                cx(!unstyled && 'kumi-content-drop-overlay', classNames?.dropOverlay) || undefined
+              }
+            >
+              {dropOverlay ?? (
+                <div className={cx(!unstyled && 'kumi-content-drop-card') || undefined}>
+                  <Upload size={18} aria-hidden="true" />
+                  <span>{labels.dropFiles}</span>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        {hasFooter ? (
+          <div
+            data-slot="footer"
+            className={cx(!unstyled && 'kumi-content-footer', classNames?.footer) || undefined}
+          >
+            {footer}
+          </div>
+        ) : null}
+
+        {resizeEdges.map((edge) => {
+          const isHorizontal = edge === 'left' || edge === 'right'
+          const ariaValueNow = isHorizontal
+            ? (currentWidth ?? fallbackWidth)
+            : (currentHeight ?? fallbackHeight)
+          return (
+            <div
+              key={edge}
+              role="separator"
+              tabIndex={0}
+              aria-label={labels.resizeHandle(edge)}
+              aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
+              aria-valuemin={isHorizontal ? minWidth : minHeight}
+              aria-valuemax={isHorizontal ? maxResizeWidth : maxResizeHeight}
+              aria-valuenow={ariaValueNow}
+              data-slot="resizeHandle"
+              data-edge={edge}
+              data-active={resizingEdge === edge ? '' : undefined}
+              className={
+                cx(
+                  !unstyled && 'kumi-content-resize-handle',
+                  !unstyled && `kumi-content-resize-${edge}`,
+                  classNames?.resizeHandle
+                ) || undefined
+              }
+              onPointerDown={(event) => handleResizePointerDown(edge, event)}
+              onPointerMove={handleResizePointerMove}
+              onPointerUp={finishResizeGesture}
+              onPointerCancel={handleResizePointerCancel}
+              onLostPointerCapture={handleResizeLostPointerCapture}
+              onKeyDown={(event) => handleResizeKeyDown(edge, event)}
+            />
+          )
+        })}
+
+        {hasContextMenu && contextMenuState ? (
+          <ContextMenuAdapter
+            open
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) {
+                setContextMenuState(null)
+              }
+            }}
+            anchor={contextMenuState.anchor}
+            items={contextMenuState.items}
+            unstyled={unstyled}
+            ariaLabel={labels.contextMenu}
+          >
+            <span hidden aria-hidden="true" />
+          </ContextMenuAdapter>
+        ) : null}
+      </div>
     </ContentContext>
   )
 }

@@ -609,8 +609,101 @@ describe('PanelController', () => {
           expect(trailingLeaf.items.map((i) => i.id)).toEqual(['c'])
         }
       }
+
+      // In RTL, physical split('first', 'right', ...) places new leaf before 'first' (visual right)
+      ctrl.split('first', 'right', { id: 'rtl-right', title: 'RTL Right' })
+      const leavesAfterRight = collectLeaves(ctrl.getSnapshot().root)
+      const rightIdx = leavesAfterRight.findIndex((l) => l.items.some((i) => i.id === 'rtl-right'))
+      const firstIdx = leavesAfterRight.findIndex((l) => l.id === 'first')
+      expect(rightIdx).toBeGreaterThanOrEqual(0)
+      expect(rightIdx).toBeLessThan(firstIdx)
     } finally {
       rtlHost.remove()
     }
+  })
+
+  it('clears maximizedPanelId when open(), activateItem(), or focusPanel() targets a different panel', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'root',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          {
+            type: 'leaf',
+            id: 'primary',
+            role: 'primary',
+            activeItemId: 'p1',
+            items: [{ id: 'p1', title: 'Primary' }]
+          },
+          {
+            type: 'leaf',
+            id: 'sec',
+            role: 'secondary',
+            activeItemId: 's1',
+            items: [
+              { id: 's1', title: 'Sec 1' },
+              { id: 's2', title: 'Sec 2' }
+            ]
+          }
+        ]
+      },
+      primary: { panelId: 'primary', defaultLayoutMode: 'grouped' },
+      initialActivePanelId: 'primary'
+    })
+
+    // Maximize primary, then target same panel -> stays maximized
+    ctrl.maximizePanel('primary')
+    expect(ctrl.getSnapshot().maximizedPanelId).toBe('primary')
+    ctrl.focusPanel('primary')
+    expect(ctrl.getSnapshot().maximizedPanelId).toBe('primary')
+    ctrl.activateItem('primary', 'p1')
+    expect(ctrl.getSnapshot().maximizedPanelId).toBe('primary')
+
+    // focusPanel on another panel clears maximizedPanelId
+    ctrl.focusPanel('sec')
+    expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+    expect(ctrl.getSnapshot().activePanelId).toBe('sec')
+
+    // activateItem on another panel clears maximizedPanelId even if item was already active in that panel
+    ctrl.maximizePanel('primary')
+    ctrl.activateItem('sec', 's1')
+    expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+    expect(ctrl.getSnapshot().activePanelId).toBe('sec')
+
+    // open() in grouped primary mode targeting secondary panel clears maximizedPanelId on primary
+    ctrl.maximizePanel('primary')
+    ctrl.open({ id: 's3', title: 'Sec 3' })
+    expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+    expect(ctrl.getSnapshot().activePanelId).toBe('sec')
+  })
+
+  it('returns targetPanelRect from hitTestDropZone for panel-scope targets', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'only',
+        activeItemId: 'a',
+        items: [{ id: 'a', title: 'Only' }]
+      }
+    })
+    const bridge = getControllerInternal(ctrl)
+    bridge?.registerGroupElement(
+      mockElementWithRect({ left: 10, top: 20, width: 600, height: 400 })
+    )
+    bridge?.registerPanelElement(
+      'only',
+      mockElementWithRect({ left: 10, top: 20, width: 600, height: 400 })
+    )
+
+    const hit = ctrl.hitTestDropZone(300, 200)
+    expect(hit?.scope).toBe('panel')
+    expect(hit?.targetPanelRect).toMatchObject({
+      left: 10,
+      top: 20,
+      width: 600,
+      height: 400
+    })
   })
 })

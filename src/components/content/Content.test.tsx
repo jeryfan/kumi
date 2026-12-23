@@ -428,4 +428,154 @@ describe('@jeryfan/kumi/content', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('clears OS file drop overlay on dragLeave outside or window dragend/drop even after multiple dragEnters', () => {
+    const onFileDrop = vi.fn()
+    render(
+      <Content data-testid="drop-content" onFileDrop={onFileDrop}>
+        <span data-testid="inner-child">Inner</span>
+      </Content>
+    )
+
+    const root = screen.getByTestId('drop-content')
+    const inner = screen.getByTestId('inner-child')
+
+    // Multiple dragEnters (entering root and child) then a single dragLeave to document.body must clear immediately
+    fireEvent.dragEnter(root, { dataTransfer: { types: ['Files'] } })
+    fireEvent.dragEnter(inner, { dataTransfer: { types: ['Files'] } })
+    expect(root.querySelector('[data-slot="dropOverlay"]')).not.toBeNull()
+
+    fireEvent.dragLeave(root, { relatedTarget: document.body })
+    expect(root.querySelector('[data-slot="dropOverlay"]')).toBeNull()
+
+    // Window dragend also guarantees cleanup when drag leaves the browser window
+    fireEvent.dragEnter(root, { dataTransfer: { types: ['Files'] } })
+    expect(root.querySelector('[data-slot="dropOverlay"]')).not.toBeNull()
+    fireEvent(window, new Event('dragend'))
+    expect(root.querySelector('[data-slot="dropOverlay"]')).toBeNull()
+  })
+
+  it('restores auto-sized width/height to undefined on resize cancel without fabricating pixel locks and guards re-entry, blur, lostpointercapture, and buttons=0', () => {
+    const onResize = vi.fn()
+    const onResizeEnd = vi.fn()
+    const onWidthChange = vi.fn()
+
+    render(
+      <Content
+        data-testid="auto-resize-content"
+        resizable={['right', 'bottom']}
+        minWidth={120}
+        minHeight={80}
+        onWidthChange={onWidthChange}
+        onResize={onResize}
+        onResizeEnd={onResizeEnd}
+      >
+        <ContentInspector />
+      </Content>
+    )
+
+    const root = screen.getByTestId('auto-resize-content')
+    const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
+
+    // Drag right edge on auto-sized container, ignore second pointer re-entry, then cancel via window blur
+    fireEvent.pointerDown(rightHandle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+      clientX: 200,
+      clientY: 100
+    })
+    fireEvent.pointerDown(rightHandle, {
+      pointerId: 2,
+      pointerType: 'touch',
+      button: 0,
+      clientX: 210,
+      clientY: 100
+    })
+    fireEvent.pointerMove(rightHandle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 300,
+      clientY: 100
+    })
+    expect(root.style.width).not.toBe('')
+    expect(root.style.height).toBe('')
+
+    fireEvent(window, new Event('blur'))
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+    expect(root.style.width).toBe('')
+    expect(root.style.height).toBe('')
+    expect(screen.getByTestId('ctx-width').textContent).toBe('auto')
+    expect(onResizeEnd).toHaveBeenLastCalledWith({}, 'right')
+
+    // Mouse buttons === 0 on pointerMove ends drag cleanly
+    fireEvent.pointerDown(rightHandle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+      clientX: 200,
+      clientY: 100
+    })
+    fireEvent.pointerMove(rightHandle, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 0,
+      clientX: 260,
+      clientY: 100
+    })
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+
+    // lostpointercapture ends drag cleanly
+    fireEvent.pointerDown(rightHandle, {
+      pointerId: 4,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+      clientX: 200,
+      clientY: 100
+    })
+    expect(root.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.lostPointerCapture(rightHandle, { pointerId: 4 })
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+  })
+
+  it('never stamps WebkitTouchCallout on plain Content and prioritizes innermost maximized Content over outer while ignoring hidden dialogs', () => {
+    render(
+      <Content data-testid="outer-max" maximizable defaultMaximized>
+        <Content data-testid="inner-max" maximizable defaultMaximized>
+          <Content data-testid="plain-leaf">Prose</Content>
+        </Content>
+      </Content>
+    )
+
+    const plainLeaf = screen.getByTestId('plain-leaf')
+    expect(plainLeaf.getAttribute('style')).toBeNull()
+
+    const outerMax = screen.getByTestId('outer-max')
+    const innerMax = screen.getByTestId('inner-max')
+    expect(outerMax.hasAttribute('data-maximized')).toBe(true)
+    expect(innerMax.hasAttribute('data-maximized')).toBe(true)
+
+    // Hidden / data-closed dialog must NOT block Escape
+    const hiddenDialog = document.createElement('div')
+    hiddenDialog.setAttribute('role', 'dialog')
+    hiddenDialog.setAttribute('hidden', '')
+    document.body.appendChild(hiddenDialog)
+
+    try {
+      // First Escape restores ONLY the inner maximized Content
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(innerMax.hasAttribute('data-maximized')).toBe(false)
+      expect(outerMax.hasAttribute('data-maximized')).toBe(true)
+
+      // Second Escape restores the outer maximized Content
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(outerMax.hasAttribute('data-maximized')).toBe(false)
+    } finally {
+      hiddenDialog.remove()
+    }
+  })
 })

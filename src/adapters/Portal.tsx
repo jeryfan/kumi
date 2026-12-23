@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../utils/index.js'
+import { useAdapterDirection } from './Direction.js'
 import { useAdapterPortalContainer, type AdapterPortalContainer } from './PortalContext.js'
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -39,6 +40,8 @@ export function PortalAdapter({
   className,
   style
 }: PortalAdapterProps): ReactNode {
+  const adapterDir = useAdapterDirection()
+  const portalDir = adapterDir === 'rtl' ? 'rtl' : undefined
   const contextContainer = useAdapterPortalContainer()
   const effective = container !== undefined ? container : contextContainer
   const isRef = isPortalRefObject(effective)
@@ -48,7 +51,13 @@ export function PortalAdapter({
     if (!isRef) {
       return
     }
-    const nextTarget = effective.current ?? (typeof document !== 'undefined' ? document.body : null)
+    const current = effective.current
+    const nextTarget =
+      current !== null && current.isConnected
+        ? current
+        : typeof document !== 'undefined'
+          ? document.body
+          : null
     setRefResolution((prev) =>
       prev && prev.refObj === effective && prev.target === nextTarget
         ? prev
@@ -65,16 +74,17 @@ export function PortalAdapter({
     target = document.body
   } else if (isRef) {
     // Never fall back to document.body on the first frame when a RefObject is still uncommitted;
-    // wait for useLayoutEffect so overlays stay inside scoped dark/theme hosts.
-    if (effective.current !== null) {
+    // wait for useLayoutEffect so overlays stay inside scoped dark/theme hosts, and guard isConnected
+    // so detached ref hosts never stay stale.
+    if (effective.current !== null && effective.current.isConnected) {
       target = effective.current
     } else if (refResolution !== null && refResolution.refObj === effective) {
-      target = refResolution.target
+      target = refResolution.target?.isConnected ? refResolution.target : document.body
     } else {
       return null
     }
   } else {
-    target = effective
+    target = effective.isConnected ? effective : document.body
   }
 
   if (target === null) {
@@ -82,10 +92,11 @@ export function PortalAdapter({
   }
 
   const content =
-    unstyled && !className && !style ? (
+    unstyled && !className && !style && portalDir === undefined ? (
       children
     ) : (
       <div
+        dir={portalDir}
         data-kumi-scope={unstyled ? undefined : ''}
         className={cx(!unstyled && 'kumi-portal-root', className) || undefined}
         style={style}
