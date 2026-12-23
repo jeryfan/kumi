@@ -28,7 +28,7 @@ describe('MarkdownViewer', () => {
     ].join('\n')
 
     const { container } = render(
-      <MarkdownViewer source={{ kind: 'text', text: markdown }} name="README.md" />
+      <MarkdownViewer source={{ kind: 'text', text: markdown }} name="README.md" showOutline />
     )
 
     // Headings get slug IDs and populate ViewerOutlineRail inside the rail slot.
@@ -126,7 +126,7 @@ describe('MarkdownViewer', () => {
 
   it('integrates with FileViewer via markdownViewerPlugin() and toggles raw source view', () => {
     const registry = createViewerRegistry().use(markdownViewerPlugin())
-    render(
+    const { container } = render(
       <FileViewer
         registry={registry}
         resource={{
@@ -137,15 +137,19 @@ describe('MarkdownViewer', () => {
     )
 
     expect(screen.getByRole('heading', { level: 1, name: 'Hello World' })).toBeTruthy()
+    // Outline rail is off by default for Markdown unless showOutline is opted in.
+    expect(container.querySelector('[data-slot="rail"]')).toBeNull()
+    expect(container.querySelector('[data-slot="rail-trigger"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show Markdown source' }))
     expect(screen.getByText(/# Hello World/)).toBeTruthy()
   })
 
-  it('omits the rail slot when Markdown contains no headings', () => {
+  it('omits the rail slot when Markdown contains no headings even with showOutline enabled', () => {
     const { container } = render(
       <MarkdownViewer
         source={{ kind: 'text', text: 'Plain paragraph without any heading.' }}
         name="notes.md"
+        showOutline
       />
     )
 

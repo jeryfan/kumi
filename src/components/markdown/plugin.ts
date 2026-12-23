@@ -21,7 +21,7 @@ export function markdownViewerPlugin(options: MarkdownViewerPluginOptions = {}):
     maxBytes: options.maxBytes,
     capabilities: {
       find: true,
-      outline: options.showOutline ?? true,
+      outline: options.showOutline ?? false,
       sourceToggle: true
     },
     canHandle: (resource) =>

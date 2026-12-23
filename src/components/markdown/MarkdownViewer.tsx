@@ -34,7 +34,7 @@ export interface MarkdownViewerOptions {
   readonly renderMath?: (expression: string, displayMode: boolean) => string
   /** Optional React renderer for custom fenced code blocks (e.g. delegating `mermaid` blocks to MermaidViewer). */
   readonly renderCodeBlock?: (ctx: MarkdownCodeBlockContext) => ReactNode
-  /** Whether to show the heading outline rail when headings exist (defaults to true). */
+  /** Whether to show the heading outline rail when headings exist (defaults to false). */
   readonly showOutline?: boolean
   /** Default display mode: rendered Markdown or raw source (defaults to 'rendered'). */
   readonly defaultViewMode?: 'rendered' | 'source'
@@ -70,7 +70,7 @@ export function MarkdownViewer({
   highlightCode,
   renderMath,
   renderCodeBlock,
-  showOutline = true,
+  showOutline = false,
   defaultViewMode = 'rendered',
   ...viewerProps
 }: MarkdownViewerProps): ReactNode {
@@ -119,7 +119,7 @@ export function MarkdownViewer({
  */
 export function MarkdownDocument({ context, options }: MarkdownDocumentProps): ReactNode {
   const { resolvedSource, findQuery, findCaseSensitive, unstyled } = context
-  const showOutline = options?.showOutline ?? true
+  const showOutline = options?.showOutline ?? false
 
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
     options?.defaultViewMode ?? 'rendered'
