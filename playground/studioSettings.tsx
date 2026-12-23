@@ -30,10 +30,10 @@ export interface StudioSettings {
   readonly shadcnBridge: boolean
   readonly workbenchLayout: StudioWorkbenchLayout
   readonly workbenchSurface: WorkbenchSurface
-  readonly showStatusBar: boolean
   readonly density: KumiDensity
   readonly dir: KumiDirection
   readonly tabCloseButtonVisibility: TabCloseButtonVisibility
+  readonly tabAllowCloseLast: boolean
   readonly tabContextMenu: boolean
   readonly tabEnableDnd: boolean
   readonly viewerDefaultRailDocked: boolean
@@ -45,10 +45,10 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   shadcnBridge: false,
   workbenchLayout: 'tabbed',
   workbenchSurface: 'framed',
-  showStatusBar: false,
   density: 'comfortable',
   dir: 'ltr',
   tabCloseButtonVisibility: 'auto',
+  tabAllowCloseLast: true,
   tabContextMenu: true,
   tabEnableDnd: true,
   viewerDefaultRailDocked: false
@@ -94,10 +94,6 @@ export function loadPersistedSettings(): StudioSettings {
         candidate.workbenchSurface === 'framed' || candidate.workbenchSurface === 'flat'
           ? candidate.workbenchSurface
           : DEFAULT_STUDIO_SETTINGS.workbenchSurface,
-      showStatusBar:
-        typeof candidate.showStatusBar === 'boolean'
-          ? candidate.showStatusBar
-          : DEFAULT_STUDIO_SETTINGS.showStatusBar,
       density:
         candidate.density === 'comfortable' || candidate.density === 'compact'
           ? candidate.density
@@ -113,6 +109,10 @@ export function loadPersistedSettings(): StudioSettings {
         candidate.tabCloseButtonVisibility === 'hover'
           ? candidate.tabCloseButtonVisibility
           : DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility,
+      tabAllowCloseLast:
+        typeof candidate.tabAllowCloseLast === 'boolean'
+          ? candidate.tabAllowCloseLast
+          : DEFAULT_STUDIO_SETTINGS.tabAllowCloseLast,
       tabContextMenu:
         typeof candidate.tabContextMenu === 'boolean'
           ? candidate.tabContextMenu

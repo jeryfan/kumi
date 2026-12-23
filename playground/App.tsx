@@ -15,6 +15,7 @@ import {
   useTabShortcuts,
   type TabController,
   type TabItem,
+  type TabMenuItem,
   type TabPointerPayload,
   type TabStatus
 } from '@jeryfan/kumi/tab-group'
@@ -27,7 +28,6 @@ import {
   WorkbenchCanvas,
   WorkbenchRail,
   WorkbenchSidebar,
-  WorkbenchStatusBar,
   WorkbenchTopBar,
   type WorkbenchRailFooterItem,
   type WorkbenchRailItem
@@ -37,14 +37,16 @@ import {
   ChevronRight,
   Clock,
   Columns2,
+  FilePlus2,
   FolderTree,
+  Layers,
   LayoutGrid,
   Maximize2,
   Merge,
   Minimize2,
   Moon,
   PanelLeft,
-  Plus,
+  PanelRight,
   Search,
   Settings,
   Sun,
@@ -69,6 +71,7 @@ import { CommandPalette } from './CommandPalette.js'
 import { getPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
 import { NoteEditorView } from './NoteEditorView.js'
 import { SettingsView } from './SettingsView.js'
+import { WorkspaceInspector } from './WorkspaceInspector.js'
 import {
   DEFAULT_STUDIO_SETTINGS,
   loadPersistedSettings,
@@ -86,7 +89,6 @@ import {
   createInitialWorkspaceFiles,
   createNewNoteFile,
   downloadWorkspaceResource,
-  getFolderLabel,
   importLocalFiles,
   renderWorkspaceFileIcon,
   type WorkspaceFile
@@ -224,12 +226,12 @@ function collectPaneLeaves(node: PanelNode | null): PanelLeafNode[] {
 }
 
 function getLeafPaneId(leaf: PanelLeafNode): string {
-  return leaf.items[0]?.id ?? leaf.id
+  return leaf.activeItemId ?? leaf.items[0]?.id ?? leaf.id
 }
 
 function findLeafByPaneId(node: PanelNode | null, paneId: string): PanelLeafNode | null {
   for (const leaf of collectPaneLeaves(node)) {
-    if (getLeafPaneId(leaf) === paneId) {
+    if (leaf.items.some((item) => item.id === paneId) || leaf.id === paneId) {
       return leaf
     }
   }
@@ -381,6 +383,7 @@ interface PaneSurfaceProps {
   readonly showInlineBar: boolean
   readonly maximized: boolean
   readonly settings: StudioSettings
+  readonly newTabMenuItems: readonly TabMenuItem[]
   readonly onSplitPane: (leafId: string) => void
   readonly onToggleMaximize: (leafId: string) => void
   readonly onClosePane: (leafId: string) => void
@@ -397,6 +400,7 @@ function PaneSurface({
   showInlineBar,
   maximized,
   settings,
+  newTabMenuItems,
   onSplitPane,
   onToggleMaximize,
   onClosePane,
@@ -439,20 +443,12 @@ function PaneSurface({
     </div>
   )
 
-  const newNoteButton = (
-    <button
-      type="button"
-      aria-label="New note"
-      title="New Note"
-      onClick={() => onNewNoteInPane(paneId)}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-    >
-      <Plus size={13} />
-    </button>
-  )
-
   return (
-    <TabGroup.Root controller={controller} onEmpty={() => onPaneEmpty(paneId)}>
+    <TabGroup.Root
+      controller={controller}
+      allowCloseLast={settings.tabAllowCloseLast}
+      onEmpty={() => onPaneEmpty(paneId)}
+    >
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-kumi-surface">
         {showInlineBar ? (
           settings.tabEnableDnd ? (
@@ -463,7 +459,8 @@ function PaneSurface({
               overflowMode="shrink"
               contextMenu={settings.tabContextMenu}
               closeButtonVisibility={settings.tabCloseButtonVisibility}
-              inlineTrailing={newNoteButton}
+              onNewTab={() => onNewNoteInPane(paneId)}
+              newTabMenuItems={newTabMenuItems}
               trailing={paneActionsTrailing}
               onTearOut={(tab, ptr) => onTearOut(paneId, tab, ptr)}
               onExternalDrop={(dt, idx) => onExternalDrop(paneId, dt, idx)}
@@ -475,7 +472,8 @@ function PaneSurface({
               overflowMode="shrink"
               contextMenu={settings.tabContextMenu}
               closeButtonVisibility={settings.tabCloseButtonVisibility}
-              inlineTrailing={newNoteButton}
+              onNewTab={() => onNewNoteInPane(paneId)}
+              newTabMenuItems={newTabMenuItems}
               trailing={paneActionsTrailing}
             />
           )
@@ -509,6 +507,7 @@ export function App(): ReactNode {
   const [settings, setSettings] = useState<StudioSettings>(() => loadPersistedSettings())
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('explorer')
+  const [inspectorOpen, setInspectorOpen] = useState(false)
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('appearance')
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [osDropActive, setOsDropActive] = useState(false)
@@ -704,6 +703,8 @@ export function App(): ReactNode {
 
   const leaves = useMemo(() => collectPaneLeaves(panelSnapshot.root), [panelSnapshot.root])
   const paneCount = leaves.length
+  const isGrouped = leaves.length === 1 && (leaves[0]?.items.length ?? 0) >= 2
+  const isMultiPane = paneCount > 1 || isGrouped
 
   const activeLeaf = useMemo(() => {
     if (panelSnapshot.activePanelId) {
@@ -721,7 +722,7 @@ export function App(): ReactNode {
     activeTabController.getServerSnapshot
   )
 
-  const solePaneId = paneCount === 1 && leaves[0] ? getLeafPaneId(leaves[0]) : null
+  const solePaneId = !isMultiPane && leaves[0] ? getLeafPaneId(leaves[0]) : null
   const solePaneController = solePaneId ? ensurePaneController(solePaneId) : null
 
   const activeTab = useMemo(
@@ -854,10 +855,52 @@ export function App(): ReactNode {
     [ensurePaneController, files, panelController, splitLeafWithNewPane]
   )
 
+  const handleToggleGroupedMode = useCallback(() => {
+    const snap = panelController.getSnapshot()
+    const currentLeaves = collectPaneLeaves(snap.root)
+    const currentlyGrouped =
+      currentLeaves.length === 1 && (currentLeaves[0]?.items.length ?? 0) >= 2
+
+    if (currentlyGrouped) {
+      panelController.setLayoutMode('split')
+      return
+    }
+
+    if (currentLeaves.length >= 2) {
+      panelController.setLayoutMode('grouped')
+      return
+    }
+
+    // From a single pane, split a second document pane first and immediately group them into a PanelGroup stack.
+    const soleLeaf = currentLeaves[0]
+    if (!soleLeaf) return
+    const soleId = getLeafPaneId(soleLeaf)
+    const soleCtrl = ensurePaneController(soleId)
+    const soleTabs = soleCtrl.getSnapshot().tabs
+    const alternateTab =
+      soleTabs.find((tab) => tab.id !== soleCtrl.getSnapshot().activeId) ?? soleTabs[0] ?? null
+
+    splitLeafWithNewPane(soleLeaf.id, 'right', (nextCtrl) => {
+      if (alternateTab) {
+        openTabCopyInController(nextCtrl, alternateTab)
+      } else {
+        const fallbackFile = files.find((f) => f.id === 'file-kumi-spec') ?? files[0]
+        if (fallbackFile) {
+          nextCtrl.open({ type: 'file', params: { fileId: fallbackFile.id } })
+        }
+      }
+    })
+    panelController.setLayoutMode('grouped')
+  }, [ensurePaneController, files, panelController, splitLeafWithNewPane])
+
   const handleMergePanes = useCallback(() => {
     const snap = panelController.getSnapshot()
     const currentLeaves = collectPaneLeaves(snap.root)
-    if (currentLeaves.length <= 1) return
+    if (currentLeaves.length === 0) return
+
+    const currentlyGrouped =
+      currentLeaves.length === 1 && (currentLeaves[0]?.items.length ?? 0) >= 2
+    if (currentLeaves.length <= 1 && !currentlyGrouped) return
 
     const targetLeaf = currentLeaves.find((l) => l.id === snap.activePanelId) ?? currentLeaves[0]
     if (!targetLeaf) return
@@ -867,17 +910,32 @@ export function App(): ReactNode {
 
     suppressCloseRecordRef.current = true
     try {
-      for (const leaf of currentLeaves) {
-        if (leaf.id === targetLeaf.id) continue
-        const otherPaneId = getLeafPaneId(leaf)
-        const otherCtrl = paneControllersRef.current.get(otherPaneId)
-        if (otherCtrl) {
-          for (const tab of otherCtrl.getSnapshot().tabs) {
-            openTabCopyInController(targetCtrl, tab)
+      if (currentlyGrouped) {
+        for (const item of targetLeaf.items) {
+          if (item.id === targetPaneId) continue
+          const otherCtrl = paneControllersRef.current.get(item.id)
+          if (otherCtrl) {
+            for (const tab of otherCtrl.getSnapshot().tabs) {
+              openTabCopyInController(targetCtrl, tab)
+            }
+            paneControllersRef.current.delete(item.id)
           }
-          paneControllersRef.current.delete(otherPaneId)
+          panelController.closeItem(item.id)
         }
-        panelController.closePanel(leaf.id)
+      } else {
+        for (const leaf of currentLeaves) {
+          if (leaf.id === targetLeaf.id) continue
+          for (const item of leaf.items) {
+            const otherCtrl = paneControllersRef.current.get(item.id)
+            if (otherCtrl) {
+              for (const tab of otherCtrl.getSnapshot().tabs) {
+                openTabCopyInController(targetCtrl, tab)
+              }
+              paneControllersRef.current.delete(item.id)
+            }
+          }
+          panelController.closePanel(leaf.id)
+        }
       }
       if (previousActiveId) {
         targetCtrl.activate(previousActiveId)
@@ -893,9 +951,15 @@ export function App(): ReactNode {
   const handleClosePane = useCallback(
     (leafId: string) => {
       const currentLeaves = collectPaneLeaves(panelController.getSnapshot().root)
-      if (currentLeaves.length <= 1) return
       const targetLeaf = currentLeaves.find((l) => l.id === leafId)
       if (!targetLeaf) return
+      if (targetLeaf.items.length > 1) {
+        const activeId = getLeafPaneId(targetLeaf)
+        panelController.closeItem(activeId)
+        paneControllersRef.current.delete(activeId)
+        return
+      }
+      if (currentLeaves.length <= 1) return
       const paneId = getLeafPaneId(targetLeaf)
       panelController.closePanel(leafId)
       paneControllersRef.current.delete(paneId)
@@ -917,9 +981,14 @@ export function App(): ReactNode {
   const handlePaneEmpty = useCallback(
     (paneId: string) => {
       const currentLeaves = collectPaneLeaves(panelController.getSnapshot().root)
-      if (currentLeaves.length <= 1) return
       const leaf = findLeafByPaneId(panelController.getSnapshot().root, paneId)
       if (!leaf) return
+      if (leaf.items.length > 1) {
+        panelController.closeItem(paneId)
+        paneControllersRef.current.delete(paneId)
+        return
+      }
+      if (currentLeaves.length <= 1) return
       panelController.closePanel(leaf.id)
       paneControllersRef.current.delete(paneId)
     },
@@ -943,6 +1012,28 @@ export function App(): ReactNode {
   const handleNewNote = useCallback(() => {
     handleNewNoteInPane(activePaneId)
   }, [activePaneId, handleNewNoteInPane])
+
+  const handleCreateNoteFromScratchpad = useCallback(
+    (content: string) => {
+      const { file } = createNewNoteFile(files)
+      const noteFile: WorkspaceFile = {
+        ...file,
+        searchableText: content,
+        resource: {
+          ...file.resource,
+          source: { kind: 'text', text: content }
+        }
+      }
+      setFiles((prev) => [noteFile, ...prev])
+      setNoteContents((prev) => ({ ...prev, [noteFile.id]: content }))
+      setNoteDrafts((prev) => ({ ...prev, [noteFile.id]: content }))
+      const nextMap = new Map(filesByIdRef.current)
+      nextMap.set(noteFile.id, noteFile)
+      filesByIdRef.current = nextMap
+      openFileInPane(activePaneId, noteFile.id, { preview: false })
+    },
+    [activePaneId, files, openFileInPane]
+  )
 
   const openEphemeralResource = useCallback(
     (resource: ViewerResource) => {
@@ -1467,21 +1558,68 @@ export function App(): ReactNode {
     </div>
   )
 
-  const topNewNoteButton = (
-    <button
-      type="button"
-      aria-label="New note"
-      title="New Note"
-      onClick={handleNewNote}
-      className="kumi-icon-btn"
-    >
-      <Plus size={14} />
-    </button>
+  const hasOpenTabs = activePaneSnapshot.tabs.length > 0
+
+  const topNewTabMenuItems = useMemo<readonly TabMenuItem[]>(
+    () => [
+      {
+        id: 'new-note',
+        label: 'New Markdown Note',
+        icon: <FilePlus2 size={14} />,
+        onSelect: handleNewNote
+      },
+      {
+        id: 'import-file',
+        label: 'Import Local Files…',
+        icon: <Upload size={14} />,
+        onSelect: triggerImportPicker
+      },
+      {
+        id: 'quick-open',
+        label: 'Quick Open…',
+        icon: <Search size={14} />,
+        shortcut: '⌘K',
+        onSelect: () => setCommandPaletteOpen(true)
+      },
+      { type: 'separator', id: 'sep-workspace' },
+      ...(hasOpenTabs
+        ? [
+            {
+              id: 'split-right',
+              label: 'Split Pane Right',
+              icon: <Columns2 size={14} />,
+              shortcut: '⌘\\',
+              onSelect: () => splitPaneRight()
+            },
+            {
+              id: 'grouped-mode',
+              label: isGrouped ? 'Ungroup to Split View' : 'Group Panes Stack',
+              icon: <Layers size={14} />,
+              onSelect: handleToggleGroupedMode
+            }
+          ]
+        : []),
+      {
+        id: 'toggle-inspector',
+        label: inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad',
+        icon: <PanelRight size={14} />,
+        onSelect: () => setInspectorOpen((prev) => !prev)
+      }
+    ],
+    [
+      handleNewNote,
+      handleToggleGroupedMode,
+      hasOpenTabs,
+      inspectorOpen,
+      isGrouped,
+      splitPaneRight,
+      triggerImportPicker
+    ]
   )
 
   const primaryTopCenterNode: ReactNode =
-    paneCount === 1 && solePaneId && solePaneController ? (
-      <TabGroup.Root controller={solePaneController}>
+    !isMultiPane && solePaneId && solePaneController ? (
+      <TabGroup.Root controller={solePaneController} allowCloseLast={settings.tabAllowCloseLast}>
         {settings.tabEnableDnd ? (
           <SortableTabBar
             dndGroupId={solePaneId}
@@ -1491,7 +1629,7 @@ export function App(): ReactNode {
             contextMenu={settings.tabContextMenu}
             closeButtonVisibility={settings.tabCloseButtonVisibility}
             onNewTab={handleNewNote}
-            inlineTrailing={topNewNoteButton}
+            newTabMenuItems={topNewTabMenuItems}
             onTearOut={(tab, ptr) => handleTabTearOut(solePaneId, tab, ptr)}
             onExternalDrop={(dt, idx) => handleTabBarExternalDrop(solePaneId, dt, idx)}
           />
@@ -1503,7 +1641,7 @@ export function App(): ReactNode {
             contextMenu={settings.tabContextMenu}
             closeButtonVisibility={settings.tabCloseButtonVisibility}
             onNewTab={handleNewNote}
-            inlineTrailing={topNewNoteButton}
+            newTabMenuItems={topNewTabMenuItems}
           />
         )}
       </TabGroup.Root>
@@ -1523,31 +1661,97 @@ export function App(): ReactNode {
       </div>
     )
 
-  const topTrailingControls: ReactNode =
-    paneCount === 1 ? (
-      <div className="flex flex-shrink-0 items-center gap-1">
+  const inspectorToggleButton = (
+    <button
+      type="button"
+      aria-label={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+      aria-pressed={inspectorOpen}
+      data-active={inspectorOpen ? '' : undefined}
+      title={inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad'}
+      onClick={() => setInspectorOpen((prev) => !prev)}
+      className="kumi-icon-btn"
+    >
+      <PanelRight size={15} strokeWidth={1.8} />
+    </button>
+  )
+
+  const topTrailingControls: ReactNode = !isMultiPane ? (
+    <div className="flex flex-shrink-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={() => setCommandPaletteOpen(true)}
+        title="Quick Open (⌘K)"
+        aria-label="Quick Open"
+        className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+      >
+        <Search size={12} aria-hidden="true" />
+        <span className="font-mono text-[10.5px]">⌘K</span>
+      </button>
+      {hasOpenTabs ? (
+        <>
+          <button
+            type="button"
+            aria-label="Split right"
+            title="Split Right (⌘\)"
+            onClick={() => splitPaneRight()}
+            className="kumi-icon-btn"
+          >
+            <Columns2 size={15} />
+          </button>
+          <button
+            type="button"
+            aria-label="Switch to grouped panes"
+            title="Grouped Panes View"
+            onClick={handleToggleGroupedMode}
+            className="kumi-icon-btn"
+          >
+            <Layers size={15} />
+          </button>
+        </>
+      ) : null}
+      {inspectorToggleButton}
+    </div>
+  ) : (
+    <div className="flex flex-shrink-0 items-center gap-1.5">
+      <div
+        role="radiogroup"
+        aria-label="Pane layout mode"
+        className="inline-flex items-center rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-0.5"
+      >
         <button
           type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          title="Quick Open (⌘K)"
-          aria-label="Quick Open"
-          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+          role="radio"
+          aria-checked={!isGrouped}
+          onClick={() => {
+            if (isGrouped) panelController.setLayoutMode('split')
+          }}
+          className={`inline-flex h-5 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+            !isGrouped
+              ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+              : 'text-kumi-fg-muted hover:text-kumi-fg'
+          }`}
         >
-          <Search size={12} aria-hidden="true" />
-          <span className="font-mono text-[10.5px]">⌘K</span>
+          <Columns2 size={11} aria-hidden="true" />
+          <span>Split</span>
         </button>
         <button
           type="button"
-          aria-label="Split right"
-          title="Split Right (⌘\)"
-          onClick={() => splitPaneRight()}
-          className="kumi-icon-btn"
+          role="radio"
+          aria-checked={isGrouped}
+          onClick={() => {
+            if (!isGrouped) panelController.setLayoutMode('grouped')
+          }}
+          className={`inline-flex h-5 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+            isGrouped
+              ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+              : 'text-kumi-fg-muted hover:text-kumi-fg'
+          }`}
         >
-          <Columns2 size={15} />
+          <Layers size={11} aria-hidden="true" />
+          <span>Grouped</span>
         </button>
       </div>
-    ) : (
-      <div className="flex flex-shrink-0 items-center gap-1">
+      {!isGrouped ? (
         <button
           type="button"
           aria-label="Equalize split panes"
@@ -1557,27 +1761,29 @@ export function App(): ReactNode {
         >
           <LayoutGrid size={14} />
         </button>
-        <button
-          type="button"
-          aria-label="Undo layout change"
-          title="Undo Layout Change"
-          disabled={!panelSnapshot.canUndo}
-          onClick={() => panelController.undo()}
-          className="kumi-icon-btn"
-        >
-          <Undo2 size={14} />
-        </button>
-        <button
-          type="button"
-          onClick={handleMergePanes}
-          title="Merge all panes into one"
-          className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
-        >
-          <Merge size={12} aria-hidden="true" />
-          <span>Merge Panes</span>
-        </button>
-      </div>
-    )
+      ) : null}
+      <button
+        type="button"
+        aria-label="Undo layout change"
+        title="Undo Layout Change"
+        disabled={!panelSnapshot.canUndo}
+        onClick={() => panelController.undo()}
+        className="kumi-icon-btn"
+      >
+        <Undo2 size={14} />
+      </button>
+      <button
+        type="button"
+        onClick={handleMergePanes}
+        title="Merge all panes into one"
+        className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+      >
+        <Merge size={12} aria-hidden="true" />
+        <span>Merge</span>
+      </button>
+      {inspectorToggleButton}
+    </div>
+  )
 
   const topBarNode = (
     <WorkbenchTopBar
@@ -1604,58 +1810,31 @@ export function App(): ReactNode {
       )
     : null
 
-  const statusBarNode = settings.showStatusBar ? (
-    <WorkbenchStatusBar
-      leading={
-        activeFile ? (
-          <>
-            <span>{getFolderLabel(activeFile.folder)}</span>
-            <span>/</span>
-            <span className="font-medium text-kumi-fg">{activeFile.name}</span>
-          </>
-        ) : activeTab ? (
-          <span className="font-medium text-kumi-fg">{activeTab.title}</span>
-        ) : (
-          <span>Kumi Workspace</span>
-        )
-      }
-      trailing={
-        <>
-          {activeFile?.extension ? (
-            <span className="font-mono uppercase">{activeFile.extension}</span>
-          ) : null}
-          {activeNoteWordCount !== null ? (
-            <>
-              <span>·</span>
-              <span>
-                {activeNoteWordCount} {activeNoteWordCount === 1 ? 'word' : 'words'}
-              </span>
-            </>
-          ) : null}
-          {paneCount > 1 ? (
-            <>
-              <span>·</span>
-              <span>{paneCount} panes</span>
-            </>
-          ) : null}
-          <span>·</span>
-          <button
-            type="button"
-            onClick={() => setCommandPaletteOpen(true)}
-            className="font-mono text-kumi-fg-muted transition-colors hover:text-kumi-fg"
-          >
-            ⌘K Quick Open
-          </button>
-        </>
-      }
-    />
+  const inspectorNode = inspectorOpen ? (
+    <div className="flex h-full p-2 ps-0">
+      <WorkspaceInspector
+        activeFile={activeFile}
+        activeNoteWordCount={activeNoteWordCount}
+        isStarred={activeFile ? starredIds.has(activeFile.id) : false}
+        onToggleStar={handleToggleStar}
+        onSplitToSide={openFileToSide}
+        onDownloadFile={(file) => {
+          void downloadWorkspaceResource(file.resource)
+        }}
+        onCreateNoteFromScratchpad={handleCreateNoteFromScratchpad}
+        onImportFiles={(dropped) => {
+          void handleImportFileList(dropped)
+        }}
+        onClose={() => setInspectorOpen(false)}
+      />
+    </div>
   ) : undefined
 
   const panelCanvas = (
     <PanelGroup
       controller={panelController}
       variant="hairline"
-      headerMode="never"
+      headerMode={isGrouped ? 'always' : 'never'}
       preserveState
       onExternalDrop={handlePanelExternalDrop}
       className="min-h-0 flex-1"
@@ -1667,9 +1846,10 @@ export function App(): ReactNode {
             paneId={paneId}
             leafId={panel.id}
             controller={paneCtrl}
-            showInlineBar={paneCount > 1}
+            showInlineBar={isMultiPane}
             maximized={maximized}
             settings={settings}
+            newTabMenuItems={topNewTabMenuItems}
             onSplitPane={splitPaneRight}
             onToggleMaximize={handleToggleMaximizePane}
             onClosePane={handleClosePane}
@@ -1716,7 +1896,7 @@ export function App(): ReactNode {
                 topBar={topBarNode}
                 rail={railNode}
                 sidebar={sidebarNode}
-                statusBar={statusBarNode}
+                aside={inspectorNode}
               >
                 <WorkbenchCanvas>{panelCanvas}</WorkbenchCanvas>
               </TabbedWorkbench>
@@ -1725,7 +1905,7 @@ export function App(): ReactNode {
                 surface={settings.workbenchSurface}
                 rail={railNode}
                 sidebar={sidebarNode}
-                statusBar={statusBarNode}
+                aside={inspectorNode}
               >
                 <WorkbenchCanvas header={sidebarShellCanvasHeader}>{panelCanvas}</WorkbenchCanvas>
               </SidebarWorkbench>
@@ -1736,6 +1916,8 @@ export function App(): ReactNode {
             open={commandPaletteOpen}
             files={files}
             paneCount={paneCount}
+            isGrouped={isGrouped}
+            inspectorOpen={inspectorOpen}
             resolvedTheme={resolvedTheme}
             workbenchLayout={settings.workbenchLayout}
             onClose={() => setCommandPaletteOpen(false)}
@@ -1744,7 +1926,9 @@ export function App(): ReactNode {
             onNewNote={handleNewNote}
             onImportFiles={triggerImportPicker}
             onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            onToggleInspector={() => setInspectorOpen((prev) => !prev)}
             onSplitRight={() => splitPaneRight()}
+            onToggleGroupedMode={handleToggleGroupedMode}
             onMergePanes={handleMergePanes}
             onToggleWorkbenchLayout={() =>
               updateSettings({

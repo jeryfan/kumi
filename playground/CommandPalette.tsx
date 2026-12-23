@@ -3,10 +3,12 @@ import {
   Columns2,
   CornerDownLeft,
   FilePlus2,
+  Layers,
   LayoutPanelLeft,
   Merge,
   Moon,
   PanelLeft,
+  PanelRight,
   Search,
   Settings,
   Sun,
@@ -19,6 +21,8 @@ export interface CommandPaletteProps {
   readonly open: boolean
   readonly files: readonly WorkspaceFile[]
   readonly paneCount: number
+  readonly isGrouped: boolean
+  readonly inspectorOpen: boolean
   readonly resolvedTheme: 'light' | 'dark'
   readonly workbenchLayout: 'tabbed' | 'sidebar'
   readonly onClose: () => void
@@ -27,7 +31,9 @@ export interface CommandPaletteProps {
   readonly onNewNote: () => void
   readonly onImportFiles: () => void
   readonly onToggleSidebar: () => void
+  readonly onToggleInspector: () => void
   readonly onSplitRight: () => void
+  readonly onToggleGroupedMode: () => void
   readonly onMergePanes: () => void
   readonly onToggleWorkbenchLayout: () => void
   readonly onToggleTheme: () => void
@@ -72,6 +78,8 @@ export function CommandPalette({
   open,
   files,
   paneCount,
+  isGrouped,
+  inspectorOpen,
   resolvedTheme,
   workbenchLayout,
   onClose,
@@ -80,7 +88,9 @@ export function CommandPalette({
   onNewNote,
   onImportFiles,
   onToggleSidebar,
+  onToggleInspector,
   onSplitRight,
+  onToggleGroupedMode,
   onMergePanes,
   onToggleWorkbenchLayout,
   onToggleTheme,
@@ -141,6 +151,15 @@ export function CommandPalette({
       },
       {
         kind: 'command',
+        id: 'cmd:toggle-inspector',
+        title: inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad',
+        subtitle: 'Open the resizable right-hand Content inspector with context menu & scratchpad',
+        icon: <PanelRight size={14} />,
+        keywords: 'inspector scratchpad content aside right drawer resize context menu',
+        run: onToggleInspector
+      },
+      {
+        kind: 'command',
         id: 'cmd:split-right',
         title: 'Split Pane Right',
         subtitle: 'Open a side-by-side split pane',
@@ -149,7 +168,18 @@ export function CommandPalette({
         keywords: 'split pane right side by side compare',
         run: onSplitRight
       },
-      ...(paneCount > 1
+      {
+        kind: 'command',
+        id: 'cmd:toggle-grouped',
+        title: isGrouped ? 'Ungroup Panes to Split View' : 'Switch to Grouped Panes Mode',
+        subtitle: isGrouped
+          ? 'Expand stacked grouped panels back into side-by-side split panes'
+          : 'Stack panes into a single PanelGroup grouped tab container',
+        icon: <Layers size={14} />,
+        keywords: 'grouped group stack ungroup panel mode split tabs',
+        run: onToggleGroupedMode
+      },
+      ...(paneCount > 1 || isGrouped
         ? [
             {
               kind: 'command' as const,
@@ -205,11 +235,15 @@ export function CommandPalette({
     return pool.filter((entry) => matchesFuzzy(`${entry.title} ${entry.keywords}`, effectiveQuery))
   }, [
     files,
+    inspectorOpen,
+    isGrouped,
     onImportFiles,
     onMergePanes,
     onNewNote,
     onOpenSettings,
     onSplitRight,
+    onToggleGroupedMode,
+    onToggleInspector,
     onToggleSidebar,
     onToggleTheme,
     onToggleWorkbenchLayout,

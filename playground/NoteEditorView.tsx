@@ -107,13 +107,13 @@ export function NoteEditorView({
       <div
         role="toolbar"
         aria-label="Note editor toolbar"
-        className="flex min-h-[32px] flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border/75 bg-kumi-surface px-2 py-0.5"
+        className="flex min-h-[32px] flex-shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-kumi-border/75 bg-kumi-surface px-2 py-0.5 [container-type:inline-size]"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <div
             role="radiogroup"
             aria-label="Editor view mode"
-            className="inline-flex items-center rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle p-0.5"
+            className="inline-flex flex-shrink-0 items-center rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle p-0.5"
           >
             {(
               [
@@ -130,7 +130,7 @@ export function NoteEditorView({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setMode(opt.id)}
-                  className={`inline-flex h-5 items-center gap-1 rounded-[3px] px-2 text-[11px] font-medium transition-colors ${
+                  className={`inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-[3px] px-2 text-[11px] font-medium transition-colors ${
                     active
                       ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
@@ -142,26 +142,27 @@ export function NoteEditorView({
               )
             })}
           </div>
-          <span className="hidden text-[11px] text-kumi-fg-muted sm:inline">
+          <span className="hidden truncate whitespace-nowrap text-[11px] text-kumi-fg-muted @[480px]:inline">
             {wordCount} {wordCount === 1 ? 'word' : 'words'} · {charCount} chars
           </span>
         </div>
 
         <div className="flex flex-shrink-0 items-center gap-1">
           <span
-            className={`inline-flex items-center gap-1 px-1.5 text-[11px] ${
+            title={isDirty ? 'Unsaved changes' : 'All changes saved'}
+            className={`inline-flex items-center gap-1 whitespace-nowrap px-1 text-[11px] ${
               isDirty ? 'font-medium text-kumi-warning' : 'text-kumi-fg-muted'
             }`}
           >
             {isDirty ? (
               <>
                 <span className="h-1.5 w-1.5 rounded-full bg-kumi-accent" aria-hidden="true" />
-                Unsaved
+                <span className="hidden @[410px]:inline">Unsaved</span>
               </>
             ) : (
               <>
                 <Check size={11} aria-hidden="true" />
-                Saved
+                <span className="hidden @[410px]:inline">Saved</span>
               </>
             )}
           </span>
@@ -172,10 +173,10 @@ export function NoteEditorView({
             onClick={handleSave}
             title="Save note (⌘S)"
             aria-label="Save note"
-            className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:cursor-not-allowed disabled:opacity-45 @[360px]:px-2"
           >
             <Save size={11} aria-hidden="true" />
-            <span>Save</span>
+            <span className="hidden @[360px]:inline">Save</span>
           </button>
 
           <button

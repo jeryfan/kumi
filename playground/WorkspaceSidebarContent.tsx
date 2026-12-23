@@ -208,7 +208,7 @@ export function WorkspaceSidebarContent({
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Search files & contents…"
             aria-label="Search workspace files and contents"
-            className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-6 text-xs text-kumi-fg outline-none placeholder:text-kumi-fg-muted focus:border-kumi-accent"
+            className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[background-color,border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-border-strong focus:bg-kumi-bg focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-accent)_10%,transparent)]"
           />
           {searchQuery ? (
             <button

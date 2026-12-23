@@ -1,5 +1,6 @@
 // Human-facing Workspace Settings view with Appearance, Workspace, Tabs & Shortcuts, and Advanced preferences (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
+import { Content } from '@jeryfan/kumi/content'
 import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import {
@@ -42,7 +43,7 @@ const CATEGORIES: readonly CategoryMeta[] = [
   {
     id: 'workspace',
     label: 'Workspace',
-    subtitle: 'Window layout, canvas framing, status bar, and document rails',
+    subtitle: 'Window layout, canvas framing, and document rails',
     icon: <LayoutPanelLeft size={15} />
   },
   {
@@ -71,12 +72,12 @@ const SEARCH_INDEX: readonly {
   {
     category: 'workspace',
     keywords:
-      'workspace window layout top tabs sidebar navigation canvas surface framed flat status bar outline thumbnails pin'
+      'workspace window layout top tabs sidebar navigation canvas surface framed flat outline thumbnails pin'
   },
   {
     category: 'tabs',
     keywords:
-      'tab tabs close button auto always active hover context menu right click drag drop reorder keyboard shortcuts'
+      'tab tabs close button last tab auto always active hover context menu right click drag drop reorder keyboard shortcuts'
   },
   {
     category: 'advanced',
@@ -330,10 +331,10 @@ export function SettingsView(): ReactNode {
       settings.shadcnBridge !== DEFAULT_STUDIO_SETTINGS.shadcnBridge ||
       settings.workbenchLayout !== DEFAULT_STUDIO_SETTINGS.workbenchLayout ||
       settings.workbenchSurface !== DEFAULT_STUDIO_SETTINGS.workbenchSurface ||
-      settings.showStatusBar !== DEFAULT_STUDIO_SETTINGS.showStatusBar ||
       settings.density !== DEFAULT_STUDIO_SETTINGS.density ||
       settings.dir !== DEFAULT_STUDIO_SETTINGS.dir ||
       settings.tabCloseButtonVisibility !== DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility ||
+      settings.tabAllowCloseLast !== DEFAULT_STUDIO_SETTINGS.tabAllowCloseLast ||
       settings.tabContextMenu !== DEFAULT_STUDIO_SETTINGS.tabContextMenu ||
       settings.tabEnableDnd !== DEFAULT_STUDIO_SETTINGS.tabEnableDnd ||
       settings.viewerDefaultRailDocked !== DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked
@@ -369,7 +370,7 @@ export function SettingsView(): ReactNode {
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Filter settings…"
             aria-label="Filter settings"
-            className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-8 pe-7 text-xs text-kumi-fg outline-none placeholder:text-kumi-fg-muted focus:border-kumi-accent"
+            className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-8 pe-7 text-xs text-kumi-fg outline-none transition-[background-color,border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-border-strong focus:bg-kumi-bg focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-accent)_10%,transparent)]"
           />
           {searchQuery ? (
             <button
@@ -421,7 +422,13 @@ export function SettingsView(): ReactNode {
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-8 py-6">
+      <Content
+        surface="default"
+        padding="lg"
+        scrollShadow
+        maxWidth={672}
+        className="min-w-0 flex-1"
+      >
         {matchingCategories.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center justify-center py-20 text-center">
             <Search size={24} className="text-kumi-fg-muted opacity-50" />
@@ -440,7 +447,7 @@ export function SettingsView(): ReactNode {
             </button>
           </div>
         ) : (
-          <div className="mx-auto flex max-w-2xl flex-col gap-5">
+          <div className="flex flex-col gap-5">
             <header>
               <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">
                 {currentMeta.label}
@@ -597,7 +604,7 @@ export function SettingsView(): ReactNode {
 
                 <SettingsCard
                   title="Canvas & Reading"
-                  description="Control document framing, bottom status bar, and outline/thumbnail pinning."
+                  description="Control document framing and outline/thumbnail pinning."
                 >
                   <SettingsRow
                     title="Canvas surface"
@@ -611,17 +618,6 @@ export function SettingsView(): ReactNode {
                           { value: 'flat', label: 'Flat' }
                         ]}
                         onChange={(next) => updateSettings({ workbenchSurface: next })}
-                      />
-                    }
-                  />
-                  <SettingsRow
-                    title="Show status bar"
-                    description="Display the slim footer strip showing active path, format, and quick shortcut cues."
-                    control={
-                      <SettingsToggle
-                        checked={settings.showStatusBar}
-                        label="Show status bar"
-                        onChange={(next) => updateSettings({ showStatusBar: next })}
                       />
                     }
                   />
@@ -660,6 +656,17 @@ export function SettingsView(): ReactNode {
                           { value: 'hover', label: 'Hover' }
                         ]}
                         onChange={(next) => updateSettings({ tabCloseButtonVisibility: next })}
+                      />
+                    }
+                  />
+                  <SettingsRow
+                    title="Allow closing last tab"
+                    description="When on, closing the final tab returns to the empty workspace view; turn off to keep one tab pinned open."
+                    control={
+                      <SettingsToggle
+                        checked={settings.tabAllowCloseLast}
+                        label="Allow closing last tab"
+                        onChange={(next) => updateSettings({ tabAllowCloseLast: next })}
                       />
                     }
                   />
@@ -743,7 +750,7 @@ export function SettingsView(): ReactNode {
             ) : null}
           </div>
         )}
-      </div>
+      </Content>
     </div>
   )
 }
