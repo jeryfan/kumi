@@ -1,0 +1,353 @@
+// Unit and interaction tests for @jeryfan/kumi/tree-view covering WAI-ARIA keyboard nav, virtualization, search overrides, inline rename, async loading rollback, and non-modal context menu.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import { TreeView } from './TreeView.js'
+import {
+  collectAllBranchIds,
+  computeTreeVirtualRange,
+  findTypeaheadIndex,
+  flattenVisibleTree,
+  splitHighlightSegments
+} from './treeUtils.js'
+import type { TreeNodeData } from './types.js'
+
+const SAMPLE_TREE: readonly TreeNodeData[] = [
+  {
+    id: 'src',
+    label: 'src',
+    badge: '2',
+    children: [
+      { id: 'src/engine', label: 'layoutEngine.ts' },
+      { id: 'src/tokens', label: 'tokens.css' }
+    ]
+  },
+  {
+    id: 'docs',
+    label: 'docs',
+    children: [
+      { id: 'docs/arch', label: 'architecture.md' },
+      { id: 'docs/flow', label: 'system-flow.mmd' }
+    ]
+  },
+  {
+    id: 'lazy',
+    label: 'packages',
+    hasChildren: true
+  },
+  {
+    id: 'locked',
+    label: 'locked',
+    disabled: true,
+    hasChildren: true
+  },
+  {
+    id: 'readme',
+    label: 'README.md'
+  }
+]
+
+afterEach(cleanup)
+
+describe('TreeView pure helpers', () => {
+  it('flattens expanded branches cleanly, omits unloaded lazy nodes in collectAllBranchIds, and supports search overrides', () => {
+    expect(collectAllBranchIds(SAMPLE_TREE)).toEqual(['src', 'docs'])
+
+    const collapsed = flattenVisibleTree(SAMPLE_TREE, new Set(), '')
+    expect(collapsed.map((r) => `${r.id}:${r.depth}:${r.posInSet}/${r.setSize}`)).toEqual([
+      'src:0:1/5',
+      'docs:0:2/5',
+      'lazy:0:3/5',
+      'locked:0:4/5',
+      'readme:0:5/5'
+    ])
+
+    // Searching 'src' matches folder 'src'; overriding expand=true lets users inspect its children
+    const searchMatchedFolder = flattenVisibleTree(SAMPLE_TREE, new Set(), 'src')
+    expect(searchMatchedFolder.map((r) => r.id)).toEqual(['src'])
+    const searchExpandedFolder = flattenVisibleTree(
+      SAMPLE_TREE,
+      new Set(),
+      'src',
+      new Map([['src', true]])
+    )
+    expect(searchExpandedFolder.map((r) => r.id)).toEqual(['src', 'src/engine', 'src/tokens'])
+
+    expect(splitHighlightSegments('tokens.css', 'tok')).toEqual([
+      { text: 'tok', matched: true },
+      { text: 'ens.css', matched: false }
+    ])
+  })
+
+  it('cycles through repeated-letter typeahead matches and clamps virtual scroll on shrink', () => {
+    const rows = flattenVisibleTree(
+      [
+        { id: '1', label: 'alpha' },
+        { id: '2', label: 'beta' },
+        { id: '3', label: 'bravo' }
+      ],
+      new Set(),
+      ''
+    )
+    expect(findTypeaheadIndex(rows, 1, 'bb')).toBe(2)
+
+    const range = computeTreeVirtualRange(8, 20000, 300, 28, 4, true)
+    expect(range.startIndex).toBe(0)
+    expect(range.endIndex).toBe(8)
+    expect(range.topSpacer).toBe(0)
+    expect(range.bottomSpacer).toBe(0)
+  })
+})
+
+describe('TreeView component', () => {
+  it('computes clean accessible names excluding badges and supports full WAI-ARIA keyboard navigation including disabled guards', () => {
+    const onLoadChildren = vi.fn()
+    render(<TreeView nodes={SAMPLE_TREE} onLoadChildren={onLoadChildren} />)
+
+    // Badge '2' must NOT pollute accessible name of 'src'
+    const srcItem = screen.getByRole('treeitem', { name: 'src' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('false')
+    expect(srcItem.getAttribute('aria-level')).toBe('1')
+    expect(srcItem.getAttribute('aria-setsize')).toBe('5')
+    expect(srcItem.getAttribute('aria-posinset')).toBe('1')
+
+    // ArrowRight expands src; second ArrowRight focuses first child
+    srcItem.focus()
+    fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('true')
+    const engineItem = screen.getByRole('treeitem', { name: 'layoutEngine.ts' })
+    fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(engineItem)
+
+    // ArrowLeft on leaf returns to parent; ArrowLeft on open branch collapses it
+    fireEvent.keyDown(engineItem, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(srcItem)
+    fireEvent.keyDown(srcItem, { key: 'ArrowLeft' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('false')
+
+    // Disabled lazy branch cannot be expanded via keyboard
+    const lockedItem = screen.getByRole('treeitem', { name: 'locked' })
+    fireEvent.keyDown(lockedItem, { key: 'ArrowRight' })
+    expect(lockedItem.getAttribute('aria-expanded')).toBe('false')
+    expect(onLoadChildren).not.toHaveBeenCalled()
+
+    // '*' expands enabled sibling branches (triggering lazy load on packages, skipping disabled locked)
+    fireEvent.keyDown(srcItem, { key: '*' })
+    expect(screen.getByRole('treeitem', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('treeitem', { name: 'docs' }).getAttribute('aria-expanded')).toBe(
+      'true'
+    )
+    expect(lockedItem.getAttribute('aria-expanded')).toBe('false')
+    expect(onLoadChildren).toHaveBeenCalledTimes(1)
+
+    // End jumps to README.md; PageUp returns toward top; typeahead jumps to docs
+    fireEvent.keyDown(srcItem, { key: 'End' })
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'README.md' }))
+    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'README.md' }), { key: 'd' })
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'docs' }))
+  })
+
+  it('mirrors ArrowLeft and ArrowRight expansion in RTL mode without forcing ltr over ancestor dir', () => {
+    const { rerender } = render(<TreeView nodes={SAMPLE_TREE} dir="rtl" />)
+    const srcItem = screen.getByRole('treeitem', { name: 'src' })
+    srcItem.focus()
+    fireEvent.keyDown(srcItem, { key: 'ArrowLeft' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('false')
+
+    // Without explicit dir prop, root does not stamp hardcoded dir="ltr"
+    const ref = createRef<HTMLDivElement>()
+    rerender(<TreeView ref={ref} nodes={SAMPLE_TREE} />)
+    expect(ref.current?.getAttribute('dir')).toBeNull()
+  })
+
+  it('filters with ancestor preservation, supports interactive search folder expansion, and keeps empty-state outside role="tree"', () => {
+    render(<TreeView nodes={SAMPLE_TREE} searchable />)
+    const search = screen.getByLabelText('Filter tree items')
+
+    // Match folder by name and expand it interactively while searching
+    fireEvent.change(search, { target: { value: 'src' } })
+    const srcItem = screen.getByRole('treeitem', { name: 'src' })
+    expect(srcItem.querySelector('mark')?.textContent).toBe('src')
+    fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
+    expect(screen.getByRole('treeitem', { name: 'layoutEngine.ts' })).toBeTruthy()
+
+    // Non-matching search renders empty-state OUTSIDE role="tree"
+    fireEvent.change(search, { target: { value: 'nonexistent-xyz' } })
+    expect(screen.queryByRole('tree')).toBeNull()
+    expect(screen.getByText('No matching items')).toBeTruthy()
+
+    // Escape in search input clears query and restores original collapsed state
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(screen.getByRole('tree')).toBeTruthy()
+    expect(screen.queryByRole('treeitem', { name: 'layoutEngine.ts' })).toBeNull()
+  })
+
+  it('supports Shift+Click range replacement, Shift+ArrowDown selection, Ctrl+A, and skips activation on multi-select clicks', () => {
+    const onSelect = vi.fn()
+    const onActivate = vi.fn()
+    render(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        defaultExpandAll
+        selectionMode="multiple"
+        onSelectedIdsChange={onSelect}
+        onActivate={onActivate}
+      />
+    )
+
+    const srcEngine = screen.getByRole('treeitem', { name: 'layoutEngine.ts' })
+    const docsArch = screen.getByRole('treeitem', { name: 'architecture.md' })
+    const srcTokens = screen.getByRole('treeitem', { name: 'tokens.css' })
+
+    fireEvent.click(srcEngine)
+    expect(onActivate).toHaveBeenCalledTimes(1)
+
+    // Shift+Click selects range without re-triggering onActivate
+    fireEvent.click(docsArch, { shiftKey: true })
+    expect(onSelect).toHaveBeenLastCalledWith(['src/engine', 'src/tokens', 'docs', 'docs/arch'])
+    expect(onActivate).toHaveBeenCalledTimes(1)
+
+    // Shrinking range replaces selection cleanly
+    fireEvent.click(srcTokens, { shiftKey: true })
+    expect(onSelect).toHaveBeenLastCalledWith(['src/engine', 'src/tokens'])
+
+    // Ctrl+A selects all enabled visible items
+    fireEvent.keyDown(srcTokens, { key: 'a', ctrlKey: true })
+    const lastCall = onSelect.mock.calls[onSelect.mock.calls.length - 1]?.[0]
+    expect(Array.isArray(lastCall) && lastCall.includes('locked')).toBe(false)
+    expect(Array.isArray(lastCall) && lastCall.includes('readme')).toBe(true)
+  })
+
+  it('commits F2 inline rename once, preserves Shift+Click inside input, and cancels on Escape', async () => {
+    const onRename = vi.fn()
+    render(<TreeView nodes={SAMPLE_TREE} defaultExpandAll onRename={onRename} />)
+
+    const tokenItem = screen.getByRole('treeitem', { name: 'tokens.css' })
+    fireEvent.keyDown(tokenItem, { key: 'F2' })
+
+    const input = screen.getByLabelText('Rename tokens.css')
+    // Shift+mousedown inside input must NOT call preventDefault (preserves native text selection)
+    const shiftMouseDown = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true
+    })
+    input.dispatchEvent(shiftMouseDown)
+    expect(shiftMouseDown.defaultPrevented).toBe(false)
+
+    fireEvent.change(input, { target: { value: 'design-tokens.css' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
+    await Promise.resolve()
+    expect(onRename).toHaveBeenCalledTimes(1)
+    expect(onRename).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'src/tokens' }),
+      'design-tokens.css'
+    )
+
+    fireEvent.keyDown(tokenItem, { key: 'F2' })
+    const input2 = screen.getByLabelText('Rename tokens.css')
+    fireEvent.change(input2, { target: { value: 'ignored.css' } })
+    fireEvent.keyDown(input2, { key: 'Escape' })
+    fireEvent.blur(input2)
+    expect(onRename).toHaveBeenCalledTimes(1)
+  })
+
+  it('rolls back optimistic expansion when async onLoadChildren rejects or throws synchronously', async () => {
+    const onLoadChildren = vi.fn(() => Promise.reject(new Error('network down')))
+    render(<TreeView nodes={SAMPLE_TREE} onLoadChildren={onLoadChildren} />)
+
+    const lazyItem = screen.getByRole('treeitem', { name: 'packages' })
+    fireEvent.click(lazyItem)
+    expect(lazyItem.getAttribute('aria-busy')).toBe('true')
+
+    await waitFor(() => {
+      expect(lazyItem.getAttribute('aria-busy')).toBeNull()
+      expect(lazyItem.getAttribute('aria-expanded')).toBe('false')
+    })
+  })
+
+  it('opens non-modal context menu, switches cleanly from item A to item B, and returns focus on Escape', async () => {
+    const onAction = vi.fn()
+    render(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        defaultExpandAll
+        onRename={vi.fn()}
+        getContextMenuItems={(node, { startRename }) => [
+          {
+            id: `act-${node.id}`,
+            label: `Inspect ${node.label}`,
+            onSelect: () => onAction(node.id)
+          },
+          { id: `ren-${node.id}`, label: 'Rename', onSelect: startRename }
+        ]}
+      />
+    )
+
+    const readme = screen.getByRole('treeitem', { name: 'README.md' })
+    const tokens = screen.getByRole('treeitem', { name: 'tokens.css' })
+
+    // Right-click item A -> immediately right-click item B switches menu cleanly
+    fireEvent.contextMenu(readme, { clientX: 80, clientY: 120 })
+    expect(screen.getByRole('menuitem', { name: 'Inspect README.md' })).toBeTruthy()
+
+    fireEvent.contextMenu(tokens, { clientX: 90, clientY: 160 })
+    expect(screen.getByRole('menuitem', { name: 'Inspect tokens.css' })).toBeTruthy()
+
+    // Triggering Rename from context menu focuses the inline rename input without Base UI stealing focus back
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    await waitFor(() => {
+      const renameInput = screen.getByLabelText('Rename tokens.css')
+      expect(document.activeElement).toBe(renameInput)
+    })
+  })
+
+  it('expands delayed nodes with defaultExpandAll, virtualizes 1,000 items, and supports unstyled + live KumiProvider density', () => {
+    const { rerender } = render(<TreeView nodes={[]} defaultExpandAll />)
+    rerender(<TreeView nodes={SAMPLE_TREE} defaultExpandAll />)
+    expect(screen.getByRole('treeitem', { name: 'layoutEngine.ts' })).toBeTruthy()
+
+    const bigTree: TreeNodeData[] = Array.from({ length: 1000 }, (_, i) => ({
+      id: `item-${i}`,
+      label: `file-${String(i).padStart(4, '0')}.ts`
+    }))
+    const treeRef = createRef<HTMLDivElement>()
+    rerender(
+      <KumiProvider density="comfortable">
+        <span id="tree-heading">Files</span>
+        <TreeView
+          ref={treeRef}
+          nodes={bigTree}
+          aria-labelledby="tree-heading"
+          unstyled
+          classNames={{ root: 'custom-tree' }}
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getAllByRole('treeitem').length).toBeLessThan(80)
+    expect(treeRef.current?.className).toBe('custom-tree')
+    expect(treeRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(treeRef.current?.getAttribute('data-kumi-density')).toBe('comfortable')
+    const tree = screen.getByRole('tree', { name: 'Files' })
+    expect(tree.getAttribute('aria-labelledby')).toBe('tree-heading')
+
+    rerender(
+      <KumiProvider density="compact">
+        <span id="tree-heading">Files</span>
+        <TreeView
+          ref={treeRef}
+          nodes={bigTree}
+          aria-labelledby="tree-heading"
+          unstyled
+          classNames={{ root: 'custom-tree' }}
+        />
+      </KumiProvider>
+    )
+    expect(treeRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+  })
+})

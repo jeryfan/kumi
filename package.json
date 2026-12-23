@@ -82,6 +82,11 @@
       "import": "./dist/components/content/index.js"
     },
     "./content.css": "./src/components/content/content.css",
+    "./tree-view": {
+      "types": "./dist/components/tree-view/index.d.ts",
+      "import": "./dist/components/tree-view/index.js"
+    },
+    "./tree-view.css": "./src/components/tree-view/tree-view.css",
     "./viewer": {
       "types": "./dist/components/viewer/index.d.ts",
       "import": "./dist/components/viewer/index.js"

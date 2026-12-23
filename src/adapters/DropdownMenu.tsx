@@ -2,6 +2,7 @@
 import { Menu } from '@base-ui/react/menu'
 import type { ReactElement, ReactNode } from 'react'
 import { cx } from '../utils/index.js'
+import type { AdapterVirtualAnchor } from './ContextMenu.js'
 import { useAdapterDirection } from './Direction.js'
 import { renderAdapterMenuItems } from './MenuItems.js'
 import type { AdapterFocusTarget, AdapterMenuItem } from './menuTypes.js'
@@ -20,6 +21,7 @@ export interface DropdownMenuAdapterProps {
   readonly defaultOpen?: boolean
   readonly onOpenChange?: (open: boolean) => void
   readonly modal?: boolean
+  readonly anchor?: HTMLElement | AdapterVirtualAnchor | null
   readonly side?: 'top' | 'bottom' | 'left' | 'right' | 'inline-start' | 'inline-end'
   readonly align?: 'start' | 'center' | 'end'
   readonly sideOffset?: number
@@ -40,6 +42,7 @@ export function DropdownMenuAdapter({
   defaultOpen,
   onOpenChange,
   modal = false,
+  anchor,
   side = 'bottom',
   align = 'end',
   sideOffset = 6,
@@ -75,6 +78,7 @@ export function DropdownMenuAdapter({
         <Menu.Portal container={portalTarget}>
           <Menu.Positioner
             positionMethod="fixed"
+            anchor={anchor ?? undefined}
             side={side}
             align={align}
             sideOffset={sideOffset}

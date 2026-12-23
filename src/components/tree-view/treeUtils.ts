@@ -1,0 +1,264 @@
+// Pure tree flattening, ancestor-preserving search filtering, match highlighting, typeahead, and virtual range helpers.
+import type { TreeNodeData } from './types.js'
+
+export interface HighlightSegment {
+  readonly text: string
+  readonly matched: boolean
+}
+
+export interface FlatTreeRow<TData = unknown> {
+  readonly node: TreeNodeData<TData>
+  readonly id: string
+  readonly parentId: string | null
+  readonly depth: number
+  readonly index: number
+  readonly posInSet: number
+  readonly setSize: number
+  readonly isBranch: boolean
+  readonly isExpanded: boolean
+  readonly ancestorIds: readonly string[]
+  readonly matchedQuery: boolean
+}
+
+export interface TreeVirtualRange {
+  readonly startIndex: number
+  readonly endIndex: number
+  readonly topSpacer: number
+  readonly bottomSpacer: number
+  readonly totalHeight: number
+}
+
+export function isBranchNode<TData>(node: TreeNodeData<TData>): boolean {
+  return Boolean(node.hasChildren || (node.children && node.children.length > 0))
+}
+
+export function collectAllBranchIds<TData>(
+  nodes: readonly TreeNodeData<TData>[]
+): readonly string[] {
+  const result: string[] = []
+  const visit = (list: readonly TreeNodeData<TData>[]): void => {
+    for (const node of list) {
+      // Only expand branches that already have loaded children; never fake-expand unloaded lazy nodes.
+      if (node.children && node.children.length > 0) {
+        result.push(node.id)
+        visit(node.children)
+      }
+    }
+  }
+  visit(nodes)
+  return result
+}
+
+export function flattenVisibleTree<TData>(
+  nodes: readonly TreeNodeData<TData>[],
+  expandedSet: ReadonlySet<string>,
+  query: string,
+  searchExpandedOverrides?: ReadonlyMap<string, boolean>
+): readonly FlatTreeRow<TData>[] {
+  const normalized = query.trim().toLowerCase()
+  if (normalized.length === 0) {
+    const flat: FlatTreeRow<TData>[] = []
+    const walk = (
+      list: readonly TreeNodeData<TData>[],
+      parentId: string | null,
+      depth: number,
+      ancestors: readonly string[]
+    ): void => {
+      const setSize = list.length
+      for (let i = 0; i < setSize; i += 1) {
+        const node = list[i]
+        if (!node) continue
+        const branch = isBranchNode(node)
+        const expanded = branch && expandedSet.has(node.id)
+        flat.push({
+          node,
+          id: node.id,
+          parentId,
+          depth,
+          index: flat.length,
+          posInSet: i + 1,
+          setSize,
+          isBranch: branch,
+          isExpanded: expanded,
+          ancestorIds: ancestors,
+          matchedQuery: false
+        })
+        if (expanded && node.children && node.children.length > 0) {
+          walk(node.children, node.id, depth + 1, [...ancestors, node.id])
+        }
+      }
+    }
+    walk(nodes, null, 0, [])
+    return flat
+  }
+
+  // Filter pass: keep matching nodes and every ancestor leading to a match, auto-expanding ancestor paths
+  // while still honoring transient user expand/collapse overrides during search.
+  interface FilteredBranch {
+    readonly node: TreeNodeData<TData>
+    readonly matchedSelf: boolean
+    readonly visibleChildren: readonly FilteredBranch[]
+  }
+
+  const filterList = (list: readonly TreeNodeData<TData>[]): readonly FilteredBranch[] => {
+    const kept: FilteredBranch[] = []
+    for (const node of list) {
+      const matchedSelf = node.label.toLowerCase().includes(normalized)
+      const visibleChildren =
+        node.children && node.children.length > 0 ? filterList(node.children) : []
+      if (matchedSelf || visibleChildren.length > 0) {
+        kept.push({ node, matchedSelf, visibleChildren })
+      }
+    }
+    return kept
+  }
+
+  const wrapRawChildren = (list: readonly TreeNodeData<TData>[]): readonly FilteredBranch[] =>
+    list.map((child) => ({
+      node: child,
+      matchedSelf: child.label.toLowerCase().includes(normalized),
+      visibleChildren: child.children ? wrapRawChildren(child.children) : []
+    }))
+
+  const filteredRoot = filterList(nodes)
+  const flat: FlatTreeRow<TData>[] = []
+
+  const emitFiltered = (
+    list: readonly FilteredBranch[],
+    parentId: string | null,
+    depth: number,
+    ancestors: readonly string[]
+  ): void => {
+    const setSize = list.length
+    for (let i = 0; i < setSize; i += 1) {
+      const entry = list[i]
+      if (!entry) continue
+      const { node, matchedSelf, visibleChildren } = entry
+      const branch = isBranchNode(node)
+      const override = searchExpandedOverrides?.get(node.id)
+      const defaultExpanded = visibleChildren.length > 0
+      const expanded = branch && (override !== undefined ? override : defaultExpanded)
+      flat.push({
+        node,
+        id: node.id,
+        parentId,
+        depth,
+        index: flat.length,
+        posInSet: i + 1,
+        setSize,
+        isBranch: branch,
+        isExpanded: expanded,
+        ancestorIds: ancestors,
+        matchedQuery: matchedSelf
+      })
+      if (expanded) {
+        const nextChildren =
+          visibleChildren.length > 0
+            ? visibleChildren
+            : node.children && node.children.length > 0
+              ? wrapRawChildren(node.children)
+              : []
+        if (nextChildren.length > 0) {
+          emitFiltered(nextChildren, node.id, depth + 1, [...ancestors, node.id])
+        }
+      }
+    }
+  }
+
+  emitFiltered(filteredRoot, null, 0, [])
+  return flat
+}
+
+export function splitHighlightSegments(label: string, query: string): readonly HighlightSegment[] {
+  const trimmed = query.trim()
+  if (trimmed.length === 0) return [{ text: label, matched: false }]
+  const lowerLabel = label.toLowerCase()
+  const lowerQuery = trimmed.toLowerCase()
+  const segments: HighlightSegment[] = []
+  let cursor = 0
+  let hit = lowerLabel.indexOf(lowerQuery, cursor)
+  if (hit < 0) return [{ text: label, matched: false }]
+
+  while (hit >= 0) {
+    if (hit > cursor) {
+      segments.push({ text: label.slice(cursor, hit), matched: false })
+    }
+    segments.push({ text: label.slice(hit, hit + lowerQuery.length), matched: true })
+    cursor = hit + lowerQuery.length
+    hit = lowerLabel.indexOf(lowerQuery, cursor)
+  }
+  if (cursor < label.length) {
+    segments.push({ text: label.slice(cursor), matched: false })
+  }
+  return segments
+}
+
+export function findTypeaheadIndex<TData>(
+  rows: readonly FlatTreeRow<TData>[],
+  fromIndex: number,
+  buffer: string
+): number {
+  const raw = buffer.trim().toLowerCase()
+  if (raw.length === 0 || rows.length === 0) return -1
+  // Per WAI-ARIA APG: repeating the same letter ("ss") cycles through matching items starting with that letter.
+  const allSameChar = raw.length > 1 && raw.split('').every((ch) => ch === raw[0])
+  const needle = allSameChar ? (raw[0] ?? raw) : raw
+  const start = needle.length === 1 ? fromIndex + 1 : fromIndex
+  for (let offset = 0; offset < rows.length; offset += 1) {
+    const idx = (start + offset) % rows.length
+    const row = rows[idx]
+    if (row && !row.node.disabled && row.node.label.toLowerCase().startsWith(needle)) {
+      return idx
+    }
+  }
+  return -1
+}
+
+export function computeTreeVirtualRange(
+  totalRows: number,
+  scrollTop: number,
+  viewportHeight: number,
+  itemHeight: number,
+  overscan: number,
+  virtualize: boolean,
+  fallbackVisibleCount: number = 60
+): TreeVirtualRange {
+  const safeHeight = Math.max(18, itemHeight)
+  const totalHeight = Math.max(0, totalRows) * safeHeight
+  if (totalRows <= 0) {
+    return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalHeight: 0 }
+  }
+  if (!virtualize) {
+    return {
+      startIndex: 0,
+      endIndex: totalRows,
+      topSpacer: 0,
+      bottomSpacer: 0,
+      totalHeight
+    }
+  }
+  if (viewportHeight <= 0) {
+    const endIndex = Math.min(totalRows, fallbackVisibleCount)
+    return {
+      startIndex: 0,
+      endIndex,
+      topSpacer: 0,
+      bottomSpacer: Math.max(0, (totalRows - endIndex) * safeHeight),
+      totalHeight
+    }
+  }
+
+  const maxScrollTop = Math.max(0, totalHeight - viewportHeight)
+  const clampedTop = Math.max(0, Math.min(scrollTop, maxScrollTop))
+  const visibleStart = Math.floor(clampedTop / safeHeight)
+  const visibleCount = Math.ceil(viewportHeight / safeHeight) + 1
+  const startIndex = Math.max(0, Math.min(totalRows - 1, visibleStart - overscan))
+  const endIndex = Math.min(totalRows, Math.max(startIndex, visibleStart + visibleCount + overscan))
+  return {
+    startIndex,
+    endIndex,
+    topSpacer: startIndex * safeHeight,
+    bottomSpacer: Math.max(0, (totalRows - endIndex) * safeHeight),
+    totalHeight
+  }
+}

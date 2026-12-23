@@ -1,5 +1,6 @@
-// Route #/ide: Code Studio — VS Code / Cursor-style multi-pane engineering repository built on SidebarWorkbench, PanelGroup, and FileViewer (playground-only).
+// Route #/ide: Code Studio — VS Code / Cursor-style multi-pane engineering repository built on SidebarWorkbench, TreeView, PanelGroup, and FileViewer (playground-only).
 import { createPanelController, PanelGroup, type PanelNode } from '@jeryfan/kumi/panel-group'
+import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'
 import { FileViewer, type ViewerResource } from '@jeryfan/kumi/viewer'
 import {
   SidebarWorkbench,
@@ -9,15 +10,16 @@ import {
   type WorkbenchRailItem
 } from '@jeryfan/kumi/workbench'
 import {
-  ChevronDown,
-  ChevronRight,
   Columns2,
+  FileText,
+  Folder,
+  FolderOpen,
   FolderTree,
   GitBranch,
   Layers,
   PanelLeft,
+  Pencil,
   PictureInPicture2,
-  Plus,
   Redo2,
   RotateCcw,
   Search,
@@ -77,6 +79,8 @@ const REPO_GROUPS: readonly RepoGroup[] = [
     fileIds: ['file-preview-html', 'file-layout-diagram']
   }
 ] as const
+
+const EXPLORER_TREE_LABELS = { searchPlaceholder: 'Filter files…' } as const
 
 function createInitialIdeRoot(): PanelNode {
   return {
@@ -168,7 +172,7 @@ export function IdeStudioApp(): ReactNode {
   const railSection: IdeRailSection = search.section ?? 'explorer'
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [renamedLabels, setRenamedLabels] = useState<Readonly<Record<string, string>>>({})
   const paneCounterRef = useRef(1)
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
 
@@ -238,7 +242,7 @@ export function IdeStudioApp(): ReactNode {
       const itemSpec = {
         id: nextId,
         type: 'editor' as const,
-        title: file.name,
+        title: renamedLabels[file.id] ?? file.name,
         icon: renderWorkspaceFileIcon(file.extension, file.editable, 13),
         closable: true,
         params: { fileId: file.id } satisfies IdePaneParams
@@ -251,7 +255,7 @@ export function IdeStudioApp(): ReactNode {
         controller.open(itemSpec)
       }
     },
-    [controller, filesById]
+    [controller, filesById, renamedLabels]
   )
 
   const openExtractedResource = useCallback(
@@ -276,17 +280,30 @@ export function IdeStudioApp(): ReactNode {
     [controller]
   )
 
-  const toggleGroup = useCallback((groupId: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(groupId)) {
-        next.delete(groupId)
-      } else {
-        next.add(groupId)
+  const explorerTreeNodes = useMemo<readonly TreeNodeData<{ readonly fileId?: string }>[]>(() => {
+    const groups: TreeNodeData<{ readonly fileId?: string }>[] = REPO_GROUPS.map((group) => {
+      const children: TreeNodeData<{ readonly fileId?: string }>[] = group.fileIds
+        .map((id) => filesById.get(id))
+        .filter((item): item is WorkspaceFile => Boolean(item))
+        .map((file) => ({
+          id: file.id,
+          label: renamedLabels[file.id] ?? file.name,
+          icon: renderWorkspaceFileIcon(file.extension, file.editable, 13),
+          data: { fileId: file.id }
+        }))
+      return {
+        id: `dir:${group.id}`,
+        label: renamedLabels[`dir:${group.id}`] ?? group.label.replace(/\/$/, ''),
+        icon: <Folder size={13} />,
+        expandedIcon: <FolderOpen size={13} />,
+        badge: String(children.length),
+        children
       }
-      return next
     })
-  }, [])
+    return groups
+  }, [filesById, renamedLabels])
+
+  const selectedTreeIds = useMemo(() => (activeFileId ? [activeFileId] : []), [activeFileId])
 
   const railItems = useMemo<readonly WorkbenchRailItem[]>(
     () => [
@@ -443,61 +460,82 @@ export function IdeStudioApp(): ReactNode {
                 ))}
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
-                {REPO_GROUPS.map((group) => {
-                  const collapsed = collapsedGroups.has(group.id)
-                  const groupFiles = group.fileIds
-                    .map((id) => filesById.get(id))
-                    .filter((item): item is WorkspaceFile => Boolean(item))
-                  return (
-                    <div key={group.id}>
-                      <button
-                        type="button"
-                        onClick={() => toggleGroup(group.id)}
-                        className="flex w-full items-center gap-1 rounded-kumi-sm px-1 py-1 text-[11px] font-semibold text-kumi-fg-muted hover:text-kumi-fg"
-                      >
-                        {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                        <span>{group.label}</span>
-                      </button>
-                      {collapsed ? null : (
-                        <div className="mt-0.5 flex flex-col gap-0.5 ps-2">
-                          {groupFiles.map((file) => {
-                            const active = activeFileId === file.id
-                            return (
-                              <div
-                                key={file.id}
-                                className={`group flex items-center justify-between rounded-kumi-md pe-1 transition-colors ${
-                                  active
-                                    ? 'bg-kumi-ring/12 text-kumi-fg'
-                                    : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => openFileInIde(file.id, false)}
-                                  className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-start text-xs font-medium"
-                                >
-                                  {renderWorkspaceFileIcon(file.extension, file.editable, 13)}
-                                  <span className="truncate">{file.name}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openFileInIde(file.id, true)}
-                                  title={`Open ${file.name} to the side`}
-                                  aria-label={`Split open ${file.name}`}
-                                  className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted opacity-0 transition-opacity hover:bg-kumi-surface hover:text-kumi-fg group-hover:opacity-100 focus-visible:opacity-100"
-                                >
-                                  <Plus size={12} />
-                                </button>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+              <TreeView
+                nodes={explorerTreeNodes}
+                defaultExpandAll
+                searchable
+                activeId={activeFileId}
+                selectedIds={selectedTreeIds}
+                aria-label="Repository files"
+                labels={EXPLORER_TREE_LABELS}
+                onActivate={(node) => {
+                  if (node.data?.fileId) {
+                    openFileInIde(node.data.fileId, false)
+                  }
+                }}
+                onRename={(node, nextLabel) => {
+                  setRenamedLabels((prev) => ({ ...prev, [node.id]: nextLabel }))
+                }}
+                renderActions={(node) =>
+                  node.data?.fileId ? (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        if (node.data?.fileId) openFileInIde(node.data.fileId, true)
+                      }}
+                      title={`Open ${node.label} to the side`}
+                      aria-label={`Split open ${node.label}`}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface hover:text-kumi-fg"
+                    >
+                      <Columns2 size={11.5} />
+                    </button>
+                  ) : null
+                }
+                getContextMenuItems={(node, { startRename }) => {
+                  const fileId = node.data?.fileId
+                  if (!fileId) {
+                    return [
+                      {
+                        id: 'rename-dir',
+                        label: 'Rename folder',
+                        icon: <Pencil size={12.5} />,
+                        shortcut: 'F2',
+                        onSelect: startRename
+                      }
+                    ]
+                  }
+                  return [
+                    {
+                      id: 'open-file',
+                      label: 'Open',
+                      icon: <FileText size={12.5} />,
+                      onSelect: () => openFileInIde(fileId, false)
+                    },
+                    {
+                      id: 'split-file',
+                      label: 'Open to the side',
+                      icon: <Columns2 size={12.5} />,
+                      onSelect: () => openFileInIde(fileId, true)
+                    },
+                    {
+                      id: 'popout-file',
+                      label: 'Pop-out reader',
+                      icon: <PictureInPicture2 size={12.5} />,
+                      onSelect: () => onPopoutFile(fileId)
+                    },
+                    { type: 'separator', id: 'sep-edit' },
+                    {
+                      id: 'rename-file',
+                      label: 'Rename',
+                      icon: <Pencil size={12.5} />,
+                      shortcut: 'F2',
+                      onSelect: startRename
+                    }
+                  ]
+                }}
+              />
             )}
           </WorkbenchSidebar>
         }

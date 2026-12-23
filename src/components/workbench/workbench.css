@@ -369,6 +369,13 @@
     padding: 4px 8px 10px;
   }
 
+  .kumi-workbench-sidebar-body:has(> .kumi-tree) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+
   .kumi-workbench-sidebar-footer {
     flex: 0 0 auto;
     padding: 8px 10px;
