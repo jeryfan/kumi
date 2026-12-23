@@ -252,7 +252,7 @@
   }
 
   .kumi-workbench-rail-item:focus-visible {
-    outline: 2px solid var(--kumi-accent);
+    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
     outline-offset: 1px;
   }
 

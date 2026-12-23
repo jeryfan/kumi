@@ -148,67 +148,6 @@
     flex: 0 0 auto;
   }
 
-  .kumi-tab-new-split {
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    border-radius: var(--kumi-radius-sm);
-    background-color: transparent;
-    color: var(--kumi-fg-muted);
-    overflow: hidden;
-    flex: 0 0 auto;
-    transition: background-color 120ms ease;
-  }
-
-  .kumi-tab-new-split:hover,
-  .kumi-tab-new-split:focus-within {
-    background-color: color-mix(in srgb, var(--kumi-surface-hover) 55%, transparent);
-  }
-
-  .kumi-tab-new-split-main,
-  .kumi-tab-new-split-chevron {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    padding: 0;
-    margin: 0;
-    border: 0;
-    background: transparent;
-    color: var(--kumi-fg-muted);
-    cursor: pointer;
-    transition:
-      background-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .kumi-tab-new-split-main {
-    width: 24px;
-  }
-
-  .kumi-tab-new-split-chevron {
-    width: 18px;
-    border-inline-start: 1px solid color-mix(in srgb, var(--kumi-border) 65%, transparent);
-  }
-
-  .kumi-tab-new-split-main:hover,
-  .kumi-tab-new-split-chevron:hover,
-  .kumi-tab-new-split-chevron[data-popup-open] {
-    background-color: var(--kumi-surface-hover);
-    color: var(--kumi-fg);
-  }
-
-  .kumi-tab-new-split-main:focus,
-  .kumi-tab-new-split-chevron:focus {
-    outline: none;
-  }
-
-  .kumi-tab-new-split-main:focus-visible,
-  .kumi-tab-new-split-chevron:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-accent) 55%, transparent);
-    outline-offset: -2px;
-  }
-
   .kumi-tab-bar-tabs-region {
     display: flex;
     align-items: stretch;
@@ -326,8 +265,8 @@
   }
 
   .kumi-tab:focus-visible {
-    outline: 2px solid var(--kumi-accent);
-    outline-offset: -2px;
+    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline-offset: -1px;
   }
 
   .kumi-tab[data-active] {
@@ -494,12 +433,12 @@
     height: 22px;
     padding: 0 6px;
     margin: 0;
-    border: 1px solid color-mix(in srgb, var(--kumi-accent) 46%, var(--kumi-border-strong));
+    border: 1px solid color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
     border-radius: var(--kumi-radius-sm);
     background-color: var(--kumi-bg);
     color: var(--kumi-fg);
     font: inherit;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-accent) 10%, transparent);
+    box-shadow: none;
     outline: none;
   }
 
@@ -534,7 +473,7 @@
     background-color: var(--kumi-danger);
   }
 
-  /* Close button and dirty dot */
+  /* Close / trailing action button and dirty dot */
   .kumi-tab-close {
     position: relative;
     display: inline-flex;
@@ -556,7 +495,14 @@
       opacity 120ms ease;
   }
 
-  .kumi-tab-close:hover {
+  .kumi-tab-close-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .kumi-tab-close:hover,
+  .kumi-tab-close[data-menu-open] {
     background-color: var(--kumi-border);
     color: var(--kumi-fg);
   }
@@ -577,13 +523,13 @@
     display: none;
   }
 
-  .kumi-tab[data-dirty]:hover .kumi-tab-close .kumi-tab-dirty-dot,
+  .kumi-tab[data-dirty]:is(:hover, [data-menu-open]) .kumi-tab-close .kumi-tab-dirty-dot,
   .kumi-tab[data-dirty] .kumi-tab-close:hover .kumi-tab-dirty-dot,
   .kumi-tab[data-dirty] .kumi-tab-close:focus-visible .kumi-tab-dirty-dot {
     display: none;
   }
 
-  .kumi-tab[data-dirty]:hover .kumi-tab-close .kumi-tab-close-icon,
+  .kumi-tab[data-dirty]:is(:hover, [data-menu-open]) .kumi-tab-close .kumi-tab-close-icon,
   .kumi-tab[data-dirty] .kumi-tab-close:hover .kumi-tab-close-icon,
   .kumi-tab[data-dirty] .kumi-tab-close:focus-visible .kumi-tab-close-icon {
     display: inline-flex;
@@ -597,7 +543,12 @@
   }
 
   .kumi-tab-bar[data-close-visibility='auto']
-    .kumi-tab:not([data-active]):not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+    .kumi-tab:not([data-active]):not([data-dirty]):is(
+      :hover,
+      :focus-visible,
+      :focus-within,
+      [data-menu-open]
+    )
     .kumi-tab-close {
     opacity: 1;
   }
@@ -622,7 +573,7 @@
   }
 
   .kumi-tab-bar[data-close-visibility='hover']
-    .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+    .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within, [data-menu-open])
     .kumi-tab-close {
     opacity: 1;
   }
@@ -646,7 +597,7 @@
     }
 
     .kumi-tab-bar[data-close-visibility='hover']
-      .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within)
+      .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within, [data-menu-open])
       .kumi-tab-close {
       position: absolute;
       inset-inline-end: 4px;
@@ -702,8 +653,7 @@
     background-color: var(--kumi-surface-subtle);
     transition:
       background-color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 120ms ease;
+      border-color 120ms ease;
   }
 
   .kumi-tab-overflow-search-box:hover:not(:focus-within) {
@@ -712,8 +662,8 @@
 
   .kumi-tab-overflow-search-box:focus-within {
     background-color: var(--kumi-bg);
-    border-color: color-mix(in srgb, var(--kumi-accent) 42%, var(--kumi-border-strong));
-    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
+    box-shadow: none;
   }
 
   .kumi-tab-overflow-search-icon {

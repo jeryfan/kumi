@@ -258,6 +258,10 @@ export function TabBarBase({
   contextMenu = true,
   actionsButton = 'auto',
   closeButtonVisibility = 'auto',
+  tabAction = 'close',
+  closeIcon,
+  tabActionIcon,
+  renderTabAction,
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -288,6 +292,7 @@ export function TabBarBase({
   const [overflowQuery, setOverflowQuery] = useState<string>('')
   const [actionsMenuOpen, setActionsMenuOpen] = useState<boolean>(false)
   const [newTabMenuOpen, setNewTabMenuOpen] = useState<boolean>(false)
+  const [tabActionMenuTabId, setTabActionMenuTabId] = useState<string | null>(null)
   const [keyboardMenu, setKeyboardMenu] = useState<KeyboardMenuState | null>(null)
   const [hoverPreview, setHoverPreview] = useState<HoverPreviewState | null>(null)
 
@@ -359,7 +364,10 @@ export function TabBarBase({
     if (keyboardMenu && !tabs.some((tab) => tab.id === keyboardMenu.tabId)) {
       setKeyboardMenu(null)
     }
-  }, [tabs, renamingTabId, hoverPreview, keyboardMenu])
+    if (tabActionMenuTabId && !tabs.some((tab) => tab.id === tabActionMenuTabId)) {
+      setTabActionMenuTabId(null)
+    }
+  }, [tabs, renamingTabId, hoverPreview, keyboardMenu, tabActionMenuTabId])
 
   const startRename = useCallback((tab: TabItem<unknown>) => {
     renameCancelledRef.current = false
@@ -794,6 +802,7 @@ export function TabBarBase({
         data-pinned-compact={isCompactPinned ? '' : undefined}
         data-close-locked={isNormalLocked ? '' : undefined}
         data-dragging={dndProps?.isDragging ? '' : undefined}
+        data-menu-open={tabActionMenuTabId === tab.id ? '' : undefined}
         style={tabInlineStyle}
         className={cx(!unstyled && 'kumi-tab', classNames.tab) || undefined}
         onPointerDown={(event) => {
@@ -849,48 +858,126 @@ export function TabBarBase({
         }}
       >
         {tooltipWrappedContent}
-        {showCloseButton && !(closeButtonVisibility === 'active' && !isActive && tab.dirty) ? (
-          <button
-            type="button"
-            tabIndex={-1}
-            data-slot="tabClose"
-            aria-label={labels.closeTab(tab.title)}
-            aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-            disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-            className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
-            onPointerDown={(event) => {
-              event.stopPropagation()
-            }}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (event.detail > 0) {
-                lockForElement(tabElementRefs.current.get(tab.id) ?? null)
-              }
-              void ctx.close(tab.id)
-            }}
-          >
-            {tab.dirty ? (
-              <span
-                data-slot="dirty-dot"
-                aria-hidden="true"
-                className={cx(!unstyled && 'kumi-tab-dirty-dot') || undefined}
-              />
-            ) : null}
-            <X
-              size={12}
+        {(() => {
+          const standaloneDirtyDot = tab.dirty ? (
+            <span
+              data-slot="dirty-dot"
               aria-hidden="true"
-              className={cx(!unstyled && 'kumi-tab-close-icon') || undefined}
+              className={
+                cx(!unstyled && 'kumi-tab-dirty-dot kumi-tab-dirty-dot-standalone') || undefined
+              }
             />
-          </button>
-        ) : tab.dirty ? (
-          <span
-            data-slot="dirty-dot"
-            aria-hidden="true"
-            className={
-              cx(!unstyled && 'kumi-tab-dirty-dot kumi-tab-dirty-dot-standalone') || undefined
+          ) : null
+
+          if (renderTabAction !== undefined) {
+            const customActionNode = renderTabAction(tab, renderState)
+            return customActionNode ?? standaloneDirtyDot
+          }
+
+          if (tabAction === 'menu') {
+            const hasMenuActions =
+              getMenuItems !== undefined ||
+              ctx.getRegistryMenuItems !== undefined ||
+              ctx.capabilities.canClose ||
+              ctx.capabilities.canPin ||
+              ctx.capabilities.canKeepOpen ||
+              ctx.capabilities.canRename ||
+              ctx.capabilities.canDuplicate ||
+              ctx.capabilities.canReopenClosed
+            const showTabMenuButton = !isCompactPinned && !tab.disabled && hasMenuActions
+            if (
+              !showTabMenuButton ||
+              (closeButtonVisibility === 'active' && !isActive && tab.dirty)
+            ) {
+              return standaloneDirtyDot
             }
-          />
-        ) : null}
+            const isMenuOpen = tabActionMenuTabId === tab.id
+            const menuItems = isMenuOpen ? buildMenuForTab(tab) : []
+            return (
+              <DropdownMenuAdapter
+                open={isMenuOpen}
+                onOpenChange={(nextOpen) => {
+                  setTabActionMenuTabId(nextOpen ? tab.id : null)
+                }}
+                items={menuItems}
+                unstyled={unstyled}
+                ariaLabel={labels.moreActions}
+                trigger={
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-slot="tabAction"
+                    data-menu-open={isMenuOpen ? '' : undefined}
+                    aria-label={labels.moreActions}
+                    aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
+                    disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
+                    className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
+                    onPointerDown={(event) => {
+                      event.stopPropagation()
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                    }}
+                  >
+                    {tab.dirty ? (
+                      <span
+                        data-slot="dirty-dot"
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-tab-dirty-dot') || undefined}
+                      />
+                    ) : null}
+                    <span
+                      aria-hidden="true"
+                      className={cx(!unstyled && 'kumi-tab-close-icon') || undefined}
+                    >
+                      {tabActionIcon ?? <MoreHorizontal size={12} aria-hidden="true" />}
+                    </span>
+                  </button>
+                }
+              />
+            )
+          }
+
+          if (showCloseButton && !(closeButtonVisibility === 'active' && !isActive && tab.dirty)) {
+            return (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-slot="tabClose"
+                aria-label={labels.closeTab(tab.title)}
+                aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
+                disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
+                className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
+                onPointerDown={(event) => {
+                  event.stopPropagation()
+                }}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  if (event.detail > 0) {
+                    lockForElement(tabElementRefs.current.get(tab.id) ?? null)
+                  }
+                  void ctx.close(tab.id)
+                }}
+              >
+                {tab.dirty ? (
+                  <span
+                    data-slot="dirty-dot"
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-tab-dirty-dot') || undefined}
+                  />
+                ) : null}
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-tab-close-icon') || undefined}
+                >
+                  {closeIcon ?? <X size={12} aria-hidden="true" />}
+                </span>
+              </button>
+            )
+          }
+
+          return standaloneDirtyDot
+        })()}
       </div>
     )
 
@@ -957,43 +1044,7 @@ export function TabBarBase({
     : []
 
   const newTabControlNode: ReactNode = shouldRenderNewTabControl ? (
-    hasNewTabMenu && onNewTab ? (
-      <div
-        role="group"
-        aria-label={labels.newTab}
-        data-slot="new-tab-split"
-        className={cx(!unstyled && 'kumi-tab-new-split') || undefined}
-      >
-        <button
-          type="button"
-          data-slot="new-tab-button"
-          aria-label={labels.newTab}
-          title={labels.newTab}
-          className={cx(!unstyled && 'kumi-tab-new-split-main') || undefined}
-          onClick={onNewTab}
-        >
-          <Plus size={14} aria-hidden="true" />
-        </button>
-        <DropdownMenuAdapter
-          open={newTabMenuOpen}
-          onOpenChange={setNewTabMenuOpen}
-          items={resolvedNewTabMenuItems}
-          unstyled={unstyled}
-          ariaLabel={labels.newTabMenu}
-          trigger={
-            <button
-              type="button"
-              data-slot="new-tab-menu-trigger"
-              aria-label={labels.newTabMenu}
-              title={labels.newTabMenu}
-              className={cx(!unstyled && 'kumi-tab-new-split-chevron') || undefined}
-            >
-              <ChevronDown size={11} aria-hidden="true" />
-            </button>
-          }
-        />
-      </div>
-    ) : hasNewTabMenu ? (
+    hasNewTabMenu ? (
       <DropdownMenuAdapter
         open={newTabMenuOpen}
         onOpenChange={setNewTabMenuOpen}

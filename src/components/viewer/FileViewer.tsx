@@ -85,6 +85,7 @@ export function FileViewer({
   toolbarStart,
   toolbarEnd,
   renderToolbar,
+  rail = true,
   defaultRailDocked = false,
   maxBytes: propMaxBytes,
   onDownload,
@@ -433,8 +434,10 @@ export function FileViewer({
     setRailHoverOpen(false)
   }, [])
 
-  const railOpen = railDocked || railHoverOpen
-  const railMounted = railDocked || railHoverOpen || hasOpenedRailOnce
+  const railOpen = rail && (railDocked || railHoverOpen)
+  const railMounted = rail && (railDocked || railHoverOpen || hasOpenedRailOnce)
+  const effectiveRailDocked = rail && railDocked
+  const effectiveHasRail = rail && hasRegisteredRail
 
   const stageControls = useMemo<ViewerStageControls>(
     () => ({
@@ -447,17 +450,17 @@ export function FileViewer({
       setFullscreenOpen,
       railOpen,
       setRailOpen: setRailOpenCompat,
-      railDocked,
+      railDocked: effectiveRailDocked,
       setRailDocked: setRailDockedState,
       railMounted,
-      hasRail: hasRegisteredRail
+      hasRail: effectiveHasRail
     }),
     [
+      effectiveHasRail,
+      effectiveRailDocked,
       fitMode,
       fitRequestKey,
       fullscreenOpen,
-      hasRegisteredRail,
-      railDocked,
       railMounted,
       railOpen,
       rotateClockwise,
@@ -475,11 +478,12 @@ export function FileViewer({
       syncFindMatch,
       clearFindMatch,
       registerRailPresence,
-      railHost,
+      railHost: rail ? railHost : null,
       stageControls
     }),
     [
       clearFindMatch,
+      rail,
       railHost,
       registerRailPresence,
       reportStatus,
@@ -558,7 +562,7 @@ export function FileViewer({
 
   const badgeText = resource ? deriveFormatBadge(resource) : undefined
   const resourceKey = resource ? `${resource.id ?? resource.name}:${attemptKey}` : 'empty'
-  const hasActiveRail = Boolean(resolvedSource && hasRegisteredRail && !isStage2Error)
+  const hasActiveRail = Boolean(rail && resolvedSource && hasRegisteredRail && !isStage2Error)
   const showRailTrigger = hasActiveRail && !railDocked
 
   useEffect(() => {
@@ -655,8 +659,8 @@ export function FileViewer({
     onToggleFind: () => {
       setFindOpen((prev) => !prev)
     },
-    railOpen: railDocked,
-    hasRail: hasRegisteredRail,
+    railOpen: effectiveRailDocked,
+    hasRail: effectiveHasRail,
     onToggleRail: () => {
       setRailDockedState(!railDocked)
     },

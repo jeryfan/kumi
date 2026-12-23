@@ -1023,47 +1023,105 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     expect(container).toBeTruthy()
   })
 
-  it('supports built-in new-tab dropdown menu and split + | chevron trigger', async () => {
+  it('supports single + new-tab button and dropdown menu without split chevron', async () => {
     const onNewTab = vi.fn()
     const onCreateNote = vi.fn()
-    const onImportFile = vi.fn()
 
-    const { rerender } = render(
+    const { container, rerender } = render(
       <TabGroup
         items={[{ id: 't1', title: 'Tab 1' }]}
         activeId="t1"
-        newTabMenuItems={[
-          { id: 'note', label: 'New Note', onSelect: onCreateNote },
-          { id: 'import', label: 'Import File', onSelect: onImportFile }
-        ]}
+        newTabMenuItems={[{ id: 'note', label: 'New Note', onSelect: onCreateNote }]}
       />
     )
 
-    // Menu-only mode renders a single `+` button opening the menu
+    // Single `+` button opens dropdown menu when newTabMenuItems is provided (no split chevron).
+    expect(container.querySelector('[data-slot="new-tab-split"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New Tab' }))
     const noteItem = await screen.findByRole('menuitem', { name: 'New Note' })
     fireEvent.click(noteItem)
     expect(onCreateNote).toHaveBeenCalledTimes(1)
 
-    // Split mode when both onNewTab and newTabMenuItems are provided
+    // Clean single `+` button calls onNewTab directly when newTabButton is true without menu items.
     rerender(
       <TabGroup
         items={[{ id: 't1', title: 'Tab 1' }]}
         activeId="t1"
+        newTabButton
         onNewTab={onNewTab}
-        newTabMenuItems={[
-          { id: 'note', label: 'New Note', onSelect: onCreateNote },
-          { id: 'import', label: 'Import File', onSelect: onImportFile }
-        ]}
       />
     )
-
+    expect(container.querySelector('[data-slot="new-tab-split"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New Tab' }))
     expect(onNewTab).toHaveBeenCalledTimes(1)
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'New Tab Options' }))
-    const importItem = await screen.findByRole('menuitem', { name: 'Import File' })
-    fireEvent.click(importItem)
-    expect(onImportFile).toHaveBeenCalledTimes(1)
+  it('supports custom closeIcon, per-tab dropdown menu (tabAction="menu"), tabActionIcon, and renderTabAction', async () => {
+    const onClose = vi.fn()
+    const onCustomDelete = vi.fn()
+
+    const { rerender } = render(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 't1', title: 'Notes' }]}
+          activeId="t1"
+          onClose={onClose}
+          closeIcon={<span data-testid="custom-close-icon">DEL</span>}
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('custom-close-icon').textContent).toBe('DEL')
+    fireEvent.click(screen.getByRole('button', { name: 'Close Notes' }))
+    expect(onClose).toHaveBeenCalledWith('t1')
+
+    // Per-tab dropdown menu mode renders a `⋯` (or custom tabActionIcon) button that opens the tab's menu.
+    rerender(
+      <KumiProvider>
+        <TabGroup
+          items={[
+            { id: 't1', title: 'Notes' },
+            { id: 't2', title: 'Archive' }
+          ]}
+          activeId="t1"
+          onClose={onClose}
+          tabAction="menu"
+          tabActionIcon={<span data-testid="custom-menu-icon">...</span>}
+          getMenuItems={(tab) => [
+            {
+              id: 'delete-item',
+              label: `Delete ${tab.title}`,
+              danger: true,
+              onSelect: () => onCustomDelete(tab.id)
+            }
+          ]}
+        />
+      </KumiProvider>
+    )
+
+    const actionButtons = screen.getAllByRole('button', { name: 'Tab Actions' })
+    expect(actionButtons).toHaveLength(2)
+    expect(screen.getAllByTestId('custom-menu-icon')).toHaveLength(2)
+
+    fireEvent.click(actionButtons[0])
+    const deleteItem = await screen.findByRole('menuitem', { name: 'Delete Notes' })
+    fireEvent.click(deleteItem)
+    expect(onCustomDelete).toHaveBeenCalledWith('t1')
+
+    // Full renderTabAction escape hatch
+    rerender(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 't1', title: 'Notes' }]}
+          activeId="t1"
+          renderTabAction={(tab, state) => (
+            <button type="button" data-testid="custom-slot">
+              {tab.title}:{state.active ? 'active' : 'idle'}
+            </button>
+          )}
+        />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('custom-slot').textContent).toBe('Notes:active')
   })
 })

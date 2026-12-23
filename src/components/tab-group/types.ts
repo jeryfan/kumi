@@ -247,6 +247,14 @@ export interface TabGroupSharedProps<TParams = unknown> extends Omit<
   readonly actionsButton?: TabActionsButtonMode
   /** Controls when closable tabs reveal their close button (default 'auto'). */
   readonly closeButtonVisibility?: TabCloseButtonVisibility
+  /** Trailing per-tab button behavior: 'close' (default) closes the tab, 'menu' opens the tab's action dropdown menu. */
+  readonly tabAction?: 'close' | 'menu'
+  /** Custom icon replacing the default close (×) icon when tabAction is 'close'. */
+  readonly closeIcon?: ReactNode
+  /** Custom icon replacing the default menu (⋯) icon when tabAction is 'menu'. */
+  readonly tabActionIcon?: ReactNode
+  /** Fully custom per-tab trailing action renderer overriding the built-in close/menu button. */
+  readonly renderTabAction?: (tab: TabItem<TParams>, state: TabRenderState) => ReactNode
   readonly getMenuItems?: (tab: TabItem<TParams>) => TabMenuResult | readonly TabMenuItem[]
   readonly renderTab?: (tab: TabItem<TParams>, state: TabRenderState) => ReactNode
   readonly renderStatusIndicator?: (ctx: {
@@ -328,6 +336,10 @@ export interface TabGroupBarProps
       | 'contextMenu'
       | 'actionsButton'
       | 'closeButtonVisibility'
+      | 'tabAction'
+      | 'closeIcon'
+      | 'tabActionIcon'
+      | 'renderTabAction'
       | 'getMenuItems'
       | 'renderTab'
       | 'renderStatusIndicator'

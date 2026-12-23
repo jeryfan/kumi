@@ -171,6 +171,8 @@ export interface FileViewerProps extends Omit<
   readonly toolbarEnd?: ReactNode
   /** Optional custom toolbar renderer receiving the live resolved ViewerToolbarProps. */
   readonly renderToolbar?: (props: ViewerToolbarProps) => ReactNode
+  /** Whether to show the left outline/thumbnail navigation rail when the active format provides one (defaults to true). */
+  readonly rail?: boolean
   /** Whether the outline/thumbnail rail starts docked side-by-side instead of collapsed hover-reveal mode (defaults to false). */
   readonly defaultRailDocked?: boolean
   readonly maxBytes?: number

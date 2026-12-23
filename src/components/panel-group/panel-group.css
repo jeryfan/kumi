@@ -90,7 +90,7 @@
   }
 
   .kumi-panel:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--kumi-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 48%, transparent);
   }
 
   .kumi-panel[data-maximized] {
@@ -218,7 +218,7 @@
   }
 
   .kumi-panel-handle:focus-visible {
-    outline: 2px solid var(--kumi-accent);
+    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
     outline-offset: 1px;
   }
 
@@ -344,8 +344,8 @@
   }
 
   .kumi-panel-tab:focus-visible {
-    outline: 2px solid var(--kumi-accent);
-    outline-offset: -2px;
+    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline-offset: -1px;
   }
 
   .kumi-panel-tab-icon {

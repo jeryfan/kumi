@@ -239,6 +239,10 @@ function TabGroupControllerView({
   contextMenu,
   actionsButton,
   closeButtonVisibility,
+  tabAction,
+  closeIcon,
+  tabActionIcon,
+  renderTabAction,
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -291,6 +295,10 @@ function TabGroupControllerView({
           contextMenu={contextMenu}
           actionsButton={actionsButton}
           closeButtonVisibility={closeButtonVisibility}
+          tabAction={tabAction}
+          closeIcon={closeIcon}
+          tabActionIcon={tabActionIcon}
+          renderTabAction={renderTabAction}
           getMenuItems={getMenuItems}
           renderTab={renderTab}
           renderStatusIndicator={renderStatusIndicator}
@@ -344,6 +352,10 @@ function TabGroupDeclarativeView<TParams = unknown>({
   contextMenu,
   actionsButton,
   closeButtonVisibility,
+  tabAction,
+  closeIcon,
+  tabActionIcon,
+  renderTabAction,
   getMenuItems,
   renderTab,
   renderStatusIndicator,
@@ -602,6 +614,16 @@ function TabGroupDeclarativeView<TParams = unknown>({
     [renderTab]
   )
 
+  const bridgedRenderTabAction = useMemo(
+    () =>
+      renderTabAction
+        ? (tab: TabItem<unknown>, state: TabRenderState): ReactNode =>
+            // Why: tab originates directly from items: readonly TabItem<TParams>[].
+            renderTabAction(tab as TabItem<TParams>, state)
+        : undefined,
+    [renderTabAction]
+  )
+
   const bridgedRenderStatusIndicator = useMemo(
     () =>
       renderStatusIndicator
@@ -679,6 +701,10 @@ function TabGroupDeclarativeView<TParams = unknown>({
           contextMenu={contextMenu}
           actionsButton={actionsButton}
           closeButtonVisibility={closeButtonVisibility}
+          tabAction={tabAction}
+          closeIcon={closeIcon}
+          tabActionIcon={tabActionIcon}
+          renderTabAction={bridgedRenderTabAction}
           getMenuItems={bridgedGetMenuItems}
           renderTab={bridgedRenderTab}
           renderStatusIndicator={bridgedRenderStatusIndicator}

@@ -1028,6 +1028,30 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       revokeSpy.mockRestore()
     }
   })
+
+  it('suppresses the left navigation rail trigger and panel when rail={false}', () => {
+    const registry = createViewerRegistry().use({
+      id: 'test-rail-toggle',
+      canHandle: (r) => r.name.endsWith('.slides'),
+      capabilities: { thumbnails: true },
+      render: () => <TestHoverRailBody />
+    })
+    const resource: ViewerResource = {
+      name: 'deck.slides',
+      source: { kind: 'text', text: 'slides' }
+    }
+
+    const { container, rerender } = render(
+      <FileViewer registry={registry} resource={resource} rail={false} />
+    )
+    expect(container.querySelector('[data-slot="rail-trigger"]')).toBeNull()
+    expect(container.querySelector('[data-slot="rail"]')).toBeNull()
+    expect(screen.getByText('Slide Stage')).toBeTruthy()
+
+    rerender(<FileViewer registry={registry} resource={resource} rail />)
+    expect(container.querySelector('[data-slot="rail-trigger"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="rail"]')).not.toBeNull()
+  })
 })
 
 function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {
