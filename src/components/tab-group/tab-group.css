@@ -148,6 +148,11 @@
     flex: 0 0 auto;
   }
 
+  .kumi-tab-bar-inline-trailing {
+    position: relative;
+    z-index: 1;
+  }
+
   .kumi-tab-bar-tabs-region {
     display: flex;
     align-items: stretch;
@@ -156,11 +161,13 @@
     min-height: 0;
     max-width: 100%;
     gap: 4px;
+    overflow-x: clip;
   }
 
   .kumi-tab-bar[data-orientation='vertical'] .kumi-tab-bar-tabs-region {
     flex-direction: column;
     flex: 1 1 auto;
+    overflow-x: visible;
   }
 
   .kumi-tab-bar-spacer {
@@ -211,6 +218,16 @@
   }
 
   .kumi-tab-bar[data-orientation='horizontal']
+    .kumi-tab-list:dir(rtl)[data-overflow-start]:not([data-overflow-end]) {
+    mask-image: linear-gradient(to left, transparent 0, black 20px, black 100%);
+  }
+
+  .kumi-tab-bar[data-orientation='horizontal']
+    .kumi-tab-list:dir(rtl)[data-overflow-end]:not([data-overflow-start]) {
+    mask-image: linear-gradient(to left, black 0, black calc(100% - 20px), transparent 100%);
+  }
+
+  .kumi-tab-bar[data-orientation='horizontal']
     .kumi-tab-list[data-overflow-start][data-overflow-end] {
     mask-image: linear-gradient(
       to right,
@@ -234,20 +251,23 @@
     color: var(--kumi-fg-muted);
     background-color: transparent;
     border: 1px solid transparent;
+    letter-spacing: -0.006em;
     cursor: pointer;
     outline: none;
+    overflow: hidden;
     transition:
-      background-color 120ms ease,
-      color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 120ms ease;
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease,
+      box-shadow 110ms ease;
   }
 
   .kumi-tab-bar[data-overflow-mode='shrink'][data-orientation='horizontal']
     .kumi-tab:not([data-pinned]) {
     flex: 0 1 180px;
     width: 180px;
-    min-width: 56px;
+    max-width: 180px;
+    min-width: min(56px, 100%);
     container-type: inline-size;
     container-name: kumi-tab;
   }
@@ -278,7 +298,7 @@
   }
 
   .kumi-tab[data-disabled] {
-    opacity: 0.45;
+    opacity: 0.42;
     cursor: not-allowed;
   }
 
@@ -297,18 +317,18 @@
   }
 
   .kumi-tab-bar[data-variant='pill'] .kumi-tab {
-    border-radius: var(--kumi-radius-md);
+    border-radius: 6px;
     padding-inline-start: calc(var(--kumi-tab-pad-x) + 1px);
     padding-inline-end: calc(var(--kumi-tab-pad-x) - 2px);
   }
 
   .kumi-tab-bar[data-variant='pill'] .kumi-tab:not([data-active]):hover:not([data-disabled]) {
-    background-color: color-mix(in srgb, var(--kumi-surface-hover) 80%, transparent);
+    background-color: var(--kumi-surface-hover);
   }
 
   .kumi-tab-bar[data-variant='pill'] .kumi-tab[data-active] {
     background-color: var(--kumi-surface);
-    border-color: var(--kumi-border);
+    border-color: color-mix(in srgb, var(--kumi-border) 65%, transparent);
     box-shadow: var(--kumi-shadow-sm);
   }
 
@@ -348,7 +368,7 @@
   }
 
   .kumi-tab-bar[data-variant='chrome'] .kumi-tab {
-    border-radius: var(--kumi-radius-md) var(--kumi-radius-md) 0 0;
+    border-radius: 7px 7px 0 0;
     border-bottom: none;
     margin-bottom: -1px;
   }
@@ -357,6 +377,27 @@
     background-color: var(--kumi-bg);
     border-color: var(--kumi-border);
     border-bottom-color: var(--kumi-bg);
+  }
+
+  .kumi-tab-bar[data-variant='chrome'][data-orientation='vertical'] {
+    padding-block: 6px;
+    padding-inline: 6px 0;
+  }
+
+  .kumi-tab-bar[data-variant='chrome'][data-orientation='vertical'] .kumi-tab {
+    border-radius: 0;
+    border-start-start-radius: 7px;
+    border-end-start-radius: 7px;
+    border-bottom: 1px solid transparent;
+    border-inline-end: none;
+    margin-bottom: 0;
+    margin-inline-end: -1px;
+  }
+
+  .kumi-tab-bar[data-variant='chrome'][data-orientation='vertical'] .kumi-tab[data-active] {
+    background-color: var(--kumi-bg);
+    border-color: var(--kumi-border);
+    border-inline-end-color: var(--kumi-bg);
   }
 
   /* Tab inner content */
@@ -419,10 +460,11 @@
     height: 16px;
     padding: 0 4px;
     border-radius: 999px;
-    background-color: var(--kumi-surface-hover);
+    background-color: color-mix(in srgb, var(--kumi-fg) 7%, transparent);
     color: var(--kumi-fg-muted);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
   }
 
@@ -434,8 +476,8 @@
     padding: 0 6px;
     margin: 0;
     border: 1px solid color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
-    border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-bg);
+    border-radius: 4px;
+    background-color: var(--kumi-surface);
     color: var(--kumi-fg);
     font: inherit;
     box-shadow: none;
@@ -458,8 +500,8 @@
   }
 
   .kumi-tab-status-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 999px;
     display: inline-block;
   }
@@ -480,12 +522,12 @@
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     padding: 0;
     margin: 0;
     border: none;
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 4px;
     background-color: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
@@ -503,13 +545,13 @@
 
   .kumi-tab-close:hover,
   .kumi-tab-close[data-menu-open] {
-    background-color: var(--kumi-border);
+    background-color: color-mix(in srgb, var(--kumi-fg) 9%, transparent);
     color: var(--kumi-fg);
   }
 
   .kumi-tab-dirty-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 999px;
     background-color: var(--kumi-accent);
     flex: 0 0 auto;
@@ -601,16 +643,22 @@
       .kumi-tab-close {
       position: absolute;
       inset-inline-end: 4px;
-      width: 18px;
+      width: 16px;
       overflow: visible;
       opacity: 1;
       pointer-events: auto;
       background-color: var(--kumi-surface-hover);
       box-shadow: -6px 0 6px var(--kumi-surface-hover);
     }
+
+    .kumi-tab-bar[data-close-visibility='hover']
+      .kumi-tab:not([data-dirty]):is(:hover, :focus-visible, :focus-within, [data-menu-open])
+      .kumi-tab-close:dir(rtl) {
+      box-shadow: 6px 0 6px var(--kumi-surface-hover);
+    }
   }
 
-  /* Touch / coarse-pointer fallback: keep active tab close button always accessible */
+  /* Touch / coarse-pointer fallback: keep active tab close button always accessible (including dirty tabs) */
   @media (hover: none), (pointer: coarse) {
     .kumi-tab-bar[data-close-visibility='auto']
       .kumi-tab:not([data-active]):not([data-dirty])
@@ -622,18 +670,26 @@
     .kumi-tab-bar[data-close-visibility='hover'] .kumi-tab[data-active] .kumi-tab-close {
       position: relative;
       inset-inline-end: auto;
-      width: 18px;
+      width: 16px;
       overflow: visible;
       opacity: 1;
       pointer-events: auto;
       background-color: transparent;
       box-shadow: none;
     }
+
+    .kumi-tab[data-active][data-dirty] .kumi-tab-close .kumi-tab-dirty-dot {
+      display: none;
+    }
+
+    .kumi-tab[data-active][data-dirty] .kumi-tab-close .kumi-tab-close-icon {
+      display: inline-flex;
+    }
   }
 
   /* Overflow dropdown menu */
   .kumi-tab-overflow-popup {
-    width: 260px;
+    width: 268px;
     padding: 6px;
   }
 
@@ -647,10 +703,10 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 8px;
+    padding: 5px 8px;
     border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
-    border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-surface-subtle);
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
     transition:
       background-color 120ms ease,
       border-color 120ms ease;
@@ -661,7 +717,7 @@
   }
 
   .kumi-tab-overflow-search-box:focus-within {
-    background-color: var(--kumi-bg);
+    background-color: var(--kumi-surface);
     border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
     box-shadow: none;
   }
@@ -710,6 +766,7 @@
     align-items: center;
     gap: 4px;
     border-radius: var(--kumi-radius-sm);
+    transition: background-color 80ms ease;
   }
 
   .kumi-tab-overflow-item:hover {
@@ -726,18 +783,19 @@
     gap: 6px;
     flex: 1 1 auto;
     min-width: 0;
-    padding: 6px 8px;
+    padding: 5px 8px;
     border: none;
     background: transparent;
     color: var(--kumi-fg);
     font: inherit;
     font-size: 12.5px;
+    letter-spacing: -0.005em;
     text-align: start;
     cursor: pointer;
   }
 
   .kumi-tab-overflow-item-btn:disabled {
-    opacity: 0.45;
+    opacity: 0.42;
     cursor: not-allowed;
   }
 
@@ -768,27 +826,32 @@
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     margin-inline-end: 4px;
     border: none;
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 4px;
     background: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    transition:
+      background-color 80ms ease,
+      color 80ms ease;
   }
 
   .kumi-tab-overflow-item-close:hover {
-    background-color: var(--kumi-border);
+    background-color: color-mix(in srgb, var(--kumi-fg) 9%, transparent);
     color: var(--kumi-fg);
   }
 
   /* Hover preview card */
   .kumi-tab-hover-preview {
     padding: 8px 10px;
-    border: 1px solid var(--kumi-border);
+    border: 1px solid var(--kumi-border-strong);
     border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface);
+    background-color: color-mix(in srgb, var(--kumi-surface) 95%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     color: var(--kumi-fg);
     box-shadow: var(--kumi-shadow-md);
     pointer-events: none;
@@ -846,6 +909,15 @@
     }
   }
 
+  @keyframes kumi-tab-progress-sweep-rtl {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-300%);
+    }
+  }
+
   /* Layer 2 explicit loading overlay: opacity 1 baseline with backwards fade-in delay to avoid short-load flash */
   .kumi-tab-panel-loading {
     position: absolute;
@@ -872,6 +944,10 @@
     border-radius: 999px;
     background: linear-gradient(90deg, transparent 0%, var(--kumi-accent) 50%, transparent 100%);
     animation: kumi-tab-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .kumi-tab-panel-loading:dir(rtl)::before {
+    animation-name: kumi-tab-progress-sweep-rtl;
   }
 
   .kumi-tab-panel-loading-default {
@@ -920,14 +996,17 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 12px;
+    padding: 5px 11px;
     border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface);
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--kumi-surface) 95%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
+    letter-spacing: -0.005em;
     box-shadow: var(--kumi-shadow-md);
     pointer-events: none;
   }

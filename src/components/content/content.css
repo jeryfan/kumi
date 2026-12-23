@@ -26,6 +26,15 @@
     }
   }
 
+  @keyframes kumi-content-progress-sweep-rtl {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-300%);
+    }
+  }
+
   .kumi-content {
     position: relative;
     display: flex;
@@ -65,44 +74,58 @@
   }
 
   .kumi-content[data-shadow='sm'] {
-    box-shadow: var(--kumi-shadow-sm);
+    --kumi-content-elevation: var(--kumi-shadow-sm);
+    box-shadow: var(--kumi-content-elevation);
   }
 
   .kumi-content[data-shadow='md'] {
-    box-shadow: var(--kumi-shadow-md);
+    --kumi-content-elevation: var(--kumi-shadow-md);
+    box-shadow: var(--kumi-content-elevation);
   }
 
   .kumi-content[data-shadow='lg'] {
-    box-shadow:
-      var(--kumi-shadow-md),
-      0 18px 44px color-mix(in srgb, #000000 14%, transparent);
+    --kumi-content-elevation:
+      0 20px 44px -10px rgba(0, 0, 0, 0.14), 0 4px 12px -2px rgba(0, 0, 0, 0.06),
+      0 0 0 1px rgba(0, 0, 0, 0.04);
+    box-shadow: var(--kumi-content-elevation);
   }
 
   [data-theme='dark'] .kumi-content[data-shadow='lg'],
   .dark .kumi-content[data-shadow='lg'],
   .kumi-content[data-theme='dark'][data-shadow='lg'],
   .kumi-content.dark[data-shadow='lg'] {
-    box-shadow:
-      var(--kumi-shadow-md),
-      0 20px 52px color-mix(in srgb, #000000 48%, transparent);
+    --kumi-content-elevation:
+      0 24px 56px -10px rgba(0, 0, 0, 0.65), 0 4px 14px -2px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  [data-theme='light'] .kumi-content[data-shadow='lg'],
+  .kumi-content[data-theme='light'][data-shadow='lg'] {
+    --kumi-content-elevation:
+      0 20px 44px -10px rgba(0, 0, 0, 0.14), 0 4px 12px -2px rgba(0, 0, 0, 0.06),
+      0 0 0 1px rgba(0, 0, 0, 0.04);
   }
 
   .kumi-content[data-active] {
-    border-color: color-mix(in srgb, var(--kumi-accent) 45%, var(--kumi-border-strong));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--kumi-accent) 42%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 16%, transparent);
+  }
+
+  .kumi-content[data-active]:not([data-shadow='none']) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--kumi-accent) 16%, transparent),
+      var(--kumi-content-elevation);
   }
 
   .kumi-content[data-maximized] {
     position: fixed;
-    inset: 12px;
+    inset: 0;
     z-index: var(--kumi-z-modal);
     width: auto;
     height: auto;
-    border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-lg);
-    box-shadow:
-      var(--kumi-shadow-md),
-      0 20px 52px color-mix(in srgb, #000000 26%, transparent);
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--kumi-shadow-md);
   }
 
   .kumi-content[data-resizing] {
@@ -117,8 +140,8 @@
     gap: 8px;
     flex: 0 0 auto;
     min-width: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--kumi-border);
+    padding: 10px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
   .kumi-content-footer {
@@ -128,8 +151,8 @@
     gap: 8px;
     flex: 0 0 auto;
     min-width: 0;
-    padding: 8px 12px;
-    border-top: 1px solid var(--kumi-border);
+    padding: 8px 14px;
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
   /* Body wrapper (anchors scroll shadows, loading overlay, and drop overlay without overlapping header/footer) */
@@ -186,13 +209,18 @@
     min-width: 0;
   }
 
+  .kumi-content-scroll-content {
+    width: 100%;
+    min-width: 0;
+  }
+
   /* Subtle top/bottom scroll boundary cues */
   .kumi-content[data-scroll-top] .kumi-content-body-shell::before,
   .kumi-content[data-scroll-bottom] .kumi-content-body-shell::after {
     content: '';
     position: absolute;
     inset-inline: 0;
-    height: 16px;
+    height: 18px;
     pointer-events: none;
     z-index: 2;
   }
@@ -201,7 +229,7 @@
     top: 0;
     background: linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--kumi-fg) 8%, transparent),
+      color-mix(in srgb, var(--kumi-fg) 5.5%, transparent),
       transparent
     );
   }
@@ -210,7 +238,7 @@
     bottom: 0;
     background: linear-gradient(
       to top,
-      color-mix(in srgb, var(--kumi-fg) 8%, transparent),
+      color-mix(in srgb, var(--kumi-fg) 5.5%, transparent),
       transparent
     );
   }
@@ -244,6 +272,10 @@
     animation: kumi-content-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
+  .kumi-content-loading:dir(rtl)::before {
+    animation-name: kumi-content-progress-sweep-rtl;
+  }
+
   .kumi-content-loading-pill {
     display: inline-flex;
     align-items: center;
@@ -270,11 +302,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px dashed color-mix(in srgb, var(--kumi-accent) 60%, var(--kumi-border-strong));
+    border: 1.5px dashed color-mix(in srgb, var(--kumi-accent) 55%, var(--kumi-border-strong));
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface) 86%, transparent);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    background-color: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     pointer-events: none;
   }
 
@@ -318,7 +350,7 @@
   .kumi-content-resize-top::after {
     top: 3px;
     inset-inline: 16%;
-    height: 2px;
+    height: 1.5px;
   }
 
   .kumi-content-resize-bottom {
@@ -331,7 +363,7 @@
   .kumi-content-resize-bottom::after {
     bottom: 3px;
     inset-inline: 16%;
-    height: 2px;
+    height: 1.5px;
   }
 
   .kumi-content-resize-left {
@@ -344,7 +376,7 @@
   .kumi-content-resize-left::after {
     inset-block: 16%;
     inset-inline-start: 3px;
-    width: 2px;
+    width: 1.5px;
   }
 
   .kumi-content-resize-right {
@@ -357,7 +389,7 @@
   .kumi-content-resize-right::after {
     inset-block: 16%;
     inset-inline-end: 3px;
-    width: 2px;
+    width: 1.5px;
   }
 
   .kumi-content-resize-handle:hover::after,

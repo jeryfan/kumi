@@ -4,25 +4,25 @@
 @layer theme.kumi {
   :root,
   :host {
-    --kumi-bg: #ffffff;
+    --kumi-bg: #fafafa;
     --kumi-surface: #ffffff;
-    --kumi-surface-subtle: #f6f7f9;
-    --kumi-surface-hover: #eceef2;
-    --kumi-border: #e2e5ea;
-    --kumi-border-strong: #c9cfd8;
-    --kumi-fg: #181a1f;
-    --kumi-fg-muted: #5c6370;
-    --kumi-accent: #181a1f;
+    --kumi-surface-subtle: #f4f4f5;
+    --kumi-surface-hover: rgba(17, 24, 39, 0.048);
+    --kumi-border: rgba(17, 24, 39, 0.085);
+    --kumi-border-strong: rgba(17, 24, 39, 0.165);
+    --kumi-fg: #141518;
+    --kumi-fg-muted: #656b76;
+    --kumi-accent: #18181b;
     --kumi-accent-fg: #ffffff;
-    --kumi-danger: #d93025;
-    --kumi-success: #16a34a;
-    --kumi-warning: #d97706;
+    --kumi-danger: #dc2626;
+    --kumi-success: #15803d;
+    --kumi-warning: #c27803;
     --kumi-info: #2563eb;
-    --kumi-radius-sm: 6px;
+    --kumi-radius-sm: 5px;
     --kumi-radius-md: 8px;
-    --kumi-radius-lg: 12px;
-    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
-    --kumi-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
+    --kumi-radius-lg: 11px;
+    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 1px rgba(0, 0, 0, 0.03);
+    --kumi-shadow-md: 0 10px 28px -6px rgba(0, 0, 0, 0.1), 0 2px 6px -1px rgba(0, 0, 0, 0.05);
     --kumi-font-sans:
       ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
       sans-serif;
@@ -36,22 +36,43 @@
 
   [data-theme='dark'],
   .dark {
-    --kumi-bg: #111317;
-    --kumi-surface: #171a20;
-    --kumi-surface-subtle: #1e222a;
-    --kumi-surface-hover: #272c36;
-    --kumi-border: #2c313c;
-    --kumi-border-strong: #414858;
-    --kumi-fg: #eceff4;
-    --kumi-fg-muted: #98a2b3;
-    --kumi-accent: #eceff4;
-    --kumi-accent-fg: #111317;
-    --kumi-danger: #f28b82;
+    --kumi-bg: #0e0f12;
+    --kumi-surface: #15171b;
+    --kumi-surface-subtle: #1b1d22;
+    --kumi-surface-hover: rgba(255, 255, 255, 0.068);
+    --kumi-border: rgba(255, 255, 255, 0.085);
+    --kumi-border-strong: rgba(255, 255, 255, 0.17);
+    --kumi-fg: #ededef;
+    --kumi-fg-muted: #8b919c;
+    --kumi-accent: #f4f4f5;
+    --kumi-accent-fg: #111215;
+    --kumi-danger: #f87171;
     --kumi-success: #4ade80;
-    --kumi-warning: #fbbf24;
+    --kumi-warning: #f5b942;
     --kumi-info: #60a5fa;
-    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --kumi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.52);
+    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --kumi-shadow-md:
+      0 14px 36px -6px rgba(0, 0, 0, 0.58), 0 3px 10px -2px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  [data-theme='light'] {
+    --kumi-bg: #fafafa;
+    --kumi-surface: #ffffff;
+    --kumi-surface-subtle: #f4f4f5;
+    --kumi-surface-hover: rgba(17, 24, 39, 0.048);
+    --kumi-border: rgba(17, 24, 39, 0.085);
+    --kumi-border-strong: rgba(17, 24, 39, 0.165);
+    --kumi-fg: #141518;
+    --kumi-fg-muted: #656b76;
+    --kumi-accent: #18181b;
+    --kumi-accent-fg: #ffffff;
+    --kumi-danger: #dc2626;
+    --kumi-success: #15803d;
+    --kumi-warning: #c27803;
+    --kumi-info: #2563eb;
+    --kumi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 1px rgba(0, 0, 0, 0.03);
+    --kumi-shadow-md: 0 10px 28px -6px rgba(0, 0, 0, 0.1), 0 2px 6px -1px rgba(0, 0, 0, 0.05);
   }
 
   /* Keep color-scheme scoped to [data-kumi-scope] so tokens.css never mutates host <html> scrollbars or controls. */
@@ -63,6 +84,18 @@
   .dark [data-kumi-scope],
   [data-kumi-scope][data-theme='dark'],
   [data-kumi-scope].dark {
+    color-scheme: dark;
+  }
+
+  [data-theme='light'] [data-kumi-scope],
+  [data-kumi-scope][data-theme='light'] {
+    color-scheme: light;
+  }
+
+  [data-theme='light'] [data-theme='dark'] [data-kumi-scope],
+  [data-theme='light'] .dark [data-kumi-scope],
+  [data-theme='light'] [data-kumi-scope][data-theme='dark'],
+  [data-theme='light'] [data-kumi-scope].dark {
     color-scheme: dark;
   }
 }

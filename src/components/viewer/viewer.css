@@ -2,12 +2,6 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
-  @keyframes kumi-viewer-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   @keyframes kumi-viewer-fade-in {
     from {
       opacity: 0;
@@ -57,10 +51,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 40px;
+    min-height: 38px;
     padding: 4px 10px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
     flex-shrink: 0;
   }
 
@@ -76,8 +70,8 @@
   }
 
   .kumi-viewer-toolbar[data-variant='embedded'] .kumi-icon-btn {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
   }
 
   .kumi-viewer-toolbar-start,
@@ -99,8 +93,9 @@
   }
 
   .kumi-viewer-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
+    letter-spacing: -0.006em;
     color: var(--kumi-fg);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -110,11 +105,11 @@
   .kumi-viewer-badge {
     display: inline-flex;
     align-items: center;
-    height: 16px;
-    padding: 0 4px;
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 75%, transparent);
-    border-radius: 3px;
-    background-color: var(--kumi-surface);
+    height: 17px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 4px;
+    background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-mono);
     font-size: 9.5px;
@@ -127,12 +122,19 @@
   .kumi-viewer-zoom-pill {
     display: inline-flex;
     align-items: center;
+    direction: ltr;
     height: 26px;
     border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-md);
+    border-radius: 6px;
     background-color: var(--kumi-surface);
     overflow: hidden;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+  }
+
+  .kumi-viewer-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    direction: ltr;
   }
 
   .kumi-viewer-zoom-btn {
@@ -147,8 +149,8 @@
     color: var(--kumi-fg-muted);
     cursor: pointer;
     transition:
-      background-color 120ms ease,
-      color 120ms ease;
+      background-color 100ms ease,
+      color 100ms ease;
   }
 
   .kumi-viewer-zoom-btn:hover:not(:disabled) {
@@ -157,7 +159,7 @@
   }
 
   .kumi-viewer-zoom-btn:disabled {
-    opacity: 0.38;
+    opacity: 0.36;
     cursor: not-allowed;
   }
 
@@ -175,7 +177,7 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 56px;
+    min-width: 54px;
     height: 100%;
     padding: 0 7px;
     border: 0;
@@ -184,15 +186,15 @@
     background: transparent;
     text-align: center;
     font-family: var(--kumi-font-mono);
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--kumi-fg);
     user-select: none;
     cursor: pointer;
     transition:
-      background-color 120ms ease,
-      color 120ms ease;
+      background-color 100ms ease,
+      color 100ms ease;
   }
 
   .kumi-viewer-zoom-level:hover,
@@ -219,12 +221,12 @@
     align-items: center;
     gap: 4px;
     max-width: calc(100% - 24px);
-    padding: 4px 6px;
+    padding: 4px 5px;
     border: 1px solid var(--kumi-border-strong);
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
+    backdrop-filter: blur(16px) saturate(1.25);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
     box-shadow: var(--kumi-shadow-md);
     animation: kumi-viewer-findbar-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -237,7 +239,7 @@
     padding: 0 8px;
     border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
     border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     font-size: 12px;
@@ -264,7 +266,7 @@
   }
 
   .kumi-viewer-findbar-input:focus {
-    background-color: var(--kumi-bg);
+    background-color: var(--kumi-surface);
     border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
     box-shadow: none;
   }
@@ -285,6 +287,10 @@
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease,
+      border-color 100ms ease;
   }
 
   .kumi-viewer-findbar-toggle:hover {
@@ -333,7 +339,8 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    padding: 16px 0 16px 7px;
+    padding-block: 16px;
+    padding-inline: 7px 0;
     border: 0;
     background: transparent;
     cursor: pointer;
@@ -363,21 +370,21 @@
 
   .kumi-viewer-rail-tick {
     display: block;
-    width: 10px;
-    height: 2px;
+    width: 9px;
+    height: 1.5px;
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--kumi-fg-muted) 38%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 34%, transparent);
     transition:
       width 150ms cubic-bezier(0.22, 1, 0.36, 1),
       background-color 150ms ease;
   }
 
   .kumi-viewer-rail-trigger:hover .kumi-viewer-rail-tick {
-    background-color: color-mix(in srgb, var(--kumi-fg-muted) 62%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 60%, transparent);
   }
 
   .kumi-viewer-rail-tick[data-active] {
-    width: 18px;
+    width: 17px;
     background-color: var(--kumi-fg);
   }
 
@@ -401,11 +408,11 @@
     z-index: 14;
     width: var(--kumi-viewer-rail-width, 166px);
     max-width: calc(100% - 20px);
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-lg);
+    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
+    backdrop-filter: blur(16px) saturate(1.25);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
     box-shadow: var(--kumi-shadow-md);
     opacity: 0;
     pointer-events: none;
@@ -431,7 +438,8 @@
     justify-content: space-between;
     gap: 6px;
     min-height: 32px;
-    padding: 3px 6px 3px 10px;
+    padding-block: 3px;
+    padding-inline: 10px 6px;
     border-bottom: 1px solid var(--kumi-border);
     flex-shrink: 0;
   }
@@ -485,7 +493,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background-color: var(--kumi-bg);
+    background-color: var(--kumi-surface);
   }
 
   .kumi-viewer-plugin-content {
@@ -759,7 +767,6 @@
       transition-duration: 0.01ms;
     }
 
-    .kumi-viewer-spinner,
     .kumi-viewer-skeleton-block,
     .kumi-viewer-loading-bar::after,
     .kumi-viewer-loading-dots > span {
@@ -801,29 +808,25 @@
     color: var(--kumi-fg-muted);
   }
 
-  .kumi-viewer-spinner {
-    width: 18px;
-    height: 18px;
-    border: 2px solid color-mix(in srgb, var(--kumi-border-strong) 55%, transparent);
-    border-top-color: var(--kumi-accent);
-    border-radius: 50%;
-    animation: kumi-viewer-spin 0.75s linear infinite;
-  }
-
   .kumi-viewer-action-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
-    padding: 0 12px;
+    height: 28px;
+    padding: 0 11px;
     border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 6px;
     background-color: var(--kumi-surface);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
+    letter-spacing: -0.005em;
+    box-shadow: var(--kumi-shadow-sm);
     cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      border-color 100ms ease;
   }
 
   .kumi-viewer-action-btn:hover {
@@ -886,7 +889,7 @@
     width: min(94vw, 1280px);
     height: min(90vh, 880px);
     overflow: hidden;
-    border: 1px solid var(--kumi-border);
+    border: 1px solid var(--kumi-border-strong);
   }
 
   .kumi-lightbox-header {
@@ -896,13 +899,14 @@
     gap: 12px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
     flex-shrink: 0;
   }
 
   .kumi-lightbox-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
+    letter-spacing: -0.006em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -913,6 +917,22 @@
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
+  }
+
+  .kumi-lightbox-zoom-level {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    padding: 0 6px;
+    text-align: center;
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg);
+    user-select: none;
+    cursor: default;
   }
 
   .kumi-lightbox-stage {
@@ -999,6 +1019,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
+    transition:
+      background-color 90ms ease,
+      color 90ms ease;
   }
 
   .kumi-outline-btn:hover {
@@ -1039,15 +1062,16 @@
     align-items: flex-start;
     gap: 6px;
     width: 100%;
-    padding: 5px 6px 5px 2px;
+    padding-block: 5px;
+    padding-inline: 2px 6px;
     border: 1px solid transparent;
-    border-radius: var(--kumi-radius-md);
+    border-radius: 7px;
     background: transparent;
     color: var(--kumi-fg);
     cursor: pointer;
     transition:
-      background-color 120ms ease,
-      border-color 120ms ease;
+      background-color 110ms ease,
+      border-color 110ms ease;
   }
 
   .kumi-thumbnail-item:hover {
@@ -1055,7 +1079,7 @@
   }
 
   .kumi-thumbnail-item[data-active] {
-    background-color: color-mix(in srgb, var(--kumi-accent) 10%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-accent) 9%, transparent);
   }
 
   .kumi-thumbnail-item:focus-visible {
@@ -1087,7 +1111,7 @@
     min-width: 0;
     max-height: 100%;
     border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 4px;
     background-color: #ffffff;
     box-shadow: var(--kumi-shadow-sm);
     overflow: hidden;
@@ -1098,7 +1122,9 @@
 
   .kumi-thumbnail-item[data-active] .kumi-thumbnail-preview {
     border-color: var(--kumi-accent);
-    box-shadow: 0 0 0 1px var(--kumi-accent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--kumi-accent) 75%, transparent),
+      var(--kumi-shadow-sm);
   }
 
   .kumi-thumbnail-image {
@@ -1158,7 +1184,10 @@
     min-width: 42px;
     padding-inline-end: 14px;
     text-align: end;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
     color: var(--kumi-fg-muted);
+    opacity: 0.6;
     user-select: none;
     flex-shrink: 0;
   }

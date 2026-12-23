@@ -8,7 +8,7 @@
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 72%, var(--kumi-bg));
   }
 
   .kumi-docx-scroll-viewport {
@@ -24,18 +24,25 @@
   .kumi-docx-zoom-stage {
     overflow: visible;
     align-items: flex-start;
+    justify-content: flex-start;
+    width: max-content;
+    min-width: 100%;
     cursor: auto;
     user-select: text;
     touch-action: auto;
   }
 
   .kumi-docx-zoom-stage .kumi-zoom-canvas {
-    transform-origin: top center;
+    margin-inline: auto;
+    transform-origin: top left;
+  }
+
+  [dir='rtl'] .kumi-docx-zoom-stage .kumi-zoom-canvas {
+    transform-origin: top right;
   }
 
   .kumi-docx-shadow-host {
     display: block;
     min-width: 0;
-    margin: 0 auto;
   }
 }

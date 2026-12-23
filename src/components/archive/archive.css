@@ -9,7 +9,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background-color: var(--kumi-bg);
+    background-color: var(--kumi-surface);
     color: var(--kumi-fg);
   }
 
@@ -20,7 +20,7 @@
     gap: 12px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
     flex-shrink: 0;
   }
 
@@ -41,10 +41,10 @@
     align-items: center;
     gap: 6px;
     padding: 0 8px;
-    height: 28px;
+    height: 26px;
     border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
-    border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-surface-subtle);
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
     color: var(--kumi-fg-muted);
     flex: 0 1 220px;
     transition:
@@ -57,7 +57,7 @@
   }
 
   .kumi-archive-filter:focus-within {
-    background-color: var(--kumi-bg);
+    background-color: var(--kumi-surface);
     border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
     box-shadow: none;
   }
@@ -87,7 +87,7 @@
     gap: 8px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: color-mix(in srgb, var(--kumi-danger) 12%, var(--kumi-surface));
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, var(--kumi-surface));
     color: var(--kumi-danger);
     font-size: 12px;
     flex-shrink: 0;
@@ -112,7 +112,7 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 6px 4px;
+    padding: 6px;
   }
 
   .kumi-archive-empty {
@@ -141,16 +141,18 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    min-height: 30px;
+    min-height: 28px;
     padding: 4px 10px;
     border: 0;
     border-radius: var(--kumi-radius-sm);
     background: transparent;
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 13px;
+    font-size: 12.5px;
+    letter-spacing: -0.004em;
     text-align: start;
     cursor: pointer;
+    transition: background-color 80ms ease;
   }
 
   .kumi-archive-row-btn:hover:not(:disabled) {
@@ -192,7 +194,7 @@
     align-items: center;
     padding: 1px 4px;
     border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 4px;
     color: var(--kumi-warning);
     flex-shrink: 0;
   }
@@ -200,6 +202,7 @@
   .kumi-archive-size {
     font-family: var(--kumi-font-mono);
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
     color: var(--kumi-fg-muted);
     flex-shrink: 0;
   }
@@ -211,7 +214,7 @@
     gap: 12px;
     padding: 8px 12px;
     border-top: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
     flex-shrink: 0;
   }
 
@@ -233,6 +236,7 @@
   .kumi-archive-inspector-details {
     font-family: var(--kumi-font-mono);
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
     color: var(--kumi-fg-muted);
   }
 
@@ -240,7 +244,7 @@
     width: min(92vw, 1080px);
     height: min(88vh, 820px);
     overflow: hidden;
-    border: 1px solid var(--kumi-border);
+    border: 1px solid var(--kumi-border-strong);
   }
 
   .kumi-archive-fullscreen-body {

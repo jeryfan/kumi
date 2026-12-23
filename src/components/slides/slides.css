@@ -12,7 +12,7 @@
     overflow: hidden;
     overscroll-behavior: contain;
     outline: none;
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 72%, var(--kumi-bg));
     color: var(--kumi-fg);
   }
 
@@ -22,7 +22,8 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    padding: 16px 20px 16px 34px;
+    padding-block: 16px;
+    padding-inline: 34px 20px;
   }
 
   .kumi-slides-stage-wrap .kumi-zoom-stage {
@@ -48,8 +49,9 @@
     border-radius: var(--kumi-radius-md);
     background-color: var(--kumi-surface);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--kumi-border-strong) 65%, transparent),
-      0 8px 24px -4px rgb(0 0 0 / 12%);
+      0 0 0 1px color-mix(in srgb, var(--kumi-border) 95%, transparent),
+      0 12px 32px -8px rgba(0, 0, 0, 0.14),
+      0 2px 6px -1px rgba(0, 0, 0, 0.06);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -65,13 +67,19 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
+    direction: ltr;
   }
 
   .kumi-slides-spatial-surface {
-    position: relative;
+    position: absolute;
+    top: 0;
+    left: 0;
+    margin: 0;
     overflow: hidden;
     transform-origin: top left;
     font-family: var(--kumi-font-sans);
+    direction: ltr;
+    text-align: left;
   }
 
   .kumi-slides-spatial-box {
@@ -90,6 +98,68 @@
     line-height: 1.35;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .kumi-slides-spatial-paragraph-bullet {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .kumi-slides-spatial-image {
+    position: absolute;
+    display: block;
+    object-fit: contain;
+  }
+
+  .kumi-slides-spatial-table-box {
+    position: absolute;
+    overflow: auto;
+    box-sizing: border-box;
+  }
+
+  .kumi-slides-spatial-fallback {
+    position: absolute;
+    inset-inline: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-sizing: border-box;
+  }
+
+  .kumi-slides-spatial-notice {
+    position: absolute;
+    inset-inline: 28px;
+    bottom: 14px;
+    z-index: 2;
+  }
+
+  .kumi-slides-spatial-surface .kumi-slides-title,
+  .kumi-slides-spatial-surface .kumi-slides-subtitle,
+  .kumi-slides-spatial-surface .kumi-slides-paragraph,
+  .kumi-slides-spatial-surface .kumi-slides-bullet-dot {
+    color: inherit;
+  }
+
+  .kumi-slides-spatial-surface .kumi-slides-subtitle,
+  .kumi-slides-spatial-surface .kumi-slides-bullet-dot {
+    opacity: 0.78;
+  }
+
+  .kumi-slides-spatial-surface .kumi-slides-table th,
+  .kumi-slides-spatial-surface .kumi-slides-table td {
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
+    color: inherit;
+  }
+
+  .kumi-slides-spatial-surface .kumi-slides-table th {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+
+  .kumi-slides-spatial-surface .kumi-slides-notice {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
+    color: inherit;
   }
 
   .kumi-slides-canvas-inner {
@@ -209,7 +279,8 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 20px 24px 28px 34px;
+    padding-block: 20px 28px;
+    padding-inline: 34px 24px;
   }
 
   .kumi-slides-grid {
@@ -231,6 +302,7 @@
     color: var(--kumi-fg);
     text-align: start;
     cursor: pointer;
+    box-shadow: var(--kumi-shadow-sm);
     transition:
       border-color 120ms ease,
       box-shadow 120ms ease,
@@ -245,7 +317,7 @@
 
   .kumi-slides-grid-card[data-active] {
     border-color: var(--kumi-accent);
-    box-shadow: 0 0 0 1px var(--kumi-accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 75%, transparent);
   }
 
   .kumi-slides-grid-frame {
@@ -306,12 +378,12 @@
     max-height: min(38%, 220px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 10px 14px 12px;
+    padding: 12px 14px 14px;
     border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    border-radius: var(--kumi-radius-lg);
+    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
+    backdrop-filter: blur(16px) saturate(1.25);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
     box-shadow: var(--kumi-shadow-md);
     animation: kumi-slides-notes-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -321,7 +393,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
   }
 
   .kumi-slides-notes-heading {
@@ -343,6 +415,9 @@
     background: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
   }
 
   .kumi-slides-notes-close:hover {

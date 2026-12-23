@@ -6,7 +6,7 @@
   .kumi-workbench {
     --kumi-workbench-chrome: var(--kumi-surface-subtle);
     --kumi-workbench-topbar-height: 40px;
-    --kumi-workbench-rail-width: 52px;
+    --kumi-workbench-rail-width: 48px;
     --kumi-workbench-frame-gap: 8px;
 
     display: flex;
@@ -25,7 +25,7 @@
   [data-kumi-density='compact'] .kumi-workbench,
   .kumi-workbench[data-kumi-density='compact'] {
     --kumi-workbench-topbar-height: 36px;
-    --kumi-workbench-rail-width: 46px;
+    --kumi-workbench-rail-width: 44px;
     --kumi-workbench-frame-gap: 6px;
   }
 
@@ -58,7 +58,7 @@
   .kumi-workbench[data-surface='framed']
     .kumi-workbench-rail-slot
     + .kumi-workbench-sidebar-slot:has(.kumi-workbench-sidebar[data-state='open']) {
-    border-inline-start: 1px solid color-mix(in srgb, var(--kumi-border) 55%, transparent);
+    border-inline-start: 1px solid color-mix(in srgb, var(--kumi-border) 60%, transparent);
   }
 
   .kumi-workbench-main {
@@ -95,7 +95,7 @@
     align-items: center;
     gap: 8px;
     height: var(--kumi-workbench-topbar-height, 40px);
-    padding-inline: 12px;
+    padding-inline: 10px;
     background-color: var(--kumi-workbench-chrome, var(--kumi-surface-subtle));
     color: var(--kumi-fg);
     user-select: none;
@@ -162,10 +162,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: var(--kumi-workbench-rail-width, 52px);
+    width: var(--kumi-workbench-rail-width, 48px);
     height: 100%;
     padding-block: 8px;
-    padding-inline: 6px;
+    padding-inline: 0;
     gap: 6px;
     background-color: var(--kumi-workbench-chrome, var(--kumi-surface-subtle));
     color: var(--kumi-fg);
@@ -183,6 +183,7 @@
     align-items: center;
     gap: 6px;
     width: 100%;
+    padding-inline: 6px;
     flex-shrink: 0;
   }
 
@@ -192,6 +193,7 @@
     align-items: center;
     gap: 4px;
     width: 100%;
+    padding-inline: 6px;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -207,20 +209,20 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: var(--kumi-radius-md);
+    border-radius: 7px;
     background-color: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
     flex-shrink: 0;
     transition:
-      background-color 140ms ease,
-      color 140ms ease,
-      border-color 140ms ease,
-      box-shadow 140ms ease;
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
   .kumi-workbench-rail-item:hover:not(:disabled) {
@@ -230,7 +232,7 @@
 
   .kumi-workbench-rail-item[data-active] {
     background-color: var(--kumi-surface);
-    border-color: color-mix(in srgb, var(--kumi-border) 85%, transparent);
+    border-color: color-mix(in srgb, var(--kumi-border) 70%, transparent);
     color: var(--kumi-fg);
     box-shadow: var(--kumi-shadow-sm);
   }
@@ -238,16 +240,17 @@
   .kumi-workbench-rail-item[data-active]::before {
     content: '';
     position: absolute;
-    inset-inline-start: calc((var(--kumi-workbench-rail-width, 52px) - 36px) / -2);
-    top: 9px;
-    bottom: 9px;
-    width: 3px;
-    border-radius: 999px;
+    inset-inline-start: calc((var(--kumi-workbench-rail-width, 48px) - 34px) / -2);
+    top: 8px;
+    bottom: 8px;
+    width: 2.5px;
+    border-start-end-radius: 999px;
+    border-end-end-radius: 999px;
     background-color: var(--kumi-accent);
   }
 
   .kumi-workbench-rail-item:disabled {
-    opacity: 0.4;
+    opacity: 0.38;
     cursor: not-allowed;
   }
 
@@ -265,14 +268,15 @@
 
   .kumi-workbench-rail-item-badge {
     position: absolute;
-    top: 3px;
-    inset-inline-end: 3px;
+    top: 2px;
+    inset-inline-end: 2px;
     min-width: 14px;
     height: 14px;
     padding-inline: 3px;
     border-radius: 999px;
     background-color: var(--kumi-accent);
     color: var(--kumi-accent-fg);
+    box-shadow: 0 0 0 1.5px var(--kumi-workbench-chrome, var(--kumi-surface-subtle));
     font-size: 9px;
     font-weight: 600;
     line-height: 14px;
@@ -287,6 +291,7 @@
     gap: 6px;
     width: 100%;
     padding-top: 6px;
+    padding-inline: 6px;
     margin-top: auto;
     flex-shrink: 0;
   }
@@ -314,7 +319,7 @@
 
   .kumi-workbench-sidebar-header {
     flex: 0 0 auto;
-    padding: 10px 12px 8px;
+    padding: 10px 12px 6px;
   }
 
   .kumi-workbench-sidebar-body {
@@ -328,7 +333,7 @@
   .kumi-workbench-sidebar-footer {
     flex: 0 0 auto;
     padding: 8px 10px;
-    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 70%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 65%, transparent);
   }
 
   .kumi-workbench-sidebar-resize {
@@ -347,7 +352,7 @@
     position: absolute;
     inset-block: 8px;
     inset-inline-start: 3px;
-    width: 2px;
+    width: 1.5px;
     border-radius: 999px;
     background-color: transparent;
     transition: background-color 140ms ease;
@@ -356,7 +361,7 @@
   .kumi-workbench-sidebar-resize:hover::after,
   .kumi-workbench-sidebar-resize[data-resizing]::after,
   .kumi-workbench-sidebar-resize:focus-visible::after {
-    background-color: var(--kumi-accent);
+    background-color: color-mix(in srgb, var(--kumi-accent) 68%, transparent);
   }
 
   /* Main canvas surface (framed card vs flat workspace) */
@@ -408,7 +413,7 @@
   }
 
   .kumi-workbench-canvas-frame[data-surface='framed'] {
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 90%, transparent);
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
     border-radius: var(--kumi-radius-lg);
     box-shadow: var(--kumi-shadow-sm);
   }

@@ -8,7 +8,8 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 20px 28px 24px 36px;
+    padding-block: 20px 24px;
+    padding-inline: 36px 28px;
   }
 
   .kumi-markdown-source-pre {
@@ -21,11 +22,12 @@
   }
 
   .kumi-markdown-prose {
-    max-width: 78ch;
+    max-width: 74ch;
     margin: 0 auto;
     color: var(--kumi-fg);
     font-size: 14px;
-    line-height: 1.7;
+    line-height: 1.72;
+    letter-spacing: -0.004em;
   }
 
   .kumi-markdown-prose h1,
@@ -34,26 +36,33 @@
   .kumi-markdown-prose h4,
   .kumi-markdown-prose h5,
   .kumi-markdown-prose h6 {
-    margin: 1.4em 0 0.6em;
+    margin: 1.5em 0 0.55em;
     font-weight: 600;
     line-height: 1.3;
+    letter-spacing: -0.018em;
+    color: var(--kumi-fg);
     scroll-margin-top: 16px;
   }
 
+  .kumi-markdown-prose > :first-child {
+    margin-top: 0;
+  }
+
   .kumi-markdown-prose h1 {
-    font-size: 1.75em;
-    padding-bottom: 0.3em;
-    border-bottom: 1px solid var(--kumi-border);
+    font-size: 1.65em;
+    padding-bottom: 0.35em;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
   }
 
   .kumi-markdown-prose h2 {
-    font-size: 1.35em;
+    font-size: 1.3em;
     padding-bottom: 0.25em;
-    border-bottom: 1px solid var(--kumi-border);
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 60%, transparent);
   }
 
   .kumi-markdown-prose h3 {
-    font-size: 1.15em;
+    font-size: 1.1em;
+    letter-spacing: -0.012em;
   }
 
   .kumi-markdown-prose p {
@@ -63,57 +72,65 @@
   .kumi-markdown-prose a {
     color: var(--kumi-info);
     text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, var(--kumi-info) 45%, transparent);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 120ms ease;
+  }
+
+  .kumi-markdown-prose a:hover {
+    text-decoration-color: var(--kumi-info);
   }
 
   .kumi-markdown-prose code {
-    padding: 0.15em 0.35em;
-    border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-surface-subtle);
+    padding: 0.14em 0.38em;
+    border-radius: 4px;
+    background-color: var(--kumi-surface-hover);
     font-family: var(--kumi-font-mono);
-    font-size: 0.9em;
+    font-size: 0.86em;
   }
 
   .kumi-markdown-prose pre {
-    margin: 0 0 1em;
-    padding: 12px 14px;
-    border: 1px solid var(--kumi-border);
+    margin: 0 0 1.15em;
+    padding: 14px 16px;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
     border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 75%, var(--kumi-bg));
     overflow-x: auto;
   }
 
   .kumi-markdown-prose pre code {
     padding: 0;
     background: transparent;
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: 12.5px;
+    line-height: 1.6;
   }
 
   .kumi-markdown-prose blockquote {
-    margin: 0 0 1em;
-    padding: 4px 14px;
-    border-inline-start: 3px solid var(--kumi-border-strong);
+    margin: 0 0 1.1em;
+    padding: 2px 14px;
+    border-inline-start: 2.5px solid var(--kumi-border-strong);
     color: var(--kumi-fg-muted);
   }
 
   .kumi-markdown-prose table {
     width: 100%;
-    margin: 0 0 1.2em;
+    margin: 0 0 1.25em;
     border-collapse: collapse;
     font-size: 13px;
   }
 
   .kumi-markdown-prose th,
   .kumi-markdown-prose td {
-    padding: 7px 10px;
-    border: 1px solid var(--kumi-border);
+    padding: 8px 11px;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
     text-align: start;
   }
 
   .kumi-markdown-prose th {
-    background-color: var(--kumi-surface-subtle);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 72%, var(--kumi-surface));
     font-weight: 600;
+    font-size: 12.5px;
+    color: var(--kumi-fg);
   }
 
   .kumi-markdown-prose ul,
@@ -122,8 +139,12 @@
     padding-inline-start: 1.5em;
   }
 
+  .kumi-markdown-prose li + li {
+    margin-top: 0.25em;
+  }
+
   .kumi-markdown-prose hr {
-    margin: 1.5em 0;
+    margin: 1.6em 0;
     border: 0;
     border-top: 1px solid var(--kumi-border);
   }
@@ -131,7 +152,7 @@
   .kumi-markdown-prose img {
     max-width: 100%;
     height: auto;
-    border-radius: var(--kumi-radius-sm);
+    border-radius: var(--kumi-radius-md);
   }
 
   .kumi-markdown-custom-block {
