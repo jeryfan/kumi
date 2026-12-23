@@ -2,17 +2,17 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type HTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
-  type ReactNode,
-  type Ref
+  type ReactNode
 } from 'react'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs } from '../../utils/index.js'
 import type { PanelHandleProps, PanelOrientation } from './types.js'
 
 export interface InteractiveHandleProps {
@@ -45,6 +45,15 @@ interface ActiveDragSession {
 
 const KEYBOARD_STEP_PERCENT = 2
 const KEYBOARD_LARGE_STEP_PERCENT = 10
+
+function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return true
+    if (computed === 'ltr') return false
+  }
+  return fallbackDir === 'rtl'
+}
 
 export function PanelHandle({
   disabled = false,
@@ -111,6 +120,31 @@ export function InteractivePanelHandle({
   }, [])
 
   useEffect(() => {
+    if (!disabled) return
+    const session = sessionRef.current
+    if (!session) return
+    finishSession(handleElRef.current, session.pointerId)
+    cancelCallbackRef.current()
+  }, [disabled, finishSession])
+
+  useEffect(() => {
+    return () => {
+      const session = sessionRef.current
+      if (!session) return
+      sessionRef.current = null
+      const el = handleElRef.current
+      if (el && typeof el.releasePointerCapture === 'function') {
+        try {
+          el.releasePointerCapture(session.pointerId)
+        } catch {
+          // Why: Handle element may already be detached or lack active capture on unmount.
+        }
+      }
+      cancelCallbackRef.current()
+    }
+  }, [])
+
+  useEffect(() => {
     if (!dragging) return
     const handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -127,11 +161,8 @@ export function InteractivePanelHandle({
     }
   }, [dragging, finishSession])
 
-  const setMergedRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      handleElRef.current = node
-      assignRef(handleProps?.ref, node)
-    },
+  const setMergedRef = useMemo(
+    () => mergeRefs<HTMLDivElement>(handleElRef, handleProps?.ref),
     [handleProps?.ref]
   )
 
@@ -170,7 +201,7 @@ export function InteractivePanelHandle({
 
       const currentPos = isHorizontal ? event.clientX : event.clientY
       let deltaPx = currentPos - session.startClientPos
-      if (isHorizontal && dir === 'rtl') {
+      if (isHorizontal && isElementRtl(event.currentTarget, dir)) {
         deltaPx = -deltaPx
       }
       const deltaPercent = (deltaPx / session.containerMainPx) * 100
@@ -216,16 +247,17 @@ export function InteractivePanelHandle({
       if (disabled || event.defaultPrevented) return
 
       const step = event.shiftKey ? KEYBOARD_LARGE_STEP_PERCENT : KEYBOARD_STEP_PERCENT
+      const isRtl = isElementRtl(event.currentTarget, dir)
 
       if (isHorizontal) {
         if (event.key === 'ArrowRight') {
           event.preventDefault()
-          onStepResize(dir === 'rtl' ? -step : step)
+          onStepResize(isRtl ? -step : step)
           return
         }
         if (event.key === 'ArrowLeft') {
           event.preventDefault()
-          onStepResize(dir === 'rtl' ? step : -step)
+          onStepResize(isRtl ? step : -step)
           return
         }
       } else {
@@ -304,15 +336,6 @@ export function InteractivePanelHandle({
       />
     </div>
   )
-}
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
-  if (!ref) return
-  if (typeof ref === 'function') {
-    ref(value)
-    return
-  }
-  ref.current = value
 }
 
 function stripHandledProps(

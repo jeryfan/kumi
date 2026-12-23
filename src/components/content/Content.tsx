@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { ContextMenuAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx } from '../../utils/index.js'
+import { clamp, cx, hasRenderableNode, mergeRefs } from '../../utils/index.js'
 import { ContentContext } from './context.js'
 import type {
   ContentContextValue,
@@ -28,7 +28,7 @@ const ALL_RESIZE_EDGES: readonly ContentResizeEdge[] = ['top', 'right', 'bottom'
 const KEYBOARD_RESIZE_STEP = 12
 const KEYBOARD_RESIZE_STEP_LARGE = 40
 
-const DEFAULT_CONTENT_LABELS: ContentLabels = {
+export const DEFAULT_CONTENT_LABELS: ContentLabels = {
   loading: 'Loading...',
   dropFiles: 'Drop files here',
   contextMenu: 'Content actions',
@@ -42,6 +42,15 @@ interface ResizeGesture {
   readonly startY: number
   readonly startWidth: number
   readonly startHeight: number
+}
+
+function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return true
+    if (computed === 'ltr') return false
+  }
+  return fallbackDir === 'rtl'
 }
 
 function resolveResizeEdges(resizable: ContentProps['resizable']): readonly ContentResizeEdge[] {
@@ -122,8 +131,12 @@ export function Content({
 
   const rootElRef = useRef<HTMLDivElement | null>(null)
   const bodyElRef = useRef<HTMLDivElement | null>(null)
+  const innerElRef = useRef<HTMLDivElement | null>(null)
+  const activeHandleElRef = useRef<HTMLDivElement | null>(null)
   const gestureRef = useRef<ResizeGesture | null>(null)
   const latestSizeRef = useRef<ContentSize>({})
+  const onResizeEndRef = useRef(onResizeEnd)
+  onResizeEndRef.current = onResizeEnd
   const dragDepthRef = useRef(0)
 
   const [uncontrolledWidth, setUncontrolledWidth] = useState<number | undefined>(defaultWidth)
@@ -131,6 +144,10 @@ export function Content({
   const [uncontrolledMaximized, setUncontrolledMaximized] = useState<boolean>(defaultMaximized)
   const [resizingEdge, setResizingEdge] = useState<ContentResizeEdge | null>(null)
   const [dropActive, setDropActive] = useState<boolean>(false)
+  const [measuredSize, setMeasuredSize] = useState<{
+    readonly width: number
+    readonly height: number
+  }>({ width: 0, height: 0 })
   const [scrollEdge, setScrollEdge] = useState<{
     readonly top: boolean
     readonly bottom: boolean
@@ -146,23 +163,14 @@ export function Content({
     [currentMaximized, resizable]
   )
 
+  const hasHeader = hasRenderableNode(header)
+  const hasFooter = hasRenderableNode(footer)
   const hasContextMenu = Boolean(
     (contextMenuItems !== undefined && contextMenuItems.length > 0) ||
     getContextMenuItems !== undefined
   )
 
-  const setMergedRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      rootElRef.current = node
-      if (typeof ref === 'function') {
-        ref(node)
-      } else if (ref && 'current' in ref) {
-        // Why: React 19 RefObject allows mutating `.current` when forwarding external ref objects.
-        ;(ref as { current: HTMLDivElement | null }).current = node
-      }
-    },
-    [ref]
-  )
+  const setMergedRef = useMemo(() => mergeRefs<HTMLDivElement>(rootElRef, ref), [ref])
 
   const setMaximized = useCallback(
     (next: boolean) => {
@@ -179,11 +187,12 @@ export function Content({
     setMaximized(!currentMaximized)
   }, [currentMaximized, setMaximized])
 
-  // Allow pressing Escape to restore a maximized Content container.
+  // Allow pressing Escape to restore a maximized Content container when no menu or dialog is open.
   useEffect(() => {
     if (!currentMaximized) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return
       event.preventDefault()
       setMaximized(false)
     }
@@ -193,7 +202,68 @@ export function Content({
     }
   }, [currentMaximized, setMaximized])
 
-  // Track scroll boundary shadows only when `scrollShadow` and `scrollable` are enabled.
+  // Finish any active resize gesture if resizing is disabled or the container maximizes mid-drag.
+  useEffect(() => {
+    const gesture = gestureRef.current
+    if (!gesture || resizeEdges.includes(gesture.edge)) return
+    gestureRef.current = null
+    setResizingEdge(null)
+    const handleEl = activeHandleElRef.current
+    activeHandleElRef.current = null
+    if (handleEl && typeof handleEl.releasePointerCapture === 'function') {
+      try {
+        handleEl.releasePointerCapture(gesture.pointerId)
+      } catch {
+        // Why: Pointer capture may already have been released when resize edge became unavailable.
+      }
+    }
+    onResizeEndRef.current?.(latestSizeRef.current, gesture.edge)
+  }, [resizeEdges])
+
+  // Clean up any active resize gesture on unmount.
+  useEffect(() => {
+    return () => {
+      const gesture = gestureRef.current
+      if (!gesture) return
+      gestureRef.current = null
+      const handleEl = activeHandleElRef.current
+      activeHandleElRef.current = null
+      if (handleEl && typeof handleEl.releasePointerCapture === 'function') {
+        try {
+          handleEl.releasePointerCapture(gesture.pointerId)
+        } catch {
+          // Why: Handle element may be detached or lack active pointer capture on unmount.
+        }
+      }
+      onResizeEndRef.current?.(latestSizeRef.current, gesture.edge)
+    }
+  }, [])
+
+  // Measure auto-sized root box when resize handles are present so separator aria-valuenow is always numeric.
+  useEffect(() => {
+    if (resizeEdges.length === 0) return
+    const el = rootElRef.current
+    if (!el) return
+    const syncMeasured = () => {
+      const rect = el.getBoundingClientRect()
+      const nextWidth = Math.round(el.offsetWidth || rect.width)
+      const nextHeight = Math.round(el.offsetHeight || rect.height)
+      setMeasuredSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight }
+      )
+    }
+    syncMeasured()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncMeasured)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+    }
+  }, [resizeEdges.length])
+
+  // Track scroll boundary shadows (observing both body and inner content wrapper for async child growth).
   useEffect(() => {
     if (!scrollShadow || !scrollable) {
       setScrollEdge((prev) => (prev.top || prev.bottom ? { top: false, bottom: false } : prev))
@@ -214,12 +284,15 @@ export function Content({
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(updateEdges)
       observer.observe(el)
+      if (innerElRef.current) {
+        observer.observe(innerElRef.current)
+      }
     }
     return () => {
       el.removeEventListener('scroll', updateEdges)
       observer?.disconnect()
     }
-  }, [scrollShadow, scrollable])
+  }, [maxWidth, scrollShadow, scrollable])
 
   const clampWidth = useCallback(
     (raw: number): number => {
@@ -305,6 +378,7 @@ export function Content({
         startWidth,
         startHeight
       }
+      activeHandleElRef.current = event.currentTarget
       latestSizeRef.current = { width: startWidth, height: startHeight }
       setResizingEdge(edge)
 
@@ -327,7 +401,7 @@ export function Content({
 
       const dx = event.clientX - gesture.startX
       const dy = event.clientY - gesture.startY
-      const dirSign = dir === 'rtl' ? -1 : 1
+      const dirSign = isElementRtl(rootElRef.current, dir) ? -1 : 1
 
       if (gesture.edge === 'right') {
         applyResizedDimension(gesture.edge, gesture.startWidth + dx * dirSign, undefined)
@@ -347,6 +421,7 @@ export function Content({
       const gesture = gestureRef.current
       if (!gesture || gesture.pointerId !== event.pointerId) return
       gestureRef.current = null
+      activeHandleElRef.current = null
       setResizingEdge(null)
       if (typeof event.currentTarget.releasePointerCapture === 'function') {
         try {
@@ -368,7 +443,7 @@ export function Content({
       const baseWidth = currentWidth ?? Math.round(rect?.width ?? minWidth)
       const baseHeight = currentHeight ?? Math.round(rect?.height ?? minHeight)
       const isHorizontal = edge === 'left' || edge === 'right'
-      const dirSign = dir === 'rtl' ? -1 : 1
+      const dirSign = isElementRtl(event.currentTarget, dir) ? -1 : 1
 
       if (isHorizontal && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
         event.preventDefault()
@@ -484,6 +559,10 @@ export function Content({
     }
   }, [maxWidth])
 
+  const fallbackWidth = measuredSize.width > 0 ? measuredSize.width : (defaultWidth ?? minWidth)
+  const fallbackHeight =
+    measuredSize.height > 0 ? measuredSize.height : (defaultHeight ?? minHeight)
+
   const rootElement = (
     <div
       {...rest}
@@ -510,7 +589,7 @@ export function Content({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {header !== undefined && header !== null ? (
+      {hasHeader ? (
         <div
           data-slot="header"
           className={cx(!unstyled && 'kumi-content-header', classNames?.header) || undefined}
@@ -531,9 +610,18 @@ export function Content({
         >
           {maxWidth !== undefined ? (
             <div
+              ref={innerElRef}
               data-slot="inner"
               style={innerStyle}
               className={cx(!unstyled && 'kumi-content-inner', classNames?.inner) || undefined}
+            >
+              {children}
+            </div>
+          ) : scrollShadow && scrollable ? (
+            <div
+              ref={innerElRef}
+              data-slot="scroll-content"
+              className={cx(!unstyled && 'kumi-content-scroll-content') || undefined}
             >
               {children}
             </div>
@@ -580,7 +668,7 @@ export function Content({
         ) : null}
       </div>
 
-      {footer !== undefined && footer !== null ? (
+      {hasFooter ? (
         <div
           data-slot="footer"
           className={cx(!unstyled && 'kumi-content-footer', classNames?.footer) || undefined}
@@ -591,6 +679,9 @@ export function Content({
 
       {resizeEdges.map((edge) => {
         const isHorizontal = edge === 'left' || edge === 'right'
+        const ariaValueNow = isHorizontal
+          ? (currentWidth ?? fallbackWidth)
+          : (currentHeight ?? fallbackHeight)
         return (
           <div
             key={edge}
@@ -600,7 +691,7 @@ export function Content({
             aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
             aria-valuemin={isHorizontal ? minWidth : minHeight}
             aria-valuemax={isHorizontal ? maxResizeWidth : maxResizeHeight}
-            aria-valuenow={isHorizontal ? currentWidth : currentHeight}
+            aria-valuenow={ariaValueNow}
             data-slot="resizeHandle"
             data-edge={edge}
             data-active={resizingEdge === edge ? '' : undefined}
@@ -624,17 +715,14 @@ export function Content({
 
   return (
     <ContentContext value={contextValue}>
-      {hasContextMenu ? (
-        <ContextMenuAdapter
-          getItems={resolveContextMenu}
-          unstyled={unstyled}
-          ariaLabel={labels.contextMenu}
-        >
-          {rootElement}
-        </ContextMenuAdapter>
-      ) : (
-        rootElement
-      )}
+      <ContextMenuAdapter
+        disabled={!hasContextMenu}
+        getItems={hasContextMenu ? resolveContextMenu : undefined}
+        unstyled={unstyled}
+        ariaLabel={labels.contextMenu}
+      >
+        {rootElement}
+      </ContextMenuAdapter>
     </ContentContext>
   )
 }

@@ -2,6 +2,7 @@
 import {
   DndContext,
   DragOverlay,
+  KeyboardCode,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
@@ -96,6 +97,7 @@ interface GroupContainerData {
 interface SharedDndCoordinatorValue {
   readonly registerGroup: (group: RegisteredDndGroup) => () => void
   readonly dropIndicator: ActiveDropIndicator | null
+  readonly isDragActive: boolean
 }
 
 const TEAR_OUT_MARGIN_PX = 24
@@ -282,6 +284,13 @@ function isPointInsideExpandedRect(
   )
 }
 
+function isPointerActivatorEvent(event: Event | null): boolean {
+  if (!event) return false
+  if (typeof PointerEvent !== 'undefined' && event instanceof PointerEvent) return true
+  if (typeof MouseEvent !== 'undefined' && event instanceof MouseEvent) return true
+  return false
+}
+
 function resolvePointerPayload(
   lastPointerEvent: globalThis.PointerEvent | null,
   activatorEvent: Event | null
@@ -309,6 +318,7 @@ function useDndCoordinatorEngine(unstyled: boolean): {
 } {
   const groupsRef = useRef<Map<string, RegisteredDndGroup>>(new Map())
   const lastPointerRef = useRef<globalThis.PointerEvent | null>(null)
+  const isPointerDragRef = useRef<boolean>(false)
   const cleanupPointerListenersRef = useRef<(() => void) | null>(null)
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null)
   const [dropIndicator, setDropIndicator] = useState<ActiveDropIndicator | null>(null)
@@ -318,7 +328,12 @@ function useDndCoordinatorEngine(unstyled: boolean): {
       activationConstraint: { distance: 6 }
     }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: {
+        start: [KeyboardCode.Space],
+        cancel: [KeyboardCode.Esc],
+        end: [KeyboardCode.Space, KeyboardCode.Enter, KeyboardCode.Tab]
+      }
     })
   )
 
@@ -357,16 +372,23 @@ function useDndCoordinatorEngine(unstyled: boolean): {
     (event: DragStartEvent) => {
       const activeData = event.active.data.current
       if (!isSortableTabData(activeData)) return
-      if (typeof PointerEvent !== 'undefined' && event.activatorEvent instanceof PointerEvent) {
-        lastPointerRef.current = event.activatorEvent
+      const isPointerDrag = isPointerActivatorEvent(event.activatorEvent)
+      isPointerDragRef.current = isPointerDrag
+      if (isPointerDrag) {
+        if (typeof PointerEvent !== 'undefined' && event.activatorEvent instanceof PointerEvent) {
+          lastPointerRef.current = event.activatorEvent
+        }
+        startTrackingPointer()
+      } else {
+        stopTrackingPointer()
+        lastPointerRef.current = null
       }
-      startTrackingPointer()
       setActiveDrag({
         sourceGroupId: activeData.groupId,
         tab: activeData.tab
       })
     },
-    [startTrackingPointer]
+    [startTrackingPointer, stopTrackingPointer]
   )
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
@@ -456,6 +478,7 @@ function useDndCoordinatorEngine(unstyled: boolean): {
 
   const handleDragCancel = useCallback(() => {
     stopTrackingPointer()
+    isPointerDragRef.current = false
     setActiveDrag(null)
     setDropIndicator(null)
     lastPointerRef.current = null
@@ -465,9 +488,14 @@ function useDndCoordinatorEngine(unstyled: boolean): {
     (event: DragEndEvent) => {
       const activeData = event.active.data.current
       const overData = event.over?.data.current
-      const pointerPayload = resolvePointerPayload(lastPointerRef.current, event.activatorEvent)
+      const wasPointerDrag =
+        isPointerDragRef.current || isPointerActivatorEvent(event.activatorEvent)
+      const pointerPayload = wasPointerDrag
+        ? resolvePointerPayload(lastPointerRef.current, event.activatorEvent)
+        : null
 
       stopTrackingPointer()
+      isPointerDragRef.current = false
       setActiveDrag(null)
       setDropIndicator(null)
       lastPointerRef.current = null
@@ -476,30 +504,32 @@ function useDndCoordinatorEngine(unstyled: boolean): {
       const sourceGroup = groupsRef.current.get(activeData.groupId)
       if (!sourceGroup) return
 
-      // Detect tear-out: pointer released outside every registered tab bar (or no drop target).
+      // Detect tear-out only for pointer/mouse drags released outside every registered tab bar.
       const sourceRect = sourceGroup.getListElement()?.getBoundingClientRect() ?? null
-      const pointerOutsideAllGroups = (() => {
-        if (!pointerPayload) return event.over === null
-        let hasMeasuredAnyRect = false
-        for (const group of groupsRef.current.values()) {
-          const rect = group.getListElement()?.getBoundingClientRect()
-          if (rect && (rect.width > 0 || rect.height > 0)) {
-            hasMeasuredAnyRect = true
-            if (
-              isPointInsideExpandedRect(
-                pointerPayload.clientX,
-                pointerPayload.clientY,
-                rect,
-                TEAR_OUT_MARGIN_PX
-              )
-            ) {
-              return false
+      const pointerOutsideAllGroups = wasPointerDrag
+        ? (() => {
+            if (!pointerPayload) return event.over === null
+            let hasMeasuredAnyRect = false
+            for (const group of groupsRef.current.values()) {
+              const rect = group.getListElement()?.getBoundingClientRect()
+              if (rect && (rect.width > 0 || rect.height > 0)) {
+                hasMeasuredAnyRect = true
+                if (
+                  isPointInsideExpandedRect(
+                    pointerPayload.clientX,
+                    pointerPayload.clientY,
+                    rect,
+                    TEAR_OUT_MARGIN_PX
+                  )
+                ) {
+                  return false
+                }
+              }
             }
-          }
-        }
-        if (hasMeasuredAnyRect) return true
-        return event.over === null
-      })()
+            if (hasMeasuredAnyRect) return true
+            return event.over === null
+          })()
+        : false
 
       if (pointerOutsideAllGroups) {
         if (sourceGroup.onTearOut && pointerPayload) {
@@ -579,8 +609,8 @@ function useDndCoordinatorEngine(unstyled: boolean): {
   )
 
   const value = useMemo<SharedDndCoordinatorValue>(
-    () => ({ registerGroup, dropIndicator }),
-    [registerGroup, dropIndicator]
+    () => ({ registerGroup, dropIndicator, isDragActive: activeDrag !== null }),
+    [registerGroup, dropIndicator, activeDrag]
   )
 
   const activeDragIcon = activeDrag?.tab.icon
@@ -752,12 +782,15 @@ function SortableTabBarInner({
       if (!listEl) return ctx.tabs.length
       const tabEls = Array.from(listEl.querySelectorAll<HTMLElement>('[role="tab"]'))
       const tabRects = tabEls.map((el) => el.getBoundingClientRect())
+      const computedDir =
+        typeof getComputedStyle === 'function' ? getComputedStyle(listEl).direction : dir
+      const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
       return computeExternalDropIndex({
         tabRects,
         clientX: event.clientX,
         clientY: event.clientY,
         orientation,
-        isRtl: dir === 'rtl'
+        isRtl
       })
     },
     [ctx.tabs.length, orientation, dir]
@@ -810,6 +843,7 @@ function SortableTabBarInner({
 
   const dndIntegration = useMemo<InternalTabBarDndIntegration>(
     () => ({
+      isDragActive: coordinator.isDragActive,
       listRefCallback: (el) => {
         listElRef.current = el
         setDroppableRef(el)
@@ -842,6 +876,7 @@ function SortableTabBarInner({
       onListDrop: onExternalDrop ? handleExternalDrop : undefined
     }),
     [
+      coordinator.isDragActive,
       setDroppableRef,
       groupId,
       sortableIds,

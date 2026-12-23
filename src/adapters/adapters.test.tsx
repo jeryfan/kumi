@@ -150,6 +150,55 @@ describe('ContextMenuAdapter', () => {
     expect(event.defaultPrevented).toBe(false)
     expect(screen.queryByText('Hidden Action')).toBeNull()
   })
+
+  it('preserves child DOM node identity without unmount/remount when toggling disabled', () => {
+    const items: readonly AdapterMenuItem[] = [{ id: 'copy', label: 'Copy', onSelect: vi.fn() }]
+
+    const { rerender } = render(
+      <ContextMenuAdapter disabled={false} items={items}>
+        <div data-testid="stable-target">Target</div>
+      </ContextMenuAdapter>
+    )
+    const beforeNode = screen.getByTestId('stable-target')
+
+    rerender(
+      <ContextMenuAdapter disabled items={items}>
+        <div data-testid="stable-target">Target</div>
+      </ContextMenuAdapter>
+    )
+    const afterDisabledNode = screen.getByTestId('stable-target')
+    expect(afterDisabledNode).toBe(beforeNode)
+
+    rerender(
+      <ContextMenuAdapter disabled={false} items={items}>
+        <div data-testid="stable-target">Target</div>
+      </ContextMenuAdapter>
+    )
+    expect(screen.getByTestId('stable-target')).toBe(beforeNode)
+  })
+
+  it('does not open an empty menu popup when items or getItems resolve to empty', () => {
+    const onOpenChange = vi.fn()
+    const { rerender } = render(
+      <ContextMenuAdapter items={[]} onOpenChange={onOpenChange}>
+        <div data-testid="empty-static">Static Empty</div>
+      </ContextMenuAdapter>
+    )
+
+    fireEvent.contextMenu(screen.getByTestId('empty-static'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    rerender(
+      <ContextMenuAdapter getItems={() => []} onOpenChange={onOpenChange}>
+        <div data-testid="empty-dynamic">Dynamic Empty</div>
+      </ContextMenuAdapter>
+    )
+
+    fireEvent.contextMenu(screen.getByTestId('empty-dynamic'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
 })
 
 function ModalHarness(): ReactNode {

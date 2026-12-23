@@ -61,6 +61,12 @@ export function usePanelDrag({
     setDragState(null)
   }, [])
 
+  useEffect(() => {
+    if (!enabled && dragRef.current !== null) {
+      clearDrag()
+    }
+  }, [clearDrag, enabled])
+
   const isTrackingDrag = dragState !== null
 
   useEffect(() => {

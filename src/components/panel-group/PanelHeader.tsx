@@ -46,11 +46,13 @@ export const DEFAULT_PANEL_GROUP_LABELS: PanelGroupLabels = {
   moreActions: 'More panel actions',
   loading: 'Loading',
   running: 'Running',
-  error: 'Error'
+  error: 'Error',
+  panelTabs: 'Panel tabs'
 }
 
 export interface PanelHeaderProps {
   readonly panel: PanelLeafNode
+  readonly panelBaseId: string
   readonly activeItem: PanelItem<unknown> | null
   readonly active: boolean
   readonly maximized: boolean
@@ -83,6 +85,7 @@ export interface PanelHeaderProps {
 
 export function PanelHeader({
   panel,
+  panelBaseId,
   activeItem,
   active,
   maximized,
@@ -290,6 +293,7 @@ export function PanelHeader({
       {hasMultipleItems ? (
         <div
           role="tablist"
+          aria-label={labels.panelTabs ?? 'Panel tabs'}
           data-slot="panel-tabs"
           className={cx(!unstyled && 'kumi-panel-tabs') || undefined}
         >
@@ -299,9 +303,11 @@ export function PanelHeader({
             return (
               <div
                 key={item.id}
+                id={`${panelBaseId}-tab-${item.id}`}
                 role="tab"
                 tabIndex={isTabActive ? 0 : -1}
                 aria-selected={isTabActive}
+                aria-controls={`${panelBaseId}-tabpanel-${item.id}`}
                 data-slot="panel-tab"
                 data-item-id={item.id}
                 data-active={isTabActive ? '' : undefined}
@@ -324,8 +330,13 @@ export function PanelHeader({
                     controller.activateItem(panel.id, item.id)
                     return
                   }
-                  const nextKey = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
-                  const prevKey = dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+                  const computedDir =
+                    typeof getComputedStyle === 'function'
+                      ? getComputedStyle(event.currentTarget).direction
+                      : dir
+                  const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+                  const nextKey = isRtl ? 'ArrowLeft' : 'ArrowRight'
+                  const prevKey = isRtl ? 'ArrowRight' : 'ArrowLeft'
                   let nextIdx: number | null = null
                   if (event.key === nextKey) {
                     nextIdx = (itemIdx + 1) % panel.items.length
@@ -371,6 +382,7 @@ export function PanelHeader({
                 {tabClosable ? (
                   <button
                     type="button"
+                    tabIndex={-1}
                     data-panel-no-drag=""
                     data-slot="panel-tab-close"
                     aria-label={labels.closePanel(item.title)}

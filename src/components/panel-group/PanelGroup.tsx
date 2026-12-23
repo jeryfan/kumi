@@ -11,10 +11,9 @@ import {
   useSyncExternalStore,
   type DragEvent,
   type ReactElement,
-  type ReactNode,
-  type Ref
+  type ReactNode
 } from 'react'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs } from '../../utils/index.js'
 import { BranchView } from './BranchView.js'
 import {
   computeCollapseToggle,
@@ -124,12 +123,23 @@ function ControllerPanelGroup({
     onTearOut
   })
 
-  const setMergedRootRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      rootElRef.current = el
-      internalBridge?.registerGroupElement(el)
-      assignRef(ref, el)
-    },
+  const setMergedRootRef = useMemo(
+    () =>
+      mergeRefs<HTMLDivElement>(
+        rootElRef,
+        internalBridge
+          ? (el) => {
+              if (!el) return undefined
+              internalBridge.registerGroupElement(el)
+              return () => {
+                if (internalBridge.getGroupElement() === el) {
+                  internalBridge.registerGroupElement(null)
+                }
+              }
+            }
+          : undefined,
+        ref
+      ),
     [internalBridge, ref]
   )
 
@@ -159,12 +169,12 @@ function ControllerPanelGroup({
     }
   }, [internalBridge])
 
-  // Escape exits Solo Maximize cleanly when no menu popup is handling Escape.
+  // Escape exits Solo Maximize cleanly when no menu or dialog popup is handling Escape.
   useEffect(() => {
     if (snapshot.maximizedPanelId === null) return
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (document.querySelector('[role="menu"]')) return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return
       event.preventDefault()
       controller.unmaximizePanel()
     }
@@ -444,39 +454,45 @@ function DeclarativePanelGroup({
     )
   }, [collapsedList, constraintsList, containerMainPx, controlledSizes, defaultSizes])
 
-  // Sync sizes when a panel's controlled `collapsed` prop flips externally.
+  // Sync sizes when one or more panels' controlled `collapsed` props flip externally.
   const prevCollapsedRef = useRef<readonly boolean[]>(collapsedList)
   useEffect(() => {
     const prev = prevCollapsedRef.current
     prevCollapsedRef.current = collapsedList
     if (prev.length !== collapsedList.length) return
+    let workingSizes =
+      controlledSizes && controlledSizes.length === structure.panels.length
+        ? normalizeSizes(controlledSizes)
+        : internalSizes
+    let workingCollapsed = [...prev]
+    let changed = false
     for (let i = 0; i < collapsedList.length; i += 1) {
-      if (prev[i] !== collapsedList[i]) {
+      if (workingCollapsed[i] !== collapsedList[i]) {
         const panel = structure.panels[i]
         if (!panel || panel.props.collapsed === undefined) continue
-        const currentSizes =
-          controlledSizes && controlledSizes.length === structure.panels.length
-            ? normalizeSizes(controlledSizes)
-            : internalSizes
         if (collapsedList[i]) {
-          const prevSize = currentSizes[i] ?? 0
+          const prevSize = workingSizes[i] ?? 0
           if (prevSize > 0) preCollapseRef.current.set(panel.props.id, prevSize)
         }
         const toggled = computeCollapseToggle(
-          currentSizes,
+          workingSizes,
           i,
           Boolean(collapsedList[i]),
           preCollapseRef.current.get(panel.props.id),
           constraintsList,
-          prev,
+          workingCollapsed,
           containerMainPx
         )
-        if (controlledSizes === undefined) {
-          setInternalSizes(toggled.sizes)
-        }
-        onSizesChange?.(toggled.sizes)
-        break
+        workingSizes = toggled.sizes
+        workingCollapsed = [...toggled.collapsed]
+        changed = true
       }
+    }
+    if (changed) {
+      if (controlledSizes === undefined) {
+        setInternalSizes(workingSizes)
+      }
+      onSizesChange?.(workingSizes)
     }
   }, [
     collapsedList,
@@ -507,12 +523,7 @@ function DeclarativePanelGroup({
 
   const applyNextState = useCallback(
     (nextSizes: readonly number[], nextCollapsed: readonly boolean[]) => {
-      prevCollapsedRef.current = nextCollapsed
-      if (controlledSizes === undefined) {
-        setInternalSizes(nextSizes)
-      }
-      onSizesChange?.(nextSizes)
-
+      let hasControlledCollapseChange = false
       let uncontrolledChanged = false
       const nextUncontrolled: Record<string, boolean> = { ...uncontrolledCollapsed }
       for (let i = 0; i < structure.panels.length; i += 1) {
@@ -524,12 +535,21 @@ function DeclarativePanelGroup({
           if (panel.props.collapsed === undefined) {
             nextUncontrolled[panel.props.id] = nextFlag
             uncontrolledChanged = true
+          } else {
+            hasControlledCollapseChange = true
           }
           panel.props.onCollapsedChange?.(nextFlag)
         }
       }
       if (uncontrolledChanged) {
         setUncontrolledCollapsed(nextUncontrolled)
+      }
+      if (!hasControlledCollapseChange) {
+        prevCollapsedRef.current = nextCollapsed
+        if (controlledSizes === undefined) {
+          setInternalSizes(nextSizes)
+        }
+        onSizesChange?.(nextSizes)
       }
     },
     [collapsedList, controlledSizes, onSizesChange, structure.panels, uncontrolledCollapsed]
@@ -543,13 +563,7 @@ function DeclarativePanelGroup({
     return measured > 0 ? measured : containerMainPx
   }, [containerMainPx, orientation])
 
-  const setMergedRootRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      rootElRef.current = el
-      assignRef(ref, el)
-    },
-    [ref]
-  )
+  const setMergedRootRef = useMemo(() => mergeRefs<HTMLDivElement>(rootElRef, ref), [ref])
 
   const bounds = resolveEffectiveBounds(constraintsList, collapsedList, containerMainPx)
 
@@ -736,7 +750,7 @@ function DeclarativePanelGroup({
                           const targetPanel = structure.panels[toggleCollapseIndex]
                           if (!targetPanel) return
                           const nextCollapsedFlag = !collapsedList[toggleCollapseIndex]
-                          if (nextCollapsedFlag) {
+                          if (nextCollapsedFlag && targetPanel.props.collapsed === undefined) {
                             const prevSize = effectiveSizes[toggleCollapseIndex] ?? 0
                             if (prevSize > 0) {
                               preCollapseRef.current.set(targetPanel.props.id, prevSize)
@@ -820,13 +834,4 @@ function buildInitialCollapsedMap(
     map[panel.props.id] = Boolean(panel.props.collapsed ?? panel.props.defaultCollapsed)
   }
   return map
-}
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
-  if (!ref) return
-  if (typeof ref === 'function') {
-    ref(value)
-    return
-  }
-  ref.current = value
 }

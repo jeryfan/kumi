@@ -101,4 +101,35 @@ describe('KumiProvider', () => {
     )
     expect(container.querySelector('[data-kumi-scope]')).toBeNull()
   })
+
+  it('omits DOM dir attribute when dir prop is not explicitly provided so host RTL is preserved', () => {
+    const { container } = render(
+      <div dir="rtl">
+        <KumiProvider data-testid="implicit-provider">
+          <ContextProbe />
+        </KumiProvider>
+      </div>
+    )
+
+    const providerEl = screen.getByTestId('implicit-provider')
+    expect(providerEl.hasAttribute('dir')).toBe(false)
+    expect(container.querySelector('[dir="rtl"]')?.contains(providerEl)).toBe(true)
+  })
+
+  it('creates an independent scoped portal host when nesting unstyled={false} inside unstyled KumiProvider', () => {
+    const { container } = render(
+      <KumiProvider unstyled>
+        <KumiProvider unstyled={false} data-testid="styled-nested">
+          <ContextProbe testIdPrefix="nested-" />
+        </KumiProvider>
+      </KumiProvider>
+    )
+
+    const styledNested = screen.getByTestId('styled-nested')
+    expect(styledNested.hasAttribute('data-kumi-scope')).toBe(true)
+    const nestedHost = styledNested.querySelector('[data-kumi-portal-host]')
+    expect(nestedHost).not.toBeNull()
+    expect(container.querySelectorAll('[data-kumi-portal-host]').length).toBe(2)
+    expect(screen.getByTestId('nested-portal-synced').textContent).toBe('yes')
+  })
 })

@@ -117,6 +117,7 @@ export interface PanelGroupLabels {
   readonly loading: string
   readonly running: string
   readonly error: string
+  readonly panelTabs?: string
 }
 
 export interface PanelInstance<TParams = unknown> extends Omit<PanelItem<TParams>, 'params'> {

@@ -44,6 +44,7 @@ export interface KumiProviderProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 interface InternalKumiContextValue {
   readonly hasProvider: boolean
   readonly explicitPortalContainer: boolean
+  readonly unstyled: boolean
   readonly publicValue: KumiContextValue
 }
 
@@ -56,6 +57,7 @@ const DEFAULT_PUBLIC_CONTEXT: KumiContextValue = {
 const DEFAULT_INTERNAL_CONTEXT: InternalKumiContextValue = {
   hasProvider: false,
   explicitPortalContainer: false,
+  unstyled: false,
   publicValue: DEFAULT_PUBLIC_CONTEXT
 }
 
@@ -73,7 +75,7 @@ export function KumiProvider({
   dir: propDir,
   density: propDensity,
   portalContainer: propPortalContainer,
-  unstyled = false,
+  unstyled: propUnstyled,
   className,
   style,
   ref,
@@ -85,13 +87,14 @@ export function KumiProvider({
 
   const dir = propDir ?? parent.publicValue.dir
   const density = propDensity ?? parent.publicValue.density
+  const unstyled = propUnstyled ?? parent.unstyled
 
   const hasVisualScopeOverride = Boolean(
     className ||
     style ||
     propDir !== undefined ||
     propDensity !== undefined ||
-    unstyled ||
+    unstyled !== parent.unstyled ||
     hasDataAttribute(rest)
   )
 
@@ -120,9 +123,10 @@ export function KumiProvider({
     () => ({
       hasProvider: true,
       explicitPortalContainer,
+      unstyled,
       publicValue: { dir, density, portalContainer }
     }),
-    [explicitPortalContainer, dir, density, portalContainer]
+    [explicitPortalContainer, unstyled, dir, density, portalContainer]
   )
 
   const content = (
@@ -131,7 +135,7 @@ export function KumiProvider({
       ref={ref}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density}
-      dir={dir}
+      dir={propDir}
       className={cx(className) || undefined}
       style={style}
     >

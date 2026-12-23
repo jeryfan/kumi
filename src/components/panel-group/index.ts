@@ -3,6 +3,7 @@ export { createPanelController } from './controller.js'
 export { Panel } from './Panel.js'
 export { PanelGroup } from './PanelGroup.js'
 export { PanelHandle } from './PanelHandle.js'
+export { DEFAULT_PANEL_GROUP_LABELS } from './PanelHeader.js'
 export { createPanelRegistry } from './registry.js'
 export type {
   PanelBranchNode,

@@ -1,6 +1,6 @@
 // Horizontal-first TabbedWorkbench application shell: full-width TopBar over [Rail | Sidebar | Main | Aside].
 import { useMemo, type ReactNode } from 'react'
-import { cx } from '../../utils/index.js'
+import { cx, hasRenderableNode } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
 import type { TabbedWorkbenchProps } from './types.js'
 
@@ -22,8 +22,11 @@ export function TabbedWorkbench({
     [surface, unstyled]
   )
 
-  const hasLeadingChrome = Boolean(rail || sidebar)
-  const hasTopBar = topBar !== undefined && topBar !== null
+  const hasTopBar = hasRenderableNode(topBar)
+  const hasRail = hasRenderableNode(rail)
+  const hasSidebar = hasRenderableNode(sidebar)
+  const hasAside = hasRenderableNode(aside)
+  const hasLeadingChrome = hasRail || hasSidebar
 
   return (
     <WorkbenchContext value={contextValue}>
@@ -37,11 +40,11 @@ export function TabbedWorkbench({
         data-has-leading={hasLeadingChrome ? '' : undefined}
         data-has-top-bar={hasTopBar ? '' : undefined}
         className={
-          cx(!unstyled && 'kumi-workbench kumi-workbench-tabbed', className, classNames?.root) ||
+          cx(!unstyled && 'kumi-workbench kumi-workbench-tabbed', classNames?.root, className) ||
           undefined
         }
       >
-        {topBar !== undefined && topBar !== null ? (
+        {hasTopBar ? (
           <div
             data-slot="top-bar-slot"
             className={
@@ -56,7 +59,7 @@ export function TabbedWorkbench({
           data-slot="body"
           className={cx(!unstyled && 'kumi-workbench-body', classNames?.body) || undefined}
         >
-          {rail !== undefined && rail !== null ? (
+          {hasRail ? (
             <div
               data-slot="rail-slot"
               className={cx(!unstyled && 'kumi-workbench-rail-slot', classNames?.rail) || undefined}
@@ -65,7 +68,7 @@ export function TabbedWorkbench({
             </div>
           ) : null}
 
-          {sidebar !== undefined && sidebar !== null ? (
+          {hasSidebar ? (
             <div
               data-slot="sidebar-slot"
               className={
@@ -83,7 +86,7 @@ export function TabbedWorkbench({
             {children}
           </div>
 
-          {aside !== undefined && aside !== null ? (
+          {hasAside ? (
             <div
               data-slot="aside-slot"
               className={

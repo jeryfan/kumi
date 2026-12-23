@@ -1,6 +1,6 @@
 // Primary workbench content canvas supporting elevated framed sheet or flush flat surface plus optional header slot.
 import type { ReactNode } from 'react'
-import { cx } from '../../utils/index.js'
+import { cx, hasRenderableNode } from '../../utils/index.js'
 import { useWorkbenchContext } from './context.js'
 import type { WorkbenchCanvasProps } from './types.js'
 
@@ -17,6 +17,7 @@ export function WorkbenchCanvas({
   const shellContext = useWorkbenchContext()
   const surface = propSurface ?? shellContext.surface
   const unstyled = propUnstyled ?? shellContext.unstyled
+  const hasHeader = hasRenderableNode(header)
 
   return (
     <main
@@ -25,14 +26,14 @@ export function WorkbenchCanvas({
       data-kumi-scope={unstyled ? undefined : ''}
       data-slot="canvas"
       data-surface={surface}
-      className={cx(!unstyled && 'kumi-workbench-canvas', className, classNames?.root) || undefined}
+      className={cx(!unstyled && 'kumi-workbench-canvas', classNames?.root, className) || undefined}
     >
       <div
         data-slot="canvas-frame"
         data-surface={surface}
         className={cx(!unstyled && 'kumi-workbench-canvas-frame', classNames?.frame) || undefined}
       >
-        {header !== undefined && header !== null ? (
+        {hasHeader ? (
           <div
             data-slot="canvas-header"
             className={

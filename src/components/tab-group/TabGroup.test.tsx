@@ -12,6 +12,7 @@ import type { TabGroupClassNames, TabItem, TabMenuResult } from './types.js'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 interface FileMap {
@@ -1123,5 +1124,176 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
       </KumiProvider>
     )
     expect(screen.getByTestId('custom-slot').textContent).toBe('Notes:active')
+  })
+})
+
+describe('TabGroup — Audit P0/P1 Regressions', () => {
+  it('commits inline rename once on Enter+blur without remounting tab DOM node and restores focus to tab (P0-3)', () => {
+    const onRename = vi.fn()
+    render(
+      <TabGroup
+        items={[{ id: 'r1', title: 'Alpha', renameable: true }]}
+        activeId="r1"
+        onRename={onRename}
+      />
+    )
+
+    const tabBefore = screen.getByRole('tab', { name: 'Alpha' })
+    fireEvent.doubleClick(tabBefore)
+
+    // ContextMenuAdapter stays mounted with disabled={true}, so the tab DOM node is NOT unmounted/remounted.
+    const tabDuring = screen.getByRole('tab')
+    expect(tabDuring).toBe(tabBefore)
+
+    const input = screen.getByLabelText('Rename')
+    fireEvent.change(input, { target: { value: 'Beta' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    // Simulate trailing browser blur right after Enter
+    fireEvent.blur(input)
+
+    expect(onRename).toHaveBeenCalledTimes(1)
+    expect(onRename).toHaveBeenCalledWith('r1', 'Beta')
+    expect(document.activeElement).toBe(tabBefore)
+  })
+
+  it('attaches ResizeObserver when barVisibility="multiple" transitions from hidden to visible (P0-6)', () => {
+    const observedElements: Element[] = []
+    class TrackingResizeObserver {
+      observe(el: Element) {
+        observedElements.push(el)
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', TrackingResizeObserver)
+
+    const { rerender } = render(
+      <TabGroup items={[{ id: 'a', title: 'Alpha' }]} barVisibility="multiple" />
+    )
+    expect(observedElements).toHaveLength(0)
+
+    rerender(
+      <TabGroup
+        items={[
+          { id: 'a', title: 'Alpha' },
+          { id: 'b', title: 'Beta' }
+        ]}
+        barVisibility="multiple"
+      />
+    )
+    const tablist = screen.getByRole('tablist')
+    expect(observedElements).toContain(tablist)
+  })
+
+  it('does not intercept right-click or open an empty menu on read-only tabs without actions (P1-3)', () => {
+    render(
+      <KumiProvider>
+        <TabGroup
+          items={[
+            { id: 'r1', title: 'Read Only 1' },
+            { id: 'r2', title: 'Read Only 2' }
+          ]}
+        />
+      </KumiProvider>
+    )
+
+    const tab = screen.getByRole('tab', { name: 'Read Only 1' })
+    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    tab.dispatchEvent(evt)
+    expect(evt.defaultPrevented).toBe(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('handles native non-passive wheel scrolling with RTL direction negation via DOM dir="rtl" (P1-4)', () => {
+    render(
+      <div dir="rtl">
+        <TabGroup
+          items={[
+            { id: 'a', title: 'Alpha' },
+            { id: 'b', title: 'Beta' }
+          ]}
+        />
+      </div>
+    )
+
+    const tablist = screen.getByRole('tablist')
+    const swSpy = vi.spyOn(tablist, 'scrollWidth', 'get').mockReturnValue(600)
+    const cwSpy = vi.spyOn(tablist, 'clientWidth', 'get').mockReturnValue(200)
+    tablist.scrollLeft = 0
+
+    const wheelEvt = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 60,
+      deltaX: 0
+    })
+    tablist.dispatchEvent(wheelEvt)
+
+    expect(wheelEvt.defaultPrevented).toBe(true)
+    expect(tablist.scrollLeft).toBe(-60)
+    swSpy.mockRestore()
+    cwSpy.mockRestore()
+  })
+
+  it('scrolls the active tab into view on mount and tab list updates (QA Defect #3)', () => {
+    const scrollIntoViewMock = vi.fn()
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0)
+      return 1
+    })
+
+    try {
+      const { rerender } = render(
+        <TabGroup
+          items={[
+            { id: 'a', title: 'Alpha' },
+            { id: 'b', title: 'Beta' }
+          ]}
+          activeId="b"
+        />
+      )
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+
+      scrollIntoViewMock.mockClear()
+      rerender(
+        <TabGroup
+          items={[
+            { id: 'a', title: 'Alpha' },
+            { id: 'b', title: 'Beta' },
+            { id: 'c', title: 'Gamma' }
+          ]}
+          activeId="c"
+        />
+      )
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView
+      rafSpy.mockRestore()
+    }
+  })
+
+  it('attaches tab.tooltip to the focusable tab element while preserving right-click context menu (P2-2)', async () => {
+    const onClose = vi.fn()
+    render(
+      <KumiProvider>
+        <TabGroup
+          items={[{ id: 't1', title: 'Alpha', tooltip: '/workspace/src/alpha.ts' }]}
+          activeId="t1"
+          onClose={onClose}
+        />
+      </KumiProvider>
+    )
+
+    const tab = screen.getByRole('tab', { name: 'Alpha' })
+    // Focusing the tab element opens the tooltip directly from the focusable role="tab" trigger
+    fireEvent.focus(tab)
+    expect(await screen.findByText('/workspace/src/alpha.ts')).toBeTruthy()
+
+    // Right-clicking the same tab still opens its ContextMenu cleanly
+    fireEvent.contextMenu(tab)
+    const closeItem = await screen.findByText('Close')
+    fireEvent.click(closeItem)
+    expect(onClose).toHaveBeenCalledWith('t1')
   })
 })

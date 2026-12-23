@@ -97,6 +97,7 @@ const CONTROLLER_BRIDGES = new WeakMap<PanelControllerHandle, PanelControllerInt
 const DEFAULT_MAX_HISTORY = 50
 const OUTER_DOCK_MAX_PX = 16
 const EDGE_ZONE_RATIO = 0.25
+const GENERATED_NODE_ID_RE = /^kumi-(?:panel|branch)-(\d+)$/
 
 export function getControllerInternal(
   controller: PanelControllerHandle
@@ -110,16 +111,6 @@ export function createPanelController<TMap extends object = Record<string, unkno
   const registryMap = getInternalRegistryMap(options.registry)
   const primaryConfig = options.primary
   const maxHistory = Math.max(1, options.maxHistory ?? DEFAULT_MAX_HISTORY)
-
-  let idCounter = 0
-  const nextPanelId = (): string => {
-    idCounter += 1
-    return `kumi-panel-${idCounter}`
-  }
-  const nextBranchId = (): string => {
-    idCounter += 1
-    return `kumi-branch-${idCounter}`
-  }
 
   const initialNormalizedRoot = normalizeTree(options.initialRoot ?? null)
   const initialLeaves = collectLeaves(initialNormalizedRoot)
@@ -147,11 +138,52 @@ export function createPanelController<TMap extends object = Record<string, unkno
   let rememberedSplitSecondary: PanelNode | null = null
   let autoCompactFromSplit = false
 
+  let idCounter = maxGeneratedIdInTree(initialNormalizedRoot)
+  const syncIdCounterFromTree = (tree: PanelNode | null): void => {
+    const treeMax = maxGeneratedIdInTree(tree)
+    if (treeMax > idCounter) {
+      idCounter = treeMax
+    }
+  }
+  const nextPanelId = (): string => {
+    let candidate: string
+    do {
+      idCounter += 1
+      candidate = `kumi-panel-${idCounter}`
+    } while (treeHasNodeId(root, candidate))
+    return candidate
+  }
+  const nextBranchId = (): string => {
+    let candidate: string
+    do {
+      idCounter += 1
+      candidate = `kumi-branch-${idCounter}`
+    } while (treeHasNodeId(root, candidate))
+    return candidate
+  }
+
   let containerWidth = 0
   let containerHeight = 0
   let groupElement: HTMLElement | null = null
   const panelElements = new Map<string, HTMLElement>()
   const preCollapseSizes = new Map<string, number>()
+
+  const isEffectiveRtl = (): boolean => {
+    if (!groupElement) return false
+    if (typeof getComputedStyle === 'function') {
+      const computedDir = getComputedStyle(groupElement).direction
+      if (computedDir === 'rtl') return true
+      if (computedDir === 'ltr') return false
+    }
+    return groupElement.closest('[dir]')?.getAttribute('dir') === 'rtl'
+  }
+
+  const mapPhysicalZoneToTreeZone = (zone: PanelDropZone): PanelDropZone => {
+    if (!isEffectiveRtl()) return zone
+    if (zone === 'left') return 'right'
+    if (zone === 'right') return 'left'
+    return zone
+  }
 
   const past: InternalHistoryState[] = []
   const future: InternalHistoryState[] = []
@@ -842,12 +874,13 @@ export function createPanelController<TMap extends object = Record<string, unkno
     moveItem(fromPanelId, itemId, targetPanelId, zone) {
       if (!root) return
       const prevState = captureHistoryState()
+      const mappedZone = mapPhysicalZoneToTreeZone(zone)
       const res = moveTreeItem(
         root,
         fromPanelId,
         itemId,
         targetPanelId,
-        zone,
+        mappedZone,
         nextPanelId,
         nextBranchId
       )
@@ -863,7 +896,8 @@ export function createPanelController<TMap extends object = Record<string, unkno
     movePanel(fromPanelId, targetPanelId, zone) {
       if (!root) return
       const prevState = captureHistoryState()
-      const res = moveTreePanel(root, fromPanelId, targetPanelId, zone, nextBranchId)
+      const mappedZone = mapPhysicalZoneToTreeZone(zone)
+      const res = moveTreePanel(root, fromPanelId, targetPanelId, mappedZone, nextBranchId)
       if (!res.changed) return
 
       pushHistory(prevState)
@@ -1129,6 +1163,7 @@ export function createPanelController<TMap extends object = Record<string, unkno
 
       pushHistory(captureHistoryState())
       root = parsed.root
+      syncIdCounterFromTree(root)
       activePanelId = parsed.activePanelId
       maximizedPanelId = parsed.maximizedPanelId
       if (primaryConfig) {
@@ -1535,4 +1570,35 @@ function applyCollapsedOverrides(
     next = setTreePanelCollapsed(next, panelId, isCollapsed)
   }
   return next
+}
+
+function maxGeneratedIdInTree(node: PanelNode | null): number {
+  if (!node) return 0
+  let max = 0
+  const match = GENERATED_NODE_ID_RE.exec(node.id)
+  if (match) {
+    const parsed = Number.parseInt(match[1] ?? '0', 10)
+    if (Number.isFinite(parsed) && parsed > max) {
+      max = parsed
+    }
+  }
+  if (node.type === 'branch') {
+    for (const child of node.children) {
+      const childMax = maxGeneratedIdInTree(child)
+      if (childMax > max) {
+        max = childMax
+      }
+    }
+  }
+  return max
+}
+
+function treeHasNodeId(node: PanelNode | null, id: string): boolean {
+  if (!node) return false
+  if (node.id === id) return true
+  if (node.type === 'leaf') return false
+  for (const child of node.children) {
+    if (treeHasNodeId(child, id)) return true
+  }
+  return false
 }

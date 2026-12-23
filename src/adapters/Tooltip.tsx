@@ -1,21 +1,23 @@
 // Internal-only tooltip adapter wrapping @base-ui/react/tooltip (L1 private — never export publicly).
 import { Tooltip } from '@base-ui/react/tooltip'
-import type { ReactElement, ReactNode } from 'react'
-import { cx } from '../utils/index.js'
+import { useMemo, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cx, mergeRefs } from '../utils/index.js'
 import {
   resolveAdapterPortalTarget,
   useAdapterPortalContainer,
   type AdapterPortalContainer
 } from './PortalContext.js'
 
-export interface TooltipAdapterProps {
+export interface TooltipAdapterProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'children'> {
   readonly label: ReactNode
   readonly children: ReactElement
   readonly container?: AdapterPortalContainer
   readonly side?: 'top' | 'bottom' | 'left' | 'right' | 'inline-start' | 'inline-end'
   readonly sideOffset?: number
+  readonly disabled?: boolean
   readonly unstyled?: boolean
   readonly popupClassName?: string
+  readonly ref?: Ref<HTMLElement>
 }
 
 export function TooltipAdapter({
@@ -24,15 +26,19 @@ export function TooltipAdapter({
   container,
   side,
   sideOffset = 6,
+  disabled = false,
   unstyled = false,
-  popupClassName
+  popupClassName,
+  ref,
+  ...triggerRest
 }: TooltipAdapterProps): ReactNode {
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
+  const triggerRef = useMemo(() => (ref ? mergeRefs<HTMLElement>(ref) : undefined), [ref])
 
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger render={children} />
+    <Tooltip.Root disabled={disabled}>
+      <Tooltip.Trigger {...triggerRest} ref={triggerRef} render={children} />
       <Tooltip.Portal container={portalTarget}>
         <Tooltip.Positioner
           positionMethod="fixed"

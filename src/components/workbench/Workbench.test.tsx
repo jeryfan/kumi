@@ -278,4 +278,169 @@ describe('@jeryfan/kumi/workbench', () => {
     fireEvent.click(lockedBtn)
     expect(onFooterItemClick).toHaveBeenCalledTimes(1)
   })
+
+  it('ignores boolean false optional slots across workbench components via hasRenderableNode (P1-1)', () => {
+    const show = false
+    const { container } = render(
+      <>
+        <TabbedWorkbench
+          data-testid="empty-tabbed"
+          topBar={show && <span>Top</span>}
+          rail={show && <span>Rail</span>}
+          sidebar={show && <span>Side</span>}
+          aside={show && <span>Aside</span>}
+        >
+          <WorkbenchCanvas data-testid="empty-canvas" header={show && <span>H</span>}>
+            <div>Body</div>
+          </WorkbenchCanvas>
+        </TabbedWorkbench>
+
+        <SidebarWorkbench
+          data-testid="empty-sidebar-wb"
+          rail={show && <span>Rail</span>}
+          sidebar={show && <span>Side</span>}
+          header={show && <span>Header</span>}
+          aside={show && <span>Aside</span>}
+        >
+          <div>Main</div>
+        </SidebarWorkbench>
+
+        <WorkbenchTopBar
+          data-testid="empty-topbar"
+          leading={show && <span>L</span>}
+          center={show && <span>C</span>}
+          trailing={show && <span>T</span>}
+        />
+      </>
+    )
+
+    const tabbed = screen.getByTestId('empty-tabbed')
+    expect(tabbed.hasAttribute('data-has-top-bar')).toBe(false)
+    expect(tabbed.hasAttribute('data-has-leading')).toBe(false)
+    expect(tabbed.querySelector('[data-slot="top-bar-slot"]')).toBeNull()
+    expect(tabbed.querySelector('[data-slot="rail-slot"]')).toBeNull()
+    expect(tabbed.querySelector('[data-slot="sidebar-slot"]')).toBeNull()
+    expect(tabbed.querySelector('[data-slot="aside-slot"]')).toBeNull()
+
+    const canvas = screen.getByTestId('empty-canvas')
+    expect(canvas.querySelector('[data-slot="canvas-header"]')).toBeNull()
+
+    const sidebarWb = screen.getByTestId('empty-sidebar-wb')
+    expect(sidebarWb.hasAttribute('data-has-leading')).toBe(false)
+    expect(sidebarWb.querySelector('[data-slot="header-slot"]')).toBeNull()
+    expect(sidebarWb.querySelector('[data-slot="rail-slot"]')).toBeNull()
+    expect(sidebarWb.querySelector('[data-slot="sidebar-slot"]')).toBeNull()
+    expect(sidebarWb.querySelector('[data-slot="aside-slot"]')).toBeNull()
+
+    const topBar = screen.getByTestId('empty-topbar')
+    expect(topBar.querySelector('[data-slot="top-bar-leading"]')).toBeNull()
+    expect(topBar.querySelector('[data-slot="top-bar-trailing"]')).toBeNull()
+    expect(container).toBeTruthy()
+  })
+
+  it('supports WorkbenchSidebar Escape rollback, mid-drag disable cleanup (P0-8), and DOM dir="rtl" keyboard resize (P2-2)', () => {
+    const onWidthChange = vi.fn()
+    const { rerender } = render(
+      <div dir="rtl">
+        <WorkbenchSidebar
+          data-testid="rtl-sidebar"
+          open
+          resizable
+          defaultWidth={240}
+          minWidth={180}
+          maxWidth={360}
+          onWidthChange={onWidthChange}
+        >
+          <span>Nav</span>
+        </WorkbenchSidebar>
+      </div>
+    )
+
+    const sidebar = screen.getByTestId('rtl-sidebar')
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+
+    // DOM dir="rtl" without KumiProvider flips ArrowLeft to widen sidebar
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('256')
+
+    // Start pointer drag, move, then press Escape -> rolls back to startWidth (256)
+    fireEvent.pointerDown(handle, { pointerId: 5, button: 0, clientX: 256 })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.pointerMove(handle, { pointerId: 5, clientX: 200 })
+    expect(handle.getAttribute('aria-valuenow')).toBe('312')
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('256')
+    expect(onWidthChange).toHaveBeenLastCalledWith(256)
+
+    // Disabling resizable mid-drag clears data-resizing cleanly
+    fireEvent.pointerDown(handle, { pointerId: 6, button: 0, clientX: 256 })
+    expect(sidebar.hasAttribute('data-resizing')).toBe(true)
+    rerender(
+      <div dir="rtl">
+        <WorkbenchSidebar
+          data-testid="rtl-sidebar"
+          open
+          resizable={false}
+          defaultWidth={240}
+          minWidth={180}
+          maxWidth={360}
+          onWidthChange={onWidthChange}
+        >
+          <span>Nav</span>
+        </WorkbenchSidebar>
+      </div>
+    )
+    expect(screen.getByTestId('rtl-sidebar').hasAttribute('data-resizing')).toBe(false)
+  })
+
+  it('preserves rest aria-label, puts className after classNames.root, keeps disabled item title, and derives active item on async load (P1-8)', () => {
+    const { rerender } = render(
+      <>
+        <WorkbenchRail
+          data-testid="custom-rail"
+          items={[]}
+          showTooltips
+          aria-label="Workspace Activities"
+          classNames={{ root: 'slot-rail' }}
+          className="override-rail"
+        />
+        <WorkbenchSidebar
+          data-testid="custom-sidebar"
+          aria-label="File Explorer"
+          classNames={{ root: 'slot-sidebar' }}
+          className="override-sidebar"
+        >
+          <span>Tree</span>
+        </WorkbenchSidebar>
+      </>
+    )
+
+    const rail = screen.getByTestId('custom-rail')
+    const sidebar = screen.getByTestId('custom-sidebar')
+    expect(rail.getAttribute('aria-label')).toBe('Workspace Activities')
+    expect(sidebar.getAttribute('aria-label')).toBe('File Explorer')
+    expect(rail.className.endsWith('slot-rail override-rail')).toBe(true)
+    expect(sidebar.className.endsWith('slot-sidebar override-sidebar')).toBe(true)
+
+    // Items load asynchronously -> uncontrolled WorkbenchRail derives first enabled item
+    rerender(
+      <WorkbenchRail
+        data-testid="custom-rail"
+        items={SAMPLE_ITEMS}
+        showTooltips
+        aria-label="Workspace Activities"
+        classNames={{ root: 'slot-rail' }}
+        className="override-rail"
+      />
+    )
+
+    const homeBtn = screen.getByRole('button', { name: 'Home' })
+    const disabledBtn = screen.getByRole('button', { name: 'Disabled' })
+    expect(homeBtn.getAttribute('aria-current')).toBe('page')
+    expect(homeBtn.tabIndex).toBe(0)
+    // Disabled rail item preserves native title fallback even when showTooltips={true}
+    expect(disabledBtn.getAttribute('title')).toBe('Disabled')
+  })
 })

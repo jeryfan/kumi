@@ -486,4 +486,131 @@ describe('PanelController', () => {
     expect(ctrl.deserialize(serialized)).toBe(true)
     expect(collectLeaves(ctrl.getSnapshot().root)).toHaveLength(2)
   })
+
+  it('syncs generated panel/branch IDs above existing IDs on init and deserialize to prevent collisions (P0-1)', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'kumi-branch-4',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          {
+            type: 'leaf',
+            id: 'kumi-panel-2',
+            activeItemId: 'a',
+            items: [{ id: 'a', title: 'A' }]
+          },
+          {
+            type: 'leaf',
+            id: 'kumi-panel-5',
+            activeItemId: 'b',
+            items: [{ id: 'b', title: 'B' }]
+          }
+        ]
+      }
+    })
+
+    ctrl.split('kumi-panel-5', 'bottom', { id: 'c', title: 'C' })
+    const leavesAfterInitSplit = collectLeaves(ctrl.getSnapshot().root)
+    expect(leavesAfterInitSplit.map((l) => l.id)).toContain('kumi-panel-6')
+    expect(new Set(leavesAfterInitSplit.map((l) => l.id)).size).toBe(3)
+
+    // Deserialize a layout with higher kumi-panel / kumi-branch suffixes
+    const sourceCtrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'kumi-branch-10',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          {
+            type: 'leaf',
+            id: 'kumi-panel-11',
+            activeItemId: 'x',
+            items: [{ id: 'x', title: 'X' }]
+          },
+          {
+            type: 'leaf',
+            id: 'kumi-panel-12',
+            activeItemId: 'y',
+            items: [{ id: 'y', title: 'Y' }]
+          }
+        ]
+      }
+    })
+    const highPayload = sourceCtrl.serialize()
+    expect(ctrl.deserialize(highPayload)).toBe(true)
+
+    ctrl.split('kumi-panel-12', 'bottom', { id: 'z', title: 'Z' })
+    const leavesAfterDeserSplit = collectLeaves(ctrl.getSnapshot().root)
+    expect(leavesAfterDeserSplit.map((l) => l.id)).toContain('kumi-panel-13')
+    expect(new Set(leavesAfterDeserSplit.map((l) => l.id)).size).toBe(3)
+    const rootAfter = ctrl.getSnapshot().root
+    expect(rootAfter?.type).toBe('branch')
+    if (rootAfter?.type === 'branch') {
+      const nestedBranch = rootAfter.children[1]
+      expect(nestedBranch?.type).toBe('branch')
+      expect(nestedBranch?.id).toBe('kumi-branch-14')
+    }
+  })
+
+  it('maps physical left/right drop zones to inverted tree order when groupElement is RTL (P0-7)', () => {
+    const rtlHost = document.createElement('div')
+    rtlHost.dir = 'rtl'
+    document.body.appendChild(rtlHost)
+
+    try {
+      const ctrl = createPanelController({
+        initialRoot: {
+          type: 'branch',
+          id: 'root',
+          orientation: 'horizontal',
+          sizes: [50, 50],
+          children: [
+            {
+              type: 'leaf',
+              id: 'first',
+              activeItemId: 'a',
+              items: [{ id: 'a', title: 'First' }]
+            },
+            {
+              type: 'leaf',
+              id: 'second',
+              activeItemId: 'b',
+              items: [
+                { id: 'b', title: 'Second' },
+                { id: 'c', title: 'Third' }
+              ]
+            }
+          ]
+        }
+      })
+
+      const bridge = getControllerInternal(ctrl)
+      bridge?.registerGroupElement(rtlHost)
+
+      // In RTL, physical 'right' on panel 'first' places moved panel at index 0 (visual right).
+      ctrl.movePanel('second', 'first', 'right')
+      const afterPanelMove = ctrl.getSnapshot().root
+      expect(afterPanelMove?.type).toBe('branch')
+      if (afterPanelMove?.type === 'branch') {
+        expect(afterPanelMove.children.map((c) => c.id)).toEqual(['second', 'first'])
+      }
+
+      // In RTL, physical 'left' on outer group ('') appends moved item as the trailing child (visual left).
+      ctrl.moveItem('second', 'c', '', 'left')
+      const afterItemMove = ctrl.getSnapshot().root
+      expect(afterItemMove?.type).toBe('branch')
+      if (afterItemMove?.type === 'branch') {
+        const trailingLeaf = afterItemMove.children[afterItemMove.children.length - 1]
+        expect(trailingLeaf?.type).toBe('leaf')
+        if (trailingLeaf?.type === 'leaf') {
+          expect(trailingLeaf.items.map((i) => i.id)).toEqual(['c'])
+        }
+      }
+    } finally {
+      rtlHost.remove()
+    }
+  })
 })

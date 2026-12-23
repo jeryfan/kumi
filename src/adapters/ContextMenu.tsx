@@ -44,19 +44,41 @@ export function ContextMenuAdapter({
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false)
+  const [dynamicItems, setDynamicItems] = useState<readonly AdapterMenuItem[] | null>(null)
 
-  if (disabled) {
-    return children
-  }
+  const hasStaticEmptyItems = items !== undefined && items.length === 0
+  const hasNoSource = items === undefined && getItems === undefined
+  const effectiveDisabled = disabled || hasStaticEmptyItems || hasNoSource
 
   const isOpen = open !== undefined ? open : uncontrolledOpen
-  const resolvedItems = items ?? (isOpen && getItems ? getItems() : [])
+  const resolvedItems =
+    items ??
+    (isOpen
+      ? open === undefined && dynamicItems !== null
+        ? dynamicItems
+        : getItems
+          ? getItems()
+          : []
+      : [])
 
   return (
     <ContextMenu.Root
+      disabled={effectiveDisabled}
       open={open}
       defaultOpen={defaultOpen}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (nextOpen) {
+          const candidateItems = items ?? (getItems ? getItems() : [])
+          if (candidateItems.length === 0) {
+            eventDetails.cancel()
+            return
+          }
+          if (open === undefined && items === undefined) {
+            setDynamicItems(candidateItems)
+          }
+        } else if (open === undefined) {
+          setDynamicItems(null)
+        }
         if (open === undefined) {
           setUncontrolledOpen(nextOpen)
         }
@@ -64,23 +86,23 @@ export function ContextMenuAdapter({
       }}
     >
       <ContextMenu.Trigger render={children} />
-      <ContextMenu.Portal container={portalTarget}>
-        <ContextMenu.Positioner
-          positionMethod="fixed"
-          anchor={anchor ?? undefined}
-          data-kumi-scope={unstyled ? undefined : ''}
-          className={cx(!unstyled && 'kumi-menu-positioner', positionerClassName) || undefined}
-        >
-          <ContextMenu.Popup
-            aria-label={ariaLabel}
-            className={cx(!unstyled && 'kumi-menu-popup', popupClassName) || undefined}
+      {!effectiveDisabled && resolvedItems.length > 0 ? (
+        <ContextMenu.Portal container={portalTarget}>
+          <ContextMenu.Positioner
+            positionMethod="fixed"
+            anchor={anchor ?? undefined}
+            data-kumi-scope={unstyled ? undefined : ''}
+            className={cx(!unstyled && 'kumi-menu-positioner', positionerClassName) || undefined}
           >
-            {resolvedItems.length > 0
-              ? renderAdapterMenuItems({ items: resolvedItems, portalTarget, unstyled })
-              : null}
-          </ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
+            <ContextMenu.Popup
+              aria-label={ariaLabel}
+              className={cx(!unstyled && 'kumi-menu-popup', popupClassName) || undefined}
+            >
+              {renderAdapterMenuItems({ items: resolvedItems, portalTarget, unstyled })}
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      ) : null}
     </ContextMenu.Root>
   )
 }

@@ -14,8 +14,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
-  type ReactNode,
-  type WheelEvent
+  type ReactNode
 } from 'react'
 import {
   ContextMenuAdapter,
@@ -45,6 +44,15 @@ import type {
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
+function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return true
+    if (computed === 'ltr') return false
+  }
+  return fallbackDir === 'rtl'
+}
+
 /** Internal-only integration hooks consumed by dnd/SortableTabBar. */
 export interface TabItemDndProps {
   readonly ref?: (el: HTMLElement | null) => void
@@ -55,6 +63,7 @@ export interface TabItemDndProps {
 }
 
 export interface InternalTabBarDndIntegration {
+  readonly isDragActive?: boolean
   readonly listRefCallback?: (el: HTMLDivElement | null) => void
   readonly wrapList?: (listContent: ReactNode) => ReactNode
   readonly wrapTab?: (
@@ -282,7 +291,9 @@ export function TabBarBase({
   const listRef = useRef<HTMLDivElement | null>(null)
   const tabElementRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const renameInputRef = useRef<HTMLInputElement | null>(null)
-  const renameCancelledRef = useRef<boolean>(false)
+  const renameHandledRef = useRef<boolean>(false)
+  const activeIdRef = useRef<string | null>(activeId)
+  activeIdRef.current = activeId
 
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState<string>('')
@@ -295,6 +306,11 @@ export function TabBarBase({
   const [tabActionMenuTabId, setTabActionMenuTabId] = useState<string | null>(null)
   const [keyboardMenu, setKeyboardMenu] = useState<KeyboardMenuState | null>(null)
   const [hoverPreview, setHoverPreview] = useState<HoverPreviewState | null>(null)
+
+  const isVisible =
+    barVisibility === 'always' ||
+    (barVisibility === 'non-empty' && tabs.length >= 1) ||
+    (barVisibility === 'multiple' && tabs.length >= 2)
 
   const normalTabCount = useMemo(() => tabs.filter((tab) => !tab.pinned).length, [tabs])
   const { lockedWidth, isLocked, lockForElement, releaseLock } = usePointerCloseLock({
@@ -313,6 +329,15 @@ export function TabBarBase({
     )
   }, [orientation])
 
+  const scrollActiveTabIntoView = useCallback(() => {
+    const currentActiveId = activeIdRef.current
+    if (!currentActiveId) return
+    const el = tabElementRefs.current.get(currentActiveId)
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [])
+
   const setListRef = useCallback(
     (el: HTMLDivElement | null) => {
       listRef.current = el
@@ -322,28 +347,57 @@ export function TabBarBase({
   )
 
   useIsomorphicLayoutEffect(() => {
+    if (!isVisible) return
     updateOverflow()
-  }, [tabs, orientation, updateOverflow])
+  }, [isVisible, tabs, orientation, updateOverflow])
 
   useEffect(() => {
+    if (!isVisible) return
     const el = listRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       updateOverflow()
+      scrollActiveTabIntoView()
     })
     observer.observe(el)
     return () => {
       observer.disconnect()
     }
-  }, [updateOverflow])
+  }, [isVisible, scrollActiveTabIntoView, updateOverflow])
+
+  useIsomorphicLayoutEffect(() => {
+    if (!isVisible || !activeId) return
+    scrollActiveTabIntoView()
+    if (typeof requestAnimationFrame !== 'function') return
+    const rafId = requestAnimationFrame(() => {
+      scrollActiveTabIntoView()
+      updateOverflow()
+    })
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+      }
+    }
+  }, [activeId, isVisible, tabs.length, scrollActiveTabIntoView, updateOverflow])
 
   useEffect(() => {
-    if (!activeId) return
-    const el = tabElementRefs.current.get(activeId)
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!isVisible || orientation !== 'horizontal') return
+    const el = listRef.current
+    if (!el) return
+    const handleNativeWheel = (event: globalThis.WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        const isRtl = isElementRtl(el, dir)
+        el.scrollLeft += isRtl ? -event.deltaY : event.deltaY
+        event.preventDefault()
+        updateOverflow()
+      }
     }
-  }, [activeId])
+    el.addEventListener('wheel', handleNativeWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', handleNativeWheel)
+    }
+  }, [dir, isVisible, orientation, updateOverflow])
 
   useEffect(() => {
     if (renamingTabId === null) return
@@ -370,7 +424,7 @@ export function TabBarBase({
   }, [tabs, renamingTabId, hoverPreview, keyboardMenu, tabActionMenuTabId])
 
   const startRename = useCallback((tab: TabItem<unknown>) => {
-    renameCancelledRef.current = false
+    renameHandledRef.current = false
     setRenameDraft(tab.title)
     setRenamingTabId(tab.id)
     setHoverPreview(null)
@@ -378,6 +432,8 @@ export function TabBarBase({
 
   const commitRename = useCallback(
     (tabId: string, restoreFocus: boolean) => {
+      if (renameHandledRef.current) return
+      renameHandledRef.current = true
       const trimmed = renameDraft.trim()
       setRenamingTabId(null)
       if (trimmed.length > 0) {
@@ -391,7 +447,8 @@ export function TabBarBase({
   )
 
   const cancelRename = useCallback((tabId: string) => {
-    renameCancelledRef.current = true
+    if (renameHandledRef.current) return
+    renameHandledRef.current = true
     setRenamingTabId(null)
     tabElementRefs.current.get(tabId)?.focus()
   }, [])
@@ -483,20 +540,6 @@ export function TabBarBase({
     [tabs, overflowQuery]
   )
 
-  const handleWheel = useCallback(
-    (event: WheelEvent<HTMLDivElement>) => {
-      if (orientation !== 'horizontal') return
-      const el = listRef.current
-      if (!el || el.scrollWidth <= el.clientWidth) return
-      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-        el.scrollLeft += event.deltaY
-        event.preventDefault()
-        updateOverflow()
-      }
-    },
-    [orientation, updateOverflow]
-  )
-
   const handleTabKeyDown = useCallback(
     (tab: TabItem<unknown>, event: KeyboardEvent<HTMLDivElement>) => {
       if (renamingTabId === tab.id) return
@@ -539,7 +582,7 @@ export function TabBarBase({
       if (enabledTabs.length === 0) return
 
       const currentIdx = enabledTabs.findIndex((item) => item.id === tab.id)
-      const isRtl = dir === 'rtl'
+      const isRtl = isElementRtl(event.currentTarget, dir)
       let targetTab: TabItem<unknown> | undefined
 
       if (event.key === 'Home') {
@@ -591,11 +634,6 @@ export function TabBarBase({
     },
     [onNewTab]
   )
-
-  const isVisible =
-    barVisibility === 'always' ||
-    (barVisibility === 'non-empty' && tabs.length >= 1) ||
-    (barVisibility === 'multiple' && tabs.length >= 2)
 
   if (!isVisible) {
     return null
@@ -654,40 +692,38 @@ export function TabBarBase({
     const dndAttrs = sanitizeDndAttributes(dndProps?.attributes)
     const dndListeners = dndProps?.listeners
 
+    const renameInputNode = (
+      <input
+        ref={renameInputRef}
+        type="text"
+        value={renameDraft}
+        aria-label={labels.rename}
+        data-slot="rename-input"
+        className={cx(!unstyled && 'kumi-tab-rename-input') || undefined}
+        onChange={(event) => setRenameDraft(event.target.value)}
+        onClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation()
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commitRename(tab.id, true)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            cancelRename(tab.id)
+          }
+        }}
+        onBlur={() => {
+          if (renameHandledRef.current) return
+          commitRename(tab.id, false)
+        }}
+      />
+    )
+
     const mainContent = renderTab ? (
       <span data-slot="content" className={cx(!unstyled && 'kumi-tab-content') || undefined}>
-        {isRenaming ? (
-          <input
-            ref={renameInputRef}
-            type="text"
-            value={renameDraft}
-            aria-label={labels.rename}
-            data-slot="rename-input"
-            className={cx(!unstyled && 'kumi-tab-rename-input') || undefined}
-            onChange={(event) => setRenameDraft(event.target.value)}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                commitRename(tab.id, true)
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                cancelRename(tab.id)
-              }
-            }}
-            onBlur={() => {
-              if (renameCancelledRef.current) {
-                renameCancelledRef.current = false
-                return
-              }
-              commitRename(tab.id, false)
-            }}
-          />
-        ) : (
-          renderTab(tab, renderState)
-        )}
+        {isRenaming ? renameInputNode : renderTab(tab, renderState)}
       </span>
     ) : (
       <span data-slot="content" className={cx(!unstyled && 'kumi-tab-content') || undefined}>
@@ -702,34 +738,7 @@ export function TabBarBase({
           </span>
         ) : null}
         {isRenaming ? (
-          <input
-            ref={renameInputRef}
-            type="text"
-            value={renameDraft}
-            aria-label={labels.rename}
-            data-slot="rename-input"
-            className={cx(!unstyled && 'kumi-tab-rename-input') || undefined}
-            onChange={(event) => setRenameDraft(event.target.value)}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                commitRename(tab.id, true)
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                cancelRename(tab.id)
-              }
-            }}
-            onBlur={() => {
-              if (renameCancelledRef.current) {
-                renameCancelledRef.current = false
-                return
-              }
-              commitRename(tab.id, false)
-            }}
-          />
+          renameInputNode
         ) : isCompactPinned && resolvedIcon !== undefined ? (
           <span data-slot="title" className={cx(!unstyled && 'kumi-sr-only') || undefined}>
             {tab.title}
@@ -759,15 +768,6 @@ export function TabBarBase({
         ) : null}
       </span>
     )
-
-    const tooltipWrappedContent =
-      tab.tooltip !== undefined && !isRenaming && !hoverPreviewRenderer ? (
-        <TooltipAdapter label={tab.tooltip} unstyled={unstyled}>
-          {mainContent}
-        </TooltipAdapter>
-      ) : (
-        mainContent
-      )
 
     const tabElement: ReactElement = (
       <div
@@ -845,6 +845,18 @@ export function TabBarBase({
           setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
         }}
         onKeyDown={(event) => {
+          if (dndIntegration?.isDragActive || dndProps?.isDragging) {
+            return
+          }
+          const isSpaceKey = event.key === ' ' || event.code === 'Space'
+          const isEditableTarget =
+            event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+          if (dndIntegration && isSpaceKey && !isRenaming && !tab.disabled && !isEditableTarget) {
+            invokeOptionalListener(dndListeners, 'onKeyDown', event)
+            if (event.defaultPrevented) {
+              return
+            }
+          }
           handleTabKeyDown(tab, event)
           if (!event.defaultPrevented) {
             invokeOptionalListener(dndListeners, 'onKeyDown', event)
@@ -857,7 +869,7 @@ export function TabBarBase({
           setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
         }}
       >
-        {tooltipWrappedContent}
+        {mainContent}
         {(() => {
           const standaloneDirtyDot = tab.dirty ? (
             <span
@@ -992,16 +1004,39 @@ export function TabBarBase({
         ? dndIntegration.renderDropIndicator?.('after')
         : null
 
+    const hasPotentialMenuActions =
+      getMenuItems !== undefined ||
+      ctx.getRegistryMenuItems !== undefined ||
+      ctx.capabilities.canClose ||
+      ctx.capabilities.canPin ||
+      (Boolean(tab.preview) && ctx.capabilities.canKeepOpen) ||
+      (Boolean(tab.renameable) && ctx.capabilities.canRename) ||
+      ctx.capabilities.canDuplicate ||
+      ctx.capabilities.canReopenClosed
+
+    const tabTriggerElement: ReactElement =
+      tab.tooltip !== undefined ? (
+        <TooltipAdapter
+          label={tab.tooltip}
+          disabled={isRenaming || Boolean(hoverPreviewRenderer)}
+          unstyled={unstyled}
+        >
+          {tabElement}
+        </TooltipAdapter>
+      ) : (
+        tabElement
+      )
+
     return (
       <Fragment key={tab.id}>
         {dropBefore}
         <ContextMenuAdapter
-          disabled={!contextMenu || isRenaming}
+          disabled={!contextMenu || isRenaming || !hasPotentialMenuActions}
           getItems={() => buildMenuForTab(tab)}
           unstyled={unstyled}
           ariaLabel={labels.moreActions}
         >
-          {tabElement}
+          {tabTriggerElement}
         </ContextMenuAdapter>
         {dropAfter}
       </Fragment>
@@ -1121,7 +1156,6 @@ export function TabBarBase({
           data-overflow-start={overflowState.canScrollStart ? '' : undefined}
           data-overflow-end={overflowState.canScrollEnd ? '' : undefined}
           className={cx(!unstyled && 'kumi-tab-list', classNames.list) || undefined}
-          onWheel={handleWheel}
           onScroll={updateOverflow}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) {

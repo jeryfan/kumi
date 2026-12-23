@@ -1,4 +1,14 @@
-// Pure, server-safe class-name and numeric clamping helpers (internal L0, never exported publicly).
+// Pure, server-safe class-name, numeric clamping, ref-merging, and node-presence helpers (internal L0, never exported publicly).
+
+export type RefCallbackLike<T> = {
+  bivarianceHack(instance: T | null): void | (() => unknown)
+}['bivarianceHack']
+
+export interface RefObjectLike<T> {
+  current: T | null
+}
+
+export type MergeableRef<T> = RefCallbackLike<T> | RefObjectLike<T> | null | undefined
 
 export function cx(...classes: ReadonlyArray<string | false | null | undefined>): string {
   const result: string[] = []
@@ -15,4 +25,59 @@ export function clamp(value: number, min: number, max: number): number {
   if (value < min) return min
   if (value > max) return max
   return value
+}
+
+export function hasRenderableNode(node: unknown): boolean {
+  return node !== undefined && node !== null && typeof node !== 'boolean'
+}
+
+export function mergeRefs<T>(
+  ...refs: ReadonlyArray<MergeableRef<T>>
+): (instance: T | null) => void | (() => void) {
+  return (instance: T | null) => {
+    if (instance === null) {
+      for (const ref of refs) {
+        if (typeof ref === 'function') {
+          ref(null)
+        } else if (ref && 'current' in ref) {
+          ref.current = null
+        }
+      }
+      return undefined
+    }
+
+    const cleanups: Array<() => void> = []
+    for (const ref of refs) {
+      if (typeof ref === 'function') {
+        const result = ref(instance)
+        if (typeof result === 'function') {
+          cleanups.push(() => {
+            result()
+          })
+        } else {
+          cleanups.push(() => {
+            ref(null)
+          })
+        }
+      } else if (ref && 'current' in ref) {
+        ref.current = instance
+        cleanups.push(() => {
+          ref.current = null
+        })
+      }
+    }
+
+    if (cleanups.length === 0) {
+      return undefined
+    }
+
+    let cleaned = false
+    return () => {
+      if (cleaned) return
+      cleaned = true
+      for (const cleanup of cleanups) {
+        cleanup()
+      }
+    }
+  }
 }

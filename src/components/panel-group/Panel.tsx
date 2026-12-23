@@ -1,6 +1,6 @@
 // Panel container component: declarative <Panel> and controller-driven leaf panel with portal slots, two-layer loading, and Solo maximize.
 import { ChevronRight, Loader2 } from 'lucide-react'
-import { useCallback, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useId, type PointerEvent, type ReactNode } from 'react'
 import { IconButtonAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type { PanelControllerInternalBridge } from './controller.js'
@@ -122,6 +122,7 @@ export function ControllerPanelView({
   renderLoading,
   onStartDrag
 }: ControllerPanelViewProps): ReactNode {
+  const panelBaseId = useId()
   const isActive = activePanelId === panel.id
   const isMaximized = maximizedPanelId === panel.id
   const isObscuredByMaximize = maximizedPanelId !== null && !isMaximized
@@ -140,6 +141,7 @@ export function ControllerPanelView({
   const showHeader =
     headerMode === 'always' ||
     (headerMode === 'auto' && (totalPanels > 1 || panel.items.length > 1))
+  const hasBuiltInTabs = panel.items.length >= 2 && showHeader && !renderPanelHeader && !isCollapsed
 
   const panelRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -196,7 +198,13 @@ export function ControllerPanelView({
         >
           <IconButtonAdapter
             label={labels.expandPanel}
-            icon={<ChevronRight size={14} aria-hidden="true" />}
+            icon={
+              <ChevronRight
+                size={14}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-panel-collapsed-chevron') || undefined}
+              />
+            }
             unstyled={unstyled}
             showTooltip={false}
             onClick={() => controller.expandPanel(panel.id)}
@@ -229,6 +237,7 @@ export function ControllerPanelView({
         ) : (
           <PanelHeader
             panel={panel}
+            panelBaseId={panelBaseId}
             activeItem={activeItem}
             active={isActive}
             maximized={isMaximized}
@@ -253,6 +262,7 @@ export function ControllerPanelView({
       <div
         data-slot="panel-body"
         hidden={isCollapsed}
+        inert={isCollapsed || undefined}
         aria-busy={isBusy ? 'true' : undefined}
         className={cx(!unstyled && 'kumi-panel-body', classNames?.panelBody) || undefined}
       >
@@ -263,12 +273,18 @@ export function ControllerPanelView({
         >
           {panel.items.map((item) => {
             const isItemActive = item.id === activeItem?.id
+            const tabpanelId = hasBuiltInTabs ? `${panelBaseId}-tabpanel-${item.id}` : undefined
+            const tabpanelRole = hasBuiltInTabs ? 'tabpanel' : undefined
+            const tabpanelLabelledBy = hasBuiltInTabs ? `${panelBaseId}-tab-${item.id}` : undefined
             if (usePortalPool) {
               return (
                 <PortalSlotHost
                   key={item.id}
                   itemId={item.id}
                   active={isItemActive}
+                  tabpanelId={tabpanelId}
+                  tabpanelRole={tabpanelRole}
+                  tabpanelLabelledBy={tabpanelLabelledBy}
                   registry={portalRegistry}
                   unstyled={unstyled}
                 />
@@ -277,7 +293,11 @@ export function ControllerPanelView({
             return (
               <div
                 key={item.id}
+                id={tabpanelId}
+                role={tabpanelRole}
+                aria-labelledby={tabpanelLabelledBy}
                 hidden={!isItemActive}
+                inert={!isItemActive || undefined}
                 data-slot="panel-slot"
                 data-item-id={item.id}
                 className={cx(!unstyled && 'kumi-panel-slot') || undefined}
@@ -321,11 +341,22 @@ export function ControllerPanelView({
 interface PortalSlotHostProps {
   readonly itemId: string
   readonly active: boolean
+  readonly tabpanelId?: string
+  readonly tabpanelRole?: 'tabpanel'
+  readonly tabpanelLabelledBy?: string
   readonly registry: PortalHostRegistry
   readonly unstyled: boolean
 }
 
-function PortalSlotHost({ itemId, active, registry, unstyled }: PortalSlotHostProps): ReactNode {
+function PortalSlotHost({
+  itemId,
+  active,
+  tabpanelId,
+  tabpanelRole,
+  tabpanelLabelledBy,
+  registry,
+  unstyled
+}: PortalSlotHostProps): ReactNode {
   const slotRef = useCallback(
     (el: HTMLDivElement | null) => {
       if (el) {
@@ -342,7 +373,11 @@ function PortalSlotHost({ itemId, active, registry, unstyled }: PortalSlotHostPr
   return (
     <div
       ref={slotRef}
+      id={tabpanelId}
+      role={tabpanelRole}
+      aria-labelledby={tabpanelLabelledBy}
       hidden={!active}
+      inert={!active || undefined}
       data-slot="panel-slot"
       data-item-id={itemId}
       className={cx(!unstyled && 'kumi-panel-slot') || undefined}

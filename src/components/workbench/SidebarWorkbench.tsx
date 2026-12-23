@@ -1,6 +1,6 @@
 // Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content | Aside].
 import { useMemo, type ReactNode } from 'react'
-import { cx } from '../../utils/index.js'
+import { cx, hasRenderableNode } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
 import type { SidebarWorkbenchProps } from './types.js'
 
@@ -22,7 +22,11 @@ export function SidebarWorkbench({
     [surface, unstyled]
   )
 
-  const hasLeadingChrome = Boolean(rail || sidebar)
+  const hasRail = hasRenderableNode(rail)
+  const hasSidebar = hasRenderableNode(sidebar)
+  const hasHeader = hasRenderableNode(header)
+  const hasAside = hasRenderableNode(aside)
+  const hasLeadingChrome = hasRail || hasSidebar
 
   return (
     <WorkbenchContext value={contextValue}>
@@ -37,8 +41,8 @@ export function SidebarWorkbench({
         className={
           cx(
             !unstyled && 'kumi-workbench kumi-workbench-sidebar-shell',
-            className,
-            classNames?.root
+            classNames?.root,
+            className
           ) || undefined
         }
       >
@@ -46,7 +50,7 @@ export function SidebarWorkbench({
           data-slot="body"
           className={cx(!unstyled && 'kumi-workbench-body', classNames?.body) || undefined}
         >
-          {rail !== undefined && rail !== null ? (
+          {hasRail ? (
             <div
               data-slot="rail-slot"
               className={cx(!unstyled && 'kumi-workbench-rail-slot', classNames?.rail) || undefined}
@@ -55,7 +59,7 @@ export function SidebarWorkbench({
             </div>
           ) : null}
 
-          {sidebar !== undefined && sidebar !== null ? (
+          {hasSidebar ? (
             <div
               data-slot="sidebar-slot"
               className={
@@ -73,7 +77,7 @@ export function SidebarWorkbench({
               undefined
             }
           >
-            {header !== undefined && header !== null ? (
+            {hasHeader ? (
               <div
                 data-slot="header-slot"
                 className={
@@ -94,7 +98,7 @@ export function SidebarWorkbench({
                 {children}
               </div>
 
-              {aside !== undefined && aside !== null ? (
+              {hasAside ? (
                 <div
                   data-slot="aside-slot"
                   className={

@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { createPanelController } from './controller.js'
+import { DEFAULT_PANEL_GROUP_LABELS } from './index.js'
 import { Panel } from './Panel.js'
 import { PanelGroup } from './PanelGroup.js'
 import { PanelHandle } from './PanelHandle.js'
@@ -83,6 +84,10 @@ function makePrimaryInitialRoot(): PanelLeafNode {
     activeItemId: 'main',
     items: [{ id: 'main', title: 'Files', closable: false }]
   }
+}
+
+function preventEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') event.preventDefault()
 }
 
 describe('PanelGroup — Mode A (Declarative)', () => {
@@ -1086,5 +1091,331 @@ describe('PanelGroup — Phase 3 Drag Docking, Tear-out, External Drop & Respons
     expect(tabA?.querySelector('button')?.hasAttribute('disabled')).toBe(false)
     expect(tabB?.querySelector('button')?.getAttribute('aria-hidden')).toBe('true')
     expect(tabB?.querySelector('button')?.hasAttribute('disabled')).toBe(true)
+  })
+})
+
+describe('PanelGroup — Audit P0/P1 Regressions', () => {
+  it('preserves PanelPortalPool scroll offset across topology transitions without clobbering to 0 (P0-2)', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0)
+      return 1
+    })
+
+    const ctrl = createPanelController({
+      initialRoot: makePrimaryInitialRoot(),
+      primary: { panelId: 'primary', tileStrategy: 'columns' }
+    })
+    act(() => {
+      ctrl.open({ id: 'doc-a', title: 'Doc A' })
+      ctrl.open({ id: 'doc-b', title: 'Doc B' })
+    })
+
+    const { container } = render(
+      <PanelGroup
+        controller={ctrl}
+        preserveState
+        renderContent={({ item }) => <div style={{ height: 1200 }}>Body {item.title}</div>}
+      />
+    )
+
+    const portalContent = container.querySelector(
+      '[data-slot="panel-slot"][data-item-id="doc-a"] [data-slot="panel-portal-content"]'
+    ) as HTMLElement | null // Why: inspect scrollTop/scrollLeft properties on portal content wrapper.
+    expect(portalContent).not.toBeNull()
+    if (!portalContent) return
+
+    portalContent.scrollTop = 240
+    portalContent.scrollLeft = 36
+    fireEvent.scroll(portalContent)
+
+    // Transition Split -> Grouped -> Split forces slot host unmount/remount
+    act(() => {
+      ctrl.setLayoutMode('grouped')
+    })
+    act(() => {
+      ctrl.setLayoutMode('split')
+    })
+
+    const remountedContent = container.querySelector(
+      '[data-slot="panel-slot"][data-item-id="doc-a"] [data-slot="panel-portal-content"]'
+    ) as HTMLElement | null // Why: inspect restored scrollTop/scrollLeft after portal reparenting.
+    expect(remountedContent).not.toBeNull()
+    expect(remountedContent?.scrollTop).toBe(240)
+    expect(remountedContent?.scrollLeft).toBe(36)
+
+    rafSpy.mockRestore()
+  })
+
+  it('clears active resize on handle disable/unmount mid-drag (P0-8) and preserves React 19 ref cleanup (P0-9)', () => {
+    const refCleanup = vi.fn()
+    const refCallback = () => refCleanup
+    const { rerender, unmount } = render(
+      <PanelGroup
+        ref={refCallback}
+        orientation="horizontal"
+        defaultSizes={[40, 60]}
+        data-testid="cleanup-group"
+      >
+        <Panel id="p1">
+          <div>One</div>
+        </Panel>
+        <PanelHandle data-testid="cleanup-handle" />
+        <Panel id="p2">
+          <div>Two</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    const root = screen.getByTestId('cleanup-group')
+    const handle = screen.getByTestId('cleanup-handle')
+    mockRect(root, { left: 0, top: 0, width: 1000, height: 400 })
+
+    // Start pointer drag, move, then disable handle mid-drag
+    fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientX: 400, clientY: 100 })
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: 550, clientY: 100 })
+    expect(root.hasAttribute('data-resizing')).toBe(true)
+
+    rerender(
+      <PanelGroup
+        ref={refCallback}
+        orientation="horizontal"
+        defaultSizes={[40, 60]}
+        data-testid="cleanup-group"
+      >
+        <Panel id="p1">
+          <div>One</div>
+        </Panel>
+        <PanelHandle data-testid="cleanup-handle" disabled />
+        <Panel id="p2">
+          <div>Two</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+    expect(screen.getByTestId('cleanup-handle').getAttribute('aria-valuenow')).toBe('40')
+
+    unmount()
+    expect(refCleanup).toHaveBeenCalledTimes(1)
+  })
+
+  it('guards maximize Escape when dialog/defaultPrevented active (P1-6) and cancels active drag when draggable disables (P1-7)', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'root',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          { type: 'leaf', id: 'left', activeItemId: 'a', items: [{ id: 'a', title: 'Left' }] },
+          { type: 'leaf', id: 'right', activeItemId: 'b', items: [{ id: 'b', title: 'Right' }] }
+        ]
+      }
+    })
+
+    const { container, rerender } = render(
+      <PanelGroup
+        controller={ctrl}
+        draggable
+        data-testid="guard-group"
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+
+    const rootEl = screen.getByTestId('guard-group')
+    const leftPanel = container.querySelector('[data-panel-id="left"]') as HTMLElement // Why: mock geometry for drag start test.
+    const rightPanel = container.querySelector('[data-panel-id="right"]') as HTMLElement // Why: mock geometry for drag target test.
+    mockRect(rootEl, { left: 0, top: 0, width: 1000, height: 600 })
+    mockRect(leftPanel, { left: 0, top: 0, width: 500, height: 600 })
+    mockRect(rightPanel, { left: 500, top: 0, width: 500, height: 600 })
+
+    // Start dragging left panel, then toggle draggable={false} mid-drag -> drag cancels cleanly
+    const leftHeader = leftPanel.querySelector('[data-slot="panel-header"]') as HTMLElement // Why: initiate pointer drag from panel header.
+    fireEvent.pointerDown(leftHeader, { pointerId: 31, button: 0, clientX: 100, clientY: 16 })
+    fireEvent.pointerMove(window, { pointerId: 31, clientX: 750, clientY: 300 })
+    expect(rootEl.hasAttribute('data-dragging')).toBe(true)
+
+    rerender(
+      <PanelGroup
+        controller={ctrl}
+        draggable={false}
+        data-testid="guard-group"
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+    expect(rootEl.hasAttribute('data-dragging')).toBe(false)
+
+    // Maximize panel -> Escape ignored while a role="dialog" is open
+    act(() => {
+      ctrl.maximizePanel('left')
+    })
+    const fakeDialog = document.createElement('div')
+    fakeDialog.setAttribute('role', 'dialog')
+    document.body.appendChild(fakeDialog)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(ctrl.getSnapshot().maximizedPanelId).toBe('left')
+    } finally {
+      fakeDialog.remove()
+    }
+
+    // Escape also ignored if already defaultPrevented
+    window.addEventListener('keydown', preventEscape, true)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(ctrl.getSnapshot().maximizedPanelId).toBe('left')
+    } finally {
+      window.removeEventListener('keydown', preventEscape, true)
+    }
+
+    // Unobstructed Escape restores cleanly
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+  })
+
+  it('handles simultaneous multi-panel controlled collapse, controlled collapse rejection, and exports DEFAULT_PANEL_GROUP_LABELS (P1-8)', () => {
+    expect(DEFAULT_PANEL_GROUP_LABELS.moreActions).toBe('More panel actions')
+
+    // Multi-panel simultaneous collapse: collapsing p1 and p3 together must collapse BOTH (no early break)
+    const { rerender } = render(
+      <PanelGroup orientation="horizontal" defaultSizes={[30, 40, 30]}>
+        <Panel id="p1" collapsible collapsed={false} collapsedSize="10%">
+          <div>P1</div>
+        </Panel>
+        <PanelHandle data-testid="h1" />
+        <Panel id="p2">
+          <div>P2</div>
+        </Panel>
+        <PanelHandle data-testid="h2" />
+        <Panel id="p3" collapsible collapsed={false} collapsedSize="10%">
+          <div>P3</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    rerender(
+      <PanelGroup orientation="horizontal" defaultSizes={[30, 40, 30]}>
+        <Panel id="p1" collapsible collapsed collapsedSize="10%">
+          <div>P1</div>
+        </Panel>
+        <PanelHandle data-testid="h1" />
+        <Panel id="p2">
+          <div>P2</div>
+        </Panel>
+        <PanelHandle data-testid="h2" />
+        <Panel id="p3" collapsible collapsed collapsedSize="10%">
+          <div>P3</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    expect(screen.getByTestId('h1').getAttribute('aria-valuenow')).toBe('10')
+    expect(screen.getByTestId('h2').getAttribute('aria-valuenow')).toBe('80')
+
+    // Controlled collapse rejection: when host keeps collapsed={false}, sizes stay intact and later prop true still works
+    cleanup()
+    const onCollapsedChange = vi.fn()
+    const controlledRes = render(
+      <PanelGroup orientation="horizontal" defaultSizes={[30, 70]}>
+        <Panel
+          id="c1"
+          collapsible
+          collapsed={false}
+          collapsedSize="10%"
+          onCollapsedChange={onCollapsedChange}
+        >
+          <div>C1</div>
+        </Panel>
+        <PanelHandle data-testid="hc" />
+        <Panel id="c2">
+          <div>C2</div>
+        </Panel>
+      </PanelGroup>
+    )
+
+    fireEvent.keyDown(screen.getByTestId('hc'), { key: 'Enter' })
+    expect(onCollapsedChange).toHaveBeenCalledWith(true)
+    expect(screen.getByTestId('hc').getAttribute('aria-valuenow')).toBe('30')
+
+    // Now host accepts controlled collapse={true}
+    controlledRes.rerender(
+      <PanelGroup orientation="horizontal" defaultSizes={[30, 70]}>
+        <Panel
+          id="c1"
+          collapsible
+          collapsed
+          collapsedSize="10%"
+          onCollapsedChange={onCollapsedChange}
+        >
+          <div>C1</div>
+        </Panel>
+        <PanelHandle data-testid="hc" />
+        <Panel id="c2">
+          <div>C2</div>
+        </Panel>
+      </PanelGroup>
+    )
+    expect(screen.getByTestId('hc').getAttribute('aria-valuenow')).toBe('10')
+  })
+
+  it('wires grouped tablist/tabpanel ARIA, inert on hidden/collapsed bodies, tabIndex=-1 on tab close, and DOM dir=rtl keyboard nav (P1-10)', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'grouped',
+        activeItemId: 'a',
+        items: [
+          { id: 'a', title: 'Alpha' },
+          { id: 'b', title: 'Beta' }
+        ]
+      }
+    })
+
+    const { container } = render(
+      <div dir="rtl">
+        <PanelGroup
+          controller={ctrl}
+          headerMode="always"
+          renderContent={({ item }) => <div>Body {item.title}</div>}
+        />
+      </div>
+    )
+
+    const tablist = screen.getByRole('tablist', { name: 'Panel tabs' })
+    expect(tablist).toBeTruthy()
+
+    const tabA = container.querySelector('[data-slot="panel-tab"][data-item-id="a"]') as HTMLElement // Why: inspect grouped tab ARIA attributes and keyboard focus.
+    const tabB = container.querySelector('[data-slot="panel-tab"][data-item-id="b"]') as HTMLElement // Why: inspect grouped tab ARIA attributes and keyboard focus.
+    const slotA = container.querySelector(
+      '[data-slot="panel-slot"][data-item-id="a"]'
+    ) as HTMLElement // Why: verify tabpanel linkage and inert state.
+    const slotB = container.querySelector(
+      '[data-slot="panel-slot"][data-item-id="b"]'
+    ) as HTMLElement // Why: verify tabpanel linkage and inert state.
+
+    expect(tabA.id).toBeTruthy()
+    expect(tabA.getAttribute('aria-controls')).toBe(slotA.id)
+    expect(slotA.getAttribute('role')).toBe('tabpanel')
+    expect(slotA.getAttribute('aria-labelledby')).toBe(tabA.id)
+    expect(slotA.hasAttribute('inert')).toBe(false)
+    expect(slotB.hasAttribute('inert')).toBe(true)
+
+    // Grouped tab close buttons stay out of Tab sequence
+    const closeBtnA = tabA.querySelector('button')
+    expect(closeBtnA?.tabIndex).toBe(-1)
+
+    // DOM dir="rtl" flips ArrowLeft to advance forward without requiring KumiProvider dir="rtl"
+    tabA.focus()
+    fireEvent.keyDown(tabA, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(tabB)
+    expect(collectLeaves(ctrl.getSnapshot().root)[0]?.activeItemId).toBe('b')
+
+    // Collapsed panel body gets hidden + inert
+    act(() => {
+      ctrl.collapsePanel('grouped')
+    })
+    const body = container.querySelector('[data-slot="panel-body"]')
+    expect(body?.hasAttribute('hidden')).toBe(true)
+    expect(body?.hasAttribute('inert')).toBe(true)
   })
 })

@@ -1,11 +1,14 @@
 // Unit tests for @jeryfan/kumi/content (normal props, context menu, 4-direction edge resize, shadow, loading, maximize, file drop, unstyled).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { Content, useContent } from './index.js'
+import { Content, DEFAULT_CONTENT_LABELS, useContent } from './index.js'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 function ContentInspector() {
   const ctx = useContent()
@@ -19,6 +22,10 @@ function ContentInspector() {
       </button>
     </div>
   )
+}
+
+function preventEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') event.preventDefault()
 }
 
 describe('@jeryfan/kumi/content', () => {
@@ -219,5 +226,206 @@ describe('@jeryfan/kumi/content', () => {
     fireEvent.drop(root, { dataTransfer: { types: ['Files'], files: [file] } })
     expect(root.querySelector('[data-slot="dropOverlay"]')).toBeNull()
     expect(onFileDrop).toHaveBeenCalledWith([file])
+  })
+
+  it('preserves root and child DOM identity when toggling contextMenuItems on/off (P0-3)', () => {
+    const { rerender } = render(
+      <KumiProvider>
+        <Content data-testid="stable-content">
+          <input data-testid="stable-input" defaultValue="keep-me" />
+        </Content>
+      </KumiProvider>
+    )
+
+    const rootBefore = screen.getByTestId('stable-content')
+    const inputBefore = screen.getByTestId('stable-input')
+
+    rerender(
+      <KumiProvider>
+        <Content
+          data-testid="stable-content"
+          contextMenuItems={[{ id: 'copy', label: 'Copy', onSelect: vi.fn() }]}
+        >
+          <input data-testid="stable-input" defaultValue="keep-me" />
+        </Content>
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('stable-content')).toBe(rootBefore)
+    expect(screen.getByTestId('stable-input')).toBe(inputBefore)
+
+    rerender(
+      <KumiProvider>
+        <Content data-testid="stable-content">
+          <input data-testid="stable-input" defaultValue="keep-me" />
+        </Content>
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('stable-content')).toBe(rootBefore)
+    expect(screen.getByTestId('stable-input')).toBe(inputBefore)
+  })
+
+  it('clears active resize and fires onResizeEnd on maximize/disable mid-drag (P0-8) and runs React 19 ref cleanup (P0-9)', () => {
+    const refCleanup = vi.fn()
+    const refCallback = () => refCleanup
+    const onResizeEnd = vi.fn()
+
+    const { rerender, unmount } = render(
+      <Content
+        ref={refCallback}
+        data-testid="resize-cleanup"
+        resizable={['right']}
+        defaultWidth={320}
+        onResizeEnd={onResizeEnd}
+      >
+        <div>Body</div>
+      </Content>
+    )
+
+    const root = screen.getByTestId('resize-cleanup')
+    const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
+    fireEvent.pointerDown(rightHandle, { pointerId: 9, button: 0, clientX: 320, clientY: 100 })
+    fireEvent.pointerMove(rightHandle, { pointerId: 9, clientX: 380, clientY: 100 })
+    expect(root.hasAttribute('data-resizing')).toBe(true)
+
+    // Maximizing mid-drag cleans up active resize and calls onResizeEnd
+    rerender(
+      <Content
+        ref={refCallback}
+        data-testid="resize-cleanup"
+        resizable={['right']}
+        defaultWidth={320}
+        maximizable
+        maximized
+        onResizeEnd={onResizeEnd}
+      >
+        <div>Body</div>
+      </Content>
+    )
+
+    expect(root.hasAttribute('data-resizing')).toBe(false)
+    expect(onResizeEnd).toHaveBeenCalledTimes(1)
+    expect(onResizeEnd).toHaveBeenLastCalledWith({ width: 380 }, 'right')
+
+    unmount()
+    expect(refCleanup).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores boolean false header/footer (P1-1), guards maximize Escape (P1-6), exports DEFAULT_CONTENT_LABELS (P1-8), and supports RTL keyboard resize (P2-2)', () => {
+    expect(DEFAULT_CONTENT_LABELS.loading).toBe('Loading...')
+    const show = false
+
+    const { container } = render(
+      <div dir="rtl">
+        <Content
+          data-testid="rtl-content"
+          header={show && <span>Header</span>}
+          footer={show && <span>Footer</span>}
+          maximizable
+          defaultMaximized
+          resizable={['right']}
+          defaultWidth={300}
+          minWidth={180}
+          maxResizeWidth={500}
+        >
+          <ContentInspector />
+        </Content>
+      </div>
+    )
+
+    const root = screen.getByTestId('rtl-content')
+    expect(root.querySelector('[data-slot="header"]')).toBeNull()
+    expect(root.querySelector('[data-slot="footer"]')).toBeNull()
+    expect(root.hasAttribute('data-maximized')).toBe(true)
+
+    // Dialog open -> Escape does NOT exit maximize
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(screen.getByTestId('ctx-maximized').textContent).toBe('true')
+    } finally {
+      dialog.remove()
+    }
+
+    // defaultPrevented Escape -> does NOT exit maximize
+    window.addEventListener('keydown', preventEscape, true)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(screen.getByTestId('ctx-maximized').textContent).toBe('true')
+    } finally {
+      window.removeEventListener('keydown', preventEscape, true)
+    }
+
+    // Unobstructed Escape restores -> resize handle becomes available in RTL
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByTestId('ctx-maximized').textContent).toBe('false')
+
+    const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
+    // In RTL, logical right (inset-inline-end) widens on ArrowLeft by 12px step
+    fireEvent.keyDown(rightHandle, { key: 'ArrowLeft' })
+    expect(root.style.width).toBe('312px')
+    expect(container).toBeTruthy()
+  })
+
+  it('provides numeric aria-valuenow fallback on auto-sized handles (P1-10) and observes inner scroll wrapper for scrollShadow updates (P1-11)', () => {
+    const callbacks: ResizeObserverCallback[] = []
+    const observed: Element[] = []
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb)
+      }
+      observe(el: Element) {
+        observed.push(el)
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    try {
+      render(
+        <Content
+          data-testid="auto-shadow-content"
+          resizable={['right', 'bottom']}
+          minWidth={240}
+          minHeight={160}
+          scrollable
+          scrollShadow
+        >
+          <div>Async Content</div>
+        </Content>
+      )
+
+      const root = screen.getByTestId('auto-shadow-content')
+      const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
+      const bottomHandle = screen.getByRole('separator', { name: 'Resize bottom edge' })
+      expect(rightHandle.getAttribute('aria-valuenow')).toBe('240')
+      expect(bottomHandle.getAttribute('aria-valuenow')).toBe('160')
+
+      const body = root.querySelector('[data-slot="body"]') as HTMLElement // Why: mock scrollHeight/clientHeight on scroll container.
+      const scrollContent = root.querySelector('[data-slot="scroll-content"]') as HTMLElement // Why: verify inner wrapper is observed by ResizeObserver.
+      expect(scrollContent).not.toBeNull()
+      expect(observed).toContain(body)
+      expect(observed).toContain(scrollContent)
+
+      // Initially no overflow -> no bottom shadow
+      let mockScrollHeight = 200
+      vi.spyOn(body, 'scrollHeight', 'get').mockImplementation(() => mockScrollHeight)
+      vi.spyOn(body, 'clientHeight', 'get').mockReturnValue(200)
+      expect(root.hasAttribute('data-scroll-bottom')).toBe(false)
+
+      // Async child grows height -> ResizeObserver callback updates data-scroll-bottom
+      mockScrollHeight = 600
+      act(() => {
+        for (const cb of callbacks) {
+          cb([], {} as ResizeObserver) // Why: invoke mocked ResizeObserver callback to simulate child height growth.
+        }
+      })
+      expect(root.hasAttribute('data-scroll-bottom')).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

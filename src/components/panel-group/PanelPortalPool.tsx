@@ -104,9 +104,6 @@ export function createPortalHostRegistry(): PortalHostRegistry {
     mountHost(itemId, el) {
       const prev = hosts.get(itemId)
       if (prev === el) return
-      if (prev) {
-        scrollOffsets.set(itemId, { top: prev.scrollTop, left: prev.scrollLeft })
-      }
       hosts.set(itemId, el)
       const container = itemContainers.get(itemId)
       if (container) {
@@ -118,7 +115,6 @@ export function createPortalHostRegistry(): PortalHostRegistry {
     unmountHost(itemId, el) {
       // React 19 identity-guarded ref cleanup: never delete a newer mounted host for the same itemId.
       if (hosts.get(itemId) !== el) return
-      scrollOffsets.set(itemId, { top: el.scrollTop, left: el.scrollLeft })
       hosts.delete(itemId)
       const container = itemContainers.get(itemId)
       if (container && parkingHost && container.parentNode === el) {

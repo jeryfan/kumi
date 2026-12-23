@@ -79,17 +79,6 @@ export function findLeaf(root: PanelNode | null, panelId: string): PanelLeafNode
   return null
 }
 
-export function findNode(root: PanelNode | null, nodeId: string): PanelNode | null {
-  if (!root) return null
-  if (root.id === nodeId) return root
-  if (root.type === 'leaf') return null
-  for (const child of root.children) {
-    const found = findNode(child, nodeId)
-    if (found) return found
-  }
-  return null
-}
-
 export function findItemLocation(root: PanelNode | null, itemId: string): ItemLocation | null {
   if (!root) return null
   if (root.type === 'leaf') {
@@ -124,14 +113,6 @@ export function findParentBranch(
     if (nested) return nested
   }
   return null
-}
-
-export function countTotalItems(root: PanelNode | null): number {
-  let count = 0
-  for (const leaf of collectLeaves(root)) {
-    count += leaf.items.length
-  }
-  return count
 }
 
 export function normalizeTree(root: PanelNode | null): PanelNode | null {

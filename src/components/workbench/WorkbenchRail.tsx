@@ -1,7 +1,7 @@
 // Vertical icon navigation rail with controlled/uncontrolled active item, roving keyboard navigation, tooltips, and footer slot.
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { TooltipAdapter } from '../../adapters/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, hasRenderableNode } from '../../utils/index.js'
 import { useWorkbenchContext } from './context.js'
 import type { WorkbenchRailItem, WorkbenchRailProps } from './types.js'
 
@@ -53,8 +53,21 @@ export function WorkbenchRail({
     return findFirstEnabledId(items)
   })
 
-  const currentActiveId =
-    controlledActiveId !== undefined ? controlledActiveId : uncontrolledActiveId
+  const currentActiveId = useMemo<string | null>(() => {
+    if (controlledActiveId !== undefined) {
+      return controlledActiveId
+    }
+    if (
+      uncontrolledActiveId !== null &&
+      items.some((item) => item.id === uncontrolledActiveId && !item.disabled)
+    ) {
+      return uncontrolledActiveId
+    }
+    if (defaultActiveId === null && uncontrolledActiveId === null) {
+      return null
+    }
+    return findFirstEnabledId(items)
+  }, [controlledActiveId, defaultActiveId, items, uncontrolledActiveId])
 
   const focusableId = useMemo<string | null>(() => {
     if (currentActiveId !== null) {
@@ -112,19 +125,20 @@ export function WorkbenchRail({
     [items, selectItem]
   )
 
+  const hasHeader = hasRenderableNode(header)
   const hasFooterItems = Boolean(footerItems && footerItems.length > 0)
-  const hasFooter = hasFooterItems || Boolean(footer)
+  const hasFooter = hasFooterItems || hasRenderableNode(footer)
 
   return (
     <nav
       {...rest}
       ref={ref}
-      aria-label={ariaLabel}
+      aria-label={rest['aria-label'] ?? ariaLabel}
       data-kumi-scope={unstyled ? undefined : ''}
       data-slot="rail"
-      className={cx(!unstyled && 'kumi-workbench-rail', className, classNames?.root) || undefined}
+      className={cx(!unstyled && 'kumi-workbench-rail', classNames?.root, className) || undefined}
     >
-      {header ? (
+      {hasHeader ? (
         <div
           data-slot="rail-header"
           className={cx(!unstyled && 'kumi-workbench-rail-header', classNames?.header) || undefined}
@@ -140,6 +154,7 @@ export function WorkbenchRail({
         {items.map((item, index) => {
           const isActive = item.id === currentActiveId
           const isFocusable = item.id === focusableId
+          const hasTooltip = showTooltips && !item.disabled
           const button = (
             <button
               key={item.id}
@@ -155,7 +170,7 @@ export function WorkbenchRail({
               tabIndex={item.disabled ? -1 : isFocusable ? 0 : -1}
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
-              title={showTooltips ? undefined : (item.title ?? item.label)}
+              title={hasTooltip ? undefined : (item.title ?? item.label)}
               data-slot="rail-item"
               data-item-id={item.id}
               data-active={isActive ? '' : undefined}
@@ -180,7 +195,7 @@ export function WorkbenchRail({
               >
                 {item.icon}
               </span>
-              {item.badge !== undefined && item.badge !== null ? (
+              {hasRenderableNode(item.badge) ? (
                 <span
                   data-slot="rail-item-badge"
                   className={
@@ -194,7 +209,7 @@ export function WorkbenchRail({
             </button>
           )
 
-          if (showTooltips && !item.disabled) {
+          if (hasTooltip) {
             return (
               <TooltipAdapter
                 key={item.id}
@@ -223,6 +238,7 @@ export function WorkbenchRail({
               (activeFooterId !== undefined &&
                 activeFooterId !== null &&
                 item.id === activeFooterId)
+            const hasTooltip = showTooltips && !item.disabled
             const button = (
               <button
                 key={item.id}
@@ -230,7 +246,7 @@ export function WorkbenchRail({
                 disabled={item.disabled}
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                title={showTooltips ? undefined : (item.title ?? item.label)}
+                title={hasTooltip ? undefined : (item.title ?? item.label)}
                 data-slot="rail-item"
                 data-item-id={item.id}
                 data-active={isActive ? '' : undefined}
@@ -254,7 +270,7 @@ export function WorkbenchRail({
                 >
                   {item.icon}
                 </span>
-                {item.badge !== undefined && item.badge !== null ? (
+                {hasRenderableNode(item.badge) ? (
                   <span
                     data-slot="rail-item-badge"
                     className={
@@ -268,7 +284,7 @@ export function WorkbenchRail({
               </button>
             )
 
-            if (showTooltips && !item.disabled) {
+            if (hasTooltip) {
               return (
                 <TooltipAdapter
                   key={item.id}

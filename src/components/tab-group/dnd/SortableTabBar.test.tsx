@@ -1,5 +1,5 @@
 // Unit and integration tests for Phase 3 SortableTabBar, TabGroupDndProvider, DropIndicator, pinned boundary policies, tear-out, and external drops.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../../provider/index.js'
 import { createTabController, getTabControllerInternals } from '../controller.js'
@@ -412,5 +412,64 @@ describe('SortableTabBar integration', () => {
       'b1:false',
       'a1:false'
     ])
+  })
+
+  it('reaches KeyboardSensor via Space without arrow-key hijacking (P0-4) and never tears out on stray pointermove during keyboard drag (P1-12)', async () => {
+    const controller = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First' },
+        { id: 't2', title: 'Second' },
+        { id: 't3', title: 'Third' }
+      ],
+      initialActiveId: 't1'
+    })
+    const onTearOut = vi.fn()
+
+    const { container } = render(
+      <TabGroup.Root controller={controller}>
+        <SortableTabBar dndGroupId="kbd-group" onTearOut={onTearOut} />
+      </TabGroup.Root>
+    )
+
+    const tablist = screen.getByRole('tablist')
+    const tab1 = screen.getByRole('tab', { name: 'First' })
+    const tab2 = screen.getByRole('tab', { name: 'Second' })
+    const tab3 = screen.getByRole('tab', { name: 'Third' })
+    vi.spyOn(tablist, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 360, 36))
+    vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+    vi.spyOn(tab2, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+    vi.spyOn(tab3, 'getBoundingClientRect').mockReturnValue(makeRect(240, 0, 120, 36))
+
+    tab1.focus()
+    // Pressing Space starts KeyboardSensor drag instead of being swallowed by TabBar onKeyDown
+    fireEvent.keyDown(tab1, { key: ' ', code: 'Space' })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    expect(tab1.hasAttribute('data-dragging')).toBe(true)
+    expect(
+      container.querySelector('[data-slot="drag-overlay"]') ??
+        document.body.querySelector('[data-slot="drag-overlay"]')
+    ).not.toBeNull()
+
+    // While keyboard drag is active, ArrowRight must NOT be hijacked by TabBar roving tab activation
+    fireEvent.keyDown(tab1, { key: 'ArrowRight', code: 'ArrowRight' })
+    expect(controller.getSnapshot().activeId).toBe('t1')
+
+    // Stray pointer movement far outside the tab bar during a keyboard drag must NOT trigger tear-out
+    fireEvent(
+      document,
+      new MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 50, clientY: 400 })
+    )
+
+    // Ending keyboard drag with Space completes without invoking onTearOut
+    fireEvent.keyDown(document, { key: ' ', code: 'Space' })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    expect(tab1.hasAttribute('data-dragging')).toBe(false)
+    expect(onTearOut).not.toHaveBeenCalled()
   })
 })
