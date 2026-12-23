@@ -44,7 +44,7 @@ export const WORKSPACE_APPS: readonly WorkspaceAppMeta[] = [
     id: 'docs',
     to: '/docs',
     name: 'Knowledge Browser',
-    badge: 'Full-page tabs'
+    badge: 'Tabs · Sprint Board'
   },
   {
     id: 'im',

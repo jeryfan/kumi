@@ -21,6 +21,7 @@ import {
   FileText,
   GitBranch,
   Home,
+  Kanban,
   Plus,
   Presentation
 } from 'lucide-react'
@@ -43,9 +44,11 @@ import {
   renderWorkspaceFileIcon,
   type WorkspaceFile
 } from '../workspaceFiles.js'
+import { SprintBoardView } from './SprintBoardView.js'
 
 interface DocsTabMap {
   home: undefined
+  board: undefined
   doc: { readonly fileId: string; readonly extension?: string; readonly editable?: boolean }
   resource: { readonly resource: ViewerResource }
 }
@@ -54,6 +57,11 @@ const DOCS_TAB_REGISTRY = createTabRegistry<DocsTabMap>()
   .register('home', {
     title: 'Team Home',
     icon: () => <Home size={13} className="text-kumi-ring" />,
+    render: () => undefined
+  })
+  .register('board', {
+    title: 'Sprint Board',
+    icon: () => <Kanban size={13} className="text-kumi-ring" />,
     render: () => undefined
   })
   .register('doc', {
@@ -117,6 +125,13 @@ export function KnowledgeBrowserApp(): ReactNode {
             params: undefined
           },
           {
+            id: 'docs-board',
+            type: 'board',
+            title: 'Sprint Board',
+            icon: <Kanban size={13} className="text-kumi-ring" />,
+            params: undefined
+          },
+          {
             id: 'docs-file:file-product-roadmap',
             type: 'doc',
             title: 'Product Roadmap.md',
@@ -156,10 +171,23 @@ export function KnowledgeBrowserApp(): ReactNode {
     controller.getSnapshot
   )
 
+  const openBoardTab = useCallback(() => {
+    controller.open({
+      id: 'docs-board',
+      type: 'board',
+      title: 'Sprint Board',
+      params: undefined
+    })
+  }, [controller])
+
   useEffect(() => {
     const requested = initialTabParamRef.current
     if (!requested) return
     initialTabParamRef.current = undefined
+    if (requested === 'board') {
+      openBoardTab()
+      return
+    }
     const file = filesById.get(requested)
     if (file) {
       controller.open({
@@ -169,21 +197,24 @@ export function KnowledgeBrowserApp(): ReactNode {
         params: { fileId: file.id, extension: file.extension, editable: file.editable }
       })
     }
-  }, [controller, filesById])
+  }, [controller, filesById, openBoardTab])
 
   useEffect(() => {
-    const active = snapshot.tabs.find((t) => t.id === snapshot.activeId)
+    const latest = controller.getSnapshot()
+    const active = latest.tabs.find((t) => t.id === latest.activeId)
     const nextTabParam =
-      active?.type === 'doc'
-        ? (active.params as Partial<DocsTabMap['doc']> | undefined)?.fileId // Why: extracting fileId from active tab params to reflect in URL search.
-        : undefined
+      active?.type === 'board'
+        ? 'board'
+        : active?.type === 'doc'
+          ? (active.params as Partial<DocsTabMap['doc']> | undefined)?.fileId // Why: extracting fileId from active tab params to reflect in URL search.
+          : undefined
     if (nextTabParam !== search.tab) {
       void navigate({
         search: { tab: nextTabParam },
         replace: true
       })
     }
-  }, [navigate, search.tab, snapshot.activeId, snapshot.tabs])
+  }, [controller, navigate, search.tab, snapshot.activeId, snapshot.tabs])
 
   const openDocTab = useCallback(
     (file: WorkspaceFile) => {
@@ -195,6 +226,14 @@ export function KnowledgeBrowserApp(): ReactNode {
       })
     },
     [controller]
+  )
+
+  const openFileById = useCallback(
+    (fileId: string) => {
+      const file = filesById.get(fileId)
+      if (file) openDocTab(file)
+    },
+    [filesById, openDocTab]
   )
 
   const openResourceTab = useCallback(
@@ -222,6 +261,12 @@ export function KnowledgeBrowserApp(): ReactNode {
         label: 'New Blank Note',
         icon: <FilePenLine size={13} />,
         onSelect: handleNewBlankNote
+      },
+      {
+        id: 'open-board',
+        label: 'Sprint Board',
+        icon: <Kanban size={13} />,
+        onSelect: openBoardTab
       },
       {
         id: 'open-weekly',
@@ -261,11 +306,15 @@ export function KnowledgeBrowserApp(): ReactNode {
         }
       }
     ],
-    [filesById, handleNewBlankNote, openDocTab]
+    [filesById, handleNewBlankNote, openBoardTab, openDocTab]
   )
 
   const renderTabContent = useCallback(
     (tab: TabItem): ReactNode => {
+      if (tab.type === 'board') {
+        return <SprintBoardView onOpenFileId={openFileById} />
+      }
+
       if (tab.type === 'home') {
         return (
           <div className="h-full overflow-y-auto bg-kumi-surface-subtle/45 px-6 py-8">
@@ -277,6 +326,14 @@ export function KnowledgeBrowserApp(): ReactNode {
                 </h1>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openBoardTab}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg shadow-xs transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                  >
+                    <Kanban size={13} className="text-kumi-ring" />
+                    <span>Sprint Board</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleNewBlankNote}
@@ -460,7 +517,9 @@ export function KnowledgeBrowserApp(): ReactNode {
       onDraftChange,
       onSaveNote,
       onToggleStar,
+      openBoardTab,
       openDocTab,
+      openFileById,
       openResourceTab,
       settings.viewerDefaultRailDocked,
       starredIds,

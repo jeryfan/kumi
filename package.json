@@ -163,6 +163,11 @@
       "import": "./dist/components/data-grid/index.js"
     },
     "./data-grid.css": "./src/components/data-grid/data-grid.css",
+    "./kanban": {
+      "types": "./dist/components/kanban/index.d.ts",
+      "import": "./dist/components/kanban/index.js"
+    },
+    "./kanban.css": "./src/components/kanban/kanban.css",
     "./ai": {
       "types": "./dist/components/ai/index.d.ts",
       "import": "./dist/components/ai/index.js"

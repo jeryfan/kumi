@@ -18,4 +18,5 @@
 @import './components/archive/archive.css';
 @import './components/canvas/canvas.css';
 @import './components/data-grid/data-grid.css';
+@import './components/kanban/kanban.css';
 @import './components/ai/ai.css';
