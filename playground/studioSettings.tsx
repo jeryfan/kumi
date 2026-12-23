@@ -1,13 +1,13 @@
-// Shared Playground settings context and presets powering Kumi Studio (strictly playground-only, never exported from library).
+// Shared workspace preferences state, localStorage persistence, and theme presets (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
-import type { TabActionsButtonMode, TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
+import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
 export type StudioThemeMode = 'light' | 'dark' | 'system'
 export type StudioAccentId = 'default' | 'indigo' | 'emerald' | 'amber'
 export type StudioWorkbenchLayout = 'tabbed' | 'sidebar'
-export type SettingsCategoryId = 'appearance' | 'workbench' | 'tabs' | 'viewer'
+export type SettingsCategoryId = 'appearance' | 'workspace' | 'tabs' | 'advanced'
 
 export interface AccentPreset {
   readonly id: StudioAccentId
@@ -35,9 +35,7 @@ export interface StudioSettings {
   readonly dir: KumiDirection
   readonly tabCloseButtonVisibility: TabCloseButtonVisibility
   readonly tabContextMenu: boolean
-  readonly tabActionsButton: TabActionsButtonMode
   readonly tabEnableDnd: boolean
-  readonly tabLoadingOverlay: boolean
   readonly viewerDefaultRailDocked: boolean
 }
 
@@ -52,10 +50,95 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   dir: 'ltr',
   tabCloseButtonVisibility: 'auto',
   tabContextMenu: true,
-  tabActionsButton: 'auto',
   tabEnableDnd: true,
-  tabLoadingOverlay: false,
   viewerDefaultRailDocked: false
+}
+
+const STORAGE_KEY = 'kumi-workspace:settings:v1'
+
+export function loadPersistedSettings(): StudioSettings {
+  if (typeof window === 'undefined') {
+    return DEFAULT_STUDIO_SETTINGS
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return DEFAULT_STUDIO_SETTINGS
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) {
+      return DEFAULT_STUDIO_SETTINGS
+    }
+    const candidate = parsed as Partial<Record<keyof StudioSettings, unknown>> // Why: validating untrusted localStorage JSON field-by-field before merging.
+    return {
+      themeMode:
+        candidate.themeMode === 'light' ||
+        candidate.themeMode === 'dark' ||
+        candidate.themeMode === 'system'
+          ? candidate.themeMode
+          : DEFAULT_STUDIO_SETTINGS.themeMode,
+      accentId:
+        candidate.accentId === 'default' ||
+        candidate.accentId === 'indigo' ||
+        candidate.accentId === 'emerald' ||
+        candidate.accentId === 'amber'
+          ? candidate.accentId
+          : DEFAULT_STUDIO_SETTINGS.accentId,
+      shadcnBridge:
+        typeof candidate.shadcnBridge === 'boolean'
+          ? candidate.shadcnBridge
+          : DEFAULT_STUDIO_SETTINGS.shadcnBridge,
+      workbenchLayout:
+        candidate.workbenchLayout === 'tabbed' || candidate.workbenchLayout === 'sidebar'
+          ? candidate.workbenchLayout
+          : DEFAULT_STUDIO_SETTINGS.workbenchLayout,
+      workbenchSurface:
+        candidate.workbenchSurface === 'framed' || candidate.workbenchSurface === 'flat'
+          ? candidate.workbenchSurface
+          : DEFAULT_STUDIO_SETTINGS.workbenchSurface,
+      showStatusBar:
+        typeof candidate.showStatusBar === 'boolean'
+          ? candidate.showStatusBar
+          : DEFAULT_STUDIO_SETTINGS.showStatusBar,
+      density:
+        candidate.density === 'comfortable' || candidate.density === 'compact'
+          ? candidate.density
+          : DEFAULT_STUDIO_SETTINGS.density,
+      dir:
+        candidate.dir === 'ltr' || candidate.dir === 'rtl'
+          ? candidate.dir
+          : DEFAULT_STUDIO_SETTINGS.dir,
+      tabCloseButtonVisibility:
+        candidate.tabCloseButtonVisibility === 'auto' ||
+        candidate.tabCloseButtonVisibility === 'always' ||
+        candidate.tabCloseButtonVisibility === 'active' ||
+        candidate.tabCloseButtonVisibility === 'hover'
+          ? candidate.tabCloseButtonVisibility
+          : DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility,
+      tabContextMenu:
+        typeof candidate.tabContextMenu === 'boolean'
+          ? candidate.tabContextMenu
+          : DEFAULT_STUDIO_SETTINGS.tabContextMenu,
+      tabEnableDnd:
+        typeof candidate.tabEnableDnd === 'boolean'
+          ? candidate.tabEnableDnd
+          : DEFAULT_STUDIO_SETTINGS.tabEnableDnd,
+      viewerDefaultRailDocked:
+        typeof candidate.viewerDefaultRailDocked === 'boolean'
+          ? candidate.viewerDefaultRailDocked
+          : DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked
+    }
+  } catch {
+    // Why: localStorage may be unavailable or contain corrupted JSON in private/restricted browser modes.
+    return DEFAULT_STUDIO_SETTINGS
+  }
+}
+
+export function persistSettings(settings: StudioSettings): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  } catch {
+    // Why: ignore storage quota or private-mode write failures without disrupting workspace interactivity.
+  }
 }
 
 export interface StudioSettingsContextValue {

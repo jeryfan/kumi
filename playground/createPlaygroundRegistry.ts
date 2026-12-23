@@ -1,7 +1,8 @@
-// Shared Playground ViewerRegistry wiring all Kumi built-in and optional format plugins (PDF, PPTX, XLSX, DOCX, MD, Notebook, Archive).
+// Shared Workspace ViewerRegistry registering all 9 Kumi format plugins (built-ins, Markdown, Mermaid, Notebook, PDF, DOCX, Slides, Spreadsheet, Archive).
 import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
 import { docxViewerPlugin } from '@jeryfan/kumi/docx'
 import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
+import { mermaidViewerPlugin } from '@jeryfan/kumi/mermaid'
 import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
 import { pdfViewerPlugin } from '@jeryfan/kumi/pdf'
 import { slidesViewerPlugin } from '@jeryfan/kumi/slides'
@@ -11,6 +12,8 @@ import {
   createViewerRegistry,
   type ViewerRegistry
 } from '@jeryfan/kumi/viewer'
+
+let cachedRegistry: ViewerRegistry | null = null
 
 function resolvePlaygroundPdfAssets(): {
   readonly workerSrc: string
@@ -34,10 +37,18 @@ export function createPlaygroundViewerRegistry(): ViewerRegistry {
   return createViewerRegistry()
     .use(builtinViewerPlugins())
     .use(markdownViewerPlugin())
+    .use(mermaidViewerPlugin())
     .use(notebookViewerPlugin())
     .use(pdfViewerPlugin(pdfAssets))
     .use(docxViewerPlugin())
     .use(slidesViewerPlugin())
     .use(spreadsheetViewerPlugin())
     .use(archiveViewerPlugin())
+}
+
+export function getPlaygroundViewerRegistry(): ViewerRegistry {
+  if (!cachedRegistry) {
+    cachedRegistry = createPlaygroundViewerRegistry()
+  }
+  return cachedRegistry
 }

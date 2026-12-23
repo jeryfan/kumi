@@ -106,6 +106,7 @@ export default defineConfig(({ command, mode }) => {
                 { name: 'vendor-dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
                 { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/ },
                 { name: 'vendor-docx', test: /node_modules[\\/](?:docx-preview|jszip)[\\/]/ },
+                { name: 'vendor-mermaid', test: /node_modules[\\/]mermaid[\\/]/ },
                 { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ }
               ]
             }

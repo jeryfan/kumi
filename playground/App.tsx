@@ -1,9 +1,21 @@
-// Kumi Studio desktop workbench playground built on @jeryfan/kumi/workbench, TabGroup, PanelGroup, and FileViewer.
+// Kumi Workspace — unified local-first multi-pane document and Markdown note workbench (playground-only).
 import { KumiProvider } from '@jeryfan/kumi'
+import {
+  createPanelController,
+  PanelGroup,
+  type PanelDropTarget,
+  type PanelLeafNode,
+  type PanelNode,
+  type PanelSplitEdge
+} from '@jeryfan/kumi/panel-group'
 import {
   createTabController,
   createTabRegistry,
   TabGroup,
+  useTabShortcuts,
+  type TabController,
+  type TabItem,
+  type TabPointerPayload,
   type TabStatus
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar, TabGroupDndProvider } from '@jeryfan/kumi/tab-group/dnd'
@@ -17,42 +29,50 @@ import {
   WorkbenchSidebar,
   WorkbenchStatusBar,
   WorkbenchTopBar,
+  type WorkbenchRailFooterItem,
   type WorkbenchRailItem
 } from '@jeryfan/kumi/workbench'
 import {
-  BookOpen,
   ChevronLeft,
   ChevronRight,
-  FileCode,
-  FileSpreadsheet,
-  FileText,
-  FolderArchive,
-  FolderOpen,
-  Home,
+  Clock,
+  Columns2,
+  FolderTree,
   LayoutGrid,
+  Maximize2,
+  Merge,
+  Minimize2,
+  Moon,
   PanelLeft,
-  PanelTop,
   Plus,
-  Presentation,
-  Settings
+  Search,
+  Settings,
+  Sun,
+  Undo2,
+  Upload,
+  X
 } from 'lucide-react'
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type ChangeEvent,
+  type DragEvent,
   type ReactNode
 } from 'react'
-import { createPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
-import { FinderShowcase } from './FinderShowcase.js'
-import { HomeView } from './HomeView.js'
-import { IdeCockpitShowcase } from './IdeCockpitShowcase.js'
-import { SAMPLE_RESOURCES } from './sampleResources.js'
+import { CommandPalette } from './CommandPalette.js'
+import { getPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
+import { NoteEditorView } from './NoteEditorView.js'
 import { SettingsView } from './SettingsView.js'
 import {
   DEFAULT_STUDIO_SETTINGS,
+  loadPersistedSettings,
+  persistSettings,
   STUDIO_ACCENT_PRESETS,
   StudioSettingsProvider,
   useStudioSettings,
@@ -61,15 +81,130 @@ import {
   type StudioSettings,
   type StudioSettingsContextValue
 } from './studioSettings.js'
-import { TabGroupShowcase } from './TabGroupShowcase.js'
+import { WelcomeView } from './WelcomeView.js'
+import {
+  createInitialWorkspaceFiles,
+  createNewNoteFile,
+  downloadWorkspaceResource,
+  getFolderLabel,
+  importLocalFiles,
+  renderWorkspaceFileIcon,
+  type WorkspaceFile
+} from './workspaceFiles.js'
+import {
+  WorkspaceSidebarContent,
+  WorkspaceSidebarFooter,
+  WorkspaceSidebarHeader,
+  type RecentlyClosedEntry,
+  type SidebarMode
+} from './WorkspaceSidebarContent.js'
 
 interface WorkspaceTabMap {
-  home: undefined
-  finder: undefined
-  ide: undefined
-  tabs: undefined
-  file: { readonly resource: ViewerResource }
+  file: { readonly fileId: string }
+  ephemeral: { readonly resource: ViewerResource }
   settings: { readonly category?: SettingsCategoryId }
+}
+
+interface WorkspacePanelMap {
+  pane: { readonly paneId: string }
+}
+
+interface WorkspaceRuntimeContextValue {
+  readonly filesById: ReadonlyMap<string, WorkspaceFile>
+  readonly noteContents: Readonly<Record<string, string>>
+  readonly noteDrafts: Readonly<Record<string, string>>
+  readonly starredIds: ReadonlySet<string>
+  readonly recentFiles: readonly WorkspaceFile[]
+  readonly onDraftChange: (fileId: string, nextContent: string) => void
+  readonly onSaveNote: (fileId: string, content: string) => void
+  readonly onToggleStar: (fileId: string) => void
+  readonly onOpenEphemeral: (resource: ViewerResource) => void
+  readonly onNewNote: () => void
+  readonly onImportClick: () => void
+  readonly onOpenCommandPalette: () => void
+  readonly onOpenFile: (fileId: string) => void
+}
+
+const NOTES_STORAGE_KEY = 'kumi-workspace:notes:v1'
+const STARS_STORAGE_KEY = 'kumi-workspace:stars:v1'
+const DEFAULT_OPEN_FILE_IDS = [
+  'file-product-roadmap',
+  'file-kumi-spec',
+  'file-bundle-budgets'
+] as const
+const DEFAULT_STARRED_IDS = ['file-product-roadmap', 'file-kumi-spec'] as const
+
+const WorkspaceRuntimeContext = createContext<WorkspaceRuntimeContextValue | null>(null)
+
+function useWorkspaceRuntime(): WorkspaceRuntimeContextValue {
+  const ctx = useContext(WorkspaceRuntimeContext)
+  if (!ctx) {
+    throw new Error('WorkspaceRuntimeContext must be used inside App')
+  }
+  return ctx
+}
+
+function loadPersistedNotes(initialFiles: readonly WorkspaceFile[]): Record<string, string> {
+  const defaults: Record<string, string> = {}
+  for (const file of initialFiles) {
+    if (file.editable && file.resource.source.kind === 'text') {
+      defaults[file.id] = file.resource.source.text
+    }
+  }
+  if (typeof window === 'undefined') {
+    return defaults
+  }
+  try {
+    const raw = window.localStorage.getItem(NOTES_STORAGE_KEY)
+    if (!raw) return defaults
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return defaults
+    const merged = { ...defaults }
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') {
+        merged[key] = value
+      }
+    }
+    return merged
+  } catch {
+    // Why: localStorage may be inaccessible or corrupted in restricted/private browser contexts.
+    return defaults
+  }
+}
+
+function persistNotes(notes: Readonly<Record<string, string>>): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes))
+  } catch {
+    // Why: ignore storage quota errors so note editing remains uninterrupted.
+  }
+}
+
+function loadPersistedStars(): ReadonlySet<string> {
+  if (typeof window === 'undefined') {
+    return new Set(DEFAULT_STARRED_IDS)
+  }
+  try {
+    const raw = window.localStorage.getItem(STARS_STORAGE_KEY)
+    if (!raw) return new Set(DEFAULT_STARRED_IDS)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set(DEFAULT_STARRED_IDS)
+    const valid = parsed.filter((item): item is string => typeof item === 'string')
+    return new Set(valid)
+  } catch {
+    // Why: ignore malformed star metadata in localStorage.
+    return new Set(DEFAULT_STARRED_IDS)
+  }
+}
+
+function persistStars(stars: ReadonlySet<string>): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(Array.from(stars)))
+  } catch {
+    // Why: ignore storage write failures in private/restricted browser modes.
+  }
 }
 
 function mapViewerStatus(status: ViewerStatus): TabStatus {
@@ -78,56 +213,365 @@ function mapViewerStatus(status: ViewerStatus): TabStatus {
   return 'idle'
 }
 
-function renderFileIcon(ext?: string): ReactNode {
-  switch (ext) {
-    case 'pdf':
-      return <BookOpen size={14} className="text-kumi-danger" />
-    case 'pptx':
-      return <Presentation size={14} className="text-kumi-warning" />
-    case 'xlsx':
-    case 'csv':
-      return <FileSpreadsheet size={14} className="text-kumi-success" />
-    case 'docx':
-    case 'md':
-      return <FileText size={14} className="text-kumi-info" />
-    case 'zip':
-      return <FolderArchive size={14} className="text-kumi-info" />
-    default:
-      return <FileCode size={14} className="text-kumi-fg-muted" />
+function collectPaneLeaves(node: PanelNode | null): PanelLeafNode[] {
+  if (!node) return []
+  if (node.type === 'leaf') return [node]
+  const out: PanelLeafNode[] = []
+  for (const child of node.children) {
+    out.push(...collectPaneLeaves(child))
+  }
+  return out
+}
+
+function getLeafPaneId(leaf: PanelLeafNode): string {
+  return leaf.items[0]?.id ?? leaf.id
+}
+
+function findLeafByPaneId(node: PanelNode | null, paneId: string): PanelLeafNode | null {
+  for (const leaf of collectPaneLeaves(node)) {
+    if (getLeafPaneId(leaf) === paneId) {
+      return leaf
+    }
+  }
+  return null
+}
+
+function isFileTabParams(value: unknown): value is { readonly fileId: string } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'fileId' in value &&
+    typeof (value as { readonly fileId?: unknown }).fileId === 'string' // Why: runtime narrowing of generic TabItem params.
+  )
+}
+
+function isEphemeralTabParams(value: unknown): value is { readonly resource: ViewerResource } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'resource' in value &&
+    typeof (value as { readonly resource?: unknown }).resource === 'object' // Why: runtime narrowing of generic TabItem params.
+  )
+}
+
+function isOsFileDrag(dataTransfer: DataTransfer): boolean {
+  const types = Array.from(dataTransfer.types)
+  return types.includes('Files') && !types.includes('application/x-kumi-file')
+}
+
+function openTabCopyInController(
+  targetCtrl: TabController<WorkspaceTabMap>,
+  tab: TabItem<unknown>
+): void {
+  if (tab.type === 'file' && isFileTabParams(tab.params)) {
+    targetCtrl.open({
+      type: 'file',
+      params: { fileId: tab.params.fileId },
+      pinned: Boolean(tab.pinned)
+    })
+    return
+  }
+  if (tab.type === 'ephemeral' && isEphemeralTabParams(tab.params)) {
+    targetCtrl.open({
+      type: 'ephemeral',
+      params: { resource: tab.params.resource },
+      pinned: Boolean(tab.pinned)
+    })
+    return
+  }
+  if (tab.type === 'settings') {
+    targetCtrl.open({
+      type: 'settings',
+      params: {},
+      pinned: Boolean(tab.pinned)
+    })
   }
 }
 
-function StandaloneFileTab({
-  resource,
+function FileTabHost({
+  fileId,
   onStatusChange,
-  onOpenResource
+  onDirtyChange
 }: {
-  readonly resource: ViewerResource
+  readonly fileId: string
   readonly onStatusChange: (status: ViewerStatus) => void
-  readonly onOpenResource: (child: ViewerResource) => void
+  readonly onDirtyChange: (dirty: boolean) => void
 }): ReactNode {
+  const runtime = useWorkspaceRuntime()
   const { settings } = useStudioSettings()
-  const viewerRegistry = useMemo(() => createPlaygroundViewerRegistry(), [])
+  const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
+  const file = runtime.filesById.get(fileId)
+
+  if (!file) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-xs text-kumi-fg-muted">
+        Document not found in workspace.
+      </div>
+    )
+  }
+
+  if (file.editable) {
+    const savedContent =
+      runtime.noteContents[file.id] ??
+      (file.resource.source.kind === 'text' ? file.resource.source.text : '')
+    const draftContent = runtime.noteDrafts[file.id] ?? savedContent
+    return (
+      <NoteEditorView
+        fileId={file.id}
+        fileName={file.name}
+        savedContent={savedContent}
+        draftContent={draftContent}
+        isStarred={runtime.starredIds.has(file.id)}
+        onDraftChange={runtime.onDraftChange}
+        onSave={runtime.onSaveNote}
+        onDirtyChange={onDirtyChange}
+        onToggleStar={runtime.onToggleStar}
+        onOpenResource={runtime.onOpenEphemeral}
+      />
+    )
+  }
+
   return (
     <FileViewer
-      resource={resource}
+      resource={file.resource}
       registry={viewerRegistry}
+      toolbar="embedded"
       defaultRailDocked={settings.viewerDefaultRailDocked}
+      onDownload={(res) => {
+        void downloadWorkspaceResource(res)
+      }}
       onStatusChange={onStatusChange}
-      onOpenResource={onOpenResource}
+      onOpenResource={runtime.onOpenEphemeral}
       className="h-full"
     />
   )
 }
 
+function EphemeralFileTabHost({
+  resource,
+  onStatusChange
+}: {
+  readonly resource: ViewerResource
+  readonly onStatusChange: (status: ViewerStatus) => void
+}): ReactNode {
+  const runtime = useWorkspaceRuntime()
+  const { settings } = useStudioSettings()
+  const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
+
+  return (
+    <FileViewer
+      resource={resource}
+      registry={viewerRegistry}
+      toolbar="embedded"
+      defaultRailDocked={settings.viewerDefaultRailDocked}
+      onDownload={(res) => {
+        void downloadWorkspaceResource(res)
+      }}
+      onStatusChange={onStatusChange}
+      onOpenResource={runtime.onOpenEphemeral}
+      className="h-full"
+    />
+  )
+}
+
+interface PaneSurfaceProps {
+  readonly paneId: string
+  readonly leafId: string
+  readonly controller: TabController<WorkspaceTabMap>
+  readonly showInlineBar: boolean
+  readonly maximized: boolean
+  readonly settings: StudioSettings
+  readonly onSplitPane: (leafId: string) => void
+  readonly onToggleMaximize: (leafId: string) => void
+  readonly onClosePane: (leafId: string) => void
+  readonly onPaneEmpty: (paneId: string) => void
+  readonly onTearOut: (paneId: string, tab: TabItem<unknown>, pointer: TabPointerPayload) => void
+  readonly onExternalDrop: (paneId: string, dataTransfer: DataTransfer, targetIndex: number) => void
+  readonly onNewNoteInPane: (paneId: string) => void
+}
+
+function PaneSurface({
+  paneId,
+  leafId,
+  controller,
+  showInlineBar,
+  maximized,
+  settings,
+  onSplitPane,
+  onToggleMaximize,
+  onClosePane,
+  onPaneEmpty,
+  onTearOut,
+  onExternalDrop,
+  onNewNoteInPane
+}: PaneSurfaceProps): ReactNode {
+  const runtime = useWorkspaceRuntime()
+
+  const paneActionsTrailing = (
+    <div className="flex items-center gap-0.5 ps-1">
+      <button
+        type="button"
+        aria-label="Split pane right"
+        title="Split Right"
+        onClick={() => onSplitPane(leafId)}
+        className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+      >
+        <Columns2 size={13} />
+      </button>
+      <button
+        type="button"
+        aria-label={maximized ? 'Restore pane' : 'Maximize pane'}
+        title={maximized ? 'Restore Pane (Esc)' : 'Maximize Pane'}
+        onClick={() => onToggleMaximize(leafId)}
+        className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+      >
+        {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+      </button>
+      <button
+        type="button"
+        aria-label="Close pane"
+        title="Close Pane"
+        onClick={() => onClosePane(leafId)}
+        className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+      >
+        <X size={13} />
+      </button>
+    </div>
+  )
+
+  const newNoteButton = (
+    <button
+      type="button"
+      aria-label="New note"
+      title="New Note"
+      onClick={() => onNewNoteInPane(paneId)}
+      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+    >
+      <Plus size={13} />
+    </button>
+  )
+
+  return (
+    <TabGroup.Root controller={controller} onEmpty={() => onPaneEmpty(paneId)}>
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-kumi-surface">
+        {showInlineBar ? (
+          settings.tabEnableDnd ? (
+            <SortableTabBar
+              dndGroupId={paneId}
+              variant="underline"
+              size="sm"
+              overflowMode="shrink"
+              contextMenu={settings.tabContextMenu}
+              closeButtonVisibility={settings.tabCloseButtonVisibility}
+              inlineTrailing={newNoteButton}
+              trailing={paneActionsTrailing}
+              onTearOut={(tab, ptr) => onTearOut(paneId, tab, ptr)}
+              onExternalDrop={(dt, idx) => onExternalDrop(paneId, dt, idx)}
+            />
+          ) : (
+            <TabGroup.Bar
+              variant="underline"
+              size="sm"
+              overflowMode="shrink"
+              contextMenu={settings.tabContextMenu}
+              closeButtonVisibility={settings.tabCloseButtonVisibility}
+              inlineTrailing={newNoteButton}
+              trailing={paneActionsTrailing}
+            />
+          )
+        ) : null}
+
+        <TabGroup.Viewport
+          keepAlive
+          className="min-h-0 flex-1"
+          emptyState={
+            <WelcomeView
+              recentFiles={runtime.recentFiles}
+              onNewNote={runtime.onNewNote}
+              onImportFiles={runtime.onImportClick}
+              onOpenCommandPalette={runtime.onOpenCommandPalette}
+              onOpenFile={runtime.onOpenFile}
+            />
+          }
+        />
+      </div>
+    </TabGroup.Root>
+  )
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim()
+  if (!trimmed) return 0
+  return trimmed.split(/\s+/).length
+}
+
 export function App(): ReactNode {
-  const [settings, setSettings] = useState<StudioSettings>(DEFAULT_STUDIO_SETTINGS)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [settings, setSettings] = useState<StudioSettings>(() => loadPersistedSettings())
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>('explorer')
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('appearance')
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [osDropActive, setOsDropActive] = useState(false)
   const systemPrefersDark = useSystemDarkMode()
+
+  const [files, setFiles] = useState<readonly WorkspaceFile[]>(() => createInitialWorkspaceFiles())
+  const [noteContents, setNoteContents] = useState<Record<string, string>>(() =>
+    loadPersistedNotes(createInitialWorkspaceFiles())
+  )
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>(() =>
+    loadPersistedNotes(createInitialWorkspaceFiles())
+  )
+  const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(() => loadPersistedStars())
+  const [recentFileIds, setRecentFileIds] = useState<readonly string[]>(() => [
+    ...DEFAULT_OPEN_FILE_IDS
+  ])
+  const [recentlyClosed, setRecentlyClosed] = useState<readonly RecentlyClosedEntry[]>([])
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const osDragDepthRef = useRef(0)
+  const suppressCloseRecordRef = useRef(false)
+  const paneIdCounterRef = useRef(1)
+
+  const filesById = useMemo(() => {
+    const map = new Map<string, WorkspaceFile>()
+    for (const file of files) {
+      map.set(file.id, file)
+    }
+    return map
+  }, [files])
+
+  const filesByIdRef = useRef<ReadonlyMap<string, WorkspaceFile>>(filesById)
+  filesByIdRef.current = filesById
+
+  const dirtyFileIds = useMemo<ReadonlySet<string>>(() => {
+    const dirty = new Set<string>()
+    for (const file of files) {
+      if (!file.editable) continue
+      const saved =
+        noteContents[file.id] ??
+        (file.resource.source.kind === 'text' ? file.resource.source.text : '')
+      const draft = noteDrafts[file.id] ?? saved
+      if (draft !== saved) {
+        dirty.add(file.id)
+      }
+    }
+    return dirty
+  }, [files, noteContents, noteDrafts])
 
   const resolvedTheme: 'light' | 'dark' =
     settings.themeMode === 'system' ? (systemPrefersDark ? 'dark' : 'light') : settings.themeMode
+
+  useEffect(() => {
+    persistSettings(settings)
+  }, [settings])
+
+  useEffect(() => {
+    persistNotes(noteContents)
+  }, [noteContents])
+
+  useEffect(() => {
+    persistStars(starredIds)
+  }, [starredIds])
 
   const updateSettings = useCallback((patch: Partial<StudioSettings>) => {
     setSettings((prev) => {
@@ -143,203 +587,707 @@ export function App(): ReactNode {
     setSettings(DEFAULT_STUDIO_SETTINGS)
   }, [])
 
-  const openWorkspaceRef = useRef<
-    (target: 'home' | 'finder' | 'ide' | 'tabs' | 'settings') => void
-  >(() => {})
-  const openFileRef = useRef<(resource: ViewerResource) => void>(() => {})
-
-  const tabController = useMemo(() => {
-    const registry = createTabRegistry<WorkspaceTabMap>()
-      .register('home', {
-        title: 'Home',
-        icon: <Home size={14} />,
-        dedupeKey: () => 'studio-home',
+  // Shared TabRegistry reused across every pane TabController so cross-pane DnD transfer works natively.
+  const tabRegistry = useMemo(() => {
+    return createTabRegistry<WorkspaceTabMap>()
+      .register('file', {
+        title: ({ fileId }) => filesByIdRef.current.get(fileId)?.name ?? 'Document',
+        icon: ({ fileId }) => {
+          const file = filesByIdRef.current.get(fileId)
+          return renderWorkspaceFileIcon(file?.extension, file?.editable, 14)
+        },
+        dedupeKey: ({ fileId }) => `file:${fileId}`,
         keepAlive: true,
-        render: () => (
-          <HomeView
-            onOpenWorkspace={(target) => openWorkspaceRef.current(target)}
-            onOpenFile={(res) => openFileRef.current(res)}
+        onBeforeClose: (tab) => {
+          if (!suppressCloseRecordRef.current) {
+            const file = filesByIdRef.current.get(tab.params.fileId)
+            if (file) {
+              setRecentlyClosed((prev) => {
+                const filtered = prev.filter((item) => item.fileId !== file.id)
+                return [
+                  {
+                    fileId: file.id,
+                    name: file.name,
+                    extension: file.extension,
+                    editable: file.editable,
+                    closedAt: Date.now()
+                  },
+                  ...filtered
+                ].slice(0, 10)
+              })
+            }
+          }
+          return true
+        },
+        render: ({ tab, actions }) => (
+          <FileTabHost
+            fileId={tab.params.fileId}
+            onStatusChange={(status) => actions.setStatus(mapViewerStatus(status))}
+            onDirtyChange={(dirty) => actions.setDirty(dirty)}
           />
         )
       })
-      .register('finder', {
-        title: 'Finder',
-        icon: <FolderOpen size={14} />,
-        dedupeKey: () => 'studio-finder',
-        keepAlive: true,
-        render: () => <FinderShowcase />
-      })
-      .register('ide', {
-        title: 'IDE Cockpit',
-        icon: <LayoutGrid size={14} />,
-        dedupeKey: () => 'studio-ide',
-        keepAlive: true,
-        render: () => <IdeCockpitShowcase />
-      })
-      .register('tabs', {
-        title: 'TabGroup Lab',
-        icon: <PanelTop size={14} />,
-        dedupeKey: () => 'studio-tabs',
-        keepAlive: true,
-        render: () => <TabGroupShowcase />
-      })
-      .register('file', {
+      .register('ephemeral', {
         title: ({ resource }) => resource.name,
-        icon: ({ resource }) => renderFileIcon(resource.extension),
-        dedupeKey: ({ resource }) => `studio-file:${resource.id ?? resource.name}`,
+        icon: ({ resource }) => renderWorkspaceFileIcon(resource.extension, false, 14),
+        dedupeKey: ({ resource }) => `ephemeral:${resource.id ?? resource.name}`,
         keepAlive: true,
         render: ({ tab, actions }) => (
-          <StandaloneFileTab
+          <EphemeralFileTabHost
             resource={tab.params.resource}
             onStatusChange={(status) => actions.setStatus(mapViewerStatus(status))}
-            onOpenResource={(child) => openFileRef.current(child)}
           />
         )
       })
       .register('settings', {
         title: 'Settings',
         icon: <Settings size={14} />,
-        dedupeKey: () => 'studio-settings',
+        dedupeKey: () => 'settings',
         keepAlive: true,
         render: () => <SettingsView />
       })
-
-    const ctrl = createTabController({ registry })
-    ctrl.open({ id: 'tab-home', type: 'home' })
-    ctrl.open({ id: 'tab-finder', type: 'finder' })
-    ctrl.open({ id: 'tab-ide', type: 'ide' })
-    ctrl.activate('tab-finder')
-    return ctrl
   }, [])
 
-  const snapshot = useSyncExternalStore(
-    tabController.subscribe,
-    tabController.getSnapshot,
-    tabController.getServerSnapshot
+  const paneControllersRef = useRef<Map<string, TabController<WorkspaceTabMap>>>(new Map())
+
+  const ensurePaneController = useCallback(
+    (paneId: string): TabController<WorkspaceTabMap> => {
+      const existing = paneControllersRef.current.get(paneId)
+      if (existing) return existing
+      const created = createTabController({ registry: tabRegistry })
+      paneControllersRef.current.set(paneId, created)
+      return created
+    },
+    [tabRegistry]
   )
 
-  const openWorkspace = useCallback(
-    (target: 'home' | 'finder' | 'ide' | 'tabs' | 'settings', category?: SettingsCategoryId) => {
-      if (target === 'settings') {
-        if (category) {
-          setSettingsCategory(category)
+  // Initialize pane-1 with 3 real open tabs (Product Roadmap active, PDF spec, XLSX budgets).
+  const initialPaneInitializedRef = useRef(false)
+  if (!initialPaneInitializedRef.current) {
+    initialPaneInitializedRef.current = true
+    const primary = ensurePaneController('pane-1')
+    for (const fileId of DEFAULT_OPEN_FILE_IDS) {
+      primary.open({ type: 'file', params: { fileId } })
+    }
+    const firstTab = primary.getSnapshot().tabs[0]
+    if (firstTab) {
+      primary.activate(firstTab.id)
+    }
+  }
+
+  const panelController = useMemo(
+    () =>
+      createPanelController<WorkspacePanelMap>({
+        initialRoot: {
+          type: 'leaf',
+          id: 'pane-1',
+          items: [
+            {
+              id: 'pane-1',
+              title: 'Pane 1',
+              type: 'pane',
+              params: { paneId: 'pane-1' }
+            }
+          ],
+          activeItemId: 'pane-1'
+        },
+        initialActivePanelId: 'pane-1'
+      }),
+    []
+  )
+
+  const panelSnapshot = useSyncExternalStore(
+    panelController.subscribe,
+    panelController.getSnapshot,
+    panelController.getServerSnapshot
+  )
+
+  const leaves = useMemo(() => collectPaneLeaves(panelSnapshot.root), [panelSnapshot.root])
+  const paneCount = leaves.length
+
+  const activeLeaf = useMemo(() => {
+    if (panelSnapshot.activePanelId) {
+      const found = leaves.find((leaf) => leaf.id === panelSnapshot.activePanelId)
+      if (found) return found
+    }
+    return leaves[0] ?? null
+  }, [leaves, panelSnapshot.activePanelId])
+
+  const activePaneId = activeLeaf ? getLeafPaneId(activeLeaf) : 'pane-1'
+  const activeTabController = ensurePaneController(activePaneId)
+  const activePaneSnapshot = useSyncExternalStore(
+    activeTabController.subscribe,
+    activeTabController.getSnapshot,
+    activeTabController.getServerSnapshot
+  )
+
+  const solePaneId = paneCount === 1 && leaves[0] ? getLeafPaneId(leaves[0]) : null
+  const solePaneController = solePaneId ? ensurePaneController(solePaneId) : null
+
+  const activeTab = useMemo(
+    () => activePaneSnapshot.tabs.find((tab) => tab.id === activePaneSnapshot.activeId) ?? null,
+    [activePaneSnapshot.activeId, activePaneSnapshot.tabs]
+  )
+
+  const activeFileId =
+    activeTab?.type === 'file' && isFileTabParams(activeTab.params) ? activeTab.params.fileId : null
+  const activeFile = activeFileId ? (filesById.get(activeFileId) ?? null) : null
+  const isSettingsActive = activeTab?.type === 'settings'
+
+  // Wire TabGroup keyboard shortcuts (Cmd/Ctrl+W, Cmd/Ctrl+Shift+T, Cmd/Ctrl+1..9, Ctrl+Tab) to the active pane.
+  useTabShortcuts({ controller: activeTabController })
+
+  const allocatePaneId = useCallback((): string => {
+    paneIdCounterRef.current += 1
+    return `pane-${paneIdCounterRef.current}`
+  }, [])
+
+  const recordRecentFile = useCallback((fileId: string) => {
+    setRecentFileIds((prev) => [fileId, ...prev.filter((id) => id !== fileId)].slice(0, 12))
+    setRecentlyClosed((prev) => prev.filter((item) => item.fileId !== fileId))
+  }, [])
+
+  const openFileInPane = useCallback(
+    (paneId: string, fileId: string, options?: { readonly preview?: boolean }) => {
+      const ctrl = ensurePaneController(paneId)
+      const existing = ctrl
+        .getSnapshot()
+        .tabs.find(
+          (tab) =>
+            tab.type === 'file' && isFileTabParams(tab.params) && tab.params.fileId === fileId
+        )
+      if (existing) {
+        ctrl.activate(existing.id)
+        if (options?.preview === false && existing.preview) {
+          ctrl.keepOpen(existing.id)
         }
-        tabController.open({
-          id: 'tab-settings',
-          type: 'settings',
-          params: { category }
-        })
-        return
-      }
-      if (target === 'home') {
-        tabController.open({ id: 'tab-home', type: 'home' })
-      } else if (target === 'finder') {
-        tabController.open({ id: 'tab-finder', type: 'finder' })
-      } else if (target === 'ide') {
-        tabController.open({ id: 'tab-ide', type: 'ide' })
       } else {
-        tabController.open({ id: 'tab-tabs', type: 'tabs' })
+        ctrl.open({
+          type: 'file',
+          params: { fileId },
+          preview: options?.preview ?? false
+        })
+      }
+      recordRecentFile(fileId)
+      const leaf = findLeafByPaneId(panelController.getSnapshot().root, paneId)
+      if (leaf) {
+        panelController.focusPanel(leaf.id)
       }
     },
-    [tabController]
+    [ensurePaneController, panelController, recordRecentFile]
   )
 
-  const openFile = useCallback(
+  const openFileInActivePane = useCallback(
+    (fileId: string, options?: { readonly preview?: boolean }) => {
+      openFileInPane(activePaneId, fileId, options)
+    },
+    [activePaneId, openFileInPane]
+  )
+
+  const splitLeafWithNewPane = useCallback(
+    (
+      anchorLeafId: string,
+      edge: PanelSplitEdge,
+      populate: (ctrl: TabController<WorkspaceTabMap>) => void
+    ) => {
+      const nextPaneId = allocatePaneId()
+      const nextCtrl = ensurePaneController(nextPaneId)
+      populate(nextCtrl)
+      panelController.split(anchorLeafId, edge, {
+        id: nextPaneId,
+        type: 'pane',
+        title: `Pane ${paneIdCounterRef.current}`,
+        params: { paneId: nextPaneId }
+      })
+    },
+    [allocatePaneId, ensurePaneController, panelController]
+  )
+
+  const openFileToSide = useCallback(
+    (fileId: string) => {
+      const currentLeaves = collectPaneLeaves(panelController.getSnapshot().root)
+      const sourceLeaf =
+        currentLeaves.find((l) => l.id === panelController.getSnapshot().activePanelId) ??
+        currentLeaves[0]
+      if (!sourceLeaf) return
+
+      if (currentLeaves.length === 1) {
+        splitLeafWithNewPane(sourceLeaf.id, 'right', (ctrl) => {
+          ctrl.open({ type: 'file', params: { fileId } })
+        })
+        recordRecentFile(fileId)
+        return
+      }
+
+      const otherLeaf = currentLeaves.find((l) => l.id !== sourceLeaf.id) ?? sourceLeaf
+      openFileInPane(getLeafPaneId(otherLeaf), fileId, { preview: false })
+    },
+    [openFileInPane, panelController, recordRecentFile, splitLeafWithNewPane]
+  )
+
+  const splitPaneRight = useCallback(
+    (targetLeafId?: string) => {
+      const snap = panelController.getSnapshot()
+      const currentLeaves = collectPaneLeaves(snap.root)
+      const sourceLeaf =
+        (targetLeafId ? currentLeaves.find((l) => l.id === targetLeafId) : null) ??
+        currentLeaves.find((l) => l.id === snap.activePanelId) ??
+        currentLeaves[0]
+      if (!sourceLeaf) return
+
+      const sourcePaneId = getLeafPaneId(sourceLeaf)
+      const sourceCtrl = ensurePaneController(sourcePaneId)
+      const sourceSnap = sourceCtrl.getSnapshot()
+      const sourceActiveTab = sourceSnap.tabs.find((t) => t.id === sourceSnap.activeId) ?? null
+
+      splitLeafWithNewPane(sourceLeaf.id, 'right', (nextCtrl) => {
+        if (sourceActiveTab) {
+          openTabCopyInController(nextCtrl, sourceActiveTab)
+        } else {
+          const fallbackFile = files.find((f) => f.id === 'file-kumi-spec') ?? files[0]
+          if (fallbackFile) {
+            nextCtrl.open({ type: 'file', params: { fileId: fallbackFile.id } })
+          }
+        }
+      })
+    },
+    [ensurePaneController, files, panelController, splitLeafWithNewPane]
+  )
+
+  const handleMergePanes = useCallback(() => {
+    const snap = panelController.getSnapshot()
+    const currentLeaves = collectPaneLeaves(snap.root)
+    if (currentLeaves.length <= 1) return
+
+    const targetLeaf = currentLeaves.find((l) => l.id === snap.activePanelId) ?? currentLeaves[0]
+    if (!targetLeaf) return
+    const targetPaneId = getLeafPaneId(targetLeaf)
+    const targetCtrl = ensurePaneController(targetPaneId)
+    const previousActiveId = targetCtrl.getSnapshot().activeId
+
+    suppressCloseRecordRef.current = true
+    try {
+      for (const leaf of currentLeaves) {
+        if (leaf.id === targetLeaf.id) continue
+        const otherPaneId = getLeafPaneId(leaf)
+        const otherCtrl = paneControllersRef.current.get(otherPaneId)
+        if (otherCtrl) {
+          for (const tab of otherCtrl.getSnapshot().tabs) {
+            openTabCopyInController(targetCtrl, tab)
+          }
+          paneControllersRef.current.delete(otherPaneId)
+        }
+        panelController.closePanel(leaf.id)
+      }
+      if (previousActiveId) {
+        targetCtrl.activate(previousActiveId)
+      }
+      if (panelController.getSnapshot().maximizedPanelId) {
+        panelController.unmaximizePanel()
+      }
+    } finally {
+      suppressCloseRecordRef.current = false
+    }
+  }, [ensurePaneController, panelController])
+
+  const handleClosePane = useCallback(
+    (leafId: string) => {
+      const currentLeaves = collectPaneLeaves(panelController.getSnapshot().root)
+      if (currentLeaves.length <= 1) return
+      const targetLeaf = currentLeaves.find((l) => l.id === leafId)
+      if (!targetLeaf) return
+      const paneId = getLeafPaneId(targetLeaf)
+      panelController.closePanel(leafId)
+      paneControllersRef.current.delete(paneId)
+    },
+    [panelController]
+  )
+
+  const handleToggleMaximizePane = useCallback(
+    (leafId: string) => {
+      if (panelController.getSnapshot().maximizedPanelId === leafId) {
+        panelController.unmaximizePanel()
+      } else {
+        panelController.maximizePanel(leafId)
+      }
+    },
+    [panelController]
+  )
+
+  const handlePaneEmpty = useCallback(
+    (paneId: string) => {
+      const currentLeaves = collectPaneLeaves(panelController.getSnapshot().root)
+      if (currentLeaves.length <= 1) return
+      const leaf = findLeafByPaneId(panelController.getSnapshot().root, paneId)
+      if (!leaf) return
+      panelController.closePanel(leaf.id)
+      paneControllersRef.current.delete(paneId)
+    },
+    [panelController]
+  )
+
+  const handleNewNoteInPane = useCallback(
+    (paneId: string) => {
+      const { file, initialContent } = createNewNoteFile(files)
+      setFiles((prev) => [file, ...prev])
+      setNoteContents((prev) => ({ ...prev, [file.id]: initialContent }))
+      setNoteDrafts((prev) => ({ ...prev, [file.id]: initialContent }))
+      const nextMap = new Map(filesByIdRef.current)
+      nextMap.set(file.id, file)
+      filesByIdRef.current = nextMap
+      openFileInPane(paneId, file.id, { preview: false })
+    },
+    [files, openFileInPane]
+  )
+
+  const handleNewNote = useCallback(() => {
+    handleNewNoteInPane(activePaneId)
+  }, [activePaneId, handleNewNoteInPane])
+
+  const openEphemeralResource = useCallback(
     (resource: ViewerResource) => {
-      tabController.open({
-        id: `tab-file-${resource.id ?? resource.name}`,
-        type: 'file',
+      activeTabController.open({
+        type: 'ephemeral',
         params: { resource }
       })
     },
-    [tabController]
+    [activeTabController]
   )
 
   const openSettings = useCallback(
     (category?: SettingsCategoryId) => {
-      openWorkspace('settings', category)
+      if (category) {
+        setSettingsCategory(category)
+      }
+      activeTabController.open({
+        type: 'settings',
+        params: { category }
+      })
     },
-    [openWorkspace]
+    [activeTabController]
   )
 
-  openWorkspaceRef.current = (target) => {
-    openWorkspace(target)
-  }
-  openFileRef.current = openFile
+  const handleImportFileList = useCallback(
+    async (fileList: FileList | readonly File[], targetPaneId?: string) => {
+      if (fileList.length === 0) return
+      const imported = await importLocalFiles(fileList)
+      if (imported.length === 0) return
 
-  // Functional Back / Forward navigation history across active tabs.
+      setFiles((prev) => [...prev, ...imported])
+      const nextMap = new Map(filesByIdRef.current)
+      for (const file of imported) {
+        nextMap.set(file.id, file)
+        if (file.editable && file.resource.source.kind === 'text') {
+          const text = file.resource.source.text
+          setNoteContents((prev) => ({ ...prev, [file.id]: text }))
+          setNoteDrafts((prev) => ({ ...prev, [file.id]: text }))
+        }
+      }
+      filesByIdRef.current = nextMap
+
+      const destPane = targetPaneId ?? activePaneId
+      for (const file of imported) {
+        openFileInPane(destPane, file.id, { preview: false })
+      }
+    },
+    [activePaneId, openFileInPane]
+  )
+
+  const triggerImportPicker = useCallback(() => {
+    fileInputRef.current?.click()
+  }, [])
+
+  const handleFileInputChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const selected = event.target.files
+      if (selected && selected.length > 0) {
+        void handleImportFileList(selected)
+      }
+      event.target.value = ''
+    },
+    [handleImportFileList]
+  )
+
+  const handleDraftChange = useCallback((fileId: string, nextContent: string) => {
+    setNoteDrafts((prev) => ({ ...prev, [fileId]: nextContent }))
+  }, [])
+
+  const handleSaveNote = useCallback((fileId: string, content: string) => {
+    setNoteContents((prev) => ({ ...prev, [fileId]: content }))
+    setNoteDrafts((prev) => ({ ...prev, [fileId]: content }))
+    setFiles((prev) =>
+      prev.map((file) =>
+        file.id === fileId
+          ? {
+              ...file,
+              searchableText: content,
+              resource: {
+                ...file.resource,
+                source: { kind: 'text', text: content }
+              }
+            }
+          : file
+      )
+    )
+  }, [])
+
+  const handleToggleStar = useCallback((fileId: string) => {
+    setStarredIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(fileId)) {
+        next.delete(fileId)
+      } else {
+        next.add(fileId)
+      }
+      return next
+    })
+  }, [])
+
+  const handleTabTearOut = useCallback(
+    (sourcePaneId: string, tab: TabItem<unknown>, pointer: TabPointerPayload) => {
+      const sourceCtrl = paneControllersRef.current.get(sourcePaneId)
+      const snap = panelController.getSnapshot()
+      const currentLeaves = collectPaneLeaves(snap.root)
+      const sourceLeaf = findLeafByPaneId(snap.root, sourcePaneId)
+      if (!sourceCtrl || !sourceLeaf) return
+
+      // Don't tear out the sole remaining tab when only one pane exists.
+      if (currentLeaves.length === 1 && sourceCtrl.getSnapshot().tabs.length <= 1) {
+        return
+      }
+
+      const target = panelController.hitTestDropZone(pointer.clientX, pointer.clientY)
+      suppressCloseRecordRef.current = true
+
+      if (
+        target &&
+        target.zone === 'center' &&
+        target.targetPanelId &&
+        target.targetPanelId !== sourceLeaf.id
+      ) {
+        const destLeaf = currentLeaves.find((l) => l.id === target.targetPanelId)
+        if (destLeaf) {
+          const destCtrl = ensurePaneController(getLeafPaneId(destLeaf))
+          openTabCopyInController(destCtrl, tab)
+          panelController.focusPanel(destLeaf.id)
+          void sourceCtrl.close(tab.id).finally(() => {
+            suppressCloseRecordRef.current = false
+          })
+          return
+        }
+      }
+
+      const edge: PanelSplitEdge = target && target.zone !== 'center' ? target.zone : 'right'
+      const anchorLeafId = target?.targetPanelId ?? sourceLeaf.id
+
+      splitLeafWithNewPane(anchorLeafId, edge, (nextCtrl) => {
+        openTabCopyInController(nextCtrl, tab)
+      })
+      void sourceCtrl.close(tab.id).finally(() => {
+        suppressCloseRecordRef.current = false
+      })
+    },
+    [ensurePaneController, panelController, splitLeafWithNewPane]
+  )
+
+  const handleTabBarExternalDrop = useCallback(
+    (paneId: string, dataTransfer: DataTransfer, _targetIndex: number) => {
+      const fileId = dataTransfer.getData('application/x-kumi-file')
+      if (fileId && filesByIdRef.current.has(fileId)) {
+        openFileInPane(paneId, fileId, { preview: false })
+        return
+      }
+      if (dataTransfer.files && dataTransfer.files.length > 0) {
+        void handleImportFileList(dataTransfer.files, paneId)
+      }
+    },
+    [handleImportFileList, openFileInPane]
+  )
+
+  const handlePanelExternalDrop = useCallback(
+    (dataTransfer: DataTransfer, target: PanelDropTarget) => {
+      const fileId = dataTransfer.getData('application/x-kumi-file')
+      if (fileId && filesByIdRef.current.has(fileId)) {
+        const snap = panelController.getSnapshot()
+        const currentLeaves = collectPaneLeaves(snap.root)
+        const targetLeaf =
+          (target.targetPanelId
+            ? currentLeaves.find((l) => l.id === target.targetPanelId)
+            : null) ??
+          currentLeaves.find((l) => l.id === snap.activePanelId) ??
+          currentLeaves[0]
+        if (!targetLeaf) return
+
+        if (target.zone === 'center') {
+          openFileInPane(getLeafPaneId(targetLeaf), fileId, { preview: false })
+          return
+        }
+
+        splitLeafWithNewPane(targetLeaf.id, target.zone, (ctrl) => {
+          ctrl.open({ type: 'file', params: { fileId } })
+        })
+        recordRecentFile(fileId)
+        return
+      }
+
+      if (dataTransfer.files && dataTransfer.files.length > 0) {
+        const snap = panelController.getSnapshot()
+        const currentLeaves = collectPaneLeaves(snap.root)
+        const targetLeaf =
+          (target.targetPanelId
+            ? currentLeaves.find((l) => l.id === target.targetPanelId)
+            : null) ?? currentLeaves[0]
+        const destPaneId = targetLeaf ? getLeafPaneId(targetLeaf) : activePaneId
+        void handleImportFileList(dataTransfer.files, destPaneId)
+      }
+    },
+    [
+      activePaneId,
+      handleImportFileList,
+      openFileInPane,
+      panelController,
+      recordRecentFile,
+      splitLeafWithNewPane
+    ]
+  )
+
+  // Functional Back / Forward navigation history across the active pane's tabs.
   const [historyState, setHistoryState] = useState<{
-    readonly stack: readonly string[]
+    readonly stack: readonly { readonly paneId: string; readonly tabId: string }[]
     readonly index: number
   }>({
-    stack: ['tab-finder'],
-    index: 0
+    stack: [],
+    index: -1
   })
   const skipHistoryPushRef = useRef(false)
 
   useEffect(() => {
-    const activeId = snapshot.activeId
-    if (!activeId) return
+    const tabId = activePaneSnapshot.activeId
+    if (!tabId) return
     if (skipHistoryPushRef.current) {
       skipHistoryPushRef.current = false
       return
     }
     setHistoryState((prev) => {
-      if (prev.stack[prev.index] === activeId) {
+      const current = prev.stack[prev.index]
+      if (current && current.paneId === activePaneId && current.tabId === tabId) {
         return prev
       }
-      const nextStack = [...prev.stack.slice(0, prev.index + 1), activeId].slice(-30)
+      const nextStack = [
+        ...prev.stack.slice(0, prev.index + 1),
+        { paneId: activePaneId, tabId }
+      ].slice(-30)
       return { stack: nextStack, index: nextStack.length - 1 }
     })
-  }, [snapshot.activeId])
+  }, [activePaneId, activePaneSnapshot.activeId])
 
   const canGoBack = historyState.index > 0
-  const canGoForward = historyState.index < historyState.stack.length - 1
+  const canGoForward = historyState.index >= 0 && historyState.index < historyState.stack.length - 1
 
   const navigateHistory = useCallback(
     (delta: -1 | 1) => {
-      const targetIndex = historyState.index + delta
-      const targetTabId = historyState.stack[targetIndex]
-      if (!targetTabId) return
-      const exists = snapshot.tabs.some((t) => t.id === targetTabId)
-      if (!exists) return
+      const targetIdx = historyState.index + delta
+      const entry = historyState.stack[targetIdx]
+      if (!entry) return
+      const ctrl = paneControllersRef.current.get(entry.paneId)
+      if (!ctrl) return
+      if (!ctrl.getSnapshot().tabs.some((t) => t.id === entry.tabId)) return
       skipHistoryPushRef.current = true
-      setHistoryState((prev) => ({ ...prev, index: targetIndex }))
-      tabController.activate(targetTabId)
+      setHistoryState((prev) => ({ ...prev, index: targetIdx }))
+      const leaf = findLeafByPaneId(panelController.getSnapshot().root, entry.paneId)
+      if (leaf) {
+        panelController.focusPanel(leaf.id)
+      }
+      ctrl.activate(entry.tabId)
     },
-    [historyState.index, historyState.stack, snapshot.tabs, tabController]
+    [historyState.index, historyState.stack, panelController]
   )
 
-  const handleNewTab = useCallback(() => {
-    const existingIds = new Set(snapshot.tabs.map((t) => t.id))
-    const nextResource = SAMPLE_RESOURCES.find(
-      (res) => !existingIds.has(`tab-file-${res.id ?? res.name}`)
-    )
-    if (nextResource) {
-      openFile(nextResource)
-      return
+  // Global keyboard shortcuts: Cmd/Ctrl+K, Cmd/Ctrl+B, Cmd/Ctrl+\, Cmd/Ctrl+,, Cmd/Ctrl+S.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
+      const mod = (event.metaKey || event.ctrlKey) && !event.altKey
+      if (!mod) return
+      const key = event.key.toLowerCase()
+
+      if (key === 'k') {
+        event.preventDefault()
+        setCommandPaletteOpen((prev) => !prev)
+        return
+      }
+      if (key === 'b' && !event.shiftKey) {
+        event.preventDefault()
+        setSidebarOpen((prev) => !prev)
+        return
+      }
+      if (event.key === '\\' && !event.shiftKey) {
+        event.preventDefault()
+        splitPaneRight()
+        return
+      }
+      if (event.key === ',' && !event.shiftKey) {
+        event.preventDefault()
+        openSettings()
+        return
+      }
+      if (key === 's' && !event.shiftKey && activeFile?.editable) {
+        event.preventDefault()
+        const draft =
+          noteDrafts[activeFile.id] ??
+          noteContents[activeFile.id] ??
+          (activeFile.resource.source.kind === 'text' ? activeFile.resource.source.text : '')
+        handleSaveNote(activeFile.id, draft)
+      }
     }
-    openWorkspace('home')
-  }, [openFile, openWorkspace, snapshot.tabs])
 
-  const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.activeId)
-  const activeRailId: string | null =
-    activeTab?.type === 'home' ||
-    activeTab?.type === 'finder' ||
-    activeTab?.type === 'ide' ||
-    activeTab?.type === 'tabs'
-      ? activeTab.type
-      : null
-  const isSettingsActive = activeTab?.type === 'settings'
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [activeFile, handleSaveNote, noteContents, noteDrafts, openSettings, splitPaneRight])
 
-  const railItems = useMemo<readonly WorkbenchRailItem[]>(
-    () => [
-      { id: 'home', label: 'Home', icon: <Home size={18} strokeWidth={1.8} /> },
-      { id: 'finder', label: 'Finder Workspace', icon: <FolderOpen size={18} strokeWidth={1.8} /> },
-      { id: 'ide', label: 'IDE Cockpit', icon: <LayoutGrid size={18} strokeWidth={1.8} /> },
-      { id: 'tabs', label: 'TabGroup Lab', icon: <PanelTop size={18} strokeWidth={1.8} /> }
-    ],
-    []
+  // Root OS drag-and-drop file import handlers (ignores internal sidebar drags).
+  const handleRootDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!isOsFileDrag(event.dataTransfer)) return
+    event.preventDefault()
+    osDragDepthRef.current += 1
+    setOsDropActive(true)
+  }, [])
+
+  const handleRootDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!isOsFileDrag(event.dataTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }, [])
+
+  const handleRootDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!isOsFileDrag(event.dataTransfer)) return
+    osDragDepthRef.current = Math.max(0, osDragDepthRef.current - 1)
+    if (osDragDepthRef.current === 0) {
+      setOsDropActive(false)
+    }
+  }, [])
+
+  const handleRootDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (!isOsFileDrag(event.dataTransfer)) return
+      event.preventDefault()
+      osDragDepthRef.current = 0
+      setOsDropActive(false)
+      if (event.dataTransfer.files.length > 0) {
+        void handleImportFileList(event.dataTransfer.files)
+      }
+    },
+    [handleImportFileList]
+  )
+
+  const recentFiles = useMemo(
+    () =>
+      recentFileIds
+        .map((id) => filesById.get(id))
+        .filter((file): file is WorkspaceFile => file !== undefined),
+    [filesById, recentFileIds]
   )
 
   const accentPreset =
@@ -361,277 +1309,407 @@ export function App(): ReactNode {
     [openSettings, resetSettings, resolvedTheme, settings, settingsCategory, updateSettings]
   )
 
-  const sidebarToggleButton = (
-    <button
-      type="button"
-      aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-      aria-pressed={sidebarOpen}
-      title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-      onClick={() => setSidebarOpen((prev) => !prev)}
-      className="kumi-icon-btn"
-    >
-      <PanelLeft size={15} strokeWidth={1.8} />
-    </button>
+  const runtimeContextValue = useMemo<WorkspaceRuntimeContextValue>(
+    () => ({
+      filesById,
+      noteContents,
+      noteDrafts,
+      starredIds,
+      recentFiles,
+      onDraftChange: handleDraftChange,
+      onSaveNote: handleSaveNote,
+      onToggleStar: handleToggleStar,
+      onOpenEphemeral: openEphemeralResource,
+      onNewNote: handleNewNote,
+      onImportClick: triggerImportPicker,
+      onOpenCommandPalette: () => setCommandPaletteOpen(true),
+      onOpenFile: (id) => openFileInActivePane(id, { preview: false })
+    }),
+    [
+      filesById,
+      handleDraftChange,
+      handleNewNote,
+      handleSaveNote,
+      handleToggleStar,
+      noteContents,
+      noteDrafts,
+      openEphemeralResource,
+      openFileInActivePane,
+      recentFiles,
+      starredIds,
+      triggerImportPicker
+    ]
+  )
+
+  const railItems = useMemo<readonly WorkbenchRailItem[]>(
+    () => [
+      { id: 'explorer', label: 'Explorer', icon: <FolderTree size={18} strokeWidth={1.75} /> },
+      { id: 'search', label: 'Search Workspace', icon: <Search size={18} strokeWidth={1.75} /> },
+      { id: 'recent', label: 'Recent & Starred', icon: <Clock size={18} strokeWidth={1.75} /> }
+    ],
+    []
+  )
+
+  const railFooterItems = useMemo<readonly WorkbenchRailFooterItem[]>(
+    () => [
+      {
+        id: 'theme',
+        label: resolvedTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        icon:
+          resolvedTheme === 'dark' ? (
+            <Sun size={17} strokeWidth={1.75} />
+          ) : (
+            <Moon size={17} strokeWidth={1.75} />
+          ),
+        onSelect: () => updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })
+      },
+      {
+        id: 'settings',
+        label: 'Settings (⌘,)',
+        icon: <Settings size={17} strokeWidth={1.75} />,
+        active: isSettingsActive,
+        onSelect: () => openSettings()
+      }
+    ],
+    [isSettingsActive, openSettings, resolvedTheme, updateSettings]
+  )
+
+  const handleRailSelect = useCallback(
+    (id: string) => {
+      if (id !== 'explorer' && id !== 'search' && id !== 'recent') return
+      if (sidebarMode === id) {
+        setSidebarOpen((prev) => !prev)
+      } else {
+        setSidebarMode(id)
+        setSidebarOpen(true)
+      }
+    },
+    [sidebarMode]
   )
 
   const railNode = (
     <WorkbenchRail
       items={railItems}
-      activeId={activeRailId}
-      onActiveIdChange={(id) => {
-        if (id === 'home' || id === 'finder' || id === 'ide' || id === 'tabs') {
-          openWorkspace(id)
-        }
-      }}
-      header={
-        settings.workbenchLayout === 'sidebar' ? (
-          <div className="mb-1 flex flex-col items-center gap-2">
-            <div
-              className="flex h-7 w-7 items-center justify-center rounded-kumi-md bg-kumi-accent text-[11px] font-bold text-kumi-accent-fg shadow-kumi-sm"
-              aria-hidden="true"
-            >
-              K
-            </div>
-            {sidebarToggleButton}
-          </div>
-        ) : undefined
-      }
-      footer={
-        <>
-          <button
-            type="button"
-            aria-label="Settings"
-            aria-current={isSettingsActive ? 'page' : undefined}
-            title="Settings"
-            data-active={isSettingsActive ? '' : undefined}
-            onClick={() => openSettings()}
-            className="kumi-workbench-rail-item"
-          >
-            <Settings size={18} strokeWidth={1.8} />
-          </button>
-          <div
-            aria-hidden="true"
-            title="Kumi Studio"
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-kumi-border bg-kumi-surface text-[11px] font-semibold text-kumi-fg shadow-kumi-sm"
-          >
-            K
-          </div>
-        </>
-      }
+      activeId={sidebarOpen ? sidebarMode : null}
+      onActiveIdChange={handleRailSelect}
+      footerItems={railFooterItems}
     />
   )
 
   const sidebarNode = (
     <WorkbenchSidebar
       open={sidebarOpen}
-      defaultWidth={236}
-      minWidth={184}
-      maxWidth={360}
-      ariaLabel="Workspace explorer"
+      defaultWidth={248}
+      minWidth={196}
+      maxWidth={380}
+      ariaLabel="Workspace sidebar"
       header={
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-kumi-fg-muted">
-            Explorer
-          </span>
-          <span className="rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg-muted">
-            {SAMPLE_RESOURCES.length} files
-          </span>
-        </div>
+        <WorkspaceSidebarHeader
+          mode={sidebarMode}
+          fileCount={files.length}
+          onNewNote={handleNewNote}
+          onImportClick={triggerImportPicker}
+        />
       }
-      footer={
-        <button
-          type="button"
-          onClick={() => openSettings('workbench')}
-          className="flex w-full items-center gap-2 rounded-kumi-sm px-2 py-1.5 text-xs text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-        >
-          <Settings size={13} />
-          <span>Workbench preferences</span>
-        </button>
-      }
+      footer={<WorkspaceSidebarFooter onOpenCommandPalette={() => setCommandPaletteOpen(true)} />}
     >
-      <div className="space-y-4">
-        <div className="space-y-0.5">
-          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-kumi-fg-muted">
-            Views
-          </div>
-          {(
-            [
-              { id: 'home', label: 'Home', icon: <Home size={13} /> },
-              { id: 'finder', label: 'Finder Workspace', icon: <FolderOpen size={13} /> },
-              { id: 'ide', label: 'IDE Cockpit', icon: <LayoutGrid size={13} /> },
-              { id: 'tabs', label: 'TabGroup Lab', icon: <PanelTop size={13} /> }
-            ] as const
-          ).map((entry) => {
-            const active = activeRailId === entry.id
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                onClick={() => openWorkspace(entry.id)}
-                className={`flex w-full items-center gap-2 rounded-kumi-sm px-2 py-1.5 text-start text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
-                    : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                }`}
-              >
-                {entry.icon}
-                <span className="truncate">{entry.label}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="space-y-0.5">
-          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-kumi-fg-muted">
-            Sample Documents
-          </div>
-          {SAMPLE_RESOURCES.map((res) => {
-            const tabId = `tab-file-${res.id ?? res.name}`
-            const active = snapshot.activeId === tabId
-            return (
-              <button
-                key={res.id ?? res.name}
-                type="button"
-                onClick={() => openFile(res)}
-                className={`flex w-full items-center gap-2 rounded-kumi-sm px-2 py-1.5 text-start text-xs transition-colors ${
-                  active
-                    ? 'bg-kumi-surface font-medium text-kumi-fg shadow-kumi-sm'
-                    : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                }`}
-              >
-                <span className="flex-shrink-0">{renderFileIcon(res.extension)}</span>
-                <span className="min-w-0 flex-1 truncate">{res.name}</span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      <WorkspaceSidebarContent
+        mode={sidebarMode}
+        files={files}
+        noteContents={noteDrafts}
+        dirtyFileIds={dirtyFileIds}
+        activeFileId={activeFileId}
+        starredIds={starredIds}
+        recentFileIds={recentFileIds}
+        recentlyClosed={recentlyClosed}
+        onOpenFile={openFileInActivePane}
+        onOpenToSide={openFileToSide}
+        onToggleStar={handleToggleStar}
+        onRestoreClosed={(fileId) => openFileInActivePane(fileId, { preview: false })}
+      />
     </WorkbenchSidebar>
   )
 
-  const newTabButton = (
+  const leadingNavControls = (
+    <div className="flex flex-shrink-0 items-center gap-1">
+      <button
+        type="button"
+        aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        aria-pressed={sidebarOpen}
+        title="Toggle Sidebar (⌘B)"
+        onClick={() => setSidebarOpen((prev) => !prev)}
+        className="kumi-icon-btn"
+      >
+        <PanelLeft size={15} strokeWidth={1.8} />
+      </button>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-label="Back"
+          title="Back"
+          disabled={!canGoBack}
+          onClick={() => navigateHistory(-1)}
+          className="kumi-icon-btn"
+        >
+          <ChevronLeft size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label="Forward"
+          title="Forward"
+          disabled={!canGoForward}
+          onClick={() => navigateHistory(1)}
+          className="kumi-icon-btn"
+        >
+          <ChevronRight size={15} />
+        </button>
+      </div>
+    </div>
+  )
+
+  const topNewNoteButton = (
     <button
       type="button"
-      aria-label="New tab"
-      title="Open sample document in new tab"
-      onClick={handleNewTab}
+      aria-label="New note"
+      title="New Note"
+      onClick={handleNewNote}
       className="kumi-icon-btn"
     >
       <Plus size={14} />
     </button>
   )
 
-  const tabBarNode = settings.tabEnableDnd ? (
-    <SortableTabBar
-      variant={settings.workbenchLayout === 'tabbed' ? 'pill' : 'underline'}
-      size="sm"
-      overflowMode="scroll"
-      contextMenu={settings.tabContextMenu}
-      actionsButton={settings.tabActionsButton}
-      closeButtonVisibility={settings.tabCloseButtonVisibility}
-      onNewTab={handleNewTab}
-      inlineTrailing={newTabButton}
-    />
-  ) : (
-    <TabGroup.Bar
-      variant={settings.workbenchLayout === 'tabbed' ? 'pill' : 'underline'}
-      size="sm"
-      overflowMode="scroll"
-      contextMenu={settings.tabContextMenu}
-      actionsButton={settings.tabActionsButton}
-      closeButtonVisibility={settings.tabCloseButtonVisibility}
-      onNewTab={handleNewTab}
-      inlineTrailing={newTabButton}
-    />
-  )
+  const primaryTopCenterNode: ReactNode =
+    paneCount === 1 && solePaneId && solePaneController ? (
+      <TabGroup.Root controller={solePaneController}>
+        {settings.tabEnableDnd ? (
+          <SortableTabBar
+            dndGroupId={solePaneId}
+            variant={settings.workbenchLayout === 'tabbed' ? 'pill' : 'underline'}
+            size="sm"
+            overflowMode="scroll"
+            contextMenu={settings.tabContextMenu}
+            closeButtonVisibility={settings.tabCloseButtonVisibility}
+            onNewTab={handleNewNote}
+            inlineTrailing={topNewNoteButton}
+            onTearOut={(tab, ptr) => handleTabTearOut(solePaneId, tab, ptr)}
+            onExternalDrop={(dt, idx) => handleTabBarExternalDrop(solePaneId, dt, idx)}
+          />
+        ) : (
+          <TabGroup.Bar
+            variant={settings.workbenchLayout === 'tabbed' ? 'pill' : 'underline'}
+            size="sm"
+            overflowMode="scroll"
+            contextMenu={settings.tabContextMenu}
+            closeButtonVisibility={settings.tabCloseButtonVisibility}
+            onNewTab={handleNewNote}
+            inlineTrailing={topNewNoteButton}
+          />
+        )}
+      </TabGroup.Root>
+    ) : (
+      <div className="flex w-full items-center justify-center px-2">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          className="flex h-7 w-full max-w-md items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg-muted shadow-kumi-sm transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+        >
+          <Search size={13} aria-hidden="true" className="flex-shrink-0" />
+          <span className="truncate">Search files &amp; commands…</span>
+          <kbd className="ms-auto rounded border border-kumi-border bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10px]">
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+    )
+
+  const topTrailingControls: ReactNode =
+    paneCount === 1 ? (
+      <div className="flex flex-shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          title="Quick Open (⌘K)"
+          aria-label="Quick Open"
+          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+        >
+          <Search size={12} aria-hidden="true" />
+          <span className="font-mono text-[10.5px]">⌘K</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Split right"
+          title="Split Right (⌘\)"
+          onClick={() => splitPaneRight()}
+          className="kumi-icon-btn"
+        >
+          <Columns2 size={15} />
+        </button>
+      </div>
+    ) : (
+      <div className="flex flex-shrink-0 items-center gap-1">
+        <button
+          type="button"
+          aria-label="Equalize split panes"
+          title="Equalize Panes"
+          onClick={() => panelController.equalize()}
+          className="kumi-icon-btn"
+        >
+          <LayoutGrid size={14} />
+        </button>
+        <button
+          type="button"
+          aria-label="Undo layout change"
+          title="Undo Layout Change"
+          disabled={!panelSnapshot.canUndo}
+          onClick={() => panelController.undo()}
+          className="kumi-icon-btn"
+        >
+          <Undo2 size={14} />
+        </button>
+        <button
+          type="button"
+          onClick={handleMergePanes}
+          title="Merge all panes into one"
+          className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+        >
+          <Merge size={12} aria-hidden="true" />
+          <span>Merge Panes</span>
+        </button>
+      </div>
+    )
 
   const topBarNode = (
     <WorkbenchTopBar
       windowDragRegion
-      leading={
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 pe-1.5" aria-hidden="true">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]/85 ring-1 ring-black/10" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]/85 ring-1 ring-black/10" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]/85 ring-1 ring-black/10" />
-          </div>
-          {sidebarToggleButton}
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-label="Back"
-              title="Previous tab"
-              disabled={!canGoBack}
-              onClick={() => navigateHistory(-1)}
-              className="kumi-icon-btn"
-            >
-              <ChevronLeft size={15} />
-            </button>
-            <button
-              type="button"
-              aria-label="Forward"
-              title="Next tab"
-              disabled={!canGoForward}
-              onClick={() => navigateHistory(1)}
-              className="kumi-icon-btn"
-            >
-              <ChevronRight size={15} />
-            </button>
-          </div>
-        </div>
-      }
-      center={tabBarNode}
+      leading={leadingNavControls}
+      center={primaryTopCenterNode}
+      trailing={topTrailingControls}
     />
   )
+
+  const sidebarShellCanvasHeader = (
+    <div className="flex w-full min-w-0 items-center gap-2">
+      {leadingNavControls}
+      <div className="flex min-w-0 flex-1 items-center">{primaryTopCenterNode}</div>
+      {topTrailingControls}
+    </div>
+  )
+
+  const activeNoteWordCount = activeFile?.editable
+    ? countWords(
+        noteDrafts[activeFile.id] ??
+          noteContents[activeFile.id] ??
+          (activeFile.resource.source.kind === 'text' ? activeFile.resource.source.text : '')
+      )
+    : null
 
   const statusBarNode = settings.showStatusBar ? (
     <WorkbenchStatusBar
       leading={
-        <>
-          <span className="font-mono">@jeryfan/kumi</span>
-          <span>·</span>
-          <span>
-            {settings.workbenchLayout === 'tabbed' ? 'TabbedWorkbench' : 'SidebarWorkbench'}
-          </span>
-          <span>·</span>
-          <span>{settings.workbenchSurface}</span>
-        </>
+        activeFile ? (
+          <>
+            <span>{getFolderLabel(activeFile.folder)}</span>
+            <span>/</span>
+            <span className="font-medium text-kumi-fg">{activeFile.name}</span>
+          </>
+        ) : activeTab ? (
+          <span className="font-medium text-kumi-fg">{activeTab.title}</span>
+        ) : (
+          <span>Kumi Workspace</span>
+        )
       }
       trailing={
         <>
-          <span>{snapshot.tabs.length} tabs</span>
+          {activeFile?.extension ? (
+            <span className="font-mono uppercase">{activeFile.extension}</span>
+          ) : null}
+          {activeNoteWordCount !== null ? (
+            <>
+              <span>·</span>
+              <span>
+                {activeNoteWordCount} {activeNoteWordCount === 1 ? 'word' : 'words'}
+              </span>
+            </>
+          ) : null}
+          {paneCount > 1 ? (
+            <>
+              <span>·</span>
+              <span>{paneCount} panes</span>
+            </>
+          ) : null}
           <span>·</span>
-          <span className="uppercase">{settings.dir}</span>
-          <span>·</span>
-          <span>{settings.density}</span>
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            className="font-mono text-kumi-fg-muted transition-colors hover:text-kumi-fg"
+          >
+            ⌘K Quick Open
+          </button>
         </>
       }
     />
   ) : undefined
 
-  const canvasViewport = (
-    <TabGroup.Viewport
-      keepAlive
+  const panelCanvas = (
+    <PanelGroup
+      controller={panelController}
+      variant="hairline"
+      headerMode="never"
+      preserveState
+      onExternalDrop={handlePanelExternalDrop}
       className="min-h-0 flex-1"
-      emptyState={
-        <HomeView onOpenWorkspace={(target) => openWorkspace(target)} onOpenFile={openFile} />
-      }
+      renderContent={({ panel, item, maximized }) => {
+        const paneId = item.id
+        const paneCtrl = ensurePaneController(paneId)
+        return (
+          <PaneSurface
+            paneId={paneId}
+            leafId={panel.id}
+            controller={paneCtrl}
+            showInlineBar={paneCount > 1}
+            maximized={maximized}
+            settings={settings}
+            onSplitPane={splitPaneRight}
+            onToggleMaximize={handleToggleMaximizePane}
+            onClosePane={handleClosePane}
+            onPaneEmpty={handlePaneEmpty}
+            onTearOut={handleTabTearOut}
+            onExternalDrop={handleTabBarExternalDrop}
+            onNewNoteInPane={handleNewNoteInPane}
+          />
+        )
+      }}
     />
   )
 
   return (
     <StudioSettingsProvider value={settingsContextValue}>
-      <KumiProvider
-        data-theme={resolvedTheme}
-        dir={settings.dir}
-        density={settings.density}
-        style={themeVars}
-        className={`h-full w-full overflow-hidden ${
-          settings.shadcnBridge ? 'host-shadcn-demo kumi-shadcn-bridge' : ''
-        }`}
-      >
-        <TabGroupDndProvider>
-          <TabGroup.Root controller={tabController}>
+      <WorkspaceRuntimeContext value={runtimeContextValue}>
+        <KumiProvider
+          data-theme={resolvedTheme}
+          dir={settings.dir}
+          density={settings.density}
+          style={themeVars}
+          className={`relative h-full w-full overflow-hidden ${
+            settings.shadcnBridge ? 'host-shadcn-demo kumi-shadcn-bridge' : ''
+          }`}
+          onDragEnter={handleRootDragEnter}
+          onDragOver={handleRootDragOver}
+          onDragLeave={handleRootDragLeave}
+          onDrop={handleRootDrop}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            onChange={handleFileInputChange}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+
+          <TabGroupDndProvider>
             {settings.workbenchLayout === 'tabbed' ? (
               <TabbedWorkbench
                 surface={settings.workbenchSurface}
@@ -640,7 +1718,7 @@ export function App(): ReactNode {
                 sidebar={sidebarNode}
                 statusBar={statusBarNode}
               >
-                <WorkbenchCanvas>{canvasViewport}</WorkbenchCanvas>
+                <WorkbenchCanvas>{panelCanvas}</WorkbenchCanvas>
               </TabbedWorkbench>
             ) : (
               <SidebarWorkbench
@@ -649,14 +1727,54 @@ export function App(): ReactNode {
                 sidebar={sidebarNode}
                 statusBar={statusBarNode}
               >
-                <WorkbenchCanvas header={<div className="min-w-0 flex-1">{tabBarNode}</div>}>
-                  {canvasViewport}
-                </WorkbenchCanvas>
+                <WorkbenchCanvas header={sidebarShellCanvasHeader}>{panelCanvas}</WorkbenchCanvas>
               </SidebarWorkbench>
             )}
-          </TabGroup.Root>
-        </TabGroupDndProvider>
-      </KumiProvider>
+          </TabGroupDndProvider>
+
+          <CommandPalette
+            open={commandPaletteOpen}
+            files={files}
+            paneCount={paneCount}
+            resolvedTheme={resolvedTheme}
+            workbenchLayout={settings.workbenchLayout}
+            onClose={() => setCommandPaletteOpen(false)}
+            onOpenFile={(fileId) => openFileInActivePane(fileId, { preview: false })}
+            onOpenFileToSide={openFileToSide}
+            onNewNote={handleNewNote}
+            onImportFiles={triggerImportPicker}
+            onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            onSplitRight={() => splitPaneRight()}
+            onMergePanes={handleMergePanes}
+            onToggleWorkbenchLayout={() =>
+              updateSettings({
+                workbenchLayout: settings.workbenchLayout === 'tabbed' ? 'sidebar' : 'tabbed'
+              })
+            }
+            onToggleTheme={() =>
+              updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })
+            }
+            onOpenSettings={() => openSettings()}
+          />
+
+          {osDropActive ? (
+            <div
+              aria-live="polite"
+              className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-kumi-bg/75 p-6 backdrop-blur-xs"
+            >
+              <div className="flex flex-col items-center gap-2 rounded-kumi-lg border-2 border-dashed border-kumi-accent bg-kumi-surface px-10 py-8 text-center shadow-kumi-md">
+                <Upload size={24} className="text-kumi-accent" />
+                <div className="text-sm font-semibold text-kumi-fg">
+                  Drop files to open in Kumi Workspace
+                </div>
+                <p className="text-xs text-kumi-fg-muted">
+                  PDF, PPTX, XLSX, DOCX, Markdown, CSV, JSON, Mermaid, images, and ZIP archives
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </KumiProvider>
+      </WorkspaceRuntimeContext>
     </StudioSettingsProvider>
   )
 }

@@ -1,17 +1,17 @@
-// Categorized desktop Settings tab for Kumi Studio (inspired by Codex settings UX; strictly playground-only).
+// Human-facing Workspace Settings view with Appearance, Workspace, Tabs & Shortcuts, and Advanced preferences (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
-import type { TabActionsButtonMode, TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
+import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import {
   Check,
-  Eye,
+  Keyboard,
   LayoutPanelLeft,
   Monitor,
   Moon,
   Palette,
-  PanelTop,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sun,
   X
 } from 'lucide-react'
@@ -36,26 +36,26 @@ const CATEGORIES: readonly CategoryMeta[] = [
   {
     id: 'appearance',
     label: 'Appearance',
-    subtitle: 'Theme mode, accent tokens, and host stylesheet bridge',
+    subtitle: 'Theme, accent color, and interface density',
     icon: <Palette size={15} />
   },
   {
-    id: 'workbench',
-    label: 'Workbench',
-    subtitle: 'Shell layout topology, canvas framing, density, and text direction',
+    id: 'workspace',
+    label: 'Workspace',
+    subtitle: 'Window layout, canvas framing, status bar, and document rails',
     icon: <LayoutPanelLeft size={15} />
   },
   {
     id: 'tabs',
-    label: 'Tabs & Panels',
-    subtitle: 'Tab close-button policy, menus, drag-and-drop, and loading overlays',
-    icon: <PanelTop size={15} />
+    label: 'Tabs & Shortcuts',
+    subtitle: 'Tab strip ergonomics, drag reordering, and keyboard shortcuts',
+    icon: <Keyboard size={15} />
   },
   {
-    id: 'viewer',
-    label: 'File Viewer',
-    subtitle: 'Document thumbnail rail defaults and loaded format plugins',
-    icon: <Eye size={15} />
+    id: 'advanced',
+    label: 'Advanced',
+    subtitle: 'Reading direction and host theme variable integration',
+    icon: <SlidersHorizontal size={15} />
   }
 ]
 
@@ -66,23 +66,37 @@ const SEARCH_INDEX: readonly {
   {
     category: 'appearance',
     keywords:
-      'theme light dark system appearance color accent indigo emerald amber shadcn bridge css'
+      'theme light dark system appearance color accent graphite indigo emerald amber density comfortable compact'
   },
   {
-    category: 'workbench',
+    category: 'workspace',
     keywords:
-      'workbench layout tabbed sidebar topology surface framed flat status bar density compact comfortable rtl ltr direction'
+      'workspace window layout top tabs sidebar navigation canvas surface framed flat status bar outline thumbnails pin'
   },
   {
     category: 'tabs',
     keywords:
-      'tab tabs close button visibility auto always active hover context menu actions button dnd drag drop loading overlay panel'
+      'tab tabs close button auto always active hover context menu right click drag drop reorder keyboard shortcuts'
   },
   {
-    category: 'viewer',
+    category: 'advanced',
     keywords:
-      'viewer file pdf pptx xlsx docx markdown mermaid notebook archive thumbnail rail docked'
+      'advanced reading direction ltr rtl right to left host css variable bridge shadcn reset'
   }
+]
+
+const KEYBOARD_SHORTCUTS: readonly {
+  readonly keys: string
+  readonly description: string
+}[] = [
+  { keys: '⌘K', description: 'Quick Open files & commands' },
+  { keys: '⌘B', description: 'Toggle workspace sidebar' },
+  { keys: '⌘\\', description: 'Split active pane to the right' },
+  { keys: '⌘S', description: 'Save active Markdown note' },
+  { keys: '⌘W', description: 'Close active tab' },
+  { keys: '⌘⇧T', description: 'Reopen last closed tab' },
+  { keys: '⌘1–9', description: 'Jump directly to tab 1–9' },
+  { keys: '⌘,', description: 'Open Workspace Settings' }
 ]
 
 function SettingsToggle({
@@ -205,8 +219,7 @@ function ThemePreviewThumb({ mode }: { readonly mode: StudioThemeMode }): ReactN
       <div className="relative flex h-16 w-full overflow-hidden rounded-kumi-sm border border-kumi-border">
         <div className="flex w-1/2 flex-col bg-[#f5f6f8] p-1.5">
           <div className="mb-1 flex gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#e2e5ea]" />
-            <span className="h-1.5 w-5 rounded-full bg-[#ffffff]" />
+            <span className="h-1.5 w-6 rounded-sm bg-[#ffffff]" />
           </div>
           <div className="flex-1 rounded-sm border border-[#e2e5ea] bg-white p-1">
             <div className="h-1.5 w-8 rounded bg-[#d0d5dd]" />
@@ -215,7 +228,7 @@ function ThemePreviewThumb({ mode }: { readonly mode: StudioThemeMode }): ReactN
         </div>
         <div className="flex w-1/2 flex-col bg-[#1e222a] p-1.5">
           <div className="mb-1 flex gap-1">
-            <span className="h-1.5 w-5 rounded-full bg-[#2c313c]" />
+            <span className="h-1.5 w-6 rounded-sm bg-[#2c313c]" />
           </div>
           <div className="flex-1 rounded-sm border border-[#2c313c] bg-[#171a20] p-1">
             <div className="h-1.5 w-8 rounded bg-[#475467]" />
@@ -234,12 +247,11 @@ function ThemePreviewThumb({ mode }: { readonly mode: StudioThemeMode }): ReactN
       }`}
     >
       <div className="mb-1 flex items-center gap-1">
-        <span className={`h-1.5 w-1.5 rounded-full ${dark ? 'bg-[#475467]' : 'bg-[#d0d5dd]'}`} />
-        <span className={`h-1.5 w-1.5 rounded-full ${dark ? 'bg-[#475467]' : 'bg-[#d0d5dd]'}`} />
-        <span className={`ml-1 h-1.5 w-9 rounded-full ${dark ? 'bg-[#272c36]' : 'bg-white'}`} />
+        <span className={`h-1.5 w-7 rounded-sm ${dark ? 'bg-[#272c36]' : 'bg-white'}`} />
+        <span className={`h-1.5 w-5 rounded-sm ${dark ? 'bg-[#232832]' : 'bg-[#e6e9ef]'}`} />
       </div>
       <div className="flex flex-1 gap-1">
-        <div className={`w-3 rounded-sm ${dark ? 'bg-[#272c36]' : 'bg-[#e9ecf1]'}`} />
+        <div className={`w-4 rounded-sm ${dark ? 'bg-[#272c36]' : 'bg-[#e9ecf1]'}`} />
         <div
           className={`flex-1 rounded-sm border p-1.5 ${
             dark ? 'border-[#2c313c] bg-[#171a20]' : 'border-[#e2e5ea] bg-white'
@@ -258,8 +270,7 @@ function WorkbenchTopologyThumb({ layout }: { readonly layout: StudioWorkbenchLa
     return (
       <div className="flex h-16 w-full flex-col gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle p-1.5">
         <div className="flex h-3 items-center gap-1 rounded-sm bg-kumi-surface-hover px-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-kumi-border-strong" />
-          <span className="h-1.5 w-6 rounded-sm bg-kumi-surface" />
+          <span className="h-1.5 w-7 rounded-sm bg-kumi-surface" />
           <span className="h-1.5 w-5 rounded-sm bg-kumi-border/70" />
         </div>
         <div className="flex flex-1 gap-1">
@@ -267,6 +278,7 @@ function WorkbenchTopologyThumb({ layout }: { readonly layout: StudioWorkbenchLa
             <span className="h-1.5 w-full rounded-sm bg-kumi-accent/70" />
             <span className="h-1.5 w-full rounded-sm bg-kumi-border-strong" />
           </div>
+          <div className="w-6 rounded-sm bg-kumi-surface-hover/70" />
           <div className="flex-1 rounded-sm border border-kumi-border bg-kumi-surface" />
         </div>
       </div>
@@ -323,9 +335,7 @@ export function SettingsView(): ReactNode {
       settings.dir !== DEFAULT_STUDIO_SETTINGS.dir ||
       settings.tabCloseButtonVisibility !== DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility ||
       settings.tabContextMenu !== DEFAULT_STUDIO_SETTINGS.tabContextMenu ||
-      settings.tabActionsButton !== DEFAULT_STUDIO_SETTINGS.tabActionsButton ||
       settings.tabEnableDnd !== DEFAULT_STUDIO_SETTINGS.tabEnableDnd ||
-      settings.tabLoadingOverlay !== DEFAULT_STUDIO_SETTINGS.tabLoadingOverlay ||
       settings.viewerDefaultRailDocked !== DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked
     )
   }, [settings])
@@ -340,11 +350,11 @@ export function SettingsView(): ReactNode {
     <div className="flex h-full min-h-0 bg-kumi-surface text-kumi-fg">
       <aside
         aria-label="Settings categories"
-        className="flex w-56 flex-shrink-0 flex-col border-e border-kumi-border bg-kumi-surface-subtle/55 p-3"
+        className="flex w-52 flex-shrink-0 flex-col border-e border-kumi-border bg-kumi-surface-subtle/55 p-3"
       >
         <div className="px-1.5 pb-2.5">
           <h2 className="text-sm font-semibold tracking-tight text-kumi-fg">Settings</h2>
-          <p className="mt-0.5 text-[11px] text-kumi-fg-muted">Kumi Studio preferences</p>
+          <p className="mt-0.5 text-[11px] text-kumi-fg-muted">Workspace preferences</p>
         </div>
 
         <div className="relative mb-3">
@@ -357,8 +367,8 @@ export function SettingsView(): ReactNode {
             type="text"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search settings…"
-            aria-label="Search settings"
+            placeholder="Filter settings…"
+            aria-label="Filter settings"
             className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-8 pe-7 text-xs text-kumi-fg outline-none placeholder:text-kumi-fg-muted focus:border-kumi-accent"
           />
           {searchQuery ? (
@@ -419,14 +429,14 @@ export function SettingsView(): ReactNode {
               No settings match &ldquo;{searchQuery}&rdquo;
             </p>
             <p className="mt-1 text-xs text-kumi-fg-muted">
-              Try searching for theme, workbench, sidebar, tab, or viewer.
+              Try searching for theme, layout, sidebar, shortcuts, or direction.
             </p>
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               className="mt-4 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3 py-1.5 text-xs font-medium text-kumi-fg hover:bg-kumi-surface-hover"
             >
-              Clear search
+              Clear filter
             </button>
           </div>
         ) : (
@@ -441,8 +451,8 @@ export function SettingsView(): ReactNode {
             {visibleCategory === 'appearance' ? (
               <>
                 <SettingsCard
-                  title="Theme Mode"
-                  description="Choose how Kumi surfaces and semantic tokens render across the workbench."
+                  title="Theme"
+                  description="Choose a calm light workspace, low-glare dark mode, or follow your operating system."
                 >
                   <div className="grid grid-cols-3 gap-3 p-4">
                     {(
@@ -480,14 +490,14 @@ export function SettingsView(): ReactNode {
                 </SettingsCard>
 
                 <SettingsCard
-                  title="Accent & Host Integration"
-                  description="Override --kumi-accent via createThemeVariables() or test the shadcn/ui CSS variable bridge."
+                  title="Color & Density"
+                  description="Tune accent emphasis and control spacing across toolbars and tabs."
                 >
                   <SettingsRow
                     title="Accent color"
-                    description="Applied dynamically via @jeryfan/kumi/themes onto KumiProvider."
+                    description="Highlights active navigation indicators, selections, and focus rings."
                     control={
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {STUDIO_ACCENT_PRESETS.map((preset) => {
                           const selected = settings.accentId === preset.id
                           return (
@@ -515,13 +525,17 @@ export function SettingsView(): ReactNode {
                     }
                   />
                   <SettingsRow
-                    title="shadcn/ui CSS Bridge"
-                    description="Mount .kumi-shadcn-bridge so Kumi tokens inherit host --background, --primary, and --border variables."
+                    title="Interface density"
+                    description="Compact reduces chrome height to give more space to split documents."
                     control={
-                      <SettingsToggle
-                        checked={settings.shadcnBridge}
-                        label="Toggle shadcn/ui CSS bridge"
-                        onChange={(next) => updateSettings({ shadcnBridge: next })}
+                      <SegmentedControl<KumiDensity>
+                        ariaLabel="Interface density"
+                        value={settings.density}
+                        options={[
+                          { value: 'comfortable', label: 'Comfortable' },
+                          { value: 'compact', label: 'Compact' }
+                        ]}
+                        onChange={(next) => updateSettings({ density: next })}
                       />
                     }
                   />
@@ -529,26 +543,26 @@ export function SettingsView(): ReactNode {
               </>
             ) : null}
 
-            {visibleCategory === 'workbench' ? (
+            {visibleCategory === 'workspace' ? (
               <>
                 <SettingsCard
-                  title="Shell Topology"
-                  description="Switch live between the two explicit shells exported by @jeryfan/kumi/workbench."
+                  title="Window Layout"
+                  description="Pick between a full-width top tab strip or a full-height left sidebar layout."
                 >
                   <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
                     {(
                       [
                         {
                           value: 'tabbed',
-                          title: 'TabbedWorkbench',
+                          title: 'Top Tabs',
                           description:
-                            'Horizontal-first desktop shell: full-width TopBar with detached pill tabs over Rail + Sidebar + Canvas.'
+                            'Full-width top bar with pill tabs above the explorer and document canvas.'
                         },
                         {
                           value: 'sidebar',
-                          title: 'SidebarWorkbench',
+                          title: 'Sidebar Navigation',
                           description:
-                            'Vertical-first app shell (Linear / Codex style): full-height Rail + Sidebar beside right Canvas.'
+                            'Full-height left navigation rail and explorer beside an inline document header.'
                         }
                       ] as const
                     ).map((option) => {
@@ -582,12 +596,12 @@ export function SettingsView(): ReactNode {
                 </SettingsCard>
 
                 <SettingsCard
-                  title="Canvas & Ergonomics"
-                  description="Control WorkbenchCanvas framing, KumiProvider density, reading direction, and status chrome."
+                  title="Canvas & Reading"
+                  description="Control document framing, bottom status bar, and outline/thumbnail pinning."
                 >
                   <SettingsRow
                     title="Canvas surface"
-                    description="Framed renders an inset elevated sheet inside soft chrome; Flat uses flush hairline borders."
+                    description="Framed floats documents in a soft elevated sheet; Flat uses flush hairline dividers."
                     control={
                       <SegmentedControl<WorkbenchSurface>
                         ariaLabel="Canvas surface"
@@ -601,38 +615,8 @@ export function SettingsView(): ReactNode {
                     }
                   />
                   <SettingsRow
-                    title="Density"
-                    description="Adjusts KumiProvider density token for top bar, rail, tab strip, and toolbars."
-                    control={
-                      <SegmentedControl<KumiDensity>
-                        ariaLabel="Density"
-                        value={settings.density}
-                        options={[
-                          { value: 'comfortable', label: 'Comfortable' },
-                          { value: 'compact', label: 'Compact' }
-                        ]}
-                        onChange={(next) => updateSettings({ density: next })}
-                      />
-                    }
-                  />
-                  <SettingsRow
-                    title="Text direction"
-                    description="Verifies CSS logical properties and RTL keyboard/resize behavior across every component."
-                    control={
-                      <SegmentedControl<KumiDirection>
-                        ariaLabel="Text direction"
-                        value={settings.dir}
-                        options={[
-                          { value: 'ltr', label: 'LTR' },
-                          { value: 'rtl', label: 'RTL' }
-                        ]}
-                        onChange={(next) => updateSettings({ dir: next })}
-                      />
-                    }
-                  />
-                  <SettingsRow
                     title="Show status bar"
-                    description="Display the optional 24px WorkbenchStatusBar footer strip across the bottom edge."
+                    description="Display the slim footer strip showing active path, format, and quick shortcut cues."
                     control={
                       <SettingsToggle
                         checked={settings.showStatusBar}
@@ -641,116 +625,118 @@ export function SettingsView(): ReactNode {
                       />
                     }
                   />
+                  <SettingsRow
+                    title="Pin document outline & thumbnails by default"
+                    description="When off, PDFs and presentations show a quiet left-edge tick strip that opens on hover."
+                    control={
+                      <SettingsToggle
+                        checked={settings.viewerDefaultRailDocked}
+                        label="Pin document outline and thumbnails by default"
+                        onChange={(next) => updateSettings({ viewerDefaultRailDocked: next })}
+                      />
+                    }
+                  />
                 </SettingsCard>
               </>
             ) : null}
 
             {visibleCategory === 'tabs' ? (
-              <SettingsCard
-                title="Tab Strip Behavior"
-                description="Applies live to the workbench top TabBar, IDE Cockpit panes, and TabGroup Lab."
-              >
-                <SettingsRow
-                  title="Close button visibility"
-                  description="auto shows × on the active tab and on hover (VS Code / Chrome style); always, active, or hover override it."
-                  control={
-                    <SegmentedControl<TabCloseButtonVisibility>
-                      ariaLabel="Tab close button visibility"
-                      value={settings.tabCloseButtonVisibility}
-                      options={[
-                        { value: 'auto', label: 'Auto' },
-                        { value: 'always', label: 'Always' },
-                        { value: 'active', label: 'Active' },
-                        { value: 'hover', label: 'Hover' }
-                      ]}
-                      onChange={(next) => updateSettings({ tabCloseButtonVisibility: next })}
-                    />
-                  }
-                />
-                <SettingsRow
-                  title="Tab context menu"
-                  description="Enable right-click context menu on tab items (never intercepts TabViewport content)."
-                  control={
-                    <SettingsToggle
-                      checked={settings.tabContextMenu}
-                      label="Enable tab context menu"
-                      onChange={(next) => updateSettings({ tabContextMenu: next })}
-                    />
-                  }
-                />
-                <SettingsRow
-                  title="Trailing actions button"
-                  description="Controls when the trailing ⋯ overflow menu button appears at the end of a TabBar."
-                  control={
-                    <SegmentedControl<TabActionsButtonMode>
-                      ariaLabel="Tab actions button mode"
-                      value={settings.tabActionsButton}
-                      options={[
-                        { value: 'auto', label: 'Auto' },
-                        { value: 'always', label: 'Always' },
-                        { value: 'never', label: 'Never' }
-                      ]}
-                      onChange={(next) => updateSettings({ tabActionsButton: next })}
-                    />
-                  }
-                />
-                <SettingsRow
-                  title="Drag-and-drop reordering"
-                  description="Use SortableTabBar (@jeryfan/kumi/tab-group/dnd) to reorder tabs via pointer or keyboard."
-                  control={
-                    <SettingsToggle
-                      checked={settings.tabEnableDnd}
-                      label="Enable tab drag-and-drop"
-                      onChange={(next) => updateSettings({ tabEnableDnd: next })}
-                    />
-                  }
-                />
-                <SettingsRow
-                  title="Loading overlay in TabGroup Lab"
-                  description="Show explicit delayed loading overlay + sibling inert state when a tab enters status='loading'."
-                  control={
-                    <SettingsToggle
-                      checked={settings.tabLoadingOverlay}
-                      label="Enable tab loading overlay"
-                      onChange={(next) => updateSettings({ tabLoadingOverlay: next })}
-                    />
-                  }
-                />
-              </SettingsCard>
+              <>
+                <SettingsCard
+                  title="Tab Strip"
+                  description="Customize how tabs reveal close controls, context menus, and drag reordering."
+                >
+                  <SettingsRow
+                    title="Close button style"
+                    description="Auto keeps the active tab closable and reveals × on hover for inactive tabs."
+                    control={
+                      <SegmentedControl<TabCloseButtonVisibility>
+                        ariaLabel="Tab close button style"
+                        value={settings.tabCloseButtonVisibility}
+                        options={[
+                          { value: 'auto', label: 'Auto' },
+                          { value: 'always', label: 'Always' },
+                          { value: 'active', label: 'Active' },
+                          { value: 'hover', label: 'Hover' }
+                        ]}
+                        onChange={(next) => updateSettings({ tabCloseButtonVisibility: next })}
+                      />
+                    }
+                  />
+                  <SettingsRow
+                    title="Tab right-click menu"
+                    description="Enable Pin, Duplicate, Close Others, and Close to Right from tab right-clicks."
+                    control={
+                      <SettingsToggle
+                        checked={settings.tabContextMenu}
+                        label="Enable tab right-click menu"
+                        onChange={(next) => updateSettings({ tabContextMenu: next })}
+                      />
+                    }
+                  />
+                  <SettingsRow
+                    title="Drag-and-drop tab reordering"
+                    description="Reorder tabs, transfer them across split panes, or tear a tab out into a new split."
+                    control={
+                      <SettingsToggle
+                        checked={settings.tabEnableDnd}
+                        label="Enable drag-and-drop tab reordering"
+                        onChange={(next) => updateSettings({ tabEnableDnd: next })}
+                      />
+                    }
+                  />
+                </SettingsCard>
+
+                <SettingsCard
+                  title="Keyboard Shortcuts"
+                  description="Use Ctrl instead of ⌘ on Windows and Linux."
+                >
+                  <div className="grid grid-cols-1 divide-y divide-kumi-border sm:grid-cols-2 sm:divide-y-0">
+                    {KEYBOARD_SHORTCUTS.map((item) => (
+                      <div
+                        key={item.keys}
+                        className="flex items-center justify-between gap-3 border-kumi-border px-4 py-2.5 sm:border-b sm:odd:border-e"
+                      >
+                        <span className="text-xs text-kumi-fg-muted">{item.description}</span>
+                        <kbd className="flex-shrink-0 rounded border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-kumi-fg">
+                          {item.keys}
+                        </kbd>
+                      </div>
+                    ))}
+                  </div>
+                </SettingsCard>
+              </>
             ) : null}
 
-            {visibleCategory === 'viewer' ? (
+            {visibleCategory === 'advanced' ? (
               <SettingsCard
-                title="FileViewer Defaults"
-                description="Shared preferences for standalone FileViewer tabs, Finder Workspace, and IDE Cockpit."
+                title="Localization & Host Styling"
+                description="Additional workspace rendering options for RTL layouts and external CSS variable bridges."
               >
                 <SettingsRow
-                  title="Pin thumbnail rail open by default"
-                  description="When off, PDF and PPTX show a minimalist left-edge tick strip that reveals thumbnails on hover or click."
+                  title="Reading direction"
+                  description="Switch between Left-to-Right (LTR) and Right-to-Left (RTL) interface flow."
                   control={
-                    <SettingsToggle
-                      checked={settings.viewerDefaultRailDocked}
-                      label="Pin thumbnail rail open by default"
-                      onChange={(next) => updateSettings({ viewerDefaultRailDocked: next })}
+                    <SegmentedControl<KumiDirection>
+                      ariaLabel="Reading direction"
+                      value={settings.dir}
+                      options={[
+                        { value: 'ltr', label: 'LTR' },
+                        { value: 'rtl', label: 'RTL' }
+                      ]}
+                      onChange={(next) => updateSettings({ dir: next })}
                     />
                   }
                 />
                 <SettingsRow
-                  title="Registered format plugins"
-                  description="All optional peer plugins loaded dynamically in Kumi Studio."
+                  title="Host CSS variable bridge"
+                  description="Apply .kumi-shadcn-bridge so workspace surfaces inherit host CSS palette tokens."
                   control={
-                    <div className="flex flex-wrap justify-end gap-1">
-                      {['PDF', 'PPTX', 'XLSX', 'DOCX', 'MD', 'Mermaid', 'Notebook', 'ZIP'].map(
-                        (fmt) => (
-                          <span
-                            key={fmt}
-                            className="rounded border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-kumi-fg-muted"
-                          >
-                            {fmt}
-                          </span>
-                        )
-                      )}
-                    </div>
+                    <SettingsToggle
+                      checked={settings.shadcnBridge}
+                      label="Toggle host CSS variable bridge"
+                      onChange={(next) => updateSettings({ shadcnBridge: next })}
+                    />
                   }
                 />
               </SettingsCard>
