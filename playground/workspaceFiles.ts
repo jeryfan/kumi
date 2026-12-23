@@ -20,7 +20,14 @@ import {
   buildKumiXlsxBytes
 } from './officeFixtures.js'
 
-export type WorkspaceFolderId = 'notes' | 'documents' | 'data' | 'diagrams' | 'bundle' | 'imported'
+export type WorkspaceFolderId =
+  | 'code'
+  | 'notes'
+  | 'documents'
+  | 'data'
+  | 'diagrams'
+  | 'bundle'
+  | 'imported'
 
 export interface WorkspaceFolderMeta {
   readonly id: WorkspaceFolderId
@@ -45,6 +52,7 @@ export interface WorkspaceSearchHit {
 }
 
 export const WORKSPACE_FOLDERS: readonly WorkspaceFolderMeta[] = [
+  { id: 'code', label: 'src' },
   { id: 'notes', label: 'Notes' },
   { id: 'documents', label: 'Documents' },
   { id: 'data', label: 'Data' },
@@ -315,6 +323,107 @@ export function extractExtension(filename: string): string {
   return filename.slice(dot + 1).toLowerCase()
 }
 
+const SAMPLE_LAYOUT_TS = `// Binary split-tree layout reconciliation for Kumi multi-pane workspaces.
+export type SplitDirection = 'horizontal' | 'vertical'
+
+export interface PanelLeafNode {
+  readonly kind: 'leaf'
+  readonly id: string
+  readonly itemIds: readonly string[]
+  readonly activeItemId: string
+}
+
+export interface PanelBranchNode {
+  readonly kind: 'branch'
+  readonly id: string
+  readonly direction: SplitDirection
+  readonly sizes: readonly number[]
+  readonly children: readonly PanelNode[]
+}
+
+export type PanelNode = PanelLeafNode | PanelBranchNode
+
+export function equalizeBranchSizes(count: number): readonly number[] {
+  if (count <= 0) return []
+  const base = Math.floor((100 / count) * 100) / 100
+  const sizes = Array.from({ length: count }, () => base)
+  const remainder = Number((100 - base * count).toFixed(2))
+  sizes[count - 1] = Number((base + remainder).toFixed(2))
+  return sizes
+}
+
+export function findLeafByItemId(root: PanelNode, itemId: string): PanelLeafNode | null {
+  if (root.kind === 'leaf') {
+    return root.itemIds.includes(itemId) ? root : null
+  }
+  for (const child of root.children) {
+    const match = findLeafByItemId(child, itemId)
+    if (match) return match
+  }
+  return null
+}
+`
+
+const SAMPLE_TOKENS_CSS = `/* Semantic design tokens shared across all Kumi workspaces */
+:root {
+  --kumi-surface: #ffffff;
+  --kumi-surface-subtle: #f6f8fa;
+  --kumi-surface-elevated: #ffffff;
+  --kumi-fg: #181a1f;
+  --kumi-fg-muted: #5c6370;
+  --kumi-border: rgba(24, 26, 31, 0.1);
+  --kumi-accent: #4b718a;
+  --kumi-ring: #4b718a;
+  --kumi-radius-md: 8px;
+  --kumi-radius-lg: 12px;
+}
+
+[data-theme='dark'] {
+  --kumi-surface: #15171b;
+  --kumi-surface-subtle: #111317;
+  --kumi-surface-elevated: #1c1f25;
+  --kumi-fg: #eef0f4;
+  --kumi-fg-muted: #8b919c;
+  --kumi-border: rgba(255, 255, 255, 0.1);
+  --kumi-accent: #7ba3be;
+  --kumi-ring: #7ba3be;
+}
+`
+
+export const DESIGN_SPEC_CONTENT = `# Visual Language & Interaction Spec
+
+Principles governing surfaces, elevation, typography, and keyboard ergonomics across desktop and web products.
+
+## Elevation Hierarchy
+
+- **Canvas (\`flat\`)**: Recessed reading background for full-bleed editors and side-by-side documents.
+- **Card (\`shadow="md"\`)**: Subtle floating lift for dashboard summaries, embedded notes, and Task View window cards.
+- **Floating Overlay (\`shadow="lg"\`)**: High-contrast layered depth for pop-out multi-tab windows and resizable group panels.
+
+## Focus & Contrast Policy
+
+1. Interactive focus rings bind exclusively to \`--kumi-ring\` (never pure black borders on light surfaces).
+2. Text inputs and search fields transition cleanly to a soft halo ring rather than thick outer outlines.
+3. All dropdown and context menus align icon rails automatically so labels sit on a single vertical axis.
+`
+
+export const WEEKLY_SYNC_CONTENT = `# Weekly Product & Engineering Sync
+
+**Date:** Week 14 · **Facilitator:** Lin Chen · **Status:** Live Notes
+
+## Agenda
+
+1. Finalize multi-workspace routing & Task View overview cards
+2. Review Series A slide deck and Q2 financial projections in Deal Room
+3. Validate sub-window multi-tab ergonomics in Team Chat
+
+## Action Items
+
+- [x] Verify horizontal tab scroll arrows (\`<\` / \`>\`) with 10+ open tabs
+- [x] Ship smart \`moreActionsButton="auto"\` hiding duplicate panel menus
+- [ ] Collect design sign-off on Celadon Breeze & Glacier Rose dark polarity
+`
+
 export function createInitialWorkspaceFiles(): readonly WorkspaceFile[] {
   return [
     {
@@ -515,6 +624,69 @@ export function createInitialWorkspaceFiles(): readonly WorkspaceFile[] {
         source: { kind: 'text', text: SAMPLE_HTML }
       }
     },
+    {
+      id: 'file-layout-engine',
+      name: 'layoutEngine.ts',
+      folder: 'code',
+      extension: 'ts',
+      mimeType: 'text/typescript',
+      searchableText: SAMPLE_LAYOUT_TS,
+      resource: {
+        id: 'file-layout-engine',
+        name: 'layoutEngine.ts',
+        mimeType: 'text/typescript',
+        extension: 'ts',
+        source: { kind: 'text', text: SAMPLE_LAYOUT_TS }
+      }
+    },
+    {
+      id: 'file-theme-tokens',
+      name: 'themeTokens.css',
+      folder: 'code',
+      extension: 'css',
+      mimeType: 'text/css',
+      searchableText: SAMPLE_TOKENS_CSS,
+      resource: {
+        id: 'file-theme-tokens',
+        name: 'themeTokens.css',
+        mimeType: 'text/css',
+        extension: 'css',
+        source: { kind: 'text', text: SAMPLE_TOKENS_CSS }
+      }
+    },
+    {
+      id: 'file-design-spec',
+      name: 'Design Spec.md',
+      folder: 'notes',
+      extension: 'md',
+      mimeType: 'text/markdown',
+      editable: true,
+      searchableText: DESIGN_SPEC_CONTENT,
+      resource: {
+        id: 'file-design-spec',
+        name: 'Design Spec.md',
+        mimeType: 'text/markdown',
+        extension: 'md',
+        source: { kind: 'text', text: DESIGN_SPEC_CONTENT }
+      }
+    },
+    {
+      id: 'file-weekly-sync',
+      name: 'Weekly Sync.md',
+      folder: 'notes',
+      extension: 'md',
+      mimeType: 'text/markdown',
+      editable: true,
+      searchableText: WEEKLY_SYNC_CONTENT,
+      resource: {
+        id: 'file-weekly-sync',
+        name: 'Weekly Sync.md',
+        mimeType: 'text/markdown',
+        extension: 'md',
+        source: { kind: 'text', text: WEEKLY_SYNC_CONTENT }
+      }
+    },
+
     {
       id: 'file-kumi-config',
       name: 'kumi.config.json',

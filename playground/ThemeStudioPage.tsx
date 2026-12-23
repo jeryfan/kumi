@@ -8,9 +8,35 @@ import {
   type KumiThemePreset
 } from '@jeryfan/kumi/themes'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
-import { Check, Copy, Monitor, Moon, Palette, RotateCcw, Sparkles, Sun } from 'lucide-react'
+import {
+  Check,
+  Copy,
+  Monitor,
+  Moon,
+  Palette,
+  Pipette,
+  RotateCcw,
+  Sparkles,
+  Sun
+} from 'lucide-react'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { useStudioSettings, type PlaygroundThemeMode } from './studioSettings.js'
+import {
+  getContrastAccentFg,
+  isValidHexColor,
+  useStudioSettings,
+  type PlaygroundThemeMode
+} from './studioSettings.js'
+
+const CUSTOM_COLOR_SWATCHES = [
+  { label: 'Steel Slate', hex: '#4b718a' },
+  { label: 'Indigo', hex: '#4f46e5' },
+  { label: 'Emerald', hex: '#0d9488' },
+  { label: 'Sage', hex: '#4f6d58' },
+  { label: 'Plum', hex: '#7c5295' },
+  { label: 'Terracotta', hex: '#b45309' },
+  { label: 'Rosewood', hex: '#be123c' },
+  { label: 'Ocean', hex: '#0284c7' }
+] as const
 
 function SettingToggleRow({
   title,
@@ -142,26 +168,56 @@ function PresetCard({
 export function ThemeStudioPage(): ReactNode {
   const { settings, resolvedTheme, updateSettings, resetSettings } = useStudioSettings()
   const [copiedCode, setCopiedCode] = useState(false)
+  const [hexDraft, setHexDraft] = useState<string | null>(null)
 
   const activePreset = getThemePreset(settings.themePreset)
+  const activePresetRing =
+    (resolvedTheme === 'dark' ? activePreset.dark.ring : activePreset.light.ring) ??
+    (resolvedTheme === 'dark' ? '#7ba3be' : '#4b718a')
+  const effectivePickerHex = settings.customAccentColor ?? activePresetRing
+  const hexInputValue = hexDraft ?? effectivePickerHex
 
   const snippet = useMemo(() => {
-    const presetLine =
-      settings.themePreset === 'neutral'
-        ? `// Studio Neutral is built into @jeryfan/kumi/styles.css — pass getThemePresetVariables() for Tender Silk palettes.`
-        : `const themeVars = getThemePresetVariables('${settings.themePreset}', '${resolvedTheme}')`
-    const styleProp = settings.themePreset === 'neutral' ? '' : ' style={themeVars}'
+    const hasPreset = settings.themePreset !== 'neutral'
+    const hasCustom = Boolean(settings.customAccentColor)
+    const themeImports: string[] = []
+    if (hasPreset) themeImports.push('getThemePresetVariables')
+    if (hasCustom) themeImports.push('createThemeVariables')
+
+    const varLines: string[] = []
+    if (hasPreset && hasCustom && settings.customAccentColor) {
+      varLines.push(
+        `const themeVars = {`,
+        `  ...getThemePresetVariables('${settings.themePreset}', '${resolvedTheme}'),`,
+        `  ...createThemeVariables({ accent: '${settings.customAccentColor}', accentFg: '${getContrastAccentFg(settings.customAccentColor)}', ring: '${settings.customAccentColor}' })`,
+        `}`
+      )
+    } else if (hasPreset) {
+      varLines.push(
+        `const themeVars = getThemePresetVariables('${settings.themePreset}', '${resolvedTheme}')`
+      )
+    } else if (hasCustom && settings.customAccentColor) {
+      varLines.push(
+        `const themeVars = createThemeVariables({ accent: '${settings.customAccentColor}', accentFg: '${getContrastAccentFg(settings.customAccentColor)}', ring: '${settings.customAccentColor}' })`
+      )
+    } else {
+      varLines.push(
+        `// Studio Neutral is built into @jeryfan/kumi/styles.css — pass getThemePresetVariables() or createThemeVariables() to customize.`
+      )
+    }
+
+    const styleProp = hasPreset || hasCustom ? ' style={themeVars}' : ''
     const densityProp = settings.density !== 'comfortable' ? ` density="${settings.density}"` : ''
     const dirProp = settings.dir !== 'ltr' ? ` dir="${settings.dir}"` : ''
     const bridgeProp = settings.shadcnBridge ? ' className="kumi-shadcn-bridge"' : ''
 
     return [
       `import { KumiProvider } from '@jeryfan/kumi'`,
-      ...(settings.themePreset !== 'neutral'
-        ? [`import { getThemePresetVariables } from '@jeryfan/kumi/themes'`]
+      ...(themeImports.length > 0
+        ? [`import { ${themeImports.join(', ')} } from '@jeryfan/kumi/themes'`]
         : []),
       '',
-      presetLine,
+      ...varLines,
       '',
       `export function App() {`,
       `  return (`,
@@ -171,7 +227,14 @@ export function ThemeStudioPage(): ReactNode {
       `  )`,
       `}`
     ].join('\n')
-  }, [resolvedTheme, settings.density, settings.dir, settings.shadcnBridge, settings.themePreset])
+  }, [
+    resolvedTheme,
+    settings.customAccentColor,
+    settings.density,
+    settings.dir,
+    settings.shadcnBridge,
+    settings.themePreset
+  ])
 
   const handleCopySnippet = useCallback(() => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -311,9 +374,122 @@ export function ThemeStudioPage(): ReactNode {
                 preset={KUMI_THEME_PRESETS[presetId]}
                 resolvedTheme={resolvedTheme}
                 selected={settings.themePreset === presetId}
-                onSelect={() => updateSettings({ themePreset: presetId })}
+                onSelect={() => {
+                  setHexDraft(null)
+                  updateSettings({ themePreset: presetId, customAccentColor: null })
+                }}
               />
             ))}
+          </div>
+
+          {/* Custom Accent & Focus Color Picker */}
+          <div className="rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-ring/12 text-kumi-ring">
+                  <Pipette size={15} />
+                </span>
+                <div>
+                  <div className="text-xs font-semibold text-kumi-fg">
+                    Custom Accent &amp; Focus Color
+                  </div>
+                  <div className="text-[11px] text-kumi-fg-muted">
+                    Pick any hex color to override{' '}
+                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
+                      --kumi-accent
+                    </code>{' '}
+                    and{' '}
+                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
+                      --kumi-ring
+                    </code>{' '}
+                    via{' '}
+                    <code className="rounded bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10.5px]">
+                      createThemeVariables()
+                    </code>
+                    .
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/60 px-2 text-xs text-kumi-fg transition-colors hover:border-kumi-border-strong">
+                  <input
+                    type="color"
+                    aria-label="Pick custom accent and focus color"
+                    value={effectivePickerHex}
+                    onChange={(event) => {
+                      const nextHex = event.target.value.toLowerCase()
+                      setHexDraft(null)
+                      updateSettings({ customAccentColor: nextHex })
+                    }}
+                    className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                  />
+                  <span className="text-[11px] font-medium text-kumi-fg-muted">Picker</span>
+                </label>
+
+                <input
+                  type="text"
+                  aria-label="Custom accent hex color"
+                  value={hexInputValue}
+                  maxLength={7}
+                  onChange={(event) => {
+                    const next = event.target.value.trim()
+                    setHexDraft(next)
+                    if (isValidHexColor(next)) {
+                      updateSettings({ customAccentColor: next.toLowerCase() })
+                    }
+                  }}
+                  onBlur={() => setHexDraft(null)}
+                  placeholder="#4b718a"
+                  className="h-8 w-[92px] rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 font-mono text-xs text-kumi-fg outline-none transition-colors focus:border-kumi-ring"
+                />
+
+                {settings.customAccentColor ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHexDraft(null)
+                      updateSettings({ customAccentColor: null })
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Use Preset</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-kumi-border/70 pt-3">
+              <span className="me-1 text-[11px] text-kumi-fg-muted">Quick tones:</span>
+              {CUSTOM_COLOR_SWATCHES.map((swatch) => {
+                const isSelected = settings.customAccentColor === swatch.hex
+                return (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    title={`${swatch.label} (${swatch.hex})`}
+                    aria-label={`Apply ${swatch.label} (${swatch.hex})`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setHexDraft(null)
+                      updateSettings({ customAccentColor: swatch.hex })
+                    }}
+                    className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium transition-colors ${
+                      isSelected
+                        ? 'border-kumi-ring/65 bg-kumi-ring/10 text-kumi-fg'
+                        : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: swatch.hex }}
+                    />
+                    <span>{swatch.label}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </section>
 

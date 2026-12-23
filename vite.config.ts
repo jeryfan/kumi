@@ -108,6 +108,18 @@ export default defineConfig(({ command, mode }) => {
                 { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/ },
                 { name: 'vendor-docx', test: /node_modules[\\/](?:docx-preview|jszip)[\\/]/ },
                 { name: 'vendor-mermaid', test: /node_modules[\\/]mermaid[\\/]/ },
+                {
+                  name: 'vendor-mermaid-core',
+                  test: /node_modules[\\/]@mermaid-js[\\/]core[\\/]/
+                },
+                {
+                  name: 'vendor-mermaid-shared',
+                  test: /node_modules[\\/]@mermaid-js[\\/](?:shared|mermaid-base)[\\/]/
+                },
+                {
+                  name: 'vendor-mermaid-flowchart',
+                  test: /node_modules[\\/]@mermaid-js[\\/]diagram-flowchart[\\/]/
+                },
                 { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ },
                 {
                   name: 'kumi-shell',

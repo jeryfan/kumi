@@ -404,7 +404,7 @@ export function PopoutTabWindow({
 
   const tabBarProps = {
     variant: 'pill' as const,
-    overflowMode: 'shrink' as const,
+    overflowMode: 'scroll' as const,
     closeButtonVisibility,
     contextMenu,
     newTabMenuItems
