@@ -44,7 +44,8 @@
     scroll-margin-top: 16px;
   }
 
-  .kumi-markdown-prose > :first-child {
+  .kumi-markdown-prose > :first-child,
+  .kumi-markdown-prose > :first-child > :first-child {
     margin-top: 0;
   }
 

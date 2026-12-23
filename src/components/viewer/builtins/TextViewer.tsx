@@ -144,7 +144,7 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
     if (activeMark && typeof activeMark.scrollIntoView === 'function') {
       activeMark.scrollIntoView({ block: 'nearest' })
     }
-  }, [clampedMatchIndex, matches.length])
+  }, [clampedMatchIndex, matches])
 
   const language = inferCodeLanguage(resource.name, resource.extension)
   const highlightedLines = useMemo(() => {

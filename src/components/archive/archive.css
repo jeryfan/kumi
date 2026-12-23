@@ -18,7 +18,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 12px;
+    min-height: 38px;
+    padding: 4px 10px;
     border-bottom: 1px solid var(--kumi-border);
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
     flex-shrink: 0;
@@ -106,6 +107,12 @@
     background: transparent;
     color: inherit;
     cursor: pointer;
+    outline: none;
+  }
+
+  .kumi-archive-alert-close:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1px;
   }
 
   .kumi-archive-tree {
@@ -153,7 +160,13 @@
     letter-spacing: -0.004em;
     text-align: start;
     cursor: pointer;
+    outline: none;
     transition: background-color 80ms ease;
+  }
+
+  .kumi-archive-row-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1.5px;
   }
 
   .kumi-archive-row-btn:hover:not(:disabled) {

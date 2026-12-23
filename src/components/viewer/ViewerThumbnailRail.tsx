@@ -45,6 +45,7 @@ export function ViewerThumbnailRail({
   className
 }: ViewerThumbnailRailProps): ReactNode {
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const pendingFocusPageRef = useRef<number | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
 
@@ -103,6 +104,18 @@ export function ViewerThumbnailRail({
     }
   }, [items, overscan, safeItemHeight, scrollTop, viewportHeight])
 
+  useEffect(() => {
+    const targetPage = pendingFocusPageRef.current
+    if (targetPage === null) return
+    const btn = scrollRef.current?.querySelector<HTMLButtonElement>(
+      `button[data-page="${targetPage}"]`
+    )
+    if (btn) {
+      pendingFocusPageRef.current = null
+      btn.focus()
+    }
+  }, [activePage, visibleItems])
+
   const handleScroll = (event: ReactUIEvent<HTMLDivElement>) => {
     setScrollTop(event.currentTarget.scrollTop)
   }
@@ -110,15 +123,20 @@ export function ViewerThumbnailRail({
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (items.length === 0) return
     const currentIdx = items.findIndex((item) => item.pageNumber === activePage)
+    let target = undefined
     if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      const next = items[Math.min(items.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)]
-      if (next) onSelectPage(next.pageNumber)
+      target = items[Math.min(items.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)]
     } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      const prev = items[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)]
-      if (prev) onSelectPage(prev.pageNumber)
+      target = items[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)]
+    } else if (event.key === 'Home') {
+      target = items[0]
+    } else if (event.key === 'End') {
+      target = items[items.length - 1]
     }
+    if (!target) return
+    event.preventDefault()
+    pendingFocusPageRef.current = target.pageNumber
+    onSelectPage(target.pageNumber)
   }
 
   return (

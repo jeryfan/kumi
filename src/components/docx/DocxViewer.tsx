@@ -1,6 +1,8 @@
 // DOCX viewer running streaming ZIP preflight/sanitization, Shadow DOM docx-preview style isolation, zoom, and in-shadow find.
 import { renderAsync } from 'docx-preview'
+import { X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -8,7 +10,6 @@ import {
   FileViewer,
   isAbortError,
   isSafeViewerUrl,
-  LightboxOverlay,
   readSourceAsBytes,
   useViewerFindMatch,
   useViewerStageControls,
@@ -189,6 +190,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   const stageControls = useViewerStageControls()
 
   const shadowHostRef = useRef<HTMLDivElement | null>(null)
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null)
   const containersRef = useRef<ShadowContainers | null>(null)
   const marksRef = useRef<HTMLElement[]>([])
 
@@ -320,6 +322,25 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
 
   useViewerStatus(status, loadError)
 
+  // Measure Fit width / Fit page against the scrollable viewport instead of the max-content ZoomableStage.
+  useEffect(() => {
+    if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
+      return
+    }
+    const viewport = scrollViewportRef.current
+    const host = shadowHostRef.current
+    if (!viewport || !host) return
+    const availW = viewport.clientWidth - 32
+    const availH = viewport.clientHeight - 32
+    const naturalW = host.offsetWidth
+    const naturalH = host.offsetHeight
+    if (availW <= 0 || availH <= 0 || naturalW <= 0 || naturalH <= 0) return
+    const ratioW = availW / naturalW
+    const ratioH = availH / naturalH
+    const targetZoom = stageControls.fitMode === 'width' ? ratioW : Math.min(ratioW, ratioH)
+    setZoom(targetZoom)
+  }, [setZoom, stageControls.fitMode, stageControls.fitRequestKey, state.renderVersion])
+
   // Highlight matching substrings inside the ShadowRoot body container when findQuery changes.
   useEffect(() => {
     const containers = containersRef.current
@@ -367,7 +388,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
         mark.removeAttribute('data-active')
       }
     }
-  }, [clampedMatchIdx, matchCount])
+  }, [clampedMatchIdx, findCaseSensitive, findQuery, matchCount, state.renderVersion, status])
 
   const handleNextMatch = useCallback(() => {
     if (matchCount === 0) return
@@ -393,13 +414,14 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   return (
     <div data-slot="docx-viewer" className={cx(!unstyled && 'kumi-docx-viewer') || undefined}>
       <div
+        ref={scrollViewportRef}
         data-slot="docx-scroll-viewport"
         className={cx(!unstyled && 'kumi-docx-scroll-viewport') || undefined}
       >
         <ZoomableStage
           zoom={zoom}
           onZoomChange={setZoom}
-          fitMode={stageControls.fitMode}
+          fitMode="none"
           fitRequestKey={stageControls.fitRequestKey}
           pannable={false}
           unstyled={unstyled}
@@ -413,23 +435,42 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
         </ZoomableStage>
       </div>
 
-      <LightboxOverlay
+      <ModalOverlayAdapter
         open={stageControls.fullscreenOpen}
         onOpenChange={stageControls.setFullscreenOpen}
         title={resource.name}
-        zoom={zoom}
-        onZoomChange={setZoom}
-        labels={labels}
         unstyled={unstyled}
+        popupClassName={cx(!unstyled && 'kumi-docx-modal-popup') || undefined}
+        viewportClassName={cx(!unstyled && 'kumi-lightbox-viewport') || undefined}
       >
-        {stageControls.fullscreenOpen && isCurrent && status === 'ready' ? (
-          <DocxShadowMirror
-            styleHtml={state.styleHtml}
-            bodyHtml={state.bodyHtml}
+        <div
+          data-slot="docx-fullscreen-header"
+          className={cx(!unstyled && 'kumi-lightbox-header') || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>
+            {resource.name}
+          </span>
+          <IconButtonAdapter
+            label={labels.exitFullscreen}
+            icon={<X size={15} />}
             unstyled={unstyled}
+            onClick={() => {
+              stageControls.setFullscreenOpen(false)
+            }}
           />
-        ) : null}
-      </LightboxOverlay>
+        </div>
+        <div className={cx(!unstyled && 'kumi-docx-fullscreen-body') || undefined}>
+          <div className={cx(!unstyled && 'kumi-docx-scroll-viewport') || undefined}>
+            {stageControls.fullscreenOpen && isCurrent && status === 'ready' ? (
+              <DocxShadowMirror
+                styleHtml={state.styleHtml}
+                bodyHtml={state.bodyHtml}
+                unstyled={unstyled}
+              />
+            ) : null}
+          </div>
+        </div>
+      </ModalOverlayAdapter>
     </div>
   )
 }

@@ -106,7 +106,7 @@ const COL_HEADER_HEIGHT = 30
 const FALLBACK_VIEWPORT_HEIGHT = 480
 const FALLBACK_VIEWPORT_WIDTH = 900
 const MIN_SPREADSHEET_ZOOM = 0.25
-const MAX_SPREADSHEET_ZOOM = 4.0
+const MAX_SPREADSHEET_ZOOM = 5
 const WHEEL_ZOOM_STEP = 0.1
 const MAX_COPY_CELLS = 10_000
 const MAX_SUM_CELLS = 50_000
@@ -461,6 +461,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
+      stageControls.setFitMode('none')
       const direction = event.deltaY < 0 ? 1 : -1
       const nextZoom = clamp(
         Math.round((zoomRef.current + direction * WHEEL_ZOOM_STEP) * 100) / 100,
@@ -473,7 +474,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return () => {
       el.removeEventListener('wheel', onWheel)
     }
-  }, [setZoom, stageControls.fullscreenOpen, workbook])
+  }, [setZoom, stageControls.fullscreenOpen, stageControls.setFitMode, workbook])
 
   useIsomorphicLayoutEffect(() => {
     const viewport = viewportRef.current
@@ -1474,7 +1475,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           </span>
           <IconButtonAdapter
             label={labels.exitFullscreen}
-            icon={<X size={16} />}
+            icon={<X size={15} />}
             unstyled={unstyled}
             onClick={() => {
               stageControls.setFullscreenOpen(false)

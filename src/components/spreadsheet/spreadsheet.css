@@ -139,6 +139,10 @@
     user-select: none;
   }
 
+  .kumi-spreadsheet-viewport:focus-visible {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 58%, transparent);
+  }
+
   .kumi-spreadsheet-canvas {
     position: relative;
     background-color: var(--kumi-surface);
@@ -174,6 +178,11 @@
     background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface-subtle));
   }
 
+  .kumi-spreadsheet-corner:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1.5px;
+  }
+
   .kumi-spreadsheet-col-header {
     position: absolute;
     top: 0;
@@ -200,7 +209,7 @@
   }
 
   .kumi-spreadsheet-col-header:hover {
-    background-color: var(--kumi-surface-hover);
+    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--kumi-surface-subtle));
   }
 
   .kumi-spreadsheet-col-header[data-selected] {
@@ -237,7 +246,7 @@
   }
 
   .kumi-spreadsheet-row-header:hover {
-    background-color: var(--kumi-surface-hover);
+    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--kumi-surface-subtle));
   }
 
   .kumi-spreadsheet-row-header[data-selected] {
@@ -375,6 +384,11 @@
   .kumi-spreadsheet-tab:hover {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
+  }
+
+  .kumi-spreadsheet-tab:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1px;
   }
 
   .kumi-spreadsheet-tab[data-active] {

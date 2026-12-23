@@ -160,6 +160,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   )
 
   const articleRef = useRef<HTMLDivElement | null>(null)
+  const sourceRef = useRef<HTMLDivElement | null>(null)
   const pendingHeadingIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -278,6 +279,34 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     scrollToHeadingElement(root, pendingId)
   }, [parsed, viewMode])
 
+  // Apply and clean up DOM TreeWalker find highlights without mutating sanitized HTML strings.
+  useEffect(() => {
+    if (!isCurrent || loadError || findQuery.length === 0) return
+    const container = viewMode === 'source' ? sourceRef.current : articleRef.current
+    if (!container) return
+    const marks = highlightTextNodes(container, findQuery, findCaseSensitive, unstyled)
+    return () => {
+      clearHighlightMarks(marks)
+    }
+  }, [findCaseSensitive, findQuery, isCurrent, loadError, parsed, unstyled, viewMode])
+
+  useEffect(() => {
+    if (!isCurrent || loadError || findQuery.length === 0) return
+    const container = viewMode === 'source' ? sourceRef.current : articleRef.current
+    if (!container) return
+    const marks = container.querySelectorAll<HTMLElement>('mark[data-kumi-find]')
+    marks.forEach((mark, idx) => {
+      if (idx === clampedMatchIdx) {
+        mark.setAttribute('data-active', '')
+        if (typeof mark.scrollIntoView === 'function') {
+          mark.scrollIntoView({ block: 'nearest' })
+        }
+      } else {
+        mark.removeAttribute('data-active')
+      }
+    })
+  }, [clampedMatchIdx, findCaseSensitive, findQuery, isCurrent, loadError, parsed, viewMode])
+
   const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
   const activeOutlineIndex = useMemo(() => {
     if (!activeHeadingId) return 1
@@ -309,6 +338,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
 
       {viewMode === 'source' ? (
         <div
+          ref={sourceRef}
           data-slot="markdown-source"
           className={cx(!unstyled && 'kumi-markdown-source') || undefined}
         >
@@ -743,4 +773,79 @@ function collectFlatOutlineIds(items: readonly ViewerOutlineItem[]): readonly st
   }
   visit(items)
   return ids
+}
+
+function highlightTextNodes(
+  container: HTMLElement,
+  query: string,
+  caseSensitive: boolean,
+  unstyled: boolean
+): HTMLElement[] {
+  if (query.length === 0 || typeof document.createTreeWalker !== 'function') {
+    return []
+  }
+  const needle = caseSensitive ? query : query.toLowerCase()
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent) return NodeFilter.FILTER_REJECT
+      const tag = parent.tagName
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'MARK') {
+        return NodeFilter.FILTER_REJECT
+      }
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+
+  const textNodes: Text[] = []
+  let current = walker.nextNode()
+  while (current) {
+    if (current instanceof Text && current.data.length > 0) {
+      textNodes.push(current)
+    }
+    current = walker.nextNode()
+  }
+
+  const createdMarks: HTMLElement[] = []
+  for (const node of textNodes) {
+    const text = node.data
+    const haystack = caseSensitive ? text : text.toLowerCase()
+    if (!haystack.includes(needle)) continue
+    const fragment = document.createDocumentFragment()
+    let pos = 0
+    while (pos <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, pos)
+      if (idx === -1) break
+      if (idx > pos) {
+        fragment.appendChild(document.createTextNode(text.slice(pos, idx)))
+      }
+      const mark = document.createElement('mark')
+      mark.setAttribute('data-kumi-find', '')
+      if (!unstyled) {
+        mark.className = 'kumi-find-mark'
+      }
+      mark.textContent = text.slice(idx, idx + needle.length)
+      fragment.appendChild(mark)
+      createdMarks.push(mark)
+      pos = idx + needle.length
+    }
+    if (pos < text.length) {
+      fragment.appendChild(document.createTextNode(text.slice(pos)))
+    }
+    node.parentNode?.replaceChild(fragment, node)
+  }
+  return createdMarks
+}
+
+function clearHighlightMarks(marks: readonly HTMLElement[]): void {
+  const parents = new Set<Node>()
+  for (const mark of marks) {
+    const parent = mark.parentNode
+    if (!parent) continue
+    parents.add(parent)
+    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
+  }
+  for (const parent of parents) {
+    parent.normalize()
+  }
 }

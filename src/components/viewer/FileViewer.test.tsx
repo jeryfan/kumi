@@ -9,6 +9,7 @@ import {
   copyToArrayBuffer,
   createViewerRegistry,
   FileViewer,
+  useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
@@ -1385,6 +1386,145 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     expect(zoomLevel?.classList.contains('kumi-lightbox-zoom-level')).toBe(true)
     expect(zoomLevel?.classList.contains('kumi-viewer-zoom-level')).toBe(false)
     expect(zoomLevel?.textContent).toBe('100%')
+  })
+
+  it('flattens Stage 2 loading overlay when renderLoading is not provided', () => {
+    const plugin: ViewerPlugin = {
+      id: 'kumi:test-stage2-flat',
+      initialStatus: 'loading',
+      canHandle: () => true,
+      render: () => <div data-testid="flat-body">Body</div>
+    }
+    const registry = createViewerRegistry().use(plugin)
+    const { container } = render(
+      <FileViewer
+        registry={registry}
+        resource={{ name: 'slow.bin', source: { kind: 'text', text: 'payload' } }}
+      />
+    )
+
+    const loadingState = container.querySelector('[data-slot="state"][data-state="loading"]')
+    expect(loadingState).not.toBeNull()
+    expect(container.querySelector('.kumi-viewer-loading-overlay > .kumi-viewer-state')).toBeNull()
+  })
+
+  it('restores focus on ViewerFindBar Escape and ignores Enter while IME composing', () => {
+    render(
+      <FileViewer
+        resource={{ name: 'notes.txt', source: { kind: 'text', text: 'alpha beta alpha' } }}
+      />
+    )
+
+    const findButton = screen.getByRole('button', { name: 'Find in document' })
+    findButton.focus()
+    fireEvent.click(findButton)
+
+    const input = screen.getByRole('searchbox')
+    fireEvent.change(input, { target: { value: 'alpha' } })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+
+    // Enter during IME composition must not advance the match.
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+
+    // Non-composing Enter advances the match.
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: false })
+    expect(screen.getByText('2 / 2')).toBeTruthy()
+
+    // Escape closes the find bar and restores focus to the trigger button.
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(document.activeElement).toBe(findButton)
+  })
+
+  it('resets uncontrolled zoom to defaultZoom when switching resource', () => {
+    const zoomRegistry = createViewerRegistry().use({
+      id: 'kumi:test-zoom-reset',
+      capabilities: { zoom: true },
+      canHandle: () => true,
+      render: (ctx) => (
+        <div>{ctx.resolvedSource.kind === 'text' ? ctx.resolvedSource.text : ''}</div>
+      )
+    })
+    const { container, rerender } = render(
+      <FileViewer
+        registry={zoomRegistry}
+        defaultZoom={1.25}
+        resource={{ id: 'r1', name: 'one.txt', source: { kind: 'text', text: 'one' } }}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('125%')
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).not.toBe('125%')
+
+    rerender(
+      <FileViewer
+        registry={zoomRegistry}
+        defaultZoom={1.25}
+        resource={{ id: 'r2', name: 'two.txt', source: { kind: 'text', text: 'two' } }}
+      />
+    )
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('125%')
+  })
+
+  it('delegates useViewerToolbarActions and useViewerFindMatch to the latest closures across re-renders', () => {
+    const calls: string[] = []
+
+    function DynamicCallbackBody({ version }: { readonly version: number }): ReactNode {
+      useViewerToolbarActions([
+        {
+          id: 'dynamic-act',
+          label: 'Run',
+          onSelect: () => {
+            calls.push(`action:${version}`)
+          }
+        }
+      ])
+      useViewerFindMatch({
+        totalMatches: 2,
+        currentIndex: 0,
+        onNext: () => {
+          calls.push(`next:${version}`)
+        },
+        onPrevious: () => {
+          calls.push(`prev:${version}`)
+        }
+      })
+      return <div>v{version}</div>
+    }
+
+    const registry = createViewerRegistry().use({
+      id: 'kumi:dynamic-callbacks',
+      capabilities: { find: true },
+      canHandle: () => true,
+      render: (ctx) => (
+        <DynamicCallbackBody
+          version={ctx.resolvedSource.kind === 'text' ? Number(ctx.resolvedSource.text) : 0}
+        />
+      )
+    })
+
+    const { rerender } = render(
+      <FileViewer
+        registry={registry}
+        resource={{ id: 'same', name: 'doc.dyn', source: { kind: 'text', text: '1' } }}
+      />
+    )
+
+    rerender(
+      <FileViewer
+        registry={registry}
+        resource={{ id: 'same', name: 'doc.dyn', source: { kind: 'text', text: '2' } }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
+
+    expect(calls).toEqual(['action:2', 'next:2', 'prev:2'])
   })
 })
 

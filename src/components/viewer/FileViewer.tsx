@@ -128,6 +128,7 @@ export function FileViewer({
   const [fitMode, setFitMode] = useState<ZoomableFitMode>('none')
   const [fitRequestKey, setFitRequestKey] = useState(0)
   const [findOpen, setFindOpen] = useState(false)
+  const [findFocusKey, setFindFocusKey] = useState(0)
   const [findQuery, setFindQuery] = useState('')
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
@@ -151,14 +152,18 @@ export function FileViewer({
   const [hasRegisteredRail, setHasRegisteredRail] = useState(false)
   const railTriggerRef = useRef<HTMLButtonElement | null>(null)
   const railPanelRef = useRef<HTMLElement | null>(null)
+  const pendingRailFocusRef = useRef(false)
   const railHoverOpenRef = useRef(false)
   const railDockedRef = useRef(railDocked)
   railDockedRef.current = railDocked
+  const defaultZoomRef = useRef(defaultZoom)
+  defaultZoomRef.current = defaultZoom
   const resourceRef = useRef(resource)
   resourceRef.current = resource
 
   // Reset transient per-resource UI state when switching resources (docking/undocking sidebar never resets state).
   useEffect(() => {
+    setUncontrolledZoom(clamp(defaultZoomRef.current, MIN_ZOOM, MAX_ZOOM))
     setRotation(0)
     setFitMode('none')
     setFitRequestKey(0)
@@ -458,12 +463,23 @@ export function FileViewer({
   }, [])
 
   const setRailDockedState = useCallback((docked: boolean) => {
+    if (!docked && railPanelRef.current?.contains(document.activeElement)) {
+      pendingRailFocusRef.current = true
+    }
     setRailDocked(docked)
     if (docked) {
       setHasOpenedRailOnce(true)
     }
     setRailHoverOpen(false)
   }, [])
+
+  const isReady = effectiveStatus === 'ready'
+  useEffect(() => {
+    if (!isReady) {
+      setFindOpen(false)
+      setFullscreenOpen(false)
+    }
+  }, [isReady])
 
   const railOpen = rail && (railDocked || railHoverOpen)
   const railMounted = rail && (railDocked || railHoverOpen || hasOpenedRailOnce)
@@ -527,16 +543,40 @@ export function FileViewer({
   )
 
   const pluginActions: ViewerToolbarAction[] = []
-  for (const reg of toolbarRegistrationsRef.current.values()) {
+  for (const [regId, reg] of toolbarRegistrationsRef.current.entries()) {
     const currentActions = reg.ref.current
     if (currentActions) {
       for (const action of currentActions) {
-        pluginActions.push(action)
+        const actionId = action.id
+        pluginActions.push({
+          ...action,
+          onSelect: () => {
+            const latest = toolbarRegistrationsRef.current
+              .get(regId)
+              ?.ref.current?.find((candidate) => candidate.id === actionId)
+            latest?.onSelect()
+          }
+        })
       }
     }
   }
 
-  const currentFindReport = findReportRef.current?.current ?? null
+  const rawFindReport = findReportRef.current?.current ?? null
+  const currentFindReport: ViewerFindMatchReport | null = rawFindReport
+    ? {
+        ...rawFindReport,
+        onNext: rawFindReport.onNext
+          ? () => {
+              findReportRef.current?.current?.onNext?.()
+            }
+          : undefined,
+        onPrevious: rawFindReport.onPrevious
+          ? () => {
+              findReportRef.current?.current?.onPrevious?.()
+            }
+          : undefined
+      }
+    : null
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event)
@@ -544,12 +584,14 @@ export function FileViewer({
       return
     }
     if (
+      isReady &&
       plugin?.capabilities?.find &&
       (event.ctrlKey || event.metaKey) &&
       event.key.toLowerCase() === 'f'
     ) {
       event.preventDefault()
       setFindOpen(true)
+      setFindFocusKey((prev) => prev + 1)
     }
   }
 
@@ -598,6 +640,13 @@ export function FileViewer({
   const showRailTrigger = hasActiveRail && !railDocked
 
   useEffect(() => {
+    if (showRailTrigger && pendingRailFocusRef.current) {
+      pendingRailFocusRef.current = false
+      railTriggerRef.current?.focus()
+    }
+  }, [showRailTrigger])
+
+  useEffect(() => {
     railHoverOpenRef.current = railHoverOpen
   }, [railHoverOpen])
 
@@ -628,7 +677,9 @@ export function FileViewer({
       setRailHoverOpen(false)
     }
     const handleDocumentKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
       setRailHoverOpen(false)
       railTriggerRef.current?.focus()
     }
@@ -658,7 +709,7 @@ export function FileViewer({
     title: resource?.name,
     badge: badgeText,
     variant: toolbarMode === 'embedded' ? 'embedded' : 'default',
-    capabilities: plugin?.capabilities,
+    capabilities: isReady ? plugin?.capabilities : undefined,
     zoom: currentZoom,
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
@@ -690,7 +741,12 @@ export function FileViewer({
     onRotateClockwise: rotateClockwise,
     findOpen,
     onToggleFind: () => {
-      setFindOpen((prev) => !prev)
+      setFindOpen((prev) => {
+        if (!prev) {
+          setFindFocusKey((k) => k + 1)
+        }
+        return !prev
+      })
     },
     railOpen: effectiveRailDocked,
     hasRail: effectiveHasRail,
@@ -707,7 +763,7 @@ export function FileViewer({
             onDownload(resource)
           }
         : undefined,
-    pluginActions,
+    pluginActions: isReady ? pluginActions : [],
     toolbarStart,
     toolbarEnd,
     labels,
@@ -828,9 +884,10 @@ export function FileViewer({
             aria-busy={isBusy ? true : undefined}
             className={cx(!unstyled && 'kumi-viewer-stage', classNames?.stage) || undefined}
           >
-            {plugin?.capabilities?.find ? (
+            {isReady && plugin?.capabilities?.find ? (
               <ViewerFindBar
                 open={findOpen}
+                focusRequestKey={findFocusKey}
                 query={findQuery}
                 onQueryChange={setFindQuery}
                 caseSensitive={findCaseSensitive}
@@ -960,24 +1017,29 @@ export function FileViewer({
                   {plugin.render(renderContext)}
                 </div>
                 {isStage2Loading ? (
-                  <div
-                    data-slot="state"
-                    data-state="loading"
-                    className={
-                      cx(!unstyled && 'kumi-viewer-loading-overlay', classNames?.state) || undefined
-                    }
-                  >
-                    {renderLoading ? (
-                      renderLoading(resource)
-                    ) : (
-                      <ViewerStateView
-                        kind="loading"
-                        resource={resource}
-                        labels={labels}
-                        unstyled={unstyled}
-                      />
-                    )}
-                  </div>
+                  renderLoading ? (
+                    <div
+                      data-slot="state"
+                      data-state="loading"
+                      className={
+                        cx(!unstyled && 'kumi-viewer-loading-overlay', classNames?.state) ||
+                        undefined
+                      }
+                    >
+                      {renderLoading(resource)}
+                    </div>
+                  ) : (
+                    <ViewerStateView
+                      kind="loading"
+                      resource={resource}
+                      labels={labels}
+                      unstyled={unstyled}
+                      className={
+                        cx(!unstyled && 'kumi-viewer-loading-overlay', classNames?.state) ||
+                        undefined
+                      }
+                    />
+                  )
                 ) : null}
               </>
             ) : null}

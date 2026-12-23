@@ -426,7 +426,7 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(screen.getByText('5,001 rows × 3 cols')).toBeTruthy()
 
     // Find a cell at row 4,001 (header + 4000) -> virtual viewport jumps and renders it!
-    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Find in document' }))
     const findInput = screen.getByPlaceholderText('Find...')
     fireEvent.change(findInput, { target: { value: 'NeedleTargetRow' } })
 

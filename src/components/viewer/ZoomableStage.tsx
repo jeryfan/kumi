@@ -308,6 +308,7 @@ export function ZoomableStage({
     <div
       ref={viewportRef}
       data-slot="zoom-viewport"
+      data-pannable={pannable ? '' : undefined}
       data-dragging={dragging ? '' : undefined}
       data-checkerboard={checkerboard ? '' : undefined}
       className={cx(

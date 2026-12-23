@@ -423,6 +423,19 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
       ? ((activeMatchIdx % findHits.length) + findHits.length) % findHits.length
       : 0
 
+  const activeFindHit = findQuery.length > 0 ? (findHits[clampedMatchIdx] ?? null) : null
+  const activeFindHitKey = activeFindHit
+    ? `${activeFindHit.slideIndex}:${activeFindHit.localIndex}`
+    : ''
+  const activeFindHitSlide = activeFindHit?.slideIndex ?? null
+
+  useEffect(() => {
+    if (activeFindHitSlide !== null) {
+      setSlideIndex(activeFindHitSlide)
+      setGridView(false)
+    }
+  }, [activeFindHitKey, activeFindHitSlide])
+
   const handleNextMatch = useCallback(() => {
     if (findHits.length === 0) return
     const nextIdx = (clampedMatchIdx + 1) % findHits.length
@@ -901,6 +914,31 @@ function SlidesPresentationOverlay({
 
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        const overlay = overlayRef.current
+        if (!overlay) return
+        const focusables = Array.from(
+          overlay.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+        )
+        if (focusables.length === 0) {
+          event.preventDefault()
+          overlay.focus({ preventScroll: true })
+          return
+        }
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement
+        if (event.shiftKey) {
+          if (active === first || !overlay.contains(active) || active === overlay) {
+            event.preventDefault()
+            last?.focus()
+          }
+        } else if (active === last || !overlay.contains(active)) {
+          event.preventDefault()
+          first?.focus()
+        }
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -1120,17 +1158,22 @@ function SlideCanvas({
     )
   }
 
+  const hasCustomBg = Boolean(slide.backgroundColor)
+  const customInk = slide.backgroundColor ? getContrastInkColor(slide.backgroundColor) : undefined
+
   return (
     <article
       dir="ltr"
       aria-label={`Slide ${slide.index}: ${slide.title}`}
       data-slot="slides-canvas"
       data-slide-index={slide.index}
+      data-custom-bg={hasCustomBg ? '' : undefined}
       className={cx(!unstyled && 'kumi-slides-canvas') || undefined}
       style={{
         aspectRatio: String(aspectRatio),
         width: sizedWidth,
-        backgroundColor: slide.backgroundColor
+        backgroundColor: slide.backgroundColor,
+        color: customInk
       }}
     >
       <div className={cx(!unstyled && 'kumi-slides-canvas-inner') || undefined}>

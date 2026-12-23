@@ -412,6 +412,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     options?.defaultViewMode ?? 'rendered'
   )
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const [themeRevision, setThemeRevision] = useState(0)
 
   const [state, setState] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
@@ -429,16 +430,47 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   })
 
   useEffect(() => {
+    if (themeOption !== 'auto' || typeof MutationObserver === 'undefined') {
+      return
+    }
+    const el = containerRef.current
+    if (!el) return
+    let lastResolved = resolveMermaidTheme(themeOption, el)
+    const observer = new MutationObserver(() => {
+      const nextResolved = resolveMermaidTheme(themeOption, el)
+      if (nextResolved !== lastResolved) {
+        lastResolved = nextResolved
+        setThemeRevision((rev) => rev + 1)
+      }
+    })
+    let node: Element | null = el
+    while (node) {
+      observer.observe(node, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+      node = node.parentElement
+    }
+    return () => {
+      observer.disconnect()
+    }
+  }, [themeOption])
+
+  useEffect(() => {
     const controller = new AbortController()
     let active = true
 
-    setState((prev) => ({
-      source: resolvedSource,
-      theme: themeOption,
-      status: 'loading',
-      code: resolvedSource.kind === 'text' ? resolvedSource.text : prev.code,
-      svg: ''
-    }))
+    setState((prev) => {
+      const canReuseSvg =
+        prev.source === resolvedSource && prev.theme === themeOption && prev.svg.length > 0
+      if (canReuseSvg) {
+        return prev
+      }
+      return {
+        source: resolvedSource,
+        theme: themeOption,
+        status: 'loading',
+        code: resolvedSource.kind === 'text' ? resolvedSource.text : prev.code,
+        svg: ''
+      }
+    })
 
     const run = async () => {
       const code = await readSourceAsText(resolvedSource, { signal: controller.signal })
@@ -492,7 +524,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
       active = false
       controller.abort()
     }
-  }, [renderId, resolvedSource, themeOption])
+  }, [renderId, resolvedSource, themeOption, themeRevision])
 
   const isCurrent = state.source === resolvedSource && state.theme === themeOption
   const status = isCurrent ? state.status : 'loading'
@@ -541,32 +573,32 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
           </pre>
         </div>
       ) : status === 'ready' ? (
-        <>
-          <ZoomableStage
-            zoom={zoom}
-            onZoomChange={setZoom}
-            rotation={stageControls.rotation}
-            fitMode={stageControls.fitMode}
-            fitRequestKey={stageControls.fitRequestKey}
-            unstyled={unstyled}
-          >
-            {stageControls.fullscreenOpen ? null : diagramMarkup}
-          </ZoomableStage>
+        <ZoomableStage
+          zoom={zoom}
+          onZoomChange={setZoom}
+          rotation={stageControls.rotation}
+          fitMode={stageControls.fitMode}
+          fitRequestKey={stageControls.fitRequestKey}
+          unstyled={unstyled}
+        >
+          {stageControls.fullscreenOpen ? null : diagramMarkup}
+        </ZoomableStage>
+      ) : null}
 
-          <LightboxOverlay
-            open={stageControls.fullscreenOpen}
-            onOpenChange={stageControls.setFullscreenOpen}
-            title={resource.name}
-            zoom={zoom}
-            onZoomChange={setZoom}
-            rotation={stageControls.rotation}
-            onRotationChange={stageControls.setRotation}
-            labels={labels}
-            unstyled={unstyled}
-          >
-            {stageControls.fullscreenOpen ? diagramMarkup : null}
-          </LightboxOverlay>
-        </>
+      {status === 'ready' ? (
+        <LightboxOverlay
+          open={stageControls.fullscreenOpen}
+          onOpenChange={stageControls.setFullscreenOpen}
+          title={resource.name}
+          zoom={zoom}
+          onZoomChange={setZoom}
+          rotation={stageControls.rotation}
+          onRotationChange={stageControls.setRotation}
+          labels={labels}
+          unstyled={unstyled}
+        >
+          {stageControls.fullscreenOpen ? diagramMarkup : null}
+        </LightboxOverlay>
       ) : null}
     </div>
   )
@@ -579,8 +611,14 @@ function resolveMermaidTheme(
   if (option !== 'auto') {
     return option
   }
-  if (element && element.closest('[data-theme="dark"], .dark') !== null) {
-    return 'dark'
+  if (element) {
+    const scoped = element.closest('[data-theme]')
+    if (scoped) {
+      return scoped.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    }
+    if (element.closest('.dark') !== null) {
+      return 'dark'
+    }
   }
   return 'default'
 }

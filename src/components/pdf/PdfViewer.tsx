@@ -242,6 +242,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const indexedPagesRef = useRef<Set<number>>(new Set())
+  const inFlightPagesRef = useRef<Set<number>>(new Set())
   const rawPageItemsRef = useRef<Map<number, readonly unknown[]>>(new Map())
   const currentPageRef = useRef<number>(1)
   const zoomRef = useRef<number>(zoom)
@@ -303,6 +304,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       basePageHeight: DEFAULT_PAGE_HEIGHT
     })
     indexedPagesRef.current.clear()
+    inFlightPagesRef.current.clear()
     rawPageItemsRef.current.clear()
     pendingInitialScrollPageRef.current = null
     prevStrideRef.current = null
@@ -467,6 +469,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     const handleWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
+      stageControls.setFitMode('none')
       const factor = event.deltaY < 0 ? 1 + WHEEL_ZOOM_STEP : 1 / (1 + WHEEL_ZOOM_STEP)
       setZoom(zoomRef.current * factor)
     }
@@ -474,7 +477,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return () => {
       el.removeEventListener('wheel', handleWheel)
     }
-  }, [setZoom, status])
+  }, [setZoom, stageControls.setFitMode, status])
 
   // Single-page Fit page / Fit width calculation (never shrinks the whole multi-page stack).
   useEffect(() => {
@@ -532,9 +535,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         suppressScrollSyncRef.current = true
         el.scrollTop = targetTop
         setScrollTop(targetTop)
-        queueMicrotask(() => {
-          suppressScrollSyncRef.current = false
-        })
+        scheduleReleaseScrollSync(suppressScrollSyncRef)
       }
     },
     [numPages, scaledStride]
@@ -557,9 +558,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     suppressScrollSyncRef.current = true
     el.scrollTop = targetTop
     setScrollTop(targetTop)
-    queueMicrotask(() => {
-      suppressScrollSyncRef.current = false
-    })
+    scheduleReleaseScrollSync(suppressScrollSyncRef)
   }, [pdfDocument, scaledStride, status])
 
   // Preserve proportional vertical scroll position when zoom or rotation changes the page stride.
@@ -581,9 +580,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     suppressScrollSyncRef.current = true
     el.scrollTop = nextTop
     setScrollTop(nextTop)
-    queueMicrotask(() => {
-      suppressScrollSyncRef.current = false
-    })
+    scheduleReleaseScrollSync(suppressScrollSyncRef)
   }, [pdfDocument, scaledStride, status])
 
   const goToPreviousPage = useCallback(() => {
@@ -679,13 +676,18 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
   const handleScroll = useCallback(
     (event: ReactUIEvent<HTMLDivElement>) => {
-      const nextTop = event.currentTarget.scrollTop
+      const el = event.currentTarget
+      const nextTop = el.scrollTop
       setScrollTop(nextTop)
       if (suppressScrollSyncRef.current || numPages <= 0) {
         return
       }
       if (scaledStride > 0) {
-        const estimatedPage = clamp(Math.floor(nextTop / scaledStride) + 1, 1, numPages)
+        const atBottom =
+          el.scrollHeight > el.clientHeight && nextTop + el.clientHeight >= el.scrollHeight - 2
+        const estimatedPage = atBottom
+          ? numPages
+          : clamp(Math.floor(nextTop / scaledStride) + 1, 1, numPages)
         if (estimatedPage !== currentPageRef.current) {
           currentPageRef.current = estimatedPage
           setCurrentPage(estimatedPage)
@@ -731,28 +733,29 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   }, [effectiveBaseHeight, effectiveBaseWidth, numPages])
 
   // Compute virtualized page range: scroll-based when laid out, currentPage-centered when viewportHeight is 0.
-  const visiblePageNumbers = useMemo<readonly number[]>(() => {
-    if (numPages <= 0) return []
-    let startPage: number
-    let endPage: number
-
+  let visibleStartPage = 0
+  let visibleEndPage = -1
+  if (numPages > 0) {
     if (viewportHeight > 0) {
       const safeStride = Math.max(1, scaledStride)
       const firstVisible = Math.floor(scrollTop / safeStride) + 1
       const visibleCount = Math.max(1, Math.ceil(viewportHeight / safeStride))
-      startPage = clamp(firstVisible - overscan, 1, numPages)
-      endPage = clamp(firstVisible + visibleCount + overscan, 1, numPages)
+      visibleStartPage = clamp(firstVisible - overscan, 1, numPages)
+      visibleEndPage = clamp(firstVisible + visibleCount + overscan, 1, numPages)
     } else {
-      startPage = clamp(currentPage - overscan, 1, numPages)
-      endPage = clamp(currentPage + overscan, 1, numPages)
+      visibleStartPage = clamp(currentPage - overscan, 1, numPages)
+      visibleEndPage = clamp(currentPage + overscan, 1, numPages)
     }
+  }
 
+  const visiblePageNumbers = useMemo<readonly number[]>(() => {
+    if (visibleStartPage <= 0 || visibleEndPage < visibleStartPage) return []
     const pages: number[] = []
-    for (let p = startPage; p <= endPage; p += 1) {
+    for (let p = visibleStartPage; p <= visibleEndPage; p += 1) {
       pages.push(p)
     }
     return pages
-  }, [currentPage, numPages, overscan, scaledStride, scrollTop, viewportHeight])
+  }, [visibleEndPage, visibleStartPage])
 
   const extractSinglePageText = useCallback(
     async (
@@ -760,23 +763,28 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       pageNumber: number,
       rotation: number,
       signal: AbortSignal,
-      isActive: () => boolean
+      isActive: () => boolean,
+      ownedInFlight: Set<number>
     ) => {
-      if (indexedPagesRef.current.has(pageNumber) || !isActive() || signal.aborted) {
+      if (
+        indexedPagesRef.current.has(pageNumber) ||
+        inFlightPagesRef.current.has(pageNumber) ||
+        !isActive() ||
+        signal.aborted
+      ) {
         return
       }
-      indexedPagesRef.current.add(pageNumber)
+      inFlightPagesRef.current.add(pageNumber)
+      ownedInFlight.add(pageNumber)
       try {
         const page = await doc.getPage(pageNumber)
         if (!isActive() || signal.aborted) {
-          indexedPagesRef.current.delete(pageNumber)
           return
         }
         let items = rawPageItemsRef.current.get(pageNumber)
         if (!items) {
           const content = await page.getTextContent()
           if (!isActive() || signal.aborted) {
-            indexedPagesRef.current.delete(pageNumber)
             return
           }
           items = content.items
@@ -787,14 +795,18 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           rotation: getEffectivePageRotation(page, rotation)
         })
         const spans = extractTextSpans(items, viewport.transform)
+        indexedPagesRef.current.add(pageNumber)
         setPageTextMap((prev) => {
           const next = new Map(prev)
           next.set(pageNumber, { pageNumber, spans })
           return next
         })
       } catch {
-        indexedPagesRef.current.delete(pageNumber)
         // Why: Text extraction failures on individual pages must not abort rendering or indexing remaining pages.
+      } finally {
+        if (ownedInFlight.delete(pageNumber)) {
+          inFlightPagesRef.current.delete(pageNumber)
+        }
       }
     },
     []
@@ -847,6 +859,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       return
     }
     const controller = new AbortController()
+    const ownedInFlight = new Set<number>()
     let active = true
     const isActive = () => active
 
@@ -858,7 +871,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           pageNumber,
           normalizedRotation,
           controller.signal,
-          isActive
+          isActive,
+          ownedInFlight
         )
       }
     }
@@ -867,6 +881,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return () => {
       active = false
       controller.abort()
+      for (const p of ownedInFlight) {
+        inFlightPagesRef.current.delete(p)
+      }
+      ownedInFlight.clear()
     }
   }, [extractSinglePageText, normalizedRotation, pdfDocument, visiblePageNumbers])
 
@@ -876,6 +894,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       return
     }
     const controller = new AbortController()
+    const ownedInFlight = new Set<number>()
     let active = true
     const isActive = () => active
 
@@ -887,7 +906,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           pageNumber,
           normalizedRotation,
           controller.signal,
-          isActive
+          isActive,
+          ownedInFlight
         )
       }
     }
@@ -896,6 +916,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return () => {
       active = false
       controller.abort()
+      for (const p of ownedInFlight) {
+        inFlightPagesRef.current.delete(p)
+      }
+      ownedInFlight.clear()
     }
   }, [extractSinglePageText, findOpen, findQuery, normalizedRotation, numPages, pdfDocument])
 
@@ -990,6 +1014,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         onZoomChange={setZoom}
         rotation={stageControls.rotation}
         onRotationChange={stageControls.setRotation}
+        disableStageRotation
         labels={labels}
         unstyled={unstyled}
       >
@@ -998,9 +1023,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
             pdfDocument={pdfDocument}
             pageNumber={currentPage}
             zoom={1}
-            rotation={0}
-            fallbackWidth={state.basePageWidth}
-            fallbackHeight={state.basePageHeight}
+            rotation={normalizedRotation}
+            fallbackWidth={effectiveBaseWidth}
+            fallbackHeight={effectiveBaseHeight}
             textSpans={pageTextMap.get(currentPage)?.spans ?? EMPTY_TEXT_SPANS}
             matches={matchesByPage.get(currentPage) ?? EMPTY_FIND_MATCHES}
             activeMatchGlobalIndex={activeMatch ? activeMatch.globalIndex : -1}
@@ -1012,6 +1037,18 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       </LightboxOverlay>
     </div>
   )
+}
+
+function scheduleReleaseScrollSync(ref: { current: boolean }): void {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      ref.current = false
+    })
+  } else {
+    queueMicrotask(() => {
+      ref.current = false
+    })
+  }
 }
 
 interface PdfPageViewProps {

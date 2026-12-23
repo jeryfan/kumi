@@ -117,7 +117,7 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
     id: 'lavender',
     name: 'Lavender Cloud',
     tagline: 'Frosted lilac mist meeting quiet glacier periwinkle.',
-    swatches: ['#faf8ff', '#dfd3f8', '#aec4f0', '#6075a8'],
+    swatches: ['#faf8ff', '#dfd3f8', '#aec4f0', '#526699'],
     backdrop: {
       light: 'linear-gradient(135deg, #faf8ff 0%, #ede8fb 52%, #e0e8f8 100%)',
       dark: 'linear-gradient(135deg, #0f1018 0%, #171928 55%, #1e2235 100%)'
@@ -126,14 +126,14 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
       bg: '#f6f5fc',
       surface: '#fefdff',
       surfaceSubtle: '#eeecf8',
-      surfaceHover: 'rgba(96, 117, 168, 0.068)',
+      surfaceHover: 'rgba(82, 102, 153, 0.068)',
       border: 'rgba(72, 88, 134, 0.1)',
       borderStrong: 'rgba(72, 88, 134, 0.19)',
       fg: '#1a1d2b',
       fgMuted: '#5f6780',
-      accent: '#6075a8',
+      accent: '#526699',
       accentFg: '#ffffff',
-      ring: '#6075a8'
+      ring: '#526699'
     },
     dark: {
       bg: '#0f1018',
@@ -225,7 +225,7 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
     id: 'glacier',
     name: 'Glacier Rose',
     tagline: 'First alpine pink glancing across pale blue snow.',
-    swatches: ['#fbf9fc', '#f3d2db', '#b8cfe8', '#6882a8'],
+    swatches: ['#fbf9fc', '#f3d2db', '#b8cfe8', '#536d94'],
     backdrop: {
       light: 'linear-gradient(135deg, #fbf9fc 0%, #f5eaef 50%, #e1ebf6 100%)',
       dark: 'linear-gradient(135deg, #0e1117 0%, #171c27 55%, #1e2534 100%)'
@@ -234,14 +234,14 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
       bg: '#f7f7fb',
       surface: '#fefeff',
       surfaceSubtle: '#eef0f7',
-      surfaceHover: 'rgba(104, 130, 168, 0.068)',
+      surfaceHover: 'rgba(83, 109, 148, 0.068)',
       border: 'rgba(78, 100, 134, 0.1)',
       borderStrong: 'rgba(78, 100, 134, 0.19)',
       fg: '#19202b',
       fgMuted: '#606d80',
-      accent: '#6882a8',
+      accent: '#536d94',
       accentFg: '#ffffff',
-      ring: '#6882a8'
+      ring: '#536d94'
     },
     dark: {
       bg: '#0e1117',
@@ -261,7 +261,7 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
     id: 'pearl',
     name: 'Pearl Horizon',
     tagline: 'Oyster silk gliding into cool dove slate.',
-    swatches: ['#fcfbf8', '#e9dfd3', '#c5bfb9', '#777c87'],
+    swatches: ['#fcfbf8', '#e9dfd3', '#c5bfb9', '#5c6370'],
     backdrop: {
       light: 'linear-gradient(135deg, #fcfbf8 0%, #f1ece5 55%, #e4e2df 100%)',
       dark: 'linear-gradient(135deg, #121214 0%, #1b1b1e 55%, #232327 100%)'
@@ -274,10 +274,10 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
       border: 'rgba(92, 95, 102, 0.1)',
       borderStrong: 'rgba(92, 95, 102, 0.19)',
       fg: '#1c1d20',
-      fgMuted: '#696c74',
+      fgMuted: '#63666e',
       accent: '#5c616c',
       accentFg: '#ffffff',
-      ring: '#6a7280'
+      ring: '#5c6370'
     },
     dark: {
       bg: '#121214',

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react'
@@ -151,6 +152,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     options?.defaultViewMode ?? 'rendered'
   )
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+  const containerRef = useRef<HTMLDivElement | null>(null)
 
   const [loaded, setLoaded] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
@@ -261,6 +263,52 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
       : null
   )
 
+  // Highlight matching text nodes across rendered cells or raw JSON source using TreeWalker.
+  useEffect(() => {
+    if (!isCurrent || effectiveError || findQuery.length === 0) return
+    const container = containerRef.current
+    if (!container) return
+    const marks = highlightNotebookTextNodes(container, findQuery, findCaseSensitive, unstyled)
+    return () => {
+      clearNotebookHighlightMarks(marks)
+    }
+  }, [
+    effectiveError,
+    findCaseSensitive,
+    findQuery,
+    isCurrent,
+    parsedResult.notebook,
+    rawText,
+    unstyled,
+    viewMode
+  ])
+
+  useEffect(() => {
+    if (!isCurrent || effectiveError || findQuery.length === 0) return
+    const container = containerRef.current
+    if (!container) return
+    const marks = container.querySelectorAll<HTMLElement>('mark[data-kumi-find]')
+    marks.forEach((mark, idx) => {
+      if (idx === clampedMatchIdx) {
+        mark.setAttribute('data-active', '')
+        if (typeof mark.scrollIntoView === 'function') {
+          mark.scrollIntoView({ block: 'nearest' })
+        }
+      } else {
+        mark.removeAttribute('data-active')
+      }
+    })
+  }, [
+    clampedMatchIdx,
+    effectiveError,
+    findCaseSensitive,
+    findQuery,
+    isCurrent,
+    parsedResult.notebook,
+    rawText,
+    viewMode
+  ])
+
   if (!isCurrent || effectiveError || !parsedResult.notebook) {
     return null
   }
@@ -268,6 +316,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
   if (viewMode === 'source') {
     return (
       <div
+        ref={containerRef}
         data-slot="notebook-source"
         className={cx(!unstyled && 'kumi-notebook-source') || undefined}
       >
@@ -282,6 +331,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
 
   return (
     <div
+      ref={containerRef}
       data-slot="notebook-viewer"
       className={cx(!unstyled && 'kumi-notebook-viewer') || undefined}
     >
@@ -798,6 +848,81 @@ function stripAnsi(input: string): string {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function highlightNotebookTextNodes(
+  container: HTMLElement,
+  query: string,
+  caseSensitive: boolean,
+  unstyled: boolean
+): HTMLElement[] {
+  if (query.length === 0 || typeof document.createTreeWalker !== 'function') {
+    return []
+  }
+  const needle = caseSensitive ? query : query.toLowerCase()
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent) return NodeFilter.FILTER_REJECT
+      const tag = parent.tagName
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'MARK') {
+        return NodeFilter.FILTER_REJECT
+      }
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+
+  const textNodes: Text[] = []
+  let current = walker.nextNode()
+  while (current) {
+    if (current instanceof Text && current.data.length > 0) {
+      textNodes.push(current)
+    }
+    current = walker.nextNode()
+  }
+
+  const createdMarks: HTMLElement[] = []
+  for (const node of textNodes) {
+    const text = node.data
+    const haystack = caseSensitive ? text : text.toLowerCase()
+    if (!haystack.includes(needle)) continue
+    const fragment = document.createDocumentFragment()
+    let pos = 0
+    while (pos <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, pos)
+      if (idx === -1) break
+      if (idx > pos) {
+        fragment.appendChild(document.createTextNode(text.slice(pos, idx)))
+      }
+      const mark = document.createElement('mark')
+      mark.setAttribute('data-kumi-find', '')
+      if (!unstyled) {
+        mark.className = 'kumi-find-mark'
+      }
+      mark.textContent = text.slice(idx, idx + needle.length)
+      fragment.appendChild(mark)
+      createdMarks.push(mark)
+      pos = idx + needle.length
+    }
+    if (pos < text.length) {
+      fragment.appendChild(document.createTextNode(text.slice(pos)))
+    }
+    node.parentNode?.replaceChild(fragment, node)
+  }
+  return createdMarks
+}
+
+function clearNotebookHighlightMarks(marks: readonly HTMLElement[]): void {
+  const parents = new Set<Node>()
+  for (const mark of marks) {
+    const parent = mark.parentNode
+    if (!parent) continue
+    parents.add(parent)
+    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
+  }
+  for (const parent of parents) {
+    parent.normalize()
+  }
 }
 
 function countMatches(text: string, query: string, caseSensitive: boolean): number {

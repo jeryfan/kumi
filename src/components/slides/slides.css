@@ -16,6 +16,10 @@
     color: var(--kumi-fg);
   }
 
+  .kumi-slides-viewer:focus-visible {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 58%, transparent);
+  }
+
   .kumi-slides-stage-wrap {
     display: flex;
     flex: 1 1 auto;
@@ -24,10 +28,6 @@
     overflow: hidden;
     padding-block: 16px;
     padding-inline: 34px 20px;
-  }
-
-  .kumi-slides-stage-wrap .kumi-zoom-stage {
-    cursor: default;
   }
 
   .kumi-slides-empty {
@@ -55,6 +55,13 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+  }
+
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-title,
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-subtitle,
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-paragraph,
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-bullet-dot {
+    color: inherit;
   }
 
   .kumi-slides-canvas[data-spatial] {
@@ -349,6 +356,11 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 45%, transparent);
   }
 
+  .kumi-slides-grid-card:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: 1px;
+  }
+
   .kumi-slides-grid-frame {
     position: relative;
     width: 100%;
@@ -444,6 +456,7 @@
     background: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    outline: none;
     transition:
       background-color 100ms ease,
       color 100ms ease;
@@ -452,6 +465,11 @@
   .kumi-slides-notes-close:hover {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
+  }
+
+  .kumi-slides-notes-close:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1px;
   }
 
   .kumi-slides-notes-body {
@@ -576,6 +594,12 @@
     background: transparent;
     color: inherit;
     cursor: pointer;
+    outline: none;
+  }
+
+  .kumi-slides-presentation-hud-btn:focus-visible {
+    outline: 1.5px solid rgb(255 255 255 / 72%);
+    outline-offset: -1px;
   }
 
   .kumi-slides-presentation-hud-btn:hover:not(:disabled) {

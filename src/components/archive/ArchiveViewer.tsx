@@ -160,6 +160,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   const {
     resource,
     resolvedSource,
+    findOpen,
     findQuery,
     findCaseSensitive,
     onOpenResource,
@@ -186,10 +187,12 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
 
   const extractAbortRef = useRef<AbortController | null>(null)
+  const treeRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     extractAbortRef.current?.abort()
     extractAbortRef.current = null
+    setFilterText('')
     setExtractingPath(null)
     setExtractError(null)
     setSelectedEntry(null)
@@ -269,6 +272,14 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       ? ((activeMatchIdx % matchedPaths.length) + matchedPaths.length) % matchedPaths.length
       : 0
   const activeMatchedPath = matchedPaths.length > 0 ? (matchedPaths[clampedMatchIdx] ?? null) : null
+
+  useEffect(() => {
+    if (!activeMatchedPath) return
+    const activeRow = treeRef.current?.querySelector<HTMLElement>('[data-find-active]')
+    if (activeRow && typeof activeRow.scrollIntoView === 'function') {
+      activeRow.scrollIntoView({ block: 'nearest' })
+    }
+  }, [activeMatchedPath])
 
   const handleNextMatch = useCallback(() => {
     if (matchedPaths.length === 0) return
@@ -406,19 +417,21 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
           </span>
         </div>
 
-        <label className={cx(!unstyled && 'kumi-archive-filter') || undefined}>
-          <Search size={13} aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Filter archive entries"
-            placeholder="Filter entries..."
-            value={filterText}
-            className={cx(!unstyled && 'kumi-archive-filter-input') || undefined}
-            onChange={(event) => {
-              setFilterText(event.currentTarget.value)
-            }}
-          />
-        </label>
+        {!findOpen ? (
+          <label className={cx(!unstyled && 'kumi-archive-filter') || undefined}>
+            <Search size={13} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Filter archive entries"
+              placeholder="Filter entries..."
+              value={filterText}
+              className={cx(!unstyled && 'kumi-archive-filter-input') || undefined}
+              onChange={(event) => {
+                setFilterText(event.currentTarget.value)
+              }}
+            />
+          </label>
+        ) : null}
       </div>
 
       {extractError ? (
@@ -443,6 +456,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       ) : null}
 
       <div
+        ref={treeRef}
         role="tree"
         aria-label={`Archive contents of ${resource.name}`}
         data-slot="archive-tree"
@@ -583,7 +597,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
           </span>
           <IconButtonAdapter
             label={labels.exitFullscreen}
-            icon={<X size={16} />}
+            icon={<X size={15} />}
             unstyled={unstyled}
             onClick={() => {
               stageControls.setFullscreenOpen(false)

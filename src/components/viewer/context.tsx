@@ -4,12 +4,15 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type RefObject
 } from 'react'
 import { PortalAdapter } from '../../adapters/index.js'
 import type { ViewerFindMatchReport, ViewerStatus, ViewerToolbarAction } from './types.js'
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 export interface ViewerRailMeta {
   readonly totalItems?: number
@@ -113,7 +116,7 @@ export function useViewerToolbarActions(actions: readonly ViewerToolbarAction[])
 export function useViewerStatus(status: ViewerStatus, error?: Error): void {
   const ctx = useContext(ViewerContext)
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     ctx?.reportStatus(status, error)
   }, [ctx, status, error])
 }

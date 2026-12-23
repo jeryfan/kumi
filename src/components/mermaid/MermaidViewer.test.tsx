@@ -232,7 +232,7 @@ describe('MermaidViewer serial render queue and integration', () => {
     expect(document.querySelectorAll('#diagram-unique-svg')).toHaveLength(1)
 
     // Opening fullscreen moves SVG ownership to LightboxOverlay so only 1 copy of SVG IDs exists in DOM.
-    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Fullscreen' }))
     await screen.findByRole('button', { name: 'Exit fullscreen' })
     expect(document.querySelectorAll('#diagram-unique-svg')).toHaveLength(1)
     expect(document.querySelectorAll('#arrowhead')).toHaveLength(1)

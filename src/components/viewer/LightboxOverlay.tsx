@@ -1,6 +1,6 @@
 // Fullscreen lightbox inspection overlay built on ModalOverlayAdapter + ZoomableStage (never nests PortalAdapter).
 import { RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import type { FileViewerLabels } from './types.js'
@@ -15,6 +15,7 @@ export interface LightboxOverlayProps {
   readonly onZoomChange?: (zoom: number) => void
   readonly rotation?: number
   readonly onRotationChange?: (rotation: number) => void
+  readonly disableStageRotation?: boolean
   readonly checkerboard?: boolean
   readonly labels: FileViewerLabels
   readonly unstyled?: boolean
@@ -34,6 +35,7 @@ export function LightboxOverlay({
   onZoomChange,
   rotation: controlledRotation,
   onRotationChange,
+  disableStageRotation = false,
   checkerboard = false,
   labels,
   unstyled = false,
@@ -42,8 +44,15 @@ export function LightboxOverlay({
   const [internalZoom, setInternalZoom] = useState(defaultZoom)
   const [internalRotation, setInternalRotation] = useState(0)
 
+  useEffect(() => {
+    if (!open) {
+      setInternalRotation(0)
+    }
+  }, [open])
+
   const currentZoom = clamp(controlledZoom ?? internalZoom, MIN_LIGHTBOX_ZOOM, MAX_LIGHTBOX_ZOOM)
   const currentRotation = controlledRotation ?? internalRotation
+  const showRotateButton = controlledRotation !== undefined || onRotationChange !== undefined
 
   const updateZoom = useCallback(
     (next: number) => {
@@ -85,7 +94,7 @@ export function LightboxOverlay({
           >
             <IconButtonAdapter
               label={labels.zoomOut}
-              icon={<ZoomOut size={16} />}
+              icon={<ZoomOut size={15} />}
               disabled={currentZoom <= MIN_LIGHTBOX_ZOOM}
               unstyled={unstyled}
               onClick={() => {
@@ -100,7 +109,7 @@ export function LightboxOverlay({
             </span>
             <IconButtonAdapter
               label={labels.zoomIn}
-              icon={<ZoomIn size={16} />}
+              icon={<ZoomIn size={15} />}
               disabled={currentZoom >= MAX_LIGHTBOX_ZOOM}
               unstyled={unstyled}
               onClick={() => {
@@ -108,15 +117,17 @@ export function LightboxOverlay({
               }}
             />
           </div>
-          <IconButtonAdapter
-            label={labels.rotateClockwise}
-            icon={<RotateCw size={16} />}
-            unstyled={unstyled}
-            onClick={rotateClockwise}
-          />
+          {showRotateButton ? (
+            <IconButtonAdapter
+              label={labels.rotateClockwise}
+              icon={<RotateCw size={15} />}
+              unstyled={unstyled}
+              onClick={rotateClockwise}
+            />
+          ) : null}
           <IconButtonAdapter
             label={labels.exitFullscreen}
-            icon={<X size={16} />}
+            icon={<X size={15} />}
             unstyled={unstyled}
             onClick={() => {
               onOpenChange(false)
@@ -132,7 +143,7 @@ export function LightboxOverlay({
         <ZoomableStage
           zoom={currentZoom}
           onZoomChange={updateZoom}
-          rotation={currentRotation}
+          rotation={disableStageRotation ? 0 : currentRotation}
           checkerboard={checkerboard}
           unstyled={unstyled}
         >

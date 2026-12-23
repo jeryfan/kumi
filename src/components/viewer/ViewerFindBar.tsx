@@ -7,6 +7,7 @@ import type { FileViewerLabels, ViewerFindMatchReport } from './types.js'
 
 export interface ViewerFindBarProps {
   readonly open: boolean
+  readonly focusRequestKey?: number
   readonly query: string
   readonly onQueryChange: (query: string) => void
   readonly caseSensitive: boolean
@@ -20,6 +21,7 @@ export interface ViewerFindBarProps {
 
 export function ViewerFindBar({
   open,
+  focusRequestKey = 0,
   query,
   onQueryChange,
   caseSensitive,
@@ -31,13 +33,19 @@ export function ViewerFindBar({
   className
 }: ViewerFindBarProps): ReactNode {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
     if (open) {
+      if (!wasOpenRef.current && document.activeElement instanceof HTMLElement) {
+        previousFocusRef.current = document.activeElement
+      }
       inputRef.current?.focus()
       inputRef.current?.select()
     }
-  }, [open])
+    wasOpenRef.current = open
+  }, [open, focusRequestKey])
 
   if (!open) {
     return null
@@ -48,13 +56,25 @@ export function ViewerFindBar({
   const displayIndex = totalMatches > 0 ? Math.min(Math.max(currentIndex, 1), totalMatches) : 0
   const hasMatches = totalMatches > 0
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+  const handleClose = () => {
+    const prev = previousFocusRef.current
+    previousFocusRef.current = null
+    onClose()
+    if (prev && prev.isConnected) {
+      prev.focus()
+    }
+  }
+
+  const handleContainerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
-      onClose()
-      return
+      event.stopPropagation()
+      handleClose()
     }
-    if (event.key === 'Enter') {
+  }
+
+  const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       if (event.shiftKey) {
         matchReport?.onPrevious?.()
@@ -70,6 +90,7 @@ export function ViewerFindBar({
       aria-label={labels.find}
       data-slot="findBar"
       className={cx(!unstyled && 'kumi-viewer-findbar', className) || undefined}
+      onKeyDown={handleContainerKeyDown}
     >
       <input
         ref={inputRef}
@@ -81,7 +102,7 @@ export function ViewerFindBar({
         onChange={(event) => {
           onQueryChange(event.target.value)
         }}
-        onKeyDown={handleKeyDown}
+        onKeyDown={handleInputKeyDown}
       />
 
       <button
@@ -129,7 +150,7 @@ export function ViewerFindBar({
         label={labels.closeFind}
         icon={<X size={15} />}
         unstyled={unstyled}
-        onClick={onClose}
+        onClick={handleClose}
       />
     </div>
   )

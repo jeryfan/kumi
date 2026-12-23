@@ -45,4 +45,18 @@
     display: block;
     min-width: 0;
   }
+
+  .kumi-docx-modal-popup {
+    width: min(94vw, 1280px);
+    height: min(90vh, 880px);
+    overflow: hidden;
+    border: 1px solid var(--kumi-border-strong);
+  }
+
+  .kumi-docx-fullscreen-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
 }

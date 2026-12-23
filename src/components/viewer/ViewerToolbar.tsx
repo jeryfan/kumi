@@ -74,7 +74,27 @@ export function ViewerToolbar({
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const [compact, setCompact] = useState(false)
 
+  const resolvedShowTitle = showTitle ?? variant !== 'embedded'
+  const resolvedShowBadge = showBadge
+  const hasVisibleTitle = resolvedShowTitle && Boolean(title)
+  const hasEmbeddedControls = Boolean(
+    toolbarStart ||
+    toolbarEnd ||
+    capabilities?.zoom ||
+    capabilities?.rotate ||
+    capabilities?.find ||
+    capabilities?.fullscreen ||
+    onDownload ||
+    pluginActions.length > 0 ||
+    hasVisibleTitle
+  )
+  const isHidden = variant === 'embedded' && !hasEmbeddedControls
+
   useEffect(() => {
+    if (isHidden) {
+      setCompact(false)
+      return
+    }
     const el = toolbarRef.current
     if (!el || typeof ResizeObserver === 'undefined') {
       return
@@ -89,7 +109,7 @@ export function ViewerToolbar({
     return () => {
       observer.disconnect()
     }
-  }, [])
+  }, [isHidden])
 
   const zoomPercent = `${Math.round(zoom * 100)}%`
 
@@ -114,10 +134,10 @@ export function ViewerToolbar({
         label,
         active: Math.abs(zoom - preset) < 0.015,
         onSelect: () => {
-          if (onZoomSelect) {
-            onZoomSelect(preset)
-          } else if (preset === 1) {
-            onActualSize?.()
+          if (preset === 1 && onActualSize) {
+            onActualSize()
+          } else {
+            onZoomSelect?.(preset)
           }
         }
       })
@@ -196,22 +216,7 @@ export function ViewerToolbar({
     primaryPluginActions
   ])
 
-  const resolvedShowTitle = showTitle ?? variant !== 'embedded'
-  const resolvedShowBadge = showBadge
-  const hasVisibleTitle = resolvedShowTitle && Boolean(title)
-  const hasEmbeddedControls = Boolean(
-    toolbarStart ||
-    toolbarEnd ||
-    capabilities?.zoom ||
-    capabilities?.rotate ||
-    capabilities?.find ||
-    capabilities?.fullscreen ||
-    onDownload ||
-    pluginActions.length > 0 ||
-    hasVisibleTitle
-  )
-
-  if (variant === 'embedded' && !hasEmbeddedControls) {
+  if (isHidden) {
     return null
   }
 
