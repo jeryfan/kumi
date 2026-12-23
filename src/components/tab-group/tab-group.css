@@ -298,6 +298,12 @@
 
   .kumi-tab-bar[data-variant='pill'] .kumi-tab {
     border-radius: var(--kumi-radius-md);
+    padding-inline-start: calc(var(--kumi-tab-pad-x) + 1px);
+    padding-inline-end: calc(var(--kumi-tab-pad-x) - 2px);
+  }
+
+  .kumi-tab-bar[data-variant='pill'] .kumi-tab:not([data-active]):hover:not([data-disabled]) {
+    background-color: color-mix(in srgb, var(--kumi-surface-hover) 80%, transparent);
   }
 
   .kumi-tab-bar[data-variant='pill'] .kumi-tab[data-active] {

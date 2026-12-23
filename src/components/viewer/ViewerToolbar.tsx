@@ -1,8 +1,8 @@
-// Responsive FileViewer toolbar with filename/format badge, zoom/find/rail/fullscreen/download controls, and ResizeObserver overflow menu.
+// Responsive FileViewer toolbar with filename/format badge, zoom/find/fullscreen/download controls, embedded auto-hide mode, and ResizeObserver overflow menu.
 import {
   ChevronDown,
   Download,
-  Maximize2,
+  Expand,
   Minimize2,
   Minus,
   MoreHorizontal,
@@ -17,37 +17,9 @@ import {
   type AdapterMenuItem
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
-import type { FileViewerLabels, ViewerCapabilities, ViewerToolbarAction } from './types.js'
+import type { ViewerToolbarProps } from './types.js'
 
-export interface ViewerToolbarProps {
-  readonly title?: string
-  readonly badge?: string
-  readonly capabilities?: ViewerCapabilities
-  readonly zoom: number
-  readonly minZoom?: number
-  readonly maxZoom?: number
-  readonly onZoomIn?: () => void
-  readonly onZoomOut?: () => void
-  readonly onZoomSelect?: (zoom: number) => void
-  readonly onFitWidth?: () => void
-  readonly onFitPage?: () => void
-  readonly onActualSize?: () => void
-  readonly onRotateClockwise?: () => void
-  readonly findOpen?: boolean
-  readonly onToggleFind?: () => void
-  readonly railOpen?: boolean
-  readonly hasRail?: boolean
-  readonly onToggleRail?: () => void
-  readonly fullscreenOpen?: boolean
-  readonly onToggleFullscreen?: () => void
-  readonly onDownload?: () => void
-  readonly pluginActions?: readonly ViewerToolbarAction[]
-  readonly toolbarStart?: ReactNode
-  readonly toolbarEnd?: ReactNode
-  readonly labels: FileViewerLabels
-  readonly unstyled?: boolean
-  readonly className?: string
-}
+export type { ViewerToolbarProps } from './types.js'
 
 const COMPACT_TOOLBAR_BREAKPOINT = 540
 const ZOOM_PRESETS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -77,6 +49,9 @@ function FitPageIcon({ size = 15 }: { readonly size?: number }): ReactNode {
 export function ViewerToolbar({
   title,
   badge,
+  variant = 'default',
+  showTitle,
+  showBadge = true,
   capabilities,
   zoom,
   minZoom = 0.25,
@@ -224,12 +199,32 @@ export function ViewerToolbar({
     primaryPluginActions
   ])
 
+  const resolvedShowTitle = showTitle ?? variant !== 'embedded'
+  const resolvedShowBadge = showBadge
+  const hasVisibleTitle = resolvedShowTitle && Boolean(title)
+  const hasEmbeddedControls = Boolean(
+    toolbarStart ||
+    toolbarEnd ||
+    capabilities?.zoom ||
+    capabilities?.rotate ||
+    capabilities?.find ||
+    capabilities?.fullscreen ||
+    onDownload ||
+    pluginActions.length > 0 ||
+    hasVisibleTitle
+  )
+
+  if (variant === 'embedded' && !hasEmbeddedControls) {
+    return null
+  }
+
   return (
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label={labels.toolbar}
       data-slot="toolbar"
+      data-variant={variant}
       data-compact={compact ? '' : undefined}
       className={cx(!unstyled && 'kumi-viewer-toolbar', className) || undefined}
     >
@@ -238,7 +233,7 @@ export function ViewerToolbar({
         className={cx(!unstyled && 'kumi-viewer-toolbar-start') || undefined}
       >
         {toolbarStart}
-        {title ? (
+        {hasVisibleTitle && title ? (
           <span
             data-slot="title"
             title={title}
@@ -247,7 +242,7 @@ export function ViewerToolbar({
             {title}
           </span>
         ) : null}
-        {badge ? (
+        {resolvedShowBadge && badge ? (
           <span data-slot="badge" className={cx(!unstyled && 'kumi-viewer-badge') || undefined}>
             {badge}
           </span>
@@ -359,7 +354,7 @@ export function ViewerToolbar({
         {capabilities?.fullscreen && onToggleFullscreen ? (
           <IconButtonAdapter
             label={fullscreenOpen ? labels.exitFullscreen : labels.fullscreen}
-            icon={fullscreenOpen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            icon={fullscreenOpen ? <Minimize2 size={15} /> : <Expand size={15} />}
             active={fullscreenOpen}
             aria-pressed={fullscreenOpen}
             unstyled={unstyled}

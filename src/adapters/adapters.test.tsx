@@ -182,3 +182,12 @@ describe('ModalOverlayAdapter', () => {
     })
   })
 })
+
+describe('IconButtonAdapter', () => {
+  it('passes native title fallback when showTooltip is false', async () => {
+    const { IconButtonAdapter } = await import('./index.js')
+    render(<IconButtonAdapter label="Split Right" icon={<span>S</span>} showTooltip={false} />)
+    const btn = screen.getByRole('button', { name: 'Split Right' })
+    expect(btn.getAttribute('title')).toBe('Split Right')
+  })
+})

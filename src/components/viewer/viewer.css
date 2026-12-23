@@ -64,6 +64,22 @@
     flex-shrink: 0;
   }
 
+  .kumi-viewer-toolbar[data-variant='embedded'] {
+    min-height: 32px;
+    padding: 2px 8px;
+    background-color: var(--kumi-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 75%, transparent);
+  }
+
+  .kumi-viewer-toolbar[data-variant='embedded'] .kumi-viewer-zoom-pill {
+    height: 24px;
+  }
+
+  .kumi-viewer-toolbar[data-variant='embedded'] .kumi-icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
   .kumi-viewer-toolbar-start,
   .kumi-viewer-toolbar-center,
   .kumi-viewer-toolbar-end {

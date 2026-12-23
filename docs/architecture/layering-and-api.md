@@ -70,4 +70,5 @@ src/components/<component>/
 3. **无内置 i18n 引擎**：组件自带简洁英文默认文案（含 ARIA 标签），通过可选 `labels` prop（支持 `string` 或格式化回调）交由宿主对接国际化。
 4. **受控与非受控对称**：统一提供 `value` / `defaultValue` / `onValueChange`（或 `open` / `defaultOpen` / `onOpenChange`）。
 5. **无头与强类型槽位定制**：统一支持 `unstyled?: boolean`、强类型 `classNames?: Partial<Record<Slot, string>>`、`ref` 与 `...rest`；`KumiProviderProps['style']` 使用 `KumiStyle`（`CSSProperties & KumiThemeVariables`），配合 `createThemeVariables()` 零强转传入。
-6. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。
+6. **嵌套嵌入契约与工具栏定制**：`FileViewer` 支持 `toolbar?: boolean | 'default' | 'embedded'`（`'embedded'` 模式下默认隐藏重复文件名并在无有效控件时自动收起）与 `renderToolbar?: (props: ViewerToolbarProps) => ReactNode` 托管覆写；`WorkbenchRail` 支持结构化 `footerItems?: readonly WorkbenchRailFooterItem[]`（内置 `TooltipAdapter` 与激活态指示，兼容 `footer?: ReactNode`）。
+7. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。

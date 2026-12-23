@@ -12,6 +12,11 @@ export interface WorkbenchRailItem {
   readonly title?: string
 }
 
+export interface WorkbenchRailFooterItem extends WorkbenchRailItem {
+  readonly active?: boolean
+  readonly onSelect?: () => void
+}
+
 export type WorkbenchRailSlot =
   | 'root'
   | 'header'
@@ -29,6 +34,9 @@ export interface WorkbenchRailProps extends Omit<HTMLAttributes<HTMLElement>, 'c
   readonly onActiveIdChange?: (id: string) => void
   readonly header?: ReactNode
   readonly footer?: ReactNode
+  readonly footerItems?: readonly WorkbenchRailFooterItem[]
+  readonly activeFooterId?: string | null
+  readonly onFooterItemClick?: (id: string) => void
   readonly showTooltips?: boolean
   readonly ariaLabel?: string
   readonly unstyled?: boolean

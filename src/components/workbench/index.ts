@@ -17,6 +17,7 @@ export type {
   WorkbenchCanvasProps,
   WorkbenchCanvasSlot,
   WorkbenchRailClassNames,
+  WorkbenchRailFooterItem,
   WorkbenchRailItem,
   WorkbenchRailProps,
   WorkbenchRailSlot,

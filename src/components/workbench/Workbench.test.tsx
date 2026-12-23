@@ -229,4 +229,58 @@ describe('@jeryfan/kumi/workbench', () => {
     expect(root.querySelector('[data-slot="canvas"]')?.className).toBe('custom-canvas')
     expect(root.querySelector('.kumi-workbench')).toBeNull()
   })
+
+  it('renders WorkbenchRail footerItems with active state, click callbacks, and tooltips/titles', () => {
+    const onThemeSelect = vi.fn()
+    const onFooterItemClick = vi.fn()
+
+    render(
+      <KumiProvider>
+        <WorkbenchRail
+          items={SAMPLE_ITEMS}
+          activeId="home"
+          activeFooterId="settings"
+          onFooterItemClick={onFooterItemClick}
+          showTooltips={false}
+          footerItems={[
+            {
+              id: 'theme',
+              label: 'Toggle Theme',
+              icon: <span>T</span>,
+              onSelect: onThemeSelect
+            },
+            {
+              id: 'settings',
+              label: 'Settings',
+              icon: <span>G</span>,
+              badge: 1
+            },
+            {
+              id: 'disabled-footer',
+              label: 'Locked',
+              icon: <span>L</span>,
+              disabled: true
+            }
+          ]}
+        />
+      </KumiProvider>
+    )
+
+    const themeBtn = screen.getByRole('button', { name: 'Toggle Theme' })
+    const settingsBtn = screen.getByRole('button', { name: 'Settings' })
+    const lockedBtn = screen.getByRole('button', { name: 'Locked' })
+
+    expect(themeBtn.getAttribute('title')).toBe('Toggle Theme')
+    expect(settingsBtn.hasAttribute('data-active')).toBe(true)
+    expect(settingsBtn.getAttribute('aria-current')).toBe('page')
+    expect(settingsBtn.querySelector('[data-slot="rail-item-badge"]')?.textContent).toBe('1')
+    expect(lockedBtn.hasAttribute('disabled')).toBe(true)
+
+    fireEvent.click(themeBtn)
+    expect(onThemeSelect).toHaveBeenCalledTimes(1)
+    expect(onFooterItemClick).toHaveBeenCalledWith('theme')
+
+    fireEvent.click(lockedBtn)
+    expect(onFooterItemClick).toHaveBeenCalledTimes(1)
+  })
 })

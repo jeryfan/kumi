@@ -34,6 +34,9 @@ export function WorkbenchRail({
   onActiveIdChange,
   header,
   footer,
+  footerItems,
+  activeFooterId,
+  onFooterItemClick,
   showTooltips = true,
   ariaLabel = DEFAULT_RAIL_LABEL,
   unstyled: propUnstyled,
@@ -108,6 +111,9 @@ export function WorkbenchRail({
     },
     [items, selectItem]
   )
+
+  const hasFooterItems = Boolean(footerItems && footerItems.length > 0)
+  const hasFooter = hasFooterItems || Boolean(footer)
 
   return (
     <nav
@@ -206,11 +212,78 @@ export function WorkbenchRail({
         })}
       </div>
 
-      {footer ? (
+      {hasFooter ? (
         <div
           data-slot="rail-footer"
           className={cx(!unstyled && 'kumi-workbench-rail-footer', classNames?.footer) || undefined}
         >
+          {footerItems?.map((item) => {
+            const isActive =
+              item.active ??
+              (activeFooterId !== undefined &&
+                activeFooterId !== null &&
+                item.id === activeFooterId)
+            const button = (
+              <button
+                key={item.id}
+                type="button"
+                disabled={item.disabled}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={showTooltips ? undefined : (item.title ?? item.label)}
+                data-slot="rail-item"
+                data-item-id={item.id}
+                data-active={isActive ? '' : undefined}
+                data-disabled={item.disabled ? '' : undefined}
+                className={
+                  cx(!unstyled && 'kumi-workbench-rail-item', classNames?.item) || undefined
+                }
+                onClick={() => {
+                  if (item.disabled) return
+                  item.onSelect?.()
+                  onFooterItemClick?.(item.id)
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  data-slot="rail-item-icon"
+                  className={
+                    cx(!unstyled && 'kumi-workbench-rail-item-icon', classNames?.itemIcon) ||
+                    undefined
+                  }
+                >
+                  {item.icon}
+                </span>
+                {item.badge !== undefined && item.badge !== null ? (
+                  <span
+                    data-slot="rail-item-badge"
+                    className={
+                      cx(!unstyled && 'kumi-workbench-rail-item-badge', classNames?.itemBadge) ||
+                      undefined
+                    }
+                  >
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            )
+
+            if (showTooltips && !item.disabled) {
+              return (
+                <TooltipAdapter
+                  key={item.id}
+                  label={item.title ?? item.label}
+                  side="inline-end"
+                  sideOffset={8}
+                  unstyled={unstyled}
+                >
+                  {button}
+                </TooltipAdapter>
+              )
+            }
+
+            return button
+          })}
           {footer}
         </div>
       ) : null}

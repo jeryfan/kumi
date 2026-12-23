@@ -583,6 +583,18 @@ function useDndCoordinatorEngine(unstyled: boolean): {
     [registerGroup, dropIndicator]
   )
 
+  const activeDragIcon = activeDrag?.tab.icon
+    ? typeof activeDrag.tab.icon === 'function'
+      ? activeDrag.tab.icon({
+          active: true,
+          pinned: Boolean(activeDrag.tab.pinned),
+          preview: Boolean(activeDrag.tab.preview),
+          dirty: Boolean(activeDrag.tab.dirty),
+          status: activeDrag.tab.status ?? 'idle'
+        })
+      : activeDrag.tab.icon
+    : null
+
   const renderProvider = (children: ReactNode): ReactNode => (
     <SharedDndCoordinatorContext.Provider value={value}>
       <DndContext
@@ -601,7 +613,16 @@ function useDndCoordinatorEngine(unstyled: boolean): {
                 data-slot="drag-overlay"
                 className={cx(!unstyled && 'kumi-tab-drag-overlay') || undefined}
               >
-                {activeDrag.tab.title}
+                {activeDragIcon ? (
+                  <span
+                    data-slot="icon"
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-tab-icon') || undefined}
+                  >
+                    {activeDragIcon}
+                  </span>
+                ) : null}
+                <span>{activeDrag.tab.title}</span>
               </div>
             </DragOverlay>
           </PortalAdapter>

@@ -912,6 +912,72 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     expect(docState?.getAttribute('data-loading-variant')).toBe('document')
     expect(container.querySelector('[class*="kumi-"]')).toBeNull()
   })
+
+  it('hides duplicate title in toolbar="embedded" mode, auto-hides when a plugin has zero controls, and renders controls when present', () => {
+    const emptyPlugin: ViewerPlugin = {
+      id: 'test-minimal',
+      canHandle: () => true,
+      render: () => <div data-testid="minimal-body">Minimal Body</div>
+    }
+    const emptyRegistry = createViewerRegistry().use(emptyPlugin)
+
+    const { container, rerender } = render(
+      <FileViewer
+        toolbar="embedded"
+        registry={emptyRegistry}
+        resource={{ name: 'plain.min', source: { kind: 'text', text: 'hello' } }}
+      />
+    )
+    // Auto-hides completely when embedded toolbar has zero controls/actions/download/slots
+    expect(container.querySelector('[data-slot="toolbar"]')).toBeNull()
+    expect(screen.getByTestId('minimal-body')).toBeTruthy()
+
+    // Renders compact embedded toolbar without duplicate filename when capabilities or download exist
+    const onDownload = vi.fn()
+    rerender(
+      <FileViewer
+        toolbar="embedded"
+        onDownload={onDownload}
+        resource={{ name: 'report.txt', source: { kind: 'text', text: 'alpha beta' } }}
+      />
+    )
+    const toolbar = container.querySelector('[data-slot="toolbar"]')
+    expect(toolbar).not.toBeNull()
+    expect(toolbar?.getAttribute('data-variant')).toBe('embedded')
+    expect(toolbar?.querySelector('[data-slot="title"]')).toBeNull()
+    expect(toolbar?.querySelector('[data-slot="badge"]')?.textContent).toBe('TXT')
+    expect(screen.getByRole('button', { name: 'Find in document' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+  })
+
+  it('passes live ViewerToolbarProps to renderToolbar and updates zoom interactively', () => {
+    const receivedVariants: string[] = []
+    render(
+      <FileViewer
+        toolbar="embedded"
+        resource={{
+          name: 'diagram.png',
+          source: { kind: 'url', url: 'https://example.test/diagram.png' }
+        }}
+        renderToolbar={(props) => {
+          receivedVariants.push(props.variant ?? 'none')
+          return (
+            <div data-testid="custom-toolbar">
+              <span data-testid="custom-zoom">{Math.round(props.zoom * 100)}%</span>
+              <button type="button" onClick={props.onZoomIn}>
+                Custom Zoom In
+              </button>
+            </div>
+          )
+        }}
+      />
+    )
+
+    expect(receivedVariants[0]).toBe('embedded')
+    expect(screen.getByTestId('custom-zoom').textContent).toBe('100%')
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Zoom In' }))
+    expect(screen.getByTestId('custom-zoom').textContent).toBe('125%')
+  })
 })
 
 function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {

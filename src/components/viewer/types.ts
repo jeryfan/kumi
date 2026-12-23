@@ -119,6 +119,41 @@ export interface FileViewerLabels {
   readonly errorTitle: string
 }
 
+export type ViewerToolbarVariant = 'default' | 'embedded'
+
+export interface ViewerToolbarProps {
+  readonly title?: string
+  readonly badge?: string
+  readonly variant?: ViewerToolbarVariant
+  readonly showTitle?: boolean
+  readonly showBadge?: boolean
+  readonly capabilities?: ViewerCapabilities
+  readonly zoom: number
+  readonly minZoom?: number
+  readonly maxZoom?: number
+  readonly onZoomIn?: () => void
+  readonly onZoomOut?: () => void
+  readonly onZoomSelect?: (zoom: number) => void
+  readonly onFitWidth?: () => void
+  readonly onFitPage?: () => void
+  readonly onActualSize?: () => void
+  readonly onRotateClockwise?: () => void
+  readonly findOpen?: boolean
+  readonly onToggleFind?: () => void
+  readonly railOpen?: boolean
+  readonly hasRail?: boolean
+  readonly onToggleRail?: () => void
+  readonly fullscreenOpen?: boolean
+  readonly onToggleFullscreen?: () => void
+  readonly onDownload?: () => void
+  readonly pluginActions?: readonly ViewerToolbarAction[]
+  readonly toolbarStart?: ReactNode
+  readonly toolbarEnd?: ReactNode
+  readonly labels: FileViewerLabels
+  readonly unstyled?: boolean
+  readonly className?: string
+}
+
 export interface FileViewerProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children' | 'resource'
@@ -130,10 +165,12 @@ export interface FileViewerProps extends Omit<
   readonly onZoomChange?: (zoom: number) => void
   /** Read-only status stream for outer shells such as TabGroup or PanelGroup. */
   readonly onStatusChange?: (status: ViewerStatus, error?: Error) => void
-  /** Whether to render the top toolbar (defaults to true). */
-  readonly toolbar?: boolean
+  /** Toolbar display mode: true/'default' (full bar), 'embedded' (compact, hides duplicate title & auto-hides when empty), or false (hidden). */
+  readonly toolbar?: boolean | ViewerToolbarVariant
   readonly toolbarStart?: ReactNode
   readonly toolbarEnd?: ReactNode
+  /** Optional custom toolbar renderer receiving the live resolved ViewerToolbarProps. */
+  readonly renderToolbar?: (props: ViewerToolbarProps) => ReactNode
   /** Whether the outline/thumbnail rail starts docked side-by-side instead of collapsed hover-reveal mode (defaults to false). */
   readonly defaultRailDocked?: boolean
   readonly maxBytes?: number

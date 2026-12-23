@@ -31,7 +31,8 @@ import {
   type ViewerResolvedSource,
   type ViewerResource,
   type ViewerStatus,
-  type ViewerToolbarAction
+  type ViewerToolbarAction,
+  type ViewerToolbarProps
 } from './types.js'
 import { ViewerFindBar } from './ViewerFindBar.js'
 import { ViewerStateView } from './ViewerStateView.js'
@@ -83,6 +84,7 @@ export function FileViewer({
   toolbar = true,
   toolbarStart,
   toolbarEnd,
+  renderToolbar,
   defaultRailDocked = false,
   maxBytes: propMaxBytes,
   onDownload,
@@ -615,6 +617,65 @@ export function FileViewer({
 
   const liveAnnouncement = effectiveStatus === 'loading' ? labels.loading : ''
 
+  const toolbarMode = toolbar === false ? 'hidden' : toolbar === 'embedded' ? 'embedded' : 'default'
+  const toolbarProps: ViewerToolbarProps = {
+    title: resource?.name,
+    badge: badgeText,
+    variant: toolbarMode === 'embedded' ? 'embedded' : 'default',
+    capabilities: plugin?.capabilities,
+    zoom: currentZoom,
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    onZoomIn: () => {
+      setZoom(currentZoom + ZOOM_STEP)
+    },
+    onZoomOut: () => {
+      setZoom(currentZoom - ZOOM_STEP)
+    },
+    onZoomSelect: (nextZoom) => {
+      setFitMode('none')
+      setZoom(nextZoom)
+    },
+    onFitWidth: () => {
+      setFitMode('width')
+      setFitRequestKey((k) => k + 1)
+    },
+    onFitPage: () => {
+      setFitMode('page')
+      setFitRequestKey((k) => k + 1)
+    },
+    onActualSize: () => {
+      setFitMode('none')
+      setZoom(1)
+    },
+    onRotateClockwise: rotateClockwise,
+    findOpen,
+    onToggleFind: () => {
+      setFindOpen((prev) => !prev)
+    },
+    railOpen: railDocked,
+    hasRail: hasRegisteredRail,
+    onToggleRail: () => {
+      setRailDockedState(!railDocked)
+    },
+    fullscreenOpen,
+    onToggleFullscreen: () => {
+      setFullscreenOpen((prev) => !prev)
+    },
+    onDownload:
+      resource && onDownload
+        ? () => {
+            onDownload(resource)
+          }
+        : undefined,
+    pluginActions,
+    toolbarStart,
+    toolbarEnd,
+    labels,
+    unstyled,
+    className: classNames?.toolbar
+  }
+
   return (
     <ViewerContextProvider value={contextValue}>
       <div
@@ -635,64 +696,12 @@ export function FileViewer({
           {liveAnnouncement}
         </div>
 
-        {toolbar ? (
-          <ViewerToolbar
-            title={resource?.name}
-            badge={badgeText}
-            capabilities={plugin?.capabilities}
-            zoom={currentZoom}
-            minZoom={MIN_ZOOM}
-            maxZoom={MAX_ZOOM}
-            onZoomIn={() => {
-              setZoom(currentZoom + ZOOM_STEP)
-            }}
-            onZoomOut={() => {
-              setZoom(currentZoom - ZOOM_STEP)
-            }}
-            onZoomSelect={(nextZoom) => {
-              setFitMode('none')
-              setZoom(nextZoom)
-            }}
-            onFitWidth={() => {
-              setFitMode('width')
-              setFitRequestKey((k) => k + 1)
-            }}
-            onFitPage={() => {
-              setFitMode('page')
-              setFitRequestKey((k) => k + 1)
-            }}
-            onActualSize={() => {
-              setFitMode('none')
-              setZoom(1)
-            }}
-            onRotateClockwise={rotateClockwise}
-            findOpen={findOpen}
-            onToggleFind={() => {
-              setFindOpen((prev) => !prev)
-            }}
-            railOpen={railDocked}
-            hasRail={hasRegisteredRail}
-            onToggleRail={() => {
-              setRailDockedState(!railDocked)
-            }}
-            fullscreenOpen={fullscreenOpen}
-            onToggleFullscreen={() => {
-              setFullscreenOpen((prev) => !prev)
-            }}
-            onDownload={
-              resource && onDownload
-                ? () => {
-                    onDownload(resource)
-                  }
-                : undefined
-            }
-            pluginActions={pluginActions}
-            toolbarStart={toolbarStart}
-            toolbarEnd={toolbarEnd}
-            labels={labels}
-            unstyled={unstyled}
-            className={classNames?.toolbar}
-          />
+        {toolbarMode !== 'hidden' ? (
+          renderToolbar ? (
+            renderToolbar(toolbarProps)
+          ) : (
+            <ViewerToolbar {...toolbarProps} />
+          )
         ) : null}
 
         <div className={cx(!unstyled && 'kumi-viewer-body') || undefined}>

@@ -25,6 +25,7 @@ export function IconButtonAdapter({
   portalContainer,
   unstyled = false,
   className,
+  title,
   type = 'button',
   ref,
   ...rest
@@ -35,6 +36,7 @@ export function IconButtonAdapter({
       ref={ref}
       type={type}
       aria-label={label}
+      title={showTooltip ? title : (title ?? label)}
       data-active={active ? '' : undefined}
       className={cx(!unstyled && 'kumi-icon-btn', className)}
     >

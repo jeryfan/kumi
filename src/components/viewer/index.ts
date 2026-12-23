@@ -70,7 +70,9 @@ export {
   type ViewerSource,
   type ViewerStatus,
   type ViewerThumbnailItem,
-  type ViewerToolbarAction
+  type ViewerToolbarAction,
+  type ViewerToolbarProps,
+  type ViewerToolbarVariant
 } from './types.js'
 export { useManagedObjectUrl } from './useObjectUrl.js'
 export { ViewerFindBar, type ViewerFindBarProps } from './ViewerFindBar.js'
@@ -81,7 +83,7 @@ export {
   type ViewerStateViewProps
 } from './ViewerStateView.js'
 export { ViewerThumbnailRail, type ViewerThumbnailRailProps } from './ViewerThumbnailRail.js'
-export { ViewerToolbar, type ViewerToolbarProps } from './ViewerToolbar.js'
+export { ViewerToolbar } from './ViewerToolbar.js'
 export {
   findChild,
   findChildren,
