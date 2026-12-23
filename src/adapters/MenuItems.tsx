@@ -17,6 +17,8 @@ export function renderAdapterMenuItems({
   portalTarget,
   unstyled
 }: MenuItemsRendererProps): ReactNode {
+  const hasAnyIcon = items.some((item) => item.type !== 'separator' && item.icon !== undefined)
+
   return items.map((item) => {
     if (item.type === 'separator') {
       return (
@@ -34,9 +36,9 @@ export function renderAdapterMenuItems({
             disabled={item.disabled}
             className={cx(!unstyled && 'kumi-menu-item kumi-menu-submenu-trigger') || undefined}
           >
-            {item.icon !== undefined ? (
+            {hasAnyIcon ? (
               <span className={cx(!unstyled && 'kumi-menu-icon') || undefined} aria-hidden="true">
-                {item.icon}
+                {item.icon ?? null}
               </span>
             ) : null}
             <span className={cx(!unstyled && 'kumi-menu-label') || undefined}>{item.label}</span>
@@ -79,9 +81,9 @@ export function renderAdapterMenuItems({
           }
         }}
       >
-        {item.icon !== undefined ? (
+        {hasAnyIcon ? (
           <span className={cx(!unstyled && 'kumi-menu-icon') || undefined} aria-hidden="true">
-            {item.icon}
+            {item.icon ?? null}
           </span>
         ) : null}
         <span className={cx(!unstyled && 'kumi-menu-label') || undefined}>{item.label}</span>

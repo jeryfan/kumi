@@ -11,6 +11,7 @@ import type {
   PanelControllerHandle,
   PanelGroupClassNames,
   PanelGroupLabels,
+  PanelHeaderActionsContext,
   PanelHeaderMode,
   PanelItem,
   PanelItemStatus,
@@ -18,6 +19,7 @@ import type {
   PanelLeafNode,
   PanelMenuItem,
   PanelMenuResult,
+  PanelMoreActionsButtonMode,
   PanelProps
 } from './types.js'
 
@@ -33,6 +35,8 @@ export interface ControllerPanelViewProps {
   readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
+  readonly moreActionsButton: PanelMoreActionsButtonMode
+  readonly moreActionsIcon?: ReactNode
   readonly usePortalPool: boolean
   readonly portalRegistry: PortalHostRegistry
   readonly loadingOverlay: boolean
@@ -46,6 +50,7 @@ export interface ControllerPanelViewProps {
     item: PanelItem<unknown> | null
   ) => PanelMenuResult | readonly PanelMenuItem[]
   readonly renderItemContent: (entry: PanelPortalEntryData) => ReactNode
+  readonly renderHeaderActions?: (ctx: PanelHeaderActionsContext) => ReactNode
   readonly renderPanelHeader?: (ctx: {
     readonly panel: PanelLeafNode
     readonly active: boolean
@@ -107,6 +112,8 @@ export function ControllerPanelView({
   closeButtonVisibility,
   draggable,
   contextMenu,
+  moreActionsButton,
+  moreActionsIcon,
   usePortalPool,
   portalRegistry,
   loadingOverlay,
@@ -117,6 +124,7 @@ export function ControllerPanelView({
   internalBridge,
   getMenuItems,
   renderItemContent,
+  renderHeaderActions,
   renderPanelHeader,
   renderStatusIndicator,
   renderLoading,
@@ -247,12 +255,15 @@ export function ControllerPanelView({
             closeButtonVisibility={closeButtonVisibility}
             draggable={draggable}
             contextMenu={contextMenu}
+            moreActionsButton={moreActionsButton}
+            moreActionsIcon={moreActionsIcon}
             unstyled={unstyled}
             labels={labels}
             classNames={classNames}
             controller={controller}
             internalBridge={internalBridge}
             getMenuItems={getMenuItems}
+            renderHeaderActions={renderHeaderActions}
             renderStatusIndicator={renderStatusIndicator}
             onStartDrag={onStartDrag}
           />

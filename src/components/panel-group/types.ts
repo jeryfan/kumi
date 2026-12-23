@@ -21,6 +21,7 @@ export type PanelFocusDirection = 'left' | 'right' | 'up' | 'down'
 export type PanelDropZone = PanelSplitEdge | 'center'
 export type PanelVariant = 'cards' | 'hairline'
 export type PanelHeaderMode = 'auto' | 'always' | 'never'
+export type PanelMoreActionsButtonMode = 'auto' | 'always' | 'never'
 export type PanelCloseButtonVisibility = 'auto' | 'always' | 'active' | 'hover'
 export type PanelTileStrategy = 'auto-grid' | 'columns' | 'rows' | 'dwindle'
 export type PanelLayoutMode = 'split' | 'grouped'
@@ -290,6 +291,14 @@ export interface PanelGroupDeclarativeProps extends PanelGroupSharedProps {
   readonly children: ReactNode
 }
 
+export interface PanelHeaderActionsContext {
+  readonly panel: PanelLeafNode
+  readonly item: PanelItem<unknown> | null
+  readonly active: boolean
+  readonly maximized: boolean
+  readonly controller: PanelControllerHandle
+}
+
 export interface PanelGroupControllerProps extends PanelGroupSharedProps {
   readonly controller: PanelControllerHandle
   readonly headerMode?: PanelHeaderMode
@@ -299,6 +308,10 @@ export interface PanelGroupControllerProps extends PanelGroupSharedProps {
   readonly preserveState?: boolean
   readonly loadingOverlay?: boolean
   readonly contextMenu?: boolean
+  /** Controls visibility of the panel header ⋯ menu button (default 'auto': shown only when panel has non-redundant menu actions or contextMenu=false / touch). */
+  readonly moreActionsButton?: PanelMoreActionsButtonMode
+  /** Custom icon replacing the default panel header ⋯ button icon (e.g. vertical dots). */
+  readonly moreActionsIcon?: ReactNode
   readonly getMenuItems?: (
     panel: PanelLeafNode,
     item: PanelItem<unknown> | null
@@ -310,6 +323,8 @@ export interface PanelGroupControllerProps extends PanelGroupSharedProps {
     readonly maximized: boolean
     readonly controller: PanelControllerHandle
   }) => ReactNode
+  /** Custom trailing actions rendered inside the built-in panel header before maximize/close controls. */
+  readonly renderHeaderActions?: (ctx: PanelHeaderActionsContext) => ReactNode
   readonly renderPanelHeader?: (ctx: {
     readonly panel: PanelLeafNode
     readonly active: boolean

@@ -79,8 +79,11 @@ function ControllerPanelGroup({
   preserveState = true,
   loadingOverlay = false,
   contextMenu = true,
+  moreActionsButton = 'auto',
+  moreActionsIcon,
   getMenuItems,
   renderContent,
+  renderHeaderActions,
   renderPanelHeader,
   renderStatusIndicator,
   renderLoading,
@@ -296,6 +299,8 @@ function ControllerPanelGroup({
           closeButtonVisibility={closeButtonVisibility}
           draggable={draggable}
           contextMenu={contextMenu}
+          moreActionsButton={moreActionsButton}
+          moreActionsIcon={moreActionsIcon}
           usePortalPool={usePortalPool}
           portalRegistry={portalRegistry}
           loadingOverlay={loadingOverlay}
@@ -306,6 +311,7 @@ function ControllerPanelGroup({
           internalBridge={internalBridge}
           getMenuItems={getMenuItems}
           renderItemContent={renderItemContent}
+          renderHeaderActions={renderHeaderActions}
           renderPanelHeader={renderPanelHeader}
           renderStatusIndicator={renderStatusIndicator}
           renderLoading={renderLoading}

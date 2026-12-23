@@ -22,6 +22,7 @@ import type {
   PanelControllerHandle,
   PanelGroupClassNames,
   PanelGroupLabels,
+  PanelHeaderActionsContext,
   PanelHeaderMode,
   PanelItem,
   PanelItemStatus,
@@ -29,6 +30,7 @@ import type {
   PanelLeafNode,
   PanelMenuItem,
   PanelMenuResult,
+  PanelMoreActionsButtonMode,
   PanelNode
 } from './types.js'
 
@@ -44,6 +46,8 @@ export interface BranchViewProps {
   readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
+  readonly moreActionsButton: PanelMoreActionsButtonMode
+  readonly moreActionsIcon?: ReactNode
   readonly usePortalPool: boolean
   readonly portalRegistry: PortalHostRegistry
   readonly loadingOverlay: boolean
@@ -57,6 +61,7 @@ export interface BranchViewProps {
     item: PanelItem<unknown> | null
   ) => PanelMenuResult | readonly PanelMenuItem[]
   readonly renderItemContent: (entry: PanelPortalEntryData) => ReactNode
+  readonly renderHeaderActions?: (ctx: PanelHeaderActionsContext) => ReactNode
   readonly renderPanelHeader?: (ctx: {
     readonly panel: PanelLeafNode
     readonly active: boolean
@@ -100,6 +105,8 @@ export function BranchView(props: BranchViewProps): ReactNode {
         closeButtonVisibility={props.closeButtonVisibility}
         draggable={props.draggable}
         contextMenu={props.contextMenu}
+        moreActionsButton={props.moreActionsButton}
+        moreActionsIcon={props.moreActionsIcon}
         usePortalPool={props.usePortalPool}
         portalRegistry={props.portalRegistry}
         loadingOverlay={props.loadingOverlay}
@@ -110,6 +117,7 @@ export function BranchView(props: BranchViewProps): ReactNode {
         internalBridge={props.internalBridge}
         getMenuItems={props.getMenuItems}
         renderItemContent={props.renderItemContent}
+        renderHeaderActions={props.renderHeaderActions}
         renderPanelHeader={props.renderPanelHeader}
         renderStatusIndicator={props.renderStatusIndicator}
         renderLoading={props.renderLoading}
@@ -137,6 +145,8 @@ function BranchContainer({
   closeButtonVisibility,
   draggable,
   contextMenu,
+  moreActionsButton,
+  moreActionsIcon,
   usePortalPool,
   portalRegistry,
   loadingOverlay,
@@ -147,6 +157,7 @@ function BranchContainer({
   internalBridge,
   getMenuItems,
   renderItemContent,
+  renderHeaderActions,
   renderPanelHeader,
   renderStatusIndicator,
   renderLoading,
@@ -253,6 +264,8 @@ function BranchContainer({
               closeButtonVisibility={closeButtonVisibility}
               draggable={draggable}
               contextMenu={contextMenu}
+              moreActionsButton={moreActionsButton}
+              moreActionsIcon={moreActionsIcon}
               usePortalPool={usePortalPool}
               portalRegistry={portalRegistry}
               loadingOverlay={loadingOverlay}
@@ -263,6 +276,7 @@ function BranchContainer({
               internalBridge={internalBridge}
               getMenuItems={getMenuItems}
               renderItemContent={renderItemContent}
+              renderHeaderActions={renderHeaderActions}
               renderPanelHeader={renderPanelHeader}
               renderStatusIndicator={renderStatusIndicator}
               renderLoading={renderLoading}

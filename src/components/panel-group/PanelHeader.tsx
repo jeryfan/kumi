@@ -8,9 +8,18 @@ import {
   Minimize2,
   MoreHorizontal,
   Rows2,
+  SlidersHorizontal,
   X
 } from 'lucide-react'
-import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+  type ReactNode
+} from 'react'
 import { ContextMenuAdapter, DropdownMenuAdapter, IconButtonAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
@@ -20,13 +29,40 @@ import type {
   PanelControllerHandle,
   PanelGroupClassNames,
   PanelGroupLabels,
+  PanelHeaderActionsContext,
   PanelItem,
   PanelItemStatus,
   PanelLayoutMode,
   PanelLeafNode,
   PanelMenuItem,
-  PanelMenuResult
+  PanelMenuResult,
+  PanelMoreActionsButtonMode
 } from './types.js'
+
+const COARSE_POINTER_QUERY = '(pointer: coarse)'
+
+function subscribeCoarsePointer(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => undefined
+  }
+  const mql = window.matchMedia(COARSE_POINTER_QUERY)
+  if (typeof mql.addEventListener === 'function') {
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }
+  return () => undefined
+}
+
+function getCoarsePointerSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia(COARSE_POINTER_QUERY).matches
+}
+
+function useIsCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribeCoarsePointer, getCoarsePointerSnapshot, () => false)
+}
 
 export const DEFAULT_PANEL_GROUP_LABELS: PanelGroupLabels = {
   resizeHandle: 'Resize panels',
@@ -62,6 +98,8 @@ export interface PanelHeaderProps {
   readonly closeButtonVisibility: PanelCloseButtonVisibility
   readonly draggable: boolean
   readonly contextMenu: boolean
+  readonly moreActionsButton: PanelMoreActionsButtonMode
+  readonly moreActionsIcon?: ReactNode
   readonly unstyled: boolean
   readonly labels: PanelGroupLabels
   readonly classNames?: PanelGroupClassNames
@@ -71,6 +109,7 @@ export interface PanelHeaderProps {
     panel: PanelLeafNode,
     item: PanelItem<unknown> | null
   ) => PanelMenuResult | readonly PanelMenuItem[]
+  readonly renderHeaderActions?: (ctx: PanelHeaderActionsContext) => ReactNode
   readonly renderStatusIndicator?: (ctx: {
     readonly status: PanelItemStatus
     readonly item: PanelItem<unknown>
@@ -95,22 +134,47 @@ export function PanelHeader({
   closeButtonVisibility,
   draggable,
   contextMenu,
+  moreActionsButton,
+  moreActionsIcon,
   unstyled,
   labels,
   classNames,
   controller,
   internalBridge,
   getMenuItems,
+  renderHeaderActions,
   renderStatusIndicator,
   onStartDrag
 }: PanelHeaderProps): ReactNode {
   const { dir } = useKumi()
+  const isCoarsePointer = useIsCoarsePointer()
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const contextTargetItemRef = useRef<PanelItem<unknown> | null>(activeItem)
+  const tabsListRef = useRef<HTMLDivElement | null>(null)
 
   const primaryConfig = internalBridge?.getPrimaryConfig()
   const isPrimaryPanel = Boolean(primaryConfig && panel.id === primaryConfig.panelId)
   const hasMultipleItems = panel.items.length >= 2
+
+  useEffect(() => {
+    if (!hasMultipleItems) return
+    const el = tabsListRef.current
+    if (!el) return
+    const handleWheel = (event: globalThis.WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        const computedDir =
+          typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
+        const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+        el.scrollLeft += isRtl ? -event.deltaY : event.deltaY
+        event.preventDefault()
+      }
+    }
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', handleWheel)
+    }
+  }, [dir, hasMultipleItems])
 
   const canGroupViaMode = Boolean(
     primaryConfig && !isPrimaryPanel && layoutMode === 'split' && secondaryPanelCount >= 2
@@ -205,6 +269,7 @@ export function PanelHeader({
         builtin.push({
           id: 'kumi:equalize',
           label: labels.equalizeSizes,
+          icon: <SlidersHorizontal size={14} />,
           onSelect: () => controller.equalize()
         })
       }
@@ -279,6 +344,18 @@ export function PanelHeader({
 
   const dropdownItems = dropdownOpen ? buildMenuItems(activeItem) : undefined
   const activeClosable = activeItem ? checkItemClosable(activeItem) : false
+  const showMoreActionsButton =
+    moreActionsButton === 'always'
+      ? true
+      : moreActionsButton === 'never'
+        ? false
+        : Boolean(
+            getMenuItems !== undefined ||
+            hasMultipleItems ||
+            panel.constraints?.collapsible ||
+            contextMenu === false ||
+            isCoarsePointer
+          )
 
   const headerContent = (
     <div
@@ -292,6 +369,7 @@ export function PanelHeader({
     >
       {hasMultipleItems ? (
         <div
+          ref={tabsListRef}
           role="tablist"
           aria-label={labels.panelTabs ?? 'Panel tabs'}
           data-slot="panel-tabs"
@@ -441,6 +519,16 @@ export function PanelHeader({
         className={cx(!unstyled && 'kumi-panel-actions') || undefined}
         onPointerDown={(event) => event.stopPropagation()}
       >
+        {renderHeaderActions
+          ? renderHeaderActions({
+              panel,
+              item: activeItem,
+              active,
+              maximized,
+              controller
+            })
+          : null}
+
         {canGroupViaMode ? (
           <IconButtonAdapter
             label={labels.groupPanels}
@@ -491,24 +579,26 @@ export function PanelHeader({
           }}
         />
 
-        <DropdownMenuAdapter
-          open={dropdownOpen}
-          onOpenChange={setDropdownOpen}
-          items={dropdownItems}
-          unstyled={unstyled}
-          ariaLabel={labels.moreActions}
-          trigger={
-            <button
-              type="button"
-              aria-label={labels.moreActions}
-              data-slot="panel-more-btn"
-              data-panel-no-drag=""
-              className={cx(!unstyled && 'kumi-icon-btn') || undefined}
-            >
-              <MoreHorizontal size={14} aria-hidden="true" />
-            </button>
-          }
-        />
+        {showMoreActionsButton ? (
+          <DropdownMenuAdapter
+            open={dropdownOpen}
+            onOpenChange={setDropdownOpen}
+            items={dropdownItems}
+            unstyled={unstyled}
+            ariaLabel={labels.moreActions}
+            trigger={
+              <button
+                type="button"
+                aria-label={labels.moreActions}
+                data-slot="panel-more-btn"
+                data-panel-no-drag=""
+                className={cx(!unstyled && 'kumi-icon-btn') || undefined}
+              >
+                {moreActionsIcon ?? <MoreHorizontal size={14} aria-hidden="true" />}
+              </button>
+            }
+          />
+        ) : null}
 
         {activeItem && activeClosable ? (
           <IconButtonAdapter

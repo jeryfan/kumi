@@ -1418,4 +1418,77 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
     expect(body?.hasAttribute('hidden')).toBe(true)
     expect(body?.hasAttribute('inert')).toBe(true)
   })
+
+  it('auto-hides redundant moreActionsButton on plain single-item panels and supports moreActionsIcon and renderHeaderActions', async () => {
+    const onCustomHeaderClick = vi.fn()
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'branch',
+        id: 'root',
+        orientation: 'horizontal',
+        sizes: [50, 50],
+        children: [
+          { type: 'leaf', id: 'left', activeItemId: 'a', items: [{ id: 'a', title: 'Alpha' }] },
+          { type: 'leaf', id: 'right', activeItemId: 'b', items: [{ id: 'b', title: 'Beta' }] }
+        ]
+      }
+    })
+
+    const { rerender } = render(
+      <KumiProvider>
+        <PanelGroup
+          controller={ctrl}
+          renderHeaderActions={({ panel, item }) => (
+            <button
+              type="button"
+              data-testid={`custom-action-${panel.id}`}
+              onClick={() => onCustomHeaderClick(item?.id)}
+            >
+              Pop-out
+            </button>
+          )}
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    // Default moreActionsButton="auto": plain single-item desktop panels omit the redundant ⋯ button
+    expect(screen.queryAllByRole('button', { name: 'More panel actions' })).toHaveLength(0)
+
+    // Custom header action slot renders and fires cleanly
+    fireEvent.click(screen.getByTestId('custom-action-left'))
+    expect(onCustomHeaderClick).toHaveBeenCalledWith('a')
+
+    // Explicit moreActionsButton="always" with custom vertical icon renders on all panels
+    rerender(
+      <KumiProvider>
+        <PanelGroup
+          controller={ctrl}
+          moreActionsButton="always"
+          moreActionsIcon={<span data-testid="panel-vertical-dots">⋮</span>}
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+    expect(screen.getAllByTestId('panel-vertical-dots')).toHaveLength(2)
+
+    // Opening the menu renders Equalize sizes with an aligned icon column
+    const moreBtns = screen.getAllByRole('button', { name: 'More panel actions' })
+    fireEvent.click(moreBtns[0] as HTMLElement)
+    expect(await screen.findByText('Equalize sizes')).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' })
+
+    // Explicit moreActionsButton="never" suppresses ⋯ even when getMenuItems is provided
+    rerender(
+      <KumiProvider>
+        <PanelGroup
+          controller={ctrl}
+          moreActionsButton="never"
+          getMenuItems={() => [{ id: 'x', label: 'Extra', onSelect: vi.fn() }]}
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+    expect(screen.queryAllByRole('button', { name: 'More panel actions' })).toHaveLength(0)
+  })
 })
