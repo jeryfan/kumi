@@ -15,7 +15,6 @@ import {
   useTabShortcuts,
   type TabController,
   type TabItem,
-  type TabMenuItem,
   type TabPointerPayload,
   type TabStatus
 } from '@jeryfan/kumi/tab-group'
@@ -37,7 +36,6 @@ import {
   ChevronRight,
   Clock,
   Columns2,
-  FilePlus2,
   FolderTree,
   Layers,
   LayoutGrid,
@@ -383,7 +381,6 @@ interface PaneSurfaceProps {
   readonly showInlineBar: boolean
   readonly maximized: boolean
   readonly settings: StudioSettings
-  readonly newTabMenuItems: readonly TabMenuItem[]
   readonly onSplitPane: (leafId: string) => void
   readonly onToggleMaximize: (leafId: string) => void
   readonly onClosePane: (leafId: string) => void
@@ -400,7 +397,6 @@ function PaneSurface({
   showInlineBar,
   maximized,
   settings,
-  newTabMenuItems,
   onSplitPane,
   onToggleMaximize,
   onClosePane,
@@ -459,8 +455,8 @@ function PaneSurface({
               overflowMode="shrink"
               contextMenu={settings.tabContextMenu}
               closeButtonVisibility={settings.tabCloseButtonVisibility}
+              newTabButton
               onNewTab={() => onNewNoteInPane(paneId)}
-              newTabMenuItems={newTabMenuItems}
               trailing={paneActionsTrailing}
               onTearOut={(tab, ptr) => onTearOut(paneId, tab, ptr)}
               onExternalDrop={(dt, idx) => onExternalDrop(paneId, dt, idx)}
@@ -472,8 +468,8 @@ function PaneSurface({
               overflowMode="shrink"
               contextMenu={settings.tabContextMenu}
               closeButtonVisibility={settings.tabCloseButtonVisibility}
+              newTabButton
               onNewTab={() => onNewNoteInPane(paneId)}
-              newTabMenuItems={newTabMenuItems}
               trailing={paneActionsTrailing}
             />
           )
@@ -507,7 +503,9 @@ export function App(): ReactNode {
   const [settings, setSettings] = useState<StudioSettings>(() => loadPersistedSettings())
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('explorer')
-  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [inspectorOpen, setInspectorOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1180 : false
+  )
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('appearance')
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [osDropActive, setOsDropActive] = useState(false)
@@ -1560,63 +1558,6 @@ export function App(): ReactNode {
 
   const hasOpenTabs = activePaneSnapshot.tabs.length > 0
 
-  const topNewTabMenuItems = useMemo<readonly TabMenuItem[]>(
-    () => [
-      {
-        id: 'new-note',
-        label: 'New Markdown Note',
-        icon: <FilePlus2 size={14} />,
-        onSelect: handleNewNote
-      },
-      {
-        id: 'import-file',
-        label: 'Import Local Files…',
-        icon: <Upload size={14} />,
-        onSelect: triggerImportPicker
-      },
-      {
-        id: 'quick-open',
-        label: 'Quick Open…',
-        icon: <Search size={14} />,
-        shortcut: '⌘K',
-        onSelect: () => setCommandPaletteOpen(true)
-      },
-      { type: 'separator', id: 'sep-workspace' },
-      ...(hasOpenTabs
-        ? [
-            {
-              id: 'split-right',
-              label: 'Split Pane Right',
-              icon: <Columns2 size={14} />,
-              shortcut: '⌘\\',
-              onSelect: () => splitPaneRight()
-            },
-            {
-              id: 'grouped-mode',
-              label: isGrouped ? 'Ungroup to Split View' : 'Group Panes Stack',
-              icon: <Layers size={14} />,
-              onSelect: handleToggleGroupedMode
-            }
-          ]
-        : []),
-      {
-        id: 'toggle-inspector',
-        label: inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad',
-        icon: <PanelRight size={14} />,
-        onSelect: () => setInspectorOpen((prev) => !prev)
-      }
-    ],
-    [
-      handleNewNote,
-      handleToggleGroupedMode,
-      hasOpenTabs,
-      inspectorOpen,
-      isGrouped,
-      splitPaneRight,
-      triggerImportPicker
-    ]
-  )
-
   const primaryTopCenterNode: ReactNode =
     !isMultiPane && solePaneId && solePaneController ? (
       <TabGroup.Root controller={solePaneController} allowCloseLast={settings.tabAllowCloseLast}>
@@ -1628,8 +1569,8 @@ export function App(): ReactNode {
             overflowMode="scroll"
             contextMenu={settings.tabContextMenu}
             closeButtonVisibility={settings.tabCloseButtonVisibility}
+            newTabButton
             onNewTab={handleNewNote}
-            newTabMenuItems={topNewTabMenuItems}
             onTearOut={(tab, ptr) => handleTabTearOut(solePaneId, tab, ptr)}
             onExternalDrop={(dt, idx) => handleTabBarExternalDrop(solePaneId, dt, idx)}
           />
@@ -1640,8 +1581,8 @@ export function App(): ReactNode {
             overflowMode="scroll"
             contextMenu={settings.tabContextMenu}
             closeButtonVisibility={settings.tabCloseButtonVisibility}
+            newTabButton
             onNewTab={handleNewNote}
-            newTabMenuItems={topNewTabMenuItems}
           />
         )}
       </TabGroup.Root>
@@ -1666,12 +1607,16 @@ export function App(): ReactNode {
       type="button"
       aria-label={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
       aria-pressed={inspectorOpen}
-      data-active={inspectorOpen ? '' : undefined}
       title={inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad'}
       onClick={() => setInspectorOpen((prev) => !prev)}
-      className="kumi-icon-btn"
+      className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11px] font-medium transition-colors ${
+        inspectorOpen
+          ? 'border-kumi-border-strong bg-kumi-surface-subtle text-kumi-fg'
+          : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+      }`}
     >
-      <PanelRight size={15} strokeWidth={1.8} />
+      <PanelRight size={13} strokeWidth={1.8} aria-hidden="true" />
+      <span className="hidden sm:inline">Inspector</span>
     </button>
   )
 
@@ -1849,7 +1794,6 @@ export function App(): ReactNode {
             showInlineBar={isMultiPane}
             maximized={maximized}
             settings={settings}
-            newTabMenuItems={topNewTabMenuItems}
             onSplitPane={splitPaneRight}
             onToggleMaximize={handleToggleMaximizePane}
             onClosePane={handleClosePane}

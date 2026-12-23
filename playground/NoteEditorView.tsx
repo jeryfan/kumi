@@ -229,6 +229,7 @@ export function NoteEditorView({
               resource={previewResource}
               registry={NOTE_PREVIEW_REGISTRY}
               toolbar={false}
+              rail={false}
               onOpenResource={onOpenResource}
               className="h-full"
             />

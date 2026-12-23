@@ -187,7 +187,7 @@ export function WorkspaceInspector({
       scrollable
       scrollShadow
       resizable={['left']}
-      defaultWidth={296}
+      defaultWidth={276}
       minWidth={236}
       maxResizeWidth={480}
       maximizable
@@ -320,7 +320,7 @@ export function WorkspaceInspector({
             aria-label="Workspace scratchpad"
             placeholder="Write quick notes here…"
             rows={12}
-            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-2.5 font-mono text-xs leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-border-strong focus:bg-kumi-bg focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-accent)_10%,transparent)]"
+            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-2.5 font-mono text-xs leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_44%,var(--kumi-border-strong))] focus:bg-kumi-bg"
           />
         </section>
       </div>

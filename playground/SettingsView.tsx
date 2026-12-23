@@ -370,7 +370,7 @@ export function SettingsView(): ReactNode {
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Filter settings…"
             aria-label="Filter settings"
-            className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-8 pe-7 text-xs text-kumi-fg outline-none transition-[background-color,border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-border-strong focus:bg-kumi-bg focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-accent)_10%,transparent)]"
+            className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-8 pe-7 text-xs text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_44%,var(--kumi-border-strong))] focus:bg-kumi-bg"
           />
           {searchQuery ? (
             <button
@@ -478,7 +478,7 @@ export function SettingsView(): ReactNode {
                           onClick={() => updateSettings({ themeMode: option.value })}
                           className={`flex flex-col gap-2 rounded-kumi-md border p-2.5 text-start transition-colors ${
                             selected
-                              ? 'border-kumi-accent bg-kumi-surface-subtle ring-1 ring-kumi-accent'
+                              ? 'border-kumi-accent bg-kumi-surface-subtle'
                               : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong'
                           }`}
                         >
@@ -515,7 +515,7 @@ export function SettingsView(): ReactNode {
                               onClick={() => updateSettings({ accentId: preset.id })}
                               className={`inline-flex items-center gap-1.5 rounded-kumi-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                 selected
-                                  ? 'border-kumi-accent bg-kumi-surface-subtle text-kumi-fg ring-1 ring-kumi-accent'
+                                  ? 'border-kumi-accent bg-kumi-surface-subtle text-kumi-fg'
                                   : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:text-kumi-fg'
                               }`}
                             >
@@ -582,7 +582,7 @@ export function SettingsView(): ReactNode {
                           onClick={() => updateSettings({ workbenchLayout: option.value })}
                           className={`flex flex-col gap-2.5 rounded-kumi-md border p-3 text-start transition-colors ${
                             selected
-                              ? 'border-kumi-accent bg-kumi-surface-subtle ring-1 ring-kumi-accent'
+                              ? 'border-kumi-accent bg-kumi-surface-subtle'
                               : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong'
                           }`}
                         >
