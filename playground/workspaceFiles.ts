@@ -69,13 +69,13 @@ A calm, local-first document workspace for reviewing specifications, spreadsheet
 ## Release Checklist
 
 - [x] Zero-flicker embedded document toolbars
-- [x] Keyboard-first Quick Open (\`⌘K\`) and pane splitting (\`⌘\\\`)
-- [x] Drag files from Explorer onto any edge to dock side by side
+- [x] Independent pop-out multi-tab window & drag-to-dock multi-pane layouts
+- [x] Curated Tender Silk & Studio themes with harmonized Light and Dark palettes
 - [ ] Export workspace snapshot as portable archive
 
 ## Working Notes
 
-> Tip: Edit this note directly in **Split** or **Write** mode, press \`⌘S\` to save, or drag \`kumi-spec.pdf\` from the left sidebar onto the right edge of this pane to compare specs alongside your notes.
+> Tip: Edit this note directly in **Split** or **Write** mode, save changes anytime, or pop any document into the floating multi-tab window to read side by side.
 `
 
 export const ARCHITECTURE_NOTES_CONTENT = `# Architecture Notes
@@ -242,13 +242,8 @@ const SAMPLE_JSON = JSON.stringify(
       'json',
       'zip'
     ],
-    shortcuts: {
-      quickOpen: 'Mod+K',
-      toggleSidebar: 'Mod+B',
-      splitRight: 'Mod+\\',
-      saveNote: 'Mod+S',
-      settings: 'Mod+,'
-    }
+    themes: ['neutral', 'celadon', 'matcha', 'lavender', 'amber', 'champagne', 'glacier', 'pearl'],
+    shells: ['TabbedWorkbench', 'SidebarWorkbench', 'PanelGroup', 'Content']
   },
   null,
   2

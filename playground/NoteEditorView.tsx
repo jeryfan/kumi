@@ -156,7 +156,7 @@ export function NoteEditorView({
           >
             {isDirty ? (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-kumi-accent" aria-hidden="true" />
+                <span className="h-1.5 w-1.5 rounded-full bg-kumi-ring" aria-hidden="true" />
                 <span className="hidden @[410px]:inline">Unsaved</span>
               </>
             ) : (
@@ -171,7 +171,7 @@ export function NoteEditorView({
             type="button"
             disabled={!isDirty}
             onClick={handleSave}
-            title="Save note (⌘S)"
+            title="Save note"
             aria-label="Save note"
             className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-kumi-sm px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               isDirty

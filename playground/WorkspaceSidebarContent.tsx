@@ -3,8 +3,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Columns2,
   FilePlus2,
+  PictureInPicture2,
   RotateCcw,
   Search,
   Star,
@@ -48,13 +48,13 @@ export interface WorkspaceSidebarContentProps {
   readonly recentFileIds: readonly string[]
   readonly recentlyClosed: readonly RecentlyClosedEntry[]
   readonly onOpenFile: (fileId: string, options?: { readonly preview?: boolean }) => void
-  readonly onOpenToSide: (fileId: string) => void
+  readonly onPopoutFile?: (fileId: string) => void
   readonly onToggleStar: (fileId: string) => void
   readonly onRestoreClosed: (fileId: string) => void
 }
 
 export interface WorkspaceSidebarFooterProps {
-  readonly onOpenCommandPalette: () => void
+  readonly onImportClick: () => void
 }
 
 export function WorkspaceSidebarHeader({
@@ -63,7 +63,7 @@ export function WorkspaceSidebarHeader({
   onNewNote,
   onImportClick
 }: WorkspaceSidebarHeaderProps): ReactNode {
-  const title = mode === 'explorer' ? 'Workspace' : mode === 'search' ? 'Search' : 'Recent'
+  const title = mode === 'explorer' ? 'Library' : mode === 'search' ? 'Search' : 'Recent'
 
   return (
     <div className="flex items-center justify-between gap-2">
@@ -91,8 +91,8 @@ export function WorkspaceSidebarHeader({
           </button>
           <button
             type="button"
-            aria-label="Import local files"
-            title="Import local files"
+            aria-label="Open local file"
+            title="Open local file"
             onClick={onImportClick}
             className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
           >
@@ -104,19 +104,17 @@ export function WorkspaceSidebarHeader({
   )
 }
 
-export function WorkspaceSidebarFooter({
-  onOpenCommandPalette
-}: WorkspaceSidebarFooterProps): ReactNode {
+export function WorkspaceSidebarFooter({ onImportClick }: WorkspaceSidebarFooterProps): ReactNode {
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="truncate text-[11px] text-kumi-fg-muted">Drop local files to preview</span>
+      <span className="truncate text-[11px] text-kumi-fg-muted">Drop local files anywhere</span>
       <button
         type="button"
-        onClick={onOpenCommandPalette}
-        title="Quick Open (⌘K)"
-        className="inline-flex flex-shrink-0 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+        onClick={onImportClick}
+        className="inline-flex flex-shrink-0 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
       >
-        ⌘K
+        <Upload size={11} />
+        <span>Open</span>
       </button>
     </div>
   )
@@ -138,7 +136,7 @@ export function WorkspaceSidebarContent({
   recentFileIds,
   recentlyClosed,
   onOpenFile,
-  onOpenToSide,
+  onPopoutFile,
   onToggleStar,
   onRestoreClosed
 }: WorkspaceSidebarContentProps): ReactNode {
@@ -207,8 +205,8 @@ export function WorkspaceSidebarContent({
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Search files & contents…"
-            aria-label="Search workspace files and contents"
-            className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_44%,var(--kumi-border-strong))] focus:bg-kumi-bg"
+            aria-label="Search library files and contents"
+            className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
           />
           {searchQuery ? (
             <button
@@ -256,18 +254,20 @@ export function WorkspaceSidebarContent({
                       {hit.file.name}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Open ${hit.file.name} to the side`}
-                    title="Open to the Side"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onOpenToSide(hit.file.id)
-                    }}
-                    className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted opacity-0 transition-opacity hover:bg-kumi-surface-hover hover:text-kumi-fg group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    <Columns2 size={12} />
-                  </button>
+                  {onPopoutFile ? (
+                    <button
+                      type="button"
+                      aria-label={`Open ${hit.file.name} in pop-out window`}
+                      title="Open in Pop-out Window"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onPopoutFile(hit.file.id)
+                      }}
+                      className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted opacity-0 transition-opacity hover:bg-kumi-surface-hover hover:text-kumi-fg group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <PictureInPicture2 size={12} />
+                    </button>
+                  ) : null}
                 </div>
                 <div className="ps-5 text-[10px] text-kumi-fg-muted">
                   {getFolderLabel(hit.file.folder)}
@@ -311,7 +311,7 @@ export function WorkspaceSidebarContent({
                 dirty={dirtyFileIds.has(file.id)}
                 starred
                 onOpenFile={onOpenFile}
-                onOpenToSide={onOpenToSide}
+                onPopoutFile={onPopoutFile}
                 onToggleStar={onToggleStar}
               />
             ))
@@ -334,7 +334,7 @@ export function WorkspaceSidebarContent({
                 dirty={dirtyFileIds.has(file.id)}
                 starred={starredIds.has(file.id)}
                 onOpenFile={onOpenFile}
-                onOpenToSide={onOpenToSide}
+                onPopoutFile={onPopoutFile}
                 onToggleStar={onToggleStar}
               />
             ))
@@ -358,7 +358,7 @@ export function WorkspaceSidebarContent({
                   {renderWorkspaceFileIcon(entry.extension, entry.editable, 13)}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                <span className="text-[10px] text-kumi-accent opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="text-[10px] text-kumi-ring opacity-0 transition-opacity group-hover:opacity-100">
                   Restore
                 </span>
               </button>
@@ -402,7 +402,7 @@ export function WorkspaceSidebarContent({
                     dirty={dirtyFileIds.has(file.id)}
                     starred={starredIds.has(file.id)}
                     onOpenFile={onOpenFile}
-                    onOpenToSide={onOpenToSide}
+                    onPopoutFile={onPopoutFile}
                     onToggleStar={onToggleStar}
                   />
                 ))}
@@ -421,7 +421,7 @@ function SidebarFileRow({
   dirty,
   starred,
   onOpenFile,
-  onOpenToSide,
+  onPopoutFile,
   onToggleStar
 }: {
   readonly file: WorkspaceFile
@@ -429,7 +429,7 @@ function SidebarFileRow({
   readonly dirty: boolean
   readonly starred: boolean
   readonly onOpenFile: (fileId: string, options?: { readonly preview?: boolean }) => void
-  readonly onOpenToSide: (fileId: string) => void
+  readonly onPopoutFile?: (fileId: string) => void
   readonly onToggleStar: (fileId: string) => void
 }): ReactNode {
   return (
@@ -438,8 +438,8 @@ function SidebarFileRow({
       onDragStart={(event) => handleFileDragStart(event, file)}
       className={`group flex items-center gap-1 rounded-kumi-sm px-2 py-[5px] transition-colors ${
         active
-          ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
-          : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+          ? 'border border-kumi-ring/35 bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+          : 'border border-transparent text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
       }`}
     >
       <button
@@ -460,7 +460,7 @@ function SidebarFileRow({
         <span
           aria-label="Unsaved changes"
           title="Unsaved changes"
-          className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-kumi-accent"
+          className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-kumi-ring"
         />
       ) : null}
 
@@ -481,18 +481,20 @@ function SidebarFileRow({
         <Star size={11} fill={starred ? 'currentColor' : 'none'} />
       </button>
 
-      <button
-        type="button"
-        aria-label={`Open ${file.name} to the side`}
-        title="Open to the Side"
-        onClick={(event) => {
-          event.stopPropagation()
-          onOpenToSide(file.id)
-        }}
-        className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted opacity-0 transition-opacity hover:bg-kumi-surface-hover hover:text-kumi-fg group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        <Columns2 size={12} />
-      </button>
+      {onPopoutFile ? (
+        <button
+          type="button"
+          aria-label={`Open ${file.name} in pop-out window`}
+          title="Open in Pop-out Window"
+          onClick={(event) => {
+            event.stopPropagation()
+            onPopoutFile(file.id)
+          }}
+          className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted opacity-0 transition-opacity hover:bg-kumi-surface-hover hover:text-kumi-fg group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          <PictureInPicture2 size={12} />
+        </button>
+      ) : null}
     </div>
   )
 }

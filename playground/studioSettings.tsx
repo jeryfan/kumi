@@ -1,39 +1,25 @@
-// Shared workspace preferences state, localStorage persistence, and theme presets (playground-only).
+// Shared playground appearance & interaction preferences with @jeryfan/kumi/themes presets and localStorage persistence (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
 import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
+import {
+  KUMI_THEME_PRESET_IDS,
+  type KumiThemeMode,
+  type KumiThemePresetId
+} from '@jeryfan/kumi/themes'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
-export type StudioThemeMode = 'light' | 'dark' | 'system'
-export type StudioAccentId = 'default' | 'indigo' | 'emerald' | 'amber'
-export type StudioWorkbenchLayout = 'tabbed' | 'sidebar'
-export type SettingsCategoryId = 'appearance' | 'workspace' | 'tabs' | 'advanced'
-
-export interface AccentPreset {
-  readonly id: StudioAccentId
-  readonly label: string
-  readonly swatch: string
-  readonly accent: string
-  readonly accentFg: string
-}
-
-export const STUDIO_ACCENT_PRESETS: readonly AccentPreset[] = [
-  { id: 'default', label: 'Graphite', swatch: 'var(--kumi-fg)', accent: '', accentFg: '' },
-  { id: 'indigo', label: 'Indigo', swatch: '#4f46e5', accent: '#4f46e5', accentFg: '#ffffff' },
-  { id: 'emerald', label: 'Emerald', swatch: '#059669', accent: '#059669', accentFg: '#ffffff' },
-  { id: 'amber', label: 'Amber', swatch: '#d97706', accent: '#d97706', accentFg: '#ffffff' }
-]
+export type PlaygroundThemeMode = KumiThemeMode | 'system'
 
 export interface StudioSettings {
-  readonly themeMode: StudioThemeMode
-  readonly accentId: StudioAccentId
+  readonly themeMode: PlaygroundThemeMode
+  readonly themePreset: KumiThemePresetId
+  readonly silkBackdrop: boolean
   readonly shadcnBridge: boolean
-  readonly workbenchLayout: StudioWorkbenchLayout
   readonly workbenchSurface: WorkbenchSurface
   readonly density: KumiDensity
   readonly dir: KumiDirection
   readonly tabCloseButtonVisibility: TabCloseButtonVisibility
-  readonly tabAllowCloseLast: boolean
   readonly tabContextMenu: boolean
   readonly tabEnableDnd: boolean
   readonly viewerDefaultRailDocked: boolean
@@ -41,20 +27,24 @@ export interface StudioSettings {
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   themeMode: 'light',
-  accentId: 'default',
+  themePreset: 'neutral',
+  silkBackdrop: true,
   shadcnBridge: false,
-  workbenchLayout: 'tabbed',
   workbenchSurface: 'framed',
   density: 'comfortable',
   dir: 'ltr',
   tabCloseButtonVisibility: 'auto',
-  tabAllowCloseLast: true,
   tabContextMenu: true,
   tabEnableDnd: true,
   viewerDefaultRailDocked: false
 }
 
-const STORAGE_KEY = 'kumi-workspace:settings:v1'
+const STORAGE_KEY = 'kumi-playground:settings:v2'
+const VALID_PRESET_IDS = new Set<string>(KUMI_THEME_PRESET_IDS)
+
+function isValidThemePresetId(value: unknown): value is KumiThemePresetId {
+  return typeof value === 'string' && VALID_PRESET_IDS.has(value)
+}
 
 export function loadPersistedSettings(): StudioSettings {
   if (typeof window === 'undefined') {
@@ -75,21 +65,17 @@ export function loadPersistedSettings(): StudioSettings {
         candidate.themeMode === 'system'
           ? candidate.themeMode
           : DEFAULT_STUDIO_SETTINGS.themeMode,
-      accentId:
-        candidate.accentId === 'default' ||
-        candidate.accentId === 'indigo' ||
-        candidate.accentId === 'emerald' ||
-        candidate.accentId === 'amber'
-          ? candidate.accentId
-          : DEFAULT_STUDIO_SETTINGS.accentId,
+      themePreset: isValidThemePresetId(candidate.themePreset)
+        ? candidate.themePreset
+        : DEFAULT_STUDIO_SETTINGS.themePreset,
+      silkBackdrop:
+        typeof candidate.silkBackdrop === 'boolean'
+          ? candidate.silkBackdrop
+          : DEFAULT_STUDIO_SETTINGS.silkBackdrop,
       shadcnBridge:
         typeof candidate.shadcnBridge === 'boolean'
           ? candidate.shadcnBridge
           : DEFAULT_STUDIO_SETTINGS.shadcnBridge,
-      workbenchLayout:
-        candidate.workbenchLayout === 'tabbed' || candidate.workbenchLayout === 'sidebar'
-          ? candidate.workbenchLayout
-          : DEFAULT_STUDIO_SETTINGS.workbenchLayout,
       workbenchSurface:
         candidate.workbenchSurface === 'framed' || candidate.workbenchSurface === 'flat'
           ? candidate.workbenchSurface
@@ -109,10 +95,6 @@ export function loadPersistedSettings(): StudioSettings {
         candidate.tabCloseButtonVisibility === 'hover'
           ? candidate.tabCloseButtonVisibility
           : DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility,
-      tabAllowCloseLast:
-        typeof candidate.tabAllowCloseLast === 'boolean'
-          ? candidate.tabAllowCloseLast
-          : DEFAULT_STUDIO_SETTINGS.tabAllowCloseLast,
       tabContextMenu:
         typeof candidate.tabContextMenu === 'boolean'
           ? candidate.tabContextMenu
@@ -127,7 +109,7 @@ export function loadPersistedSettings(): StudioSettings {
           : DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked
     }
   } catch {
-    // Why: localStorage may be unavailable or contain corrupted JSON in private/restricted browser modes.
+    // Why: localStorage may be unavailable or contain corrupted JSON in restricted browser modes.
     return DEFAULT_STUDIO_SETTINGS
   }
 }
@@ -137,28 +119,24 @@ export function persistSettings(settings: StudioSettings): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
   } catch {
-    // Why: ignore storage quota or private-mode write failures without disrupting workspace interactivity.
+    // Why: ignore storage quota or private-mode write failures without disrupting interactivity.
   }
 }
 
 export interface StudioSettingsContextValue {
   readonly settings: StudioSettings
-  readonly resolvedTheme: 'light' | 'dark'
-  readonly activeSettingsCategory: SettingsCategoryId
-  readonly setActiveSettingsCategory: (category: SettingsCategoryId) => void
+  readonly resolvedTheme: KumiThemeMode
   readonly updateSettings: (patch: Partial<StudioSettings>) => void
   readonly resetSettings: () => void
-  readonly openSettings: (category?: SettingsCategoryId) => void
+  readonly openThemeStudio: () => void
 }
 
 const StudioSettingsContext = createContext<StudioSettingsContextValue>({
   settings: DEFAULT_STUDIO_SETTINGS,
   resolvedTheme: 'light',
-  activeSettingsCategory: 'appearance',
-  setActiveSettingsCategory: () => {},
   updateSettings: () => {},
   resetSettings: () => {},
-  openSettings: () => {}
+  openThemeStudio: () => {}
 })
 
 export function useSystemDarkMode(): boolean {

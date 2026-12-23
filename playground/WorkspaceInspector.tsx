@@ -8,12 +8,12 @@ import {
 import type { ViewerResource } from '@jeryfan/kumi/viewer'
 import {
   Check,
-  Columns2,
   Copy,
   Download,
   FilePlus2,
   Maximize2,
   Minimize2,
+  PictureInPicture2,
   Star,
   Trash2,
   X
@@ -46,7 +46,8 @@ export interface WorkspaceInspectorProps {
   readonly activeNoteWordCount: number | null
   readonly isStarred: boolean
   readonly onToggleStar: (fileId: string) => void
-  readonly onSplitToSide: (fileId: string) => void
+  readonly onPopoutFile?: (fileId: string) => void
+  readonly onPopoutResource?: (resource: ViewerResource) => void
   readonly onDownloadFile: (file: WorkspaceFile) => void
   readonly onDownloadResource?: (resource: ViewerResource) => void
   readonly onCreateNoteFromScratchpad: (content: string) => void
@@ -92,7 +93,8 @@ export function WorkspaceInspector({
   activeNoteWordCount,
   isStarred,
   onToggleStar,
-  onSplitToSide,
+  onPopoutFile,
+  onPopoutResource,
   onDownloadFile,
   onDownloadResource,
   onCreateNoteFromScratchpad,
@@ -293,14 +295,16 @@ export function WorkspaceInspector({
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => onSplitToSide(activeFile.id)}
-                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
-                >
-                  <Columns2 size={11} className="shrink-0 text-kumi-fg-muted" />
-                  <span className="truncate">Split</span>
-                </button>
+                {onPopoutFile ? (
+                  <button
+                    type="button"
+                    onClick={() => onPopoutFile(activeFile.id)}
+                    className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
+                  >
+                    <PictureInPicture2 size={11} className="shrink-0 text-kumi-ring" />
+                    <span className="truncate">Pop-out</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={copyPath}
@@ -346,18 +350,29 @@ export function WorkspaceInspector({
               </div>
 
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={copyPath}
-                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
-                >
-                  {copiedPath ? (
-                    <Check size={11} className="shrink-0 text-kumi-success" />
-                  ) : (
-                    <Copy size={11} className="shrink-0 text-kumi-fg-muted" />
-                  )}
-                  <span className="truncate">{copiedPath ? 'Copied' : 'Path'}</span>
-                </button>
+                {onPopoutResource ? (
+                  <button
+                    type="button"
+                    onClick={() => onPopoutResource(activeResource)}
+                    className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
+                  >
+                    <PictureInPicture2 size={11} className="shrink-0 text-kumi-ring" />
+                    <span className="truncate">Pop-out</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={copyPath}
+                    className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
+                  >
+                    {copiedPath ? (
+                      <Check size={11} className="shrink-0 text-kumi-success" />
+                    ) : (
+                      <Copy size={11} className="shrink-0 text-kumi-fg-muted" />
+                    )}
+                    <span className="truncate">{copiedPath ? 'Copied' : 'Path'}</span>
+                  </button>
+                )}
                 {onDownloadResource ? (
                   <button
                     type="button"
@@ -391,7 +406,7 @@ export function WorkspaceInspector({
             aria-label="Workspace scratchpad"
             placeholder="Write quick notes here…"
             rows={12}
-            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/65 p-3 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted/80 hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_40%,var(--kumi-border-strong))] focus:bg-kumi-surface"
+            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/65 p-3 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color,box-shadow] duration-150 placeholder:text-kumi-fg-muted/80 hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:bg-kumi-surface focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
           />
         </section>
       </div>

@@ -14,6 +14,7 @@
   --input: #94a3b8;
   --primary: #4f46e5;
   --primary-foreground: #ffffff;
+  --ring: #4f46e5;
   --destructive: #dc2626;
 }
 
@@ -31,7 +32,32 @@
   --input: #475569;
   --primary: #818cf8;
   --primary-foreground: #0b1120;
+  --ring: #818cf8;
   --destructive: #f87171;
+}
+
+/* Optional Tender Silk ambient chrome backdrop behind the framed outer workbench shell (zero !important). */
+@layer utilities {
+  .kumi-silk-workbench[data-surface='framed'] {
+    background-image: var(--kumi-playground-backdrop);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-silk-workbench[data-surface='framed'] > .kumi-workbench-topbar-slot .kumi-workbench-topbar {
+    background-color: transparent;
+  }
+
+  .kumi-popout-titlebar .kumi-tab-bar {
+    width: 100%;
+    height: 100%;
+    background-color: transparent;
+    border-bottom: 0;
+    padding-inline: 0;
+  }
+
+  .kumi-popout-titlebar .kumi-tab-bar[data-variant='pill'] {
+    padding-block: 4px;
+  }
 }
 
 html,
