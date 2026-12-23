@@ -18,7 +18,7 @@
       └── ai               AI 交互表面
 ```
 
-> `src/components/` 已落地 13 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域（`tab-group`、`panel-group`、`workbench`、`content`）与 `viewers` 域（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
+> `src/components/` 已落地 21 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域 6 个（`tab-group`、`panel-group`、`workbench`、`content`、`tree-view`、`command-palette`）、`viewers` 域 11 个（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`、`log-viewer`、`json-viewer`）、`editors` 域 3 个（`canvas`、`data-grid`、`kanban`）与 `ai` 域 1 个（`ai`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
 
 ### 依赖矩阵
 
@@ -31,7 +31,7 @@
 
 ## 2. `src/adapters/` 语义化内部部件原则
 
-- **定位是 Internal Chrome，而非 1:1 镜像**：已按需沉淀 `Direction`、`Tooltip`、`IconButton`、`PortalContext`、`Portal`（严格区分 `null`、具体容器与未提交 `RefObject`）、`menuTypes`（零 `L2` 依赖的结构兼容菜单类型）、`MenuItems`、`DropdownMenu`（`@base-ui/react/menu`）、`ContextMenu`（`@base-ui/react/context-menu`）与 `ModalOverlay`（`@base-ui/react/dialog`）。
+- **定位是 Internal Chrome，而非 1:1 镜像**：已按需沉淀 `Direction`、`Tooltip`、`IconButton`、`PortalContext`、`Portal`（严格区分 `null`、具体容器与未提交 `RefObject`）、`Popover`（`@base-ui/react/popover`）、`menuTypes`（零 `L2` 依赖的结构兼容菜单类型）、`MenuItems`、`DropdownMenu`（`@base-ui/react/menu`，支持非模态 `modal={false}` 与外部 `anchor` 定位）、`ContextMenu`（`@base-ui/react/context-menu`）与 `ModalOverlay`（`@base-ui/react/dialog`，支持 `eventDetails.cancel()` 拦截与 ARIA 透传）。
 - **Portal 自动消费**：`src/adapters/PortalContext.tsx` 由 `<KumiProvider>` 注入，所有弹层适配器自动读取（支持单实例 `container` 覆写），**`L2` 组件无需手工透传 `portalContainer`**，也保持 `provider → adapters` 单向无环。
 - **单一出口隔离**：全仓只有 `src/adapters/` 允许引用 `@base-ui/*`（`B3-adapter-only` 强制校验，覆盖静态 `import`、动态 `import()` 与 TS `import()` 类型）。
 - **图标策略**：默认使用 `lucide-react` 保持开箱可用，并通过 slot/prop 支持宿主替换图标。
@@ -46,8 +46,8 @@
   - `tsconfig.worker.json`（`composite: true`，`lib: ["ES2023", "WebWorker"]`，`references: ["./tsconfig.json"]`）：仅编译 `src/components/*/worker.ts`（`tsconfig.test.json` 亦排除 `worker.ts`）。
   - `build`、`tsc` 与 `.githooks/pre-commit` 统一执行 `tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json`。
 - **共享非客户端模块清单**：`scripts/non-client-modules.mjs` 导出 `NON_CLIENT_MODULES`（涵盖 `themes`、`viewer/sanitize`、`pdf/vite`、`slides/worker`、`spreadsheet/worker` 等），由 `vite.config.ts` 与 `scripts/verify-pack.mjs` 共同消费，确保零 `'use client'` 误注入。
-- **多沙盒发包门禁**：`scripts/verify-pack.mjs` 使用并列临时沙盒（`core/` 与 `opt-N/` 独立拷贝包体，防止符号链接穿透）在 `Node16` / `NodeNext` / `Bundler` 与 `--skipLibCheck false` 下验证零 peer 核心矩阵、全部 optional peer 子路径、Node 沙盒（`pdf/vite`）与 Worker 沙盒（`slides/worker`、`spreadsheet/worker`），并在纯 Node ESM 进程执行 `themes` 与 `viewer/sanitize` 冒烟测试。
-- **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF/Markdown，或 `Markdown` 渲染 Mermaid，一律通过可注入协议/插件完成，不做跨领域静态 import。
+- **多沙盒发包门禁**：`scripts/verify-pack.mjs` 使用并列临时沙盒（`core/` 与 `opt-N/` 独立拷贝包体，防止符号链接穿透）在 `Node16` / `NodeNext` / `Bundler` 与 `--skipLibCheck false` 下验证全部 18 个零 peer 核心子路径矩阵、全部 optional peer 子路径、Node 沙盒（`pdf/vite`）与 Worker 沙盒（`slides/worker`、`spreadsheet/worker`），并在纯 Node ESM 进程执行 `themes` 与 `viewer/sanitize` 冒烟测试。
+- **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF / Markdown / JSON（`jsonViewerPlugin()`），或 `Markdown` 渲染 Mermaid，一律通过可注入协议/插件完成，不做跨领域静态 import。
 
 ```text
 src/components/<component>/
@@ -70,5 +70,9 @@ src/components/<component>/
 3. **无内置 i18n 引擎**：组件自带简洁英文默认文案（含 ARIA 标签），通过可选 `labels` prop（支持 `string` 或格式化回调）交由宿主对接国际化。
 4. **受控与非受控对称**：统一提供 `value` / `defaultValue` / `onValueChange`（或 `open` / `defaultOpen` / `onOpenChange`）。
 5. **无头与强类型槽位定制**：统一支持 `unstyled?: boolean`、强类型 `classNames?: Partial<Record<Slot, string>>`、`ref` 与 `...rest`；`KumiProviderProps['style']` 使用 `KumiStyle`（`CSSProperties & KumiThemeVariables`），配合 `createThemeVariables()` 零强转传入。
-6. **高阶容器与嵌套嵌入契约**：`FileViewer` 支持 `toolbar?: boolean | 'default' | 'embedded'`（`'embedded'` 模式下默认隐藏重复文件名与文件类型徽标，支持显式 `showTitle`/`showBadge` 覆写，并在无有效控件时自动收起）、`renderToolbar?: (props: ViewerToolbarProps) => ReactNode` 托管覆写，以及 `rail?: boolean` 统一控制任意格式的左侧目录/缩略图轨道显隐；`WorkbenchRail` 支持结构化 `footerItems?: readonly WorkbenchRailFooterItem[]`；`TabGroup` 支持 `allowCloseLast`、单一 `+` 按钮/菜单（`newTabButton` / `newTabMenuItems` / `getNewTabMenuItems`）与单标签尾操作定制（`tabAction?: 'close' | 'menu'`、`closeIcon`、`tabActionIcon`、`renderTabAction`）；`Content`（`@jeryfan/kumi/content`）提供普通表面属性及按需开启的右键上下文菜单、四边拖拽调尺寸、阴影层级、滚动边缘阴影、延时磨砂加载层、最大化与 OS 文件拖入能力。
+6. **高阶容器与四大领域契约**：
+   - `shell`：`TabGroup`（`allowCloseLast`、单一 `+` 按钮/菜单与单标签尾操作定制）、`PanelGroup`（`Portal` 保活、五区停靠、`Undo/Redo`）、`Workbench`（`TabbedWorkbench` / `SidebarWorkbench` / `WorkbenchRail` 结构化 `footerItems`）、`Content`（右键菜单、四边拖拽调尺寸、阴影层级、滚动边缘阴影、延时磨砂加载层、最大化与 OS 文件拖入）、`TreeView`（虚拟化 WAI-ARIA 树、typeahead、多选、内联重命名与拖放）与 `CommandPalette`（多页栈式模糊命令面板）。
+   - `viewers`：`FileViewer`（`toolbar?: boolean | 'default' | 'embedded'`、`renderToolbar` 与 `rail?: boolean` 统一轨道显隐）、`LogViewer`（虚拟化变高日志流、自动跟底与级别/搜索过滤）与 `JsonViewer`（独立结构化 JSON 树/源码浏览，并通过同域 `jsonViewerPlugin()` 深度接入 `FileViewer` 嵌入式工具栏）。
+   - `editors`：`WorkflowCanvas`（无限缩放平移节点编排画布、小地图、连线与属性检视）、`DataGrid`（虚拟化大表、排序、筛选、列宽拖拽、固定列与内联编辑）与 `KanbanBoard`（看板列拖拽、WIP 阈值、筛选与受控增删改）。
+   - `ai`：`AgentThread`、`ReasoningBlock`、`ToolCallCard` 与 `PromptComposer`（智能体对话流、思考过程折叠、工具调用审批与可插拔消息输入器）。
 7. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。
