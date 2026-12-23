@@ -1,17 +1,13 @@
 // Route #/settings: System Settings — macOS-style Appearance & Theme Studio syncing globally across all workspaces (playground-only).
 import { getThemePreset } from '@jeryfan/kumi/themes'
+import { Link } from '@tanstack/react-router'
 import { LayoutGrid, Palette, RotateCcw } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { PlaygroundRouteId } from '../router.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { ThemeStudioPage } from '../ThemeStudioPage.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 
-export interface AppearanceAppProps {
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
-
-export function AppearanceApp({ onNavigate }: AppearanceAppProps): ReactNode {
+export function AppearanceApp(): ReactNode {
   const { settings, resetSettings } = useStudioSettings()
   const activePreset = getThemePreset(settings.themePreset)
 
@@ -20,7 +16,7 @@ export function AppearanceApp({ onNavigate }: AppearanceAppProps): ReactNode {
       {/* macOS-style Settings Header */}
       <header className="flex h-12 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <TaskViewBackButton onNavigate={onNavigate} compact />
+          <TaskViewBackButton compact />
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
           <Palette size={15} className="flex-shrink-0 text-kumi-ring" />
           <span className="truncate text-xs font-semibold text-kumi-fg">Appearance</span>
@@ -32,14 +28,13 @@ export function AppearanceApp({ onNavigate }: AppearanceAppProps): ReactNode {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('task-view')}
+          <Link
+            to="/"
             className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/45 hover:bg-kumi-surface-hover"
           >
             <LayoutGrid size={12} className="text-kumi-ring" />
             <span className="hidden sm:inline">Preview in Task View</span>
-          </button>
+          </Link>
 
           <button
             type="button"
@@ -51,7 +46,7 @@ export function AppearanceApp({ onNavigate }: AppearanceAppProps): ReactNode {
             <span className="hidden sm:inline">Reset</span>
           </button>
 
-          <QuickThemeControls onNavigate={onNavigate} showAppearanceLink={false} />
+          <QuickThemeControls showAppearanceLink={false} />
         </div>
       </header>
 

@@ -103,6 +103,7 @@ export default defineConfig(({ command, mode }) => {
                   test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/
                 },
                 { name: 'vendor-base-ui', test: /node_modules[\\/]@base-ui[\\/]/ },
+                { name: 'vendor-router', test: /node_modules[\\/](?:@tanstack|zod)[\\/]/ },
                 { name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/ },
                 { name: 'vendor-dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
                 { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/ },

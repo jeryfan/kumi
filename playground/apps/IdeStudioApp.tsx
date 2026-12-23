@@ -24,12 +24,13 @@ import {
   SlidersHorizontal,
   Undo2
 } from 'lucide-react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
 import { NoteEditorView } from '../NoteEditorView.js'
-import type { PlaygroundRouteId } from '../router.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
+import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import {
   downloadWorkspaceResource,
   renderWorkspaceFileIcon,
@@ -149,33 +150,22 @@ function findItemByFileId(
   return null
 }
 
-export interface IdeStudioAppProps {
-  readonly files: readonly WorkspaceFile[]
-  readonly filesById: ReadonlyMap<string, WorkspaceFile>
-  readonly noteContents: Readonly<Record<string, string>>
-  readonly noteDrafts: Readonly<Record<string, string>>
-  readonly starredIds: ReadonlySet<string>
-  readonly onDraftChange: (fileId: string, nextContent: string) => void
-  readonly onSaveNote: (fileId: string, content: string) => void
-  readonly onToggleStar: (fileId: string) => void
-  readonly onPopoutFile: (fileId: string) => void
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
-
-export function IdeStudioApp({
-  files,
-  filesById,
-  noteContents,
-  noteDrafts,
-  starredIds,
-  onDraftChange,
-  onSaveNote,
-  onToggleStar,
-  onPopoutFile,
-  onNavigate
-}: IdeStudioAppProps): ReactNode {
+export function IdeStudioApp(): ReactNode {
   const { settings } = useStudioSettings()
-  const [railSection, setRailSection] = useState<IdeRailSection>('explorer')
+  const {
+    files,
+    filesById,
+    noteContents,
+    noteDrafts,
+    starredIds,
+    onDraftChange,
+    onSaveNote,
+    onToggleStar,
+    onPopoutFile
+  } = usePlaygroundWorkspace()
+  const search = useSearch({ from: '/ide' })
+  const navigate = useNavigate({ from: '/ide' })
+  const railSection: IdeRailSection = search.section ?? 'explorer'
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
@@ -332,15 +322,18 @@ export function IdeStudioApp({
                 if (railSection === next) {
                   setSidebarOpen((prev) => !prev)
                 } else {
-                  setRailSection(next)
+                  void navigate({
+                    search: { section: next === 'explorer' ? undefined : next },
+                    replace: true
+                  })
                   setSidebarOpen(true)
                 }
               }
             }}
-            header={<TaskViewBackButton onNavigate={onNavigate} compact />}
+            header={<TaskViewBackButton compact />}
             footer={
               <div className="flex flex-col items-center gap-1.5">
-                <QuickThemeControls onNavigate={onNavigate} showAppearanceLink />
+                <QuickThemeControls showAppearanceLink />
               </div>
             }
             ariaLabel="Code Studio activity bar"

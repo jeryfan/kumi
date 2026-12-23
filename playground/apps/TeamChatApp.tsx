@@ -24,6 +24,7 @@ import {
   Users,
   X
 } from 'lucide-react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   useCallback,
   useMemo,
@@ -33,9 +34,9 @@ import {
   type FormEvent,
   type ReactNode
 } from 'react'
-import type { PlaygroundRouteId } from '../router.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
+import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import { renderWorkspaceFileIcon, type WorkspaceFile } from '../workspaceFiles.js'
 
 type ChatRailSection = 'messages' | 'files'
@@ -218,30 +219,19 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
   }
 ]
 
-export interface TeamChatAppProps {
-  readonly files: readonly WorkspaceFile[]
-  readonly filesById: ReadonlyMap<string, WorkspaceFile>
-  readonly popoutTabCount: number
-  readonly onImportFiles: (files: readonly File[]) => Promise<readonly WorkspaceFile[]>
-  readonly onPopoutFile: (fileId: string) => void
-  readonly onOpenPopoutWindow: () => void
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
-
-export function TeamChatApp({
-  files,
-  filesById,
-  popoutTabCount,
-  onImportFiles,
-  onPopoutFile,
-  onOpenPopoutWindow,
-  onNavigate
-}: TeamChatAppProps): ReactNode {
+export function TeamChatApp(): ReactNode {
   const { settings } = useStudioSettings()
-  const [railSection, setRailSection] = useState<ChatRailSection>('messages')
+  const { files, filesById, popoutTabCount, onImportFiles, onPopoutFile, onOpenPopoutWindow } =
+    usePlaygroundWorkspace()
+  const search = useSearch({ from: '/im' })
+  const navigate = useNavigate({ from: '/im' })
+  const railSection: ChatRailSection = search.view ?? 'messages'
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [channels, setChannels] = useState<readonly ChatChannel[]>(INITIAL_CHANNELS)
-  const [activeChannelId, setActiveChannelId] = useState<string>('release-room')
+  const activeChannelId =
+    search.channel && channels.some((c) => c.id === search.channel)
+      ? search.channel
+      : 'release-room'
   const [channelFilter, setChannelFilter] = useState('')
   const [draftText, setDraftText] = useState('')
   const [showGroupNote, setShowGroupNote] = useState(true)
@@ -286,13 +276,21 @@ export function TeamChatApp({
     return result
   }, [channels, files, filesById])
 
-  const selectChannel = useCallback((channelId: string) => {
-    setActiveChannelId(channelId)
-    setRailSection('messages')
-    setChannels((prev) =>
-      prev.map((ch) => (ch.id === channelId && ch.unread > 0 ? { ...ch, unread: 0 } : ch))
-    )
-  }, [])
+  const selectChannel = useCallback(
+    (channelId: string) => {
+      void navigate({
+        search: {
+          channel: channelId === 'release-room' ? undefined : channelId,
+          view: undefined
+        },
+        replace: true
+      })
+      setChannels((prev) =>
+        prev.map((ch) => (ch.id === channelId && ch.unread > 0 ? { ...ch, unread: 0 } : ch))
+      )
+    },
+    [navigate]
+  )
 
   const handleSendMessage = useCallback(
     (event: FormEvent) => {
@@ -434,14 +432,20 @@ export function TeamChatApp({
             activeId={railSection}
             onActiveIdChange={(next) => {
               if (next === 'messages' || next === 'files') {
-                setRailSection(next)
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    view: next === 'messages' ? undefined : next
+                  }),
+                  replace: true
+                })
                 setSidebarOpen(true)
               }
             }}
-            header={<TaskViewBackButton onNavigate={onNavigate} compact />}
+            header={<TaskViewBackButton compact />}
             footer={
               <div className="flex flex-col items-center gap-1.5">
-                <QuickThemeControls onNavigate={onNavigate} showAppearanceLink />
+                <QuickThemeControls showAppearanceLink />
               </div>
             }
             ariaLabel="Team Chat navigation"

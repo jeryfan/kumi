@@ -1,4 +1,4 @@
-// Shared playground appearance & interaction preferences with @jeryfan/kumi/themes presets and localStorage persistence (playground-only).
+// Shared playground appearance & interaction preferences validated via Zod with localStorage persistence (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
 import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
 import {
@@ -8,6 +8,7 @@ import {
 } from '@jeryfan/kumi/themes'
 import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { z } from 'zod'
 
 export type PlaygroundThemeMode = KumiThemeMode | 'system'
 
@@ -58,9 +59,31 @@ export function getContrastAccentFg(hex: string): string {
   return luminance > 0.62 ? '#111215' : '#ffffff'
 }
 
-function isValidThemePresetId(value: unknown): value is KumiThemePresetId {
-  return typeof value === 'string' && VALID_PRESET_IDS.has(value)
-}
+const themePresetSchema = z
+  .custom<KumiThemePresetId>((val) => typeof val === 'string' && VALID_PRESET_IDS.has(val))
+  .catch(DEFAULT_STUDIO_SETTINGS.themePreset)
+
+const studioSettingsSchema: z.ZodType<StudioSettings> = z.object({
+  themeMode: z.enum(['light', 'dark', 'system']).catch(DEFAULT_STUDIO_SETTINGS.themeMode),
+  themePreset: themePresetSchema,
+  customAccentColor: z
+    .string()
+    .regex(HEX_COLOR_RE)
+    .transform((val) => val.toLowerCase())
+    .nullable()
+    .catch(DEFAULT_STUDIO_SETTINGS.customAccentColor),
+  silkBackdrop: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.silkBackdrop),
+  shadcnBridge: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.shadcnBridge),
+  workbenchSurface: z.enum(['framed', 'flat']).catch(DEFAULT_STUDIO_SETTINGS.workbenchSurface),
+  density: z.enum(['comfortable', 'compact']).catch(DEFAULT_STUDIO_SETTINGS.density),
+  dir: z.enum(['ltr', 'rtl']).catch(DEFAULT_STUDIO_SETTINGS.dir),
+  tabCloseButtonVisibility: z
+    .enum(['auto', 'always', 'active', 'hover'])
+    .catch(DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility),
+  tabContextMenu: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.tabContextMenu),
+  tabEnableDnd: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.tabEnableDnd),
+  viewerDefaultRailDocked: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked)
+})
 
 export function loadPersistedSettings(): StudioSettings {
   if (typeof window === 'undefined') {
@@ -73,60 +96,8 @@ export function loadPersistedSettings(): StudioSettings {
     if (typeof parsed !== 'object' || parsed === null) {
       return DEFAULT_STUDIO_SETTINGS
     }
-    const candidate = parsed as Partial<Record<keyof StudioSettings, unknown>> // Why: validating untrusted localStorage JSON field-by-field before merging.
-    return {
-      themeMode:
-        candidate.themeMode === 'light' ||
-        candidate.themeMode === 'dark' ||
-        candidate.themeMode === 'system'
-          ? candidate.themeMode
-          : DEFAULT_STUDIO_SETTINGS.themeMode,
-      themePreset: isValidThemePresetId(candidate.themePreset)
-        ? candidate.themePreset
-        : DEFAULT_STUDIO_SETTINGS.themePreset,
-      customAccentColor: isValidHexColor(candidate.customAccentColor)
-        ? candidate.customAccentColor.toLowerCase()
-        : DEFAULT_STUDIO_SETTINGS.customAccentColor,
-      silkBackdrop:
-        typeof candidate.silkBackdrop === 'boolean'
-          ? candidate.silkBackdrop
-          : DEFAULT_STUDIO_SETTINGS.silkBackdrop,
-      shadcnBridge:
-        typeof candidate.shadcnBridge === 'boolean'
-          ? candidate.shadcnBridge
-          : DEFAULT_STUDIO_SETTINGS.shadcnBridge,
-      workbenchSurface:
-        candidate.workbenchSurface === 'framed' || candidate.workbenchSurface === 'flat'
-          ? candidate.workbenchSurface
-          : DEFAULT_STUDIO_SETTINGS.workbenchSurface,
-      density:
-        candidate.density === 'comfortable' || candidate.density === 'compact'
-          ? candidate.density
-          : DEFAULT_STUDIO_SETTINGS.density,
-      dir:
-        candidate.dir === 'ltr' || candidate.dir === 'rtl'
-          ? candidate.dir
-          : DEFAULT_STUDIO_SETTINGS.dir,
-      tabCloseButtonVisibility:
-        candidate.tabCloseButtonVisibility === 'auto' ||
-        candidate.tabCloseButtonVisibility === 'always' ||
-        candidate.tabCloseButtonVisibility === 'active' ||
-        candidate.tabCloseButtonVisibility === 'hover'
-          ? candidate.tabCloseButtonVisibility
-          : DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility,
-      tabContextMenu:
-        typeof candidate.tabContextMenu === 'boolean'
-          ? candidate.tabContextMenu
-          : DEFAULT_STUDIO_SETTINGS.tabContextMenu,
-      tabEnableDnd:
-        typeof candidate.tabEnableDnd === 'boolean'
-          ? candidate.tabEnableDnd
-          : DEFAULT_STUDIO_SETTINGS.tabEnableDnd,
-      viewerDefaultRailDocked:
-        typeof candidate.viewerDefaultRailDocked === 'boolean'
-          ? candidate.viewerDefaultRailDocked
-          : DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked
-    }
+    const result = studioSettingsSchema.safeParse(parsed)
+    return result.success ? result.data : DEFAULT_STUDIO_SETTINGS
   } catch {
     // Why: localStorage may be unavailable or contain corrupted JSON in restricted browser modes.
     return DEFAULT_STUDIO_SETTINGS

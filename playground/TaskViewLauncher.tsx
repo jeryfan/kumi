@@ -1,6 +1,7 @@
 // Root route (#/): Win+Tab-style Desktop Task View displaying live-themed miniature window cards for each independent product workspace (playground-only).
 import { Content } from '@jeryfan/kumi/content'
 import { getThemePreset, KUMI_THEME_PRESET_IDS } from '@jeryfan/kumi/themes'
+import { Link } from '@tanstack/react-router'
 import {
   ArrowUpRight,
   Code2,
@@ -13,14 +14,9 @@ import {
   Sun
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { WORKSPACE_APPS, type PlaygroundRouteId, type WorkspaceAppRouteId } from './router.js'
 import { useStudioSettings } from './studioSettings.js'
-
-export interface TaskViewLauncherProps {
-  readonly fileCount: number
-  readonly popoutTabCount: number
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
+import { WORKSPACE_APPS, type WorkspaceAppRouteId } from './workspaceApps.js'
+import { usePlaygroundWorkspace } from './workspaceContext.js'
 
 function WindowDots(): ReactNode {
   return (
@@ -328,12 +324,10 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
   }
 }
 
-export function TaskViewLauncher({
-  fileCount,
-  popoutTabCount,
-  onNavigate
-}: TaskViewLauncherProps): ReactNode {
+export function TaskViewLauncher(): ReactNode {
   const { settings, resolvedTheme, updateSettings } = useStudioSettings()
+  const { files, popoutTabCount } = usePlaygroundWorkspace()
+  const fileCount = files.length
   const activePreset = getThemePreset(settings.themePreset)
 
   const getDynamicBadge = (id: WorkspaceAppRouteId, fallback: string): string => {
@@ -372,9 +366,8 @@ export function TaskViewLauncher({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
+          <Link
+            to="/settings"
             className="inline-flex h-8 items-center gap-2 rounded-full border border-kumi-border bg-kumi-surface/90 px-3 text-xs font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
           >
             <span
@@ -387,7 +380,7 @@ export function TaskViewLauncher({
             />
             <span>{activePreset.name}</span>
             <Palette size={12} className="text-kumi-fg-muted" />
-          </button>
+          </Link>
 
           <button
             type="button"
@@ -430,10 +423,9 @@ export function TaskViewLauncher({
                   scrollable={false}
                   className="group h-full overflow-hidden border border-kumi-border/90 transition-all duration-200 hover:-translate-y-1 hover:border-kumi-ring/55"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(app.id)}
-                    className="flex h-full w-full flex-col text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+                  <Link
+                    to={app.to}
+                    className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
                   >
                     {/* Miniature Window Titlebar */}
                     <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3.5 py-2.5">
@@ -467,7 +459,7 @@ export function TaskViewLauncher({
                         <ArrowUpRight size={14} />
                       </span>
                     </div>
-                  </button>
+                  </Link>
                 </Content>
               </div>
             )

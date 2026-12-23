@@ -10,6 +10,7 @@ import {
   Square,
   Upload
 } from 'lucide-react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   useCallback,
   useMemo,
@@ -21,9 +22,9 @@ import {
   type ReactNode
 } from 'react'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
-import type { PlaygroundRouteId } from '../router.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
+import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import {
   downloadWorkspaceResource,
   renderWorkspaceFileIcon,
@@ -162,39 +163,29 @@ function collectOpenFileIds(node: PanelNode | null, out: Set<string>): void {
   }
 }
 
-export interface DealRoomAppProps {
-  readonly files: readonly WorkspaceFile[]
-  readonly filesById: ReadonlyMap<string, WorkspaceFile>
-  readonly popoutTabCount: number
-  readonly onImportFiles: (files: readonly File[]) => Promise<readonly WorkspaceFile[]>
-  readonly onPopoutFile: (fileId: string) => void
-  readonly onOpenPopoutWindow: () => void
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
-
-export function DealRoomApp({
-  files,
-  filesById,
-  popoutTabCount,
-  onImportFiles,
-  onPopoutFile,
-  onOpenPopoutWindow,
-  onNavigate
-}: DealRoomAppProps): ReactNode {
+export function DealRoomApp(): ReactNode {
   const { settings } = useStudioSettings()
+  const { files, filesById, popoutTabCount, onImportFiles, onPopoutFile, onOpenPopoutWindow } =
+    usePlaygroundWorkspace()
+  const search = useSearch({ from: '/dealroom' })
+  const navigate = useNavigate({ from: '/dealroom' })
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [isDragOver, setIsDragOver] = useState(false)
-  const [selectedPrimaryId, setSelectedPrimaryId] = useState('file-kumi-deck')
+  const initialFileId = search.file && filesById.has(search.file) ? search.file : 'file-kumi-deck'
+  const [selectedPrimaryId, setSelectedPrimaryId] = useState(initialFileId)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const counterRef = useRef(1)
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
 
-  const [controller, setController] = useState(() =>
-    createPanelController<DealPanelMap>({
-      initialRoot: createCompareRoot(),
+  const [controller, setController] = useState(() => {
+    const initialFile = filesById.get(initialFileId)
+    const initialRoot =
+      search.mode === 'single' && initialFile ? createSingleRoot(initialFile) : createCompareRoot()
+    return createPanelController<DealPanelMap>({
+      initialRoot,
       initialActivePanelId: 'deal-leaf-primary'
     })
-  )
+  })
 
   const snapshot = useSyncExternalStore(
     controller.subscribe,
@@ -240,6 +231,10 @@ export function DealRoomApp({
             initialActivePanelId: 'deal-leaf-primary'
           })
         )
+        void navigate({
+          search: { mode: 'single', file: file.id },
+          replace: true
+        })
       } else {
         // Open in active pane and close previous items in that leaf so the comparison partner stays intact
         controller.focusPanel(targetLeafId)
@@ -260,7 +255,7 @@ export function DealRoomApp({
         }
       }
     },
-    [controller]
+    [controller, navigate]
   )
 
   const openExtractedResource = useCallback(
@@ -293,8 +288,12 @@ export function DealRoomApp({
           initialActivePanelId: 'deal-leaf-primary'
         })
       )
+      void navigate({
+        search: { mode: 'single', file: file.id },
+        replace: true
+      })
     }
-  }, [filesById, selectedPrimaryId])
+  }, [filesById, navigate, selectedPrimaryId])
 
   const handleSetCompareMode = useCallback(() => {
     setController(
@@ -303,7 +302,11 @@ export function DealRoomApp({
         initialActivePanelId: 'deal-leaf-primary'
       })
     )
-  }, [])
+    void navigate({
+      search: { mode: undefined, file: undefined },
+      replace: true
+    })
+  }, [navigate])
 
   const handleUploadChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {
@@ -362,7 +365,7 @@ export function DealRoomApp({
       {/* Deal Room Editorial Header */}
       <header className="flex h-12 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <TaskViewBackButton onNavigate={onNavigate} compact />
+          <TaskViewBackButton compact />
           <button
             type="button"
             onClick={() => setSidebarOpen((prev) => !prev)}
@@ -436,7 +439,7 @@ export function DealRoomApp({
             ) : null}
           </button>
 
-          <QuickThemeControls onNavigate={onNavigate} />
+          <QuickThemeControls />
         </div>
       </header>
 

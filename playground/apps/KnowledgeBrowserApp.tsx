@@ -25,12 +25,20 @@ import {
   Presentation,
   Sparkles
 } from 'lucide-react'
-import { useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
 import { NoteEditorView } from '../NoteEditorView.js'
-import type { PlaygroundRouteId } from '../router.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
+import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import {
   downloadWorkspaceResource,
   renderWorkspaceFileIcon,
@@ -114,34 +122,24 @@ const OKR_CARDS = [
   }
 ] as const
 
-export interface KnowledgeBrowserAppProps {
-  readonly files: readonly WorkspaceFile[]
-  readonly filesById: ReadonlyMap<string, WorkspaceFile>
-  readonly noteContents: Readonly<Record<string, string>>
-  readonly noteDrafts: Readonly<Record<string, string>>
-  readonly starredIds: ReadonlySet<string>
-  readonly onDraftChange: (fileId: string, nextContent: string) => void
-  readonly onSaveNote: (fileId: string, content: string) => void
-  readonly onToggleStar: (fileId: string) => void
-  readonly onCreateNote: () => WorkspaceFile
-  readonly onNavigate: (route: PlaygroundRouteId) => void
-}
-
-export function KnowledgeBrowserApp({
-  files,
-  filesById,
-  noteContents,
-  noteDrafts,
-  starredIds,
-  onDraftChange,
-  onSaveNote,
-  onToggleStar,
-  onCreateNote,
-  onNavigate
-}: KnowledgeBrowserAppProps): ReactNode {
+export function KnowledgeBrowserApp(): ReactNode {
   const { settings } = useStudioSettings()
+  const {
+    files,
+    filesById,
+    noteContents,
+    noteDrafts,
+    starredIds,
+    onDraftChange,
+    onSaveNote,
+    onToggleStar,
+    onCreateNote
+  } = usePlaygroundWorkspace()
+  const search = useSearch({ from: '/docs' })
+  const navigate = useNavigate({ from: '/docs' })
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
   const resourceCounterRef = useRef(1)
+  const initialTabParamRef = useRef(search.tab)
 
   const controller = useMemo(
     () =>
@@ -197,6 +195,35 @@ export function KnowledgeBrowserApp({
     controller.getSnapshot,
     controller.getSnapshot
   )
+
+  useEffect(() => {
+    const requested = initialTabParamRef.current
+    if (!requested) return
+    initialTabParamRef.current = undefined
+    const file = filesById.get(requested)
+    if (file) {
+      controller.open({
+        id: `docs-file:${file.id}`,
+        type: 'doc',
+        title: file.name,
+        params: { fileId: file.id, extension: file.extension, editable: file.editable }
+      })
+    }
+  }, [controller, filesById])
+
+  useEffect(() => {
+    const active = snapshot.tabs.find((t) => t.id === snapshot.activeId)
+    const nextTabParam =
+      active?.type === 'doc'
+        ? (active.params as Partial<DocsTabMap['doc']> | undefined)?.fileId // Why: extracting fileId from active tab params to reflect in URL search.
+        : undefined
+    if (nextTabParam !== search.tab) {
+      void navigate({
+        search: { tab: nextTabParam },
+        replace: true
+      })
+    }
+  }, [navigate, search.tab, snapshot.activeId, snapshot.tabs])
 
   const openDocTab = useCallback(
     (file: WorkspaceFile) => {
@@ -502,14 +529,14 @@ export function KnowledgeBrowserApp({
   const topBarLeading = useMemo(
     () => (
       <div className="flex items-center gap-2">
-        <TaskViewBackButton onNavigate={onNavigate} compact />
+        <TaskViewBackButton compact />
         <span className="hidden items-center gap-1.5 text-xs font-semibold text-kumi-fg sm:inline-flex">
           <FileText size={14} className="text-kumi-ring" />
           <span>Atlas</span>
         </span>
       </div>
     ),
-    [onNavigate]
+    []
   )
 
   const topBarTrailing = useMemo(
@@ -528,10 +555,10 @@ export function KnowledgeBrowserApp({
           <GitBranch size={12} />
           <span>Flow</span>
         </button>
-        <QuickThemeControls onNavigate={onNavigate} />
+        <QuickThemeControls />
       </div>
     ),
-    [filesById, onNavigate, openDocTab]
+    [filesById, openDocTab]
   )
 
   const barProps = {
