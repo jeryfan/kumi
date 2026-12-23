@@ -22,6 +22,9 @@ export interface ZoomableStageProps {
   readonly fitMode?: ZoomableFitMode
   readonly onFitModeChange?: (mode: ZoomableFitMode) => void
   readonly fitRequestKey?: number
+  readonly autoFit?: 'none' | 'contain'
+  readonly autoFitMaxZoom?: number
+  readonly autoFitKey?: string | number
   readonly pannable?: boolean
   readonly wheelZoom?: boolean
   readonly checkerboard?: boolean
@@ -55,6 +58,9 @@ export function ZoomableStage({
   fitMode = 'none',
   onFitModeChange,
   fitRequestKey = 0,
+  autoFit = 'none',
+  autoFitMaxZoom = 1,
+  autoFitKey,
   pannable = true,
   wheelZoom = true,
   checkerboard = false,
@@ -84,6 +90,9 @@ export function ZoomableStage({
     readonly startZoom: number
   } | null>(null)
   const lastFitRequestKeyRef = useRef(fitRequestKey)
+  const fitRequestKeyRef = useRef(fitRequestKey)
+  fitRequestKeyRef.current = fitRequestKey
+  const appliedAutoFitKeyRef = useRef<string | number | undefined>(undefined)
   const manualZoomOverrideRef = useRef(false)
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, minZoom, maxZoom)
@@ -176,6 +185,64 @@ export function ZoomableStage({
   useEffect(() => {
     currentZoomRef.current = currentZoom
   }, [currentZoom])
+
+  useEffect(() => {
+    if (
+      autoFit !== 'contain' ||
+      autoFitKey === undefined ||
+      appliedAutoFitKeyRef.current === autoFitKey
+    ) {
+      return
+    }
+    if (fitRequestKeyRef.current === 0) {
+      manualZoomOverrideRef.current = false
+    }
+    const viewport = viewportRef.current
+    const content = contentRef.current
+    if (!viewport || !content) {
+      return
+    }
+
+    const tryAutoFit = (): boolean => {
+      if (
+        manualZoomOverrideRef.current ||
+        fitRequestKeyRef.current > 0 ||
+        Math.abs(currentZoomRef.current - 1) >= 0.01
+      ) {
+        appliedAutoFitKeyRef.current = autoFitKey
+        return true
+      }
+      const viewportWidth = viewport.clientWidth - 32
+      const viewportHeight = viewport.clientHeight - 32
+      const naturalWidth = content.offsetWidth
+      const naturalHeight = content.offsetHeight
+      if (viewportWidth <= 0 || viewportHeight <= 0 || naturalWidth <= 0 || naturalHeight <= 0) {
+        return false
+      }
+      const fitRatio = Math.min(viewportWidth / naturalWidth, viewportHeight / naturalHeight)
+      const targetZoom = roundZoom(clamp(Math.min(fitRatio, autoFitMaxZoom), minZoom, maxZoom))
+      appliedAutoFitKeyRef.current = autoFitKey
+      if (Math.abs(targetZoom - currentZoomRef.current) >= 0.01) {
+        setPan({ x: 0, y: 0 })
+        commitZoom(targetZoom)
+      }
+      return true
+    }
+
+    if (tryAutoFit() || typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      if (tryAutoFit()) {
+        observer.disconnect()
+      }
+    })
+    observer.observe(viewport)
+    observer.observe(content)
+    return () => {
+      observer.disconnect()
+    }
+  }, [autoFit, autoFitKey, autoFitMaxZoom, commitZoom, maxZoom, minZoom])
 
   useEffect(() => {
     const viewport = viewportRef.current

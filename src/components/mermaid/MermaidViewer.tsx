@@ -413,6 +413,17 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   )
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [themeRevision, setThemeRevision] = useState(0)
+  const sourceVersionRef = useRef<{
+    source: ViewerRenderContext['resolvedSource']
+    version: number
+  }>({ source: resolvedSource, version: 0 })
+  if (sourceVersionRef.current.source !== resolvedSource) {
+    sourceVersionRef.current = {
+      source: resolvedSource,
+      version: sourceVersionRef.current.version + 1
+    }
+  }
+  const sourceVersion = sourceVersionRef.current.version
 
   const [state, setState] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
@@ -492,9 +503,10 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
           theme: resolvedTheme
         })
         const result = await renderMermaid(renderId, trimmed)
-        return sanitizeMermaidSvg(result.svg, {
+        const clean = sanitizeMermaidSvg(result.svg, {
           scopeSelector: `[data-mermaid-scope="${renderId}"]`
         })
+        return normalizeMermaidSvgDimensions(clean)
       })
 
       if (!active || controller.signal.aborted) return
@@ -579,6 +591,9 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
           rotation={stageControls.rotation}
           fitMode={stageControls.fitMode}
           fitRequestKey={stageControls.fitRequestKey}
+          autoFit="contain"
+          autoFitMaxZoom={1.25}
+          autoFitKey={status === 'ready' ? `mmd-${sourceVersion}` : undefined}
           unstyled={unstyled}
         >
           {stageControls.fullscreenOpen ? null : diagramMarkup}
@@ -602,6 +617,82 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
       ) : null}
     </div>
   )
+}
+
+/**
+ * Replaces percentage or missing root `<svg>` width/height with intrinsic pixel values from `viewBox`
+ * so diagrams do not collapse to 300px inside shrink-wrapped `inline-flex` zoom stages.
+ */
+function normalizeMermaidSvgDimensions(svg: string): string {
+  const match = /<svg(?=[\s>])/i.exec(svg)
+  if (!match) return svg
+  const startIdx = match.index
+  let endIdx = -1
+  let quote: string | null = null
+  for (let i = startIdx + 4; i < svg.length; i += 1) {
+    const ch = svg[i]
+    if (quote) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      endIdx = i
+      break
+    }
+  }
+  if (endIdx === -1) return svg
+
+  let openTag = svg.slice(startIdx, endIdx)
+  const viewBoxMatch = /\bviewBox\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(openTag)
+  const rawViewBox = viewBoxMatch?.[1] ?? viewBoxMatch?.[2]
+  if (!rawViewBox) return svg
+
+  const parts = rawViewBox
+    .trim()
+    .split(/[\s,]+/)
+    .map((token) => Number(token))
+  const vbWidth = parts[2]
+  const vbHeight = parts[3]
+  if (
+    parts.length !== 4 ||
+    vbWidth === undefined ||
+    vbHeight === undefined ||
+    !Number.isFinite(vbWidth) ||
+    !Number.isFinite(vbHeight) ||
+    vbWidth <= 0 ||
+    vbHeight <= 0
+  ) {
+    return svg
+  }
+
+  const widthPx = String(Math.max(1, Math.round(vbWidth)))
+  const heightPx = String(Math.max(1, Math.round(vbHeight)))
+
+  openTag = applySvgDimensionAttr(openTag, 'width', widthPx)
+  openTag = applySvgDimensionAttr(openTag, 'height', heightPx)
+
+  return `${svg.slice(0, startIdx)}${openTag}${svg.slice(endIdx)}`
+}
+
+function applySvgDimensionAttr(
+  openTag: string,
+  attrName: 'width' | 'height',
+  value: string
+): string {
+  const attrRe = new RegExp(`(\\s${attrName}\\s*=\\s*)(?:"([^"]*)"|'([^']*)')`, 'i')
+  const existing = attrRe.exec(openTag)
+  if (!existing) {
+    const isSelfClosing = openTag.endsWith('/')
+    if (isSelfClosing) {
+      return `${openTag.slice(0, -1).trimEnd()} ${attrName}="${value}" /`
+    }
+    return `${openTag} ${attrName}="${value}"`
+  }
+  const currentVal = (existing[2] ?? existing[3] ?? '').trim()
+  if (currentVal.length > 0 && !currentVal.includes('%')) {
+    return openTag
+  }
+  return openTag.replace(attrRe, `$1"${value}"`)
 }
 
 function resolveMermaidTheme(

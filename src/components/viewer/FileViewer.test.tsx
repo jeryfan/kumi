@@ -8,6 +8,7 @@ import {
   builtinViewerPlugins,
   copyToArrayBuffer,
   createViewerRegistry,
+  DEFAULT_FILE_VIEWER_LABELS,
   FileViewer,
   useViewerFindMatch,
   useViewerStageControls,
@@ -15,6 +16,8 @@ import {
   useViewerToolbarActions,
   ViewerRailPortal,
   ViewerThumbnailRail,
+  ViewerToolbar,
+  ZoomableStage,
   type ViewerPlugin,
   type ViewerResolvedSource,
   type ViewerResource,
@@ -970,9 +973,33 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     expect(toolbar).not.toBeNull()
     expect(toolbar?.getAttribute('data-variant')).toBe('embedded')
     expect(toolbar?.querySelector('[data-slot="title"]')).toBeNull()
-    expect(toolbar?.querySelector('[data-slot="badge"]')?.textContent).toBe('TXT')
+    expect(toolbar?.querySelector('[data-slot="badge"]')).toBeNull()
     expect(screen.getByRole('button', { name: 'Find in document' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+
+    // Explicit default standalone toolbar still renders both title and file-type badge.
+    rerender(
+      <FileViewer
+        onDownload={onDownload}
+        resource={{ name: 'report.txt', source: { kind: 'text', text: 'alpha beta' } }}
+      />
+    )
+    const defaultToolbar = container.querySelector('[data-slot="toolbar"]')
+    expect(defaultToolbar?.querySelector('[data-slot="title"]')?.textContent).toBe('report.txt')
+    expect(defaultToolbar?.querySelector('[data-slot="badge"]')?.textContent).toBe('TXT')
+
+    // Explicit showBadge={true} on ViewerToolbar variant="embedded" keeps the toolbar visible and renders the badge.
+    rerender(
+      <ViewerToolbar
+        variant="embedded"
+        badge="TXT"
+        showBadge
+        zoom={1}
+        labels={DEFAULT_FILE_VIEWER_LABELS}
+      />
+    )
+    const explicitBadgeToolbar = container.querySelector('[data-slot="toolbar"]')
+    expect(explicitBadgeToolbar?.querySelector('[data-slot="badge"]')?.textContent).toBe('TXT')
   })
 
   it('passes live ViewerToolbarProps to renderToolbar and updates zoom interactively', () => {
@@ -1525,6 +1552,73 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
 
     expect(calls).toEqual(['action:2', 'next:2', 'prev:2'])
+  })
+
+  it('auto-fits ZoomableStage content on initial layout respecting autoFitMaxZoom', () => {
+    const origRO = globalThis.ResizeObserver
+    const callbacks: Array<() => void> = []
+    class MockRO {
+      private readonly cb: () => void
+      constructor(cb: () => void) {
+        this.cb = cb
+        callbacks.push(this.cb)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockRO)
+
+    try {
+      // Oversized diagram with autoFitMaxZoom={1} scales down to fit container.
+      const onOversizedZoom = vi.fn()
+      const r1 = render(
+        <ZoomableStage
+          autoFit="contain"
+          autoFitMaxZoom={1}
+          autoFitKey="oversized"
+          onZoomChange={onOversizedZoom}
+        >
+          <div>Wide</div>
+        </ZoomableStage>
+      )
+      const vp1 = r1.container.querySelector('[data-slot="zoom-viewport"]') as HTMLElement
+      const ct1 = r1.container.querySelector('[data-slot="zoom-canvas"]') as HTMLElement
+      Object.defineProperty(vp1, 'clientWidth', { configurable: true, value: 512 })
+      Object.defineProperty(vp1, 'clientHeight', { configurable: true, value: 432 })
+      Object.defineProperty(ct1, 'offsetWidth', { configurable: true, value: 960 })
+      Object.defineProperty(ct1, 'offsetHeight', { configurable: true, value: 400 })
+      act(() => {
+        callbacks[0]?.()
+      })
+      // usable width = 512 - 32 = 480; 480 / 960 = 0.5
+      expect(onOversizedZoom).toHaveBeenCalledWith(0.5)
+
+      // Small vector with autoFitMaxZoom={1.6} scales up capped at 1.6.
+      const onSmallZoom = vi.fn()
+      const r2 = render(
+        <ZoomableStage
+          autoFit="contain"
+          autoFitMaxZoom={1.6}
+          autoFitKey="small-svg"
+          onZoomChange={onSmallZoom}
+        >
+          <div>Small</div>
+        </ZoomableStage>
+      )
+      const vp2 = r2.container.querySelector('[data-slot="zoom-viewport"]') as HTMLElement
+      const ct2 = r2.container.querySelector('[data-slot="zoom-canvas"]') as HTMLElement
+      Object.defineProperty(vp2, 'clientWidth', { configurable: true, value: 1032 })
+      Object.defineProperty(vp2, 'clientHeight', { configurable: true, value: 832 })
+      Object.defineProperty(ct2, 'offsetWidth', { configurable: true, value: 400 })
+      Object.defineProperty(ct2, 'offsetHeight', { configurable: true, value: 200 })
+      act(() => {
+        callbacks[1]?.()
+      })
+      expect(onSmallZoom).toHaveBeenCalledWith(1.6)
+    } finally {
+      vi.stubGlobal('ResizeObserver', origRO)
+    }
   })
 })
 

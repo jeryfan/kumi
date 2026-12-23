@@ -48,7 +48,7 @@ export function ViewerToolbar({
   badge,
   variant = 'default',
   showTitle,
-  showBadge = true,
+  showBadge,
   capabilities,
   zoom,
   minZoom = 0.25,
@@ -75,8 +75,9 @@ export function ViewerToolbar({
   const [compact, setCompact] = useState(false)
 
   const resolvedShowTitle = showTitle ?? variant !== 'embedded'
-  const resolvedShowBadge = showBadge
+  const resolvedShowBadge = showBadge ?? variant !== 'embedded'
   const hasVisibleTitle = resolvedShowTitle && Boolean(title)
+  const hasExplicitEmbeddedBadge = showBadge === true && Boolean(badge)
   const hasEmbeddedControls = Boolean(
     toolbarStart ||
     toolbarEnd ||
@@ -86,7 +87,8 @@ export function ViewerToolbar({
     capabilities?.fullscreen ||
     onDownload ||
     pluginActions.length > 0 ||
-    hasVisibleTitle
+    hasVisibleTitle ||
+    hasExplicitEmbeddedBadge
   )
   const isHidden = variant === 'embedded' && !hasEmbeddedControls
 

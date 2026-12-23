@@ -51,9 +51,9 @@ export function AppearanceApp(): ReactNode {
       </header>
 
       {/* Main Theme Studio Content */}
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <main className="min-h-0 flex-1 overflow-hidden">
         <ThemeStudioPage />
-      </div>
+      </main>
     </div>
   )
 }

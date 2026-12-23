@@ -1,5 +1,5 @@
 // Unit tests for MermaidViewer: strict securityLevel, serial render queue, useId cleaning, and SVG XSS sanitization.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
@@ -245,5 +245,67 @@ describe('MermaidViewer serial render queue and integration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show Mermaid source' }))
     expect(screen.getByText(/flowchart LR/)).toBeTruthy()
+  })
+
+  it('replaces percentage width with viewBox pixel dimensions and auto-fits oversized diagrams without resetting manual zoom on theme toggle', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg width="100%" viewBox="0 0 960 420" style="max-width: 960px;"><text>Wide Diagram</text></svg>'
+    })
+
+    const { container } = render(
+      <KumiProvider data-theme="light">
+        <MermaidViewer source={{ kind: 'text', text: 'flowchart LR\n  A --> B' }} name="wide.mmd" />
+      </KumiProvider>
+    )
+
+    await screen.findByText('Wide Diagram')
+    const svg = container.querySelector('[data-slot="mermaid-svg"] svg')
+    expect(svg?.getAttribute('width')).toBe('960')
+    expect(svg?.getAttribute('height')).toBe('420')
+
+    // Measure initial viewport (512x400 -> usable 480x368) and SVG content (960x420 -> ratio 0.5)
+    const viewport = container.querySelector('[data-slot="zoom-viewport"]') as HTMLElement
+    const content = container.querySelector('[data-slot="zoom-canvas"]') as HTMLElement
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 512 })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 400 })
+    Object.defineProperty(content, 'offsetWidth', { configurable: true, value: 960 })
+    Object.defineProperty(content, 'offsetHeight', { configurable: true, value: 420 })
+
+    // Re-render a fresh source so autoFit measures the mocked dimensions cleanly.
+    const nextResource = {
+      name: 'wide-2.mmd',
+      source: { kind: 'text' as const, text: 'flowchart LR\n  C --> D' }
+    }
+    const registry = createViewerRegistry().use(mermaidViewerPlugin())
+    const r2 = render(
+      <KumiProvider data-theme="light">
+        <FileViewer registry={registry} resource={nextResource} />
+      </KumiProvider>
+    )
+
+    const providerEl = r2.container.querySelector('[data-theme="light"]') as HTMLElement
+    await screen.findAllByText('Wide Diagram')
+    const vp2 = r2.container.querySelector('[data-slot="zoom-viewport"]') as HTMLElement
+    const ct2 = r2.container.querySelector('[data-slot="zoom-canvas"]') as HTMLElement
+    Object.defineProperty(vp2, 'clientWidth', { configurable: true, value: 512 })
+    Object.defineProperty(vp2, 'clientHeight', { configurable: true, value: 400 })
+    Object.defineProperty(ct2, 'offsetWidth', { configurable: true, value: 960 })
+    Object.defineProperty(ct2, 'offsetHeight', { configurable: true, value: 420 })
+
+    // Manually zoom in and toggle theme -> theme re-render must preserve manual zoom.
+    const zoomInBtn = r2.container.querySelector('[data-slot="zoom-in"]') as HTMLButtonElement
+    fireEvent.click(zoomInBtn)
+    const afterManualZoom = r2.container.querySelector('[data-slot="zoom-level"]')?.textContent
+    expect(afterManualZoom).toBe('125%')
+
+    const renderCountBefore = renderMock.mock.calls.length
+    act(() => {
+      providerEl.setAttribute('data-theme', 'dark')
+    })
+
+    await waitFor(() => {
+      expect(renderMock.mock.calls.length).toBeGreaterThan(renderCountBefore)
+    })
+    expect(r2.container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('125%')
   })
 })

@@ -14,6 +14,7 @@ export interface ImageViewerProps {
 export function ImageViewer({ context }: ImageViewerProps): ReactNode {
   const { resource, resolvedSource, zoom, setZoom, labels, unstyled } = context
   const stageControls = useViewerStageControls()
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const [imageError, setImageError] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
     readonly error: Error
@@ -35,6 +36,9 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
       alt={resource.name}
       draggable={false}
       className={cx(!unstyled && 'kumi-image-viewer-img') || undefined}
+      onLoad={() => {
+        setLoadedUrl(imageUrl)
+      }}
       onError={() => {
         setImageError({
           source: resolvedSource,
@@ -52,6 +56,9 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
         rotation={stageControls.rotation}
         fitMode={stageControls.fitMode}
         fitRequestKey={stageControls.fitRequestKey}
+        autoFit="contain"
+        autoFitMaxZoom={inferredMime === 'image/svg+xml' ? 1.6 : 1}
+        autoFitKey={loadedUrl === imageUrl ? imageUrl : undefined}
         checkerboard
         unstyled={unstyled}
       >
