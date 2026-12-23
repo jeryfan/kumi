@@ -27,6 +27,7 @@ export interface InternalTabGroupContextValue {
   readonly labels: TabGroupLabels
   readonly unstyled: boolean
   readonly classNames: TabGroupClassNames
+  readonly allowCloseLast: boolean
   readonly capabilities: TabGroupCapabilities
   readonly controllerHandle: TabControllerHandle | null
   readonly activate: (id: string | null) => void
@@ -160,16 +161,18 @@ export function buildTabMenuItems({
   onStartRename,
   getMenuItems
 }: BuildTabMenuOptions): readonly TabMenuItem[] {
-  const { tabs, labels, capabilities, canUndoClose } = ctx
+  const { tabs, labels, capabilities, canUndoClose, allowCloseLast } = ctx
   const tabIndex = tabs.findIndex((item) => item.id === tab.id)
-  const isClosable = tab.closable !== false
+  const isLastLocked = !allowCloseLast && tabs.length <= 1
+  const isClosable = tab.closable !== false && !isLastLocked
   const hasOtherClosable = tabs.some(
     (item) => item.id !== tab.id && !item.pinned && item.closable !== false
   )
   const hasRightClosable =
     tabIndex !== -1 &&
     tabs.slice(tabIndex + 1).some((item) => !item.pinned && item.closable !== false)
-  const hasAnyClosable = tabs.some((item) => !item.pinned && item.closable !== false)
+  const hasAnyClosable =
+    !isLastLocked && tabs.some((item) => !item.pinned && item.closable !== false)
 
   const builtIn: TabMenuItem[] = []
 

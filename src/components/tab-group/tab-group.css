@@ -148,6 +148,67 @@
     flex: 0 0 auto;
   }
 
+  .kumi-tab-new-split {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: transparent;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    flex: 0 0 auto;
+    transition: background-color 120ms ease;
+  }
+
+  .kumi-tab-new-split:hover,
+  .kumi-tab-new-split:focus-within {
+    background-color: color-mix(in srgb, var(--kumi-surface-hover) 55%, transparent);
+  }
+
+  .kumi-tab-new-split-main,
+  .kumi-tab-new-split-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .kumi-tab-new-split-main {
+    width: 24px;
+  }
+
+  .kumi-tab-new-split-chevron {
+    width: 18px;
+    border-inline-start: 1px solid color-mix(in srgb, var(--kumi-border) 65%, transparent);
+  }
+
+  .kumi-tab-new-split-main:hover,
+  .kumi-tab-new-split-chevron:hover,
+  .kumi-tab-new-split-chevron[data-popup-open] {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tab-new-split-main:focus,
+  .kumi-tab-new-split-chevron:focus {
+    outline: none;
+  }
+
+  .kumi-tab-new-split-main:focus-visible,
+  .kumi-tab-new-split-chevron:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-accent) 55%, transparent);
+    outline-offset: -2px;
+  }
+
   .kumi-tab-bar-tabs-region {
     display: flex;
     align-items: stretch;
@@ -433,11 +494,12 @@
     height: 22px;
     padding: 0 6px;
     margin: 0;
-    border: 1px solid var(--kumi-accent);
+    border: 1px solid color-mix(in srgb, var(--kumi-accent) 46%, var(--kumi-border-strong));
     border-radius: var(--kumi-radius-sm);
     background-color: var(--kumi-bg);
     color: var(--kumi-fg);
     font: inherit;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-accent) 10%, transparent);
     outline: none;
   }
 
@@ -635,9 +697,23 @@
     align-items: center;
     gap: 6px;
     padding: 4px 8px;
-    border: 1px solid var(--kumi-border);
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
     border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .kumi-tab-overflow-search-box:hover:not(:focus-within) {
+    border-color: var(--kumi-border-strong);
+  }
+
+  .kumi-tab-overflow-search-box:focus-within {
     background-color: var(--kumi-bg);
+    border-color: color-mix(in srgb, var(--kumi-accent) 42%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-accent) 10%, transparent);
   }
 
   .kumi-tab-overflow-search-icon {
@@ -654,6 +730,14 @@
     font-family: var(--kumi-font-sans);
     font-size: 12px;
     outline: none;
+  }
+
+  .kumi-tab-overflow-search::-webkit-search-decoration,
+  .kumi-tab-overflow-search::-webkit-search-cancel-button,
+  .kumi-tab-overflow-search::-webkit-search-results-button,
+  .kumi-tab-overflow-search::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
   }
 
   .kumi-tab-overflow-list {

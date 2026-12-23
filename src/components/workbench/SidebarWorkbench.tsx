@@ -1,4 +1,4 @@
-// Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content | Aside] and optional StatusBar.
+// Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content | Aside].
 import { useMemo, type ReactNode } from 'react'
 import { cx } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
@@ -9,7 +9,6 @@ export function SidebarWorkbench({
   sidebar,
   header,
   aside,
-  statusBar,
   surface = 'framed',
   unstyled = false,
   className,
@@ -108,17 +107,6 @@ export function SidebarWorkbench({
             </div>
           </div>
         </div>
-
-        {statusBar !== undefined && statusBar !== null ? (
-          <div
-            data-slot="status-bar-slot"
-            className={
-              cx(!unstyled && 'kumi-workbench-statusbar-slot', classNames?.statusBar) || undefined
-            }
-          >
-            {statusBar}
-          </div>
-        ) : null}
       </div>
     </WorkbenchContext>
   )

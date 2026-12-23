@@ -1,4 +1,4 @@
-// Unit tests for @jeryfan/kumi/workbench (TabbedWorkbench, SidebarWorkbench, Rail, Sidebar, TopBar, Canvas, StatusBar).
+// Unit tests for @jeryfan/kumi/workbench (TabbedWorkbench, SidebarWorkbench, Rail, Sidebar, TopBar, Canvas).
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +9,6 @@ import {
   WorkbenchCanvas,
   WorkbenchRail,
   WorkbenchSidebar,
-  WorkbenchStatusBar,
   WorkbenchTopBar,
   type WorkbenchRailItem
 } from './index.js'
@@ -48,9 +47,6 @@ describe('@jeryfan/kumi/workbench', () => {
             <div>Tree</div>
           </WorkbenchSidebar>
         }
-        statusBar={
-          <WorkbenchStatusBar leading={<span>Ready</span>} trailing={<span>UTF-8</span>} />
-        }
       >
         <WorkbenchCanvas header={<span>Canvas Header</span>}>
           <div>Main Body</div>
@@ -70,7 +66,6 @@ describe('@jeryfan/kumi/workbench', () => {
     expect(canvas?.getAttribute('data-surface')).toBe('framed')
     expect(root.querySelector('[data-slot="top-bar"]')?.hasAttribute('data-drag-region')).toBe(true)
     expect(screen.getByText('Main Body')).toBeTruthy()
-    expect(screen.getByText('Ready')).toBeTruthy()
   })
 
   it('renders SidebarWorkbench with vertical-first full-height rail/sidebar and flat surface mode', () => {

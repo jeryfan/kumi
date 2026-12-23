@@ -977,4 +977,93 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
       container.querySelector('[data-slot="bar"]')?.getAttribute('data-close-visibility')
     ).toBe('always')
   })
+
+  it('prevents closing the final remaining tab when allowCloseLast is false and hides menus when empty', async () => {
+    const controller = createTabController({
+      allowCloseLast: false,
+      initialTabs: [
+        { id: 't1', title: 'Primary' },
+        { id: 't2', title: 'Secondary' }
+      ]
+    })
+
+    const { container } = render(<TabGroup controller={controller} actionsButton="always" />)
+
+    // With 2 tabs, closing t2 works normally
+    expect(screen.getByRole('button', { name: 'Close Primary' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Close Secondary' })).toBeTruthy()
+
+    await act(async () => {
+      const closed = await controller.close('t2')
+      expect(closed).toBe(true)
+    })
+    expect(controller.getSnapshot().tabs).toHaveLength(1)
+
+    // With 1 remaining tab and allowCloseLast=false, close button disappears and Delete/close() are blocked
+    expect(screen.queryByRole('button', { name: 'Close Primary' })).toBeNull()
+    const soleTab = screen.getByRole('tab', { name: 'Primary' })
+    fireEvent.keyDown(soleTab, { key: 'Delete' })
+    await act(async () => {
+      const blocked = await controller.close('t1')
+      expect(blocked).toBe(false)
+    })
+    expect(controller.getSnapshot().tabs).toHaveLength(1)
+
+    // When allowCloseLast is true and all tabs are closed, actionsButton renders nothing
+    const closableController = createTabController({
+      initialTabs: [{ id: 'only', title: 'Only Tab' }]
+    })
+    const emptyRender = render(<TabGroup controller={closableController} actionsButton="always" />)
+    expect(emptyRender.container.querySelector('[data-slot="actions-button"]')).not.toBeNull()
+    await act(async () => {
+      await closableController.close('only')
+    })
+    expect(emptyRender.container.querySelector('[data-slot="actions-button"]')).toBeNull()
+    expect(emptyRender.container.querySelector('[data-slot="trailing"]')).toBeNull()
+    expect(container).toBeTruthy()
+  })
+
+  it('supports built-in new-tab dropdown menu and split + | chevron trigger', async () => {
+    const onNewTab = vi.fn()
+    const onCreateNote = vi.fn()
+    const onImportFile = vi.fn()
+
+    const { rerender } = render(
+      <TabGroup
+        items={[{ id: 't1', title: 'Tab 1' }]}
+        activeId="t1"
+        newTabMenuItems={[
+          { id: 'note', label: 'New Note', onSelect: onCreateNote },
+          { id: 'import', label: 'Import File', onSelect: onImportFile }
+        ]}
+      />
+    )
+
+    // Menu-only mode renders a single `+` button opening the menu
+    fireEvent.click(screen.getByRole('button', { name: 'New Tab' }))
+    const noteItem = await screen.findByRole('menuitem', { name: 'New Note' })
+    fireEvent.click(noteItem)
+    expect(onCreateNote).toHaveBeenCalledTimes(1)
+
+    // Split mode when both onNewTab and newTabMenuItems are provided
+    rerender(
+      <TabGroup
+        items={[{ id: 't1', title: 'Tab 1' }]}
+        activeId="t1"
+        onNewTab={onNewTab}
+        newTabMenuItems={[
+          { id: 'note', label: 'New Note', onSelect: onCreateNote },
+          { id: 'import', label: 'Import File', onSelect: onImportFile }
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Tab' }))
+    expect(onNewTab).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Tab Options' }))
+    const importItem = await screen.findByRole('menuitem', { name: 'Import File' })
+    fireEvent.click(importItem)
+    expect(onImportFile).toHaveBeenCalledTimes(1)
+  })
 })

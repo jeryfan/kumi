@@ -80,16 +80,20 @@ export function ZoomableStage({
   } | null>(null)
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, minZoom, maxZoom)
+  const isControlledRef = useRef(controlledZoom !== undefined)
+  isControlledRef.current = controlledZoom !== undefined
+  const onZoomChangeRef = useRef(onZoomChange)
+  onZoomChangeRef.current = onZoomChange
 
   const commitZoom = useCallback(
     (nextZoom: number) => {
       const clamped = roundZoom(clamp(nextZoom, minZoom, maxZoom))
-      if (controlledZoom === undefined) {
+      if (!isControlledRef.current) {
         setUncontrolledZoom(clamped)
       }
-      onZoomChange?.(clamped)
+      onZoomChangeRef.current?.(clamped)
     },
-    [controlledZoom, maxZoom, minZoom, onZoomChange]
+    [maxZoom, minZoom]
   )
 
   useEffect(() => {

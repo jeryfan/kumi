@@ -107,6 +107,8 @@ export interface TabGroupLabels {
   readonly reopenClosed: string
   readonly overflowMenu: string
   readonly moreActions: string
+  readonly newTab: string
+  readonly newTabMenu: string
   readonly searchTabsPlaceholder: string
   readonly noMatchingTabs: string
   readonly loading: string
@@ -229,6 +231,14 @@ export interface TabGroupSharedProps<TParams = unknown> extends Omit<
   readonly trailing?: ReactNode
   readonly emptyState?: ReactNode
   readonly onNewTab?: () => void
+  /** Static menu items rendered from the built-in `+` button dropdown menu. */
+  readonly newTabMenuItems?: readonly TabMenuItem[]
+  /** Dynamic menu item builder evaluated lazily when opening the built-in `+` button dropdown menu. */
+  readonly getNewTabMenuItems?: () => readonly TabMenuItem[]
+  /** Explicitly show or hide the built-in `+` button (auto-shown when newTabMenuItems or getNewTabMenuItems is provided). */
+  readonly newTabButton?: boolean
+  /** Whether the final remaining tab can be closed (defaults to true). */
+  readonly allowCloseLast?: boolean
   /** Edge-triggered: fires only when tab count transitions from > 0 to 0. */
   readonly onEmpty?: () => void
   /** Enables tab right-click menu (default true; false preserves native browser contextmenu). */
@@ -287,6 +297,8 @@ export type TabGroupProps<TParams = unknown> =
 
 export interface TabGroupRootProps {
   readonly controller: TabControllerHandle
+  /** Whether the final remaining tab can be closed (defaults to controller setting or true). */
+  readonly allowCloseLast?: boolean
   readonly onEmpty?: () => void
   readonly labels?: Partial<TabGroupLabels>
   readonly unstyled?: boolean
@@ -310,6 +322,9 @@ export interface TabGroupBarProps
       | 'inlineTrailing'
       | 'trailing'
       | 'onNewTab'
+      | 'newTabMenuItems'
+      | 'getNewTabMenuItems'
+      | 'newTabButton'
       | 'contextMenu'
       | 'actionsButton'
       | 'closeButtonVisibility'

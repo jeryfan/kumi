@@ -18,6 +18,8 @@
 - **工作台壳（`shell`）**：
   - `TabGroup`：`@jeryfan/kumi/tab-group`、可选拖拽子路径 `@jeryfan/kumi/tab-group/dnd`
   - `PanelGroup`：`@jeryfan/kumi/panel-group`
+  - `Workbench`：`@jeryfan/kumi/workbench`（`TabbedWorkbench` / `SidebarWorkbench`）
+  - `Content`：`@jeryfan/kumi/content`（普通与高级内容表面容器）
 - **文件预览体系（`viewers`）**：
   - 核心壳与消毒原语：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）
   - 扩展格式插件与独立组件：`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`（含 `./pdf/vite`）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`（含 `./slides/worker`）、`@jeryfan/kumi/spreadsheet`（含 `./spreadsheet/worker`）、`@jeryfan/kumi/archive`

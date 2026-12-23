@@ -4,7 +4,6 @@ export { TabbedWorkbench } from './TabbedWorkbench.js'
 export { WorkbenchCanvas } from './WorkbenchCanvas.js'
 export { WorkbenchRail } from './WorkbenchRail.js'
 export { WorkbenchSidebar } from './WorkbenchSidebar.js'
-export { WorkbenchStatusBar } from './WorkbenchStatusBar.js'
 export { WorkbenchTopBar } from './WorkbenchTopBar.js'
 export type {
   SidebarWorkbenchClassNames,
@@ -24,9 +23,6 @@ export type {
   WorkbenchSidebarClassNames,
   WorkbenchSidebarProps,
   WorkbenchSidebarSlot,
-  WorkbenchStatusBarClassNames,
-  WorkbenchStatusBarProps,
-  WorkbenchStatusBarSlot,
   WorkbenchSurface,
   WorkbenchTopBarClassNames,
   WorkbenchTopBarProps,

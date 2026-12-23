@@ -16,6 +16,8 @@ export const DEFAULT_TAB_GROUP_LABELS: TabGroupLabels = {
   reopenClosed: 'Reopen Closed Tab',
   overflowMenu: 'All Tabs',
   moreActions: 'Tab Actions',
+  newTab: 'New Tab',
+  newTabMenu: 'New Tab Options',
   searchTabsPlaceholder: 'Filter tabs...',
   noMatchingTabs: 'No matching tabs',
   loading: 'Loading...',

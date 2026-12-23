@@ -25,6 +25,8 @@ export interface CreateTabControllerOptions<TMap extends object = Record<string,
   readonly initialTabs?: readonly InitialTabInput[]
   readonly initialActiveId?: string | null
   readonly maxUndoHistory?: number
+  /** Whether the final remaining tab can be closed (defaults to true). */
+  readonly allowCloseLast?: boolean
   readonly onBeforeClose?: (tab: TabInstance<unknown>) => boolean | Promise<boolean>
   /** Edge-triggered: fires only when tab count transitions from > 0 to 0. */
   readonly onEmpty?: () => void
@@ -33,6 +35,7 @@ export interface CreateTabControllerOptions<TMap extends object = Record<string,
 
 /** Private controller bridge consumed by TabBar, TabViewport, and dnd/SortableTabBar via WeakMap. */
 export interface TabControllerInternals {
+  readonly allowCloseLast: boolean
   getDefinition(type: string): ErasedTabTypeDefinition | undefined
   createActions(tabId: string): TabInstanceActions<unknown>
   getErasedController(): TabController<Record<string, unknown>>
@@ -228,6 +231,7 @@ export function createTabController<TMap extends object = Record<string, unknown
 ): TabController<TMap> {
   const registry = options?.registry
   const maxUndoHistory = Math.max(0, options?.maxUndoHistory ?? DEFAULT_MAX_UNDO)
+  const allowCloseLast = options?.allowCloseLast ?? true
   const onBeforeCloseGlobal = options?.onBeforeClose
   const onEmptyCallback = options?.onEmpty
   let autoIdCounter = 0
@@ -484,6 +488,10 @@ export function createTabController<TMap extends object = Record<string, unknown
       return existingPending
     }
 
+    if (!allowCloseLast && tabs.length <= 1) {
+      return Promise.resolve(false)
+    }
+
     const initialTab = tabs.find((tab) => tab.id === id)
     if (!initialTab || initialTab.closable === false) {
       return Promise.resolve(false)
@@ -500,6 +508,8 @@ export function createTabController<TMap extends object = Record<string, unknown
           const allowedByGlobal = await onBeforeCloseGlobal(initialTab)
           if (!allowedByGlobal) return false
         }
+
+        if (!allowCloseLast && tabs.length <= 1) return false
 
         const currentIndex = tabs.findIndex((tab) => tab.id === id)
         if (currentIndex === -1) return false
@@ -550,6 +560,15 @@ export function createTabController<TMap extends object = Record<string, unknown
   }
 
   const closeAll = async (): Promise<void> => {
+    if (!allowCloseLast) {
+      if (tabs.length <= 1) return
+      const keepId = activeId ?? tabs[0]?.id
+      const targets = tabs
+        .filter((tab) => tab.id !== keepId && !tab.pinned && tab.closable !== false)
+        .map((tab) => tab.id)
+      await closeBatch(targets)
+      return
+    }
     const targets = tabs.filter((tab) => !tab.pinned && tab.closable !== false).map((tab) => tab.id)
     await closeBatch(targets)
   }
@@ -893,6 +912,7 @@ export function createTabController<TMap extends object = Record<string, unknown
   })
 
   CONTROLLER_INTERNALS.set(controller, {
+    allowCloseLast,
     getDefinition: (type) => getTabRegistryDefinition(registry, type),
     createActions,
     getErasedController: () => {

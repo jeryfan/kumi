@@ -1,5 +1,5 @@
 // Five-segment accessible TabBar: variants, sizes, density, RTL keyboard, inline rename, status, 3-way menu, overflow search, pointer close lock, and hover preview.
-import { ChevronDown, Loader2, MoreHorizontal, Pin, Search, X } from 'lucide-react'
+import { ChevronDown, Loader2, MoreHorizontal, Pin, Plus, Search, X } from 'lucide-react'
 import {
   Fragment,
   useCallback,
@@ -252,6 +252,9 @@ export function TabBarBase({
   inlineTrailing,
   trailing,
   onNewTab,
+  newTabMenuItems,
+  getNewTabMenuItems,
+  newTabButton,
   contextMenu = true,
   actionsButton = 'auto',
   closeButtonVisibility = 'auto',
@@ -284,6 +287,7 @@ export function TabBarBase({
   const [overflowOpen, setOverflowOpen] = useState<boolean>(false)
   const [overflowQuery, setOverflowQuery] = useState<string>('')
   const [actionsMenuOpen, setActionsMenuOpen] = useState<boolean>(false)
+  const [newTabMenuOpen, setNewTabMenuOpen] = useState<boolean>(false)
   const [keyboardMenu, setKeyboardMenu] = useState<KeyboardMenuState | null>(null)
   const [hoverPreview, setHoverPreview] = useState<HoverPreviewState | null>(null)
 
@@ -457,12 +461,14 @@ export function TabBarBase({
     }
   }, [hoverPreview])
 
+  const isLastTabCloseLocked = !ctx.allowCloseLast && tabs.length <= 1
+
   const showActionsButton = useMemo(() => {
-    if (!activeTab) return false
+    if (!activeTab || tabs.length === 0) return false
     if (actionsButton === 'never') return false
     if (actionsButton === 'always') return true
     return isCoarsePointer || contextMenu === false
-  }, [activeTab, actionsButton, isCoarsePointer, contextMenu])
+  }, [activeTab, tabs.length, actionsButton, isCoarsePointer, contextMenu])
 
   const filteredOverflowTabs = useMemo(
     () => filterTabsByQuery(tabs, overflowQuery),
@@ -493,7 +499,9 @@ export function TabBarBase({
       if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
         event.preventDefault()
         event.stopPropagation()
-        setKeyboardMenu({ tabId: tab.id, anchor: event.currentTarget })
+        if (buildMenuForTab(tab).length > 0) {
+          setKeyboardMenu({ tabId: tab.id, anchor: event.currentTarget })
+        }
         return
       }
 
@@ -504,7 +512,7 @@ export function TabBarBase({
       }
 
       if (event.key === 'Delete') {
-        if (!tab.pinned && tab.closable !== false) {
+        if (!tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
           event.preventDefault()
           void ctx.close(tab.id)
         }
@@ -556,7 +564,16 @@ export function TabBarBase({
         ctx.activate(targetTab.id)
       }
     },
-    [ctx, dir, hoverPreview, orientation, renamingTabId, tabs]
+    [
+      buildMenuForTab,
+      ctx,
+      dir,
+      hoverPreview,
+      isLastTabCloseLocked,
+      orientation,
+      renamingTabId,
+      tabs
+    ]
   )
 
   const handleSpacerDoubleClick = useCallback(
@@ -587,7 +604,8 @@ export function TabBarBase({
     const isRenaming = renamingTabId === tab.id
     const isCompactPinned = Boolean(tab.pinned && pinnedCompact)
     const resolvedIcon = resolveTabIcon(tab.icon, renderState)
-    const showCloseButton = ctx.capabilities.canClose && !tab.pinned && tab.closable !== false
+    const showCloseButton =
+      ctx.capabilities.canClose && !tab.pinned && tab.closable !== false && !isLastTabCloseLocked
     const isNormalLocked = !tab.pinned && lockedWidth !== null
 
     const customStatusNode = renderStatusIndicator
@@ -794,7 +812,7 @@ export function TabBarBase({
         }}
         onAuxClick={(event) => {
           if (event.button !== 1) return
-          if (!tab.pinned && tab.closable !== false) {
+          if (!tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
             event.preventDefault()
             void ctx.close(tab.id)
           }
@@ -924,6 +942,90 @@ export function TabBarBase({
 
   const listContent = dndIntegration?.wrapList ? dndIntegration.wrapList(rawTabsList) : rawTabsList
 
+  const hasNewTabMenu = Boolean(
+    (newTabMenuItems !== undefined && newTabMenuItems.length > 0) ||
+    getNewTabMenuItems !== undefined
+  )
+  const shouldRenderNewTabControl =
+    newTabButton === false
+      ? false
+      : hasNewTabMenu || (newTabButton === true && onNewTab !== undefined)
+  const resolvedNewTabMenuItems = newTabMenuOpen
+    ? getNewTabMenuItems
+      ? getNewTabMenuItems()
+      : (newTabMenuItems ?? [])
+    : []
+
+  const newTabControlNode: ReactNode = shouldRenderNewTabControl ? (
+    hasNewTabMenu && onNewTab ? (
+      <div
+        role="group"
+        aria-label={labels.newTab}
+        data-slot="new-tab-split"
+        className={cx(!unstyled && 'kumi-tab-new-split') || undefined}
+      >
+        <button
+          type="button"
+          data-slot="new-tab-button"
+          aria-label={labels.newTab}
+          title={labels.newTab}
+          className={cx(!unstyled && 'kumi-tab-new-split-main') || undefined}
+          onClick={onNewTab}
+        >
+          <Plus size={14} aria-hidden="true" />
+        </button>
+        <DropdownMenuAdapter
+          open={newTabMenuOpen}
+          onOpenChange={setNewTabMenuOpen}
+          items={resolvedNewTabMenuItems}
+          unstyled={unstyled}
+          ariaLabel={labels.newTabMenu}
+          trigger={
+            <button
+              type="button"
+              data-slot="new-tab-menu-trigger"
+              aria-label={labels.newTabMenu}
+              title={labels.newTabMenu}
+              className={cx(!unstyled && 'kumi-tab-new-split-chevron') || undefined}
+            >
+              <ChevronDown size={11} aria-hidden="true" />
+            </button>
+          }
+        />
+      </div>
+    ) : hasNewTabMenu ? (
+      <DropdownMenuAdapter
+        open={newTabMenuOpen}
+        onOpenChange={setNewTabMenuOpen}
+        items={resolvedNewTabMenuItems}
+        unstyled={unstyled}
+        ariaLabel={labels.newTabMenu}
+        trigger={
+          <IconButtonAdapter
+            label={labels.newTab}
+            icon={<Plus size={14} aria-hidden="true" />}
+            showTooltip={false}
+            unstyled={unstyled}
+            data-slot="new-tab-menu-trigger"
+            className={cx(!unstyled && 'kumi-tab-new-btn') || undefined}
+          />
+        }
+      />
+    ) : onNewTab ? (
+      <IconButtonAdapter
+        label={labels.newTab}
+        icon={<Plus size={14} aria-hidden="true" />}
+        unstyled={unstyled}
+        data-slot="new-tab-button"
+        className={cx(!unstyled && 'kumi-tab-new-btn') || undefined}
+        onClick={onNewTab}
+      />
+    ) : null
+  ) : null
+
+  const showOverflowMenu = tabs.length > 0 && overflowState.isOverflowing
+  const showActiveActionsMenu = tabs.length > 0 && showActionsButton && activeTab !== null
+
   return (
     <div
       {...rest}
@@ -982,11 +1084,12 @@ export function TabBarBase({
           {listContent}
         </div>
 
-        {inlineTrailing !== undefined ? (
+        {newTabControlNode !== null || inlineTrailing !== undefined ? (
           <div
             data-slot="inline-trailing"
             className={cx(!unstyled && 'kumi-tab-bar-inline-trailing') || undefined}
           >
+            {newTabControlNode}
             {inlineTrailing}
           </div>
         ) : null}
@@ -998,9 +1101,9 @@ export function TabBarBase({
         onDoubleClick={handleSpacerDoubleClick}
       />
 
-      {overflowState.isOverflowing || showActionsButton || trailing !== undefined ? (
+      {showOverflowMenu || showActiveActionsMenu || trailing !== undefined ? (
         <div data-slot="trailing" className={cx(!unstyled && 'kumi-tab-bar-trailing') || undefined}>
-          {overflowState.isOverflowing ? (
+          {showOverflowMenu ? (
             <DropdownMenuAdapter
               open={overflowOpen}
               onOpenChange={(nextOpen) => {
@@ -1067,7 +1170,10 @@ export function TabBarBase({
                       const status: TabStatus = tab.status ?? 'idle'
                       const isTabActive = tab.id === activeId
                       const canCloseInList =
-                        ctx.capabilities.canClose && !tab.pinned && tab.closable !== false
+                        ctx.capabilities.canClose &&
+                        !tab.pinned &&
+                        tab.closable !== false &&
+                        !isLastTabCloseLocked
                       return (
                         <div
                           key={tab.id}
@@ -1140,7 +1246,7 @@ export function TabBarBase({
             </DropdownMenuAdapter>
           ) : null}
 
-          {showActionsButton && activeTab ? (
+          {showActiveActionsMenu && activeTab ? (
             <DropdownMenuAdapter
               open={actionsMenuOpen}
               onOpenChange={setActionsMenuOpen}

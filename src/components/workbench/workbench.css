@@ -7,7 +7,6 @@
     --kumi-workbench-chrome: var(--kumi-surface-subtle);
     --kumi-workbench-topbar-height: 40px;
     --kumi-workbench-rail-width: 52px;
-    --kumi-workbench-statusbar-height: 24px;
     --kumi-workbench-frame-gap: 8px;
 
     display: flex;
@@ -27,7 +26,6 @@
   .kumi-workbench[data-kumi-density='compact'] {
     --kumi-workbench-topbar-height: 36px;
     --kumi-workbench-rail-width: 46px;
-    --kumi-workbench-statusbar-height: 22px;
     --kumi-workbench-frame-gap: 6px;
   }
 
@@ -36,7 +34,6 @@
   }
 
   .kumi-workbench-topbar-slot,
-  .kumi-workbench-statusbar-slot,
   .kumi-workbench-header-slot {
     flex: 0 0 auto;
     min-width: 0;
@@ -457,33 +454,6 @@
   .kumi-workbench-canvas-body > .kumi-viewer {
     border: 0;
     border-radius: 0;
-  }
-
-  /* Optional slim status bar */
-  .kumi-workbench-statusbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    height: var(--kumi-workbench-statusbar-height, 24px);
-    padding-inline: 12px;
-    border-top: 1px solid var(--kumi-border);
-    background-color: var(--kumi-workbench-chrome, var(--kumi-surface-subtle));
-    color: var(--kumi-fg-muted);
-    font-size: 11px;
-    line-height: 1;
-    user-select: none;
-    flex-shrink: 0;
-  }
-
-  .kumi-workbench-statusbar-leading,
-  .kumi-workbench-statusbar-center,
-  .kumi-workbench-statusbar-trailing {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    white-space: nowrap;
   }
 
   @media (prefers-reduced-motion: reduce) {

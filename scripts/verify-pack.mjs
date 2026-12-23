@@ -64,6 +64,7 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/tab-group',
   '@jeryfan/kumi/panel-group',
   '@jeryfan/kumi/workbench',
+  '@jeryfan/kumi/content',
   '@jeryfan/kumi/viewer',
   '@jeryfan/kumi/viewer/sanitize',
   '@jeryfan/kumi/notebook'

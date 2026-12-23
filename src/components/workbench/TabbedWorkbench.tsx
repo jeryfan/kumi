@@ -1,4 +1,4 @@
-// Horizontal-first TabbedWorkbench application shell: full-width TopBar over [Rail | Sidebar | Main | Aside] and optional StatusBar.
+// Horizontal-first TabbedWorkbench application shell: full-width TopBar over [Rail | Sidebar | Main | Aside].
 import { useMemo, type ReactNode } from 'react'
 import { cx } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
@@ -9,7 +9,6 @@ export function TabbedWorkbench({
   rail,
   sidebar,
   aside,
-  statusBar,
   surface = 'framed',
   unstyled = false,
   className,
@@ -95,17 +94,6 @@ export function TabbedWorkbench({
             </div>
           ) : null}
         </div>
-
-        {statusBar !== undefined && statusBar !== null ? (
-          <div
-            data-slot="status-bar-slot"
-            className={
-              cx(!unstyled && 'kumi-workbench-statusbar-slot', classNames?.statusBar) || undefined
-            }
-          >
-            {statusBar}
-          </div>
-        ) : null}
       </div>
     </WorkbenchContext>
   )

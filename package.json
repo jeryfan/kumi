@@ -49,6 +49,11 @@
       "import": "./dist/components/workbench/index.js"
     },
     "./workbench.css": "./src/components/workbench/workbench.css",
+    "./content": {
+      "types": "./dist/components/content/index.d.ts",
+      "import": "./dist/components/content/index.js"
+    },
+    "./content.css": "./src/components/content/content.css",
     "./viewer": {
       "types": "./dist/components/viewer/index.d.ts",
       "import": "./dist/components/viewer/index.js"

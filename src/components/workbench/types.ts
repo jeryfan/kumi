@@ -89,28 +89,7 @@ export interface WorkbenchCanvasProps extends HTMLAttributes<HTMLElement> {
   readonly ref?: Ref<HTMLElement>
 }
 
-export type WorkbenchStatusBarSlot = 'root' | 'leading' | 'center' | 'trailing'
-export type WorkbenchStatusBarClassNames = Partial<Record<WorkbenchStatusBarSlot, string>>
-
-export interface WorkbenchStatusBarProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
-  readonly leading?: ReactNode
-  readonly center?: ReactNode
-  readonly trailing?: ReactNode
-  readonly ariaLabel?: string
-  readonly unstyled?: boolean
-  readonly classNames?: WorkbenchStatusBarClassNames
-  readonly ref?: Ref<HTMLElement>
-}
-
-export type TabbedWorkbenchSlot =
-  | 'root'
-  | 'topBar'
-  | 'body'
-  | 'rail'
-  | 'sidebar'
-  | 'main'
-  | 'aside'
-  | 'statusBar'
+export type TabbedWorkbenchSlot = 'root' | 'topBar' | 'body' | 'rail' | 'sidebar' | 'main' | 'aside'
 export type TabbedWorkbenchClassNames = Partial<Record<TabbedWorkbenchSlot, string>>
 
 export interface TabbedWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
@@ -118,7 +97,6 @@ export interface TabbedWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
   readonly rail?: ReactNode
   readonly sidebar?: ReactNode
   readonly aside?: ReactNode
-  readonly statusBar?: ReactNode
   readonly surface?: WorkbenchSurface
   readonly unstyled?: boolean
   readonly classNames?: TabbedWorkbenchClassNames
@@ -134,7 +112,6 @@ export type SidebarWorkbenchSlot =
   | 'header'
   | 'content'
   | 'aside'
-  | 'statusBar'
 export type SidebarWorkbenchClassNames = Partial<Record<SidebarWorkbenchSlot, string>>
 
 export interface SidebarWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
@@ -142,7 +119,6 @@ export interface SidebarWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
   readonly sidebar?: ReactNode
   readonly header?: ReactNode
   readonly aside?: ReactNode
-  readonly statusBar?: ReactNode
   readonly surface?: WorkbenchSurface
   readonly unstyled?: boolean
   readonly classNames?: SidebarWorkbenchClassNames

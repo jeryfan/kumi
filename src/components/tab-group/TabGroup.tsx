@@ -75,6 +75,7 @@ function useEdgeTriggeredOnEmpty(tabCount: number, onEmpty: (() => void) | undef
 
 interface ControllerBridgeOptions {
   readonly controller: TabControllerHandle
+  readonly allowCloseLast?: boolean
   readonly onEmpty?: () => void
   readonly labels?: Partial<TabGroupLabels>
   readonly unstyled?: boolean
@@ -83,6 +84,7 @@ interface ControllerBridgeOptions {
 
 function useControllerContextValue({
   controller,
+  allowCloseLast: allowCloseLastProp,
   onEmpty,
   labels: labelOverrides,
   unstyled = false,
@@ -99,6 +101,7 @@ function useControllerContextValue({
 
   const resolvedLabels = useMemo(() => resolveTabGroupLabels(labelOverrides), [labelOverrides])
   const internals = getTabControllerInternals(controller)
+  const allowCloseLast = allowCloseLastProp ?? internals?.allowCloseLast ?? true
 
   return useMemo<InternalTabGroupContextValue>(
     () => ({
@@ -109,6 +112,7 @@ function useControllerContextValue({
       labels: resolvedLabels,
       unstyled,
       classNames,
+      allowCloseLast,
       capabilities: {
         canClose: true,
         canPin: true,
@@ -119,10 +123,26 @@ function useControllerContextValue({
       },
       controllerHandle: controller,
       activate: (id) => controller.activate(id),
-      close: (id) => controller.close(id),
+      close: (id) => {
+        if (!allowCloseLast && controller.getSnapshot().tabs.length <= 1) {
+          return Promise.resolve(false)
+        }
+        return controller.close(id)
+      },
       closeOthers: (id) => controller.closeOthers(id),
       closeToRight: (id) => controller.closeToRight(id),
-      closeAll: () => controller.closeAll(),
+      closeAll: async () => {
+        if (!allowCloseLast) {
+          const current = controller.getSnapshot()
+          if (current.tabs.length <= 1) return
+          const keepId = current.activeId ?? current.tabs[0]?.id
+          if (keepId) {
+            await controller.closeOthers(keepId)
+            return
+          }
+        }
+        await controller.closeAll()
+      },
       pin: (id) => controller.pin(id),
       unpin: (id) => controller.unpin(id),
       keepOpen: (id) => controller.keepOpen(id),
@@ -171,12 +191,13 @@ function useControllerContextValue({
           }
         : undefined
     }),
-    [baseId, snapshot, resolvedLabels, unstyled, classNames, controller, internals]
+    [baseId, snapshot, resolvedLabels, unstyled, classNames, allowCloseLast, controller, internals]
   )
 }
 
 export function TabGroupRoot({
   controller,
+  allowCloseLast,
   onEmpty,
   labels,
   unstyled = false,
@@ -185,6 +206,7 @@ export function TabGroupRoot({
 }: TabGroupRootProps): ReactNode {
   const ctxValue = useControllerContextValue({
     controller,
+    allowCloseLast,
     onEmpty,
     labels,
     unstyled,
@@ -209,6 +231,10 @@ function TabGroupControllerView({
   trailing,
   emptyState,
   onNewTab,
+  newTabMenuItems,
+  getNewTabMenuItems,
+  newTabButton,
+  allowCloseLast,
   onEmpty,
   contextMenu,
   actionsButton,
@@ -229,6 +255,7 @@ function TabGroupControllerView({
 }: TabGroupControllerProps): ReactNode {
   const ctxValue = useControllerContextValue({
     controller,
+    allowCloseLast,
     onEmpty,
     labels,
     unstyled,
@@ -258,6 +285,9 @@ function TabGroupControllerView({
           inlineTrailing={inlineTrailing}
           trailing={trailing}
           onNewTab={onNewTab}
+          newTabMenuItems={newTabMenuItems}
+          getNewTabMenuItems={getNewTabMenuItems}
+          newTabButton={newTabButton}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
           closeButtonVisibility={closeButtonVisibility}
@@ -306,6 +336,10 @@ function TabGroupDeclarativeView<TParams = unknown>({
   trailing,
   emptyState,
   onNewTab,
+  newTabMenuItems,
+  getNewTabMenuItems,
+  newTabButton,
+  allowCloseLast = true,
   onEmpty,
   contextMenu,
   actionsButton,
@@ -370,6 +404,10 @@ function TabGroupDeclarativeView<TParams = unknown>({
       const existing = pendingClosesRef.current.get(id)
       if (existing) return existing
 
+      if (!allowCloseLast && itemsRef.current.length <= 1) {
+        return Promise.resolve(false)
+      }
+
       const tab = itemsRef.current.find((item) => item.id === id)
       if (!tab || tab.closable === false) {
         return Promise.resolve(false)
@@ -380,6 +418,9 @@ function TabGroupDeclarativeView<TParams = unknown>({
           if (onBeforeClose) {
             const allowed = await onBeforeClose(tab)
             if (!allowed) return false
+          }
+          if (!allowCloseLast && itemsRef.current.length <= 1) {
+            return false
           }
           if (onClose) {
             await onClose(id)
@@ -395,7 +436,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
       pendingClosesRef.current.set(id, task)
       return task
     },
-    [onBeforeClose, onClose, onCloseMany]
+    [allowCloseLast, onBeforeClose, onClose, onCloseMany]
   )
 
   const closeTargets = useCallback(
@@ -467,9 +508,18 @@ function TabGroupDeclarativeView<TParams = unknown>({
   )
 
   const closeAll = useCallback(async (): Promise<void> => {
+    if (!allowCloseLast) {
+      if (itemsRef.current.length <= 1) return
+      const keepId = effectiveActiveId ?? itemsRef.current[0]?.id
+      const targets = itemsRef.current.filter(
+        (item) => item.id !== keepId && !item.pinned && item.closable !== false
+      )
+      await closeTargets(targets)
+      return
+    }
     const targets = itemsRef.current.filter((item) => !item.pinned && item.closable !== false)
     await closeTargets(targets)
-  }, [closeTargets])
+  }, [allowCloseLast, closeTargets, effectiveActiveId])
 
   const ctxValue = useMemo<InternalTabGroupContextValue>(
     () => ({
@@ -481,6 +531,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
       labels: resolvedLabels,
       unstyled,
       classNames,
+      allowCloseLast,
       capabilities: {
         canClose: Boolean(onClose || onCloseMany),
         canPin: Boolean(onPinChange),
@@ -516,6 +567,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
       resolvedLabels,
       unstyled,
       classNames,
+      allowCloseLast,
       onClose,
       onCloseMany,
       onPinChange,
@@ -621,6 +673,9 @@ function TabGroupDeclarativeView<TParams = unknown>({
           inlineTrailing={inlineTrailing}
           trailing={trailing}
           onNewTab={onNewTab}
+          newTabMenuItems={newTabMenuItems}
+          getNewTabMenuItems={getNewTabMenuItems}
+          newTabButton={newTabButton}
           contextMenu={contextMenu}
           actionsButton={actionsButton}
           closeButtonVisibility={closeButtonVisibility}

@@ -978,6 +978,56 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     fireEvent.click(screen.getByRole('button', { name: 'Custom Zoom In' }))
     expect(screen.getByTestId('custom-zoom').textContent).toBe('125%')
   })
+
+  it('allows zooming in and out smoothly after clicking Fit page on ZoomableStage', () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-svg-fit')
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    try {
+      const { container } = render(
+        <FileViewer
+          resource={{
+            name: 'diagram.svg',
+            mimeType: 'image/svg+xml',
+            source: {
+              kind: 'blob',
+              blob: new Blob(
+                ['<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'],
+                {
+                  type: 'image/svg+xml'
+                }
+              )
+            }
+          }}
+        />
+      )
+
+      const viewport = container.querySelector('[data-slot="zoom-viewport"]')
+      const content = container.querySelector('[data-slot="zoom-canvas"]')
+      expect(viewport).not.toBeNull()
+      expect(content).not.toBeNull()
+
+      Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 432 })
+      Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 432 })
+      Object.defineProperty(content, 'offsetWidth', { configurable: true, value: 200 })
+      Object.defineProperty(content, 'offsetHeight', { configurable: true, value: 100 })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+      expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('200%')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+      expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('225%')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+      expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('200%')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+      expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('175%')
+    } finally {
+      createSpy.mockRestore()
+      revokeSpy.mockRestore()
+    }
+  })
 })
 
 function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {

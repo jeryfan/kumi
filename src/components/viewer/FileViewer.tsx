@@ -627,9 +627,11 @@ export function FileViewer({
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
     onZoomIn: () => {
+      setFitMode('none')
       setZoom(currentZoom + ZOOM_STEP)
     },
     onZoomOut: () => {
+      setFitMode('none')
       setZoom(currentZoom - ZOOM_STEP)
     },
     onZoomSelect: (nextZoom) => {
