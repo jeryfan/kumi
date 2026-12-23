@@ -77,6 +77,7 @@ export const COMPONENT_DOMAINS = new Map([
   ['slides', 'viewers'],
   ['spreadsheet', 'viewers'],
   ['archive', 'viewers'],
+  ['log-viewer', 'viewers'],
   ['canvas', 'editors'],
   ['data-grid', 'editors'],
   ['kanban', 'editors'],

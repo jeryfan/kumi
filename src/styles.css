@@ -16,6 +16,7 @@
 @import './components/slides/slides.css';
 @import './components/spreadsheet/spreadsheet.css';
 @import './components/archive/archive.css';
+@import './components/log-viewer/log-viewer.css';
 @import './components/canvas/canvas.css';
 @import './components/data-grid/data-grid.css';
 @import './components/kanban/kanban.css';

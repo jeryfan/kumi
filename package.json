@@ -153,6 +153,11 @@
       "import": "./dist/components/archive/index.js"
     },
     "./archive.css": "./src/components/archive/archive.css",
+    "./log-viewer": {
+      "types": "./dist/components/log-viewer/index.d.ts",
+      "import": "./dist/components/log-viewer/index.js"
+    },
+    "./log-viewer.css": "./src/components/log-viewer/log-viewer.css",
     "./canvas": {
       "types": "./dist/components/canvas/index.d.ts",
       "import": "./dist/components/canvas/index.js"

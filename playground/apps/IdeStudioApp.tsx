@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Terminal,
   Undo2
 } from 'lucide-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
@@ -39,6 +40,7 @@ import {
   searchWorkspaceFiles,
   type WorkspaceFile
 } from '../workspaceFiles.js'
+import { IdeConsoleDrawer } from './IdeConsoleDrawer.js'
 
 interface IdePaneParams {
   readonly fileId: string
@@ -171,6 +173,7 @@ export function IdeStudioApp(): ReactNode {
   const navigate = useNavigate({ from: '/ide' })
   const railSection: IdeRailSection = search.section ?? 'explorer'
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [consoleOpen, setConsoleOpen] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [renamedLabels, setRenamedLabels] = useState<Readonly<Record<string, string>>>({})
   const paneCounterRef = useRef(1)
@@ -623,38 +626,93 @@ export function IdeStudioApp(): ReactNode {
               >
                 <RotateCcw size={13} />
               </button>
+              <button
+                type="button"
+                aria-pressed={consoleOpen}
+                onClick={() => setConsoleOpen((open) => !open)}
+                title={consoleOpen ? 'Hide Output Console' : 'Show Output Console'}
+                aria-label="Output Console"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-kumi-md transition-colors ${
+                  consoleOpen
+                    ? 'bg-kumi-surface-hover text-kumi-fg'
+                    : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                }`}
+              >
+                <Terminal size={13} />
+              </button>
             </div>
           </div>
 
           {/* Multi-Pane IDE Canvas */}
-          <div className="min-h-0 flex-1 overflow-hidden">
-            <PanelGroup
-              controller={controller}
-              variant="hairline"
-              moreActionsButton="auto"
-              className="h-full w-full"
-              renderHeaderActions={({ item }) => {
-                if (!item) return null
-                const params = item.params as Partial<IdePaneParams> | undefined // Why: PanelHeaderActionsContext.item.params is typed unknown.
-                if (!params?.fileId || params.extractedResource) return null
-                return (
-                  <button
-                    type="button"
-                    onClick={() => onPopoutFile(params.fileId ?? '')}
-                    title="Open in Pop-out Sub-Window"
-                    aria-label="Open in Pop-out Sub-Window"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                  >
-                    <PictureInPicture2 size={13} />
-                  </button>
-                )
-              }}
-              renderContent={({ item }) => {
-                const params = item.params as Partial<IdePaneParams> | undefined // Why: PanelItem.params is untyped in renderContent callback.
-                if (params?.extractedResource) {
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <PanelGroup
+                controller={controller}
+                variant="hairline"
+                moreActionsButton="auto"
+                className="h-full w-full"
+                renderHeaderActions={({ item }) => {
+                  if (!item) return null
+                  const params = item.params as Partial<IdePaneParams> | undefined // Why: PanelHeaderActionsContext.item.params is typed unknown.
+                  if (!params?.fileId || params.extractedResource) return null
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onPopoutFile(params.fileId ?? '')}
+                      title="Open in Pop-out Sub-Window"
+                      aria-label="Open in Pop-out Sub-Window"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                    >
+                      <PictureInPicture2 size={13} />
+                    </button>
+                  )
+                }}
+                renderContent={({ item }) => {
+                  const params = item.params as Partial<IdePaneParams> | undefined // Why: PanelItem.params is untyped in renderContent callback.
+                  if (params?.extractedResource) {
+                    return (
+                      <FileViewer
+                        resource={params.extractedResource}
+                        registry={viewerRegistry}
+                        toolbar="embedded"
+                        defaultRailDocked={settings.viewerDefaultRailDocked}
+                        onDownload={downloadWorkspaceResource}
+                        onOpenResource={openExtractedResource}
+                        className="h-full w-full rounded-none border-0"
+                      />
+                    )
+                  }
+                  const file = params?.fileId ? filesById.get(params.fileId) : undefined
+                  if (!file) {
+                    return (
+                      <div className="flex h-full items-center justify-center text-xs text-kumi-fg-muted">
+                        File not found in repository.
+                      </div>
+                    )
+                  }
+                  if (file.editable) {
+                    const saved =
+                      noteContents[file.id] ??
+                      (file.resource.source.kind === 'text' ? file.resource.source.text : '')
+                    const draft = noteDrafts[file.id] ?? saved
+                    return (
+                      <NoteEditorView
+                        fileId={file.id}
+                        fileName={file.name}
+                        savedContent={saved}
+                        draftContent={draft}
+                        isStarred={starredIds.has(file.id)}
+                        onDraftChange={onDraftChange}
+                        onSave={onSaveNote}
+                        onDirtyChange={() => {}}
+                        onToggleStar={onToggleStar}
+                        onOpenResource={openExtractedResource}
+                      />
+                    )
+                  }
                   return (
                     <FileViewer
-                      resource={params.extractedResource}
+                      resource={file.resource}
                       registry={viewerRegistry}
                       toolbar="embedded"
                       defaultRailDocked={settings.viewerDefaultRailDocked}
@@ -663,48 +721,10 @@ export function IdeStudioApp(): ReactNode {
                       className="h-full w-full rounded-none border-0"
                     />
                   )
-                }
-                const file = params?.fileId ? filesById.get(params.fileId) : undefined
-                if (!file) {
-                  return (
-                    <div className="flex h-full items-center justify-center text-xs text-kumi-fg-muted">
-                      File not found in repository.
-                    </div>
-                  )
-                }
-                if (file.editable) {
-                  const saved =
-                    noteContents[file.id] ??
-                    (file.resource.source.kind === 'text' ? file.resource.source.text : '')
-                  const draft = noteDrafts[file.id] ?? saved
-                  return (
-                    <NoteEditorView
-                      fileId={file.id}
-                      fileName={file.name}
-                      savedContent={saved}
-                      draftContent={draft}
-                      isStarred={starredIds.has(file.id)}
-                      onDraftChange={onDraftChange}
-                      onSave={onSaveNote}
-                      onDirtyChange={() => {}}
-                      onToggleStar={onToggleStar}
-                      onOpenResource={openExtractedResource}
-                    />
-                  )
-                }
-                return (
-                  <FileViewer
-                    resource={file.resource}
-                    registry={viewerRegistry}
-                    toolbar="embedded"
-                    defaultRailDocked={settings.viewerDefaultRailDocked}
-                    onDownload={downloadWorkspaceResource}
-                    onOpenResource={openExtractedResource}
-                    className="h-full w-full rounded-none border-0"
-                  />
-                )
-              }}
-            />
+                }}
+              />
+            </div>
+            <IdeConsoleDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} />
           </div>
         </WorkbenchCanvas>
       </SidebarWorkbench>

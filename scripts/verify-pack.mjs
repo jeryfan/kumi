@@ -70,6 +70,7 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/viewer',
   '@jeryfan/kumi/viewer/sanitize',
   '@jeryfan/kumi/notebook',
+  '@jeryfan/kumi/log-viewer',
   '@jeryfan/kumi/canvas',
   '@jeryfan/kumi/data-grid',
   '@jeryfan/kumi/kanban',

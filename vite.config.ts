@@ -128,7 +128,7 @@ export default defineConfig(({ command, mode }) => {
                 },
                 {
                   name: 'kumi-viewers',
-                  test: /[\\/]src[\\/]components[\\/](?:viewer|pdf|docx|slides|spreadsheet|markdown|mermaid|notebook|archive)[\\/]/
+                  test: /[\\/]src[\\/]components[\\/](?:viewer|pdf|docx|slides|spreadsheet|markdown|mermaid|notebook|archive|log-viewer)[\\/]/
                 },
                 {
                   name: 'kumi-editors',
