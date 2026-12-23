@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   DropdownMenuAdapter,
   IconButtonAdapter,
+  TooltipAdapter,
   type AdapterMenuItem
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
@@ -51,7 +52,7 @@ export function ViewerToolbar({
   showBadge,
   capabilities,
   zoom,
-  minZoom = 0.25,
+  minZoom = 0.1,
   maxZoom = 5,
   onZoomIn,
   onZoomOut,
@@ -114,6 +115,8 @@ export function ViewerToolbar({
   }, [isHidden])
 
   const zoomPercent = `${Math.round(zoom * 100)}%`
+  const zoomLabel = labels.zoom ?? 'Zoom'
+  const zoomTriggerLabel = `${zoomLabel} (${zoomPercent})`
 
   const zoomMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
     const items: AdapterMenuItem[] = []
@@ -162,14 +165,6 @@ export function ViewerToolbar({
     const items: AdapterMenuItem[] = []
 
     if (compact) {
-      if (capabilities?.zoom && onFitPage) {
-        items.push({
-          id: 'kumi-fit-page',
-          label: labels.fitPage,
-          icon: <FitPageIcon size={14} />,
-          onSelect: onFitPage
-        })
-      }
       if (capabilities?.rotate && onRotateClockwise) {
         items.push({
           id: 'kumi-rotate',
@@ -208,12 +203,9 @@ export function ViewerToolbar({
     return items
   }, [
     capabilities?.rotate,
-    capabilities?.zoom,
     compact,
     explicitOverflowActions,
-    labels.fitPage,
     labels.rotateClockwise,
-    onFitPage,
     onRotateClockwise,
     primaryPluginActions
   ])
@@ -260,23 +252,24 @@ export function ViewerToolbar({
         {capabilities?.zoom ? (
           <div
             role="group"
-            aria-label={labels.actualSize}
+            aria-label={zoomLabel}
             data-slot="zoom-controls"
             className={cx(!unstyled && 'kumi-viewer-zoom-pill') || undefined}
           >
-            <button
-              type="button"
-              data-slot="zoom-out"
-              aria-label={labels.zoomOut}
-              title={labels.zoomOut}
-              disabled={zoom <= minZoom}
-              className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
-              onClick={onZoomOut}
-            >
-              <Minus size={12} strokeWidth={2.2} aria-hidden="true" />
-            </button>
+            <TooltipAdapter label={labels.zoomOut} disabled={zoom <= minZoom} unstyled={unstyled}>
+              <button
+                type="button"
+                data-slot="zoom-out"
+                aria-label={labels.zoomOut}
+                disabled={zoom <= minZoom}
+                className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
+                onClick={onZoomOut}
+              >
+                <Minus size={12} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </TooltipAdapter>
             <DropdownMenuAdapter
-              ariaLabel={labels.actualSize}
+              ariaLabel={zoomLabel}
               items={zoomMenuItems}
               side="bottom"
               align="center"
@@ -285,8 +278,8 @@ export function ViewerToolbar({
                 <button
                   type="button"
                   data-slot="zoom-level"
-                  aria-label={labels.actualSize}
-                  title={labels.actualSize}
+                  aria-label={zoomTriggerLabel}
+                  title={zoomTriggerLabel}
                   className={cx(!unstyled && 'kumi-viewer-zoom-level') || undefined}
                 >
                   <span>{zoomPercent}</span>
@@ -294,17 +287,18 @@ export function ViewerToolbar({
                 </button>
               }
             />
-            <button
-              type="button"
-              data-slot="zoom-in"
-              aria-label={labels.zoomIn}
-              title={labels.zoomIn}
-              disabled={zoom >= maxZoom}
-              className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
-              onClick={onZoomIn}
-            >
-              <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
-            </button>
+            <TooltipAdapter label={labels.zoomIn} disabled={zoom >= maxZoom} unstyled={unstyled}>
+              <button
+                type="button"
+                data-slot="zoom-in"
+                aria-label={labels.zoomIn}
+                disabled={zoom >= maxZoom}
+                className={cx(!unstyled && 'kumi-viewer-zoom-btn') || undefined}
+                onClick={onZoomIn}
+              >
+                <Plus size={12} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </TooltipAdapter>
           </div>
         ) : null}
       </div>

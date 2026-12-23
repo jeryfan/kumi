@@ -281,6 +281,22 @@
     font-weight: 600;
   }
 
+  [data-theme='dark'] .kumi-spreadsheet-cell[data-header-row],
+  .dark .kumi-spreadsheet-cell[data-header-row] {
+    background-color: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface));
+    border-bottom-color: var(--kumi-border-strong);
+  }
+
+  [data-theme='dark'] .kumi-spreadsheet-col-header,
+  .dark .kumi-spreadsheet-col-header,
+  [data-theme='dark'] .kumi-spreadsheet-row-header,
+  .dark .kumi-spreadsheet-row-header,
+  [data-theme='dark'] .kumi-spreadsheet-corner,
+  .dark .kumi-spreadsheet-corner {
+    background-color: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
+    color: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
+  }
+
   .kumi-spreadsheet-cell[data-numeric] {
     justify-content: flex-end;
     font-variant-numeric: tabular-nums;

@@ -124,6 +124,21 @@ describe('sanitizeHtml & sanitizeMarkdownHtml', () => {
     )
     expect(sanitizeHtml(mdHtml)).toBe('<ul><li> Done</li><li></li></ul>')
   })
+
+  it('drops non-self-closing HTML5 void tags without swallowing subsequent markup and decodes standard named entities', () => {
+    expect(sanitizeHtml('<meta charset="utf-8"><p>Hello &mdash; &copy; 2026</p>')).toBe(
+      '<p>Hello \u2014 \u00A9 2026</p>'
+    )
+    expect(sanitizeHtml('<link rel="stylesheet" href="a.css"><p>Kept</p>')).toBe('<p>Kept</p>')
+    expect(
+      sanitizeHtml(
+        '<base href="https://evil.test/"><embed src="x.swf"><frame src="y.html"><p>&ldquo;A&rdquo; &ndash; &hellip; &alpha;&le;&beta; &euro;10 &frac12;</p>'
+      )
+    ).toBe('<p>\u201CA\u201D \u2013 \u2026 \u03B1\u2264\u03B2 \u20AC10 \u00BD</p>')
+    expect(
+      sanitizeHtml('<head><meta charset="utf-8"><title>Ignored</title></head><p>After head</p>')
+    ).toBe('<p>After head</p>')
+  })
 })
 
 describe('rewriteStaticHtmlLinks', () => {

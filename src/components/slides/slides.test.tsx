@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
 import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
 import {
   createSlidesWorkerHandler,
@@ -1205,5 +1206,137 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(groupedImg.style.top).toBe('140px')
     expect(groupedImg.style.width).toBe('100px')
     expect(groupedImg.style.height).toBe('60px')
+  })
+
+  it('keeps Fit page at 100%, marks active Find hit and opens notes, applies gradient/fallback contrast, supports RTL arrows, blocks unsafe workerSrc, and traps overlay wheel scroll', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-audit')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    // 1. Fit page keeps zoom at 100% (preserving wheel navigation), active Find hit auto-opens speaker notes with data-active mark, and fallback slide enforces dark ink on white paper in dark mode.
+    const { container, unmount } = render(
+      <div data-theme="dark">
+        <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="audit.pptx" defaultZoom={1.5} />
+      </div>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+
+    // Non-spatial fallback slide pins white canvas and dark ink even under data-theme="dark".
+    const fallbackCanvas = container.querySelector('[data-slot="slides-canvas"]')
+    expect(fallbackCanvas instanceof HTMLElement).toBe(true)
+    if (fallbackCanvas instanceof HTMLElement) {
+      expect(fallbackCanvas.style.backgroundColor).toBe('rgb(255, 255, 255)')
+      expect(fallbackCanvas.style.color).toBe('rgb(24, 26, 31)')
+    }
+
+    // Fit page resets zoom from 150% -> 100% instead of pushing zoom > 1.02.
+    expect(screen.getByRole('button', { name: 'Zoom (150%)' }).textContent).toBe('150%')
+    fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Zoom (100%)' }).textContent).toBe('100%')
+    })
+
+    // Wheel navigation works immediately after Fit page.
+    const stageWrap = container.querySelector('[data-slot="slides-stage-wrap"]')
+    expect(stageWrap).not.toBeNull()
+    const nowSpy = vi.spyOn(Date, 'now')
+    nowSpy.mockReturnValue(5_000)
+    if (stageWrap) {
+      fireEvent.wheel(stageWrap, { deltaY: 60 })
+    }
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    // Searching text in slide 1 speaker notes jumps back to slide 1, auto-opens notes drawer, and sets data-active on <mark>.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'retention' } })
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+      const notesMark = container.querySelector('[data-slot="slides-notes"] mark[data-active]')
+      expect(notesMark?.textContent).toBe('retention')
+    })
+
+    // Fullscreen presentation overlay prevents background wheel scroll even on sub-threshold deltas.
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const overlay = await screen.findByRole('dialog')
+    const smallWheelEvent = new WheelEvent('wheel', { deltaY: 4, cancelable: true })
+    overlay.dispatchEvent(smallWheelEvent)
+    expect(smallWheelEvent.defaultPrevented).toBe(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    unmount()
+
+    // 2. RTL ArrowLeft advances to slide 2 and ArrowRight returns to slide 1.
+    const rtlView = render(
+      <KumiProvider dir="rtl">
+        <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="rtl.pptx" />
+      </KumiProvider>
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+    const rtlSurface = rtlView.container.querySelector('[data-slot="slides-viewer"]')
+    expect(rtlSurface).not.toBeNull()
+    if (rtlSurface) {
+      fireEvent.keyDown(rtlSurface, { key: 'ArrowLeft' })
+    }
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+    if (rtlSurface) {
+      fireEvent.keyDown(rtlSurface, { key: 'ArrowRight' })
+    }
+    expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    rtlView.unmount()
+
+    // 3. Spatial textBox with dark fillGradient derives light contrast ink (#f8fafc).
+    const gradSlideXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="GradBox"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="381000" y="381000"/><a:ext cx="3810000" cy="1143000"/></a:xfrm>
+                <a:gradFill>
+                  <a:gsLst>
+                    <a:gs pos="0"><a:srgbClr val="0F172A"/></a:gs>
+                    <a:gs pos="100000"><a:srgbClr val="1E293B"/></a:gs>
+                  </a:gsLst>
+                  <a:lin ang="5400000"/>
+                </a:gradFill>
+              </p:spPr>
+              <p:txBody><a:p><a:r><a:t>Gradient Label</a:t></a:r></a:p></p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+      </p:sld>`
+    const gradPptx = await buildZipArchive([['ppt/slides/slide1.xml', gradSlideXml]])
+    const gradView = render(
+      <SlidesViewer source={{ kind: 'bytes', bytes: gradPptx }} name="grad.pptx" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Gradient Label')).toBeTruthy()
+    })
+    const spatialBox = gradView.container.querySelector('.kumi-slides-spatial-box')
+    expect(spatialBox instanceof HTMLElement).toBe(true)
+    if (spatialBox instanceof HTMLElement) {
+      expect(spatialBox.style.color).toBe('rgb(248, 250, 252)')
+    }
+    gradView.unmount()
+
+    // 4. Unsafe workerSrc scheme is rejected into error state without instantiating Worker.
+    const unsafeView = render(
+      <SlidesViewer
+        data-testid="slides-unsafe"
+        source={{ kind: 'bytes', bytes: pptx }}
+        name="unsafe.pptx"
+        workerSrc="javascript:alert(1)"
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('slides-unsafe').getAttribute('data-viewer-status')).toBe('error')
+    })
+    unsafeView.unmount()
   })
 })

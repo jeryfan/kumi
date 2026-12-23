@@ -93,6 +93,7 @@ export interface FileViewerLabels {
   readonly loading: string
   readonly retry: string
   readonly download: string
+  readonly zoom?: string
   readonly zoomIn: string
   readonly zoomOut: string
   readonly fitWidth: string
@@ -217,6 +218,7 @@ export const DEFAULT_FILE_VIEWER_LABELS: FileViewerLabels = {
   loading: 'Loading preview...',
   retry: 'Retry',
   download: 'Download',
+  zoom: 'Zoom',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fitWidth: 'Fit width',

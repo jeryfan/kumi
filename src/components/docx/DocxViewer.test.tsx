@@ -548,6 +548,41 @@ describe('DocxViewer and docxViewerPlugin', () => {
     )?.shadowRoot
     const themeStyle = unwrappedShadow?.querySelector('style[data-kumi-docx-theme]')
     expect(themeStyle?.textContent).toContain('.kumi-docx-body > section.docx')
+    expect(themeStyle?.textContent).toContain('background-color: #ffffff')
+    expect(themeStyle?.textContent).toContain('color: #181a1f')
     expect(themeStyle?.textContent).toContain('var(--kumi-fg')
+  })
+
+  it('sanitizes marker funciri attribute and sizes outer zoom sizer to naturalWidth * zoom x naturalHeight * zoom', async () => {
+    const inertDoc = document.implementation.createHTMLDocument('')
+    const root = inertDoc.createElement('div')
+    root.innerHTML =
+      '<svg><path marker="url(https://evil.test/m.svg#a)" /><path marker="url(#local-marker)" /></svg>'
+    hardenRenderedShadowDom(root)
+    const paths = root.querySelectorAll('path')
+    expect(paths[0]?.getAttribute('marker')).toBe('none')
+    expect(paths[1]?.getAttribute('marker')).toBe('url(#local-marker)')
+
+    const docxBytes = await buildMinimalDocx({ paragraphs: ['Zoom sizer test'] })
+    const { container } = render(
+      <DocxViewer source={{ kind: 'bytes', bytes: docxBytes }} name="zoom.docx" />
+    )
+    const host = container.querySelector('[data-slot="docx-shadow-host"]')
+    expect(host).not.toBeNull()
+    if (host) {
+      Object.defineProperty(host, 'offsetWidth', { configurable: true, value: 800 })
+      Object.defineProperty(host, 'offsetHeight', { configurable: true, value: 1200 })
+    }
+
+    await waitFor(() => {
+      expect(host?.shadowRoot?.textContent).toContain('Zoom sizer test')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    await waitFor(() => {
+      const sizer = container.querySelector('[data-slot="docx-zoom-sizer"]')
+      expect(sizer?.getAttribute('style')).toContain('width: 600px')
+      expect(sizer?.getAttribute('style')).toContain('height: 900px')
+    })
   })
 })

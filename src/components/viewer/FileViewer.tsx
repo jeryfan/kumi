@@ -39,9 +39,49 @@ import { ViewerStateView } from './ViewerStateView.js'
 import { ViewerToolbar } from './ViewerToolbar.js'
 import type { ZoomableFitMode } from './ZoomableStage.js'
 
-const MIN_ZOOM = 0.25
+const MIN_ZOOM = 0.1
 const MAX_ZOOM = 5
 const ZOOM_STEP = 0.25
+
+interface TransientResourceState {
+  readonly uncontrolledZoom: number
+  readonly rotation: number
+  readonly fitMode: ZoomableFitMode
+  readonly fitRequestKey: number
+  readonly findOpen: boolean
+  readonly findQuery: string
+  readonly fullscreenOpen: boolean
+  readonly railHoverOpen: boolean
+  readonly railOpenedExplicitly: boolean
+  readonly hasOpenedRailOnce: boolean
+}
+
+interface ScopedTransientState extends TransientResourceState {
+  readonly identityKey: string | null
+  readonly source: ViewerResource['source'] | null
+}
+
+function createDefaultTransientState(
+  identityKey: string | null,
+  source: ViewerResource['source'] | null,
+  defaultZoom: number,
+  railDocked: boolean
+): ScopedTransientState {
+  return {
+    identityKey,
+    source,
+    uncontrolledZoom: clamp(defaultZoom, MIN_ZOOM, MAX_ZOOM),
+    rotation: 0,
+    fitMode: 'none',
+    fitRequestKey: 0,
+    findOpen: false,
+    findQuery: '',
+    fullscreenOpen: false,
+    railHoverOpen: false,
+    railOpenedExplicitly: false,
+    hasOpenedRailOnce: railDocked
+  }
+}
 
 type Stage1Resolution =
   | { readonly phase: 'loading' }
@@ -121,20 +161,12 @@ export function FileViewer({
   const effectiveMaxBytes = propMaxBytes ?? plugin?.maxBytes
 
   const [attemptKey, setAttemptKey] = useState(0)
-  const [uncontrolledZoom, setUncontrolledZoom] = useState<number>(() =>
-    clamp(defaultZoom, MIN_ZOOM, MAX_ZOOM)
-  )
-  const [rotation, setRotation] = useState(0)
-  const [fitMode, setFitMode] = useState<ZoomableFitMode>('none')
-  const [fitRequestKey, setFitRequestKey] = useState(0)
-  const [findOpen, setFindOpen] = useState(false)
   const [findFocusKey, setFindFocusKey] = useState(0)
-  const [findQuery, setFindQuery] = useState('')
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
-  const [fullscreenOpen, setFullscreenOpen] = useState(false)
   const [railDocked, setRailDocked] = useState(defaultRailDocked)
-  const [railHoverOpen, setRailHoverOpen] = useState(false)
-  const [hasOpenedRailOnce, setHasOpenedRailOnce] = useState(defaultRailDocked)
+  const [scopedTransient, setScopedTransient] = useState<ScopedTransientState>(() =>
+    createDefaultTransientState(resourceIdentityKey, resourceSource, defaultZoom, defaultRailDocked)
+  )
   const [railHost, setRailHost] = useState<HTMLElement | null>(null)
   const [railMeta, setRailMeta] = useState<ViewerRailMeta>({})
 
@@ -154,6 +186,7 @@ export function FileViewer({
   const railPanelRef = useRef<HTMLElement | null>(null)
   const pendingRailFocusRef = useRef(false)
   const railHoverOpenRef = useRef(false)
+  const railOpenedExplicitlyRef = useRef(false)
   const railDockedRef = useRef(railDocked)
   railDockedRef.current = railDocked
   const defaultZoomRef = useRef(defaultZoom)
@@ -161,18 +194,75 @@ export function FileViewer({
   const resourceRef = useRef(resource)
   resourceRef.current = resource
 
-  // Reset transient per-resource UI state when switching resources (docking/undocking sidebar never resets state).
-  useEffect(() => {
-    setUncontrolledZoom(clamp(defaultZoomRef.current, MIN_ZOOM, MAX_ZOOM))
-    setRotation(0)
-    setFitMode('none')
-    setFitRequestKey(0)
-    setFindOpen(false)
-    setFindQuery('')
-    setFullscreenOpen(false)
-    setRailHoverOpen(false)
-    setHasOpenedRailOnce(railDockedRef.current)
-  }, [resourceIdentityKey, resourceSource])
+  const isTransientCurrent =
+    scopedTransient.identityKey === resourceIdentityKey && scopedTransient.source === resourceSource
+  const transient: TransientResourceState = isTransientCurrent
+    ? scopedTransient
+    : createDefaultTransientState(resourceIdentityKey, resourceSource, defaultZoom, railDocked)
+
+  const {
+    uncontrolledZoom,
+    rotation,
+    fitMode,
+    fitRequestKey,
+    findOpen,
+    findQuery,
+    fullscreenOpen,
+    railHoverOpen,
+    railOpenedExplicitly,
+    hasOpenedRailOnce
+  } = transient
+
+  const updateTransient = useCallback(
+    (updater: (prev: TransientResourceState) => Partial<TransientResourceState> | null) => {
+      setScopedTransient((prev) => {
+        const matchesScope =
+          prev.identityKey === resourceIdentityKey && prev.source === resourceSource
+        const base = matchesScope
+          ? prev
+          : createDefaultTransientState(
+              resourceIdentityKey,
+              resourceSource,
+              defaultZoomRef.current,
+              railDockedRef.current
+            )
+        const patch = updater(base)
+        if (patch === null) {
+          return matchesScope ? prev : base
+        }
+        return { ...base, ...patch }
+      })
+    },
+    [resourceIdentityKey, resourceSource]
+  )
+
+  const setRotation = useCallback(
+    (next: number) => {
+      updateTransient(() => ({ rotation: next }))
+    },
+    [updateTransient]
+  )
+
+  const setFitMode = useCallback(
+    (mode: ZoomableFitMode) => {
+      updateTransient(() => ({ fitMode: mode }))
+    },
+    [updateTransient]
+  )
+
+  const setFullscreenOpen = useCallback(
+    (open: boolean) => {
+      updateTransient(() => ({ fullscreenOpen: open }))
+    },
+    [updateTransient]
+  )
+
+  const setFindQuery = useCallback(
+    (query: string) => {
+      updateTransient(() => ({ findQuery: query }))
+    },
+    [updateTransient]
+  )
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, MIN_ZOOM, MAX_ZOOM)
 
@@ -180,11 +270,11 @@ export function FileViewer({
     (next: number) => {
       const clamped = Math.round(clamp(next, MIN_ZOOM, MAX_ZOOM) * 100) / 100
       if (controlledZoom === undefined) {
-        setUncontrolledZoom(clamped)
+        updateTransient(() => ({ uncontrolledZoom: clamped }))
       }
       onZoomChange?.(clamped)
     },
-    [controlledZoom, onZoomChange]
+    [controlledZoom, onZoomChange, updateTransient]
   )
 
   const retry = useCallback(() => {
@@ -439,47 +529,80 @@ export function FileViewer({
   )
 
   const rotateClockwise = useCallback(() => {
-    setRotation((prev) => (prev + 90) % 360)
-  }, [])
+    updateTransient((prev) => ({ rotation: (prev.rotation + 90) % 360 }))
+  }, [updateTransient])
 
-  const openFloatingRail = useCallback(() => {
-    setRailHoverOpen(true)
-    setHasOpenedRailOnce(true)
-  }, [])
+  const openHoverFloatingRail = useCallback(() => {
+    railOpenedExplicitlyRef.current = false
+    updateTransient(() => ({
+      railHoverOpen: true,
+      railOpenedExplicitly: false,
+      hasOpenedRailOnce: true
+    }))
+  }, [updateTransient])
+
+  const openExplicitFloatingRail = useCallback(() => {
+    railOpenedExplicitlyRef.current = true
+    updateTransient(() => ({
+      railHoverOpen: true,
+      railOpenedExplicitly: true,
+      hasOpenedRailOnce: true
+    }))
+  }, [updateTransient])
 
   const closeFloatingRail = useCallback(() => {
-    setRailHoverOpen(false)
-  }, [])
+    railOpenedExplicitlyRef.current = false
+    updateTransient(() => ({
+      railHoverOpen: false,
+      railOpenedExplicitly: false
+    }))
+  }, [updateTransient])
 
-  const setRailOpenCompat = useCallback((open: boolean) => {
-    if (open) {
-      setRailDocked(true)
-      setHasOpenedRailOnce(true)
-      setRailHoverOpen(false)
-    } else {
-      setRailDocked(false)
-      setRailHoverOpen(false)
-    }
-  }, [])
+  const setRailOpenCompat = useCallback(
+    (open: boolean) => {
+      railOpenedExplicitlyRef.current = false
+      if (open) {
+        setRailDocked(true)
+        updateTransient(() => ({
+          hasOpenedRailOnce: true,
+          railHoverOpen: false,
+          railOpenedExplicitly: false
+        }))
+      } else {
+        setRailDocked(false)
+        updateTransient(() => ({
+          railHoverOpen: false,
+          railOpenedExplicitly: false
+        }))
+      }
+    },
+    [updateTransient]
+  )
 
-  const setRailDockedState = useCallback((docked: boolean) => {
-    if (!docked && railPanelRef.current?.contains(document.activeElement)) {
-      pendingRailFocusRef.current = true
-    }
-    setRailDocked(docked)
-    if (docked) {
-      setHasOpenedRailOnce(true)
-    }
-    setRailHoverOpen(false)
-  }, [])
+  const setRailDockedState = useCallback(
+    (docked: boolean) => {
+      if (!docked && railPanelRef.current?.contains(document.activeElement)) {
+        pendingRailFocusRef.current = true
+      }
+      railOpenedExplicitlyRef.current = false
+      setRailDocked(docked)
+      updateTransient((prev) => ({
+        hasOpenedRailOnce: docked ? true : prev.hasOpenedRailOnce,
+        railHoverOpen: false,
+        railOpenedExplicitly: false
+      }))
+    },
+    [updateTransient]
+  )
 
   const isReady = effectiveStatus === 'ready'
   useEffect(() => {
     if (!isReady) {
-      setFindOpen(false)
-      setFullscreenOpen(false)
+      updateTransient((prev) =>
+        prev.findOpen || prev.fullscreenOpen ? { findOpen: false, fullscreenOpen: false } : null
+      )
     }
-  }, [isReady])
+  }, [isReady, updateTransient])
 
   const railOpen = rail && (railDocked || railHoverOpen)
   const railMounted = rail && (railDocked || railHoverOpen || hasOpenedRailOnce)
@@ -513,8 +636,11 @@ export function FileViewer({
       railOpen,
       rotateClockwise,
       rotation,
+      setFitMode,
+      setFullscreenOpen,
       setRailDockedState,
-      setRailOpenCompat
+      setRailOpenCompat,
+      setRotation
     ]
   )
 
@@ -590,7 +716,7 @@ export function FileViewer({
       event.key.toLowerCase() === 'f'
     ) {
       event.preventDefault()
-      setFindOpen(true)
+      updateTransient(() => ({ findOpen: true }))
       setFindFocusKey((prev) => prev + 1)
     }
   }
@@ -648,7 +774,8 @@ export function FileViewer({
 
   useEffect(() => {
     railHoverOpenRef.current = railHoverOpen
-  }, [railHoverOpen])
+    railOpenedExplicitlyRef.current = railOpenedExplicitly
+  }, [railHoverOpen, railOpenedExplicitly])
 
   useEffect(() => {
     if (!showRailTrigger) return
@@ -658,10 +785,11 @@ export function FileViewer({
       trigger,
       panel: railPanelRef.current,
       isOpen: () => railHoverOpenRef.current,
-      onOpen: openFloatingRail,
+      canAutoClose: () => !railOpenedExplicitlyRef.current,
+      onOpen: openHoverFloatingRail,
       onClose: closeFloatingRail
     })
-  }, [closeFloatingRail, openFloatingRail, showRailTrigger])
+  }, [closeFloatingRail, openHoverFloatingRail, showRailTrigger])
 
   // Dismiss click-opened floating rail when clicking outside the rail or pressing Escape.
   useEffect(() => {
@@ -674,13 +802,13 @@ export function FileViewer({
       if (railPanelRef.current?.contains(target) || railTriggerRef.current?.contains(target)) {
         return
       }
-      setRailHoverOpen(false)
+      closeFloatingRail()
     }
     const handleDocumentKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
       event.stopPropagation()
-      setRailHoverOpen(false)
+      closeFloatingRail()
       railTriggerRef.current?.focus()
     }
     document.addEventListener('pointerdown', handlePointerDownOutside, true)
@@ -689,7 +817,7 @@ export function FileViewer({
       document.removeEventListener('pointerdown', handlePointerDownOutside, true)
       document.removeEventListener('keydown', handleDocumentKeyDown)
     }
-  }, [hasActiveRail, railDocked, railHoverOpen])
+  }, [closeFloatingRail, hasActiveRail, railDocked, railHoverOpen])
 
   const collapsedTicks = useMemo(
     () => buildCollapsedRailTicks(railMeta.totalItems ?? 0, railMeta.activeItem ?? 1),
@@ -726,27 +854,24 @@ export function FileViewer({
       setZoom(nextZoom)
     },
     onFitWidth: () => {
-      setFitMode('width')
-      setFitRequestKey((k) => k + 1)
+      updateTransient((prev) => ({ fitMode: 'width', fitRequestKey: prev.fitRequestKey + 1 }))
     },
     onFitPage: () => {
-      setFitMode('page')
-      setFitRequestKey((k) => k + 1)
+      updateTransient((prev) => ({ fitMode: 'page', fitRequestKey: prev.fitRequestKey + 1 }))
     },
     onActualSize: () => {
-      setFitMode('none')
-      setFitRequestKey((k) => k + 1)
+      updateTransient((prev) => ({ fitMode: 'none', fitRequestKey: prev.fitRequestKey + 1 }))
       setZoom(1)
     },
     onRotateClockwise: rotateClockwise,
     findOpen,
     onToggleFind: () => {
-      setFindOpen((prev) => {
-        if (!prev) {
-          setFindFocusKey((k) => k + 1)
-        }
-        return !prev
-      })
+      if (findOpen) {
+        updateTransient(() => ({ findOpen: false, findQuery: '' }))
+      } else {
+        updateTransient(() => ({ findOpen: true }))
+        setFindFocusKey((k) => k + 1)
+      }
     },
     railOpen: effectiveRailDocked,
     hasRail: effectiveHasRail,
@@ -755,7 +880,7 @@ export function FileViewer({
     },
     fullscreenOpen,
     onToggleFullscreen: () => {
-      setFullscreenOpen((prev) => !prev)
+      updateTransient((prev) => ({ fullscreenOpen: !prev.fullscreenOpen }))
     },
     onDownload:
       resource && onDownload
@@ -813,7 +938,7 @@ export function FileViewer({
                 if (railHoverOpen) {
                   closeFloatingRail()
                 } else {
-                  openFloatingRail()
+                  openExplicitFloatingRail()
                 }
               }}
             >
@@ -894,8 +1019,7 @@ export function FileViewer({
                 onCaseSensitiveChange={setFindCaseSensitive}
                 matchReport={currentFindReport}
                 onClose={() => {
-                  setFindOpen(false)
-                  setFindQuery('')
+                  updateTransient(() => ({ findOpen: false, findQuery: '' }))
                 }}
                 labels={labels}
                 unstyled={unstyled}
@@ -1055,8 +1179,9 @@ function tryResolveSynchronously(
   declaredSize: number | undefined,
   maxBytes?: number
 ): Stage1Resolution | null {
-  if (typeof declaredSize === 'number' && Number.isFinite(declaredSize)) {
-    if (maxBytes !== undefined && Number.isFinite(maxBytes) && declaredSize > maxBytes) {
+  const hasLimit = maxBytes !== undefined && Number.isFinite(maxBytes)
+  if (hasLimit && typeof declaredSize === 'number' && Number.isFinite(declaredSize)) {
+    if (declaredSize > maxBytes) {
       const error = new ViewerTooLargeError(declaredSize, maxBytes)
       return { phase: 'too-large', actualBytes: declaredSize, maxBytes, error }
     }
@@ -1066,9 +1191,13 @@ function tryResolveSynchronously(
     return null
   }
   if (source.kind === 'url') {
-    if (maxBytes !== undefined && Number.isFinite(maxBytes)) {
+    if (hasLimit) {
       return null
     }
+    return { phase: 'resolved', source }
+  }
+
+  if (!hasLimit) {
     return { phase: 'resolved', source }
   }
 
@@ -1081,7 +1210,7 @@ function tryResolveSynchronously(
     actualBytes = source.blob.size
   }
 
-  if (maxBytes !== undefined && Number.isFinite(maxBytes) && actualBytes > maxBytes) {
+  if (actualBytes > maxBytes) {
     const error = new ViewerTooLargeError(actualBytes, maxBytes)
     return { phase: 'too-large', actualBytes, maxBytes, error }
   }

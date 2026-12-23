@@ -20,9 +20,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
 import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -77,6 +79,7 @@ interface FlattenedVisibleNode {
 }
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+const DOWNLOAD_URL_REVOKE_DELAY_MS = 10_000
 
 const ArchiveStandaloneOptionsContext = createContext<ArchiveViewerOptions | null>(null)
 
@@ -167,6 +170,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
     labels,
     unstyled
   } = context
+  const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
   const maxUncompressedBytes = options?.maxUncompressedBytes
@@ -180,6 +184,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   const [filterText, setFilterText] = useState('')
   const [extractingPath, setExtractingPath] = useState<string | null>(null)
   const [extractError, setExtractError] = useState<string | null>(null)
+  const [focusedPath, setFocusedPath] = useState<string | null>(null)
   const [selectedEntry, setSelectedEntry] = useState<{
     readonly node: ArchiveTreeNode
     readonly extracted?: ExtractedArchiveEntry
@@ -188,6 +193,18 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   const extractAbortRef = useRef<AbortController | null>(null)
   const treeRef = useRef<HTMLDivElement | null>(null)
+  const rowButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const defaultExpandedDepthRef = useRef(defaultExpandedDepth)
+
+  useEffect(() => {
+    defaultExpandedDepthRef.current = defaultExpandedDepth
+  }, [defaultExpandedDepth])
+
+  useEffect(() => {
+    if (findOpen) {
+      setFilterText('')
+    }
+  }, [findOpen])
 
   useEffect(() => {
     extractAbortRef.current?.abort()
@@ -195,6 +212,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
     setFilterText('')
     setExtractingPath(null)
     setExtractError(null)
+    setFocusedPath(null)
     setSelectedEntry(null)
 
     const controller = new AbortController()
@@ -214,9 +232,12 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
         if (!active || controller.signal.aborted) return
         setLoadState({ source: resolvedSource, bytes, index })
-        setExpandedFolders(collectInitialExpandedFolders(index.tree, defaultExpandedDepth))
+        setExpandedFolders(
+          collectInitialExpandedFolders(index.tree, defaultExpandedDepthRef.current)
+        )
         setExtractingPath(null)
         setExtractError(null)
+        setFocusedPath(null)
         setSelectedEntry(null)
       } catch (err: unknown) {
         if (!active || controller.signal.aborted || isAbortError(err)) return
@@ -235,13 +256,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       extractAbortRef.current = null
       setExtractingPath(null)
     }
-  }, [
-    defaultExpandedDepth,
-    maxCompressionRatio,
-    maxEntryCount,
-    maxUncompressedBytes,
-    resolvedSource
-  ])
+  }, [maxCompressionRatio, maxEntryCount, maxUncompressedBytes, resolvedSource])
 
   const isCurrent = loadState !== null && loadState.source === resolvedSource
   const archiveBytes = isCurrent ? loadState.bytes : null
@@ -250,8 +265,8 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   useViewerStatus(loadError ? 'error' : archiveIndex ? 'ready' : 'loading', loadError)
 
-  const activeQuery = findQuery.length > 0 ? findQuery : filterText.trim()
-  const activeCaseSensitive = findQuery.length > 0 ? findCaseSensitive : false
+  const activeQuery = findOpen ? findQuery : filterText.trim()
+  const activeCaseSensitive = findOpen ? findCaseSensitive : false
 
   const visibleNodes = useMemo<readonly FlattenedVisibleNode[]>(() => {
     if (!archiveIndex) return []
@@ -275,11 +290,19 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   useEffect(() => {
     if (!activeMatchedPath) return
+    setFocusedPath(activeMatchedPath)
     const activeRow = treeRef.current?.querySelector<HTMLElement>('[data-find-active]')
     if (activeRow && typeof activeRow.scrollIntoView === 'function') {
       activeRow.scrollIntoView({ block: 'nearest' })
     }
   }, [activeMatchedPath])
+
+  const effectiveFocusedPath = useMemo(() => {
+    if (focusedPath && visibleNodes.some((item) => item.node.path === focusedPath)) {
+      return focusedPath
+    }
+    return visibleNodes[0]?.node.path ?? null
+  }, [focusedPath, visibleNodes])
 
   const handleNextMatch = useCallback(() => {
     if (matchedPaths.length === 0) return
@@ -313,6 +336,78 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       return next
     })
   }, [])
+
+  const focusRowByPath = useCallback((path: string) => {
+    setFocusedPath(path)
+    rowButtonRefs.current.get(path)?.focus()
+  }, [])
+
+  const handleTreeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>, rowIndex: number) => {
+      const current = visibleNodes[rowIndex]
+      if (!current) return
+      const { node, depth } = current
+      const isFolder = node.kind === 'folder'
+      const isExpanded = isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
+      const effectiveDir = resolveEffectiveDirection(event.currentTarget, dir)
+      const expandKey = effectiveDir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+      const collapseKey = effectiveDir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        const next = visibleNodes[Math.min(visibleNodes.length - 1, rowIndex + 1)]
+        if (next) focusRowByPath(next.node.path)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        const prev = visibleNodes[Math.max(0, rowIndex - 1)]
+        if (prev) focusRowByPath(prev.node.path)
+        return
+      }
+      if (event.key === 'Home') {
+        event.preventDefault()
+        const first = visibleNodes[0]
+        if (first) focusRowByPath(first.node.path)
+        return
+      }
+      if (event.key === 'End') {
+        event.preventDefault()
+        const last = visibleNodes[visibleNodes.length - 1]
+        if (last) focusRowByPath(last.node.path)
+        return
+      }
+      if (event.key === expandKey) {
+        if (isFolder && !isExpanded) {
+          event.preventDefault()
+          toggleFolder(node.path)
+        } else if (isFolder && isExpanded) {
+          const firstChild = visibleNodes[rowIndex + 1]
+          if (firstChild && firstChild.depth > depth) {
+            event.preventDefault()
+            focusRowByPath(firstChild.node.path)
+          }
+        }
+        return
+      }
+      if (event.key === collapseKey) {
+        if (isFolder && isExpanded && activeQuery.length === 0) {
+          event.preventDefault()
+          toggleFolder(node.path)
+        } else if (depth > 0) {
+          for (let i = rowIndex - 1; i >= 0; i -= 1) {
+            const candidate = visibleNodes[i]
+            if (candidate && candidate.depth === depth - 1) {
+              event.preventDefault()
+              focusRowByPath(candidate.node.path)
+              break
+            }
+          }
+        }
+      }
+    },
+    [activeQuery.length, dir, expandedFolders, focusRowByPath, toggleFolder, visibleNodes]
+  )
 
   const handleActivateFile = useCallback(
     async (node: ArchiveTreeNode) => {
@@ -393,7 +488,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
     anchor.click()
     setTimeout(() => {
       URL.revokeObjectURL(url)
-    }, 1000)
+    }, DOWNLOAD_URL_REVOKE_DELAY_MS)
   }, [selectedEntry])
 
   if (!archiveIndex || loadError) {
@@ -469,13 +564,14 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
               : 'This archive is empty.'}
           </p>
         ) : (
-          visibleNodes.map(({ node, depth, matched }) => {
+          visibleNodes.map(({ node, depth, matched }, rowIndex) => {
             const isFolder = node.kind === 'folder'
             const isExpanded =
               isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
             const isExtracting = extractingPath === node.path
             const isSelected = selectedEntry?.node.path === node.path
             const isActiveMatch = activeMatchedPath === node.path
+            const isRovingTabStop = node.path === effectiveFocusedPath
 
             return (
               <div
@@ -492,11 +588,26 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
                 className={cx(!unstyled && 'kumi-archive-row') || undefined}
               >
                 <button
+                  ref={(el) => {
+                    if (el) {
+                      rowButtonRefs.current.set(node.path, el)
+                    } else {
+                      rowButtonRefs.current.delete(node.path)
+                    }
+                  }}
                   type="button"
+                  tabIndex={isRovingTabStop ? 0 : -1}
                   disabled={isExtracting}
                   className={cx(!unstyled && 'kumi-archive-row-btn') || undefined}
                   style={{ paddingInlineStart: `${10 + depth * 18}px` }}
+                  onFocus={() => {
+                    setFocusedPath(node.path)
+                  }}
+                  onKeyDown={(event) => {
+                    handleTreeKeyDown(event, rowIndex)
+                  }}
                   onClick={() => {
+                    setFocusedPath(node.path)
                     if (isFolder) {
                       toggleFolder(node.path)
                     } else {
@@ -509,7 +620,11 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
                       isExpanded ? (
                         <ChevronDown size={14} aria-hidden="true" />
                       ) : (
-                        <ChevronRight size={14} aria-hidden="true" />
+                        <ChevronRight
+                          size={14}
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-archive-chevron-collapsed') || undefined}
+                        />
                       )
                     ) : null}
                   </span>
@@ -612,6 +727,20 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   }
 
   return renderTreeBody()
+}
+
+function resolveEffectiveDirection(
+  el: HTMLElement | null,
+  contextDir: 'ltr' | 'rtl'
+): 'ltr' | 'rtl' {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return 'rtl'
+    const closestDir = el.closest('[dir]')?.getAttribute('dir')?.toLowerCase()
+    if (closestDir === 'rtl') return 'rtl'
+    if (closestDir === 'ltr') return 'ltr'
+  }
+  return contextDir
 }
 
 function collectInitialExpandedFolders(

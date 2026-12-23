@@ -22,7 +22,7 @@ export interface LightboxOverlayProps {
   readonly children: ReactNode
 }
 
-const MIN_LIGHTBOX_ZOOM = 0.25
+const MIN_LIGHTBOX_ZOOM = 0.1
 const MAX_LIGHTBOX_ZOOM = 5
 const ZOOM_STEP = 0.25
 

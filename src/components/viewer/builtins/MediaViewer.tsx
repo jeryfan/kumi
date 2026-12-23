@@ -30,7 +30,8 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
   } | null>(null)
 
   const isAudio = isAudioResource(resource.name, resource.mimeType, resource.extension)
-  const mediaUrl = useManagedObjectUrl(resolvedSource, resource.mimeType)
+  const inferredMime = inferMediaMimeType(resource.name, resource.mimeType, resource.extension)
+  const mediaUrl = useManagedObjectUrl(resolvedSource, inferredMime)
 
   const currentError = mediaError?.source === resolvedSource ? mediaError.error : undefined
   const metadata: MediaMetadata =
@@ -42,7 +43,8 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
   }
 
   const metaParts: string[] = []
-  if (resource.mimeType) metaParts.push(resource.mimeType)
+  const displayMime = resource.mimeType ?? inferredMime
+  if (displayMime) metaParts.push(displayMime)
   if (typeof resource.size === 'number') metaParts.push(formatBytes(resource.size))
   if (metadata.width && metadata.height) metaParts.push(`${metadata.width} × ${metadata.height}`)
   if (typeof metadata.duration === 'number' && Number.isFinite(metadata.duration)) {
@@ -71,28 +73,30 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
           }}
         />
       ) : (
-        <video
-          controls
-          src={mediaUrl}
-          aria-label={resource.name}
-          className={cx(!unstyled && 'kumi-media-video') || undefined}
-          onLoadedMetadata={(event) => {
-            setMetadataState({
-              source: resolvedSource,
-              metadata: {
-                duration: event.currentTarget.duration,
-                width: event.currentTarget.videoWidth,
-                height: event.currentTarget.videoHeight
-              }
-            })
-          }}
-          onError={() => {
-            setMediaError({
-              source: resolvedSource,
-              error: new Error(`Failed to load video "${resource.name}".`)
-            })
-          }}
-        />
+        <div className={cx(!unstyled && 'kumi-media-stage') || undefined}>
+          <video
+            controls
+            src={mediaUrl}
+            aria-label={resource.name}
+            className={cx(!unstyled && 'kumi-media-video') || undefined}
+            onLoadedMetadata={(event) => {
+              setMetadataState({
+                source: resolvedSource,
+                metadata: {
+                  duration: event.currentTarget.duration,
+                  width: event.currentTarget.videoWidth,
+                  height: event.currentTarget.videoHeight
+                }
+              })
+            }}
+            onError={() => {
+              setMediaError({
+                source: resolvedSource,
+                error: new Error(`Failed to load video "${resource.name}".`)
+              })
+            }}
+          />
+        </div>
       )}
 
       <div data-slot="media-meta" className={cx(!unstyled && 'kumi-media-meta') || undefined}>
@@ -115,6 +119,45 @@ function isAudioResource(name: string, mimeType?: string, extension?: string): b
   }
   const ext = (extension ?? name.split('.').pop() ?? '').replace(/^\./, '').toLowerCase()
   return AUDIO_EXTS.has(ext)
+}
+
+function inferMediaMimeType(
+  name: string,
+  mimeType?: string,
+  extension?: string
+): string | undefined {
+  if (mimeType && mimeType.trim().length > 0) {
+    return mimeType
+  }
+  const ext = (extension ?? name.split('.').pop() ?? '').replace(/^\./, '').toLowerCase()
+  switch (ext) {
+    case 'mp4':
+    case 'm4v':
+      return 'video/mp4'
+    case 'webm':
+      return 'video/webm'
+    case 'ogv':
+      return 'video/ogg'
+    case 'mov':
+      return 'video/quicktime'
+    case 'mp3':
+      return 'audio/mpeg'
+    case 'wav':
+      return 'audio/wav'
+    case 'ogg':
+    case 'opus':
+      return 'audio/ogg'
+    case 'flac':
+      return 'audio/flac'
+    case 'aac':
+      return 'audio/aac'
+    case 'm4a':
+      return 'audio/mp4'
+    case 'weba':
+      return 'audio/webm'
+    default:
+      return undefined
+  }
 }
 
 function formatDuration(seconds: number): string {

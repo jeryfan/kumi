@@ -39,9 +39,9 @@
   }
 
   /* When embedded inside PanelGroup, TabGroup, or modal containers, blend flush without nested border/corner seams. */
-  .kumi-panel-body .kumi-viewer,
-  .kumi-tab-panel .kumi-viewer,
-  .kumi-modal-popup .kumi-viewer,
+  .kumi-panel-body > .kumi-viewer,
+  .kumi-tab-panel > .kumi-viewer,
+  .kumi-modal-popup > .kumi-viewer,
   .kumi-viewer[data-borderless] {
     border: 0;
     border-radius: 0;
@@ -52,7 +52,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 38px;
+    min-height: 36px;
     padding: 4px 10px;
     border-bottom: 1px solid var(--kumi-border);
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
@@ -341,7 +341,7 @@
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
-    z-index: 12;
+    z-index: 22;
     width: 28px;
     display: flex;
     align-items: center;
@@ -412,7 +412,7 @@
     position: absolute;
     inset-block: 8px;
     inset-inline-start: 8px;
-    z-index: 14;
+    z-index: 24;
     width: var(--kumi-viewer-rail-width, 166px);
     max-width: calc(100% - 20px);
     border: 1px solid var(--kumi-border-strong);
@@ -558,6 +558,12 @@
     color: var(--kumi-fg);
   }
 
+  .kumi-viewer-state-loading {
+    gap: 16px;
+    background-color: var(--kumi-surface-subtle);
+    overflow: hidden;
+  }
+
   .kumi-viewer-loading-overlay {
     position: absolute;
     inset: 0;
@@ -570,12 +576,6 @@
     -webkit-backdrop-filter: blur(6px);
     opacity: 1;
     animation: kumi-viewer-fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
-  }
-
-  .kumi-viewer-state-loading {
-    gap: 16px;
-    background-color: var(--kumi-surface-subtle);
-    overflow: hidden;
   }
 
   .kumi-viewer-loading-bar {
@@ -886,6 +886,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     transform-origin: center center;
     will-change: transform;
   }
@@ -1022,6 +1023,16 @@
       color 90ms ease;
   }
 
+  .kumi-outline-chevron-spacer {
+    width: 18px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .kumi-outline-chevron-collapsed:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
   .kumi-outline-chevron:hover {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
@@ -1064,7 +1075,7 @@
   .kumi-outline-btn[data-active] {
     background-color: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
     font-weight: 600;
-    color: var(--kumi-ring);
+    color: color-mix(in srgb, var(--kumi-ring) 80%, var(--kumi-fg));
   }
 
   .kumi-thumbnail-viewport {
@@ -1132,7 +1143,7 @@
   }
 
   .kumi-thumbnail-item[data-active] .kumi-thumbnail-number {
-    color: var(--kumi-ring);
+    color: color-mix(in srgb, var(--kumi-ring) 80%, var(--kumi-fg));
     font-weight: 600;
   }
 
@@ -1145,7 +1156,7 @@
     max-height: 100%;
     border: 1px solid var(--kumi-border);
     border-radius: 4px;
-    background-color: #ffffff;
+    background-color: var(--kumi-surface);
     box-shadow: var(--kumi-shadow-sm);
     overflow: hidden;
     transition:
@@ -1199,7 +1210,13 @@
   }
 
   .kumi-text-code-surface {
+    width: max-content;
+    min-width: 100%;
     padding: 12px 0;
+  }
+
+  .kumi-text-viewer-wrap .kumi-text-code-surface {
+    width: 100%;
   }
 
   .kumi-text-line {
@@ -1249,8 +1266,8 @@
 
   .kumi-image-viewer-img {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+    max-width: none;
+    max-height: none;
     object-fit: contain;
     user-select: none;
   }
@@ -1264,11 +1281,23 @@
     flex: 1 1 auto;
     min-height: 0;
     padding: 24px;
+    overflow: hidden;
+  }
+
+  .kumi-media-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
   }
 
   .kumi-media-video {
     max-width: 100%;
-    max-height: 70vh;
+    max-height: 100%;
+    min-height: 0;
     border-radius: var(--kumi-radius-md);
     background-color: #000000;
   }
@@ -1283,6 +1312,7 @@
     align-items: center;
     gap: 4px;
     text-align: center;
+    flex-shrink: 0;
   }
 
   .kumi-media-name {
@@ -1314,6 +1344,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 14px;
   }
 

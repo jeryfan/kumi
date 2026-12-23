@@ -22,6 +22,7 @@ import {
   type ReactNode
 } from 'react'
 import { PortalAdapter } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -89,6 +90,11 @@ interface SlidesLoadState {
 interface SlideFindHit {
   readonly slideIndex: number
   readonly localIndex: number
+  readonly inNotes: boolean
+}
+
+interface MatchCounter {
+  current: number
 }
 
 const WHEEL_FLIP_THRESHOLD_PX = 24
@@ -96,6 +102,7 @@ const WHEEL_FLIP_COOLDOWN_MS = 220
 const PRESENTATION_HUD_HIDE_MS = 2500
 const LIGHT_SURFACE_INK = '#181a1f'
 const DARK_SURFACE_INK = '#f8fafc'
+const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 
 let nextSlidesWorkerRequestId = 1
 
@@ -201,6 +208,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     labels,
     unstyled
   } = context
+  const { dir } = useKumi()
   const stageControls = useViewerStageControls()
 
   const workerSrc = options?.workerSrc
@@ -218,6 +226,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const [gridView, setGridView] = useState(false)
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const stageWrapRef = useRef<HTMLDivElement | null>(null)
+  const notesSectionRef = useRef<HTMLElement | null>(null)
   const [stageFitWidth, setStageFitWidth] = useState<number | undefined>(undefined)
   const zoomRef = useRef(zoom)
   const slideIndexRef = useRef(slideIndex)
@@ -244,6 +253,14 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   useEffect(() => {
     initialSlideRef.current = initialSlide
   }, [initialSlide])
+
+  // SlideCanvas already sizes itself to fit stageWrapRef at zoom = 1; keep Fit page at 100% so wheel slide navigation stays active.
+  useEffect(() => {
+    if (stageControls.fitRequestKey <= 0 || stageControls.fitMode !== 'page') {
+      return
+    }
+    setZoom(1)
+  }, [setZoom, stageControls.fitMode, stageControls.fitRequestKey])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -425,16 +442,29 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
   const activeFindHit = findQuery.length > 0 ? (findHits[clampedMatchIdx] ?? null) : null
   const activeFindHitKey = activeFindHit
-    ? `${activeFindHit.slideIndex}:${activeFindHit.localIndex}`
+    ? `${activeFindHit.slideIndex}:${activeFindHit.inNotes ? 'n' : 'c'}:${activeFindHit.localIndex}`
     : ''
   const activeFindHitSlide = activeFindHit?.slideIndex ?? null
+  const activeFindHitInNotes = activeFindHit?.inNotes ?? false
 
   useEffect(() => {
     if (activeFindHitSlide !== null) {
       setSlideIndex(activeFindHitSlide)
       setGridView(false)
+      if (activeFindHitInNotes) {
+        setNotesOpen(true)
+      }
     }
-  }, [activeFindHitKey, activeFindHitSlide])
+  }, [activeFindHitInNotes, activeFindHitKey, activeFindHitSlide])
+
+  useEffect(() => {
+    if (!activeFindHit) return
+    const targetRoot = activeFindHit.inNotes ? notesSectionRef.current : stageWrapRef.current
+    const activeMark = targetRoot?.querySelector<HTMLElement>('mark[data-active]')
+    if (activeMark && typeof activeMark.scrollIntoView === 'function') {
+      activeMark.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [activeFindHit, activeFindHitKey, notesOpen, safeSlideIndex])
 
   const handleNextMatch = useCallback(() => {
     if (findHits.length === 0) return
@@ -444,6 +474,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     if (hit) {
       setSlideIndex(hit.slideIndex)
       setGridView(false)
+      if (hit.inNotes) {
+        setNotesOpen(true)
+      }
     }
   }, [clampedMatchIdx, findHits])
 
@@ -455,6 +488,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     if (hit) {
       setSlideIndex(hit.slideIndex)
       setGridView(false)
+      if (hit.inNotes) {
+        setNotesOpen(true)
+      }
     }
   }, [clampedMatchIdx, findHits])
 
@@ -560,14 +596,29 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
       if (totalSlides <= 1) {
         return
       }
+      const effectiveDir = resolveEffectiveDirection(event.currentTarget, dir)
       switch (event.key) {
         case 'ArrowRight':
+          event.preventDefault()
+          if (effectiveDir === 'rtl') {
+            goPrevious()
+          } else {
+            goNext()
+          }
+          break
+        case 'ArrowLeft':
+          event.preventDefault()
+          if (effectiveDir === 'rtl') {
+            goNext()
+          } else {
+            goPrevious()
+          }
+          break
         case 'ArrowDown':
         case 'PageDown':
           event.preventDefault()
           goNext()
           break
-        case 'ArrowLeft':
         case 'ArrowUp':
         case 'PageUp':
           event.preventDefault()
@@ -585,7 +636,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
           break
       }
     },
-    [goNext, goPrevious, goToSlide, notesOpen, stageControls.fullscreenOpen, totalSlides]
+    [dir, goNext, goPrevious, goToSlide, notesOpen, stageControls.fullscreenOpen, totalSlides]
   )
 
   const renderThumbnailPreview = useCallback(
@@ -635,6 +686,16 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   if (!deck || loadError) {
     return null
   }
+
+  const activeCanvasMatchIndex =
+    activeFindHit && !activeFindHit.inNotes && activeFindHit.slideIndex === safeSlideIndex
+      ? activeFindHit.localIndex
+      : undefined
+  const activeNotesMatchIndex =
+    activeFindHit && activeFindHit.inNotes && activeFindHit.slideIndex === safeSlideIndex
+      ? activeFindHit.localIndex
+      : undefined
+  const notesMatchCounter: MatchCounter = { current: 0 }
 
   return (
     <>
@@ -745,7 +806,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
                 <ZoomableStage
                   zoom={zoom}
                   onZoomChange={setZoom}
-                  fitMode={stageControls.fitMode}
+                  fitMode={stageControls.fitMode === 'width' ? 'width' : 'none'}
                   fitRequestKey={stageControls.fitRequestKey}
                   pannable={zoom > 1.02}
                   unstyled={unstyled}
@@ -759,6 +820,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
                     imageUrls={imageUrls}
                     findQuery={findQuery}
                     findCaseSensitive={findCaseSensitive}
+                    activeMatchIndex={activeCanvasMatchIndex}
                     unstyled={unstyled}
                   />
                 </ZoomableStage>
@@ -767,6 +829,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
             {notesOpen ? (
               <section
+                ref={notesSectionRef}
                 aria-label="Speaker notes"
                 data-slot="slides-notes"
                 className={cx(!unstyled && 'kumi-slides-notes') || undefined}
@@ -792,7 +855,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
                       currentSlide.notes,
                       findQuery,
                       findCaseSensitive,
-                      unstyled
+                      unstyled,
+                      notesMatchCounter,
+                      activeNotesMatchIndex
                     )}
                   </p>
                 ) : (
@@ -845,8 +910,10 @@ function SlidesPresentationOverlay({
   onSelectIndex,
   onExit
 }: SlidesPresentationOverlayProps): ReactNode {
+  const { dir } = useKumi()
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hudVisibleRef = useRef(true)
   const lastWheelRef = useRef(0)
   const [hudVisible, setHudVisible] = useState(true)
   const [canvasWidth, setCanvasWidth] = useState<number | undefined>(undefined)
@@ -858,12 +925,16 @@ function SlidesPresentationOverlay({
   const canGoNext = safeIndex < totalSlides - 1
 
   const bumpHud = useCallback(() => {
-    setHudVisible(true)
+    if (!hudVisibleRef.current) {
+      hudVisibleRef.current = true
+      setHudVisible(true)
+    }
     if (hudTimerRef.current !== null) {
       clearTimeout(hudTimerRef.current)
     }
     hudTimerRef.current = setTimeout(() => {
       hudTimerRef.current = null
+      hudVisibleRef.current = false
       setHudVisible(false)
     }, PRESENTATION_HUD_HIDE_MS)
   }, [])
@@ -945,12 +1016,20 @@ function SlidesPresentationOverlay({
         onExit()
         return
       }
-      if (
-        event.key === ' ' ||
-        event.key === 'ArrowRight' ||
-        event.key === 'ArrowDown' ||
-        event.key === 'PageDown'
-      ) {
+      const effectiveDir = resolveEffectiveDirection(overlayRef.current, dir)
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepSlide(effectiveDir === 'rtl' ? -1 : 1)
+        return
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepSlide(effectiveDir === 'rtl' ? 1 : -1)
+        return
+      }
+      if (event.key === ' ' || event.key === 'ArrowDown' || event.key === 'PageDown') {
         if (
           event.key === ' ' &&
           event.target instanceof HTMLElement &&
@@ -963,7 +1042,7 @@ function SlidesPresentationOverlay({
         stepSlide(1)
         return
       }
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+      if (event.key === 'ArrowUp' || event.key === 'PageUp') {
         event.preventDefault()
         event.stopPropagation()
         stepSlide(-1)
@@ -987,14 +1066,14 @@ function SlidesPresentationOverlay({
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true)
     }
-  }, [bumpHud, onExit, onSelectIndex, stepSlide, totalSlides])
+  }, [bumpHud, dir, onExit, onSelectIndex, stepSlide, totalSlides])
 
   useEffect(() => {
     const node = overlayRef.current
-    if (!node || totalSlides <= 1) return
+    if (!node) return
     const handleWheel = (event: WheelEvent) => {
-      if (Math.abs(event.deltaY) < WHEEL_FLIP_THRESHOLD_PX) return
       event.preventDefault()
+      if (totalSlides <= 1 || Math.abs(event.deltaY) < WHEEL_FLIP_THRESHOLD_PX) return
       const now = Date.now()
       if (now - lastWheelRef.current < WHEEL_FLIP_COOLDOWN_MS) return
       lastWheelRef.current = now
@@ -1111,6 +1190,7 @@ interface SlideCanvasProps {
   readonly imageUrls: ReadonlyMap<string, string>
   readonly findQuery: string
   readonly findCaseSensitive: boolean
+  readonly activeMatchIndex?: number
   readonly unstyled: boolean
 }
 
@@ -1123,6 +1203,7 @@ function SlideCanvas({
   imageUrls,
   findQuery,
   findCaseSensitive,
+  activeMatchIndex,
   unstyled
 }: SlideCanvasProps): ReactNode {
   const spatial = hasSpatialElements(slide)
@@ -1149,6 +1230,7 @@ function SlideCanvas({
           imageUrls={imageUrls}
           findQuery={findQuery}
           findCaseSensitive={findCaseSensitive}
+          activeMatchIndex={activeMatchIndex}
           explicitWidth={canvasWidth}
           fallbackWidth={canvasWidth ?? 760}
           interactive
@@ -1158,8 +1240,9 @@ function SlideCanvas({
     )
   }
 
-  const hasCustomBg = Boolean(slide.backgroundColor)
-  const customInk = slide.backgroundColor ? getContrastInkColor(slide.backgroundColor) : undefined
+  const surfaceBg = slide.backgroundColor ?? '#FFFFFF'
+  const surfaceInk = getContrastInkColor(surfaceBg, slide.backgroundGradient)
+  const matchCounter: MatchCounter = { current: 0 }
 
   return (
     <article
@@ -1167,13 +1250,14 @@ function SlideCanvas({
       aria-label={`Slide ${slide.index}: ${slide.title}`}
       data-slot="slides-canvas"
       data-slide-index={slide.index}
-      data-custom-bg={hasCustomBg ? '' : undefined}
+      data-custom-bg=""
       className={cx(!unstyled && 'kumi-slides-canvas') || undefined}
       style={{
         aspectRatio: String(aspectRatio),
         width: sizedWidth,
-        backgroundColor: slide.backgroundColor,
-        color: customInk
+        backgroundColor: surfaceBg,
+        backgroundImage: slide.backgroundGradient,
+        color: surfaceInk
       }}
     >
       <div className={cx(!unstyled && 'kumi-slides-canvas-inner') || undefined}>
@@ -1183,6 +1267,8 @@ function SlideCanvas({
             box={box}
             findQuery={findQuery}
             findCaseSensitive={findCaseSensitive}
+            matchCounter={matchCounter}
+            activeMatchIndex={activeMatchIndex}
             unstyled={unstyled}
           />
         ))}
@@ -1216,7 +1302,14 @@ function SlideCanvas({
                       const CellTag = rowIdx === 0 ? 'th' : 'td'
                       return (
                         <CellTag key={`${table.id}-r-${rowIdx}-c-${cellIdx}`}>
-                          {renderHighlightedText(cell.text, findQuery, findCaseSensitive, unstyled)}
+                          {renderHighlightedText(
+                            cell.text,
+                            findQuery,
+                            findCaseSensitive,
+                            unstyled,
+                            matchCounter,
+                            activeMatchIndex
+                          )}
                         </CellTag>
                       )
                     })}
@@ -1251,6 +1344,7 @@ interface SpatialSlideSurfaceProps {
   readonly imageUrls: ReadonlyMap<string, string>
   readonly findQuery: string
   readonly findCaseSensitive: boolean
+  readonly activeMatchIndex?: number
   readonly explicitWidth?: number
   readonly fallbackWidth: number
   readonly interactive: boolean
@@ -1264,6 +1358,7 @@ function SpatialSlideSurface({
   imageUrls,
   findQuery,
   findCaseSensitive,
+  activeMatchIndex,
   explicitWidth,
   fallbackWidth,
   interactive,
@@ -1299,6 +1394,7 @@ function SpatialSlideSurface({
   const surfaceBg = slide.backgroundColor ?? '#FFFFFF'
   const surfaceInk = getContrastInkColor(surfaceBg, slide.backgroundGradient)
   const bgImgSrc = slide.backgroundImage ? imageUrls.get(slide.backgroundImage.id) : undefined
+  const matchCounter: MatchCounter = { current: 0 }
 
   const boundedTextBoxes = slide.textBoxes.filter((box) => box.bounds !== undefined)
   const unboundedTextBoxes = slide.textBoxes.filter((box) => box.bounds === undefined)
@@ -1463,7 +1559,10 @@ function SpatialSlideSurface({
                     justifyContent,
                     backgroundColor: hasCustomPaths ? undefined : box.fill,
                     backgroundImage: hasCustomPaths ? undefined : box.fillGradient,
-                    color: box.fill ? getContrastInkColor(box.fill) : undefined,
+                    color:
+                      box.fill || box.fillGradient
+                        ? getContrastInkColor(box.fill ?? surfaceBg, box.fillGradient)
+                        : undefined,
                     border:
                       !hasCustomPaths && box.stroke
                         ? `${box.strokeWidthPx ?? 1}px ${resolveStrokeCssStyle(box.strokeDash)} ${box.stroke}`
@@ -1511,7 +1610,14 @@ function SpatialSlideSurface({
                         </span>
                       ) : null}
                       <span>
-                        {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+                        {renderParagraphRuns(
+                          para.runs,
+                          findQuery,
+                          findCaseSensitive,
+                          unstyled,
+                          matchCounter,
+                          activeMatchIndex
+                        )}
                       </span>
                     </p>
                   ))}
@@ -1545,7 +1651,9 @@ function SpatialSlideSurface({
                                   cell.text,
                                   findQuery,
                                   findCaseSensitive,
-                                  unstyled
+                                  unstyled,
+                                  matchCounter,
+                                  activeMatchIndex
                                 )}
                               </CellTag>
                             )
@@ -1575,6 +1683,8 @@ function SpatialSlideSurface({
                 box={box}
                 findQuery={findQuery}
                 findCaseSensitive={findCaseSensitive}
+                matchCounter={matchCounter}
+                activeMatchIndex={activeMatchIndex}
                 unstyled={unstyled}
               />
             ))}
@@ -1616,7 +1726,9 @@ function SpatialSlideSurface({
                                 cell.text,
                                 findQuery,
                                 findCaseSensitive,
-                                unstyled
+                                unstyled,
+                                matchCounter,
+                                activeMatchIndex
                               )}
                             </CellTag>
                           )
@@ -2181,6 +2293,8 @@ interface SlideTextBoxViewProps {
   readonly box: SlideTextBox
   readonly findQuery: string
   readonly findCaseSensitive: boolean
+  readonly matchCounter?: MatchCounter
+  readonly activeMatchIndex?: number
   readonly unstyled: boolean
 }
 
@@ -2188,6 +2302,8 @@ function SlideTextBoxView({
   box,
   findQuery,
   findCaseSensitive,
+  matchCounter,
+  activeMatchIndex,
   unstyled
 }: SlideTextBoxViewProps): ReactNode {
   if (box.kind === 'title') {
@@ -2198,7 +2314,14 @@ function SlideTextBoxView({
             key={`${box.id}-p-${idx}`}
             className={cx(!unstyled && 'kumi-slides-title') || undefined}
           >
-            {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+            {renderParagraphRuns(
+              para.runs,
+              findQuery,
+              findCaseSensitive,
+              unstyled,
+              matchCounter,
+              activeMatchIndex
+            )}
           </h2>
         ))}
       </div>
@@ -2213,7 +2336,14 @@ function SlideTextBoxView({
             key={`${box.id}-p-${idx}`}
             className={cx(!unstyled && 'kumi-slides-subtitle') || undefined}
           >
-            {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+            {renderParagraphRuns(
+              para.runs,
+              findQuery,
+              findCaseSensitive,
+              unstyled,
+              matchCounter,
+              activeMatchIndex
+            )}
           </h3>
         ))}
       </div>
@@ -2242,7 +2372,16 @@ function SlideTextBoxView({
               •
             </span>
           ) : null}
-          <span>{renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}</span>
+          <span>
+            {renderParagraphRuns(
+              para.runs,
+              findQuery,
+              findCaseSensitive,
+              unstyled,
+              matchCounter,
+              activeMatchIndex
+            )}
+          </span>
         </p>
       ))}
     </div>
@@ -2274,8 +2413,17 @@ function parseSlidesInWorker(
 
     let worker: Worker
     try {
-      worker =
-        typeof workerSrc === 'function' ? workerSrc() : new Worker(workerSrc, { type: 'module' })
+      if (typeof workerSrc === 'function') {
+        worker = workerSrc()
+      } else {
+        const trimmed = workerSrc.trim()
+        if (trimmed.length === 0 || UNSAFE_WORKER_SCHEME_RE.test(trimmed)) {
+          throw new Error(
+            `Invalid slides "workerSrc" scheme ("${trimmed}"): provide a local worker URL or "() => Worker" factory.`
+          )
+        }
+        worker = new Worker(trimmed, { type: 'module' })
+      }
     } catch (err: unknown) {
       // Why: Convert Worker construction failures (e.g. invalid URL or CSP block) into rejected promise for error state.
       reject(err instanceof Error ? err : new Error(String(err)))
@@ -2353,18 +2501,82 @@ function collectSlideFindHits(
   const needle = caseSensitive ? query : query.toLowerCase()
   const hits: SlideFindHit[] = []
 
-  for (let slideIndex = 0; slideIndex < slides.length; slideIndex += 1) {
-    const slide = slides[slideIndex]
-    if (!slide) continue
-    const haystack = caseSensitive ? slide.plainText : slide.plainText.toLowerCase()
+  const pushTextHits = (
+    text: string,
+    slideIndex: number,
+    inNotes: boolean,
+    counter: MatchCounter
+  ) => {
+    if (text.length === 0) return
+    const haystack = caseSensitive ? text : text.toLowerCase()
     let pos = 0
-    let localIndex = 0
     while (pos <= haystack.length - needle.length) {
       const idx = haystack.indexOf(needle, pos)
       if (idx === -1) break
-      hits.push({ slideIndex, localIndex })
-      localIndex += 1
+      hits.push({ slideIndex, localIndex: counter.current, inNotes })
+      counter.current += 1
       pos = idx + needle.length
+    }
+  }
+
+  const pushTextBoxHits = (box: SlideTextBox, slideIndex: number, counter: MatchCounter) => {
+    for (const para of box.paragraphs) {
+      for (const run of para.runs) {
+        if (run.text === '\n') continue
+        pushTextHits(run.text, slideIndex, false, counter)
+      }
+    }
+  }
+
+  const pushTableHits = (table: SlideTable, slideIndex: number, counter: MatchCounter) => {
+    for (const row of table.rows) {
+      for (const cell of row) {
+        pushTextHits(cell.text, slideIndex, false, counter)
+      }
+    }
+  }
+
+  for (let slideIndex = 0; slideIndex < slides.length; slideIndex += 1) {
+    const slide = slides[slideIndex]
+    if (!slide) continue
+    const canvasCounter: MatchCounter = { current: 0 }
+    if (hasSpatialElements(slide)) {
+      const boundedTextBoxes = slide.textBoxes.filter((box) => box.bounds !== undefined)
+      const unboundedTextBoxes = slide.textBoxes.filter((box) => box.bounds === undefined)
+      const boundedImages = slide.images.filter((img) => img.bounds !== undefined)
+      const boundedTables = slide.tables.filter((tbl) => tbl.bounds !== undefined)
+      const unboundedTables = slide.tables.filter((tbl) => tbl.bounds === undefined)
+      const layers = buildOrderedSpatialLayers(
+        slide.decorations ?? [],
+        boundedImages,
+        boundedTextBoxes,
+        boundedTables
+      )
+      for (const layer of layers) {
+        if (layer.kind === 'textBox') {
+          pushTextBoxHits(layer.item, slideIndex, canvasCounter)
+        } else if (layer.kind === 'table') {
+          pushTableHits(layer.item, slideIndex, canvasCounter)
+        }
+      }
+      for (const box of unboundedTextBoxes) {
+        pushTextBoxHits(box, slideIndex, canvasCounter)
+      }
+      for (const table of unboundedTables) {
+        pushTableHits(table, slideIndex, canvasCounter)
+      }
+    } else {
+      for (const box of slide.textBoxes) {
+        pushTextBoxHits(box, slideIndex, canvasCounter)
+      }
+      for (const table of slide.tables) {
+        pushTableHits(table, slideIndex, canvasCounter)
+      }
+    }
+
+    if (slide.notes.length > 0) {
+      const notesCounter: MatchCounter = { current: 0 }
+      pushTextHits(slide.notes, slideIndex, true, notesCounter)
     }
   }
   return hits
@@ -2381,13 +2593,22 @@ function renderParagraphRuns(
   }[],
   findQuery: string,
   caseSensitive: boolean,
-  unstyled: boolean
+  unstyled: boolean,
+  matchCounter?: MatchCounter,
+  activeMatchIndex?: number
 ): ReactNode {
   return runs.map((run, idx) => {
     if (run.text === '\n') {
       return <br key={`br-${idx}`} />
     }
-    const content = renderHighlightedText(run.text, findQuery, caseSensitive, unstyled)
+    const content = renderHighlightedText(
+      run.text,
+      findQuery,
+      caseSensitive,
+      unstyled,
+      matchCounter,
+      activeMatchIndex
+    )
     const style =
       run.bold || run.italic || run.underline || run.color || run.fontSizePx
         ? {
@@ -2410,7 +2631,9 @@ function renderHighlightedText(
   text: string,
   query: string,
   caseSensitive: boolean,
-  unstyled: boolean
+  unstyled: boolean,
+  matchCounter?: MatchCounter,
+  activeMatchIndex?: number
 ): ReactNode {
   if (query.length === 0 || text.length === 0) {
     return text
@@ -2430,8 +2653,17 @@ function renderHighlightedText(
     if (idx > pos) {
       parts.push(text.slice(pos, idx))
     }
+    const globalLocalIdx = matchCounter ? matchCounter.current : -1
+    if (matchCounter) {
+      matchCounter.current += 1
+    }
+    const isActive = activeMatchIndex !== undefined && globalLocalIdx === activeMatchIndex
     parts.push(
-      <mark key={`m-${matchIdx}`} className={cx(!unstyled && 'kumi-slides-highlight') || undefined}>
+      <mark
+        key={`m-${matchIdx}`}
+        data-active={isActive ? '' : undefined}
+        className={cx(!unstyled && 'kumi-slides-highlight') || undefined}
+      >
         {text.slice(idx, idx + query.length)}
       </mark>
     )
@@ -2440,6 +2672,20 @@ function renderHighlightedText(
   }
 
   return parts.length > 0 ? parts : text
+}
+
+function resolveEffectiveDirection(
+  el: HTMLElement | null,
+  contextDir: 'ltr' | 'rtl'
+): 'ltr' | 'rtl' {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return 'rtl'
+    const closestDir = el.closest('[dir]')?.getAttribute('dir')?.toLowerCase()
+    if (closestDir === 'rtl') return 'rtl'
+    if (closestDir === 'ltr') return 'ltr'
+  }
+  return contextDir
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

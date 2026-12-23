@@ -260,4 +260,56 @@ describe('MarkdownViewer', () => {
     expect(refs[0]?.id).toBe('kumi-fnref-1')
     expect(refs[1]?.id).toBe('kumi-fnref-1-2')
   })
+
+  it('decodes HTML entities in outline labels, resets activeHeadingId on source switch, and keeps Find match count synced across rendered & source modes without mutating custom blocks', () => {
+    const md1 = [
+      '# Q&A &mdash; Overview',
+      '',
+      'Alpha Q&A paragraph.',
+      '',
+      '```custom',
+      'Alpha inside custom block',
+      '```'
+    ].join('\n')
+    const md2 = '# Second Doc\n\nFresh content.'
+
+    const { container, rerender } = render(
+      <MarkdownViewer
+        source={{ kind: 'text', text: md1 }}
+        name="qa.md"
+        showOutline
+        renderCodeBlock={({ code, lang }) =>
+          lang === 'custom' ? <div data-testid="custom-blk">{code}</div> : null
+        }
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
+    const qaHeadingBtn = screen.getByRole('button', { name: 'Q&A \u2014 Overview' })
+    expect(qaHeadingBtn).toBeTruthy()
+    fireEvent.click(qaHeadingBtn)
+    expect(qaHeadingBtn.getAttribute('aria-current')).toBe('location')
+
+    // Find "Q&A" in rendered mode: matches heading + body = 2 actual DOM marks, never desynced by &amp;.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Q&A' } })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    expect(container.querySelectorAll('mark[data-kumi-find]')).toHaveLength(2)
+
+    // Find "Alpha" must highlight rendered HTML without mutating React-managed custom block text nodes.
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Alpha' } })
+    expect(screen.getByText('1 / 1')).toBeTruthy()
+    expect(screen.getByTestId('custom-blk').querySelector('mark')).toBeNull()
+
+    // Switch to Source mode -> declarative React marks highlight both occurrences cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Show Markdown source' }))
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    expect(container.querySelectorAll('mark[data-kumi-find]')).toHaveLength(2)
+
+    // Switching resolvedSource resets activeHeadingId.
+    rerender(<MarkdownViewer source={{ kind: 'text', text: md2 }} name="second.md" showOutline />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
+    const secondHeadingBtn = screen.getByRole('button', { name: 'Second Doc' })
+    expect(secondHeadingBtn.getAttribute('aria-current')).toBeNull()
+  })
 })

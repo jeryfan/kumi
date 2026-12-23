@@ -156,6 +156,24 @@ describe('sanitizeMermaidSvg', () => {
     expect(abruptComment.toLowerCase()).not.toContain('<script')
     expect(abruptComment).toContain('<text>After Abrupt</text>')
   })
+
+  it('blocks HTML-entity CSS smuggling inside <svg><style>, sanitizes marker funciri, and drops void tags without wiping foreignObject', () => {
+    const smuggledCss = sanitizeMermaidSvg(
+      '<svg><style>&#64;import "https://evil.test/x.css"; &commat;import url("https://evil.test/y.css"); .a { background: &#117;rl(https://evil.test/z); fill: &#x75;rl(#safe-fill); }</style><path marker="url(https://evil.test/m.svg#x)" /><path marker="url(#ok-marker)" /></svg>'
+    )
+    expect(smuggledCss.toLowerCase()).not.toContain('evil.test')
+    expect(smuggledCss.toLowerCase()).not.toContain('@import')
+    expect(smuggledCss).toContain('url(#safe-fill)')
+    expect(smuggledCss).toContain('marker="none"')
+    expect(smuggledCss).toContain('marker="url(#ok-marker)"')
+
+    const withVoidInForeignObject = sanitizeMermaidSvg(
+      '<svg><foreignObject width="100" height="40"><div><meta charset="utf-8"><link rel="stylesheet" href="x.css"><span>Preserved</span></div></foreignObject></svg>'
+    )
+    expect(withVoidInForeignObject.toLowerCase()).not.toContain('<meta')
+    expect(withVoidInForeignObject.toLowerCase()).not.toContain('<link')
+    expect(withVoidInForeignObject).toContain('<span>Preserved</span>')
+  })
 })
 
 describe('MermaidViewer serial render queue and integration', () => {
@@ -307,5 +325,31 @@ describe('MermaidViewer serial render queue and integration', () => {
       expect(renderMock.mock.calls.length).toBeGreaterThan(renderCountBefore)
     })
     expect(r2.container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('125%')
+  })
+
+  it('prefers nearer .dark over outer [data-theme="light"] and removes orphaned #d<id> error elements from document.body', async () => {
+    const initializedThemes: string[] = []
+    initializeMock.mockImplementation((cfg: { readonly theme?: string }) => {
+      initializedThemes.push(cfg.theme ?? 'default')
+    })
+
+    renderMock.mockImplementationOnce(async (id: string) => {
+      const orphan = document.createElement('div')
+      orphan.id = `d${id}`
+      document.body.appendChild(orphan)
+      throw new Error('Syntax error in diagram')
+    })
+
+    render(
+      <div data-theme="light">
+        <div className="dark">
+          <MermaidViewer source={{ kind: 'text', text: 'graph TD; broken' }} name="err.mmd" />
+        </div>
+      </div>
+    )
+
+    expect(await screen.findByText(/Syntax error in diagram/)).toBeTruthy()
+    expect(initializedThemes).toEqual(['dark'])
+    expect(document.querySelector('[id^="dkumi-mermaid-"]')).toBeNull()
   })
 })

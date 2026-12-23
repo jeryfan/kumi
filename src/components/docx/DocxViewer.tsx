@@ -14,7 +14,6 @@ import {
   useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
-  ZoomableStage,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -57,6 +56,8 @@ interface ShadowContainers {
   readonly bodyContainer: HTMLDivElement
 }
 
+const WHEEL_ZOOM_STEP = 0.12
+
 const SHADOW_THEME_STYLES = `
 :host {
   display: block;
@@ -75,15 +76,17 @@ const SHADOW_THEME_STYLES = `
   padding: 16px;
 }
 
+.kumi-docx-body section.docx,
+.kumi-docx-body .docx,
+.kumi-docx-body > section.docx {
+  background-color: #ffffff;
+  color: #181a1f;
+}
+
 .kumi-docx-body section.docx {
   box-shadow: var(--kumi-shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.06));
   border: 1px solid var(--kumi-border, #e2e5ea);
   border-radius: var(--kumi-radius-sm, 6px);
-}
-
-.kumi-docx-body > .docx,
-.kumi-docx-body > section.docx {
-  color: var(--kumi-fg, #181a1f);
 }
 
 mark[data-kumi-find-mark] {
@@ -107,6 +110,7 @@ const SVG_FUNCIRI_ATTRS = new Set([
   'filter',
   'clip-path',
   'mask',
+  'marker',
   'marker-start',
   'marker-mid',
   'marker-end',
@@ -193,6 +197,8 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   const scrollViewportRef = useRef<HTMLDivElement | null>(null)
   const containersRef = useRef<ShadowContainers | null>(null)
   const marksRef = useRef<HTMLElement[]>([])
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
 
   const [state, setState] = useState<DocxRenderState>({
     source: resolvedSource,
@@ -201,6 +207,10 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     styleHtml: '',
     bodyHtml: ''
   })
+  const [naturalSize, setNaturalSize] = useState<{
+    readonly width: number
+    readonly height: number
+  }>({ width: 0, height: 0 })
   const [matchCount, setMatchCount] = useState(0)
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
 
@@ -226,6 +236,15 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
 
     const containers = ensureShadowContainers(host, unstyledRef.current)
     containersRef.current = containers
+
+    // Clear stale Shadow DOM content and reset scroll position immediately when switching sources.
+    containers.styleContainer.replaceChildren()
+    containers.bodyContainer.replaceChildren()
+    if (scrollViewportRef.current) {
+      scrollViewportRef.current.scrollTop = 0
+      scrollViewportRef.current.scrollLeft = 0
+    }
+    setNaturalSize({ width: 0, height: 0 })
 
     const controller = new AbortController()
     let active = true
@@ -279,6 +298,16 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
         ...Array.from(stagingBody.childNodes).map((node) => targetDoc.adoptNode(node))
       )
 
+      const measuredW = host.offsetWidth
+      const measuredH = host.offsetHeight
+      if (measuredW > 0 && measuredH > 0) {
+        setNaturalSize((prev) =>
+          prev.width === measuredW && prev.height === measuredH
+            ? prev
+            : { width: measuredW, height: measuredH }
+        )
+      }
+
       setState((prev) => ({
         source: resolvedSource,
         status: 'ready',
@@ -322,7 +351,46 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
 
   useViewerStatus(status, loadError)
 
-  // Measure Fit width / Fit page against the scrollable viewport instead of the max-content ZoomableStage.
+  // Observe natural (unscaled) Shadow host dimensions so outer zoom sizer stays accurate without dead scroll space.
+  useEffect(() => {
+    const host = shadowHostRef.current
+    if (!host) return
+    const syncNaturalSize = () => {
+      const w = host.offsetWidth
+      const h = host.offsetHeight
+      if (w > 0 && h > 0) {
+        setNaturalSize((prev) =>
+          prev.width === w && prev.height === h ? prev : { width: w, height: h }
+        )
+      }
+    }
+    syncNaturalSize()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncNaturalSize)
+    observer.observe(host)
+    return () => {
+      observer.disconnect()
+    }
+  }, [state.renderVersion])
+
+  // Support Ctrl/Cmd + wheel zoom directly inside the DOCX scroll viewport.
+  useEffect(() => {
+    const viewport = scrollViewportRef.current
+    if (!viewport) return
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      stageControls.setFitMode('none')
+      const factor = event.deltaY < 0 ? 1 + WHEEL_ZOOM_STEP : 1 / (1 + WHEEL_ZOOM_STEP)
+      setZoom(zoomRef.current * factor)
+    }
+    viewport.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      viewport.removeEventListener('wheel', handleWheel)
+    }
+  }, [setZoom, stageControls.setFitMode])
+
+  // Measure Fit width / Fit page against the scrollable viewport and natural Shadow host dimensions.
   useEffect(() => {
     if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
       return
@@ -411,6 +479,8 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
       : null
   )
 
+  const hasMeasuredSize = naturalSize.width > 0 && naturalSize.height > 0
+
   return (
     <div data-slot="docx-viewer" className={cx(!unstyled && 'kumi-docx-viewer') || undefined}>
       <div
@@ -418,21 +488,31 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
         data-slot="docx-scroll-viewport"
         className={cx(!unstyled && 'kumi-docx-scroll-viewport') || undefined}
       >
-        <ZoomableStage
-          zoom={zoom}
-          onZoomChange={setZoom}
-          fitMode="none"
-          fitRequestKey={stageControls.fitRequestKey}
-          pannable={false}
-          unstyled={unstyled}
-          className={cx(!unstyled && 'kumi-docx-zoom-stage') || undefined}
+        <div
+          data-slot="docx-zoom-sizer"
+          data-sized={hasMeasuredSize ? '' : undefined}
+          className={cx(!unstyled && 'kumi-docx-zoom-sizer') || undefined}
+          style={
+            hasMeasuredSize
+              ? {
+                  width: `${Math.ceil(naturalSize.width * zoom)}px`,
+                  height: `${Math.ceil(naturalSize.height * zoom)}px`
+                }
+              : undefined
+          }
         >
           <div
-            ref={shadowHostRef}
-            data-slot="docx-shadow-host"
-            className={cx(!unstyled && 'kumi-docx-shadow-host') || undefined}
-          />
-        </ZoomableStage>
+            data-slot="docx-zoom-scale"
+            className={cx(!unstyled && 'kumi-docx-zoom-scale') || undefined}
+            style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}
+          >
+            <div
+              ref={shadowHostRef}
+              data-slot="docx-shadow-host"
+              className={cx(!unstyled && 'kumi-docx-shadow-host') || undefined}
+            />
+          </div>
+        </div>
       </div>
 
       <ModalOverlayAdapter

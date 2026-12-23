@@ -18,10 +18,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 38px;
+    min-height: 34px;
     padding: 4px 10px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
+    background-color: var(--kumi-surface);
     flex-shrink: 0;
   }
 
@@ -42,7 +42,7 @@
     align-items: center;
     gap: 6px;
     padding: 0 8px;
-    height: 26px;
+    height: 24px;
     border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
     border-radius: 6px;
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
@@ -185,6 +185,10 @@
     width: 16px;
     flex-shrink: 0;
     color: var(--kumi-fg-muted);
+  }
+
+  .kumi-archive-chevron-collapsed:dir(rtl) {
+    transform: scaleX(-1);
   }
 
   .kumi-archive-icon {

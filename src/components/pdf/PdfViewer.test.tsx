@@ -548,14 +548,14 @@ describe('PdfViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
     await waitFor(() => {
       // 600 / 800 = 75% (rather than 600 / 8000 = 8%!)
-      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('75%')
+      expect(screen.getByRole('button', { name: 'Zoom (75%)' }).textContent).toBe('75%')
     })
 
     // Opening the zoom preset pill dropdown and selecting 100% resets cleanly.
-    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom (75%)' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '100%' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+      expect(screen.getByRole('button', { name: 'Zoom (100%)' }).textContent).toBe('100%')
     })
 
     // Opening Find lazily triggers indexing across off-screen pages including page 10.
@@ -750,5 +750,136 @@ describe('PdfViewer', () => {
     // Unmount triggers pageProxy.cleanup().
     unmount()
     expect(pageProxyList[2]?.cleanup).toHaveBeenCalledTimes(1)
+  })
+
+  it('tears down worker on load error, serializes canvas renders, skips Lightbox proxy cleanup, computes mixed-size page offsets, and scrolls same-page matches', async () => {
+    // 1) Worker teardown on load error (prevents worker leaks on corrupted PDFs).
+    const fakePort = { postMessage: vi.fn(), terminate: vi.fn() }
+    const fakePdfWorker = { destroy: vi.fn() }
+    pdfMocks.createWorker.mockReturnValue(fakePdfWorker)
+    const destroyFailedTask = vi.fn(async () => undefined)
+    pdfMocks.getDocument.mockReturnValueOnce({
+      promise: Promise.reject(new Error('Corrupted PDF header')),
+      destroy: destroyFailedTask
+    })
+
+    const errRender = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) }}
+        name="corrupt.pdf"
+        // Why: Minimal Worker port double for teardown verification.
+        workerSrc={() => fakePort as unknown as Worker}
+      />
+    )
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    await waitFor(() => {
+      expect(destroyFailedTask).toHaveBeenCalledTimes(1)
+      expect(fakePdfWorker.destroy).toHaveBeenCalledTimes(1)
+      expect(fakePort.terminate).toHaveBeenCalledTimes(1)
+    })
+    errRender.unmount()
+
+    // 2) Mixed portrait/landscape layout + serialized per-canvas render + Lightbox skipCleanupOnUnmount + same-page mark scrollIntoView.
+    let activeCanvasRenders = 0
+    let maxConcurrentRenders = 0
+    let cancelResolve: (() => void) | undefined
+
+    const mixedSpecs: readonly MockPageSpec[] = [
+      {
+        width: 600,
+        height: 800,
+        textItems: [{ str: 'Match one on page 1' }, { str: 'Match two on page 1' }]
+      },
+      { width: 900, height: 500, textItems: [{ str: 'Landscape page 2' }] },
+      { width: 600, height: 800, textItems: [{ str: 'Portrait page 3' }] }
+    ]
+    const session = createMockPdfSession({ pages: mixedSpecs })
+
+    // Instrument page 1 render to stay pending until cancelled on first call, verifying serialization.
+    let page1RenderCount = 0
+    session.pageProxies[0]?.render.mockImplementation(() => {
+      page1RenderCount += 1
+      activeCanvasRenders += 1
+      maxConcurrentRenders = Math.max(maxConcurrentRenders, activeCanvasRenders)
+      if (page1RenderCount === 1) {
+        let rejectFn: ((err: Error) => void) | undefined
+        const promise = new Promise<void>((_res, rej) => {
+          rejectFn = rej
+        }).finally(() => {
+          activeCanvasRenders -= 1
+        })
+        return {
+          promise,
+          cancel: vi.fn(() => {
+            cancelResolve = () => rejectFn?.(new pdfMocks.MockRenderingCancelledException())
+            setTimeout(() => cancelResolve?.(), 5)
+          })
+        }
+      }
+      const promise = Promise.resolve().finally(() => {
+        activeCanvasRenders -= 1
+      })
+      return { promise, cancel: vi.fn() }
+    })
+
+    pdfMocks.getDocument.mockReturnValueOnce(session.loadingTask)
+
+    const { container } = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="mixed.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={2}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Landscape page 2')).toBeTruthy()
+      expect(screen.getByText('Portrait page 3')).toBeTruthy()
+    })
+
+    // Trigger rapid zoom change while render 1 is still pending -> render 2 must wait for cancel settle.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => {
+      expect(page1RenderCount).toBeGreaterThanOrEqual(2)
+    })
+    expect(maxConcurrentRenders).toBe(1)
+
+    // Reset zoom to 100% and verify cumulative non-overlapping topOffsets:
+    // Page 1: top=0, h=800; Page 2: top=824, h=500; Page 3: top=1348 (not 1648!).
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    await waitFor(() => {
+      const p2 = container.querySelector('[data-slot="pdf-page"][data-page-number="2"]')
+      const p3 = container.querySelector('[data-slot="pdf-page"][data-page-number="3"]')
+      expect(p2?.getAttribute('style')).toContain('top: 824px')
+      expect(p3?.getAttribute('style')).toContain('top: 1348px')
+    })
+
+    // Opening and closing Lightbox must NOT call pageProxy.cleanup() on page 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const exitBtn = await screen.findByRole('button', { name: 'Exit fullscreen' })
+    fireEvent.click(exitBtn)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull()
+    })
+    expect(session.pageProxies[0]?.cleanup).not.toHaveBeenCalled()
+
+    // Stepping through two matches on the same page calls scrollIntoView on the active mark.
+    const scrollSpy = vi.fn()
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Match' } })
+    await waitFor(() => {
+      expect(screen.getByText('1 / 2')).toBeTruthy()
+    })
+    const marks = container.querySelectorAll('[data-slot="pdf-text-layer"] mark')
+    expect(marks).toHaveLength(2)
+    if (marks[1]) {
+      marks[1].scrollIntoView = scrollSpy
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    await waitFor(() => {
+      expect(screen.getByText('2 / 2')).toBeTruthy()
+      expect(scrollSpy).toHaveBeenCalled()
+    })
   })
 })

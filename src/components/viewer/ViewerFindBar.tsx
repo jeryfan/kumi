@@ -1,7 +1,7 @@
 // Progressive in-document find bar with case-sensitivity toggle, match counter, and Enter/Shift+Enter/Escape shortcuts.
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { IconButtonAdapter } from '../../adapters/index.js'
+import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type { FileViewerLabels, ViewerFindMatchReport } from './types.js'
 
@@ -66,7 +66,7 @@ export function ViewerFindBar({
   }
 
   const handleContainerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       event.stopPropagation()
       handleClose()
@@ -105,18 +105,20 @@ export function ViewerFindBar({
         onKeyDown={handleInputKeyDown}
       />
 
-      <button
-        type="button"
-        aria-label="Match case"
-        aria-pressed={caseSensitive}
-        data-active={caseSensitive ? '' : undefined}
-        className={cx(!unstyled && 'kumi-viewer-findbar-toggle') || undefined}
-        onClick={() => {
-          onCaseSensitiveChange(!caseSensitive)
-        }}
-      >
-        Aa
-      </button>
+      <TooltipAdapter label="Match case" unstyled={unstyled}>
+        <button
+          type="button"
+          aria-label="Match case"
+          aria-pressed={caseSensitive}
+          data-active={caseSensitive ? '' : undefined}
+          className={cx(!unstyled && 'kumi-viewer-findbar-toggle') || undefined}
+          onClick={() => {
+            onCaseSensitiveChange(!caseSensitive)
+          }}
+        >
+          Aa
+        </button>
+      </TooltipAdapter>
 
       <span
         data-slot="find-count"

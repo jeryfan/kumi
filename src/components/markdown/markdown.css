@@ -114,7 +114,10 @@
   }
 
   .kumi-markdown-prose table {
-    width: 100%;
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
     margin: 0 0 1.25em;
     border-collapse: collapse;
     font-size: 13px;
@@ -138,6 +141,21 @@
   .kumi-markdown-prose ol {
     margin: 0 0 1em;
     padding-inline-start: 1.5em;
+  }
+
+  .kumi-markdown-prose ul:has(> li > input[type='checkbox']),
+  .kumi-markdown-prose ul.contains-task-list {
+    padding-inline-start: 0.25em;
+  }
+
+  .kumi-markdown-prose li:has(> input[type='checkbox']),
+  .kumi-markdown-prose li.task-list-item {
+    list-style: none;
+  }
+
+  .kumi-markdown-prose li > input[type='checkbox'] {
+    margin-inline-end: 0.45em;
+    vertical-align: middle;
   }
 
   .kumi-markdown-prose li + li {

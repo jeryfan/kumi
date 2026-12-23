@@ -5,6 +5,7 @@ export interface RailHoverIntentOptions {
   readonly openDelayMs?: number
   readonly closeDelayMs?: number
   readonly isOpen: () => boolean
+  readonly canAutoClose?: () => boolean
   readonly onOpen: () => void
   readonly onClose: () => void
 }
@@ -23,6 +24,7 @@ export function attachRailHoverIntent({
   openDelayMs = DEFAULT_OPEN_DELAY_MS,
   closeDelayMs = DEFAULT_CLOSE_DELAY_MS,
   isOpen,
+  canAutoClose,
   onOpen,
   onClose
 }: RailHoverIntentOptions): () => void {
@@ -43,6 +45,14 @@ export function attachRailHoverIntent({
     }
   }
 
+  const isFocusInsidePanel = (): boolean =>
+    panel !== null &&
+    document.activeElement instanceof Node &&
+    panel.contains(document.activeElement)
+
+  const shouldSuppressAutoClose = (): boolean =>
+    (canAutoClose !== undefined && !canAutoClose()) || isFocusInsidePanel()
+
   const scheduleOpen = () => {
     clearCloseTimer()
     if (isOpen() || openTimer !== null) {
@@ -56,11 +66,14 @@ export function attachRailHoverIntent({
 
   const scheduleClose = () => {
     clearOpenTimer()
-    if (!isOpen() || closeTimer !== null) {
+    if (!isOpen() || closeTimer !== null || shouldSuppressAutoClose()) {
       return
     }
     closeTimer = window.setTimeout(() => {
       closeTimer = null
+      if (shouldSuppressAutoClose()) {
+        return
+      }
       onClose()
     }, closeDelayMs)
   }

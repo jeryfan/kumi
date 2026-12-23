@@ -235,6 +235,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const [currentPage, setCurrentPage] = useState<number>(1)
   const [scrollTop, setScrollTop] = useState<number>(0)
   const [viewportHeight, setViewportHeight] = useState<number>(0)
+  const [pageDimensionsMap, setPageDimensionsMap] = useState<
+    ReadonlyMap<number, { readonly width: number; readonly height: number }>
+  >(() => new Map())
   const [pageTextMap, setPageTextMap] = useState<ReadonlyMap<number, PdfPageTextData>>(
     () => new Map()
   )
@@ -250,9 +253,12 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const initialPageRef = useRef(initialPageOption)
   const workerSrcRef = useRef(options?.workerSrc)
   const pendingInitialScrollPageRef = useRef<number | null>(null)
-  const prevStrideRef = useRef<{ readonly doc: PDFDocumentProxy; readonly stride: number } | null>(
-    null
-  )
+  const prevLayoutRef = useRef<{
+    readonly doc: PDFDocumentProxy
+    readonly zoom: number
+    readonly rotation: number
+    readonly totalExtent: number
+  } | null>(null)
   const lastReportedPageRef = useRef<{ readonly page: number; readonly total: number } | null>(null)
   const suppressScrollSyncRef = useRef<boolean>(false)
 
@@ -307,8 +313,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     inFlightPagesRef.current.clear()
     rawPageItemsRef.current.clear()
     pendingInitialScrollPageRef.current = null
-    prevStrideRef.current = null
+    prevLayoutRef.current = null
     lastReportedPageRef.current = null
+    setPageDimensionsMap(new Map())
     setPageTextMap(new Map())
     setScrollTop(0)
 
@@ -364,6 +371,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       loadedDoc = pdfDoc
       if (!active || controller.signal.aborted) {
         await teardownPdfSession(task, pdfDoc, ownedPdfWorker, ownedWorkerPort)
+        loadingTask = null
+        loadedDoc = null
+        ownedPdfWorker = null
+        ownedWorkerPort = null
         return
       }
 
@@ -375,9 +386,16 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         const firstPage = await pdfDoc.getPage(1)
         if (!active || controller.signal.aborted) {
           await teardownPdfSession(task, pdfDoc, ownedPdfWorker, ownedWorkerPort)
+          loadingTask = null
+          loadedDoc = null
+          ownedPdfWorker = null
+          ownedWorkerPort = null
           return
         }
-        const firstViewport = firstPage.getViewport({ scale: 1 })
+        const firstViewport = firstPage.getViewport({
+          scale: 1,
+          rotation: getEffectivePageRotation(firstPage, 0)
+        })
         if (firstViewport.width > 0 && firstViewport.height > 0) {
           baseWidth = firstViewport.width
           baseHeight = firstViewport.height
@@ -399,6 +417,11 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     }
 
     run().catch((err: unknown) => {
+      void teardownPdfSession(loadingTask, loadedDoc, ownedPdfWorker, ownedWorkerPort)
+      loadingTask = null
+      loadedDoc = null
+      ownedPdfWorker = null
+      ownedWorkerPort = null
       if (!active || controller.signal.aborted || isAbortError(err)) return
       const normalized = err instanceof Error ? err : new Error(String(err))
       setState({
@@ -416,6 +439,10 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       active = false
       controller.abort()
       void teardownPdfSession(loadingTask, loadedDoc, ownedPdfWorker, ownedWorkerPort)
+      loadingTask = null
+      loadedDoc = null
+      ownedPdfWorker = null
+      ownedWorkerPort = null
     }
   }, [options?.cMapUrl, options?.standardFontDataUrl, resolvedSource, workerSrcKey])
 
@@ -479,7 +506,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     }
   }, [setZoom, stageControls.setFitMode, status])
 
-  // Single-page Fit page / Fit width calculation (never shrinks the whole multi-page stack).
+  // Single-page Fit page / Fit width calculation (uses active page dimensions; never shrinks the whole stack).
   useEffect(() => {
     if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
       return
@@ -495,10 +522,13 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     const availH = el.clientHeight - padY
     if (availW <= 0 || availH <= 0) return
 
-    const normalizedRotation = ((stageControls.rotation % 360) + 360) % 360
-    const swapped = normalizedRotation === 90 || normalizedRotation === 270
-    const pageW = swapped ? state.basePageHeight : state.basePageWidth
-    const pageH = swapped ? state.basePageWidth : state.basePageHeight
+    const activeDims = pageDimensionsMap.get(currentPageRef.current)
+    const naturalW = activeDims?.width ?? state.basePageWidth
+    const naturalH = activeDims?.height ?? state.basePageHeight
+    const fitRotation = ((stageControls.rotation % 360) + 360) % 360
+    const swapped = fitRotation === 90 || fitRotation === 270
+    const pageW = swapped ? naturalH : naturalW
+    const pageH = swapped ? naturalW : naturalH
     if (pageW <= 0 || pageH <= 0) return
 
     const ratioW = availW / pageW
@@ -506,6 +536,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     const targetZoom = stageControls.fitMode === 'width' ? ratioW : Math.min(ratioW, ratioH)
     setZoom(targetZoom)
   }, [
+    pageDimensionsMap,
     setZoom,
     stageControls.fitMode,
     stageControls.fitRequestKey,
@@ -518,9 +549,39 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const rotationSwapped = normalizedRotation === 90 || normalizedRotation === 270
   const effectiveBaseWidth = rotationSwapped ? state.basePageHeight : state.basePageWidth
   const effectiveBaseHeight = rotationSwapped ? state.basePageWidth : state.basePageHeight
-  const scaledPageWidth = Math.max(1, Math.round(effectiveBaseWidth * zoom))
-  const scaledPageHeight = Math.max(1, Math.round(effectiveBaseHeight * zoom))
-  const scaledStride = scaledPageHeight + PAGE_VERTICAL_GAP
+
+  const pageLayout = useMemo(
+    () =>
+      computePdfPageLayout(
+        numPages,
+        pageDimensionsMap,
+        state.basePageWidth,
+        state.basePageHeight,
+        rotationSwapped,
+        zoom
+      ),
+    [numPages, pageDimensionsMap, rotationSwapped, state.basePageHeight, state.basePageWidth, zoom]
+  )
+
+  const handlePageSizeMeasured = useCallback(
+    (measuredPage: number, naturalWidth: number, naturalHeight: number) => {
+      if (naturalWidth <= 0 || naturalHeight <= 0) return
+      setPageDimensionsMap((prev) => {
+        const existing = prev.get(measuredPage)
+        if (
+          existing &&
+          Math.abs(existing.width - naturalWidth) < 0.5 &&
+          Math.abs(existing.height - naturalHeight) < 0.5
+        ) {
+          return prev
+        }
+        const next = new Map(prev)
+        next.set(measuredPage, { width: naturalWidth, height: naturalHeight })
+        return next
+      })
+    },
+    []
+  )
 
   const goToPage = useCallback(
     (targetPage: number) => {
@@ -531,14 +592,14 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
       const el = scrollContainerRef.current
       if (el) {
-        const targetTop = (clamped - 1) * scaledStride
+        const targetTop = pageLayout.entries[clamped - 1]?.top ?? 0
         suppressScrollSyncRef.current = true
         el.scrollTop = targetTop
         setScrollTop(targetTop)
         scheduleReleaseScrollSync(suppressScrollSyncRef)
       }
     },
-    [numPages, scaledStride]
+    [numPages, pageLayout]
   )
 
   const goToPageRef = useRef(goToPage)
@@ -554,34 +615,45 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     const el = scrollContainerRef.current
     if (!el) return
     pendingInitialScrollPageRef.current = null
-    const targetTop = (targetPage - 1) * scaledStride
+    const targetTop = pageLayout.entries[targetPage - 1]?.top ?? 0
     suppressScrollSyncRef.current = true
     el.scrollTop = targetTop
     setScrollTop(targetTop)
     scheduleReleaseScrollSync(suppressScrollSyncRef)
-  }, [pdfDocument, scaledStride, status])
+  }, [pageLayout, pdfDocument, status])
 
-  // Preserve proportional vertical scroll position when zoom or rotation changes the page stride.
+  // Preserve proportional vertical scroll position when zoom or rotation changes the stack extent.
   useEffect(() => {
     if (status !== 'ready' || !pdfDocument) {
-      prevStrideRef.current = null
+      prevLayoutRef.current = null
       return
     }
-    const prev = prevStrideRef.current
-    prevStrideRef.current = { doc: pdfDocument, stride: scaledStride }
-    if (!prev || prev.doc !== pdfDocument || prev.stride <= 0 || prev.stride === scaledStride) {
+    const prev = prevLayoutRef.current
+    prevLayoutRef.current = {
+      doc: pdfDocument,
+      zoom,
+      rotation: normalizedRotation,
+      totalExtent: pageLayout.totalExtent
+    }
+    if (
+      !prev ||
+      prev.doc !== pdfDocument ||
+      prev.totalExtent <= 0 ||
+      (prev.zoom === zoom && prev.rotation === normalizedRotation) ||
+      prev.totalExtent === pageLayout.totalExtent
+    ) {
       return
     }
     const el = scrollContainerRef.current
     if (!el) return
     const currentScrollTop = el.scrollTop
     if (currentScrollTop <= 0) return
-    const nextTop = Math.round(currentScrollTop * (scaledStride / prev.stride))
+    const nextTop = Math.round(currentScrollTop * (pageLayout.totalExtent / prev.totalExtent))
     suppressScrollSyncRef.current = true
     el.scrollTop = nextTop
     setScrollTop(nextTop)
     scheduleReleaseScrollSync(suppressScrollSyncRef)
-  }, [pdfDocument, scaledStride, status])
+  }, [normalizedRotation, pageLayout.totalExtent, pdfDocument, status, zoom])
 
   const goToPreviousPage = useCallback(() => {
     goToPage(currentPageRef.current - 1)
@@ -614,10 +686,19 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     ? `${activeMatch.pageNumber}:${activeMatch.spanIndex}:${activeMatch.startOffset}:${activeMatch.endOffset}`
     : ''
 
-  // Jump only when the active find match itself changes; never re-trigger on user page navigation.
+  // Jump only when the active find match itself changes; scroll active mark into view on same-page stepping too.
   useEffect(() => {
-    if (activeMatchPage !== null && activeMatchPage !== currentPageRef.current) {
+    if (activeMatchPage === null) {
+      return
+    }
+    if (activeMatchPage !== currentPageRef.current) {
       goToPageRef.current(activeMatchPage)
+    }
+    const activeMark = scrollContainerRef.current?.querySelector(
+      '[data-slot="pdf-text-layer"] mark[data-active]'
+    )
+    if (activeMark && typeof activeMark.scrollIntoView === 'function') {
+      activeMark.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }, [activeMatchKey, activeMatchPage])
 
@@ -682,19 +763,17 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       if (suppressScrollSyncRef.current || numPages <= 0) {
         return
       }
-      if (scaledStride > 0) {
+      if (pageLayout.entries.length > 0) {
         const atBottom =
           el.scrollHeight > el.clientHeight && nextTop + el.clientHeight >= el.scrollHeight - 2
-        const estimatedPage = atBottom
-          ? numPages
-          : clamp(Math.floor(nextTop / scaledStride) + 1, 1, numPages)
+        const estimatedPage = atBottom ? numPages : findPageAtScrollTop(pageLayout.entries, nextTop)
         if (estimatedPage !== currentPageRef.current) {
           currentPageRef.current = estimatedPage
           setCurrentPage(estimatedPage)
         }
       }
     },
-    [numPages, scaledStride]
+    [numPages, pageLayout]
   )
 
   const handleStageKeyDown = useCallback(
@@ -718,10 +797,15 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
   const thumbnailItems = useMemo<readonly ViewerThumbnailItem[]>(() => {
     if (numPages <= 0) return []
-    const aspectRatio =
+    const fallbackRatio =
       effectiveBaseHeight > 0 ? effectiveBaseWidth / effectiveBaseHeight : undefined
     const items: ViewerThumbnailItem[] = []
     for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
+      const dims = pageDimensionsMap.get(pageNumber)
+      let aspectRatio = fallbackRatio
+      if (dims && dims.width > 0 && dims.height > 0) {
+        aspectRatio = rotationSwapped ? dims.height / dims.width : dims.width / dims.height
+      }
       items.push({
         id: `pdf-thumb-${pageNumber}`,
         pageNumber,
@@ -730,18 +814,16 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       })
     }
     return items
-  }, [effectiveBaseHeight, effectiveBaseWidth, numPages])
+  }, [effectiveBaseHeight, effectiveBaseWidth, numPages, pageDimensionsMap, rotationSwapped])
 
   // Compute virtualized page range: scroll-based when laid out, currentPage-centered when viewportHeight is 0.
   let visibleStartPage = 0
   let visibleEndPage = -1
   if (numPages > 0) {
-    if (viewportHeight > 0) {
-      const safeStride = Math.max(1, scaledStride)
-      const firstVisible = Math.floor(scrollTop / safeStride) + 1
-      const visibleCount = Math.max(1, Math.ceil(viewportHeight / safeStride))
-      visibleStartPage = clamp(firstVisible - overscan, 1, numPages)
-      visibleEndPage = clamp(firstVisible + visibleCount + overscan, 1, numPages)
+    if (viewportHeight > 0 && pageLayout.entries.length > 0) {
+      const range = findVisiblePageRange(pageLayout.entries, scrollTop, viewportHeight)
+      visibleStartPage = clamp(range.startPage - overscan, 1, numPages)
+      visibleEndPage = clamp(range.endPage + overscan, 1, numPages)
     } else {
       visibleStartPage = clamp(currentPage - overscan, 1, numPages)
       visibleEndPage = clamp(currentPage + overscan, 1, numPages)
@@ -943,7 +1025,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     return null
   }
 
-  const totalStackHeight = Math.max(0, numPages * scaledStride - PAGE_VERTICAL_GAP)
+  const totalStackHeight = pageLayout.totalHeight
+  const stackWidth = pageLayout.maxWidth
 
   return (
     <div
@@ -977,14 +1060,18 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           data-slot="pdf-page-stack"
           className={cx(!unstyled && 'kumi-pdf-page-stack') || undefined}
           style={{
-            width: `${scaledPageWidth}px`,
+            width: `${stackWidth}px`,
             height: `${totalStackHeight}px`
           }}
         >
           {visiblePageNumbers.map((pageNumber) => {
             const pageText = pageTextMap.get(pageNumber)
             const pageMatches = matchesByPage.get(pageNumber) ?? EMPTY_FIND_MATCHES
-            const topOffset = (pageNumber - 1) * scaledStride
+            const layoutEntry = pageLayout.entries[pageNumber - 1]
+            const topOffset = layoutEntry?.top ?? 0
+            const leftOffset = layoutEntry
+              ? Math.max(0, Math.round((stackWidth - layoutEntry.width) / 2))
+              : 0
             return (
               <PdfPageView
                 key={pageNumber}
@@ -995,6 +1082,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
                 fallbackWidth={effectiveBaseWidth}
                 fallbackHeight={effectiveBaseHeight}
                 topOffset={topOffset}
+                leftOffset={leftOffset}
+                onPageSizeMeasured={handlePageSizeMeasured}
                 textSpans={pageText?.spans ?? EMPTY_TEXT_SPANS}
                 matches={pageMatches}
                 activeMatchGlobalIndex={activeMatch ? activeMatch.globalIndex : -1}
@@ -1031,12 +1120,116 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
             activeMatchGlobalIndex={activeMatch ? activeMatch.globalIndex : -1}
             isCurrent
             positioned={false}
+            skipCleanupOnUnmount
             unstyled={unstyled}
           />
         ) : null}
       </LightboxOverlay>
     </div>
   )
+}
+
+interface PdfPageLayoutEntry {
+  readonly pageNumber: number
+  readonly width: number
+  readonly height: number
+  readonly top: number
+  readonly bottom: number
+}
+
+interface PdfPageLayout {
+  readonly entries: readonly PdfPageLayoutEntry[]
+  readonly maxWidth: number
+  readonly totalHeight: number
+  readonly totalExtent: number
+}
+
+function computePdfPageLayout(
+  numPages: number,
+  pageDimensionsMap: ReadonlyMap<number, { readonly width: number; readonly height: number }>,
+  basePageWidth: number,
+  basePageHeight: number,
+  rotationSwapped: boolean,
+  zoom: number
+): PdfPageLayout {
+  if (numPages <= 0) {
+    return { entries: [], maxWidth: 0, totalHeight: 0, totalExtent: 0 }
+  }
+  const entries: PdfPageLayoutEntry[] = []
+  let cursorTop = 0
+  let maxWidth = 0
+  for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
+    const dims = pageDimensionsMap.get(pageNumber)
+    const rawW = dims?.width ?? basePageWidth
+    const rawH = dims?.height ?? basePageHeight
+    const baseW = rotationSwapped ? rawH : rawW
+    const baseH = rotationSwapped ? rawW : rawH
+    const width = Math.max(1, Math.round(baseW * zoom))
+    const height = Math.max(1, Math.round(baseH * zoom))
+    const top = cursorTop
+    const bottom = top + height
+    entries.push({ pageNumber, width, height, top, bottom })
+    if (width > maxWidth) {
+      maxWidth = width
+    }
+    cursorTop = bottom + PAGE_VERTICAL_GAP
+  }
+  const totalHeight = Math.max(0, cursorTop - PAGE_VERTICAL_GAP)
+  return { entries, maxWidth, totalHeight, totalExtent: cursorTop }
+}
+
+function findPageAtScrollTop(entries: readonly PdfPageLayoutEntry[], scrollTop: number): number {
+  let low = 0
+  let high = entries.length - 1
+  let result = 0
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const entry = entries[mid]
+    if (entry && entry.top <= scrollTop) {
+      result = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  return result + 1
+}
+
+function findVisiblePageRange(
+  entries: readonly PdfPageLayoutEntry[],
+  scrollTop: number,
+  viewportHeight: number
+): { readonly startPage: number; readonly endPage: number } {
+  const count = entries.length
+  if (count === 0) {
+    return { startPage: 1, endPage: 1 }
+  }
+  // Binary search for first page whose bottom >= scrollTop.
+  let low = 0
+  let high = count - 1
+  let startIdx = count - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const entry = entries[mid]
+    if (entry && entry.bottom >= scrollTop) {
+      startIdx = mid
+      high = mid - 1
+    } else {
+      low = mid + 1
+    }
+  }
+
+  const viewportBottom = scrollTop + viewportHeight
+  let endIdx = startIdx
+  while (endIdx + 1 < count) {
+    const nextEntry = entries[endIdx + 1]
+    if (!nextEntry || nextEntry.top > viewportBottom) {
+      break
+    }
+    endIdx += 1
+  }
+
+  return { startPage: startIdx + 1, endPage: endIdx + 1 }
 }
 
 function scheduleReleaseScrollSync(ref: { current: boolean }): void {
@@ -1059,7 +1252,10 @@ interface PdfPageViewProps {
   readonly fallbackWidth: number
   readonly fallbackHeight: number
   readonly topOffset?: number
+  readonly leftOffset?: number
   readonly positioned?: boolean
+  readonly skipCleanupOnUnmount?: boolean
+  readonly onPageSizeMeasured?: (pageNumber: number, width: number, height: number) => void
   readonly textSpans: readonly PdfTextSpan[]
   readonly matches: readonly PdfFindMatch[]
   readonly activeMatchGlobalIndex: number
@@ -1075,7 +1271,10 @@ function PdfPageView({
   fallbackWidth,
   fallbackHeight,
   topOffset = 0,
+  leftOffset = 0,
   positioned = true,
+  skipCleanupOnUnmount = false,
+  onPageSizeMeasured,
   textSpans,
   matches,
   activeMatchGlobalIndex,
@@ -1084,6 +1283,9 @@ function PdfPageView({
 }: PdfPageViewProps): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const pageProxyRef = useRef<PDFPageProxy | null>(null)
+  const activeRenderTaskRef = useRef<RenderTask | null>(null)
+  const onPageSizeMeasuredRef = useRef(onPageSizeMeasured)
+  onPageSizeMeasuredRef.current = onPageSizeMeasured
   const normalizedRotation = ((rotation % 360) + 360) % 360
   const [measuredSize, setMeasuredSize] = useState<{
     readonly doc: PDFDocumentProxy
@@ -1095,9 +1297,22 @@ function PdfPageView({
 
   useEffect(() => {
     let active = true
-    let renderTask: RenderTask | null = null
 
     const renderPage = async () => {
+      const prevTask = activeRenderTaskRef.current
+      if (prevTask) {
+        prevTask.cancel()
+        try {
+          await prevTask.promise
+        } catch {
+          // Why: Prior cancelled PDF.js render tasks reject with RenderingCancelledException before freeing the canvas.
+        }
+        if (activeRenderTaskRef.current === prevTask) {
+          activeRenderTaskRef.current = null
+        }
+      }
+      if (!active) return
+
       const page = await pdfDocument.getPage(pageNumber)
       pageProxyRef.current = page
       if (!active) return
@@ -1112,10 +1327,28 @@ function PdfPageView({
           width: baseViewport.width,
           height: baseViewport.height
         })
+        const swapped = normalizedRotation === 90 || normalizedRotation === 270
+        const naturalW = swapped ? baseViewport.height : baseViewport.width
+        const naturalH = swapped ? baseViewport.width : baseViewport.height
+        onPageSizeMeasuredRef.current?.(pageNumber, naturalW, naturalH)
       }
 
       const canvas = canvasRef.current
-      if (!canvas) return
+      if (!canvas || !active) return
+
+      const inFlightTask = activeRenderTaskRef.current
+      if (inFlightTask) {
+        inFlightTask.cancel()
+        try {
+          await inFlightTask.promise
+        } catch {
+          // Why: Ensure any concurrent render task settles before reusing the same canvas element.
+        }
+        if (activeRenderTaskRef.current === inFlightTask) {
+          activeRenderTaskRef.current = null
+        }
+      }
+      if (!active) return
 
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
       const renderScale = clamp(zoom * dpr, 1, 3)
@@ -1130,8 +1363,14 @@ function PdfPageView({
         canvasContext: ctx ?? undefined,
         viewport: renderViewport
       })
-      renderTask = task
-      await task.promise
+      activeRenderTaskRef.current = task
+      try {
+        await task.promise
+      } finally {
+        if (activeRenderTaskRef.current === task) {
+          activeRenderTaskRef.current = null
+        }
+      }
     }
 
     renderPage().catch((err: unknown) => {
@@ -1143,14 +1382,15 @@ function PdfPageView({
 
     return () => {
       active = false
-      if (renderTask) {
-        renderTask.cancel()
-      }
+      activeRenderTaskRef.current?.cancel()
     }
   }, [normalizedRotation, pageNumber, pdfDocument, zoom])
 
   // Only flush pdf.js cached operator lists when the page unmounts or document/page identity changes.
   useEffect(() => {
+    if (skipCleanupOnUnmount) {
+      return
+    }
     return () => {
       const proxy = pageProxyRef.current
       pageProxyRef.current = null
@@ -1158,7 +1398,7 @@ function PdfPageView({
         proxy.cleanup()
       }
     }
-  }, [pageNumber, pdfDocument])
+  }, [pageNumber, pdfDocument, skipCleanupOnUnmount])
 
   const matchesBySpan = useMemo(() => groupMatchesBySpan(matches), [matches])
   const pageSize =
@@ -1180,7 +1420,9 @@ function PdfPageView({
       style={{
         width: `${displayWidth}px`,
         height: `${displayHeight}px`,
-        ...(positioned ? { position: 'absolute' as const, top: `${topOffset}px`, left: 0 } : {})
+        ...(positioned
+          ? { position: 'absolute' as const, top: `${topOffset}px`, left: `${leftOffset}px` }
+          : {})
       }}
     >
       <canvas
@@ -1231,17 +1473,46 @@ function PdfThumbnailCanvas({
   unstyled
 }: PdfThumbnailCanvasProps): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const activeRenderTaskRef = useRef<RenderTask | null>(null)
   const [rendered, setRendered] = useState(false)
 
   useEffect(() => {
     let active = true
-    let renderTask: RenderTask | null = null
 
     const renderThumb = async () => {
+      const prevTask = activeRenderTaskRef.current
+      if (prevTask) {
+        prevTask.cancel()
+        try {
+          await prevTask.promise
+        } catch {
+          // Why: Prior cancelled thumbnail render tasks reject before freeing the canvas element.
+        }
+        if (activeRenderTaskRef.current === prevTask) {
+          activeRenderTaskRef.current = null
+        }
+      }
+      if (!active) return
+
       const page = await pdfDocument.getPage(pageNumber)
       if (!active) return
       const canvas = canvasRef.current
       if (!canvas) return
+
+      const inFlightTask = activeRenderTaskRef.current
+      if (inFlightTask) {
+        inFlightTask.cancel()
+        try {
+          await inFlightTask.promise
+        } catch {
+          // Why: Ensure any concurrent thumbnail render settles before reusing the same canvas.
+        }
+        if (activeRenderTaskRef.current === inFlightTask) {
+          activeRenderTaskRef.current = null
+        }
+      }
+      if (!active) return
+
       const pageRotation = getEffectivePageRotation(page, rotation)
       const viewport = page.getViewport({ scale: THUMBNAIL_SCALE, rotation: pageRotation })
       canvas.width = Math.max(1, Math.floor(viewport.width))
@@ -1252,8 +1523,14 @@ function PdfThumbnailCanvas({
         canvasContext: ctx ?? undefined,
         viewport
       })
-      renderTask = task
-      await task.promise
+      activeRenderTaskRef.current = task
+      try {
+        await task.promise
+      } finally {
+        if (activeRenderTaskRef.current === task) {
+          activeRenderTaskRef.current = null
+        }
+      }
       if (active) {
         setRendered(true)
       }
@@ -1265,9 +1542,7 @@ function PdfThumbnailCanvas({
 
     return () => {
       active = false
-      if (renderTask) {
-        renderTask.cancel()
-      }
+      activeRenderTaskRef.current?.cancel()
     }
   }, [pageNumber, pdfDocument, rotation])
 

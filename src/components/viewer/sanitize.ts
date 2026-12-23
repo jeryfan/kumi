@@ -28,10 +28,60 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   num: '#',
   semi: ';',
   lpar: '(',
-  rpar: ')'
+  rpar: ')',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  lsquo: '\u2018',
+  rsquo: '\u2019',
+  ldquo: '\u201C',
+  rdquo: '\u201D',
+  laquo: '\u00AB',
+  raquo: '\u00BB',
+  bull: '\u2022',
+  middot: '\u00B7',
+  times: '\u00D7',
+  divide: '\u00F7',
+  plusmn: '\u00B1',
+  deg: '\u00B0',
+  rarr: '\u2192',
+  larr: '\u2190',
+  uarr: '\u2191',
+  darr: '\u2193',
+  harr: '\u2194',
+  le: '\u2264',
+  ge: '\u2265',
+  ne: '\u2260',
+  asymp: '\u2248',
+  infin: '\u221E',
+  sect: '\u00A7',
+  para: '\u00B6',
+  euro: '\u20AC',
+  pound: '\u00A3',
+  yen: '\u00A5',
+  cent: '\u00A2',
+  frac12: '\u00BD',
+  frac14: '\u00BC',
+  frac34: '\u00BE',
+  micro: '\u00B5',
+  sup1: '\u00B9',
+  sup2: '\u00B2',
+  sup3: '\u00B3',
+  alpha: '\u03B1',
+  beta: '\u03B2',
+  gamma: '\u03B3',
+  delta: '\u03B4',
+  pi: '\u03C0',
+  sigma: '\u03C3',
+  omega: '\u03C9'
 }
 
 const ENTITY_RE = /&(?:#x([0-9a-f]+);?|#([0-9]+);?|([a-z][a-z0-9]+);)/gi
+
+const VOID_DROP_TAGS = new Set(['base', 'meta', 'link', 'embed', 'frame'])
 
 const DROP_BODY_TAGS = new Set([
   'script',
@@ -43,7 +93,6 @@ const DROP_BODY_TAGS = new Set([
   'xmp',
   'iframe',
   'object',
-  'embed',
   'form',
   'textarea',
   'title',
@@ -51,11 +100,7 @@ const DROP_BODY_TAGS = new Set([
   'noframes',
   'plaintext',
   'applet',
-  'frame',
   'frameset',
-  'base',
-  'meta',
-  'link',
   'head'
 ])
 
@@ -714,6 +759,11 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
     pos = endIndex
+
+    // HTML5 void dangerous tags (<meta>, <link>, <base>, <embed>, <frame>) have no closing tag; drop without pushing dropStack.
+    if (VOID_DROP_TAGS.has(tagName)) {
+      continue
+    }
 
     // Handle active drop-body nesting (e.g. <svg>, <math>, <template>, <form>).
     if (dropStack.length > 0) {

@@ -1620,6 +1620,211 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       vi.stubGlobal('ResizeObserver', origRO)
     }
   })
+
+  it('clears findQuery when toggling Find closed via toolbar button, guards Escape during IME composition, and resets transient state synchronously on resource switch', () => {
+    const seenZoomsByResource: Record<string, number[]> = {}
+    const seenQueriesByResource: Record<string, string[]> = {}
+    const registry = createViewerRegistry().use({
+      id: 'kumi:spy-transient',
+      capabilities: { zoom: true, find: true, rotate: true },
+      canHandle: () => true,
+      render: (ctx) => {
+        const list = seenZoomsByResource[ctx.resource.name] ?? []
+        list.push(ctx.zoom)
+        seenZoomsByResource[ctx.resource.name] = list
+        const qList = seenQueriesByResource[ctx.resource.name] ?? []
+        qList.push(ctx.findQuery)
+        seenQueriesByResource[ctx.resource.name] = qList
+        return <div data-testid="spy-query">{ctx.findQuery}</div>
+      }
+    })
+
+    const { rerender } = render(
+      <FileViewer
+        registry={registry}
+        resource={{ id: 'r1', name: 'first.spy', source: { kind: 'text', text: 'one' } }}
+      />
+    )
+
+    const findBtn = screen.getByRole('button', { name: 'Find in document' })
+    fireEvent.click(findBtn)
+    const searchInput = screen.getByRole('searchbox')
+    fireEvent.change(searchInput, { target: { value: 'needle' } })
+    expect(screen.getByTestId('spy-query').textContent).toBe('needle')
+
+    // Escape during IME composition must not close Find bar.
+    fireEvent.keyDown(searchInput, { key: 'Escape', isComposing: true })
+    expect(screen.queryByRole('searchbox')).not.toBeNull()
+
+    // Closing Find via toolbar toggle button clears findQuery immediately.
+    fireEvent.click(findBtn)
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.getByTestId('spy-query').textContent).toBe('')
+
+    // Re-open Find, type query, zoom in, then switch resource -> new resource sees clean defaults on very first render.
+    fireEvent.click(findBtn)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'stale' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByRole('button', { name: 'Zoom (125%)' })).toBeTruthy()
+
+    rerender(
+      <FileViewer
+        registry={registry}
+        resource={{ id: 'r2', name: 'second.spy', source: { kind: 'text', text: 'two' } }}
+      />
+    )
+    expect(seenZoomsByResource['second.spy']?.[0]).toBe(1)
+    expect(seenQueriesByResource['second.spy']?.[0]).toBe('')
+  })
+
+  it('keeps explicitly clicked floating rail open on pointer leave until outside click or Escape', () => {
+    vi.useFakeTimers()
+    try {
+      const registry = createViewerRegistry().use({
+        id: 'test-explicit-rail',
+        capabilities: { thumbnails: true },
+        canHandle: () => true,
+        render: () => <TestHoverRailBody />
+      })
+
+      const { container } = render(
+        <FileViewer
+          registry={registry}
+          resource={{ name: 'deck.mock', source: { kind: 'text', text: 'slide' } }}
+        />
+      )
+
+      const trigger = screen.getByRole('button', { name: 'Show navigation sidebar: Slides' })
+      const railAside = container.querySelector('[data-slot="rail"]')
+
+      fireEvent.click(trigger)
+      expect(railAside?.hasAttribute('data-open')).toBe(true)
+
+      // Moving pointer away must NOT auto-close a click-opened floating rail.
+      fireEvent.pointerLeave(trigger, { pointerType: 'mouse', clientX: 600, clientY: 600 })
+      fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 600, clientY: 600 })
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      expect(railAside?.hasAttribute('data-open')).toBe(true)
+
+      // Clicking outside dismisses it cleanly.
+      fireEvent.pointerDown(document.body)
+      expect(railAside?.hasAttribute('data-open')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('preserves open tags across newlines in TextViewer multi-line highlightCode output', () => {
+    const registry = createViewerRegistry().use(
+      builtinViewerPlugins({
+        text: {
+          highlightCode: () =>
+            '<span class="tok-comment">/* first line\n * second line\n */</span>\n<span class="tok-kw">const</span> a = 1'
+        }
+      })
+    )
+
+    const { container } = render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'sample.ts',
+          source: { kind: 'text', text: '/* first line\n * second line\n */\nconst a = 1' }
+        }}
+      />
+    )
+
+    const lineContents = container.querySelectorAll('.kumi-text-content')
+    expect(lineContents).toHaveLength(4)
+    expect(lineContents[0]?.querySelector('span.tok-comment')?.textContent).toBe('/* first line')
+    expect(lineContents[1]?.querySelector('span.tok-comment')?.textContent).toBe(' * second line')
+    expect(lineContents[2]?.querySelector('span.tok-comment')?.textContent).toBe(' */')
+    expect(lineContents[3]?.querySelector('span.tok-kw')?.textContent).toBe('const')
+  })
+
+  it('infers MIME type from extension for MediaViewer bytes sources without mimeType', () => {
+    const blobSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-video-1')
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const { container } = render(
+        <FileViewer
+          resource={{
+            name: 'demo.mp4',
+            source: { kind: 'bytes', bytes: new Uint8Array([0, 0, 0, 24]) }
+          }}
+        />
+      )
+      const video = container.querySelector('video')
+      expect(video?.getAttribute('src')).toBe('blob:kumi-video-1')
+      expect(container.querySelector('.kumi-media-details')?.textContent).toContain('video/mp4')
+      const createdBlob = blobSpy.mock.calls[0]?.[0]
+      expect(createdBlob instanceof Blob && createdBlob.type).toBe('video/mp4')
+    } finally {
+      blobSpy.mockRestore()
+      revokeSpy.mockRestore()
+    }
+  })
+
+  it('ignores double-click zoom reset when ZoomableStage pannable is false and preserves pan on oversized content at <=100%', () => {
+    const onZoomChange = vi.fn()
+    const { container, rerender } = render(
+      <ZoomableStage zoom={1.5} pannable={false} onZoomChange={onZoomChange}>
+        <div>Locked</div>
+      </ZoomableStage>
+    )
+    const viewport = container.querySelector('[data-slot="zoom-viewport"]')
+    const canvas = container.querySelector('[data-slot="zoom-canvas"]')
+    expect(viewport instanceof HTMLElement && canvas instanceof HTMLElement).toBe(true)
+    if (!(viewport instanceof HTMLElement) || !(canvas instanceof HTMLElement)) {
+      return
+    }
+    fireEvent.doubleClick(viewport)
+    expect(onZoomChange).not.toHaveBeenCalled()
+
+    // Large 2000x1000 content inside 500x400 viewport at zoom=0.5 (1000x500 > 500x400) keeps pan!
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 500 })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 400 })
+    Object.defineProperty(canvas, 'offsetWidth', { configurable: true, value: 2000 })
+    Object.defineProperty(canvas, 'offsetHeight', { configurable: true, value: 1000 })
+
+    rerender(
+      <ZoomableStage zoom={0.6} pannable onZoomChange={onZoomChange}>
+        <div>Oversized</div>
+      </ZoomableStage>
+    )
+    fireEvent.pointerDown(viewport, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 0,
+      clientY: 0
+    })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 60,
+      clientY: 40
+    })
+    fireEvent.pointerUp(viewport, { pointerId: 1, pointerType: 'mouse' })
+    expect(canvas.getAttribute('style')).toContain('translate3d(60px, 40px, 0px)')
+
+    rerender(
+      <ZoomableStage zoom={0.5} pannable onZoomChange={onZoomChange}>
+        <div>Oversized</div>
+      </ZoomableStage>
+    )
+    expect(canvas.getAttribute('style')).toContain('translate3d(60px, 40px, 0px)')
+
+    // Zooming down to 0.2 (400x200 <= 500x400) fits viewport -> auto-recenters pan to (0, 0).
+    rerender(
+      <ZoomableStage zoom={0.2} pannable onZoomChange={onZoomChange}>
+        <div>Oversized</div>
+      </ZoomableStage>
+    )
+    expect(canvas.getAttribute('style')).toContain('translate3d(0px, 0px, 0px)')
+  })
 })
 
 function pendingNeverSource(): Promise<{ readonly kind: 'text'; readonly text: string }> {

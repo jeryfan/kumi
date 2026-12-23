@@ -63,7 +63,6 @@ type RenderedSegment =
 interface ParsedMarkdownOutput {
   readonly segments: readonly RenderedSegment[]
   readonly outline: readonly ViewerOutlineItem[]
-  readonly plainText: string
 }
 
 const FOOTNOTE_DEF_RE = /^\[\^([a-zA-Z0-9_-]+)\]:\s*(.+)$/
@@ -148,7 +147,11 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
     options?.defaultViewMode ?? 'rendered'
   )
-  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
+  const [activeHeadingState, setActiveHeadingState] = useState<{
+    readonly source: ViewerRenderContext['resolvedSource']
+    readonly id: string | null
+  }>({ source: resolvedSource, id: null })
+  const [matchCount, setMatchCount] = useState(0)
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
 
   const [loaded, setLoaded] = useState<{
@@ -164,6 +167,8 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   const pendingHeadingIdRef = useRef<string | null>(null)
 
   useEffect(() => {
+    pendingHeadingIdRef.current = null
+    setActiveHeadingState({ source: resolvedSource, id: null })
     if (resolvedSource.kind === 'text') {
       setLoaded({ source: resolvedSource, text: resolvedSource.text })
       return
@@ -189,6 +194,8 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   const isCurrent = loaded !== null && loaded.source === resolvedSource
   const loadError = isCurrent ? loaded.error : undefined
   const markdownText = isCurrent ? loaded.text : ''
+  const activeHeadingId =
+    activeHeadingState.source === resolvedSource ? activeHeadingState.id : null
 
   useViewerStatus(loadError ? 'error' : isCurrent ? 'ready' : 'loading', loadError)
 
@@ -219,16 +226,6 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     [markdownText, options?.highlightCode, options?.renderCodeBlock, options?.renderMath, unstyled]
   )
 
-  const searchTarget = viewMode === 'source' ? markdownText : parsed.plainText
-  const matchCount = useMemo(
-    () => countSubstringMatches(searchTarget, findQuery, findCaseSensitive),
-    [findCaseSensitive, findQuery, searchTarget]
-  )
-
-  useEffect(() => {
-    setActiveMatchIdx(0)
-  }, [findQuery, findCaseSensitive, searchTarget])
-
   const clampedMatchIdx =
     matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0
 
@@ -255,7 +252,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
 
   const handleSelectOutline = useCallback(
     (item: ViewerOutlineItem) => {
-      setActiveHeadingId(item.id)
+      setActiveHeadingState({ source: resolvedSource, id: item.id })
       const root = articleRef.current
       if (viewMode === 'rendered' && root) {
         pendingHeadingIdRef.current = null
@@ -265,7 +262,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
       pendingHeadingIdRef.current = item.id
       setViewMode('rendered')
     },
-    [viewMode]
+    [resolvedSource, viewMode]
   )
 
   // Flush deferred outline jump once switching from Source mode mounts the rendered article DOM.
@@ -279,16 +276,33 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     scrollToHeadingElement(root, pendingId)
   }, [parsed, viewMode])
 
-  // Apply and clean up DOM TreeWalker find highlights without mutating sanitized HTML strings.
+  // Apply TreeWalker highlights ONLY inside dangerouslySetInnerHTML subtrees and derive matchCount from actual DOM marks.
   useEffect(() => {
-    if (!isCurrent || loadError || findQuery.length === 0) return
-    const container = viewMode === 'source' ? sourceRef.current : articleRef.current
-    if (!container) return
-    const marks = highlightTextNodes(container, findQuery, findCaseSensitive, unstyled)
-    return () => {
-      clearHighlightMarks(marks)
+    if (!isCurrent || loadError || findQuery.length === 0) {
+      setMatchCount(0)
+      setActiveMatchIdx(0)
+      return
     }
-  }, [findCaseSensitive, findQuery, isCurrent, loadError, parsed, unstyled, viewMode])
+    const container = viewMode === 'source' ? sourceRef.current : articleRef.current
+    if (!container) {
+      setMatchCount(0)
+      setActiveMatchIdx(0)
+      return
+    }
+    const createdMarks: HTMLElement[] = []
+    if (viewMode === 'rendered') {
+      const rawRoots = container.querySelectorAll<HTMLElement>('[data-kumi-raw-html]')
+      for (const rawRoot of rawRoots) {
+        createdMarks.push(...highlightTextNodes(rawRoot, findQuery, findCaseSensitive, unstyled))
+      }
+    }
+    const totalMarks = container.querySelectorAll<HTMLElement>('mark[data-kumi-find]').length
+    setMatchCount(totalMarks)
+    setActiveMatchIdx(0)
+    return () => {
+      clearHighlightMarks(createdMarks)
+    }
+  }, [findCaseSensitive, findQuery, isCurrent, loadError, markdownText, parsed, unstyled, viewMode])
 
   useEffect(() => {
     if (!isCurrent || loadError || findQuery.length === 0) return
@@ -305,7 +319,18 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
         mark.removeAttribute('data-active')
       }
     })
-  }, [clampedMatchIdx, findCaseSensitive, findQuery, isCurrent, loadError, parsed, viewMode])
+  }, [
+    clampedMatchIdx,
+    findCaseSensitive,
+    findQuery,
+    isCurrent,
+    loadError,
+    markdownText,
+    matchCount,
+    parsed,
+    unstyled,
+    viewMode
+  ])
 
   const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
   const activeOutlineIndex = useMemo(() => {
@@ -343,7 +368,9 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
           className={cx(!unstyled && 'kumi-markdown-source') || undefined}
         >
           <pre className={cx(!unstyled && 'kumi-markdown-source-pre') || undefined}>
-            <code>{markdownText}</code>
+            <code>
+              {renderDeclarativeFindText(markdownText, findQuery, findCaseSensitive, unstyled)}
+            </code>
           </pre>
         </div>
       ) : (
@@ -363,7 +390,11 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
                   {segment.node}
                 </div>
               ) : (
-                <div key={segment.key} dangerouslySetInnerHTML={{ __html: segment.html }} />
+                <div
+                  key={segment.key}
+                  data-kumi-raw-html=""
+                  dangerouslySetInnerHTML={{ __html: segment.html }}
+                />
               )
             )}
           </article>
@@ -395,7 +426,7 @@ function compileMarkdownDocument(
   }
 ): ParsedMarkdownOutput {
   if (rawMarkdown.length === 0) {
-    return { segments: [], outline: [], plainText: '' }
+    return { segments: [], outline: [] }
   }
 
   const { unstyled } = options
@@ -465,7 +496,7 @@ function compileMarkdownDocument(
     renderer: {
       heading({ tokens, depth }: Tokens.Heading) {
         const innerHtml = this.parser.parseInline(tokens)
-        const plainLabel = stripHtmlTags(innerHtml).trim()
+        const plainLabel = decodeHeadingEntities(stripHtmlTags(innerHtml)).trim()
         const id = createUniqueSlug(plainLabel, slugCounts)
         flatHeadings.push({
           id,
@@ -530,11 +561,8 @@ function compileMarkdownDocument(
   }
 
   const outline = buildOutlineTree(flatHeadings)
-  const plainText = segments
-    .map((seg) => (seg.kind === 'html' ? stripHtmlTags(seg.html) : ''))
-    .join('\n')
 
-  return { segments, outline, plainText }
+  return { segments, outline }
 }
 
 function attachLinks(tokens: Token[], links: TokensList['links']): TokensList {
@@ -734,6 +762,53 @@ function stripHtmlTags(html: string): string {
   return html.replace(/<[^>]*>/g, '')
 }
 
+const HEADING_NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00A0',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  lsquo: '\u2018',
+  rsquo: '\u2019',
+  ldquo: '\u201C',
+  rdquo: '\u201D'
+}
+
+const HEADING_ENTITY_RE = /&(?:#x([0-9a-f]+);|#([0-9]+);|([a-z][a-z0-9]+);)/gi
+
+function decodeHeadingEntities(text: string): string {
+  if (!text.includes('&')) return text
+  HEADING_ENTITY_RE.lastIndex = 0
+  return text.replace(
+    HEADING_ENTITY_RE,
+    (full, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex !== undefined) {
+        const cp = Number.parseInt(hex, 16)
+        return isValidUnicodeCodePoint(cp) ? String.fromCodePoint(cp) : full
+      }
+      if (dec !== undefined) {
+        const cp = Number.parseInt(dec, 10)
+        return isValidUnicodeCodePoint(cp) ? String.fromCodePoint(cp) : full
+      }
+      if (named !== undefined) {
+        return HEADING_NAMED_ENTITIES[named.toLowerCase()] ?? full
+      }
+      return full
+    }
+  )
+}
+
+function isValidUnicodeCodePoint(cp: number): boolean {
+  return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+}
+
 function escapeText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
@@ -746,19 +821,45 @@ function escapeAttr(value: string): string {
     .replace(/>/g, '&gt;')
 }
 
-function countSubstringMatches(text: string, query: string, caseSensitive: boolean): number {
-  if (query.length === 0 || text.length === 0) return 0
+function renderDeclarativeFindText(
+  text: string,
+  query: string,
+  caseSensitive: boolean,
+  unstyled: boolean
+): ReactNode {
+  if (query.length === 0 || text.length === 0) {
+    return text
+  }
   const haystack = caseSensitive ? text : text.toLowerCase()
   const needle = caseSensitive ? query : query.toLowerCase()
-  let count = 0
+  if (!haystack.includes(needle)) {
+    return text
+  }
+  const nodes: ReactNode[] = []
   let pos = 0
+  let hit = 0
   while (pos <= haystack.length - needle.length) {
     const idx = haystack.indexOf(needle, pos)
     if (idx === -1) break
-    count += 1
+    if (idx > pos) {
+      nodes.push(text.slice(pos, idx))
+    }
+    nodes.push(
+      <mark
+        key={`f-${hit}-${idx}`}
+        data-kumi-find=""
+        className={cx(!unstyled && 'kumi-find-mark') || undefined}
+      >
+        {text.slice(idx, idx + needle.length)}
+      </mark>
+    )
+    hit += 1
     pos = idx + needle.length
   }
-  return count
+  if (pos < text.length) {
+    nodes.push(text.slice(pos))
+  }
+  return nodes
 }
 
 function collectFlatOutlineIds(items: readonly ViewerOutlineItem[]): readonly string[] {

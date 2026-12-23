@@ -1,5 +1,5 @@
 // Built-in zero-dependency ImageViewer isolating SVG and bitmap images inside <img> with zoom, rotate, checkerboard, and lightbox.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cx } from '../../../utils/index.js'
 import { useViewerStageControls, useViewerStatus } from '../context.js'
 import { LightboxOverlay } from '../LightboxOverlay.js'
@@ -14,6 +14,7 @@ export interface ImageViewerProps {
 export function ImageViewer({ context }: ImageViewerProps): ReactNode {
   const { resource, resolvedSource, zoom, setZoom, labels, unstyled } = context
   const stageControls = useViewerStageControls()
+  const imgRef = useRef<HTMLImageElement | null>(null)
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const [imageError, setImageError] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
@@ -26,12 +27,20 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
   const currentError = imageError?.source === resolvedSource ? imageError.error : undefined
   useViewerStatus(currentError ? 'error' : 'ready', currentError)
 
+  useEffect(() => {
+    const img = imgRef.current
+    if (imageUrl && img && img.complete && img.naturalWidth > 0) {
+      setLoadedUrl(imageUrl)
+    }
+  }, [imageUrl])
+
   if (!imageUrl || currentError) {
     return null
   }
 
-  const renderImage = (
+  const renderImage = (attachStageRef: boolean) => (
     <img
+      ref={attachStageRef ? imgRef : undefined}
       src={imageUrl}
       alt={resource.name}
       draggable={false}
@@ -62,7 +71,7 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
         checkerboard
         unstyled={unstyled}
       >
-        {renderImage}
+        {renderImage(true)}
       </ZoomableStage>
 
       <LightboxOverlay
@@ -77,7 +86,7 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
         labels={labels}
         unstyled={unstyled}
       >
-        {renderImage}
+        {renderImage(false)}
       </LightboxOverlay>
     </div>
   )

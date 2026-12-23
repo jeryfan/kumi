@@ -702,11 +702,11 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
 
     // Zoom in via segmented pill + button updates zoom indicator and resets via dropdown 100% preset
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
-    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('125%')
-    fireEvent.click(screen.getByRole('button', { name: 'Actual size' }))
+    expect(screen.getByRole('button', { name: 'Zoom (125%)' }).textContent).toBe('125%')
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom (125%)' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '100%' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('100%')
+      expect(screen.getByRole('button', { name: 'Zoom (100%)' }).textContent).toBe('100%')
     })
   })
 
@@ -921,5 +921,75 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(
       csvView.container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent
     ).toBe('D2')
+  })
+
+  it('preserves user scroll/selection on zoom during active Find, measures CJK widths wider than ASCII, and rejects unsafe workerSrc schemes', async () => {
+    // 1. CJK column width measurement counts wide characters as 2 display columns.
+    const cjkWorkbook = parseDelimitedSpreadsheet(
+      '列A,ColB\n销售收入汇总报告,12345678',
+      ',',
+      'CJK',
+      'csv'
+    )
+    const cjkWidth = cjkWorkbook.sheets[0]?.columnWidths[0] ?? 0
+    const asciiWidth = cjkWorkbook.sheets[0]?.columnWidths[1] ?? 0
+    expect(cjkWidth).toBeGreaterThan(asciiWidth)
+
+    // 2. Zooming while a Find match is active must NOT hijack scrollTop or overwrite the user's selected cell.
+    const rows = ['ID,Label']
+    for (let i = 1; i <= 100; i += 1) {
+      rows.push(`${i},${i === 80 ? 'NeedleHit' : `Row-${i}`}`)
+    }
+    const { container, unmount } = render(
+      <SpreadsheetViewer source={{ kind: 'text', text: rows.join('\n') }} name="zoom-find.csv" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Row-1')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'NeedleHit' } })
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
+        'B81'
+      )
+    })
+
+    const viewport = container.querySelector('[data-slot="spreadsheet-viewport"]')
+    expect(viewport instanceof HTMLElement).toBe(true)
+    if (viewport instanceof HTMLElement) {
+      viewport.scrollTop = 0
+      fireEvent.scroll(viewport)
+    }
+    await waitFor(() => {
+      expect(container.querySelector('[data-cell-ref="A2"]')).not.toBeNull()
+    })
+    const cellA2 = container.querySelector('[data-cell-ref="A2"]')
+    if (cellA2) {
+      fireEvent.click(cellA2)
+    }
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByRole('button', { name: 'Zoom (125%)' }).textContent).toBe('125%')
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A2')
+    if (viewport instanceof HTMLElement) {
+      expect(viewport.scrollTop).toBe(0)
+    }
+    unmount()
+
+    // 3. Unsafe workerSrc scheme transitions cleanly to error state.
+    const unsafeView = render(
+      <SpreadsheetViewer
+        data-testid="sheet-unsafe"
+        source={{ kind: 'text', text: 'A,B\n1,2' }}
+        name="unsafe.csv"
+        workerSrc="data:text/javascript,evil()"
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('sheet-unsafe').getAttribute('data-viewer-status')).toBe('error')
+    })
+    unsafeView.unmount()
   })
 })

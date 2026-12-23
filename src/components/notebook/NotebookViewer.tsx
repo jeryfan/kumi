@@ -223,21 +223,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
   )
   useViewerToolbarActions(toolbarActions)
 
-  const searchCorpus = useMemo(() => {
-    if (viewMode === 'source' || !parsedResult.notebook) {
-      return rawText
-    }
-    return parsedResult.notebook.cells.map((cell) => cell.source).join('\n')
-  }, [parsedResult.notebook, rawText, viewMode])
-
-  const matchCount = useMemo(
-    () => countMatches(searchCorpus, findQuery, findCaseSensitive),
-    [findCaseSensitive, findQuery, searchCorpus]
-  )
-
-  useEffect(() => {
-    setActiveMatchIdx(0)
-  }, [findCaseSensitive, findQuery, searchCorpus])
+  const [matchCount, setMatchCount] = useState(0)
 
   const clampedMatchIdx =
     matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0
@@ -263,14 +249,33 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
       : null
   )
 
-  // Highlight matching text nodes across rendered cells or raw JSON source using TreeWalker.
+  // Highlight matching text nodes ONLY inside dangerouslySetInnerHTML subtrees and derive matchCount from all DOM marks.
   useEffect(() => {
-    if (!isCurrent || effectiveError || findQuery.length === 0) return
+    if (!isCurrent || effectiveError || findQuery.length === 0) {
+      setMatchCount(0)
+      setActiveMatchIdx(0)
+      return
+    }
     const container = containerRef.current
-    if (!container) return
-    const marks = highlightNotebookTextNodes(container, findQuery, findCaseSensitive, unstyled)
+    if (!container) {
+      setMatchCount(0)
+      setActiveMatchIdx(0)
+      return
+    }
+    const createdMarks: HTMLElement[] = []
+    if (viewMode === 'rendered') {
+      const rawRoots = container.querySelectorAll<HTMLElement>('[data-kumi-raw-html]')
+      for (const rawRoot of rawRoots) {
+        createdMarks.push(
+          ...highlightNotebookTextNodes(rawRoot, findQuery, findCaseSensitive, unstyled)
+        )
+      }
+    }
+    const totalMarks = container.querySelectorAll<HTMLElement>('mark[data-kumi-find]').length
+    setMatchCount(totalMarks)
+    setActiveMatchIdx(0)
     return () => {
-      clearNotebookHighlightMarks(marks)
+      clearNotebookHighlightMarks(createdMarks)
     }
   }, [
     effectiveError,
@@ -304,8 +309,10 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     findCaseSensitive,
     findQuery,
     isCurrent,
+    matchCount,
     parsedResult.notebook,
     rawText,
+    unstyled,
     viewMode
   ])
 
@@ -321,7 +328,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
         className={cx(!unstyled && 'kumi-notebook-source') || undefined}
       >
         <pre className={cx(!unstyled && 'kumi-notebook-source-pre') || undefined}>
-          <code>{rawText}</code>
+          <code>{renderNotebookFindText(rawText, findQuery, findCaseSensitive, unstyled)}</code>
         </pre>
       </div>
     )
@@ -338,10 +345,12 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
       <div className={cx(!unstyled && 'kumi-notebook-cells') || undefined}>
         {notebook.cells.map((cell, index) => (
           <NotebookCellView
-            key={cell.id || `cell-${index}`}
+            key={`${cell.id}-${index}`}
             cell={cell}
             language={notebook.language}
             options={options}
+            findQuery={findQuery}
+            findCaseSensitive={findCaseSensitive}
             unstyled={unstyled}
           />
         ))}
@@ -354,10 +363,19 @@ interface NotebookCellViewProps {
   readonly cell: ParsedNotebookCell
   readonly language: string
   readonly options?: NotebookViewerOptions
+  readonly findQuery: string
+  readonly findCaseSensitive: boolean
   readonly unstyled: boolean
 }
 
-function NotebookCellView({ cell, language, options, unstyled }: NotebookCellViewProps): ReactNode {
+function NotebookCellView({
+  cell,
+  language,
+  options,
+  findQuery,
+  findCaseSensitive,
+  unstyled
+}: NotebookCellViewProps): ReactNode {
   if (cell.cellType === 'markdown') {
     const renderedHtml = renderNotebookMarkdown(cell.source, options)
     return (
@@ -370,12 +388,13 @@ function NotebookCellView({ cell, language, options, unstyled }: NotebookCellVie
       >
         {renderedHtml !== null ? (
           <div
+            data-kumi-raw-html=""
             className={cx(!unstyled && 'kumi-notebook-markdown') || undefined}
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         ) : (
           <div className={cx(!unstyled && 'kumi-notebook-markdown-plain') || undefined}>
-            {cell.source}
+            {renderNotebookFindText(cell.source, findQuery, findCaseSensitive, unstyled)}
           </div>
         )}
       </section>
@@ -391,7 +410,7 @@ function NotebookCellView({ cell, language, options, unstyled }: NotebookCellVie
         }
       >
         <pre className={cx(!unstyled && 'kumi-notebook-code-pre') || undefined}>
-          <code>{cell.source}</code>
+          <code>{renderNotebookFindText(cell.source, findQuery, findCaseSensitive, unstyled)}</code>
         </pre>
       </section>
     )
@@ -413,9 +432,11 @@ function NotebookCellView({ cell, language, options, unstyled }: NotebookCellVie
         <span className={cx(!unstyled && 'kumi-notebook-prompt') || undefined}>{promptText}</span>
         <pre className={cx(!unstyled && 'kumi-notebook-code-pre') || undefined}>
           {highlightedCode !== null ? (
-            <code dangerouslySetInnerHTML={{ __html: highlightedCode }} />
+            <code data-kumi-raw-html="" dangerouslySetInnerHTML={{ __html: highlightedCode }} />
           ) : (
-            <code>{cell.source}</code>
+            <code>
+              {renderNotebookFindText(cell.source, findQuery, findCaseSensitive, unstyled)}
+            </code>
           )}
         </pre>
       </div>
@@ -423,7 +444,14 @@ function NotebookCellView({ cell, language, options, unstyled }: NotebookCellVie
       {cell.outputs.length > 0 ? (
         <div className={cx(!unstyled && 'kumi-notebook-outputs') || undefined}>
           {cell.outputs.map((output, idx) => (
-            <NotebookOutputView key={idx} output={output} options={options} unstyled={unstyled} />
+            <NotebookOutputView
+              key={idx}
+              output={output}
+              options={options}
+              findQuery={findQuery}
+              findCaseSensitive={findCaseSensitive}
+              unstyled={unstyled}
+            />
           ))}
         </div>
       ) : null}
@@ -434,10 +462,18 @@ function NotebookCellView({ cell, language, options, unstyled }: NotebookCellVie
 interface NotebookOutputViewProps {
   readonly output: ParsedNotebookOutput
   readonly options?: NotebookViewerOptions
+  readonly findQuery: string
+  readonly findCaseSensitive: boolean
   readonly unstyled: boolean
 }
 
-function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewProps): ReactNode {
+function NotebookOutputView({
+  output,
+  options,
+  findQuery,
+  findCaseSensitive,
+  unstyled
+}: NotebookOutputViewProps): ReactNode {
   if (output.outputType === 'stream') {
     return (
       <div
@@ -451,7 +487,7 @@ function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewPro
         }
       >
         <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-          {stripAnsi(output.text)}
+          {renderNotebookFindText(stripAnsi(output.text), findQuery, findCaseSensitive, unstyled)}
         </pre>
       </div>
     )
@@ -459,6 +495,7 @@ function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewPro
 
   if (output.outputType === 'error') {
     const trace = output.traceback.map(stripAnsi).join('\n')
+    const header = `${output.ename}: ${output.evalue}`
     return (
       <div
         role="alert"
@@ -469,10 +506,12 @@ function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewPro
         }
       >
         <div className={cx(!unstyled && 'kumi-notebook-error-header') || undefined}>
-          {`${output.ename}: ${output.evalue}`}
+          {renderNotebookFindText(header, findQuery, findCaseSensitive, unstyled)}
         </div>
         {trace.length > 0 ? (
-          <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>{trace}</pre>
+          <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
+            {renderNotebookFindText(trace, findQuery, findCaseSensitive, unstyled)}
+          </pre>
         ) : null}
       </div>
     )
@@ -487,7 +526,13 @@ function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewPro
         <span className={cx(!unstyled && 'kumi-notebook-prompt') || undefined}>{outPrompt}</span>
       ) : null}
       <div className={cx(!unstyled && 'kumi-notebook-output-body') || undefined}>
-        <NotebookMimeBundle data={data} options={options} unstyled={unstyled} />
+        <NotebookMimeBundle
+          data={data}
+          options={options}
+          findQuery={findQuery}
+          findCaseSensitive={findCaseSensitive}
+          unstyled={unstyled}
+        />
       </div>
     </div>
   )
@@ -496,10 +541,18 @@ function NotebookOutputView({ output, options, unstyled }: NotebookOutputViewPro
 interface NotebookMimeBundleProps {
   readonly data: Readonly<Record<string, unknown>>
   readonly options?: NotebookViewerOptions
+  readonly findQuery: string
+  readonly findCaseSensitive: boolean
   readonly unstyled: boolean
 }
 
-function NotebookMimeBundle({ data, options, unstyled }: NotebookMimeBundleProps): ReactNode {
+function NotebookMimeBundle({
+  data,
+  options,
+  findQuery,
+  findCaseSensitive,
+  unstyled
+}: NotebookMimeBundleProps): ReactNode {
   // 1. SVG output MUST be isolated inside <img> via managed ObjectURL (never inline DOM).
   if (Object.hasOwn(data, 'image/svg+xml')) {
     const svgText = normalizeNbString(data['image/svg+xml'])
@@ -535,6 +588,7 @@ function NotebookMimeBundle({ data, options, unstyled }: NotebookMimeBundleProps
     return (
       <div
         data-output-mime="text/html"
+        data-kumi-raw-html=""
         className={cx(!unstyled && 'kumi-notebook-output-html') || undefined}
         dangerouslySetInnerHTML={{ __html: safeHtml }}
       />
@@ -549,19 +603,26 @@ function NotebookMimeBundle({ data, options, unstyled }: NotebookMimeBundleProps
       return (
         <div
           data-output-mime="text/markdown"
+          data-kumi-raw-html=""
           className={cx(!unstyled && 'kumi-notebook-markdown') || undefined}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )
     }
-    return <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>{rawMd}</pre>
+    return (
+      <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
+        {renderNotebookFindText(rawMd, findQuery, findCaseSensitive, unstyled)}
+      </pre>
+    )
   }
 
   // 5. JSON output.
   if (Object.hasOwn(data, 'application/json')) {
     const formatted = JSON.stringify(data['application/json'], null, 2)
     return (
-      <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>{formatted}</pre>
+      <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
+        {renderNotebookFindText(formatted, findQuery, findCaseSensitive, unstyled)}
+      </pre>
     )
   }
 
@@ -570,7 +631,7 @@ function NotebookMimeBundle({ data, options, unstyled }: NotebookMimeBundleProps
     const plain = normalizeNbString(data['text/plain'])
     return (
       <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-        {stripAnsi(plain)}
+        {renderNotebookFindText(stripAnsi(plain), findQuery, findCaseSensitive, unstyled)}
       </pre>
     )
   }
@@ -600,26 +661,58 @@ function IsolatedSvgOutput({
   )
 }
 
+interface MathPlaceholderEntry {
+  readonly token: string
+  readonly html: string
+  readonly displayMode: boolean
+}
+
 function renderNotebookMarkdown(source: string, options?: NotebookViewerOptions): string | null {
   if (!options?.renderMarkdown && !options?.renderMath) {
     return null
   }
-  const withMath = options.renderMath ? applyMathCallback(source, options.renderMath) : source
-  const html = options.renderMarkdown ? options.renderMarkdown(withMath) : withMath
-  return sanitizeMarkdownHtml(html)
+  if (!options.renderMath) {
+    const html = options.renderMarkdown ? options.renderMarkdown(source) : source
+    return sanitizeMarkdownHtml(html)
+  }
+  const { text: protectedText, placeholders } = extractMathPlaceholders(source, options.renderMath)
+  let rendered = options.renderMarkdown ? options.renderMarkdown(protectedText) : protectedText
+  for (const entry of placeholders) {
+    if (entry.displayMode) {
+      rendered = rendered.replace(`<p>${entry.token}</p>`, entry.html)
+    }
+    rendered = rendered.replace(entry.token, entry.html)
+  }
+  return sanitizeMarkdownHtml(rendered)
 }
 
-function applyMathCallback(
+function extractMathPlaceholders(
   text: string,
   renderMath: (expression: string, displayMode: boolean) => string
-): string {
+): { readonly text: string; readonly placeholders: readonly MathPlaceholderEntry[] } {
+  let prefix = 'KUMIMATHTOKEN'
+  while (text.includes(prefix)) {
+    prefix += 'X'
+  }
+  const placeholders: MathPlaceholderEntry[] = []
+
+  const registerPlaceholder = (expression: string, displayMode: boolean): string => {
+    const token = `${prefix}${placeholders.length}END`
+    placeholders.push({
+      token,
+      html: sanitizeMarkdownHtml(renderMath(expression.trim(), displayMode)),
+      displayMode
+    })
+    return token
+  }
+
   const replaceMathInProse = (prose: string): string => {
     if (!prose.includes('$')) return prose
     const afterBlock = prose.replace(/\$\$([\s\S]+?)\$\$/g, (_full, expr: string) =>
-      sanitizeMarkdownHtml(renderMath(expr.trim(), true))
+      registerPlaceholder(expr, true)
     )
     return afterBlock.replace(/\$(?!\$)([^\n$]+?)\$(?!\$)/g, (_full, expr: string) =>
-      sanitizeMarkdownHtml(renderMath(expr.trim(), false))
+      registerPlaceholder(expr, false)
     )
   }
 
@@ -699,7 +792,7 @@ function applyMathCallback(
   }
 
   flushProse(len)
-  return out.join('')
+  return { text: out.join(''), placeholders }
 }
 
 function findMatchingBackticks(text: string, searchFrom: number, count: number): number {
@@ -821,29 +914,102 @@ function normalizeNbString(value: unknown): string {
 }
 
 function stripAnsi(input: string): string {
+  if (!input.includes('\u001b') && !input.includes('\u009b') && !input.includes('\u009d')) {
+    return input
+  }
   let result = ''
   let i = 0
-  while (i < input.length) {
-    if (input.charCodeAt(i) === 0x1b && input[i + 1] === '[') {
-      let j = i + 2
-      while (j < input.length) {
-        const code = input.charCodeAt(j)
-        if ((code >= 0x30 && code <= 0x39) || code === 0x3b) {
-          j += 1
-          continue
-        }
-        if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
-          j += 1
-        }
-        break
+  const len = input.length
+  while (i < len) {
+    const ch = input.charCodeAt(i)
+    // 7-bit ESC sequence: CSI (`ESC [`), OSC (`ESC ]`), or 2-byte ESC sequence.
+    if (ch === 0x1b) {
+      const next = i + 1 < len ? input.charCodeAt(i + 1) : -1
+      if (next === 0x5b) {
+        // CSI: ESC [ <parameter bytes 0x30-0x3F>* <intermediate bytes 0x20-0x2F>* <final byte 0x40-0x7E>
+        i = skipCsiSequence(input, i + 2)
+        continue
       }
-      i = j
+      if (next === 0x5d) {
+        // OSC: ESC ] ... terminated by BEL (0x07) or ST (ESC \)
+        i = skipOscSequence(input, i + 2)
+        continue
+      }
+      if (next >= 0x20 && next <= 0x2f) {
+        let j = i + 2
+        while (j < len && input.charCodeAt(j) >= 0x20 && input.charCodeAt(j) <= 0x2f) {
+          j += 1
+        }
+        if (j < len && input.charCodeAt(j) >= 0x30 && input.charCodeAt(j) <= 0x7e) {
+          j += 1
+        }
+        i = j
+        continue
+      }
+      if (next >= 0x40 && next <= 0x5f) {
+        i += 2
+        continue
+      }
+      i += 1
+      continue
+    }
+    // 8-bit C1 CSI (0x9B) and OSC (0x9D).
+    if (ch === 0x9b) {
+      i = skipCsiSequence(input, i + 1)
+      continue
+    }
+    if (ch === 0x9d) {
+      i = skipOscSequence(input, i + 1)
       continue
     }
     result += input[i] ?? ''
     i += 1
   }
   return result
+}
+
+function skipCsiSequence(input: string, start: number): number {
+  let j = start
+  const len = input.length
+  while (j < len) {
+    const code = input.charCodeAt(j)
+    if (code >= 0x30 && code <= 0x3f) {
+      j += 1
+      continue
+    }
+    break
+  }
+  while (j < len) {
+    const code = input.charCodeAt(j)
+    if (code >= 0x20 && code <= 0x2f) {
+      j += 1
+      continue
+    }
+    break
+  }
+  if (j < len) {
+    const finalCode = input.charCodeAt(j)
+    if (finalCode >= 0x40 && finalCode <= 0x7e) {
+      j += 1
+    }
+  }
+  return j
+}
+
+function skipOscSequence(input: string, start: number): number {
+  let j = start
+  const len = input.length
+  while (j < len) {
+    const code = input.charCodeAt(j)
+    if (code === 0x07 || code === 0x9c) {
+      return j + 1
+    }
+    if (code === 0x1b && j + 1 < len && input.charCodeAt(j + 1) === 0x5c) {
+      return j + 2
+    }
+    j += 1
+  }
+  return len
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -925,17 +1091,43 @@ function clearNotebookHighlightMarks(marks: readonly HTMLElement[]): void {
   }
 }
 
-function countMatches(text: string, query: string, caseSensitive: boolean): number {
-  if (query.length === 0 || text.length === 0) return 0
+function renderNotebookFindText(
+  text: string,
+  query: string,
+  caseSensitive: boolean,
+  unstyled: boolean
+): ReactNode {
+  if (query.length === 0 || text.length === 0) {
+    return text
+  }
   const haystack = caseSensitive ? text : text.toLowerCase()
   const needle = caseSensitive ? query : query.toLowerCase()
-  let count = 0
+  if (!haystack.includes(needle)) {
+    return text
+  }
+  const nodes: ReactNode[] = []
   let pos = 0
+  let hit = 0
   while (pos <= haystack.length - needle.length) {
     const idx = haystack.indexOf(needle, pos)
     if (idx === -1) break
-    count += 1
+    if (idx > pos) {
+      nodes.push(text.slice(pos, idx))
+    }
+    nodes.push(
+      <mark
+        key={`nf-${hit}-${idx}`}
+        data-kumi-find=""
+        className={cx(!unstyled && 'kumi-find-mark') || undefined}
+      >
+        {text.slice(idx, idx + needle.length)}
+      </mark>
+    )
+    hit += 1
     pos = idx + needle.length
   }
-  return count
+  if (pos < text.length) {
+    nodes.push(text.slice(pos))
+  }
+  return nodes
 }

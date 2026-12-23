@@ -193,4 +193,67 @@ describe('NotebookViewer', () => {
     )
     expect(loaderSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('syncs Find counts across cells and outputs, strips ECMA-48 CSI/OSC sequences, protects math placeholders around renderMarkdown, and handles duplicate cell IDs', () => {
+    const ipynb = JSON.stringify({
+      nbformat: 4,
+      cells: [
+        {
+          id: 'dup-id',
+          cell_type: 'markdown',
+          source: 'Formula $a_1 + b_2$ and needle here.'
+        },
+        {
+          id: 'dup-id',
+          cell_type: 'code',
+          execution_count: 1,
+          source: 'print("needle")',
+          outputs: [
+            {
+              output_type: 'stream',
+              name: 'stdout',
+              text: '\u001b[?25l\u001b]8;;https://example.test\u0007needle link\u001b]8;;\u001b\\\u001b[0m'
+            },
+            {
+              output_type: 'execute_result',
+              execution_count: 1,
+              data: {
+                'text/html': '<p>HTML needle output</p>'
+              }
+            }
+          ]
+        }
+      ]
+    })
+
+    const { container } = render(
+      <NotebookViewer
+        name="audit.ipynb"
+        source={{ kind: 'text', text: ipynb }}
+        renderMath={(expr) => `<span class="katex-mock" data-expr="${expr}">${expr}</span>`}
+        renderMarkdown={(md) =>
+          // Simulate a Markdown renderer that transforms `_x_` and escapes raw angle brackets.
+          `<p>${md.replace(/</g, '&lt;').replace(/_([^_]+)_/g, '<em>$1</em>')}</p>`
+        }
+      />
+    )
+
+    // Math placeholder was protected through renderMarkdown (not escaped or turned into <em>).
+    const mathEl = container.querySelector('.katex-mock')
+    expect(mathEl?.textContent).toBe('a_1 + b_2')
+
+    // ECMA-48 CSI (`\x1b[?25l`) and OSC 8 hyperlinks (`\x1b]8;;...\x07`, `\x1b]8;;\x1b\\`) are cleanly stripped.
+    expect(container.textContent).toContain('needle link')
+    expect(container.textContent).not.toContain('?25l')
+    expect(container.textContent).not.toContain('https://example.test')
+
+    // Find "needle" matches markdown (1) + code (1) + stream output (1) + text/html output (1) = 4 marks, synced!
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'needle' } })
+    expect(screen.getByText('1 / 4')).toBeTruthy()
+    expect(container.querySelectorAll('mark[data-kumi-find]')).toHaveLength(4)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(screen.getByText('2 / 4')).toBeTruthy()
+  })
 })

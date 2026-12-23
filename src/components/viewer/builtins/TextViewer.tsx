@@ -152,7 +152,7 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
       return null
     }
     const rawHtml = highlightCode(visibleText, language)
-    return sanitizeHtml(rawHtml).split('\n')
+    return splitHighlightedHtmlLines(sanitizeHtml(rawHtml))
   }, [findQuery.length, highlightCode, language, visibleText])
 
   const plainLines = useMemo(() => splitLinesWithOffsets(visibleText), [visibleText])
@@ -375,4 +375,106 @@ function renderHighlightedLine(
 function inferCodeLanguage(name: string, extension?: string): string {
   const rawExt = (extension ?? name.split('.').pop() ?? '').replace(/^\./, '').toLowerCase()
   return rawExt || 'text'
+}
+
+const HIGHLIGHT_VOID_TAGS = new Set(['br', 'hr', 'img', 'wbr', 'col', 'input'])
+
+function splitHighlightedHtmlLines(html: string): readonly string[] {
+  if (!html.includes('\n')) {
+    return [html]
+  }
+  const lines: string[] = []
+  const openTags: Array<{ readonly name: string; readonly openTag: string }> = []
+  let current: string[] = []
+  let pos = 0
+
+  while (pos < html.length) {
+    const ch = html[pos]
+    if (ch === '<') {
+      const tagEnd = findHtmlTagEnd(html, pos)
+      if (tagEnd === -1) {
+        current.push(html.slice(pos))
+        break
+      }
+      const rawTag = html.slice(pos, tagEnd + 1)
+      pos = tagEnd + 1
+      const parsed = parseSimpleTagHeader(rawTag)
+      if (parsed) {
+        if (parsed.isClosing) {
+          const idx = findLastOpenTagIndex(openTags, parsed.name)
+          if (idx !== -1) {
+            openTags.length = idx
+          }
+        } else if (!parsed.selfClosing && !HIGHLIGHT_VOID_TAGS.has(parsed.name)) {
+          openTags.push({ name: parsed.name, openTag: rawTag })
+        }
+      }
+      current.push(rawTag)
+      continue
+    }
+
+    if (ch === '\n') {
+      for (let i = openTags.length - 1; i >= 0; i -= 1) {
+        const tag = openTags[i]
+        if (tag) {
+          current.push(`</${tag.name}>`)
+        }
+      }
+      lines.push(current.join(''))
+      current = openTags.map((tag) => tag.openTag)
+      pos += 1
+      continue
+    }
+
+    let next = pos + 1
+    while (next < html.length && html[next] !== '<' && html[next] !== '\n') {
+      next += 1
+    }
+    current.push(html.slice(pos, next))
+    pos = next
+  }
+
+  lines.push(current.join(''))
+  return lines
+}
+
+function findHtmlTagEnd(html: string, start: number): number {
+  let quote: '"' | "'" | null = null
+  for (let i = start + 1; i < html.length; i += 1) {
+    const ch = html[i]
+    if (quote) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return i
+    }
+  }
+  return -1
+}
+
+function parseSimpleTagHeader(
+  rawTag: string
+): { readonly name: string; readonly isClosing: boolean; readonly selfClosing: boolean } | null {
+  const match = /^<(\/)?\s*([a-zA-Z][a-zA-Z0-9:-]*)/.exec(rawTag)
+  if (!match?.[2]) {
+    return null
+  }
+  return {
+    name: match[2].toLowerCase(),
+    isClosing: Boolean(match[1]),
+    selfClosing: rawTag.endsWith('/>')
+  }
+}
+
+function findLastOpenTagIndex(
+  stack: ReadonlyArray<{ readonly name: string }>,
+  name: string
+): number {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (stack[i]?.name === name) {
+      return i
+    }
+  }
+  return -1
 }

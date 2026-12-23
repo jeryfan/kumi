@@ -275,6 +275,7 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
 
     const index = await readArchiveIndex(bytes)
     expect(index.totalFiles).toBe(1)
+    expect(index.totalUncompressedBytes).toBe('second version'.length)
     const treeNode = index.tree.find((item) => item.path === 'dup.txt')
     expect(treeNode).toBeDefined()
     const extracted = await extractArchiveEntry(bytes, 'dup.txt')
@@ -328,5 +329,101 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(opened).toHaveLength(1)
       expect(opened[0]?.meta?.archiveName).toBe('b.zip')
     })
+  })
+
+  it('supports roving-tabindex keyboard tree navigation, clears inline filter when Find opens, ignores defaultExpandedDepth prop changes, and delays download URL revoke by 10s', async () => {
+    const bytes = await createSampleArchive()
+    const source = { kind: 'bytes' as const, bytes }
+
+    const { container, rerender } = render(
+      <ArchiveViewer source={source} name="kb.zip" defaultExpandedDepth={1} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    const getRowButtons = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('.kumi-archive-row-btn'))
+
+    // Only the first visible row has tabIndex=0 initially (roving tabindex).
+    const initialButtons = getRowButtons()
+    expect(initialButtons[0]?.tabIndex).toBe(0)
+    expect(initialButtons.slice(1).every((btn) => btn.tabIndex === -1)).toBe(true)
+
+    // Visible order at depth 1: docs (expanded), docs/nested (collapsed), docs/guide.md, src (expanded), src/app.ts, manifest.json.
+    const docsBtn = initialButtons[0]
+    expect(docsBtn).toBeDefined()
+    if (docsBtn) {
+      docsBtn.focus()
+      // ArrowRight on expanded folder moves focus to its first child (nested).
+      fireEvent.keyDown(docsBtn, { key: 'ArrowRight' })
+    }
+    expect(document.activeElement?.textContent).toContain('nested')
+
+    // ArrowRight on collapsed nested folder expands it, revealing notes.txt.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
+    }
+    expect(screen.getByText('notes.txt')).toBeTruthy()
+
+    // ArrowRight again enters child notes.txt; ArrowLeft returns to parent nested; ArrowLeft again collapses nested.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
+    }
+    expect(document.activeElement?.textContent).toContain('notes.txt')
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
+    }
+    expect(document.activeElement?.textContent).toContain('nested')
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
+    }
+    expect(screen.queryByText('notes.txt')).toBeNull()
+
+    // End jumps to manifest.json, Home jumps back to docs.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'End' })
+    }
+    expect(document.activeElement?.textContent).toContain('manifest.json')
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'Home' })
+    }
+    expect(document.activeElement?.textContent).toContain('docs')
+
+    // Typing into inline filter then opening Find clears stale filterText so all entries remain visible!
+    fireEvent.change(screen.getByLabelText('Filter archive entries'), {
+      target: { value: 'manifest' }
+    })
+    expect(screen.queryByText('app.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    expect(screen.getByText('app.ts')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close find' }))
+    expect(screen.getByText('app.ts')).toBeTruthy()
+
+    // Changing defaultExpandedDepth does NOT re-parse or wipe current expanded state.
+    const docsItem = container.querySelector('[data-path="docs"]')
+    expect(docsItem?.getAttribute('aria-expanded')).toBe('true')
+    rerender(<ArchiveViewer source={source} name="kb.zip" defaultExpandedDepth={0} />)
+    expect(container.querySelector('[data-path="docs"]')?.getAttribute('aria-expanded')).toBe(
+      'true'
+    )
+
+    // Download schedules URL.revokeObjectURL after 10_000ms (not 1000ms).
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-archive-dl')
+    const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {})
+
+    fireEvent.click(screen.getByRole('button', { name: /manifest\.json/i }))
+    const downloadBtn = await screen.findByRole('button', { name: 'Download' })
+    fireEvent.click(downloadBtn)
+    expect(createUrlSpy).toHaveBeenCalled()
+    expect(anchorClickSpy).toHaveBeenCalled()
+    const revokeCall = setTimeoutSpy.mock.calls.find((call) => call[1] === 10_000)
+    expect(revokeCall).toBeDefined()
+    expect(revokeUrlSpy).not.toHaveBeenCalled()
   })
 })

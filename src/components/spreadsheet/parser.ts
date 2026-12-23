@@ -1112,16 +1112,43 @@ function computeColumnWidths(
 }
 
 function measureDisplayLineLength(value: string): number {
-  if (!value.includes('\n')) {
-    return value.length
-  }
   let longest = 0
-  for (const line of value.split('\n')) {
-    if (line.length > longest) {
-      longest = line.length
+  let current = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.codePointAt(i)
+    if (code === undefined) break
+    if (code > 0xffff) {
+      i += 1
     }
+    if (code === 0x0a) {
+      if (current > longest) {
+        longest = current
+      }
+      current = 0
+      continue
+    }
+    if (code === 0x0d) {
+      continue
+    }
+    current += isWideDisplayCodePoint(code) ? 2 : 1
   }
-  return longest
+  return current > longest ? current : longest
+}
+
+function isWideDisplayCodePoint(code: number): boolean {
+  return (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0x303e) ||
+    (code >= 0x3040 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe19) ||
+    (code >= 0xfe30 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6) ||
+    (code >= 0x1f300 && code <= 0x1faff) ||
+    (code >= 0x20000 && code <= 0x3fffd)
+  )
 }
 
 function resolveArchiveRelativePath(baseDir: string, target: string): string | null {

@@ -64,6 +64,27 @@
     color: inherit;
   }
 
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-subtitle,
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-bullet-dot {
+    opacity: 0.78;
+  }
+
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-table th,
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-table td {
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
+    color: inherit;
+  }
+
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-table th {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+
+  .kumi-slides-canvas[data-custom-bg] .kumi-slides-notice {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
+    color: inherit;
+  }
+
   .kumi-slides-canvas[data-spatial] {
     display: block;
     overflow: hidden;
@@ -123,9 +144,9 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
-    gap: 6px;
-    padding: 6px 10px;
-    overflow: hidden;
+    gap: 4px;
+    padding: 3px 6px;
+    overflow: visible;
     box-sizing: border-box;
   }
 
@@ -532,6 +553,12 @@
     padding: 0 1px;
   }
 
+  .kumi-slides-highlight[data-active] {
+    background-color: rgb(249 115 22 / 72%);
+    color: #181a1f;
+    outline: 1.5px solid rgb(249 115 22);
+  }
+
   /* Full-viewport distraction-free presentation overlay (matching codex PptxPresentationOverlay) */
   .kumi-slides-presentation-overlay {
     position: fixed;
@@ -541,6 +568,7 @@
     align-items: center;
     justify-content: center;
     background-color: #000000;
+    overscroll-behavior: contain;
     outline: none;
     user-select: none;
     cursor: pointer;

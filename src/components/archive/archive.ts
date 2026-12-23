@@ -120,8 +120,7 @@ export async function readArchiveIndex(
   try {
     const entries: ArchiveEntrySummary[] = []
     let entryCount = 0
-    let totalUncompressedBytes = 0
-    let totalCompressedBytes = 0
+    let declaredUncompressedBytes = 0
 
     try {
       for await (const entry of reader.getEntriesGenerator({ signal })) {
@@ -141,10 +140,9 @@ export async function readArchiveIndex(
         }
 
         if (!entry.directory) {
-          totalUncompressedBytes += entry.uncompressedSize
-          totalCompressedBytes += entry.compressedSize
+          declaredUncompressedBytes += entry.uncompressedSize
 
-          if (totalUncompressedBytes > maxUncompressedBytes) {
+          if (declaredUncompressedBytes > maxUncompressedBytes) {
             throw new ArchiveError(
               'MAX_BYTES_EXCEEDED',
               `Archive exceeds maximum allowed uncompressed size (${maxUncompressedBytes} bytes).`
@@ -184,6 +182,12 @@ export async function readArchiveIndex(
     }
 
     const { tree, totalFiles, totalFolders } = buildArchiveTree(entries)
+    let totalUncompressedBytes = 0
+    let totalCompressedBytes = 0
+    for (const node of tree) {
+      totalUncompressedBytes += node.uncompressedSize
+      totalCompressedBytes += node.compressedSize
+    }
 
     return {
       entries,

@@ -111,6 +111,7 @@ const WHEEL_ZOOM_STEP = 0.1
 const MAX_COPY_CELLS = 10_000
 const MAX_SUM_CELLS = 50_000
 const COPIED_NOTICE_MS = 1800
+const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
 const EMPTY_CELL_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map()
 const EMPTY_NUMERIC_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, number>> = new Map()
@@ -697,18 +698,23 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     ]
   )
 
+  const scrollToCellRef = useRef(scrollToCell)
+  useIsomorphicLayoutEffect(() => {
+    scrollToCellRef.current = scrollToCell
+  }, [scrollToCell])
+
   useEffect(() => {
     if (activeHit) {
       const hitMerge = mergeIndex.cellToMergeMap.get(`${activeHit.rowIndex}:${activeHit.colIndex}`)
       const targetRow = hitMerge ? hitMerge.startRow : activeHit.rowIndex
       const targetCol = hitMerge ? hitMerge.startCol : activeHit.colIndex
-      scrollToCell(targetRow, targetCol)
+      scrollToCellRef.current(targetRow, targetCol)
       setSelection({
         anchor: { row: targetRow, col: targetCol },
         focus: { row: targetRow, col: targetCol }
       })
     }
-  }, [activeHit, mergeIndex.cellToMergeMap, scrollToCell])
+  }, [activeHit, mergeIndex.cellToMergeMap])
 
   const handleNextMatch = useCallback(() => {
     if (findHits.length === 0) return
@@ -1615,8 +1621,17 @@ function parseSpreadsheetInWorker(
 
     let worker: Worker
     try {
-      worker =
-        typeof workerSrc === 'function' ? workerSrc() : new Worker(workerSrc, { type: 'module' })
+      if (typeof workerSrc === 'function') {
+        worker = workerSrc()
+      } else {
+        const trimmed = workerSrc.trim()
+        if (trimmed.length === 0 || UNSAFE_WORKER_SCHEME_RE.test(trimmed)) {
+          throw new Error(
+            `Invalid spreadsheet "workerSrc" scheme ("${trimmed}"): provide a local worker URL or "() => Worker" factory.`
+          )
+        }
+        worker = new Worker(trimmed, { type: 'module' })
+      }
     } catch (err: unknown) {
       // Why: Convert Worker construction failures (e.g. invalid URL or CSP block) into rejected promise for error state.
       reject(err instanceof Error ? err : new Error(String(err)))

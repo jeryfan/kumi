@@ -81,12 +81,87 @@
     margin: 0 0 0.7em;
   }
 
+  .kumi-notebook-markdown a,
+  .kumi-notebook-output-html a {
+    color: var(--kumi-info);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--kumi-info) 45%, transparent);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 120ms ease;
+  }
+
+  .kumi-notebook-markdown a:hover,
+  .kumi-notebook-output-html a:hover {
+    text-decoration-color: var(--kumi-info);
+  }
+
   .kumi-notebook-markdown code {
     padding: 0.14em 0.36em;
     border-radius: 4px;
     background-color: var(--kumi-surface-hover);
     font-family: var(--kumi-font-mono);
     font-size: 0.86em;
+  }
+
+  .kumi-notebook-markdown pre {
+    margin: 0 0 0.9em;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 75%, var(--kumi-bg));
+    overflow-x: auto;
+  }
+
+  .kumi-notebook-markdown pre code {
+    padding: 0;
+    background: transparent;
+    font-size: 12.5px;
+    line-height: 1.58;
+  }
+
+  .kumi-notebook-markdown blockquote {
+    margin: 0 0 0.85em;
+    padding: 2px 12px;
+    border-inline-start: 2.5px solid var(--kumi-border-strong);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-notebook-markdown ul,
+  .kumi-notebook-markdown ol {
+    margin: 0 0 0.85em;
+    padding-inline-start: 1.5em;
+  }
+
+  .kumi-notebook-markdown li + li {
+    margin-top: 0.2em;
+  }
+
+  .kumi-notebook-markdown hr {
+    margin: 1.2em 0;
+    border: 0;
+    border-top: 1px solid var(--kumi-border);
+  }
+
+  .kumi-notebook-markdown table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
+    margin: 0 0 0.9em;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+
+  .kumi-notebook-markdown th,
+  .kumi-notebook-markdown td {
+    padding: 6px 10px;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
+    text-align: start;
+  }
+
+  .kumi-notebook-markdown th {
+    background-color: var(--kumi-surface-subtle);
+    font-weight: 600;
   }
 
   .kumi-notebook-markdown-plain {
@@ -185,8 +260,20 @@
     border-radius: var(--kumi-radius-sm);
   }
 
+  [data-theme='dark'] .kumi-notebook-output-img,
+  .dark .kumi-notebook-output-img {
+    background-color: #ffffff;
+    padding: 6px;
+  }
+
+  [data-theme='light'] .kumi-notebook-output-img {
+    background-color: transparent;
+    padding: 0;
+  }
+
   .kumi-notebook-output-html {
     overflow-x: auto;
+    color: var(--kumi-fg);
   }
 
   .kumi-notebook-output-html table {

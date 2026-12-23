@@ -43,7 +43,7 @@ interface PointerPoint {
   readonly y: number
 }
 
-const DEFAULT_MIN_ZOOM = 0.25
+const DEFAULT_MIN_ZOOM = 0.1
 const DEFAULT_MAX_ZOOM = 5
 const WHEEL_ZOOM_STEP = 0.12
 const AUTO_RECENTER_ZOOM_THRESHOLD = 1.02
@@ -129,12 +129,30 @@ export function ZoomableStage({
     }
   }, [fitRequestKey])
 
-  // Auto-recenter whenever zoom drops to <= 1.02 (prevents trapped off-center state when zooming out).
+  // Auto-recenter pan only when the scaled content fits completely within the viewport (prevents trapped off-center state without breaking panning on oversized images).
   useEffect(() => {
-    if (currentZoom <= AUTO_RECENTER_ZOOM_THRESHOLD) {
+    const viewport = viewportRef.current
+    const content = contentRef.current
+    const viewportWidth = viewport ? viewport.clientWidth : 0
+    const viewportHeight = viewport ? viewport.clientHeight : 0
+    const naturalWidth = content ? content.offsetWidth : 0
+    const naturalHeight = content ? content.offsetHeight : 0
+
+    let shouldRecenter = false
+    if (viewportWidth > 0 && viewportHeight > 0 && naturalWidth > 0 && naturalHeight > 0) {
+      const normalizedRotation = ((rotation % 360) + 360) % 360
+      const swapped = normalizedRotation === 90 || normalizedRotation === 270
+      const scaledWidth = (swapped ? naturalHeight : naturalWidth) * currentZoom
+      const scaledHeight = (swapped ? naturalWidth : naturalHeight) * currentZoom
+      shouldRecenter = scaledWidth <= viewportWidth + 1 && scaledHeight <= viewportHeight + 1
+    } else {
+      shouldRecenter = currentZoom <= AUTO_RECENTER_ZOOM_THRESHOLD
+    }
+
+    if (shouldRecenter) {
       setPan((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }))
     }
-  }, [currentZoom])
+  }, [currentZoom, rotation])
 
   // Clear in-flight pointer gestures if pannable turns off (e.g. SlidesViewer zooming back to <= 1.02).
   useEffect(() => {
@@ -354,6 +372,18 @@ export function ZoomableStage({
 
   const releasePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     activePointersRef.current.delete(event.pointerId)
+    if (
+      typeof event.currentTarget.hasPointerCapture === 'function' &&
+      typeof event.currentTarget.releasePointerCapture === 'function'
+    ) {
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+      } catch {
+        // Why: Pointer capture may already have been released before pointerup or lostpointercapture fires.
+      }
+    }
     if (activePointersRef.current.size !== 2) {
       pinchOriginRef.current = null
     }
@@ -364,12 +394,15 @@ export function ZoomableStage({
   }, [])
 
   const handleDoubleClick = useCallback(() => {
+    if (!pannable) {
+      return
+    }
     setPan({ x: 0, y: 0 })
     clearFitMode()
     if (currentZoom !== 1) {
       commitZoom(1)
     }
-  }, [clearFitMode, commitZoom, currentZoom])
+  }, [clearFitMode, commitZoom, currentZoom, pannable])
 
   return (
     <div
@@ -387,6 +420,7 @@ export function ZoomableStage({
       onPointerMove={handlePointerMove}
       onPointerUp={releasePointer}
       onPointerCancel={releasePointer}
+      onLostPointerCapture={releasePointer}
       onDoubleClick={handleDoubleClick}
     >
       <div

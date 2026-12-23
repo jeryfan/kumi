@@ -21,24 +21,29 @@
     padding: 16px;
   }
 
-  .kumi-docx-zoom-stage {
-    overflow: visible;
-    align-items: flex-start;
-    justify-content: flex-start;
-    width: max-content;
-    min-width: 100%;
-    cursor: auto;
-    user-select: text;
-    touch-action: auto;
-  }
-
-  .kumi-docx-zoom-stage .kumi-zoom-canvas {
+  .kumi-docx-zoom-sizer {
+    position: relative;
     margin-inline: auto;
-    transform-origin: top left;
   }
 
-  [dir='rtl'] .kumi-docx-zoom-stage .kumi-zoom-canvas {
-    transform-origin: top right;
+  .kumi-docx-zoom-sizer[data-sized] {
+    overflow: hidden;
+  }
+
+  .kumi-docx-zoom-scale {
+    width: max-content;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  .kumi-docx-zoom-sizer[data-sized] > .kumi-docx-zoom-scale {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+  }
+
+  .kumi-docx-zoom-scale:dir(rtl) {
+    transform-origin: 100% 0;
   }
 
   .kumi-docx-shadow-host {

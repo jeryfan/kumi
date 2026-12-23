@@ -57,6 +57,8 @@ export function sanitizeMermaidId(rawId: string): string {
   return `kumi-mermaid-${cleaned || 'diagram'}`
 }
 
+const SVG_VOID_DROP_TAGS = new Set(['base', 'meta', 'link', 'embed', 'frame'])
+
 const SVG_DROP_BODY_TAGS = new Set([
   'script',
   'use',
@@ -68,14 +70,10 @@ const SVG_DROP_BODY_TAGS = new Set([
   'listener',
   'iframe',
   'object',
-  'embed',
   'form',
   'applet',
   'audio',
   'video',
-  'meta',
-  'link',
-  'base',
   'noscript',
   'template',
   'xmp',
@@ -160,6 +158,10 @@ const SVG_NAMED_ENTITIES: Readonly<Record<string, string>> = {
   quot: '"',
   apos: "'",
   colon: ':',
+  commat: '@',
+  semi: ';',
+  sol: '/',
+  bsol: '\\',
   lpar: '(',
   rpar: ')'
 }
@@ -172,6 +174,7 @@ const SVG_FUNCIRI_ATTRS = new Set([
   'filter',
   'clip-path',
   'mask',
+  'marker',
   'marker-start',
   'marker-mid',
   'marker-end',
@@ -241,6 +244,11 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
 
     const { rawName, tagName, isClosing, selfClosing, attrs, endIndex } = parsed
     pos = endIndex
+
+    // HTML5 void dangerous tags (<meta>, <link>, <base>, <embed>, <frame>) have no closing tag; drop without pushing dropStack.
+    if (SVG_VOID_DROP_TAGS.has(tagName)) {
+      continue
+    }
 
     if (dropStack.length > 0) {
       if (!isClosing && !selfClosing && SVG_DROP_BODY_TAGS.has(tagName)) {
@@ -413,20 +421,9 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   )
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [themeRevision, setThemeRevision] = useState(0)
-  const sourceVersionRef = useRef<{
-    source: ViewerRenderContext['resolvedSource']
-    version: number
-  }>({ source: resolvedSource, version: 0 })
-  if (sourceVersionRef.current.source !== resolvedSource) {
-    sourceVersionRef.current = {
-      source: resolvedSource,
-      version: sourceVersionRef.current.version + 1
-    }
-  }
-  const sourceVersion = sourceVersionRef.current.version
-
   const [state, setState] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
+    readonly sourceVersion: number
     readonly theme: MermaidThemeOption
     readonly status: 'loading' | 'ready' | 'error'
     readonly code: string
@@ -434,6 +431,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     readonly error?: Error
   }>({
     source: resolvedSource,
+    sourceVersion: 0,
     theme: themeOption,
     status: 'loading',
     code: resolvedSource.kind === 'text' ? resolvedSource.text : '',
@@ -469,13 +467,15 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     let active = true
 
     setState((prev) => {
-      const canReuseSvg =
-        prev.source === resolvedSource && prev.theme === themeOption && prev.svg.length > 0
+      const sameSource = prev.source === resolvedSource
+      const nextVersion = sameSource ? prev.sourceVersion : prev.sourceVersion + 1
+      const canReuseSvg = sameSource && prev.theme === themeOption && prev.svg.length > 0
       if (canReuseSvg) {
         return prev
       }
       return {
         source: resolvedSource,
+        sourceVersion: nextVersion,
         theme: themeOption,
         status: 'loading',
         code: resolvedSource.kind === 'text' ? resolvedSource.text : prev.code,
@@ -497,39 +497,47 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
         if (!active || controller.signal.aborted) {
           return ''
         }
-        initializeMermaid({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: resolvedTheme
-        })
-        const result = await renderMermaid(renderId, trimmed)
-        const clean = sanitizeMermaidSvg(result.svg, {
-          scopeSelector: `[data-mermaid-scope="${renderId}"]`
-        })
-        return normalizeMermaidSvgDimensions(clean)
+        try {
+          initializeMermaid({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            theme: resolvedTheme
+          })
+          const result = await renderMermaid(renderId, trimmed)
+          const clean = sanitizeMermaidSvg(result.svg, {
+            scopeSelector: `[data-mermaid-scope="${renderId}"]`
+          })
+          return normalizeMermaidSvgDimensions(clean)
+        } finally {
+          if (typeof document !== 'undefined') {
+            document.getElementById(`d${renderId}`)?.remove()
+          }
+        }
       })
 
       if (!active || controller.signal.aborted) return
-      setState({
+      setState((prev) => ({
         source: resolvedSource,
+        sourceVersion: prev.source === resolvedSource ? prev.sourceVersion : prev.sourceVersion + 1,
         theme: themeOption,
         status: 'ready',
         code,
         svg: sanitizedSvg
-      })
+      }))
     }
 
     run().catch((err: unknown) => {
       if (!active || controller.signal.aborted || isAbortError(err)) return
       const error = err instanceof Error ? err : new Error(String(err))
-      setState({
+      setState((prev) => ({
         source: resolvedSource,
+        sourceVersion: prev.source === resolvedSource ? prev.sourceVersion : prev.sourceVersion + 1,
         theme: themeOption,
         status: 'error',
         code: resolvedSource.kind === 'text' ? resolvedSource.text : '',
         svg: '',
         error
-      })
+      }))
     })
 
     return () => {
@@ -541,6 +549,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   const isCurrent = state.source === resolvedSource && state.theme === themeOption
   const status = isCurrent ? state.status : 'loading'
   const error = isCurrent ? state.error : undefined
+  const sourceVersion = state.sourceVersion
 
   useViewerStatus(status, error)
 
@@ -703,12 +712,18 @@ function resolveMermaidTheme(
     return option
   }
   if (element) {
-    const scoped = element.closest('[data-theme]')
+    const scoped = element.closest('[data-theme], .dark')
     if (scoped) {
-      return scoped.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
-    }
-    if (element.closest('.dark') !== null) {
-      return 'dark'
+      const dataTheme = scoped.getAttribute('data-theme')
+      if (dataTheme === 'dark') {
+        return 'dark'
+      }
+      if (dataTheme !== null && dataTheme !== '') {
+        return 'default'
+      }
+      if (scoped.classList.contains('dark')) {
+        return 'dark'
+      }
     }
   }
   return 'default'
@@ -763,11 +778,11 @@ function filterSvgAttributes(attrs: readonly ScannedSvgAttr[]): string[] {
 }
 
 function sanitizeSvgCss(css: string): string {
-  // Strip comments, decode escapes, and remove tag-like sequences so foreign-content <style> elements can never break out.
-  let cleaned = css
+  // Decode HTML entities, strip comments/escapes, and remove tag-like sequences so foreign-content <style> elements cannot smuggle CSS/XSS.
+  let cleaned = decodeSvgEntitiesRepeated(css)
   for (let pass = 0; pass < 4; pass += 1) {
     const prev = cleaned
-    cleaned = cleaned
+    cleaned = decodeSvgEntitiesRepeated(cleaned)
       .replace(CSS_COMMENT_RE, '')
       .replace(CSS_HEX_ESCAPE_RE, (_full, hex: string) =>
         safeSvgCodePoint(Number.parseInt(hex, 16), '')

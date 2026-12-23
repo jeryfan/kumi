@@ -57,9 +57,21 @@ function OutlineList({
                     onToggleCollapse(item.id)
                   }}
                 >
-                  {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                  {isCollapsed ? (
+                    <ChevronRight
+                      size={13}
+                      className={cx(!unstyled && 'kumi-outline-chevron-collapsed') || undefined}
+                    />
+                  ) : (
+                    <ChevronDown size={13} />
+                  )}
                 </button>
-              ) : null}
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-outline-chevron-spacer') || undefined}
+                />
+              )}
               <button
                 type="button"
                 aria-current={isActive ? 'location' : undefined}
