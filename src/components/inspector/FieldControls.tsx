@@ -1,0 +1,831 @@
+'use client'
+// Internal field control renderers for PropertyInspector (private to src/components/inspector).
+import { ChevronDown, Plus, X } from 'lucide-react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { DropdownMenuAdapter } from '../../adapters/DropdownMenu.js'
+import type { AdapterMenuItem } from '../../adapters/menuTypes.js'
+import { cx } from '../../utils/index.js'
+import type { InspectorField, InspectorKvEntry, InspectorLabels, InspectorValues } from './types.js'
+import {
+  clampInspectorNumber,
+  DEFAULT_COLOR_SWATCHES,
+  formatReadonlyValue,
+  isValidHexColor,
+  normalizeHexColor,
+  readKvEntries,
+  readStringArray
+} from './utils.js'
+
+export interface FieldControlProps {
+  readonly controlId: string
+  readonly labelId: string
+  readonly describedBy?: string
+  readonly field: InspectorField
+  readonly value: unknown
+  readonly values: InspectorValues
+  readonly invalid: boolean
+  readonly disabled: boolean
+  readonly readOnly: boolean
+  readonly modified: boolean
+  readonly unstyled: boolean
+  readonly labels: InspectorLabels
+  readonly onChange: (nextValue: unknown) => void
+  readonly onReset: () => void
+  readonly onFocus: () => void
+  readonly onBlur: () => void
+}
+
+export function InspectorFieldControl(props: FieldControlProps): ReactNode {
+  const { field } = props
+  switch (field.kind) {
+    case 'text':
+      return <TextControl {...props} />
+    case 'textarea':
+    case 'code':
+      return <TextareaControl {...props} isCode={field.kind === 'code'} />
+    case 'number':
+      return <NumberControl {...props} />
+    case 'slider':
+      return <SliderControl {...props} />
+    case 'boolean':
+      return <BooleanControl {...props} />
+    case 'select':
+      return <SelectControl {...props} />
+    case 'color':
+      return <ColorControl {...props} />
+    case 'tags':
+      return <TagsControl {...props} />
+    case 'kv':
+      return <KvControl {...props} />
+    case 'readonly':
+      return <ReadonlyControl {...props} />
+    case 'custom':
+      return field.render
+        ? field.render({
+            id: props.controlId,
+            labelId: props.labelId,
+            describedBy: props.describedBy,
+            invalid: props.invalid,
+            field,
+            value: props.value,
+            values: props.values,
+            disabled: props.disabled,
+            readOnly: props.readOnly,
+            modified: props.modified,
+            onChange: props.onChange,
+            onReset: props.onReset,
+            onFocus: props.onFocus,
+            onBlur: props.onBlur
+          })
+        : null
+  }
+}
+
+function TextControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const textValue = typeof value === 'string' ? value : value === undefined ? '' : String(value)
+  return (
+    <input
+      id={controlId}
+      type="text"
+      value={textValue}
+      placeholder={field.placeholder}
+      disabled={disabled}
+      readOnly={readOnly}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onChange={(event) => onChange(event.target.value)}
+      className={cx(!unstyled && 'kumi-inspector-input') || undefined}
+    />
+  )
+}
+
+function TextareaControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  isCode,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps & { readonly isCode: boolean }): ReactNode {
+  const textValue = typeof value === 'string' ? value : value === undefined ? '' : String(value)
+  return (
+    <textarea
+      id={controlId}
+      rows={field.rows ?? (isCode ? 4 : 3)}
+      value={textValue}
+      placeholder={field.placeholder}
+      disabled={disabled}
+      readOnly={readOnly}
+      spellCheck={isCode ? false : undefined}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onChange={(event) => onChange(event.target.value)}
+      className={
+        cx(!unstyled && 'kumi-inspector-textarea', !unstyled && isCode && 'kumi-inspector-code') ||
+        undefined
+      }
+    />
+  )
+}
+
+function NumberControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  const [draft, setDraft] = useState<string | null>(null)
+  const [syncedValue, setSyncedValue] = useState(numericValue)
+  const lastEmittedRef = useRef<number | null>(null)
+
+  // Reset local draft immediately if external value changed (e.g. Undo or Reset while focused).
+  if (!Object.is(syncedValue, numericValue)) {
+    setSyncedValue(numericValue)
+    if (lastEmittedRef.current !== numericValue) {
+      setDraft(null)
+    }
+    lastEmittedRef.current = null
+  }
+
+  const displayValue = draft ?? String(numericValue)
+
+  const emitIfChanged = (candidate: number) => {
+    const clamped = clampInspectorNumber(candidate, {
+      min: field.min,
+      max: field.max,
+      step: field.step
+    })
+    if (!Object.is(clamped, numericValue)) {
+      lastEmittedRef.current = clamped
+      onChange(clamped)
+    }
+  }
+
+  const commitText = (rawText: string) => {
+    const trimmed = rawText.trim()
+    if (trimmed !== '') {
+      const parsed = Number(trimmed)
+      if (Number.isFinite(parsed)) {
+        emitIfChanged(parsed)
+      }
+    }
+    setDraft(null)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (disabled || readOnly) return
+    if (event.key === 'Enter') {
+      if (draft !== null) commitText(draft)
+    } else if (event.key === 'Escape') {
+      if (draft !== null) {
+        event.stopPropagation()
+        setDraft(null)
+      }
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      const step = field.step ?? 1
+      const mult = event.shiftKey ? 10 : 1
+      const dir = event.key === 'ArrowUp' ? 1 : -1
+      const base = draft !== null && Number.isFinite(Number(draft)) ? Number(draft) : numericValue
+      const next = clampInspectorNumber(base + dir * step * mult, {
+        min: field.min,
+        max: field.max,
+        step
+      })
+      setDraft(String(next))
+      emitIfChanged(next)
+    }
+  }
+
+  return (
+    <div className={cx(!unstyled && 'kumi-inspector-number-wrap') || undefined}>
+      <input
+        id={controlId}
+        type="text"
+        role="spinbutton"
+        inputMode="decimal"
+        value={displayValue}
+        aria-valuenow={numericValue}
+        aria-valuemin={field.min}
+        aria-valuemax={field.max}
+        placeholder={field.placeholder}
+        disabled={disabled}
+        readOnly={readOnly}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        onFocus={() => {
+          setDraft(String(numericValue))
+          onFocus()
+        }}
+        onBlur={() => {
+          if (draft !== null) commitText(draft)
+          onBlur()
+        }}
+        onChange={(event) => {
+          const nextRaw = event.target.value
+          setDraft(nextRaw)
+          const trimmed = nextRaw.trim()
+          // Allow partial numeric typing (-, ., 1e-) without clobbering user input.
+          if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') return
+          if (/[eE][+-]?$/.test(trimmed)) return
+          const parsed = Number(trimmed)
+          if (!Number.isFinite(parsed)) return
+          const withinMin = field.min === undefined || parsed >= field.min
+          const withinMax = field.max === undefined || parsed <= field.max
+          if (withinMin && withinMax) {
+            emitIfChanged(parsed)
+          }
+        }}
+        onKeyDown={handleKeyDown}
+        className={
+          cx(
+            !unstyled && 'kumi-inspector-input',
+            !unstyled && 'kumi-inspector-number-input',
+            !unstyled && Boolean(field.unit) && 'kumi-inspector-number-has-unit'
+          ) || undefined
+        }
+      />
+      {field.unit ? (
+        <span className={cx(!unstyled && 'kumi-inspector-unit') || undefined} aria-hidden="true">
+          {field.unit}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function SliderControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const min = field.min ?? 0
+  const max = field.max ?? 100
+  const step = field.step ?? 1
+  const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : min
+  const clamped = clampInspectorNumber(numericValue, { min, max, step })
+  const span = max - min
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((clamped - min) / span) * 100)) : 0
+  const formatted = field.formatValue
+    ? field.formatValue(clamped)
+    : `${clamped}${field.unit ? ` ${field.unit}` : ''}`
+  const pointerActiveRef = useRef(false)
+
+  // Why: CSS custom property passes live active track fill ratio to styled range slider without inline !important.
+  const sliderStyle = { '--_kumi-slider-pct': `${pct}%` } as CSSProperties
+
+  return (
+    <div className={cx(!unstyled && 'kumi-inspector-slider-wrap') || undefined}>
+      <input
+        id={controlId}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={clamped}
+        disabled={disabled || readOnly}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        aria-valuetext={formatted}
+        style={unstyled ? undefined : sliderStyle}
+        onPointerDown={() => {
+          if (disabled || readOnly) return
+          pointerActiveRef.current = true
+          onFocus()
+        }}
+        onPointerUp={() => {
+          if (!pointerActiveRef.current) return
+          pointerActiveRef.current = false
+          onBlur()
+        }}
+        onPointerCancel={() => {
+          if (!pointerActiveRef.current) return
+          pointerActiveRef.current = false
+          onBlur()
+        }}
+        onFocus={() => {
+          if (!pointerActiveRef.current) onFocus()
+        }}
+        onBlur={() => {
+          if (!pointerActiveRef.current) onBlur()
+        }}
+        onChange={(event) => {
+          const parsed = Number(event.target.value)
+          if (Number.isFinite(parsed)) {
+            const next = clampInspectorNumber(parsed, { min, max, step })
+            if (!Object.is(next, clamped)) onChange(next)
+          }
+        }}
+        className={cx(!unstyled && 'kumi-inspector-slider') || undefined}
+      />
+      <span
+        aria-hidden="true"
+        className={cx(!unstyled && 'kumi-inspector-slider-readout') || undefined}
+      >
+        {formatted}
+      </span>
+    </div>
+  )
+}
+
+function BooleanControl({
+  controlId,
+  describedBy,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  onChange
+}: FieldControlProps): ReactNode {
+  const checked = value === true
+  const isLocked = disabled || readOnly
+  return (
+    <button
+      id={controlId}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-invalid={invalid || undefined}
+      aria-readonly={readOnly && !disabled ? 'true' : undefined}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      data-checked={checked ? 'true' : 'false'}
+      data-readonly={readOnly ? 'true' : undefined}
+      onClick={() => {
+        if (!isLocked) onChange(!checked)
+      }}
+      className={cx(!unstyled && 'kumi-inspector-switch') || undefined}
+    >
+      <span className={cx(!unstyled && 'kumi-inspector-switch-thumb') || undefined} />
+    </button>
+  )
+}
+
+function SelectControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  labels,
+  onChange
+}: FieldControlProps): ReactNode {
+  const current = typeof value === 'string' ? value : ''
+  const options = field.options ?? []
+  const activeOption = options.find((opt) => opt.value === current)
+  const displayLabel = activeOption?.label ?? (current || labels.selectPlaceholder)
+  const isLocked = disabled || readOnly
+
+  const menuItems: readonly AdapterMenuItem[] = options.map((opt) => ({
+    type: 'item',
+    id: opt.value,
+    label: opt.label,
+    shortcut: opt.description,
+    active: opt.value === current,
+    disabled: opt.disabled,
+    onSelect: () => {
+      if (!isLocked && opt.value !== current) {
+        onChange(opt.value)
+      }
+    }
+  }))
+
+  return (
+    <DropdownMenuAdapter
+      items={menuItems}
+      disabled={isLocked}
+      side="bottom"
+      align="start"
+      sideOffset={4}
+      unstyled={unstyled}
+      ariaLabel={field.label}
+      popupClassName={cx(!unstyled && 'kumi-inspector-select-popup') || undefined}
+      trigger={
+        <button
+          id={controlId}
+          type="button"
+          disabled={isLocked}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          data-placeholder={!activeOption && !current ? 'true' : undefined}
+          className={cx(!unstyled && 'kumi-inspector-select-trigger') || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-inspector-select-value') || undefined}>
+            {displayLabel}
+          </span>
+          <ChevronDown
+            size={13}
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-inspector-select-chevron') || undefined}
+          />
+        </button>
+      }
+    />
+  )
+}
+
+function ColorControl({
+  controlId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  labels,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const rawColor = typeof value === 'string' ? value : ''
+  const validHex = isValidHexColor(rawColor)
+  const pickerHex = normalizeHexColor(rawColor)
+  const swatches = field.swatches ?? DEFAULT_COLOR_SWATCHES
+  const isLocked = disabled || readOnly
+  const uniqueSwatches = swatches.filter((hex, idx) => swatches.indexOf(hex) === idx)
+
+  return (
+    <div className={cx(!unstyled && 'kumi-inspector-color-wrap') || undefined}>
+      <div className={cx(!unstyled && 'kumi-inspector-color-row') || undefined}>
+        <label
+          data-disabled={isLocked ? 'true' : undefined}
+          className={cx(!unstyled && 'kumi-inspector-color-swatch-box') || undefined}
+        >
+          <span
+            className={cx(!unstyled && 'kumi-inspector-color-preview') || undefined}
+            style={{ backgroundColor: validHex ? rawColor : pickerHex }}
+          />
+          <input
+            type="color"
+            value={pickerHex}
+            disabled={isLocked}
+            aria-label={labels.colorPickerLabel(field.label)}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onChange={(event) => onChange(event.target.value)}
+            className={cx(!unstyled && 'kumi-inspector-color-native') || undefined}
+          />
+        </label>
+        <input
+          id={controlId}
+          type="text"
+          value={rawColor}
+          placeholder={field.placeholder ?? '#4b718a'}
+          disabled={disabled}
+          readOnly={readOnly}
+          spellCheck={false}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          onChange={(event) => onChange(event.target.value)}
+          className={
+            cx(!unstyled && 'kumi-inspector-input', !unstyled && 'kumi-inspector-color-text') ||
+            undefined
+          }
+        />
+      </div>
+      {uniqueSwatches.length > 0 && !isLocked ? (
+        <div className={cx(!unstyled && 'kumi-inspector-swatches') || undefined}>
+          {uniqueSwatches.map((hex) => {
+            const normalizedHex = normalizeHexColor(hex, hex)
+            const isSelected = validHex && normalizeHexColor(rawColor, '') === normalizedHex
+            return (
+              <button
+                key={hex}
+                type="button"
+                aria-label={hex}
+                aria-pressed={isSelected}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={() => {
+                  if (!isSelected) onChange(hex)
+                }}
+                style={{ backgroundColor: hex }}
+                className={cx(!unstyled && 'kumi-inspector-swatch-btn') || undefined}
+              />
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function TagsControl({
+  controlId,
+  labelId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  labels,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const tags = readStringArray(value)
+  const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const isLocked = disabled || readOnly
+
+  const commitTokens = (raw: string) => {
+    const parts = raw
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+    if (parts.length === 0) {
+      setDraft('')
+      return
+    }
+    const next = [...tags]
+    let changed = false
+    for (const part of parts) {
+      if (!next.includes(part)) {
+        next.push(part)
+        changed = true
+      }
+    }
+    if (changed) onChange(next)
+    setDraft('')
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isLocked) return
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault()
+      commitTokens(draft)
+    } else if (event.key === 'Backspace' && draft === '' && tags.length > 0) {
+      event.preventDefault()
+      onChange(tags.slice(0, -1))
+    }
+  }
+
+  return (
+    <div
+      role={isLocked ? 'group' : undefined}
+      aria-labelledby={isLocked ? labelId : undefined}
+      aria-describedby={isLocked ? describedBy : undefined}
+      data-invalid={invalid ? 'true' : undefined}
+      data-disabled={disabled ? 'true' : undefined}
+      data-readonly={readOnly ? 'true' : undefined}
+      onClick={(event) => {
+        if (!isLocked && event.target === event.currentTarget) {
+          inputRef.current?.focus()
+        }
+      }}
+      className={cx(!unstyled && 'kumi-inspector-tags') || undefined}
+    >
+      {tags.map((tag, index) => (
+        <span
+          key={`${tag}-${index}`}
+          className={cx(!unstyled && 'kumi-inspector-tag') || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-inspector-tag-text') || undefined}>{tag}</span>
+          {!isLocked ? (
+            <button
+              type="button"
+              aria-label={labels.removeTag(tag)}
+              onClick={() => {
+                onChange(tags.filter((_, idx) => idx !== index))
+                inputRef.current?.focus()
+              }}
+              className={cx(!unstyled && 'kumi-inspector-tag-remove') || undefined}
+            >
+              <X size={11} aria-hidden="true" />
+            </button>
+          ) : null}
+        </span>
+      ))}
+      {!isLocked ? (
+        <input
+          ref={inputRef}
+          id={controlId}
+          type="text"
+          value={draft}
+          placeholder={field.placeholder ?? labels.addTagPlaceholder}
+          disabled={disabled}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          onFocus={onFocus}
+          onBlur={() => {
+            if (draft.trim()) commitTokens(draft)
+            onBlur()
+          }}
+          onChange={(event) => {
+            const nextVal = event.target.value
+            if (nextVal.includes(',')) {
+              const segments = nextVal.split(',')
+              const trailing = segments.pop() ?? ''
+              commitTokens(segments.join(','))
+              setDraft(trailing)
+            } else {
+              setDraft(nextVal)
+            }
+          }}
+          onKeyDown={handleKeyDown}
+          className={cx(!unstyled && 'kumi-inspector-tags-input') || undefined}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function KvControl({
+  labelId,
+  describedBy,
+  field,
+  value,
+  invalid,
+  disabled,
+  readOnly,
+  unstyled,
+  labels,
+  onChange,
+  onFocus,
+  onBlur
+}: FieldControlProps): ReactNode {
+  const entries = readKvEntries(value)
+  const isLocked = disabled || readOnly
+  const groupRef = useRef<HTMLDivElement | null>(null)
+  const addBtnRef = useRef<HTMLButtonElement | null>(null)
+  const nextRowIdRef = useRef(0)
+  const rowIdsRef = useRef<number[]>([])
+
+  // Reconcile stable row IDs with current entries length without mutating existing IDs.
+  while (rowIdsRef.current.length < entries.length) {
+    rowIdsRef.current.push(nextRowIdRef.current)
+    nextRowIdRef.current += 1
+  }
+  if (rowIdsRef.current.length > entries.length) {
+    rowIdsRef.current.length = entries.length
+  }
+
+  const updateEntry = (index: number, patch: Partial<InspectorKvEntry>) => {
+    const next = entries.map((entry, idx) => (idx === index ? { ...entry, ...patch } : entry))
+    onChange(next)
+  }
+
+  const handleRemove = (index: number) => {
+    rowIdsRef.current.splice(index, 1)
+    const next = entries.filter((_, idx) => idx !== index)
+    onChange(next)
+    queueMicrotask(() => {
+      const inputs = groupRef.current?.querySelectorAll<HTMLInputElement>(
+        'input[data-kv-key="true"]'
+      )
+      if (inputs && inputs.length > 0) {
+        const targetIndex = Math.min(index, inputs.length - 1)
+        inputs[targetIndex]?.focus()
+      } else {
+        addBtnRef.current?.focus()
+      }
+    })
+  }
+
+  const handleAdd = () => {
+    rowIdsRef.current.push(nextRowIdRef.current)
+    nextRowIdRef.current += 1
+    onChange([...entries, { key: '', value: '' }])
+  }
+
+  return (
+    <div
+      ref={groupRef}
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      className={cx(!unstyled && 'kumi-inspector-kv') || undefined}
+    >
+      {entries.map((entry, index) => (
+        <div
+          key={rowIdsRef.current[index] ?? index}
+          className={cx(!unstyled && 'kumi-inspector-kv-row') || undefined}
+        >
+          <input
+            type="text"
+            data-kv-key="true"
+            value={entry.key}
+            placeholder={field.keyPlaceholder ?? labels.keyPlaceholder}
+            disabled={disabled}
+            readOnly={readOnly}
+            spellCheck={false}
+            aria-label={labels.kvKeyLabel(field.label, index)}
+            aria-invalid={invalid || undefined}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onChange={(event) => updateEntry(index, { key: event.target.value })}
+            className={
+              cx(!unstyled && 'kumi-inspector-input', !unstyled && 'kumi-inspector-kv-key') ||
+              undefined
+            }
+          />
+          <input
+            type="text"
+            value={entry.value}
+            placeholder={field.valuePlaceholder ?? labels.valuePlaceholder}
+            disabled={disabled}
+            readOnly={readOnly}
+            spellCheck={false}
+            aria-label={labels.kvValueLabel(field.label, index)}
+            aria-invalid={invalid || undefined}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onChange={(event) => updateEntry(index, { value: event.target.value })}
+            className={
+              cx(!unstyled && 'kumi-inspector-input', !unstyled && 'kumi-inspector-kv-value') ||
+              undefined
+            }
+          />
+          {!isLocked ? (
+            <button
+              type="button"
+              aria-label={labels.removeKvPair(index)}
+              onClick={() => handleRemove(index)}
+              className={cx(!unstyled && 'kumi-inspector-kv-remove') || undefined}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {!isLocked ? (
+        <button
+          ref={addBtnRef}
+          type="button"
+          onClick={handleAdd}
+          className={cx(!unstyled && 'kumi-inspector-kv-add') || undefined}
+        >
+          <Plus size={12} aria-hidden="true" />
+          <span>{labels.addKvPair}</span>
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function ReadonlyControl({
+  controlId,
+  labelId,
+  describedBy,
+  field,
+  value,
+  unstyled
+}: FieldControlProps): ReactNode {
+  const formatted = field.formatValue ? field.formatValue(value) : formatReadonlyValue(value)
+  return (
+    <span
+      id={controlId}
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      className={cx(!unstyled && 'kumi-inspector-readonly') || undefined}
+    >
+      {formatted}
+    </span>
+  )
+}

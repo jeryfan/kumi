@@ -82,6 +82,7 @@ export const COMPONENT_DOMAINS = new Map([
   ['canvas', 'editors'],
   ['data-grid', 'editors'],
   ['kanban', 'editors'],
+  ['inspector', 'editors'],
   ['ai', 'ai']
 ])
 

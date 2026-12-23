@@ -178,6 +178,11 @@
       "import": "./dist/components/kanban/index.js"
     },
     "./kanban.css": "./src/components/kanban/kanban.css",
+    "./inspector": {
+      "types": "./dist/components/inspector/index.d.ts",
+      "import": "./dist/components/inspector/index.js"
+    },
+    "./inspector.css": "./src/components/inspector/inspector.css",
     "./ai": {
       "types": "./dist/components/ai/index.d.ts",
       "import": "./dist/components/ai/index.js"

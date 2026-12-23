@@ -21,4 +21,5 @@
 @import './components/canvas/canvas.css';
 @import './components/data-grid/data-grid.css';
 @import './components/kanban/kanban.css';
+@import './components/inspector/inspector.css';
 @import './components/ai/ai.css';

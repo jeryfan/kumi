@@ -75,6 +75,7 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/canvas',
   '@jeryfan/kumi/data-grid',
   '@jeryfan/kumi/kanban',
+  '@jeryfan/kumi/inspector',
   '@jeryfan/kumi/ai'
 ]
 

@@ -1,0 +1,396 @@
+// Unit tests for PropertyInspector (@jeryfan/kumi/inspector).
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import { PropertyInspector } from './PropertyInspector.js'
+import type { InspectorSection, InspectorValues } from './types.js'
+
+afterEach(cleanup)
+
+const SAMPLE_SECTIONS: readonly InspectorSection[] = [
+  {
+    id: 'general',
+    title: 'General',
+    description: 'Core model and response settings',
+    fields: [
+      {
+        key: 'title',
+        label: 'Title',
+        kind: 'text',
+        defaultValue: 'LLM Synthesizer',
+        validate: (value) =>
+          typeof value === 'string' && value.trim().length === 0 ? 'Title is required' : null
+      },
+      {
+        key: 'model',
+        label: 'Model',
+        kind: 'select',
+        defaultValue: 'claude-sonnet-4',
+        options: [
+          { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', description: 'Balanced' },
+          { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', description: 'Reasoning' },
+          { value: 'gpt-4.1', label: 'GPT-4.1' }
+        ]
+      },
+      {
+        key: 'temperature',
+        label: 'Temperature',
+        kind: 'slider',
+        min: 0,
+        max: 1,
+        step: 0.1,
+        defaultValue: 0.2
+      },
+      {
+        key: 'stream',
+        label: 'Stream output',
+        kind: 'boolean',
+        defaultValue: true
+      }
+    ]
+  },
+  {
+    id: 'advanced',
+    title: 'Advanced',
+    defaultCollapsed: true,
+    fields: [
+      {
+        key: 'timeoutMs',
+        label: 'Timeout',
+        kind: 'number',
+        min: 500,
+        max: 30000,
+        step: 100,
+        unit: 'ms',
+        defaultValue: 4000
+      },
+      {
+        key: 'fields',
+        label: 'Input fields',
+        kind: 'tags',
+        defaultValue: ['user_query', 'locale']
+      },
+      {
+        key: 'headers',
+        label: 'Headers',
+        kind: 'kv',
+        defaultValue: [
+          { key: 'X-Trace', value: 'enabled' },
+          { key: 'X-Env', value: 'prod' },
+          { key: 'X-Region', value: 'us-east' }
+        ]
+      },
+      {
+        key: 'accent',
+        label: 'Accent',
+        kind: 'color',
+        defaultValue: '#4b718a'
+      },
+      {
+        key: 'debugSecret',
+        label: 'Debug secret',
+        kind: 'text',
+        hidden: (values) => values.stream !== false
+      },
+      {
+        key: 'nodeId',
+        label: 'Node ID',
+        kind: 'readonly',
+        defaultValue: 'node-llm'
+      }
+    ]
+  }
+]
+
+function ControlledInspectorHarness() {
+  const [values, setValues] = useState<InspectorValues>({
+    title: 'LLM Synthesizer',
+    model: 'claude-sonnet-4',
+    temperature: 0.2,
+    stream: true,
+    timeoutMs: 4000,
+    fields: ['user_query', 'locale'],
+    headers: [
+      { key: 'X-Trace', value: 'enabled' },
+      { key: 'X-Env', value: 'prod' },
+      { key: 'X-Region', value: 'us-east' }
+    ],
+    accent: '#4b718a',
+    nodeId: 'node-llm'
+  })
+
+  return (
+    <KumiProvider>
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        values={values}
+        onChange={(next) => setValues(next)}
+      />
+    </KumiProvider>
+  )
+}
+
+function ExternalUndoNumberHarness() {
+  const [timeoutMs, setTimeoutMs] = useState(4000)
+  const onChange = vi.fn((next: Record<string, unknown>) => {
+    if (typeof next.timeoutMs === 'number') setTimeoutMs(next.timeoutMs)
+  })
+  return (
+    <div>
+      <button type="button" onClick={() => setTimeoutMs(2000)}>
+        External Undo
+      </button>
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        defaultCollapsedSections={[]}
+        values={{ timeoutMs }}
+        onChange={onChange}
+      />
+    </div>
+  )
+}
+
+describe('PropertyInspector', () => {
+  it('renders standalone without KumiProvider, displays section description, and retains focus on single reset', () => {
+    const handleChange = vi.fn()
+    render(<PropertyInspector sections={SAMPLE_SECTIONS} onChange={handleChange} />)
+
+    const region = screen.getByRole('region', { name: 'Property inspector' })
+    expect(region.getAttribute('data-kumi-scope')).toBe('')
+    expect(screen.getByText('Core model and response settings')).toBeTruthy()
+
+    const advancedBtn = screen.getByRole('button', { name: 'Advanced' })
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(advancedBtn.getAttribute('aria-controls')).toBeNull()
+
+    const titleInput = screen.getByLabelText('Title')
+    fireEvent.change(titleInput, { target: { value: 'Router Node' } })
+
+    expect(handleChange).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Router Node' }),
+      expect.objectContaining({ key: 'title', value: 'Router Node', source: 'edit' })
+    )
+    expect(screen.getByText('1 modified')).toBeTruthy()
+
+    // Reset single field restores value and transfers focus back to Title input (never document.body)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Title to default' }))
+    expect(titleInput).toHaveProperty('value', 'LLM Synthesizer')
+    expect(screen.queryByText('1 modified')).toBeNull()
+    expect(document.activeElement).toBe(titleInput)
+  })
+
+  it('supports controlled edits, Reset All batch detail via onChange, and retains focus on Reset All', () => {
+    render(<ControlledInspectorHarness />)
+
+    const streamSwitch = screen.getByRole('switch', { name: 'Stream output' })
+    expect(streamSwitch.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(streamSwitch)
+    expect(streamSwitch.getAttribute('aria-checked')).toBe('false')
+
+    const titleInput = screen.getByLabelText('Title')
+    fireEvent.change(titleInput, { target: { value: '' } })
+    expect(screen.getByRole('alert').textContent).toContain('Title is required')
+    expect(titleInput.getAttribute('aria-invalid')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(screen.getByLabelText('Debug secret')).toBeTruthy()
+
+    // Reset All without onResetAll still resets all fields via onChange(nextRecord, { source: 'reset-all' })
+    expect(screen.getByText('2 modified')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset all' }))
+    expect(titleInput).toHaveProperty('value', 'LLM Synthesizer')
+    expect(streamSwitch.getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole('searchbox', { name: 'Filter properties' })
+    )
+  })
+
+  it('filters across collapsed sections and clears search restoring focus', () => {
+    render(<PropertyInspector sections={SAMPLE_SECTIONS} />)
+
+    expect(screen.queryByLabelText('Timeout')).toBeNull()
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter properties' })
+    fireEvent.change(searchInput, { target: { value: 'timeout' } })
+
+    expect(screen.getByLabelText('Timeout')).toBeTruthy()
+    expect(screen.queryByLabelText('Title')).toBeNull()
+
+    fireEvent.change(searchInput, { target: { value: 'zzzz-no-match' } })
+    expect(screen.getByText('No matching properties.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Clear filter'))
+    expect(screen.getByLabelText('Title')).toBeTruthy()
+    expect(document.activeElement).toBe(searchInput)
+  })
+
+  it('handles NumberControl external undo sync, no-op blur suppression, keyboard stepping, and clamping', () => {
+    const onChange = vi.fn()
+    render(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        defaultCollapsedSections={[]}
+        onChange={onChange}
+      />
+    )
+
+    const timeoutInput = screen.getByLabelText('Timeout')
+    // Focus + blur without edits must emit zero onChange calls
+    fireEvent.focus(timeoutInput)
+    fireEvent.blur(timeoutInput)
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Keyboard stepping with ArrowUp (+100) and Escape revert
+    fireEvent.focus(timeoutInput)
+    fireEvent.keyDown(timeoutInput, { key: 'ArrowUp' })
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeoutMs: 4100 }),
+      expect.objectContaining({ key: 'timeoutMs', value: 4100 })
+    )
+
+    // Clamping above max (30000) on commit
+    fireEvent.change(timeoutInput, { target: { value: '99999' } })
+    fireEvent.blur(timeoutInput)
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeoutMs: 30000 }),
+      expect.objectContaining({ key: 'timeoutMs', value: 30000 })
+    )
+
+    cleanup()
+
+    // External update while focused resets stale draft and does not clobber on blur
+    render(<ExternalUndoNumberHarness />)
+    const focusedInput = screen.getByLabelText('Timeout')
+    fireEvent.focus(focusedInput)
+    fireEvent.click(screen.getByRole('button', { name: 'External Undo' }))
+    expect(focusedInput).toHaveProperty('value', '2000')
+    fireEvent.blur(focusedInput)
+    expect(focusedInput).toHaveProperty('value', '2000')
+  })
+
+  it('supports pointer scrub on number labels and cleans up listeners + fires blur on unmount', () => {
+    const onChange = vi.fn()
+    const onFieldFocus = vi.fn()
+    const onFieldBlur = vi.fn()
+    const { unmount } = render(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        defaultCollapsedSections={[]}
+        onChange={onChange}
+        onFieldFocus={onFieldFocus}
+        onFieldBlur={onFieldBlur}
+      />
+    )
+
+    const label = screen.getByText('Timeout')
+    fireEvent.pointerDown(label, { button: 0, clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 105 })
+    fireEvent.pointerMove(window, { clientX: 113 })
+    expect(onFieldFocus).toHaveBeenCalledWith('timeoutMs')
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeoutMs: 4200 }),
+      expect.objectContaining({ key: 'timeoutMs', value: 4200 })
+    )
+
+    // Unmounting mid-scrub must clean up and close the open transaction
+    unmount()
+    expect(onFieldBlur).toHaveBeenCalledWith('timeoutMs')
+  })
+
+  it('handles select dropdown, slider, comma-separated tags, and stable middle-row KV removal', () => {
+    const handleChange = vi.fn()
+    render(
+      <KumiProvider>
+        <PropertyInspector
+          sections={SAMPLE_SECTIONS}
+          defaultCollapsedSections={[]}
+          onChange={handleChange}
+        />
+      </KumiProvider>
+    )
+
+    // Slider
+    const slider = screen.getByLabelText('Temperature')
+    fireEvent.change(slider, { target: { value: '0.7' } })
+    expect(handleChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ temperature: 0.7 }),
+      expect.objectContaining({ key: 'temperature', value: 0.7 })
+    )
+
+    // Tags comma paste splitting + dedupe + remove
+    const tagsInput = screen.getByLabelText('Input fields')
+    fireEvent.change(tagsInput, { target: { value: 'session_id, trace_id, locale,' } })
+    expect(screen.getByText('session_id')).toBeTruthy()
+    expect(screen.getByText('trace_id')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove locale' }))
+    expect(screen.queryByText('locale')).toBeNull()
+    expect(document.activeElement).toBe(tagsInput)
+
+    // KV middle-row removal preserves DOM node identity of trailing row
+    const thirdRowInput = screen.getByLabelText('Headers key 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }))
+    expect(screen.getByLabelText('Headers key 2')).toBe(thirdRowInput)
+
+    // Select via DropdownMenuAdapter
+    fireEvent.click(screen.getByLabelText('Model'))
+    fireEvent.click(screen.getByText('Gemini 2.5 Pro'))
+    expect(handleChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model: 'gemini-2.5-pro' }),
+      expect.objectContaining({ key: 'model', value: 'gemini-2.5-pro' })
+    )
+  })
+
+  it('invokes onFieldFocus/onFieldBlur cleanly, supports color swatch click, and fires blur on unmount', () => {
+    const onFieldFocus = vi.fn()
+    const onFieldBlur = vi.fn()
+    const onChange = vi.fn()
+    const { unmount } = render(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        defaultCollapsedSections={[]}
+        onFieldFocus={onFieldFocus}
+        onFieldBlur={onFieldBlur}
+        onChange={onChange}
+      />
+    )
+
+    const titleInput = screen.getByLabelText('Title')
+    fireEvent.focus(titleInput)
+    expect(onFieldFocus).toHaveBeenCalledWith('title')
+
+    fireEvent.click(screen.getByRole('button', { name: '#2563eb' }))
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accent: '#2563eb' }),
+      expect.objectContaining({ key: 'accent', value: '#2563eb' })
+    )
+
+    // Unmounting while Title is focused triggers cleanup blur
+    unmount()
+    expect(onFieldBlur).toHaveBeenCalledWith('title')
+  })
+
+  it('supports unstyled mode, custom classNames, custom labels, readOnly tags group, and standalone RTL inheritance', () => {
+    const { container } = render(
+      <div dir="rtl">
+        <PropertyInspector
+          sections={SAMPLE_SECTIONS}
+          defaultCollapsedSections={[]}
+          readOnly
+          unstyled
+          classNames={{ root: 'custom-root', section: 'custom-sec' }}
+          labels={{ region: 'Propriétés', searchPlaceholder: 'Rechercher…' }}
+        />
+      </div>
+    )
+
+    const region = screen.getByRole('region', { name: 'Propriétés' })
+    expect(region.getAttribute('data-kumi-scope')).toBeNull()
+    expect(region.getAttribute('dir')).toBeNull()
+    expect(region.className).toContain('custom-root')
+    expect(container.querySelector('.kumi-inspector')).toBeNull()
+    expect(screen.getByPlaceholderText('Rechercher…')).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Input fields' })).toBeTruthy()
+  })
+})

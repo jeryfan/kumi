@@ -44,7 +44,7 @@ export function QuickThemeControls({
         onClick={() => updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })}
         title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
         aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg/80 transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
       >
         {resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
       </button>
@@ -53,7 +53,7 @@ export function QuickThemeControls({
           to="/settings"
           title="Appearance & Themes"
           aria-label="Appearance & Themes"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg/80 transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
         >
           <Palette size={14} />
         </Link>

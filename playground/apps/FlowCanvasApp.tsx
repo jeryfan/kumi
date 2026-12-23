@@ -10,6 +10,7 @@ import {
   type CanvasNodeCatalogItem
 } from '@jeryfan/kumi/canvas'
 import { Content } from '@jeryfan/kumi/content'
+import { PropertyInspector } from '@jeryfan/kumi/inspector'
 import {
   Bot,
   Code2,
@@ -34,44 +35,27 @@ import {
   type ReactNode
 } from 'react'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
+import {
+  applyNodeInspectorValues,
+  buildNodeInspectorSections,
+  DEFAULT_LLM_SYSTEM_PROMPT,
+  extractNodeInspectorValues,
+  type FlowCodeData,
+  type FlowConditionData,
+  type FlowHttpData,
+  type FlowKnowledgeData,
+  type FlowLlmData,
+  type FlowOutputData,
+  type FlowTriggerData
+} from './flowNodeInspector.js'
 
-interface TriggerNodeData {
-  readonly triggerType: string
-  readonly fields: readonly string[]
-}
-
-interface KnowledgeNodeData {
-  readonly dataset: string
-  readonly topK: number
-  readonly threshold: number
-}
-
-interface ConditionNodeData {
-  readonly expression: string
-  readonly branches: readonly string[]
-}
-
-interface LlmNodeData {
-  readonly model: string
-  readonly temperature: number
-  readonly systemPrompt: string
-}
-
-interface HttpNodeData {
-  readonly method: 'GET' | 'POST'
-  readonly endpoint: string
-  readonly timeoutMs: number
-}
-
-interface CodeNodeData {
-  readonly runtime: string
-  readonly summary: string
-}
-
-interface OutputNodeData {
-  readonly format: string
-  readonly stream: boolean
-}
+type TriggerNodeData = FlowTriggerData
+type KnowledgeNodeData = FlowKnowledgeData
+type ConditionNodeData = FlowConditionData
+type LlmNodeData = FlowLlmData
+type HttpNodeData = FlowHttpData
+type CodeNodeData = FlowCodeData
+type OutputNodeData = FlowOutputData
 
 interface FlowNodeMap {
   readonly trigger: TriggerNodeData
@@ -173,8 +157,22 @@ function createFlowRegistry() {
         branches: ['Technical', 'Escalate']
       }),
       render: ({ node }) => (
-        <div className="rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle/80 px-2 py-1.5 font-mono text-[11px] text-kumi-fg">
-          {node.data.expression}
+        <div className="space-y-1.5">
+          <div className="rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle/80 px-2 py-1.5 font-mono text-[11px] text-kumi-fg">
+            {node.data.expression}
+          </div>
+          {node.data.branches.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {node.data.branches.map((branch) => (
+                <span
+                  key={branch}
+                  className="rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg-muted"
+                >
+                  {branch}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       )
     })
@@ -191,7 +189,7 @@ function createFlowRegistry() {
       createData: () => ({
         model: 'claude-sonnet-4',
         temperature: 0.2,
-        systemPrompt: 'Answer with concise grounded citations.'
+        systemPrompt: DEFAULT_LLM_SYSTEM_PROMPT
       }),
       render: ({ node }) => (
         <div className="space-y-1.5 text-[11.5px]">
@@ -489,6 +487,7 @@ export function FlowCanvasApp(): ReactNode {
 
   const [edgeStyle, setEdgeStyle] = useState<CanvasEdgeStyle>('bezier')
   const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [inspectorCollapsed, setInspectorCollapsed] = useState<readonly string[]>(['geometry'])
   const [running, setRunning] = useState(false)
   const [traceLog, setTraceLog] = useState<readonly RunTraceEntry[]>([])
   const runTimersRef = useRef<number[]>([])
@@ -498,6 +497,22 @@ export function FlowCanvasApp(): ReactNode {
     if (!id) return null
     return snapshot.nodes.find((n) => n.id === id) ?? null
   }, [snapshot.nodes, snapshot.selectedNodeIds])
+
+  const selectedNodeId = selectedNode?.id ?? null
+  const selectedNodeType = selectedNode?.type ?? null
+
+  const inspectorSections = useMemo(
+    () =>
+      selectedNodeId && selectedNodeType
+        ? buildNodeInspectorSections(selectedNodeId, selectedNodeType)
+        : [],
+    [selectedNodeId, selectedNodeType]
+  )
+
+  const inspectorValues = useMemo(
+    () => (selectedNode ? extractNodeInspectorValues(selectedNode) : {}),
+    [selectedNode]
+  )
 
   const clearRunTimers = useCallback(() => {
     for (const timer of runTimersRef.current) {
@@ -509,10 +524,10 @@ export function FlowCanvasApp(): ReactNode {
   useEffect(() => clearRunTimers, [clearRunTimers])
 
   useEffect(() => {
-    if (!inspectorOpen) {
+    return () => {
       controller.commitTransaction()
     }
-  }, [inspectorOpen, controller])
+  }, [inspectorOpen, selectedNodeId, controller])
 
   const graphSignature = useMemo(() => {
     const nodeSig = snapshot.nodes.map((n) => n.id).join(',')
@@ -701,7 +716,17 @@ export function FlowCanvasApp(): ReactNode {
 
           <button
             type="button"
-            onClick={() => setInspectorOpen((prev) => !prev)}
+            onClick={() => {
+              const nextOpen = !inspectorOpen
+              if (nextOpen && snapshot.selectedNodeIds.length === 0) {
+                const defaultNode =
+                  snapshot.nodes.find((n) => n.id === 'node-llm') ?? snapshot.nodes[0]
+                if (defaultNode) {
+                  controller.selectNodes([defaultNode.id])
+                }
+              }
+              setInspectorOpen(nextOpen)
+            }}
             aria-pressed={inspectorOpen}
             title="Toggle node inspector"
             aria-label="Toggle node inspector"
@@ -720,7 +745,7 @@ export function FlowCanvasApp(): ReactNode {
         </div>
       </header>
 
-      {/* Canvas Workspace + Floating/Docked Inspector */}
+      {/* Canvas Workspace + Floating/Docked PropertyInspector */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1">
           <Canvas
@@ -728,7 +753,10 @@ export function FlowCanvasApp(): ReactNode {
             registry={registry}
             nodeCatalog={catalog}
             edgeStyle={edgeStyle}
-            onNodeDoubleClick={() => setInspectorOpen(true)}
+            onNodeDoubleClick={(node) => {
+              controller.selectNodes([node.id])
+              setInspectorOpen(true)
+            }}
           />
         </div>
 
@@ -739,14 +767,14 @@ export function FlowCanvasApp(): ReactNode {
             padding="none"
             radius="none"
             resizable={dir === 'rtl' ? ['right'] : ['left']}
-            defaultWidth={312}
-            minWidth={260}
+            defaultWidth={324}
+            minWidth={268}
             maxWidth={440}
             className="h-full border-y-0 border-e-0"
             header={
               <div className="flex w-full items-center justify-between gap-2 px-3 py-2">
                 <span className="truncate text-xs font-semibold text-kumi-fg">
-                  {selectedNode ? selectedNode.title : 'Run Inspector'}
+                  {selectedNode ? selectedNode.title : 'Node Inspector'}
                 </span>
                 <button
                   type="button"
@@ -759,102 +787,41 @@ export function FlowCanvasApp(): ReactNode {
               </div>
             }
           >
-            <div className="space-y-4 p-3.5 text-xs">
-              {selectedNode ? (
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="kumi-flow-node-title"
-                      className="block text-[11px] font-medium text-kumi-fg-muted"
-                    >
-                      Title
-                    </label>
-                    <input
-                      id="kumi-flow-node-title"
-                      type="text"
-                      value={selectedNode.title}
-                      onFocus={() => controller.beginTransaction()}
-                      onBlur={() => controller.commitTransaction()}
-                      onChange={(event) =>
-                        controller.updateNode(selectedNode.id, { title: event.target.value })
-                      }
-                      className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg focus:border-kumi-ring focus:outline-none"
-                    />
-                  </div>
-
-                  {selectedNode.type === 'llm' ? (
-                    <div className="space-y-2.5">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="kumi-flow-llm-model"
-                          className="block text-[11px] font-medium text-kumi-fg-muted"
-                        >
-                          Model
-                        </label>
-                        <select
-                          id="kumi-flow-llm-model"
-                          value={(selectedNode.data as LlmNodeData).model}
-                          onChange={(event) =>
-                            controller.updateNodeData<LlmNodeData>(selectedNode.id, (prev) => ({
-                              ...prev,
-                              model: event.target.value
-                            }))
-                          }
-                          className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-xs text-kumi-fg focus:border-kumi-ring focus:outline-none"
-                        >
-                          <option value="claude-sonnet-4">claude-sonnet-4</option>
-                          <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                          <option value="gpt-4.1">gpt-4.1</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="kumi-flow-llm-prompt"
-                          className="block text-[11px] font-medium text-kumi-fg-muted"
-                        >
-                          System prompt
-                        </label>
-                        <textarea
-                          id="kumi-flow-llm-prompt"
-                          rows={3}
-                          value={(selectedNode.data as LlmNodeData).systemPrompt}
-                          onFocus={() => controller.beginTransaction()}
-                          onBlur={() => controller.commitTransaction()}
-                          onChange={(event) =>
-                            controller.updateNodeData<LlmNodeData>(selectedNode.id, (prev) => ({
-                              ...prev,
-                              systemPrompt: event.target.value
-                            }))
-                          }
-                          className="w-full rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs leading-relaxed text-kumi-fg focus:border-kumi-ring focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="grid grid-cols-2 gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/60 p-2.5 font-mono text-[11px]">
-                    <div>
-                      <div className="text-[10px] text-kumi-fg-muted">Position X</div>
-                      <div className="font-semibold text-kumi-fg">
-                        {Math.round(selectedNode.position.x)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-kumi-fg-muted">Position Y</div>
-                      <div className="font-semibold text-kumi-fg">
-                        {Math.round(selectedNode.position.y)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-kumi-md border border-dashed border-kumi-border p-3 text-center text-[11.5px] text-kumi-fg-muted">
-                  Select a node to inspect parameters.
-                </div>
-              )}
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">
+                {selectedNode ? (
+                  <PropertyInspector
+                    key={selectedNode.id}
+                    sections={inspectorSections}
+                    values={inspectorValues}
+                    collapsedSections={inspectorCollapsed}
+                    onCollapsedSectionsChange={setInspectorCollapsed}
+                    onFieldFocus={() => controller.beginTransaction()}
+                    onFieldBlur={() => controller.commitTransaction()}
+                    onChange={(nextValues, detail) =>
+                      applyNodeInspectorValues(controller, selectedNode, nextValues, detail)
+                    }
+                    onResetAll={(resetValues) => {
+                      controller.beginTransaction()
+                      applyNodeInspectorValues(controller, selectedNode, resetValues)
+                      controller.commitTransaction()
+                    }}
+                  />
+                ) : (
+                  <PropertyInspector
+                    sections={[]}
+                    searchable={false}
+                    emptyState={
+                      <span className="text-[11.5px] text-kumi-fg-muted">
+                        Select a node to inspect parameters.
+                      </span>
+                    }
+                  />
+                )}
+              </div>
 
               {traceLog.length > 0 ? (
-                <div className="space-y-2 border-t border-kumi-border pt-3">
+                <div className="max-h-48 flex-shrink-0 space-y-2 overflow-y-auto border-t border-kumi-border bg-kumi-surface-subtle/35 p-3 text-xs">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-kumi-fg">
                     <span>Execution Trace</span>
                     <span className="font-mono text-[10.5px] text-kumi-success">
@@ -865,7 +832,7 @@ export function FlowCanvasApp(): ReactNode {
                     {traceLog.map((entry) => (
                       <div
                         key={entry.nodeId}
-                        className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/50 p-2"
+                        className="rounded-kumi-md border border-kumi-border bg-kumi-surface p-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-kumi-fg">{entry.title}</span>
