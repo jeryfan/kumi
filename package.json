@@ -4,6 +4,34 @@
   "description": "Turnkey high-level React 19 workbench, viewer, editor, and AI interface components — built on @base-ui/react without reinventing basic primitives.",
   "license": "MIT",
   "author": "jeryfan",
+  "homepage": "https://jeryfan.github.io/kumi/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jeryfan/kumi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jeryfan/kumi/issues"
+  },
+  "keywords": [
+    "react",
+    "react-19",
+    "components",
+    "workbench",
+    "tabs",
+    "tab-group",
+    "panel-group",
+    "split-pane",
+    "file-viewer",
+    "pdf",
+    "docx",
+    "pptx",
+    "xlsx",
+    "markdown",
+    "mermaid",
+    "base-ui",
+    "tailwindcss",
+    "shadcn"
+  ],
   "publishConfig": {
     "access": "public"
   },

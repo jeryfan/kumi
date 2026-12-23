@@ -5,6 +5,7 @@ import {
   type ContentMenuItem,
   type ContentShadow
 } from '@jeryfan/kumi/content'
+import type { ViewerResource } from '@jeryfan/kumi/viewer'
 import {
   Check,
   Columns2,
@@ -41,14 +42,22 @@ function loadScratchpad(): string {
 
 export interface WorkspaceInspectorProps {
   readonly activeFile: WorkspaceFile | null
+  readonly activeResource?: ViewerResource | null
   readonly activeNoteWordCount: number | null
   readonly isStarred: boolean
   readonly onToggleStar: (fileId: string) => void
   readonly onSplitToSide: (fileId: string) => void
   readonly onDownloadFile: (file: WorkspaceFile) => void
+  readonly onDownloadResource?: (resource: ViewerResource) => void
   readonly onCreateNoteFromScratchpad: (content: string) => void
   readonly onImportFiles: (files: readonly File[]) => void
   readonly onClose: () => void
+}
+
+function deriveResourceExt(resource: ViewerResource): string {
+  if (resource.extension) return resource.extension
+  const dotIdx = resource.name.lastIndexOf('.')
+  return dotIdx > 0 ? resource.name.slice(dotIdx + 1) : 'file'
 }
 
 function InspectorHeaderControls({ onClose }: { readonly onClose: () => void }): ReactNode {
@@ -79,11 +88,13 @@ function InspectorHeaderControls({ onClose }: { readonly onClose: () => void }):
 
 export function WorkspaceInspector({
   activeFile,
+  activeResource = null,
   activeNoteWordCount,
   isStarred,
   onToggleStar,
   onSplitToSide,
   onDownloadFile,
+  onDownloadResource,
   onCreateNoteFromScratchpad,
   onImportFiles,
   onClose
@@ -102,7 +113,11 @@ export function WorkspaceInspector({
     }
   }, [scratchpad])
 
-  const activePath = activeFile ? `${getFolderLabel(activeFile.folder)}/${activeFile.name}` : null
+  const activePath = activeFile
+    ? `${getFolderLabel(activeFile.folder)}/${activeFile.name}`
+    : activeResource
+      ? `Archive/${activeResource.name}`
+      : null
 
   const copyPath = useCallback(() => {
     if (!activePath) return
@@ -181,7 +196,7 @@ export function WorkspaceInspector({
     <Content
       surface="default"
       padding="md"
-      radius="md"
+      radius="lg"
       shadow={shadow}
       bordered
       scrollable
@@ -199,9 +214,11 @@ export function WorkspaceInspector({
       header={
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-kumi-fg">Inspector</div>
-            <div className="truncate text-[10.5px] text-kumi-fg-muted">
-              Right-click for actions · drag left edge
+            <div className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-kumi-fg">
+              Inspector
+            </div>
+            <div className="truncate text-[11px] text-kumi-fg-muted/85">
+              Right-click for actions · drag edge
             </div>
           </div>
           <InspectorHeaderControls onClose={onClose} />
@@ -209,14 +226,14 @@ export function WorkspaceInspector({
       }
       footer={
         <div className="flex w-full items-center justify-between gap-2 text-[11px] text-kumi-fg-muted">
-          <span>
+          <span className="tabular-nums">
             {scratchpadWords} {scratchpadWords === 1 ? 'word' : 'words'}
           </span>
           <button
             type="button"
             disabled={scratchpad.trim().length === 0}
             onClick={() => onCreateNoteFromScratchpad(scratchpad)}
-            className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-6 items-center gap-1 rounded-kumi-sm bg-kumi-surface-subtle px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
             <FilePlus2 size={11} aria-hidden="true" />
             <span>Save as Note</span>
@@ -224,30 +241,48 @@ export function WorkspaceInspector({
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         <section className="space-y-2">
-          <div className="text-[11px] font-semibold tracking-wide text-kumi-fg-muted uppercase">
+          <div className="text-[10.5px] font-semibold tracking-[0.06em] text-kumi-fg-muted/80 uppercase">
             Active Document
           </div>
           {activeFile ? (
-            <div className="space-y-2.5 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/60 p-3">
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-kumi-fg">{activeFile.name}</div>
-                <div className="mt-0.5 truncate text-[11px] text-kumi-fg-muted">{activePath}</div>
+            <div className="space-y-3 rounded-kumi-md bg-kumi-surface-subtle/80 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-kumi-fg">
+                    {activeFile.name}
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-kumi-fg-muted">{activePath}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggleStar(activeFile.id)}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                  title={isStarred ? 'Remove star' : 'Star file'}
+                  aria-label={isStarred ? 'Remove star' : 'Star file'}
+                  aria-pressed={isStarred}
+                >
+                  <Star
+                    size={13}
+                    className={isStarred ? 'text-kumi-warning' : undefined}
+                    fill={isStarred ? 'currentColor' : 'none'}
+                  />
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <div className="rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 py-1.5">
-                  <div className="text-[10px] text-kumi-fg-muted">Format</div>
-                  <div className="mt-0.5 font-mono font-medium text-kumi-fg uppercase">
+              <div className="grid grid-cols-2 gap-2 border-t border-kumi-border/80 pt-2.5 text-[11px]">
+                <div>
+                  <div className="text-[10px] text-kumi-fg-muted/85">Format</div>
+                  <div className="mt-0.5 font-mono text-[11.5px] font-medium text-kumi-fg uppercase">
                     {activeFile.extension}
                   </div>
                 </div>
-                <div className="rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 py-1.5">
-                  <div className="text-[10px] text-kumi-fg-muted">
+                <div>
+                  <div className="text-[10px] text-kumi-fg-muted/85">
                     {activeNoteWordCount !== null ? 'Words' : 'Mode'}
                   </div>
-                  <div className="mt-0.5 font-medium text-kumi-fg">
+                  <div className="mt-0.5 text-[11.5px] font-medium text-kumi-fg tabular-nums">
                     {activeNoteWordCount !== null
                       ? activeNoteWordCount
                       : activeFile.editable
@@ -257,51 +292,86 @@ export function WorkspaceInspector({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => onToggleStar(activeFile.id)}
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
-                >
-                  <Star
-                    size={12}
-                    className={isStarred ? 'text-kumi-warning' : 'text-kumi-fg-muted'}
-                    fill={isStarred ? 'currentColor' : 'none'}
-                  />
-                  <span>{isStarred ? 'Starred' : 'Star'}</span>
-                </button>
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => onSplitToSide(activeFile.id)}
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
                 >
-                  <Columns2 size={12} className="text-kumi-fg-muted" />
-                  <span>Split</span>
+                  <Columns2 size={11} className="shrink-0 text-kumi-fg-muted" />
+                  <span className="truncate">Split</span>
                 </button>
                 <button
                   type="button"
                   onClick={copyPath}
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
                 >
                   {copiedPath ? (
-                    <Check size={12} className="text-kumi-success" />
+                    <Check size={11} className="shrink-0 text-kumi-success" />
                   ) : (
-                    <Copy size={12} className="text-kumi-fg-muted" />
+                    <Copy size={11} className="shrink-0 text-kumi-fg-muted" />
                   )}
-                  <span>{copiedPath ? 'Copied' : 'Path'}</span>
+                  <span className="truncate">{copiedPath ? 'Copied' : 'Path'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onDownloadFile(activeFile)}
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
                 >
-                  <Download size={12} className="text-kumi-fg-muted" />
-                  <span>Save</span>
+                  <Download size={11} className="shrink-0 text-kumi-fg-muted" />
+                  <span className="truncate">Save</span>
                 </button>
               </div>
             </div>
+          ) : activeResource ? (
+            <div className="space-y-3 rounded-kumi-md bg-kumi-surface-subtle/80 p-3">
+              <div className="min-w-0">
+                <div className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-kumi-fg">
+                  {activeResource.name}
+                </div>
+                <div className="mt-0.5 truncate text-[11px] text-kumi-fg-muted">{activePath}</div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 border-t border-kumi-border/80 pt-2.5 text-[11px]">
+                <div>
+                  <div className="text-[10px] text-kumi-fg-muted/85">Format</div>
+                  <div className="mt-0.5 font-mono text-[11.5px] font-medium text-kumi-fg uppercase">
+                    {deriveResourceExt(activeResource)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-kumi-fg-muted/85">Source</div>
+                  <div className="mt-0.5 text-[11.5px] font-medium text-kumi-fg">Archive Entry</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={copyPath}
+                  className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
+                >
+                  {copiedPath ? (
+                    <Check size={11} className="shrink-0 text-kumi-success" />
+                  ) : (
+                    <Copy size={11} className="shrink-0 text-kumi-fg-muted" />
+                  )}
+                  <span className="truncate">{copiedPath ? 'Copied' : 'Path'}</span>
+                </button>
+                {onDownloadResource ? (
+                  <button
+                    type="button"
+                    onClick={() => onDownloadResource(activeResource)}
+                    className="inline-flex h-6 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-surface px-1.5 text-[11px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
+                  >
+                    <Download size={11} className="shrink-0 text-kumi-fg-muted" />
+                    <span className="truncate">Save</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
           ) : (
-            <div className="rounded-kumi-md border border-dashed border-kumi-border px-3 py-4 text-center text-xs text-kumi-fg-muted">
+            <div className="rounded-kumi-md bg-kumi-surface-subtle/60 px-3 py-5 text-center text-xs text-kumi-fg-muted">
               No active document selected.
             </div>
           )}
@@ -309,18 +379,19 @@ export function WorkspaceInspector({
 
         <section className="flex flex-1 flex-col space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-wide text-kumi-fg-muted uppercase">
+            <span className="text-[10.5px] font-semibold tracking-[0.06em] text-kumi-fg-muted/80 uppercase">
               Scratchpad
             </span>
-            <span className="text-[10.5px] text-kumi-fg-muted">Auto-saved</span>
+            <span className="text-[10.5px] text-kumi-fg-muted/80">Auto-saved</span>
           </div>
           <textarea
+            dir="auto"
             value={scratchpad}
             onChange={(event) => setScratchpad(event.target.value)}
             aria-label="Workspace scratchpad"
             placeholder="Write quick notes here…"
             rows={12}
-            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-2.5 font-mono text-xs leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_44%,var(--kumi-border-strong))] focus:bg-kumi-bg"
+            className="min-h-[220px] w-full resize-none rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/65 p-3 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none transition-[background-color,border-color] duration-150 placeholder:text-kumi-fg-muted/80 hover:border-kumi-border-strong focus:border-[color-mix(in_srgb,var(--kumi-accent)_40%,var(--kumi-border-strong))] focus:bg-kumi-surface"
           />
         </section>
       </div>

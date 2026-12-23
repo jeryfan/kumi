@@ -103,11 +103,20 @@ export default defineConfig(({ command, mode }) => {
                   test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/
                 },
                 { name: 'vendor-base-ui', test: /node_modules[\\/]@base-ui[\\/]/ },
+                { name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/ },
                 { name: 'vendor-dnd', test: /node_modules[\\/]@dnd-kit[\\/]/ },
                 { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/]/ },
                 { name: 'vendor-docx', test: /node_modules[\\/](?:docx-preview|jszip)[\\/]/ },
                 { name: 'vendor-mermaid', test: /node_modules[\\/]mermaid[\\/]/ },
-                { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ }
+                { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ },
+                {
+                  name: 'kumi-shell',
+                  test: /[\\/]src[\\/]components[\\/](?:tab-group|panel-group|workbench|content)[\\/]/
+                },
+                {
+                  name: 'kumi-viewers',
+                  test: /[\\/]src[\\/]components[\\/](?:viewer|pdf|docx|slides|spreadsheet|markdown|mermaid|notebook|archive)[\\/]/
+                }
               ]
             }
           }

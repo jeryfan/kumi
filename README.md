@@ -1,39 +1,61 @@
 # `@jeryfan/kumi`
 
-开箱即用的高阶 React 19 组件库：专注于工作台结构、侧面板、全格式预览器、编辑器与 AI 交互表面，而不是重复造 `Button`、`Input` 或 `Menu`。
+开箱即用的高阶 React 19 工作台与全格式文件预览组件库：专注于 **Workbench 骨架**、**多标签与分屏停靠**、**可增强内容容器**与**离线全格式预览器**，不重复造 `Button`、`Input` 或 `Menu`。
 
-> 已完成核心基础设施及三大高阶组件全期交付：`TabGroup`、`PanelGroup` 与 `FileViewer`（含按需扩展格式插件矩阵），详见 [`docs/plans/README.md`](docs/plans/README.md)。
+- **在线体验 Playground**：https://jeryfan.github.io/kumi/
+- **React 19 原生**：纯 ESM、完整 TypeScript 严格类型（`Node16` / `NodeNext` / `Bundler`）、RSC `'use client'` 边界隔离。
+- **零侵入样式**：所有默认样式运行在 CSS `@layer` 中，零 `!important`、零全局元素重置，支持无 `<KumiProvider>` 独立渲染、暗色模式、RTL、Tailwind CSS v4 与 `.kumi-shadcn-bridge`。
+- **底层隔离**：第三方无头原语（`@base-ui/react`）完全封装在私有适配器层，绝不泄漏到公开类型或业务代码中。
 
-## 核心特点
+---
 
-- **单包 `@jeryfan/kumi`**：高阶组件走扁平子路径 `@jeryfan/kumi/<component>`，根入口保持轻量。
-- **第三方基础组件完全隔离**：底层无头原语 `@base-ui/react` 被锁死在私有 `src/adapters/` 内，不对外导出通用原子基础件；替换底层库无需改动自研高阶组件或公开 API。
-- **零侵入样式**：全部样式置于 `@layer theme.kumi` / `@layer theme.kumi-bridge` / `@layer components.kumi`，零 `!important`、零全局重置，提供 Tailwind CSS v4 映射与 `.kumi-shadcn-bridge`。
-- **可选且可嵌套的 `<KumiProvider>`**：不包也能开箱使用；透传 `ref` / HTML 属性，支持嵌套继承与统一 `dir` / `density`，并将弹层 Portal 锁定在作用域内。
-- **无内置 i18n 引擎**：组件提供简洁英文默认文案并通过可选 `labels` prop 交由宿主对接国际化方案。
+## 安装
 
-## 当前可用入口
+```bash
+pnpm add @jeryfan/kumi react react-dom
+```
 
-- **核心与主题**：`@jeryfan/kumi`、`@jeryfan/kumi/provider`、`@jeryfan/kumi/themes`（Server-Safe）
-- **工作台壳（`shell`）**：
-  - `TabGroup`：`@jeryfan/kumi/tab-group`、可选拖拽子路径 `@jeryfan/kumi/tab-group/dnd`
-  - `PanelGroup`：`@jeryfan/kumi/panel-group`
-  - `Workbench`：`@jeryfan/kumi/workbench`（`TabbedWorkbench` / `SidebarWorkbench`）
-  - `Content`：`@jeryfan/kumi/content`（普通与高级内容表面容器）
-- **文件预览体系（`viewers`）**：
-  - 核心壳与消毒原语：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）
-  - 扩展格式插件与独立组件：`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`（含 `./pdf/vite`）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`（含 `./slides/worker`）、`@jeryfan/kumi/spreadsheet`（含 `./spreadsheet/worker`）、`@jeryfan/kumi/archive`
+按需安装可选 peer 依赖（零可选依赖即可使用 `TabGroup`、`PanelGroup`、`Workbench`、`Content`、`FileViewer` 内置文本/代码/图片/HTML/音视频、`NotebookViewer` 与 `viewer/sanitize`）：
+
+| 功能子路径                                               | 需安装的可选 Peer 依赖                                   |
+| :------------------------------------------------------- | :------------------------------------------------------- |
+| `@jeryfan/kumi/tab-group/dnd`                            | `@dnd-kit/core` `@dnd-kit/sortable` `@dnd-kit/utilities` |
+| `@jeryfan/kumi/markdown`                                 | `marked`                                                 |
+| `@jeryfan/kumi/mermaid`                                  | `mermaid`                                                |
+| `@jeryfan/kumi/pdf`（含 `./pdf/vite`）                   | `pdfjs-dist`（Vite 插件需 `vite`）                       |
+| `@jeryfan/kumi/docx`                                     | `docx-preview` `@zip.js/zip.js`                          |
+| `@jeryfan/kumi/slides`（含 `./slides/worker`）           | `@zip.js/zip.js`                                         |
+| `@jeryfan/kumi/spreadsheet`（含 `./spreadsheet/worker`） | `@zip.js/zip.js`                                         |
+| `@jeryfan/kumi/archive`                                  | `@zip.js/zip.js`                                         |
+
+---
+
+## 样式与主题接入
+
+### 1. 标准项目（开箱全量样式）
 
 ```tsx
 import '@jeryfan/kumi/styles.css'
-import { KumiProvider, useKumi } from '@jeryfan/kumi'
+import { KumiProvider } from '@jeryfan/kumi'
 import { createThemeVariables } from '@jeryfan/kumi/themes'
 
-const themeVars = createThemeVariables({ accent: '#4f46e5', accentFg: '#ffffff' })
-// 可直接传给 <KumiProvider style={themeVars}>，无需 as CSSProperties 强转
+const themeVars = createThemeVariables({
+  accent: '#4f46e5',
+  accentFg: '#ffffff'
+})
+
+export function App({ children }: { children: React.ReactNode }) {
+  return (
+    <KumiProvider data-theme="light" density="comfortable" style={themeVars}>
+      {children}
+    </KumiProvider>
+  )
+}
 ```
 
-Tailwind CSS v4 / shadcn/ui 宿主：
+> 不包裹 `<KumiProvider>` 时所有组件同样可以独立渲染；按需瘦身时可改用 `@jeryfan/kumi/tokens.css` + `@jeryfan/kumi/base.css` + 对应 `@jeryfan/kumi/<component>.css`，或传 `unstyled` + `classNames` 完全无头定制。
+
+### 2. Tailwind CSS v4 与 shadcn/ui 宿主
 
 ```css
 @import 'tailwindcss';
@@ -41,25 +63,146 @@ Tailwind CSS v4 / shadcn/ui 宿主：
 @import '@jeryfan/kumi/tailwind.css';
 ```
 
-在容器上附加 `className="kumi-shadcn-bridge"` 即可将 `--kumi-*` 自动映射到宿主的 shadcn CSS Color 变量（Tailwind v4 / 新版 oklch）。
+在容器上附加 `className="kumi-shadcn-bridge"` 即可将 `--kumi-*` 自动映射到宿主的 shadcn CSS Color 变量。
 
-## 文档
+---
+
+## 组件速览与快速上手
+
+### 1. `TabGroup`（`@jeryfan/kumi/tab-group` & `./tab-group/dnd`）
+
+支持声明式与 Controller 两种模式、固定标签、预览态、内联重命名、两层加载反馈、溢出搜索、关闭按钮显隐策略（`auto` / `always` / `active` / `hover`）、单标签自定义图标与菜单（`tabAction="menu"` / `closeIcon` / `renderTabAction`），以及可选跨组拖拽排序（`SortableTabBar`）。
+
+```tsx
+import { TabGroup } from '@jeryfan/kumi/tab-group'
+
+;<TabGroup
+  items={tabs}
+  activeId={activeId}
+  onActiveChange={setActiveId}
+  onClose={handleClose}
+  closeButtonVisibility="auto"
+  newTabButton
+  onNewTab={handleNewTab}
+  renderContent={(tab) => <EditorPane id={tab.id} />}
+/>
+```
+
+### 2. `PanelGroup`（`@jeryfan/kumi/panel-group`）
+
+支持任意嵌套水平/垂直分屏、Split ↔ Grouped 模式无损切换（通过 Portal 池保活滚动与表单状态）、五区罗盘拖拽停靠、面板最大化、布局 Undo/Redo 与 JSON 序列化恢复。
+
+```tsx
+import { createPanelController, PanelGroup } from '@jeryfan/kumi/panel-group'
+
+const controller = createPanelController({
+  initialRoot: {
+    type: 'leaf',
+    id: 'main',
+    items: [{ id: 'doc-1', title: 'Spec.md', type: 'doc', params: { path: 'Spec.md' } }],
+    activeItemId: 'doc-1'
+  }
+})
+
+<PanelGroup
+  controller={controller}
+  preserveState
+  renderContent={({ item }) => <DocumentPane item={item} />}
+/>
+```
+
+### 3. `Workbench`（`@jeryfan/kumi/workbench`）
+
+提供两套桌面级工作台形态：**`TabbedWorkbench`**（全宽顶栏标签页布局）与 **`SidebarWorkbench`**（全高左侧导航栏布局），配合 `WorkbenchRail`、`WorkbenchSidebar`（可拖拽调宽）、`WorkbenchTopBar` 与 `WorkbenchCanvas` 自由组合。
+
+```tsx
+import {
+  TabbedWorkbench,
+  WorkbenchCanvas,
+  WorkbenchRail,
+  WorkbenchSidebar,
+  WorkbenchTopBar
+} from '@jeryfan/kumi/workbench'
+
+;<TabbedWorkbench
+  surface="framed"
+  topBar={<WorkbenchTopBar center={tabBar} trailing={actions} />}
+  rail={<WorkbenchRail items={navItems} activeId={section} onActiveIdChange={setSection} />}
+  sidebar={<WorkbenchSidebar open={sidebarOpen}>{explorer}</WorkbenchSidebar>}
+>
+  <WorkbenchCanvas>{mainContent}</WorkbenchCanvas>
+</TabbedWorkbench>
+```
+
+### 4. `Content`（`@jeryfan/kumi/content`）
+
+通用与增强型内容表面容器：默认零开销表面布局（`surface` / `padding` / `radius` / `shadow` / `bordered` / `maxWidth` / `header` / `footer`），按需开启**右键上下文菜单**（`contextMenuItems` / `getContextMenuItems`）、**四边拖拽调尺寸**（`resizable={['left']}`）、**滚动边缘阴影**（`scrollShadow`）、**延时加载层**（`loading`）、**最大化**（`maximizable`）与 **OS 文件拖入**（`onFileDrop`）。
+
+```tsx
+import { Content } from '@jeryfan/kumi/content'
+
+;<Content
+  surface="default"
+  padding="md"
+  radius="md"
+  shadow="sm"
+  bordered
+  scrollable
+  scrollShadow
+  resizable={['left']}
+  defaultWidth={280}
+  maximizable
+  contextMenuItems={menuItems}
+  onFileDrop={handleDropFiles}
+>
+  {inspectorBody}
+</Content>
+```
+
+### 5. `FileViewer` 与全格式预览插件（`@jeryfan/kumi/viewer` 等）
+
+内置文本/代码/图片/SVG/音视频/安全沙箱 HTML，通过插件注册表按需挂载 Markdown、Mermaid、Jupyter Notebook、离线 PDF（配 `@jeryfan/kumi/pdf/vite` 零 CDN 托管资源）、DOCX（Shadow DOM 隔离与外链追踪剥离）、PPTX、XLSX/CSV 与 ZIP 压缩包浏览。支持 `toolbar="embedded"`、`renderToolbar` 与 `rail?: boolean`。
+
+```tsx
+import { createViewerRegistry, builtinViewerPlugins, FileViewer } from '@jeryfan/kumi/viewer'
+import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
+import { pdfViewerPlugin } from '@jeryfan/kumi/pdf'
+import { slidesViewerPlugin } from '@jeryfan/kumi/slides'
+import { spreadsheetViewerPlugin } from '@jeryfan/kumi/spreadsheet'
+
+const registry = createViewerRegistry()
+  .use(builtinViewerPlugins())
+  .use(markdownViewerPlugin())
+  .use(pdfViewerPlugin({ workerSrc: '/assets/kumi-pdf/pdf.worker.min.mjs' }))
+  .use(slidesViewerPlugin())
+  .use(spreadsheetViewerPlugin())
+
+<FileViewer resource={resource} registry={registry} toolbar="embedded" />
+```
+
+---
+
+## 导出子路径总览
+
+- **核心与主题**：`@jeryfan/kumi`、`@jeryfan/kumi/provider`、`@jeryfan/kumi/themes`（Server-Safe）
+- **工作台壳（`shell`）**：`@jeryfan/kumi/tab-group`、`@jeryfan/kumi/tab-group/dnd`、`@jeryfan/kumi/panel-group`、`@jeryfan/kumi/workbench`、`@jeryfan/kumi/content`
+- **文件预览（`viewers`）**：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）、`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`、`@jeryfan/kumi/pdf/vite`（Node）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`、`@jeryfan/kumi/slides/worker`（Worker）、`@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet/worker`（Worker）、`@jeryfan/kumi/archive`
+- **样式**：`@jeryfan/kumi/styles.css`、`@jeryfan/kumi/tokens.css`、`@jeryfan/kumi/base.css`、`@jeryfan/kumi/tailwind.css` 以及各组件独立 `<component>.css`
+
+---
+
+## 文档与开发命令
 
 - 开发规范：[`AGENTS.md`](AGENTS.md)
-- 组件规划索引：[`docs/plans/README.md`](docs/plans/README.md)
-- 架构总地图：[`docs/architecture/README.md`](docs/architecture/README.md)
-- 技术栈基线：[`docs/architecture/tech-stack.md`](docs/architecture/tech-stack.md)
-- 分层、适配器隔离与 API 契约：[`docs/architecture/layering-and-api.md`](docs/architecture/layering-and-api.md)
-- 样式、Tokens 与主题桥接：[`docs/architecture/styling-and-theming.md`](docs/architecture/styling-and-theming.md)
-
-## 常用脚本
+- 架构文档：[`docs/architecture/README.md`](docs/architecture/README.md)（[技术栈](docs/architecture/tech-stack.md) · [分层与 API](docs/architecture/layering-and-api.md) · [样式与主题](docs/architecture/styling-and-theming.md)）
+- 规划文档：[`docs/plans/README.md`](docs/plans/README.md)
 
 ```bash
-pnpm install             # 安装依赖并自动配置 .githooks/pre-commit（仓库开发建议 Node 24，见 .nvmrc）
-pnpm dev                 # 启动框架验证 playground
+pnpm install             # 安装依赖并配置 .githooks/pre-commit（Node >= 20）
+pnpm dev                 # 启动本地工作台 Playground
 pnpm check               # format / boundaries / craft / script tests / build / tsc / lint / test
-pnpm verify:pack         # 隔离沙盒真实 pack 并校验 tarball、RSC、TS 消费、Node ESM 与 Tailwind v4
-pnpm playground:build    # 构建 playground 静态产物（输出至 dist-playground/）
+pnpm verify:pack         # 真实打包 + 多沙盒校验（零 peer / optional peer / Node / Worker / Tailwind v4）
+pnpm playground:build    # 构建静态 Playground 至 dist-playground/
 ```
 
 ## License

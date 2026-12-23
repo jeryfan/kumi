@@ -383,17 +383,17 @@ export function WorkspaceSidebarContent({
               type="button"
               aria-expanded={!isCollapsed}
               onClick={() => toggleFolder(folder.id)}
-              className="flex items-center gap-1 rounded-kumi-sm px-1.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              className="flex items-center gap-1 rounded-kumi-sm px-1.5 py-1 text-[10.5px] font-semibold tracking-[0.06em] text-kumi-fg-muted/80 uppercase transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
             >
-              {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+              {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
               <span className="truncate">{folder.label}</span>
-              <span className="ms-auto font-mono text-[10px] font-normal opacity-75">
+              <span className="ms-auto font-mono text-[10px] font-normal tabular-nums opacity-65">
                 {folderFiles.length}
               </span>
             </button>
 
             {!isCollapsed ? (
-              <div className="flex flex-col gap-0.5 ps-1">
+              <div className="flex flex-col gap-0.5 ps-0.5">
                 {folderFiles.map((file) => (
                   <SidebarFileRow
                     key={file.id}
@@ -436,9 +436,9 @@ function SidebarFileRow({
     <div
       draggable
       onDragStart={(event) => handleFileDragStart(event, file)}
-      className={`group flex items-center gap-1 rounded-kumi-sm px-1.5 py-1 transition-colors ${
+      className={`group flex items-center gap-1 rounded-kumi-sm px-2 py-[5px] transition-colors ${
         active
-          ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm ring-1 ring-kumi-border/75'
+          ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
           : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
       }`}
     >
@@ -446,7 +446,7 @@ function SidebarFileRow({
         type="button"
         onClick={() => onOpenFile(file.id, { preview: true })}
         onDoubleClick={() => onOpenFile(file.id, { preview: false })}
-        className="flex min-w-0 flex-1 items-center gap-2 text-start text-xs"
+        className="flex min-w-0 flex-1 items-center gap-2 text-start text-[12.5px] leading-tight"
       >
         <span className="flex-shrink-0">
           {renderWorkspaceFileIcon(file.extension, file.editable, 13)}

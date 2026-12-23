@@ -731,6 +731,10 @@ export function App(): ReactNode {
   const activeFileId =
     activeTab?.type === 'file' && isFileTabParams(activeTab.params) ? activeTab.params.fileId : null
   const activeFile = activeFileId ? (filesById.get(activeFileId) ?? null) : null
+  const activeEphemeralResource =
+    activeTab?.type === 'ephemeral' && isEphemeralTabParams(activeTab.params)
+      ? activeTab.params.resource
+      : null
   const isSettingsActive = activeTab?.type === 'settings'
 
   // Wire TabGroup keyboard shortcuts (Cmd/Ctrl+W, Cmd/Ctrl+Shift+T, Cmd/Ctrl+1..9, Ctrl+Tab) to the active pane.
@@ -1609,13 +1613,13 @@ export function App(): ReactNode {
       aria-pressed={inspectorOpen}
       title={inspectorOpen ? 'Hide Inspector & Scratchpad' : 'Show Inspector & Scratchpad'}
       onClick={() => setInspectorOpen((prev) => !prev)}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11px] font-medium transition-colors ${
+      className={`inline-flex h-[26px] items-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium transition-colors ${
         inspectorOpen
-          ? 'border-kumi-border-strong bg-kumi-surface-subtle text-kumi-fg'
-          : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+          ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+          : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
       }`}
     >
-      <PanelRight size={13} strokeWidth={1.8} aria-hidden="true" />
+      <PanelRight size={13} strokeWidth={1.75} aria-hidden="true" />
       <span className="hidden sm:inline">Inspector</span>
     </button>
   )
@@ -1627,7 +1631,7 @@ export function App(): ReactNode {
         onClick={() => setCommandPaletteOpen(true)}
         title="Quick Open (⌘K)"
         aria-label="Quick Open"
-        className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+        className="inline-flex h-[26px] items-center gap-1.5 rounded-[6px] bg-kumi-surface/80 px-2 text-[11px] font-medium text-kumi-fg-muted shadow-kumi-sm transition-colors hover:bg-kumi-surface hover:text-kumi-fg"
       >
         <Search size={12} aria-hidden="true" />
         <span className="font-mono text-[10.5px]">⌘K</span>
@@ -1641,7 +1645,7 @@ export function App(): ReactNode {
             onClick={() => splitPaneRight()}
             className="kumi-icon-btn"
           >
-            <Columns2 size={15} />
+            <Columns2 size={14} strokeWidth={1.75} />
           </button>
           <button
             type="button"
@@ -1650,7 +1654,7 @@ export function App(): ReactNode {
             onClick={handleToggleGroupedMode}
             className="kumi-icon-btn"
           >
-            <Layers size={15} />
+            <Layers size={14} strokeWidth={1.75} />
           </button>
         </>
       ) : null}
@@ -1661,7 +1665,7 @@ export function App(): ReactNode {
       <div
         role="radiogroup"
         aria-label="Pane layout mode"
-        className="inline-flex items-center rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-0.5"
+        className="inline-flex items-center rounded-[7px] bg-kumi-surface-hover p-0.5"
       >
         <button
           type="button"
@@ -1670,7 +1674,7 @@ export function App(): ReactNode {
           onClick={() => {
             if (isGrouped) panelController.setLayoutMode('split')
           }}
-          className={`inline-flex h-5 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+          className={`inline-flex h-[22px] items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors ${
             !isGrouped
               ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
               : 'text-kumi-fg-muted hover:text-kumi-fg'
@@ -1686,7 +1690,7 @@ export function App(): ReactNode {
           onClick={() => {
             if (!isGrouped) panelController.setLayoutMode('grouped')
           }}
-          className={`inline-flex h-5 items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+          className={`inline-flex h-[22px] items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors ${
             isGrouped
               ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
               : 'text-kumi-fg-muted hover:text-kumi-fg'
@@ -1704,7 +1708,7 @@ export function App(): ReactNode {
           onClick={() => panelController.equalize()}
           className="kumi-icon-btn"
         >
-          <LayoutGrid size={14} />
+          <LayoutGrid size={14} strokeWidth={1.75} />
         </button>
       ) : null}
       <button
@@ -1715,13 +1719,13 @@ export function App(): ReactNode {
         onClick={() => panelController.undo()}
         className="kumi-icon-btn"
       >
-        <Undo2 size={14} />
+        <Undo2 size={14} strokeWidth={1.75} />
       </button>
       <button
         type="button"
         onClick={handleMergePanes}
         title="Merge all panes into one"
-        className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+        className="inline-flex h-[26px] items-center gap-1 rounded-[6px] bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg shadow-kumi-sm transition-colors hover:bg-kumi-surface-hover"
       >
         <Merge size={12} aria-hidden="true" />
         <span>Merge</span>
@@ -1759,12 +1763,16 @@ export function App(): ReactNode {
     <div className="flex h-full p-2 ps-0">
       <WorkspaceInspector
         activeFile={activeFile}
+        activeResource={activeEphemeralResource}
         activeNoteWordCount={activeNoteWordCount}
         isStarred={activeFile ? starredIds.has(activeFile.id) : false}
         onToggleStar={handleToggleStar}
         onSplitToSide={openFileToSide}
         onDownloadFile={(file) => {
           void downloadWorkspaceResource(file.resource)
+        }}
+        onDownloadResource={(resource) => {
+          void downloadWorkspaceResource(resource)
         }}
         onCreateNoteFromScratchpad={handleCreateNoteFromScratchpad}
         onImportFiles={(dropped) => {

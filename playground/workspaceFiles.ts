@@ -712,30 +712,30 @@ export function getFolderLabel(folder: WorkspaceFolderId): string {
 
 export function renderWorkspaceFileIcon(ext?: string, editable?: boolean, size = 14): ReactNode {
   if (editable) {
-    return createElement(FilePenLine, { size, className: 'text-kumi-accent' })
+    return createElement(FilePenLine, { size, className: 'text-kumi-fg-muted' })
   }
   switch (ext) {
     case 'pdf':
-      return createElement(BookOpen, { size, className: 'text-kumi-danger' })
+      return createElement(BookOpen, { size, className: 'text-kumi-danger/80' })
     case 'pptx':
-      return createElement(Presentation, { size, className: 'text-kumi-warning' })
+      return createElement(Presentation, { size, className: 'text-kumi-warning/85' })
     case 'xlsx':
     case 'csv':
-      return createElement(FileSpreadsheet, { size, className: 'text-kumi-success' })
+      return createElement(FileSpreadsheet, { size, className: 'text-kumi-success/80' })
     case 'docx':
     case 'md':
-      return createElement(FileText, { size, className: 'text-kumi-info' })
+      return createElement(FileText, { size, className: 'text-kumi-info/80' })
     case 'mmd':
     case 'mermaid':
-      return createElement(GitBranch, { size, className: 'text-kumi-info' })
+      return createElement(GitBranch, { size, className: 'text-kumi-info/80' })
     case 'svg':
     case 'png':
     case 'jpg':
     case 'jpeg':
     case 'webp':
-      return createElement(ImageIcon, { size, className: 'text-kumi-warning' })
+      return createElement(ImageIcon, { size, className: 'text-kumi-warning/80' })
     case 'zip':
-      return createElement(FolderArchive, { size, className: 'text-kumi-info' })
+      return createElement(FolderArchive, { size, className: 'text-kumi-fg-muted' })
     default:
       return createElement(FileCode, { size, className: 'text-kumi-fg-muted' })
   }

@@ -34,8 +34,10 @@
 
 ## 当前规划索引
 
-| 组件         | 子路径                                                                                                | 领域      | 分期 | 状态      | 规划文档                           |
-| :----------- | :---------------------------------------------------------------------------------------------------- | :-------- | :--: | :-------- | :--------------------------------- |
-| `TabGroup`   | `@jeryfan/kumi/tab-group`（及 `./tab-group/dnd`）                                                     | `shell`   | 3 期 | `Shipped` | [`tab-group.md`](tab-group.md)     |
-| `PanelGroup` | `@jeryfan/kumi/panel-group`                                                                           | `shell`   | 4 期 | `Shipped` | [`panel-group.md`](panel-group.md) |
-| `FileViewer` | `@jeryfan/kumi/viewer`（及 `./viewer/sanitize`、`./markdown`、`./mermaid`、`./pdf`、`./docx` 等插件） | `viewers` | 4 期 | `Shipped` | [`viewer.md`](viewer.md)           |
+| 组件         | 子路径                                                                                                | 领域      | 分期 | 状态      | 规划文档                                                        |
+| :----------- | :---------------------------------------------------------------------------------------------------- | :-------- | :--: | :-------- | :-------------------------------------------------------------- |
+| `TabGroup`   | `@jeryfan/kumi/tab-group`（及 `./tab-group/dnd`）                                                     | `shell`   | 3 期 | `Shipped` | [`tab-group.md`](tab-group.md)                                  |
+| `PanelGroup` | `@jeryfan/kumi/panel-group`                                                                           | `shell`   | 4 期 | `Shipped` | [`panel-group.md`](panel-group.md)                              |
+| `Workbench`  | `@jeryfan/kumi/workbench`（`TabbedWorkbench` / `SidebarWorkbench`）                                   | `shell`   | 1 期 | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |
+| `Content`    | `@jeryfan/kumi/content`                                                                               | `shell`   | 1 期 | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |
+| `FileViewer` | `@jeryfan/kumi/viewer`（及 `./viewer/sanitize`、`./markdown`、`./mermaid`、`./pdf`、`./docx` 等插件） | `viewers` | 4 期 | `Shipped` | [`viewer.md`](viewer.md)                                        |

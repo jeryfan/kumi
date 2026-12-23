@@ -12,8 +12,15 @@ import {
   createViewerRegistry,
   type ViewerRegistry
 } from '@jeryfan/kumi/viewer'
+import { Marked } from 'marked'
 
 let cachedRegistry: ViewerRegistry | null = null
+const notebookMarkdown = new Marked({ gfm: true, breaks: false })
+
+function renderNotebookMarkdown(markdown: string): string {
+  const rendered = notebookMarkdown.parse(markdown, { async: false })
+  return typeof rendered === 'string' ? rendered : ''
+}
 
 function resolvePlaygroundPdfAssets(): {
   readonly workerSrc: string
@@ -38,7 +45,7 @@ export function createPlaygroundViewerRegistry(): ViewerRegistry {
     .use(builtinViewerPlugins())
     .use(markdownViewerPlugin())
     .use(mermaidViewerPlugin())
-    .use(notebookViewerPlugin())
+    .use(notebookViewerPlugin({ renderMarkdown: renderNotebookMarkdown }))
     .use(pdfViewerPlugin(pdfAssets))
     .use(docxViewerPlugin())
     .use(slidesViewerPlugin())
