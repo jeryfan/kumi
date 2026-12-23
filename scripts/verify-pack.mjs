@@ -67,7 +67,8 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/content',
   '@jeryfan/kumi/viewer',
   '@jeryfan/kumi/viewer/sanitize',
-  '@jeryfan/kumi/notebook'
+  '@jeryfan/kumi/notebook',
+  '@jeryfan/kumi/canvas'
 ]
 
 const OPTIONAL_SANDBOXES = [

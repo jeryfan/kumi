@@ -1,0 +1,363 @@
+// Unit tests for @jeryfan/kumi/canvas controller, connection validation, DAG auto-layout, transactions, and serialization.
+import { describe, expect, it, vi } from 'vitest'
+import { computeEdgeGeometry } from './geometry.js'
+import {
+  computeAutoLayoutPositions,
+  createCanvasController,
+  createCanvasRegistry,
+  type CanvasNode
+} from './index.js'
+
+const SAMPLE_NODES: readonly CanvasNode[] = [
+  {
+    id: 'start',
+    type: 'trigger',
+    title: 'Start',
+    position: { x: 40, y: 100 },
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Query', dataType: 'text' }],
+    data: { query: 'hello' }
+  },
+  {
+    id: 'llm',
+    type: 'llm',
+    title: 'LLM Reasoner',
+    position: { x: 380, y: 100 },
+    inputs: [{ id: 'in', label: 'Prompt', dataType: 'text', maxConnections: 1 }],
+    outputs: [{ id: 'out', label: 'Answer', dataType: 'text' }],
+    data: { model: 'gpt-4.1' }
+  },
+  {
+    id: 'end',
+    type: 'output',
+    title: 'Reply',
+    position: { x: 720, y: 100 },
+    inputs: [{ id: 'in', label: 'Result', dataType: 'text' }],
+    outputs: [],
+    data: {}
+  }
+]
+
+describe('createCanvasController', () => {
+  it('supports adding, updating, moving, collapsing, duplicating, and Undo/Redo history', () => {
+    const registry = createCanvasRegistry().register({
+      type: 'transform',
+      label: 'Transform',
+      tone: 'info',
+      inputs: [{ id: 'in' }],
+      outputs: [{ id: 'out' }],
+      createData: () => ({ script: 'return input' })
+    })
+
+    const controller = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      registry
+    })
+
+    const added = controller.addNode({ type: 'transform', position: { x: 200, y: 300 } })
+    expect(controller.getSnapshot().nodes).toHaveLength(4)
+    expect(added.title).toBe('Transform')
+    expect(added.data).toEqual({ script: 'return input' })
+    expect(controller.getSnapshot().canUndo).toBe(true)
+
+    controller.toggleNodeCollapse(added.id)
+    expect(controller.getSnapshot().nodes.find((n) => n.id === added.id)?.collapsed).toBe(true)
+
+    const dupes = controller.duplicateSelection({ x: 40, y: 40 })
+    expect(dupes).toHaveLength(1)
+    expect(dupes[0]?.position).toEqual({ x: 240, y: 340 })
+
+    expect(controller.undo()).toBe(true)
+    expect(controller.getSnapshot().nodes).toHaveLength(4)
+    expect(controller.redo()).toBe(true)
+    expect(controller.getSnapshot().nodes).toHaveLength(5)
+  })
+
+  it('enforces self-loop, duplicate, dataType, maxConnections, and custom canConnect guards', () => {
+    const canConnect = vi.fn(() => true)
+    const controller = createCanvasController({
+      initialNodes: [
+        ...SAMPLE_NODES,
+        {
+          id: 'num',
+          type: 'metric',
+          title: 'Metric',
+          position: { x: 40, y: 260 },
+          inputs: [],
+          outputs: [{ id: 'out', dataType: 'number' }],
+          data: {}
+        }
+      ],
+      canConnect
+    })
+
+    // Self-loop blocked
+    expect(
+      controller.connect({ source: 'llm', sourcePort: 'out', target: 'llm', targetPort: 'in' })
+    ).toBeNull()
+
+    // DataType mismatch blocked (number -> text)
+    expect(
+      controller.connect({ source: 'num', sourcePort: 'out', target: 'llm', targetPort: 'in' })
+    ).toBeNull()
+
+    // Valid connection succeeds
+    const edge1 = controller.connect({
+      source: 'start',
+      sourcePort: 'out',
+      target: 'llm',
+      targetPort: 'in'
+    })
+    expect(edge1).not.toBeNull()
+
+    // Duplicate blocked
+    expect(
+      controller.connect({ source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' })
+    ).toBeNull()
+
+    // maxConnections: 1 on llm:in blocks second incoming edge
+    const start2 = controller.addNode({
+      type: 'trigger',
+      position: { x: 40, y: 400 },
+      inputs: [],
+      outputs: [{ id: 'out', dataType: 'text' }]
+    })
+    expect(
+      controller.connect({ source: start2.id, sourcePort: 'out', target: 'llm', targetPort: 'in' })
+    ).toBeNull()
+    expect(canConnect).toHaveBeenCalled()
+  })
+
+  it('atomically inserts a node on an existing edge and undoes in one step', () => {
+    const controller = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: [
+        { id: 'e1', source: 'start', sourcePort: 'out', target: 'end', targetPort: 'in' }
+      ]
+    })
+
+    const inserted = controller.insertNodeOnEdge('e1', {
+      type: 'filter',
+      title: 'Filter',
+      inputs: [{ id: 'in' }],
+      outputs: [{ id: 'out' }]
+    })
+    expect(inserted).not.toBeNull()
+    const snap = controller.getSnapshot()
+    expect(snap.nodes).toHaveLength(4)
+    expect(snap.edges).toHaveLength(2)
+    expect(snap.edges.some((e) => e.source === 'start' && e.target === inserted?.id)).toBe(true)
+    expect(snap.edges.some((e) => e.source === inserted?.id && e.target === 'end')).toBe(true)
+
+    // Single Undo restores original direct edge cleanly
+    expect(controller.undo()).toBe(true)
+    const undone = controller.getSnapshot()
+    expect(undone.nodes).toHaveLength(3)
+    expect(undone.edges).toHaveLength(1)
+    expect(undone.edges[0]?.id).toBe('e1')
+  })
+
+  it('coalesces drag transactions into one history entry and supports cancelTransaction rollback', () => {
+    const controller = createCanvasController({ initialNodes: SAMPLE_NODES })
+
+    controller.beginTransaction()
+    controller.moveNodes({ start: { x: 80, y: 120 } }, { recordHistory: false })
+    controller.moveNodes({ start: { x: 140, y: 160 } }, { recordHistory: false })
+    controller.commitTransaction()
+
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 140, y: 160 })
+    expect(controller.undo()).toBe(true)
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 40, y: 100 })
+
+    // Cancel rolls back live drag immediately
+    controller.beginTransaction()
+    controller.moveNodes({ start: { x: 500, y: 500 } }, { recordHistory: false })
+    controller.cancelTransaction()
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 40, y: 100 })
+  })
+
+  it('computes acyclic layered auto-layout safely even with cycles and disconnected components', () => {
+    const cyclicNodes: CanvasNode[] = [
+      { id: 'a', type: 'step', title: 'A', position: { x: 500, y: 500 }, data: {} },
+      { id: 'b', type: 'step', title: 'B', position: { x: 10, y: 10 }, data: {} },
+      { id: 'c', type: 'step', title: 'C', position: { x: 20, y: 20 }, data: {} },
+      { id: 'island', type: 'step', title: 'Island', position: { x: 900, y: 0 }, data: {} }
+    ]
+    const cyclicEdges = [
+      { id: 'e1', source: 'a', sourcePort: 'out', target: 'b', targetPort: 'in' },
+      { id: 'e2', source: 'b', sourcePort: 'out', target: 'c', targetPort: 'in' },
+      { id: 'e3', source: 'c', sourcePort: 'out', target: 'a', targetPort: 'in' }
+    ]
+
+    const posLR = computeAutoLayoutPositions(cyclicNodes, cyclicEdges, { direction: 'LR' })
+    expect(Object.keys(posLR)).toHaveLength(4)
+    expect(posLR.a?.x).toBeLessThan(posLR.b?.x ?? 0)
+    expect(posLR.b?.x).toBeLessThan(posLR.c?.x ?? 0)
+    expect(Math.abs((posLR.island?.y ?? 0) - (posLR.a?.y ?? 0))).toBeGreaterThanOrEqual(120)
+
+    const posTB = computeAutoLayoutPositions(cyclicNodes, cyclicEdges, { direction: 'TB' })
+    expect(posTB.a?.y).toBeLessThan(posTB.b?.y ?? 0)
+  })
+
+  it('serializes and deserializes graph state cleanly with version validation', () => {
+    const controller = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: [
+        { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' }
+      ],
+      initialViewport: { x: 48, y: 24, zoom: 0.9 }
+    })
+
+    const saved = controller.serialize()
+    expect(saved.version).toBe(1)
+    expect(saved.nodes).toHaveLength(3)
+    expect(saved.edges).toHaveLength(1)
+
+    const restored = createCanvasController()
+    restored.deserialize(saved)
+    expect(restored.getSnapshot().nodes.map((n) => n.id)).toEqual(['start', 'llm', 'end'])
+    expect(restored.getSnapshot().viewport).toEqual({ x: 48, y: 24, zoom: 0.9 })
+  })
+
+  it('rejects connections into explicit inputs: [] or out of explicit outputs: []', () => {
+    const controller = createCanvasController({ initialNodes: SAMPLE_NODES })
+
+    // Trigger node has inputs: [] -> cannot receive incoming connection
+    expect(
+      controller.connect({
+        source: 'llm',
+        sourcePort: 'out',
+        target: 'start',
+        targetPort: 'in'
+      })
+    ).toBeNull()
+
+    // Output node has outputs: [] -> cannot originate outgoing connection
+    expect(
+      controller.connect({
+        source: 'end',
+        sourcePort: 'out',
+        target: 'llm',
+        targetPort: 'in'
+      })
+    ).toBeNull()
+  })
+
+  it('nudges downstream nodes right when inserting on a tight edge and restores everything on a single undo', () => {
+    const tightNodes: readonly CanvasNode[] = [
+      {
+        id: 'n1',
+        type: 'trigger',
+        title: 'Start',
+        position: { x: 40, y: 120 },
+        width: 224,
+        inputs: [],
+        outputs: [{ id: 'out', dataType: 'text' }],
+        data: {}
+      },
+      {
+        id: 'n2',
+        type: 'llm',
+        title: 'LLM',
+        position: { x: 344, y: 120 },
+        width: 244,
+        inputs: [{ id: 'in', dataType: 'text' }],
+        outputs: [{ id: 'out', dataType: 'text' }],
+        data: {}
+      },
+      {
+        id: 'n3',
+        type: 'output',
+        title: 'Output',
+        position: { x: 668, y: 120 },
+        width: 226,
+        inputs: [{ id: 'in', dataType: 'text' }],
+        outputs: [],
+        data: {}
+      }
+    ]
+    const controller = createCanvasController({
+      initialNodes: tightNodes,
+      initialEdges: [
+        { id: 'e1', source: 'n1', sourcePort: 'out', target: 'n2', targetPort: 'in' },
+        { id: 'e2', source: 'n2', sourcePort: 'out', target: 'n3', targetPort: 'in' }
+      ]
+    })
+
+    const inserted = controller.insertNodeOnEdge('e1', {
+      type: 'code',
+      title: 'Transform',
+      width: 240,
+      inputs: [
+        { id: 'num-in', dataType: 'number' },
+        { id: 'text-in', dataType: 'text' }
+      ],
+      outputs: [
+        { id: 'num-out', dataType: 'number' },
+        { id: 'text-out', dataType: 'text' }
+      ]
+    })
+    expect(inserted).not.toBeNull()
+
+    const after = controller.getSnapshot()
+    const n1 = after.nodes.find((n) => n.id === 'n1')
+    const n2 = after.nodes.find((n) => n.id === 'n2')
+    const n3 = after.nodes.find((n) => n.id === 'n3')
+    const mid = after.nodes.find((n) => n.id === inserted?.id)
+
+    // Source stays anchored; new node has 56px gap on both sides; downstream n2 & n3 shifted right with zero overlap.
+    expect(n1?.position.x).toBe(40)
+    expect(mid?.position.x).toBe(40 + 224 + 56)
+    expect(n2?.position.x).toBeGreaterThanOrEqual((mid?.position.x ?? 0) + 240 + 56)
+    expect(n3?.position.x).toBeGreaterThan(668)
+
+    // Preferred dataType-compatible ports were selected instead of blind index 0.
+    expect(after.edges.some((e) => e.target === mid?.id && e.targetPort === 'text-in')).toBe(true)
+    expect(after.edges.some((e) => e.source === mid?.id && e.sourcePort === 'text-out')).toBe(true)
+
+    // Single Undo restores original positions and single direct edge atomically.
+    expect(controller.undo()).toBe(true)
+    const undone = controller.getSnapshot()
+    expect(undone.nodes).toHaveLength(3)
+    expect(undone.nodes.find((n) => n.id === 'n2')?.position.x).toBe(344)
+    expect(undone.nodes.find((n) => n.id === 'n3')?.position.x).toBe(668)
+    expect(undone.edges.map((e) => e.id)).toEqual(['e1', 'e2'])
+  })
+
+  it('preserves unchanged array identity in replaceGraph and guards no-op updateEdge calls', () => {
+    const controller = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: [
+        { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' }
+      ]
+    })
+    const initial = controller.getSnapshot()
+    const listener = vi.fn()
+    controller.subscribe(listener)
+
+    // Replacing with exact same references is a no-op
+    controller.replaceGraph(initial.nodes, initial.edges)
+    expect(listener).not.toHaveBeenCalled()
+
+    // Replacing only nodes preserves the exact edges array identity
+    const nextNodes = initial.nodes.map((n) => ({ ...n }))
+    controller.replaceGraph(nextNodes, initial.edges)
+    expect(controller.getSnapshot().edges).toBe(initial.edges)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // Updating an edge with identical fields does not emit
+    controller.updateEdge('e1', { status: undefined, animated: undefined })
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('arcs backward horizontal bezier and smoothstep edges vertically instead of collapsing flat', () => {
+    const source = { x: 700, y: 124, side: 'right' as const }
+    const target = { x: 100, y: 124, side: 'left' as const }
+
+    const bezier = computeEdgeGeometry(source, target, 'bezier')
+    expect(bezier.midY).toBeLessThan(source.y - 60)
+
+    const smoothstep = computeEdgeGeometry(source, target, 'smoothstep')
+    expect(smoothstep.midY).toBeLessThan(source.y - 60)
+  })
+})

@@ -11,7 +11,8 @@ import {
   Moon,
   Palette,
   SlidersHorizontal,
-  Sun
+  Sun,
+  Workflow
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useStudioSettings } from './studioSettings.js'
@@ -294,6 +295,193 @@ function AppearanceMiniPreview(): ReactNode {
   )
 }
 
+function FlowCanvasMiniPreview(): ReactNode {
+  return (
+    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface-subtle/60">
+      {/* Subtle dot grid hint + connected Coze workflow nodes */}
+      <svg
+        viewBox="0 0 260 130"
+        className="h-full w-full"
+        aria-hidden="true"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <path
+          d="M 66 64 C 84 64, 84 40, 102 40"
+          fill="none"
+          stroke="var(--kumi-ring)"
+          strokeWidth="1.6"
+          strokeOpacity="0.7"
+        />
+        <path
+          d="M 66 64 C 84 64, 84 88, 102 88"
+          fill="none"
+          stroke="var(--kumi-fg-muted)"
+          strokeWidth="1.4"
+          strokeOpacity="0.45"
+        />
+        <path
+          d="M 164 40 C 180 40, 180 64, 196 64"
+          fill="none"
+          stroke="var(--kumi-ring)"
+          strokeWidth="1.6"
+          strokeOpacity="0.7"
+        />
+        <path
+          d="M 164 88 C 180 88, 180 64, 196 64"
+          fill="none"
+          stroke="var(--kumi-fg-muted)"
+          strokeWidth="1.4"
+          strokeOpacity="0.45"
+        />
+        {/* Entry node */}
+        <rect
+          x="14"
+          y="46"
+          width="52"
+          height="36"
+          rx="6"
+          fill="var(--kumi-surface)"
+          stroke="var(--kumi-border-strong)"
+          strokeWidth="1"
+        />
+        <rect
+          x="21"
+          y="54"
+          width="10"
+          height="10"
+          rx="3"
+          fill="var(--kumi-ring)"
+          fillOpacity="0.25"
+        />
+        <rect x="35" y="56" width="22" height="4" rx="2" fill="var(--kumi-fg)" fillOpacity="0.55" />
+        <rect
+          x="21"
+          y="70"
+          width="34"
+          height="3.5"
+          rx="1.75"
+          fill="var(--kumi-fg-muted)"
+          fillOpacity="0.3"
+        />
+        {/* LLM branch node (selected highlight) */}
+        <rect
+          x="102"
+          y="22"
+          width="62"
+          height="36"
+          rx="6"
+          fill="var(--kumi-surface)"
+          stroke="var(--kumi-ring)"
+          strokeWidth="1.35"
+        />
+        <rect
+          x="109"
+          y="30"
+          width="10"
+          height="10"
+          rx="3"
+          fill="var(--kumi-info)"
+          fillOpacity="0.28"
+        />
+        <rect
+          x="123"
+          y="32"
+          width="30"
+          height="4"
+          rx="2"
+          fill="var(--kumi-fg)"
+          fillOpacity="0.62"
+        />
+        <rect
+          x="109"
+          y="46"
+          width="44"
+          height="3.5"
+          rx="1.75"
+          fill="var(--kumi-fg-muted)"
+          fillOpacity="0.32"
+        />
+        {/* Tool branch node */}
+        <rect
+          x="102"
+          y="70"
+          width="62"
+          height="36"
+          rx="6"
+          fill="var(--kumi-surface)"
+          stroke="var(--kumi-border-strong)"
+          strokeWidth="1"
+        />
+        <rect
+          x="109"
+          y="78"
+          width="10"
+          height="10"
+          rx="3"
+          fill="var(--kumi-warning)"
+          fillOpacity="0.28"
+        />
+        <rect x="123" y="80" width="28" height="4" rx="2" fill="var(--kumi-fg)" fillOpacity="0.5" />
+        <rect
+          x="109"
+          y="94"
+          width="38"
+          height="3.5"
+          rx="1.75"
+          fill="var(--kumi-fg-muted)"
+          fillOpacity="0.25"
+        />
+        {/* Output node */}
+        <rect
+          x="196"
+          y="46"
+          width="50"
+          height="36"
+          rx="6"
+          fill="var(--kumi-surface)"
+          stroke="var(--kumi-success)"
+          strokeOpacity="0.55"
+          strokeWidth="1"
+        />
+        <rect
+          x="203"
+          y="54"
+          width="10"
+          height="10"
+          rx="3"
+          fill="var(--kumi-success)"
+          fillOpacity="0.25"
+        />
+        <rect
+          x="217"
+          y="56"
+          width="20"
+          height="4"
+          rx="2"
+          fill="var(--kumi-fg)"
+          fillOpacity="0.55"
+        />
+        <rect
+          x="203"
+          y="70"
+          width="32"
+          height="3.5"
+          rx="1.75"
+          fill="var(--kumi-fg-muted)"
+          fillOpacity="0.3"
+        />
+      </svg>
+      {/* Floating frosted dock preview */}
+      <div className="absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface/95 px-2 py-0.5 shadow-2xs">
+        <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/45" />
+        <span className="h-2.5 w-6 rounded-full bg-kumi-ring/85" />
+        <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/35" />
+        <span className="h-2 w-4 rounded-full bg-kumi-fg-muted/25" />
+      </div>
+    </div>
+  )
+}
+
 function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
   switch (id) {
     case 'ide':
@@ -304,6 +492,8 @@ function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
       return <Globe size={14} className="text-kumi-info" />
     case 'im':
       return <MessageSquare size={14} className="text-kumi-success" />
+    case 'canvas':
+      return <Workflow size={14} className="text-kumi-ring" />
     case 'settings':
       return <SlidersHorizontal size={14} className="text-kumi-ring" />
   }
@@ -319,6 +509,8 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
       return <DocsMiniPreview />
     case 'im':
       return <TeamChatMiniPreview />
+    case 'canvas':
+      return <FlowCanvasMiniPreview />
     case 'settings':
       return <AppearanceMiniPreview />
   }
@@ -397,60 +589,53 @@ export function TaskViewLauncher(): ReactNode {
       </header>
 
       {/* Win+Tab Window Overview Grid */}
-      <main className="mx-auto flex w-full max-w-[1160px] flex-1 flex-col justify-center px-6 py-8">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col justify-center px-6 py-8">
         <div className="mb-5">
           <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-6">
-          {WORKSPACE_APPS.map((app, index) => {
-            const colSpan = index < 3 ? 'lg:col-span-2' : 'lg:col-span-3'
-            return (
-              <div key={app.id} className={colSpan}>
-                <Content
-                  surface="default"
-                  shadow="md"
-                  radius="lg"
-                  padding="none"
-                  scrollable={false}
-                  className="group h-full overflow-hidden border border-kumi-border/90 transition-all duration-200 hover:-translate-y-1 hover:border-kumi-ring/55"
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {WORKSPACE_APPS.map((app) => (
+            <div key={app.id}>
+              <Content
+                surface="default"
+                shadow="md"
+                radius="lg"
+                padding="none"
+                scrollable={false}
+                className="group h-full overflow-hidden border border-kumi-border/90 transition-all duration-200 hover:-translate-y-1 hover:border-kumi-ring/55"
+              >
+                <Link
+                  to={app.to}
+                  className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
                 >
-                  <Link
-                    to={app.to}
-                    className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
-                  >
-                    {/* Miniature Window Titlebar */}
-                    <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3.5 py-2.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <WindowDots />
-                        <span className="ms-1 flex items-center gap-1.5 truncate text-xs font-semibold text-kumi-fg">
-                          {renderAppIcon(app.id)}
-                          <span className="truncate">{app.name}</span>
-                        </span>
-                      </div>
-                      <div className="flex flex-shrink-0 items-center gap-1.5">
-                        <span className="rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
-                          {getDynamicBadge(app.id, app.badge)}
-                        </span>
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
-                          <ArrowUpRight size={12} />
-                        </span>
-                      </div>
+                  {/* Miniature Window Titlebar */}
+                  <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <WindowDots />
+                      <span className="ms-1 flex items-center gap-1.5 truncate text-xs font-semibold text-kumi-fg">
+                        {renderAppIcon(app.id)}
+                        <span className="truncate">{app.name}</span>
+                      </span>
                     </div>
+                    <div className="flex flex-shrink-0 items-center gap-1.5">
+                      <span className="rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+                        {getDynamicBadge(app.id, app.badge)}
+                      </span>
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
+                        <ArrowUpRight size={12} />
+                      </span>
+                    </div>
+                  </div>
 
-                    {/* Live Miniature App Preview */}
-                    <div
-                      className={`w-full flex-1 bg-kumi-surface-subtle/45 p-3.5 ${
-                        index < 3 ? 'h-48' : 'h-52'
-                      }`}
-                    >
-                      {renderMiniPreview(app.id)}
-                    </div>
-                  </Link>
-                </Content>
-              </div>
-            )
-          })}
+                  {/* Live Miniature App Preview */}
+                  <div className="h-48 w-full flex-1 bg-kumi-surface-subtle/45 p-3.5">
+                    {renderMiniPreview(app.id)}
+                  </div>
+                </Link>
+              </Content>
+            </div>
+          ))}
         </div>
       </main>
     </div>

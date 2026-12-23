@@ -1,0 +1,520 @@
+// Public types, slots, labels, and controller/registry contracts for @jeryfan/kumi/canvas (L2 editors domain).
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
+
+export type CanvasPoint = {
+  readonly x: number
+  readonly y: number
+}
+
+export type CanvasSize = {
+  readonly width: number
+  readonly height: number
+}
+
+export type CanvasRect = {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export type CanvasViewport = {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+}
+
+export type CanvasInteractionMode = 'select' | 'hand'
+export type CanvasEdgeStyle = 'bezier' | 'smoothstep'
+export type CanvasLayoutDirection = 'LR' | 'TB'
+export type CanvasPortSide = 'left' | 'right' | 'top' | 'bottom'
+export type CanvasNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
+export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'skipped'
+export type CanvasEdgeStatus = 'idle' | 'active' | 'running' | 'success' | 'error'
+
+export interface CanvasPortDefinition {
+  readonly id: string
+  readonly label?: string
+  readonly side?: CanvasPortSide
+  readonly dataType?: string
+  readonly maxConnections?: number
+  readonly required?: boolean
+  readonly color?: string
+}
+
+export interface CanvasNodeDataMap {
+  readonly [type: string]: unknown
+}
+
+export interface CanvasNode<TData = unknown, TType extends string = string> {
+  readonly id: string
+  readonly type: TType
+  readonly title: string
+  readonly subtitle?: string
+  readonly position: CanvasPoint
+  readonly width?: number
+  readonly height?: number
+  readonly minWidth?: number
+  readonly minHeight?: number
+  readonly resizable?: boolean
+  readonly collapsible?: boolean
+  readonly collapsed?: boolean
+  readonly locked?: boolean
+  readonly tone?: CanvasNodeTone
+  readonly accentColor?: string
+  readonly icon?: ReactNode
+  readonly status?: CanvasNodeStatus
+  readonly statusText?: string
+  readonly durationMs?: number
+  readonly inputs?: readonly CanvasPortDefinition[]
+  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly data: TData
+}
+
+export interface CanvasEdge {
+  readonly id: string
+  readonly source: string
+  readonly sourcePort: string
+  readonly target: string
+  readonly targetPort: string
+  readonly label?: string
+  readonly animated?: boolean
+  readonly status?: CanvasEdgeStatus
+  readonly deletable?: boolean
+}
+
+export interface CanvasConnection {
+  readonly source: string
+  readonly sourcePort: string
+  readonly target: string
+  readonly targetPort: string
+}
+
+export interface CanvasNodeCatalogItem<TData = unknown, TType extends string = string> {
+  readonly type: TType
+  readonly label: string
+  readonly description?: string
+  readonly category?: string
+  readonly icon?: ReactNode
+  readonly tone?: CanvasNodeTone
+  readonly accentColor?: string
+  readonly defaultWidth?: number
+  readonly defaultHeight?: number
+  readonly resizable?: boolean
+  readonly collapsible?: boolean
+  readonly inputs?: readonly CanvasPortDefinition[]
+  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly createData?: () => TData
+}
+
+export interface CanvasNodeRenderContext<TData = unknown, TType extends string = string> {
+  readonly node: CanvasNode<TData, TType>
+  readonly selected: boolean
+  readonly collapsed: boolean
+  readonly readOnly: boolean
+  readonly updateData: (updater: TData | ((prev: TData) => TData)) => void
+  readonly updateNode: (patch: CanvasNodePatch<TData>) => void
+}
+
+export interface CanvasNodePatch<TData = unknown> {
+  readonly title?: string
+  readonly subtitle?: string
+  readonly position?: CanvasPoint
+  readonly width?: number
+  readonly height?: number
+  readonly collapsed?: boolean
+  readonly locked?: boolean
+  readonly tone?: CanvasNodeTone
+  readonly accentColor?: string
+  readonly icon?: ReactNode
+  readonly status?: CanvasNodeStatus
+  readonly statusText?: string
+  readonly durationMs?: number
+  readonly inputs?: readonly CanvasPortDefinition[]
+  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly data?: TData
+}
+
+export interface CanvasNodeTypeDefinition<
+  TData = unknown,
+  TType extends string = string
+> extends CanvasNodeCatalogItem<TData, TType> {
+  readonly render?: (context: CanvasNodeRenderContext<TData, TType>) => ReactNode
+}
+
+export interface CanvasRegistryHandle {
+  get(type: string): CanvasNodeTypeDefinition | undefined
+  list(): readonly CanvasNodeTypeDefinition[]
+  has(type: string): boolean
+}
+
+export interface CanvasRegistry<
+  TMap extends object = Record<string, unknown>
+> extends CanvasRegistryHandle {
+  register<K extends string & keyof TMap>(
+    definition: CanvasNodeTypeDefinition<TMap[K], K>
+  ): CanvasRegistry<TMap>
+  register<K extends string, TData = unknown>(
+    definition: CanvasNodeTypeDefinition<TData, K>
+  ): CanvasRegistry<TMap & Record<K, TData>>
+}
+
+export interface CanvasMenuActionItem {
+  readonly type?: 'item'
+  readonly id: string
+  readonly label: string
+  readonly icon?: ReactNode
+  readonly shortcut?: string
+  readonly disabled?: boolean
+  readonly danger?: boolean
+  readonly active?: boolean
+  readonly onSelect: () => void
+}
+
+export interface CanvasMenuSeparator {
+  readonly type: 'separator'
+  readonly id: string
+}
+
+export interface CanvasMenuSubmenuItem {
+  readonly type: 'submenu'
+  readonly id: string
+  readonly label: string
+  readonly icon?: ReactNode
+  readonly disabled?: boolean
+  readonly items: readonly CanvasMenuItem[]
+}
+
+export type CanvasMenuItem = CanvasMenuActionItem | CanvasMenuSeparator | CanvasMenuSubmenuItem
+
+export interface CanvasMenuCustomization {
+  readonly placement?: 'before' | 'after' | 'replace'
+  readonly items: readonly CanvasMenuItem[]
+}
+
+export interface CanvasSerializedNode {
+  readonly id: string
+  readonly type: string
+  readonly title: string
+  readonly subtitle?: string
+  readonly position: CanvasPoint
+  readonly width?: number
+  readonly height?: number
+  readonly collapsed?: boolean
+  readonly locked?: boolean
+  readonly tone?: CanvasNodeTone
+  readonly accentColor?: string
+  readonly status?: CanvasNodeStatus
+  readonly statusText?: string
+  readonly durationMs?: number
+  readonly inputs?: readonly CanvasPortDefinition[]
+  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly data: unknown
+}
+
+export interface CanvasSerializedState {
+  readonly version: 1
+  readonly nodes: readonly CanvasSerializedNode[]
+  readonly edges: readonly CanvasEdge[]
+  readonly viewport: CanvasViewport
+}
+
+export interface CanvasSnapshot {
+  readonly nodes: readonly CanvasNode[]
+  readonly edges: readonly CanvasEdge[]
+  readonly selectedNodeIds: readonly string[]
+  readonly selectedEdgeIds: readonly string[]
+  readonly viewport: CanvasViewport
+  readonly canUndo: boolean
+  readonly canRedo: boolean
+}
+
+export interface CanvasLayoutOptions {
+  readonly direction?: CanvasLayoutDirection
+  readonly nodeGapX?: number
+  readonly nodeGapY?: number
+  readonly startX?: number
+  readonly startY?: number
+  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+}
+
+export interface CanvasFitViewOptions {
+  readonly padding?: number
+  readonly minZoom?: number
+  readonly maxZoom?: number
+  readonly nodeIds?: readonly string[]
+}
+
+export interface CanvasControllerOptions {
+  readonly initialNodes?: readonly CanvasNode[]
+  readonly initialEdges?: readonly CanvasEdge[]
+  readonly initialViewport?: CanvasViewport
+  readonly registry?: CanvasRegistryHandle
+  readonly maxHistory?: number
+  readonly minZoom?: number
+  readonly maxZoom?: number
+  readonly snapToGrid?: boolean
+  readonly gridSize?: number
+  readonly canConnect?: (
+    connection: CanvasConnection,
+    nodes: readonly CanvasNode[],
+    edges: readonly CanvasEdge[]
+  ) => boolean
+  readonly onChange?: (snapshot: CanvasSnapshot) => void
+}
+
+export interface CanvasAddNodeInput<TData = unknown, TType extends string = string> {
+  readonly id?: string
+  readonly type: TType
+  readonly title?: string
+  readonly subtitle?: string
+  readonly position: CanvasPoint
+  readonly width?: number
+  readonly height?: number
+  readonly minWidth?: number
+  readonly minHeight?: number
+  readonly resizable?: boolean
+  readonly collapsible?: boolean
+  readonly collapsed?: boolean
+  readonly locked?: boolean
+  readonly tone?: CanvasNodeTone
+  readonly accentColor?: string
+  readonly icon?: ReactNode
+  readonly status?: CanvasNodeStatus
+  readonly statusText?: string
+  readonly durationMs?: number
+  readonly inputs?: readonly CanvasPortDefinition[]
+  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly data?: TData
+}
+
+export interface CanvasController {
+  readonly getSnapshot: () => CanvasSnapshot
+  readonly subscribe: (listener: () => void) => () => void
+  readonly replaceGraph: (
+    nodes: readonly CanvasNode[],
+    edges: readonly CanvasEdge[],
+    options?: { readonly recordHistory?: boolean }
+  ) => void
+  readonly addNode: (input: CanvasAddNodeInput) => CanvasNode
+  readonly updateNode: (id: string, patch: CanvasNodePatch) => void
+  readonly updateNodeData: <TData = unknown>(
+    id: string,
+    updater: TData | ((prev: TData) => TData)
+  ) => void
+  readonly setNodeStatus: (
+    id: string,
+    status: CanvasNodeStatus,
+    options?: { readonly statusText?: string; readonly durationMs?: number }
+  ) => void
+  readonly toggleNodeCollapse: (id: string, collapsed?: boolean) => void
+  readonly removeNodes: (ids: readonly string[]) => void
+  readonly moveNodes: (
+    positions: Readonly<Record<string, CanvasPoint>>,
+    options?: { readonly recordHistory?: boolean }
+  ) => void
+  readonly resizeNode: (
+    id: string,
+    size: CanvasSize,
+    options?: { readonly recordHistory?: boolean }
+  ) => void
+  readonly connect: (
+    connection: CanvasConnection,
+    extra?: { readonly id?: string; readonly label?: string; readonly animated?: boolean }
+  ) => CanvasEdge | null
+  readonly updateEdge: (
+    id: string,
+    patch: Partial<Pick<CanvasEdge, 'label' | 'animated' | 'status' | 'deletable'>>
+  ) => void
+  readonly removeEdges: (ids: readonly string[]) => void
+  readonly insertNodeOnEdge: (
+    edgeId: string,
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    options?: { readonly measuredSizes?: Readonly<Record<string, CanvasSize>> }
+  ) => CanvasNode | null
+  readonly duplicateSelection: (offset?: CanvasPoint) => readonly CanvasNode[]
+  readonly deleteSelection: () => void
+  readonly selectNodes: (ids: readonly string[], mode?: 'replace' | 'add' | 'toggle') => void
+  readonly selectEdges: (ids: readonly string[], mode?: 'replace' | 'add' | 'toggle') => void
+  readonly selectAll: () => void
+  readonly clearSelection: () => void
+  readonly setViewport: (viewport: CanvasViewport) => void
+  readonly panBy: (deltaX: number, deltaY: number) => void
+  readonly zoomTo: (zoom: number, anchor?: CanvasPoint) => void
+  readonly fitView: (containerSize: CanvasSize, options?: CanvasFitViewOptions) => void
+  readonly focusNode: (id: string, containerSize: CanvasSize, zoom?: number) => void
+  readonly autoLayout: (options?: CanvasLayoutOptions) => void
+  readonly beginTransaction: () => void
+  readonly commitTransaction: () => void
+  readonly cancelTransaction: () => void
+  readonly undo: () => boolean
+  readonly redo: () => boolean
+  readonly serialize: () => CanvasSerializedState
+  readonly deserialize: (data: CanvasSerializedState) => void
+}
+
+export type CanvasSlot =
+  | 'root'
+  | 'viewport'
+  | 'grid'
+  | 'world'
+  | 'edgesLayer'
+  | 'edgePath'
+  | 'edgeControls'
+  | 'nodesLayer'
+  | 'node'
+  | 'nodeHeader'
+  | 'nodeBody'
+  | 'port'
+  | 'marquee'
+  | 'snapGuides'
+  | 'controls'
+  | 'minimap'
+  | 'emptyState'
+
+export interface CanvasLabels {
+  readonly canvasRegion: string
+  readonly selectMode: string
+  readonly handMode: string
+  readonly addNode: string
+  readonly autoLayout: string
+  readonly snapToGrid: string
+  readonly undo: string
+  readonly redo: string
+  readonly zoomOut: string
+  readonly zoomIn: string
+  readonly zoomLevel: (percent: string) => string
+  readonly fitView: string
+  readonly actualSize: string
+  readonly toggleMinimap: string
+  readonly minimapRegion: string
+  readonly nodeActions: string
+  readonly collapseNode: string
+  readonly expandNode: string
+  readonly duplicateNode: string
+  readonly deleteNode: string
+  readonly deleteEdge: string
+  readonly insertNodeOnEdge: string
+  readonly addNodeHere: string
+  readonly selectAll: string
+  readonly statusRunning: string
+  readonly statusSuccess: string
+  readonly statusError: string
+  readonly statusSkipped: string
+  readonly emptyTitle: string
+  readonly emptyDescription: string
+}
+
+export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
+  canvasRegion: 'Workflow canvas',
+  selectMode: 'Select (V)',
+  handMode: 'Hand / Pan (H)',
+  addNode: 'Add node',
+  autoLayout: 'Auto layout',
+  snapToGrid: 'Snap to grid',
+  undo: 'Undo',
+  redo: 'Redo',
+  zoomOut: 'Zoom out',
+  zoomIn: 'Zoom in',
+  zoomLevel: (percent) => `Zoom (${percent})`,
+  fitView: 'Fit view',
+  actualSize: 'Reset to 100%',
+  toggleMinimap: 'Toggle minimap',
+  minimapRegion: 'Canvas minimap',
+  nodeActions: 'Node actions',
+  collapseNode: 'Collapse node',
+  expandNode: 'Expand node',
+  duplicateNode: 'Duplicate',
+  deleteNode: 'Delete',
+  deleteEdge: 'Remove connection',
+  insertNodeOnEdge: 'Insert node on connection',
+  addNodeHere: 'Add node here',
+  selectAll: 'Select all',
+  statusRunning: 'Running',
+  statusSuccess: 'Succeeded',
+  statusError: 'Failed',
+  statusSkipped: 'Skipped',
+  emptyTitle: 'Empty canvas',
+  emptyDescription: 'Add a node from the toolbar below to start building.'
+}
+
+export interface CanvasBaseProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'contextMenu' | 'onSelect'
+> {
+  readonly registry?: CanvasRegistryHandle
+  readonly nodeCatalog?: readonly CanvasNodeCatalogItem[]
+  readonly renderNode?: (context: CanvasNodeRenderContext) => ReactNode
+  readonly renderNodeHeaderActions?: (node: CanvasNode) => ReactNode
+  readonly interactionMode?: CanvasInteractionMode
+  readonly defaultInteractionMode?: CanvasInteractionMode
+  readonly onInteractionModeChange?: (mode: CanvasInteractionMode) => void
+  readonly edgeStyle?: CanvasEdgeStyle
+  readonly layoutDirection?: CanvasLayoutDirection
+  readonly showGrid?: boolean
+  readonly showControls?: boolean
+  readonly showMinimap?: boolean
+  readonly defaultShowMinimap?: boolean
+  readonly onShowMinimapChange?: (visible: boolean) => void
+  readonly snapToGrid?: boolean
+  readonly defaultSnapToGrid?: boolean
+  readonly onSnapToGridChange?: (snap: boolean) => void
+  readonly snapGuides?: boolean
+  readonly gridSize?: number
+  readonly minZoom?: number
+  readonly maxZoom?: number
+  readonly readOnly?: boolean
+  readonly fitViewOnMount?: boolean
+  readonly contextMenu?: boolean
+  readonly getCanvasMenuItems?: (worldPoint: CanvasPoint) => CanvasMenuCustomization | undefined
+  readonly getNodeMenuItems?: (node: CanvasNode) => CanvasMenuCustomization | undefined
+  readonly canConnect?: (
+    connection: CanvasConnection,
+    nodes: readonly CanvasNode[],
+    edges: readonly CanvasEdge[]
+  ) => boolean
+  readonly onNodeClick?: (node: CanvasNode) => void
+  readonly onNodeDoubleClick?: (node: CanvasNode) => void
+  readonly onEdgeClick?: (edge: CanvasEdge) => void
+  readonly onSelectionChange?: (selection: {
+    readonly nodeIds: readonly string[]
+    readonly edgeIds: readonly string[]
+  }) => void
+  readonly onViewportChange?: (viewport: CanvasViewport) => void
+  readonly topStartOverlay?: ReactNode
+  readonly topEndOverlay?: ReactNode
+  readonly controlsExtra?: ReactNode
+  readonly emptyState?: ReactNode
+  readonly labels?: Partial<CanvasLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: Partial<Record<CanvasSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
+}
+
+export interface CanvasControlledProps extends CanvasBaseProps {
+  readonly controller?: undefined
+  readonly nodes?: readonly CanvasNode[]
+  readonly defaultNodes?: readonly CanvasNode[]
+  readonly edges?: readonly CanvasEdge[]
+  readonly defaultEdges?: readonly CanvasEdge[]
+  readonly viewport?: CanvasViewport
+  readonly defaultViewport?: CanvasViewport
+  readonly onNodesChange?: (nodes: readonly CanvasNode[]) => void
+  readonly onEdgesChange?: (edges: readonly CanvasEdge[]) => void
+  readonly onConnect?: (connection: CanvasConnection) => void
+}
+
+export interface CanvasControllerDrivenProps extends CanvasBaseProps {
+  readonly controller: CanvasController
+  readonly nodes?: undefined
+  readonly defaultNodes?: undefined
+  readonly edges?: undefined
+  readonly defaultEdges?: undefined
+  readonly viewport?: undefined
+  readonly defaultViewport?: undefined
+  readonly onNodesChange?: undefined
+  readonly onEdgesChange?: undefined
+  readonly onConnect?: undefined
+}
+
+export type CanvasProps = CanvasControlledProps | CanvasControllerDrivenProps

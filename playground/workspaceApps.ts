@@ -1,7 +1,14 @@
 // Pure static metadata for the five routed desktop & web workspaces shown in Task View (playground-only).
-export type WorkspaceAppRouteId = 'ide' | 'dealroom' | 'docs' | 'im' | 'settings'
+export type WorkspaceAppRouteId = 'ide' | 'dealroom' | 'docs' | 'im' | 'canvas' | 'settings'
 
-export type WorkspaceRoutePath = '/' | '/ide' | '/dealroom' | '/docs' | '/im' | '/settings'
+export type WorkspaceRoutePath =
+  | '/'
+  | '/ide'
+  | '/dealroom'
+  | '/docs'
+  | '/im'
+  | '/canvas'
+  | '/settings'
 
 export interface WorkspaceAppMeta {
   readonly id: WorkspaceAppRouteId
@@ -34,6 +41,12 @@ export const WORKSPACE_APPS: readonly WorkspaceAppMeta[] = [
     to: '/im',
     name: 'Team Chat',
     badge: 'Pop-out reader'
+  },
+  {
+    id: 'canvas',
+    to: '/canvas',
+    name: 'Flow Canvas',
+    badge: '6 nodes · Workflow'
   },
   {
     id: 'settings',

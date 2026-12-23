@@ -24,6 +24,9 @@ const LazyKnowledgeBrowserApp = lazy(() =>
 const LazyTeamChatApp = lazy(() =>
   import('./apps/TeamChatApp.js').then((mod) => ({ default: mod.TeamChatApp }))
 )
+const LazyFlowCanvasApp = lazy(() =>
+  import('./apps/FlowCanvasApp.js').then((mod) => ({ default: mod.FlowCanvasApp }))
+)
 const LazyAppearanceApp = lazy(() =>
   import('./apps/AppearanceApp.js').then((mod) => ({ default: mod.AppearanceApp }))
 )
@@ -113,6 +116,16 @@ export const teamChatRoute = createRoute({
   )
 })
 
+export const canvasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/canvas',
+  component: () => (
+    <Suspense fallback={<RouteSuspenseFallback />}>
+      <LazyFlowCanvasApp />
+    </Suspense>
+  )
+})
+
 export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -129,6 +142,7 @@ const routeTree = rootRoute.addChildren([
   dealRoomRoute,
   docsRoute,
   teamChatRoute,
+  canvasRoute,
   settingsRoute
 ])
 

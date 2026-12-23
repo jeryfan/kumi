@@ -143,6 +143,11 @@
       "import": "./dist/components/archive/index.js"
     },
     "./archive.css": "./src/components/archive/archive.css",
+    "./canvas": {
+      "types": "./dist/components/canvas/index.d.ts",
+      "import": "./dist/components/canvas/index.js"
+    },
+    "./canvas.css": "./src/components/canvas/canvas.css",
     "./tokens.css": "./src/tokens.css",
     "./base.css": "./src/base.css",
     "./styles.css": "./src/styles.css",

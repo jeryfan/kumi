@@ -1,0 +1,1102 @@
+/* Coze-grade infinite node workflow canvas styles inside @layer components.kumi (zero !important, zero global resets). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  .kumi-canvas {
+    --kumi-canvas-bg: var(--kumi-surface-subtle);
+    --kumi-canvas-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
+    --kumi-canvas-node-shadow:
+      0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --kumi-canvas-node-shadow-hover:
+      0 8px 20px -6px rgba(15, 23, 42, 0.11), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+    --kumi-canvas-node-shadow-drag:
+      0 18px 38px -10px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+    --kumi-canvas-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, transparent);
+    --kumi-canvas-edge-hover: color-mix(in srgb, var(--kumi-fg) 62%, transparent);
+    --kumi-canvas-edge-flow: var(--kumi-surface);
+    --kumi-canvas-dock-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 240px;
+    overflow: hidden;
+    background-color: var(--kumi-canvas-bg);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    outline: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  [data-theme='dark'] .kumi-canvas,
+  .dark .kumi-canvas,
+  .kumi-canvas[data-theme='dark'],
+  .kumi-canvas.dark {
+    --kumi-canvas-bg: var(--kumi-bg);
+    --kumi-canvas-dot: color-mix(in srgb, var(--kumi-fg-muted) 20%, transparent);
+    --kumi-canvas-node-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --kumi-canvas-node-shadow-hover:
+      0 10px 26px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --kumi-canvas-node-shadow-drag:
+      0 22px 44px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --kumi-canvas-edge: color-mix(in srgb, var(--kumi-fg-muted) 44%, transparent);
+    --kumi-canvas-edge-hover: color-mix(in srgb, var(--kumi-fg) 70%, transparent);
+    --kumi-canvas-edge-flow: color-mix(in srgb, #ffffff 82%, var(--kumi-ring));
+    --kumi-canvas-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
+  }
+
+  [data-theme='light'] .kumi-canvas,
+  .kumi-canvas[data-theme='light'] {
+    --kumi-canvas-bg: var(--kumi-surface-subtle);
+    --kumi-canvas-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
+    --kumi-canvas-node-shadow:
+      0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --kumi-canvas-node-shadow-hover:
+      0 8px 20px -6px rgba(15, 23, 42, 0.11), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+    --kumi-canvas-node-shadow-drag:
+      0 18px 38px -10px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+    --kumi-canvas-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, transparent);
+    --kumi-canvas-edge-hover: color-mix(in srgb, var(--kumi-fg) 62%, transparent);
+    --kumi-canvas-edge-flow: var(--kumi-surface);
+    --kumi-canvas-dock-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-canvas,
+  [data-theme='light'] .dark .kumi-canvas,
+  [data-theme='light'] .kumi-canvas[data-theme='dark'],
+  [data-theme='light'] .kumi-canvas.dark {
+    --kumi-canvas-bg: var(--kumi-bg);
+    --kumi-canvas-dot: color-mix(in srgb, var(--kumi-fg-muted) 20%, transparent);
+    --kumi-canvas-node-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --kumi-canvas-node-shadow-hover:
+      0 10px 26px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --kumi-canvas-node-shadow-drag:
+      0 22px 44px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --kumi-canvas-edge: color-mix(in srgb, var(--kumi-fg-muted) 44%, transparent);
+    --kumi-canvas-edge-hover: color-mix(in srgb, var(--kumi-fg) 70%, transparent);
+    --kumi-canvas-edge-flow: color-mix(in srgb, #ffffff 82%, var(--kumi-ring));
+    --kumi-canvas-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
+  }
+
+  .kumi-canvas:focus-visible {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+  }
+
+  /* Infinite interactive stage */
+  .kumi-canvas-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    cursor: default;
+  }
+
+  .kumi-canvas-viewport[data-mode='hand'] {
+    cursor: grab;
+  }
+
+  .kumi-canvas-viewport[data-panning] {
+    cursor: grabbing;
+  }
+
+  .kumi-canvas-viewport[data-wiring] {
+    cursor: crosshair;
+  }
+
+  .kumi-canvas-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(
+      circle,
+      var(--kumi-canvas-dot) var(--_kumi-grid-dot, 1.15px),
+      transparent var(--_kumi-grid-dot, 1.15px)
+    );
+  }
+
+  .kumi-canvas-world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  /* Magnetic snap hairlines */
+  .kumi-canvas-snap-guides {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .kumi-canvas-snap-line {
+    stroke: var(--kumi-ring);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.85;
+  }
+
+  /* SVG Edges Layer */
+  .kumi-canvas-edges-svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .kumi-canvas-edge-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 16;
+    vector-effect: non-scaling-stroke;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+
+  .kumi-canvas-edge-path {
+    fill: none;
+    stroke: var(--kumi-canvas-edge);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    pointer-events: none;
+    transition:
+      stroke 120ms ease,
+      stroke-width 120ms ease;
+  }
+
+  .kumi-canvas-edge-group[data-hovered] .kumi-canvas-edge-path {
+    stroke: var(--kumi-canvas-edge-hover);
+    stroke-width: 2.25;
+  }
+
+  .kumi-canvas-edge-group[data-status='active'] .kumi-canvas-edge-path,
+  .kumi-canvas-edge-group[data-status='running'] .kumi-canvas-edge-path,
+  .kumi-canvas-edge-group[data-animated] .kumi-canvas-edge-path {
+    stroke: color-mix(in srgb, var(--kumi-ring) 86%, var(--kumi-info));
+    stroke-width: 2.25;
+  }
+
+  .kumi-canvas-edge-group[data-status='success'] .kumi-canvas-edge-path {
+    stroke: var(--kumi-success);
+    stroke-width: 2;
+  }
+
+  .kumi-canvas-edge-group[data-status='error'] .kumi-canvas-edge-path {
+    stroke: var(--kumi-danger);
+    stroke-width: 2;
+  }
+
+  .kumi-canvas-edge-group[data-selected] .kumi-canvas-edge-path {
+    stroke: var(--kumi-ring);
+    stroke-width: 2.5;
+  }
+
+  .kumi-canvas-edge-flow {
+    fill: none;
+    stroke: var(--kumi-canvas-edge-flow);
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-dasharray: 5 11;
+    opacity: 0.78;
+    pointer-events: none;
+    animation: kumi-canvas-edge-flow 900ms linear infinite;
+  }
+
+  @keyframes kumi-canvas-edge-flow {
+    from {
+      stroke-dashoffset: 16;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .kumi-canvas-edge-arrow[data-variant='idle'] {
+    fill: var(--kumi-canvas-edge);
+  }
+  .kumi-canvas-edge-arrow[data-variant='hover'] {
+    fill: var(--kumi-canvas-edge-hover);
+  }
+  .kumi-canvas-edge-arrow[data-variant='selected'] {
+    fill: var(--kumi-ring);
+  }
+  .kumi-canvas-edge-arrow[data-variant='active'] {
+    fill: color-mix(in srgb, var(--kumi-ring) 86%, var(--kumi-info));
+  }
+  .kumi-canvas-edge-arrow[data-variant='success'] {
+    fill: var(--kumi-success);
+  }
+  .kumi-canvas-edge-arrow[data-variant='error'] {
+    fill: var(--kumi-danger);
+  }
+
+  .kumi-canvas-draft-wire {
+    fill: none;
+    stroke: var(--kumi-ring);
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+
+  .kumi-canvas-draft-wire[data-snapped] {
+    stroke-dasharray: none;
+    stroke-width: 2.4;
+  }
+
+  /* Crisp HTML edge overlay layer (labels + Coze midpoint + / x actions) */
+  .kumi-canvas-edge-overlays {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .kumi-canvas-edge-midpoint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    pointer-events: auto;
+  }
+
+  .kumi-canvas-edge-label {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: 999px;
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: var(--kumi-shadow-sm);
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .kumi-canvas-edge-label:hover {
+    border-color: var(--kumi-ring);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-canvas-edge-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: 999px;
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-canvas-edge-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+
+  .kumi-canvas-edge-action-btn[data-action='insert']:hover {
+    background-color: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    color: var(--kumi-ring);
+  }
+
+  .kumi-canvas-edge-action-btn[data-action='delete']:hover {
+    background-color: color-mix(in srgb, var(--kumi-danger) 14%, transparent);
+    color: var(--kumi-danger);
+  }
+
+  .kumi-canvas-edge-action-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* Nodes Layer & Coze-style Node Cards */
+  .kumi-canvas-nodes-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: 2;
+  }
+
+  .kumi-canvas-node {
+    --_kumi-node-accent: var(--kumi-ring);
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-lg);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    box-shadow: var(--kumi-canvas-node-shadow);
+    cursor: grab;
+    outline: none;
+    transition:
+      border-color 120ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .kumi-canvas-node[data-tone='neutral'] {
+    --_kumi-node-accent: var(--kumi-fg-muted);
+  }
+  .kumi-canvas-node[data-tone='accent'] {
+    --_kumi-node-accent: var(--kumi-ring);
+  }
+  .kumi-canvas-node[data-tone='info'] {
+    --_kumi-node-accent: var(--kumi-info);
+  }
+  .kumi-canvas-node[data-tone='success'] {
+    --_kumi-node-accent: var(--kumi-success);
+  }
+  .kumi-canvas-node[data-tone='warning'] {
+    --_kumi-node-accent: var(--kumi-warning);
+  }
+  .kumi-canvas-node[data-tone='danger'] {
+    --_kumi-node-accent: var(--kumi-danger);
+  }
+
+  .kumi-canvas-node:hover {
+    border-color: var(--kumi-border-strong);
+    box-shadow: var(--kumi-canvas-node-shadow-hover);
+  }
+
+  .kumi-canvas-node[data-selected] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 78%, transparent);
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 20%, transparent),
+      var(--kumi-canvas-node-shadow-hover);
+    z-index: 6;
+  }
+
+  .kumi-canvas-node:focus-visible {
+    border-color: var(--kumi-ring);
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 26%, transparent),
+      var(--kumi-canvas-node-shadow-hover);
+  }
+
+  .kumi-canvas-node[data-dragging] {
+    cursor: grabbing;
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 24%, transparent),
+      var(--kumi-canvas-node-shadow-drag);
+    z-index: 10;
+  }
+
+  .kumi-canvas-node[data-status='running'] {
+    border-color: color-mix(in srgb, var(--kumi-info) 68%, transparent);
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-info) 18%, transparent),
+      var(--kumi-canvas-node-shadow-hover);
+  }
+
+  .kumi-canvas-node[data-status='success']:not([data-selected]) {
+    border-color: color-mix(in srgb, var(--kumi-success) 42%, var(--kumi-border));
+  }
+
+  .kumi-canvas-node[data-status='error'] {
+    border-color: color-mix(in srgb, var(--kumi-danger) 62%, transparent);
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--kumi-danger) 15%, transparent),
+      var(--kumi-canvas-node-shadow);
+  }
+
+  .kumi-canvas-node[data-status='skipped'] {
+    opacity: 0.82;
+  }
+
+  .kumi-canvas-node-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 10px 8px 11px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
+  }
+
+  .kumi-canvas-node[data-collapsed] .kumi-canvas-node-header {
+    border-bottom-color: transparent;
+  }
+
+  .kumi-canvas-node-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    background-color: color-mix(in srgb, var(--_kumi-node-accent) 14%, transparent);
+    color: var(--_kumi-node-accent);
+  }
+
+  .kumi-canvas-node-heading {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .kumi-canvas-node-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-canvas-node-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kumi-canvas-node-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-canvas-node-header-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .kumi-canvas-node-icon-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+  }
+
+  .kumi-canvas-node-status {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 3px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-canvas-node-status[data-status='running'] {
+    background-color: color-mix(in srgb, var(--kumi-info) 14%, transparent);
+    color: var(--kumi-info);
+  }
+
+  .kumi-canvas-node-status[data-status='success'] {
+    background-color: color-mix(in srgb, var(--kumi-success) 13%, transparent);
+    color: var(--kumi-success);
+  }
+
+  .kumi-canvas-node-status[data-status='error'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 14%, transparent);
+    color: var(--kumi-danger);
+  }
+
+  .kumi-canvas-node-status[data-status='skipped'] {
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 15%, transparent);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-canvas-node-status-text {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .kumi-canvas-node-duration {
+    font-family: var(--kumi-font-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .kumi-canvas-spin {
+    animation: kumi-canvas-spin 850ms linear infinite;
+  }
+
+  @keyframes kumi-canvas-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .kumi-canvas-node-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px 11px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--kumi-fg);
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: inherit;
+  }
+
+  .kumi-canvas-node-body :is(input, textarea, select, [data-no-drag]) {
+    cursor: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  /* Ports & Branching Rows */
+  .kumi-canvas-port-anchor {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 4;
+  }
+
+  .kumi-canvas-port-anchor[data-multi] .kumi-canvas-port {
+    height: 16px;
+  }
+
+  .kumi-canvas-port-anchor[data-side='left'] {
+    left: -12px;
+  }
+
+  .kumi-canvas-port-anchor[data-side='right'] {
+    right: -12px;
+  }
+
+  .kumi-canvas-ports-edge-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .kumi-canvas-ports-edge-row[data-edge='top'] {
+    top: -12px;
+  }
+
+  .kumi-canvas-ports-edge-row[data-edge='bottom'] {
+    bottom: -12px;
+  }
+
+  .kumi-canvas-port-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-inline: -12px;
+    padding-top: 4px;
+    border-top: 1px dashed color-mix(in srgb, var(--kumi-border) 85%, transparent);
+  }
+
+  .kumi-canvas-port-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+    padding-inline: 12px;
+    gap: 12px;
+  }
+
+  .kumi-canvas-port-slot-in,
+  .kumi-canvas-port-slot-out {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .kumi-canvas-port-slot-out {
+    margin-inline-start: auto;
+  }
+
+  .kumi-canvas-port-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--kumi-fg-muted);
+    white-space: nowrap;
+  }
+
+  .kumi-canvas-port {
+    --_kumi-port-color: var(--_kumi-node-accent, var(--kumi-ring));
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    pointer-events: auto;
+    cursor: crosshair;
+    outline: none;
+  }
+
+  .kumi-canvas-port:disabled {
+    cursor: default;
+  }
+
+  .kumi-canvas-port-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    border: 2px solid var(--kumi-surface);
+    background-color: color-mix(in srgb, var(--_kumi-port-color) 76%, var(--kumi-fg-muted));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--_kumi-port-color) 42%, var(--kumi-border-strong));
+    transition:
+      transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .kumi-canvas-port:hover:not(:disabled) .kumi-canvas-port-dot,
+  .kumi-canvas-port[data-wire-origin] .kumi-canvas-port-dot {
+    transform: scale(1.32);
+    background-color: var(--_kumi-port-color);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--_kumi-port-color) 24%, transparent);
+  }
+
+  .kumi-canvas-port[data-wire-compatible] .kumi-canvas-port-dot {
+    transform: scale(1.25);
+    background-color: var(--kumi-ring);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+  }
+
+  .kumi-canvas-port[data-wire-snapped] .kumi-canvas-port-dot {
+    transform: scale(1.52);
+    background-color: var(--kumi-ring);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--kumi-ring) 32%, transparent);
+  }
+
+  .kumi-canvas-port:focus-visible .kumi-canvas-port-dot {
+    transform: scale(1.3);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kumi-ring) 45%, transparent);
+  }
+
+  /* Optional Node Resizer */
+  .kumi-canvas-node-resizer {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    border-radius: 3px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .kumi-canvas-node-resizer::after {
+    content: '';
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid var(--kumi-fg-muted);
+    border-bottom: 1.5px solid var(--kumi-fg-muted);
+    border-bottom-right-radius: 1.5px;
+  }
+
+  .kumi-canvas-node:hover .kumi-canvas-node-resizer,
+  .kumi-canvas-node[data-selected] .kumi-canvas-node-resizer {
+    opacity: 0.75;
+  }
+
+  /* Marquee Selection Box */
+  .kumi-canvas-marquee {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 1.5px solid color-mix(in srgb, var(--kumi-ring) 78%, transparent);
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    pointer-events: none;
+    z-index: 8;
+  }
+
+  /* Corner Overlays */
+  .kumi-canvas-overlay-start,
+  .kumi-canvas-overlay-end {
+    position: absolute;
+    top: 14px;
+    z-index: var(--kumi-z-panel);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kumi-canvas-overlay-start {
+    inset-inline-start: 14px;
+  }
+
+  .kumi-canvas-overlay-end {
+    inset-inline-end: 14px;
+  }
+
+  /* Coze Floating Bottom-Center Frosted Dock */
+  .kumi-canvas-controls {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--kumi-z-panel);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100% - 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 7px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: 12px;
+    background-color: var(--kumi-canvas-dock-bg);
+    backdrop-filter: blur(16px) saturate(1.35);
+    -webkit-backdrop-filter: blur(16px) saturate(1.35);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-canvas-controls::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kumi-canvas-dock-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 80%, transparent);
+  }
+
+  .kumi-canvas-dock-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .kumi-canvas-dock-segment .kumi-canvas-dock-btn {
+    width: 26px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .kumi-canvas-dock-segment .kumi-canvas-dock-btn[data-active] {
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-canvas-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding-block: 0;
+    padding-inline: 9px 11px;
+    margin: 0;
+    border: 0;
+    border-radius: 8px;
+    background-color: var(--kumi-accent);
+    color: var(--kumi-accent-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      opacity 120ms ease,
+      transform 100ms ease;
+  }
+
+  .kumi-canvas-add-btn:hover {
+    opacity: 0.9;
+  }
+
+  .kumi-canvas-add-btn:active {
+    transform: scale(0.98);
+  }
+
+  .kumi-canvas-add-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 2px;
+  }
+
+  .kumi-canvas-dock-sep {
+    width: 1px;
+    height: 16px;
+    margin-inline: 2px;
+    background-color: var(--kumi-border);
+    flex-shrink: 0;
+  }
+
+  .kumi-canvas-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 65%, transparent);
+    overflow: hidden;
+  }
+
+  .kumi-canvas-zoom-step,
+  .kumi-canvas-zoom-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+
+  .kumi-canvas-zoom-step {
+    width: 24px;
+  }
+
+  .kumi-canvas-zoom-value {
+    gap: 3px;
+    min-width: 52px;
+    padding-inline: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-canvas-zoom-step:hover:not(:disabled),
+  .kumi-canvas-zoom-value:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-canvas-zoom-step:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .kumi-canvas-zoom-step:focus-visible,
+  .kumi-canvas-zoom-value:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: -1.5px;
+  }
+
+  .kumi-canvas-dock-extra {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Interactive Bottom-Right Minimap */
+  .kumi-canvas-minimap {
+    position: absolute;
+    bottom: 16px;
+    inset-inline-end: 16px;
+    z-index: var(--kumi-z-panel);
+    padding: 6px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: 10px;
+    background-color: var(--kumi-canvas-dock-bg);
+    backdrop-filter: blur(14px) saturate(1.25);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-canvas-minimap-svg {
+    display: block;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--kumi-canvas-bg) 72%, transparent);
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .kumi-canvas-minimap-edge {
+    stroke: var(--kumi-canvas-edge);
+    stroke-width: 1.25;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.7;
+  }
+
+  .kumi-canvas-minimap-node {
+    fill: color-mix(in srgb, var(--kumi-fg-muted) 38%, transparent);
+    stroke: color-mix(in srgb, var(--kumi-fg-muted) 55%, transparent);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .kumi-canvas-minimap-node[data-tone='accent'] {
+    fill: color-mix(in srgb, var(--kumi-ring) 45%, transparent);
+  }
+  .kumi-canvas-minimap-node[data-tone='info'] {
+    fill: color-mix(in srgb, var(--kumi-info) 45%, transparent);
+  }
+  .kumi-canvas-minimap-node[data-tone='success'] {
+    fill: color-mix(in srgb, var(--kumi-success) 45%, transparent);
+  }
+  .kumi-canvas-minimap-node[data-tone='warning'] {
+    fill: color-mix(in srgb, var(--kumi-warning) 45%, transparent);
+  }
+  .kumi-canvas-minimap-node[data-tone='danger'] {
+    fill: color-mix(in srgb, var(--kumi-danger) 45%, transparent);
+  }
+
+  .kumi-canvas-minimap-node[data-selected],
+  .kumi-canvas-minimap-node[data-status='running'] {
+    fill: var(--kumi-ring);
+    stroke: var(--kumi-ring);
+  }
+
+  .kumi-canvas-minimap-lens {
+    fill: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    stroke: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+
+  /* Empty State */
+  .kumi-canvas-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    pointer-events: none;
+  }
+
+  .kumi-canvas-empty-card {
+    max-width: 300px;
+    padding: 16px 20px;
+    border: 1px dashed var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-lg);
+    background-color: color-mix(in srgb, var(--kumi-surface) 82%, transparent);
+    text-align: center;
+  }
+
+  .kumi-canvas-empty-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-canvas-empty-desc {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  @container (max-width: 880px) {
+    .kumi-canvas-minimap {
+      bottom: 64px;
+    }
+  }
+
+  @container (max-width: 620px) {
+    .kumi-canvas-add-btn {
+      padding-inline: 8px;
+    }
+
+    .kumi-canvas-add-btn span {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-canvas-edge-flow,
+    .kumi-canvas-spin {
+      animation: none;
+    }
+    .kumi-canvas-node,
+    .kumi-canvas-edge-path,
+    .kumi-canvas-port-dot {
+      transition: none;
+    }
+  }
+}

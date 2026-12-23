@@ -1,0 +1,397 @@
+// Component interaction, keyboard, accessibility, RTL, and headless tests for @jeryfan/kumi/canvas.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import {
+  Canvas,
+  createCanvasController,
+  createCanvasRegistry,
+  type CanvasEdge,
+  type CanvasNode
+} from './index.js'
+
+afterEach(cleanup)
+
+const DEMO_NODES: readonly CanvasNode[] = [
+  {
+    id: 'n1',
+    type: 'trigger',
+    title: 'User Trigger',
+    subtitle: 'Entry',
+    position: { x: 60, y: 100 },
+    tone: 'accent',
+    inputs: [],
+    outputs: [{ id: 'out', label: 'Payload' }],
+    data: { note: 'Start payload' }
+  },
+  {
+    id: 'n2',
+    type: 'router',
+    title: 'Intent Router',
+    subtitle: 'Branch',
+    position: { x: 400, y: 100 },
+    tone: 'warning',
+    status: 'running',
+    durationMs: 128,
+    inputs: [{ id: 'in', label: 'Input' }],
+    outputs: [
+      { id: 'true', label: 'Match' },
+      { id: 'false', label: 'Fallback' }
+    ],
+    data: { rule: 'score > 0.8' }
+  }
+]
+
+const DEMO_EDGES: readonly CanvasEdge[] = [
+  {
+    id: 'e1',
+    source: 'n1',
+    sourcePort: 'out',
+    target: 'n2',
+    targetPort: 'in',
+    label: 'Query',
+    animated: true
+  }
+]
+
+describe('<Canvas />', () => {
+  it('renders standalone without KumiProvider with data-kumi-scope, nodes, edges, controls, and minimap', () => {
+    const { container } = render(
+      <Canvas
+        defaultNodes={DEMO_NODES}
+        defaultEdges={DEMO_EDGES}
+        fitViewOnMount={false}
+        renderNode={({ node }) => <div data-testid={`body-${node.id}`}>{node.title} body</div>}
+      />
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root).not.toBeNull()
+    expect(root?.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(screen.getByText('User Trigger')).toBeTruthy()
+    expect(screen.getByText('Intent Router')).toBeTruthy()
+    expect(screen.getByTestId('body-n1')).toBeTruthy()
+    expect(screen.getByText('128ms')).toBeTruthy()
+    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(1)
+    expect(container.querySelector('[data-slot="controls"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="minimap"]')).not.toBeNull()
+  })
+
+  it('supports unstyled mode, custom classNames, ref forwarding, and custom labels', () => {
+    const refObj: { current: HTMLDivElement | null } = { current: null }
+    const { container } = render(
+      <Canvas
+        ref={refObj}
+        defaultNodes={DEMO_NODES}
+        defaultEdges={DEMO_EDGES}
+        fitViewOnMount={false}
+        unstyled
+        classNames={{ root: 'custom-root', node: 'custom-node', controls: 'custom-controls' }}
+        labels={{ canvasRegion: 'My Flow', fitView: 'Center Graph' }}
+      />
+    )
+
+    expect(refObj.current).toBeInstanceOf(HTMLDivElement)
+    expect(refObj.current?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(refObj.current?.classList.contains('kumi-canvas')).toBe(false)
+    expect(refObj.current?.classList.contains('custom-root')).toBe(true)
+    expect(container.querySelectorAll('.custom-node')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Center Graph' })).toBeTruthy()
+  })
+
+  it('supports keyboard shortcuts: select all, nudge, duplicate, undo/redo, mode switch, delete, and Escape', () => {
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES
+    })
+
+    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+
+    // Switch mode H / V
+    fireEvent.keyDown(root, { key: 'h' })
+    expect(container.querySelector('[data-slot="viewport"]')?.getAttribute('data-mode')).toBe(
+      'hand'
+    )
+    fireEvent.keyDown(root, { key: 'v' })
+    expect(container.querySelector('[data-slot="viewport"]')?.getAttribute('data-mode')).toBe(
+      'select'
+    )
+
+    // Select all -> nudge -> undo -> redo
+    fireEvent.keyDown(root, { key: 'a', ctrlKey: true })
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1', 'n2'])
+
+    fireEvent.keyDown(root, { key: 'ArrowRight', shiftKey: true })
+    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(76)
+
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true })
+    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(60)
+
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true, shiftKey: true })
+    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(76)
+
+    // Duplicate selection
+    fireEvent.keyDown(root, { key: 'd', ctrlKey: true })
+    expect(controller.getSnapshot().nodes).toHaveLength(4)
+
+    // Delete duplicated selection
+    fireEvent.keyDown(root, { key: 'Delete' })
+    expect(controller.getSnapshot().nodes).toHaveLength(2)
+
+    // Escape clears selection
+    act(() => {
+      controller.selectNodes(['n1'])
+    })
+    fireEvent.keyDown(root, { key: 'Escape' })
+    expect(controller.getSnapshot().selectedNodeIds).toEqual([])
+  })
+
+  it('supports toggling collapse, deleting selected edge via midpoint button, and auto-layout from dock', () => {
+    const registry = createCanvasRegistry().register({
+      type: 'llm',
+      label: 'LLM Node',
+      inputs: [{ id: 'in' }],
+      outputs: [{ id: 'out' }]
+    })
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES,
+      registry
+    })
+
+    const { container } = render(
+      <Canvas controller={controller} registry={registry} fitViewOnMount={false} />
+    )
+
+    // Collapse first node
+    const collapseButtons = screen.getAllByRole('button', { name: 'Collapse node' })
+    expect(collapseButtons.length).toBeGreaterThan(0)
+    fireEvent.click(collapseButtons[0] as HTMLElement)
+    expect(controller.getSnapshot().nodes[0]?.collapsed).toBe(true)
+
+    // Select edge -> midpoint delete button appears and removes edge
+    act(() => {
+      controller.selectEdges(['e1'])
+    })
+    const deleteEdgeBtn = screen.getByRole('button', { name: 'Remove connection' })
+    fireEvent.click(deleteEdgeBtn)
+    expect(controller.getSnapshot().edges).toHaveLength(0)
+
+    // Auto layout button works cleanly
+    const layoutBtn = screen.getByRole('button', { name: 'Auto layout' })
+    fireEvent.click(layoutBtn)
+    expect(controller.getSnapshot().nodes).toHaveLength(2)
+
+    // Toggle minimap off/on
+    const minimapToggle = screen.getByRole('button', { name: 'Toggle minimap' })
+    fireEvent.click(minimapToggle)
+    expect(container.querySelector('[data-slot="minimap"]')).toBeNull()
+    fireEvent.click(minimapToggle)
+    expect(container.querySelector('[data-slot="minimap"]')).not.toBeNull()
+  })
+
+  it('preserves dir="ltr" on world stage while reflecting RTL on root chrome and suppresses keyboard shortcuts inside inputs', () => {
+    const onNodesChange = vi.fn()
+    const { container } = render(
+      <KumiProvider dir="rtl">
+        <Canvas
+          defaultNodes={DEMO_NODES}
+          defaultEdges={DEMO_EDGES}
+          fitViewOnMount={false}
+          onNodesChange={onNodesChange}
+          renderNode={({ node }) => <input aria-label={`edit-${node.id}`} defaultValue="abc" />}
+        />
+      </KumiProvider>
+    )
+
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+    expect(root.getAttribute('dir')).toBe('rtl')
+    expect(viewport.getAttribute('dir')).toBe('ltr')
+
+    // Typing Delete inside an embedded node input must NOT delete nodes
+    const input = screen.getByLabelText('edit-n1')
+    fireEvent.keyDown(input, { key: 'Delete' })
+    expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(2)
+  })
+
+  it('does not infinite-loop in controlled declarative mode on add, collapse, or drag', () => {
+    const onNodesChangeSpy = vi.fn()
+    function ControlledHarness() {
+      const [nodes, setNodes] = useState<readonly CanvasNode[]>(DEMO_NODES)
+      return (
+        <Canvas
+          nodes={nodes}
+          defaultEdges={DEMO_EDGES}
+          fitViewOnMount={false}
+          nodeCatalog={[
+            {
+              type: 'step',
+              label: 'Step Node',
+              inputs: [{ id: 'in' }],
+              outputs: [{ id: 'out' }]
+            }
+          ]}
+          onNodesChange={(next) => {
+            onNodesChangeSpy(next)
+            setNodes(next)
+          }}
+        />
+      )
+    }
+
+    const { container } = render(<ControlledHarness />)
+    expect(onNodesChangeSpy).toHaveBeenCalledTimes(0)
+
+    // Collapse first node in controlled mode -> exactly 1 state update, zero render loop
+    const collapseButtons = screen.getAllByRole('button', { name: 'Collapse node' })
+    fireEvent.click(collapseButtons[0] as HTMLElement)
+    expect(onNodesChangeSpy).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-node-id="n1"]')?.hasAttribute('data-collapsed')).toBe(
+      true
+    )
+
+    // Drag second node -> commits cleanly without feedback loop
+    const node2 = container.querySelector('[data-node-id="n2"]') as HTMLElement
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+    fireEvent.pointerDown(node2, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 140,
+      clientY: 120
+    })
+    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 140, clientY: 120 })
+    expect(onNodesChangeSpy.mock.calls.length).toBeLessThan(5)
+    expect(node2.style.transform).toContain('440px')
+
+    // Add (duplicate) node in controlled mode -> exactly 1 more emission, zero loop
+    const callsBeforeAdd = onNodesChangeSpy.mock.calls.length
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+    fireEvent.keyDown(root, { key: 'd', ctrlKey: true })
+    expect(onNodesChangeSpy.mock.calls.length).toBe(callsBeforeAdd + 1)
+    expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(3)
+  })
+
+  it('does not clear selection or start dragging when clicking an input or SVG inside a node card', () => {
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES
+    })
+    const { container } = render(
+      <Canvas
+        controller={controller}
+        fitViewOnMount={false}
+        renderNode={({ node }) => (
+          <div>
+            <input aria-label={`field-${node.id}`} defaultValue="hello" />
+            <button type="button" aria-label={`action-${node.id}`}>
+              <svg data-testid={`icon-${node.id}`} width="12" height="12" viewBox="0 0 12 12">
+                <circle cx="6" cy="6" r="5" />
+              </svg>
+            </button>
+          </div>
+        )}
+      />
+    )
+
+    const input = screen.getByLabelText('field-n1')
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+
+    // PointerDown on embedded input selects the node and does NOT bubble to viewport clearSelection or drag
+    fireEvent.pointerDown(input, { button: 0, pointerId: 2, clientX: 50, clientY: 50 })
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1'])
+    fireEvent.pointerMove(viewport, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 120,
+      clientY: 90
+    })
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 60, y: 100 })
+
+    // PointerDown on an SVG child inside a button must NOT start dragging or clear selection
+    const svgIcon = screen.getByTestId('icon-n2')
+    fireEvent.pointerDown(svgIcon, { button: 0, pointerId: 3, clientX: 50, clientY: 50 })
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n2'])
+    fireEvent.pointerMove(viewport, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 150,
+      clientY: 150
+    })
+    expect(controller.getSnapshot().nodes[1]?.position).toEqual({ x: 400, y: 100 })
+  })
+
+  it('does not leak ArrowDown, Space, or Escape from an open menu into canvas shortcuts', () => {
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES
+    })
+    act(() => {
+      controller.selectNodes(['n1'])
+    })
+
+    const { container } = render(
+      <Canvas
+        controller={controller}
+        fitViewOnMount={false}
+        topStartOverlay={
+          <div role="menu" aria-label="Sample menu">
+            <button type="button" role="menuitem">
+              Menu Action
+            </button>
+          </div>
+        }
+      />
+    )
+
+    const menuItem = screen.getByRole('menuitem', { name: 'Menu Action' })
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+
+    fireEvent.keyDown(menuItem, { key: 'ArrowDown' })
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 60, y: 100 })
+
+    fireEvent.keyDown(menuItem, { code: 'Space', key: ' ' })
+    expect(viewport.getAttribute('data-mode')).toBe('select')
+
+    fireEvent.keyDown(menuItem, { key: 'Escape' })
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1'])
+  })
+
+  it('complies with ARIA 1.2: root uses role="region" and nodes omit invalid aria-selected', () => {
+    const { container } = render(
+      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('role')).toBe('region')
+    expect(root?.getAttribute('aria-roledescription')).toBe('interactive workflow canvas')
+
+    const nodes = container.querySelectorAll('[data-slot="node"]')
+    expect(nodes).toHaveLength(2)
+    for (const nodeEl of nodes) {
+      expect(nodeEl.getAttribute('role')).toBe('group')
+      expect(nodeEl.getAttribute('aria-roledescription')).toBe('node')
+      expect(nodeEl.hasAttribute('aria-selected')).toBe(false)
+    }
+  })
+
+  it('does not start a wire on port right-click', () => {
+    const { container } = render(
+      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
+    )
+
+    const outPort = container.querySelector('[data-port-key="n1:output:out"]') as HTMLElement
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+    expect(outPort).not.toBeNull()
+
+    fireEvent.pointerDown(outPort, { button: 2, pointerId: 4, clientX: 80, clientY: 120 })
+    expect(viewport.hasAttribute('data-wiring')).toBe(false)
+    expect(container.querySelector('.kumi-canvas-draft-wire')).toBeNull()
+  })
+})

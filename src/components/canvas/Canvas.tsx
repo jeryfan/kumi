@@ -1,0 +1,2025 @@
+// Coze-grade infinite node-and-edge workflow canvas component for @jeryfan/kumi/canvas (L2 editors domain).
+import { CheckSquare, Maximize2, Plus, Workflow } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from 'react'
+import { ContextMenuAdapter, type AdapterMenuItem } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
+import { clamp, cx, mergeRefs } from '../../utils/index.js'
+import { CanvasControls } from './CanvasControls.js'
+import { CanvasEdges, type DraftWireState } from './CanvasEdges.js'
+import { CanvasMinimap } from './CanvasMinimap.js'
+import { CanvasNodeCard } from './CanvasNodeCard.js'
+import { createCanvasController, validateCanvasConnection } from './controller.js'
+import {
+  computeAlignmentSnap,
+  computeFitViewport,
+  DEFAULT_GRID_SIZE,
+  DEFAULT_MAX_ZOOM,
+  DEFAULT_MIN_ZOOM,
+  DEFAULT_NODE_HEIGHT,
+  DEFAULT_NODE_WIDTH,
+  getNodeRect,
+  getNodesBoundingRect,
+  getNodeSize,
+  getPortWorldPosition,
+  normalizeRect,
+  PORT_MAGNET_RADIUS,
+  rectsIntersect,
+  screenToWorld,
+  snapPointToGrid,
+  type SnapGuideLine
+} from './geometry.js'
+import {
+  DEFAULT_CANVAS_LABELS,
+  type CanvasConnection,
+  type CanvasController,
+  type CanvasEdge,
+  type CanvasInteractionMode,
+  type CanvasLabels,
+  type CanvasNode,
+  type CanvasNodeCatalogItem,
+  type CanvasNodePatch,
+  type CanvasPoint,
+  type CanvasPortDefinition,
+  type CanvasPortSide,
+  type CanvasProps,
+  type CanvasRect,
+  type CanvasSize,
+  type CanvasViewport
+} from './types.js'
+
+const EMPTY_NODES: readonly CanvasNode[] = []
+const EMPTY_EDGES: readonly CanvasEdge[] = []
+const WHEEL_LINE_PX = 16
+const WHEEL_PAGE_PX = 240
+const ZOOM_STEP = 0.15
+
+type ActiveGesture =
+  | {
+      readonly kind: 'pan'
+      readonly pointerId: number
+      readonly startClientX: number
+      readonly startClientY: number
+      readonly startViewport: CanvasViewport
+    }
+  | {
+      readonly kind: 'marquee'
+      readonly pointerId: number
+      readonly startWorld: CanvasPoint
+      readonly currentWorld: CanvasPoint
+      readonly additive: boolean
+      readonly initialSelection: readonly string[]
+    }
+  | {
+      readonly kind: 'drag-nodes'
+      readonly pointerId: number
+      readonly startClientX: number
+      readonly startClientY: number
+      readonly moved: boolean
+      readonly nodeIds: readonly string[]
+      readonly startPositions: Readonly<Record<string, CanvasPoint>>
+      readonly narrowToNodeId: string | null
+    }
+  | {
+      readonly kind: 'resize-node'
+      readonly pointerId: number
+      readonly nodeId: string
+      readonly startClientX: number
+      readonly startClientY: number
+      readonly startSize: CanvasSize
+    }
+  | {
+      readonly kind: 'wire'
+      readonly pointerId: number
+      readonly fromNodeId: string
+      readonly fromPortId: string
+      readonly fromKind: 'input' | 'output'
+    }
+
+export function Canvas(props: CanvasProps): ReactNode {
+  const {
+    controller: externalController,
+    registry,
+    nodeCatalog,
+    renderNode,
+    renderNodeHeaderActions,
+    interactionMode: controlledMode,
+    defaultInteractionMode = 'select',
+    onInteractionModeChange,
+    edgeStyle = 'bezier',
+    layoutDirection = 'LR',
+    showGrid = true,
+    showControls = true,
+    showMinimap: controlledShowMinimap,
+    defaultShowMinimap = true,
+    onShowMinimapChange,
+    snapToGrid: controlledSnapToGrid,
+    defaultSnapToGrid = false,
+    onSnapToGridChange,
+    snapGuides = true,
+    gridSize = DEFAULT_GRID_SIZE,
+    minZoom = DEFAULT_MIN_ZOOM,
+    maxZoom = DEFAULT_MAX_ZOOM,
+    readOnly = false,
+    fitViewOnMount = true,
+    contextMenu: contextMenuEnabled = true,
+    getCanvasMenuItems,
+    getNodeMenuItems,
+    canConnect,
+    onNodeClick,
+    onNodeDoubleClick,
+    onEdgeClick,
+    onSelectionChange,
+    onViewportChange,
+    topStartOverlay,
+    topEndOverlay,
+    controlsExtra,
+    emptyState,
+    labels: customLabels,
+    unstyled = false,
+    classNames,
+    className,
+    style,
+    ref,
+    ...restProps
+  } = props
+
+  const { dir, density } = useKumi()
+  const labels = useMemo<CanvasLabels>(
+    () => ({ ...DEFAULT_CANVAS_LABELS, ...customLabels }),
+    [customLabels]
+  )
+
+  // Extract declarative-mode props safely without leaking them to DOM attributes.
+  const declarativeNodes = externalController ? undefined : props.nodes
+  const declarativeDefaultNodes = externalController ? undefined : props.defaultNodes
+  const declarativeEdges = externalController ? undefined : props.edges
+  const declarativeDefaultEdges = externalController ? undefined : props.defaultEdges
+  const declarativeViewport = externalController ? undefined : props.viewport
+  const declarativeDefaultViewport = externalController ? undefined : props.defaultViewport
+  const onNodesChange = externalController ? undefined : props.onNodesChange
+  const onEdgesChange = externalController ? undefined : props.onEdgesChange
+  const onConnectCallback = externalController ? undefined : props.onConnect
+
+  const domRestProps = useMemo(() => {
+    const cleaned = { ...restProps }
+    const omittedKeys = [
+      'nodes',
+      'defaultNodes',
+      'edges',
+      'defaultEdges',
+      'viewport',
+      'defaultViewport',
+      'onNodesChange',
+      'onEdgesChange',
+      'onConnect'
+    ] as const
+    for (const key of omittedKeys) {
+      if (key in cleaned) {
+        // Why: Discriminated union props from CanvasControlledProps must be stripped before spreading onto the root div.
+        delete (cleaned as Record<string, unknown>)[key]
+      }
+    }
+    return cleaned
+  }, [restProps])
+
+  const canConnectRef = useRef(canConnect)
+  canConnectRef.current = canConnect
+
+  const [internalController] = useState<CanvasController>(() =>
+    createCanvasController({
+      initialNodes: declarativeNodes ?? declarativeDefaultNodes ?? EMPTY_NODES,
+      initialEdges: declarativeEdges ?? declarativeDefaultEdges ?? EMPTY_EDGES,
+      initialViewport: declarativeViewport ?? declarativeDefaultViewport,
+      registry,
+      minZoom,
+      maxZoom,
+      gridSize,
+      canConnect: (...args) => canConnectRef.current?.(...args) ?? true
+    })
+  )
+
+  const activeController = externalController ?? internalController
+  const snapshot = useSyncExternalStore(
+    activeController.subscribe,
+    activeController.getSnapshot,
+    activeController.getSnapshot
+  )
+
+  // Keep internal controller synced with declarative controlled props without echo loops.
+  const prevControlledNodesRef = useRef(declarativeNodes)
+  const prevControlledEdgesRef = useRef(declarativeEdges)
+  const prevControlledViewportRef = useRef(declarativeViewport)
+  const lastEmittedRef = useRef<{
+    nodes: readonly CanvasNode[] | undefined
+    edges: readonly CanvasEdge[] | undefined
+    viewport: CanvasViewport | undefined
+  }>({
+    nodes: undefined,
+    edges: undefined,
+    viewport: undefined
+  })
+  const syncingFromPropsRef = useRef(false)
+
+  // Track last notified snapshot to avoid duplicate change notifications.
+  const prevNotifiedRef = useRef({
+    nodes: snapshot.nodes,
+    edges: snapshot.edges,
+    viewport: snapshot.viewport,
+    selectedNodeIds: snapshot.selectedNodeIds,
+    selectedEdgeIds: snapshot.selectedEdgeIds
+  })
+
+  useEffect(() => {
+    if (externalController) return
+    const nodesEcho =
+      declarativeNodes !== undefined && declarativeNodes === lastEmittedRef.current.nodes
+    const edgesEcho =
+      declarativeEdges !== undefined && declarativeEdges === lastEmittedRef.current.edges
+    const viewportEcho =
+      declarativeViewport !== undefined &&
+      lastEmittedRef.current.viewport !== undefined &&
+      declarativeViewport.x === lastEmittedRef.current.viewport.x &&
+      declarativeViewport.y === lastEmittedRef.current.viewport.y &&
+      declarativeViewport.zoom === lastEmittedRef.current.viewport.zoom
+
+    if (nodesEcho) prevControlledNodesRef.current = declarativeNodes
+    if (edgesEcho) prevControlledEdgesRef.current = declarativeEdges
+    if (viewportEcho) prevControlledViewportRef.current = declarativeViewport
+
+    const nodesChanged =
+      declarativeNodes !== undefined &&
+      !nodesEcho &&
+      declarativeNodes !== prevControlledNodesRef.current
+    const edgesChanged =
+      declarativeEdges !== undefined &&
+      !edgesEcho &&
+      declarativeEdges !== prevControlledEdgesRef.current
+    const viewportChanged =
+      declarativeViewport !== undefined &&
+      !viewportEcho &&
+      declarativeViewport !== prevControlledViewportRef.current
+
+    if (!nodesChanged && !edgesChanged && !viewportChanged) return
+
+    const before = internalController.getSnapshot()
+    if (nodesChanged || edgesChanged) {
+      if (nodesChanged) {
+        prevControlledNodesRef.current = declarativeNodes
+        lastEmittedRef.current.nodes = undefined
+      }
+      if (edgesChanged) {
+        prevControlledEdgesRef.current = declarativeEdges
+        lastEmittedRef.current.edges = undefined
+      }
+      internalController.replaceGraph(
+        nodesChanged ? declarativeNodes : before.nodes,
+        edgesChanged ? declarativeEdges : before.edges,
+        { recordHistory: false }
+      )
+    }
+    if (viewportChanged && declarativeViewport) {
+      prevControlledViewportRef.current = declarativeViewport
+      lastEmittedRef.current.viewport = undefined
+      internalController.setViewport(declarativeViewport)
+    }
+    const synced = internalController.getSnapshot()
+    if (synced !== before) {
+      syncingFromPropsRef.current = true
+      prevNotifiedRef.current = {
+        nodes: synced.nodes,
+        edges: synced.edges,
+        viewport: synced.viewport,
+        selectedNodeIds: synced.selectedNodeIds,
+        selectedEdgeIds: synced.selectedEdgeIds
+      }
+    }
+  }, [
+    externalController,
+    internalController,
+    declarativeNodes,
+    declarativeEdges,
+    declarativeViewport
+  ])
+
+  useEffect(() => {
+    if (syncingFromPropsRef.current) {
+      syncingFromPropsRef.current = false
+      return
+    }
+    const prev = prevNotifiedRef.current
+    if (!externalController) {
+      if (snapshot.nodes !== prev.nodes && snapshot.nodes !== declarativeNodes) {
+        lastEmittedRef.current.nodes = snapshot.nodes
+        onNodesChange?.(snapshot.nodes)
+      }
+      if (snapshot.edges !== prev.edges && snapshot.edges !== declarativeEdges) {
+        lastEmittedRef.current.edges = snapshot.edges
+        onEdgesChange?.(snapshot.edges)
+      }
+    }
+    if (
+      snapshot.viewport.x !== prev.viewport.x ||
+      snapshot.viewport.y !== prev.viewport.y ||
+      snapshot.viewport.zoom !== prev.viewport.zoom
+    ) {
+      if (!externalController) {
+        lastEmittedRef.current.viewport = snapshot.viewport
+      }
+      onViewportChange?.(snapshot.viewport)
+    }
+    if (
+      snapshot.selectedNodeIds !== prev.selectedNodeIds ||
+      snapshot.selectedEdgeIds !== prev.selectedEdgeIds
+    ) {
+      onSelectionChange?.({
+        nodeIds: snapshot.selectedNodeIds,
+        edgeIds: snapshot.selectedEdgeIds
+      })
+    }
+    prevNotifiedRef.current = {
+      nodes: snapshot.nodes,
+      edges: snapshot.edges,
+      viewport: snapshot.viewport,
+      selectedNodeIds: snapshot.selectedNodeIds,
+      selectedEdgeIds: snapshot.selectedEdgeIds
+    }
+  }, [
+    externalController,
+    snapshot.nodes,
+    snapshot.edges,
+    snapshot.viewport,
+    snapshot.selectedNodeIds,
+    snapshot.selectedEdgeIds,
+    declarativeNodes,
+    declarativeEdges,
+    declarativeViewport,
+    onNodesChange,
+    onEdgesChange,
+    onViewportChange,
+    onSelectionChange
+  ])
+
+  const [uncontrolledMode, setUncontrolledMode] =
+    useState<CanvasInteractionMode>(defaultInteractionMode)
+  const interactionMode = controlledMode ?? uncontrolledMode
+  const setInteractionMode = useCallback(
+    (next: CanvasInteractionMode) => {
+      if (controlledMode === undefined) setUncontrolledMode(next)
+      onInteractionModeChange?.(next)
+    },
+    [controlledMode, onInteractionModeChange]
+  )
+
+  const [uncontrolledShowMinimap, setUncontrolledShowMinimap] = useState(defaultShowMinimap)
+  const showMinimap = controlledShowMinimap ?? uncontrolledShowMinimap
+  const toggleMinimap = useCallback(() => {
+    const next = !showMinimap
+    if (controlledShowMinimap === undefined) setUncontrolledShowMinimap(next)
+    onShowMinimapChange?.(next)
+  }, [showMinimap, controlledShowMinimap, onShowMinimapChange])
+
+  const [uncontrolledSnapToGrid, setUncontrolledSnapToGrid] = useState(defaultSnapToGrid)
+  const snapToGrid = controlledSnapToGrid ?? uncontrolledSnapToGrid
+  const toggleSnapToGrid = useCallback(() => {
+    const next = !snapToGrid
+    if (controlledSnapToGrid === undefined) setUncontrolledSnapToGrid(next)
+    onSnapToGridChange?.(next)
+  }, [snapToGrid, controlledSnapToGrid, onSnapToGridChange])
+
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const effectiveMode: CanvasInteractionMode = spaceHeld ? 'hand' : interactionMode
+
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const mergedRootRef = useMemo(() => mergeRefs(rootRef, ref), [ref])
+
+  const [containerSize, setContainerSize] = useState<CanvasSize>({ width: 0, height: 0 })
+  const [measuredSizes, setMeasuredSizes] = useState<Readonly<Record<string, CanvasSize>>>({})
+  const [measuredPortOffsets, setMeasuredPortOffsets] = useState<
+    Readonly<Record<string, CanvasPoint>>
+  >({})
+
+  const gestureRef = useRef<ActiveGesture | null>(null)
+  const [draggingNodeIds, setDraggingNodeIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [isPanning, setIsPanning] = useState(false)
+  const [marqueeRect, setMarqueeRect] = useState<CanvasRect | null>(null)
+  const [activeSnapGuides, setActiveSnapGuides] = useState<readonly SnapGuideLine[]>([])
+  const [draftWire, setDraftWire] = useState<DraftWireState | null>(null)
+  const draftWireRef = useRef<DraftWireState | null>(null)
+  const [wireOrigin, setWireOrigin] = useState<{
+    readonly nodeId: string
+    readonly portId: string
+    readonly kind: 'input' | 'output'
+  } | null>(null)
+  const contextWorldPointRef = useRef<CanvasPoint>({ x: 160, y: 120 })
+  const arrowNudgeTimerRef = useRef<number | null>(null)
+  const arrowNudgeActiveRef = useRef(false)
+
+  const updateDraftWire = useCallback((next: DraftWireState | null) => {
+    draftWireRef.current = next
+    setDraftWire(next)
+  }, [])
+
+  const flushArrowNudge = useCallback(() => {
+    if (arrowNudgeTimerRef.current !== null) {
+      window.clearTimeout(arrowNudgeTimerRef.current)
+      arrowNudgeTimerRef.current = null
+    }
+    if (arrowNudgeActiveRef.current) {
+      arrowNudgeActiveRef.current = false
+      activeController.commitTransaction()
+    }
+  }, [activeController])
+
+  useEffect(() => flushArrowNudge, [flushArrowNudge])
+
+  const snapshotRef = useRef(snapshot)
+  snapshotRef.current = snapshot
+  const containerSizeRef = useRef(containerSize)
+  containerSizeRef.current = containerSize
+  const measuredSizesRef = useRef(measuredSizes)
+  measuredSizesRef.current = measuredSizes
+  const measuredPortOffsetsRef = useRef(measuredPortOffsets)
+  measuredPortOffsetsRef.current = measuredPortOffsets
+
+  const catalog = useMemo<readonly CanvasNodeCatalogItem[]>(() => {
+    if (nodeCatalog) return nodeCatalog
+    if (registry) return registry.list()
+    return []
+  }, [nodeCatalog, registry])
+
+  // Measure viewport dimensions reactively.
+  useLayoutEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const update = (): void => {
+      const w = el.clientWidth
+      const h = el.clientHeight
+      setContainerSize((prev) =>
+        prev.width === w && prev.height === h ? prev : { width: w, height: h }
+      )
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Optional initial fitView once container has real dimensions and nodes are present.
+  const didInitialFitRef = useRef(false)
+  useEffect(() => {
+    if (
+      didInitialFitRef.current ||
+      !fitViewOnMount ||
+      declarativeViewport !== undefined ||
+      declarativeDefaultViewport !== undefined
+    ) {
+      return
+    }
+    if (containerSize.width <= 0 || containerSize.height <= 0) return
+    if (snapshot.nodes.length === 0) return
+    didInitialFitRef.current = true
+    const bounds = getNodesBoundingRect(snapshotRef.current.nodes, measuredSizesRef.current)
+    if (bounds) {
+      activeController.setViewport(
+        computeFitViewport(bounds, containerSize, {
+          padding: 64,
+          minZoom,
+          maxZoom: Math.min(maxZoom, 1.08)
+        })
+      )
+    }
+  }, [
+    fitViewOnMount,
+    declarativeViewport,
+    declarativeDefaultViewport,
+    containerSize,
+    snapshot.nodes.length,
+    activeController,
+    minZoom,
+    maxZoom
+  ])
+
+  // Prune stale measurements for removed nodes.
+  useEffect(() => {
+    const validIds = new Set(snapshot.nodes.map((n) => n.id))
+    setMeasuredSizes((prev) => {
+      const keys = Object.keys(prev)
+      if (keys.every((id) => validIds.has(id))) return prev
+      const next: Record<string, CanvasSize> = {}
+      for (const id of keys) {
+        const val = prev[id]
+        if (validIds.has(id) && val) next[id] = val
+      }
+      return next
+    })
+    setMeasuredPortOffsets((prev) => {
+      const keys = Object.keys(prev)
+      let stale = false
+      for (const key of keys) {
+        if (!validIds.has(extractNodeIdFromPortKey(key))) {
+          stale = true
+          break
+        }
+      }
+      if (!stale) return prev
+      const next: Record<string, CanvasPoint> = {}
+      for (const key of keys) {
+        const val = prev[key]
+        if (validIds.has(extractNodeIdFromPortKey(key)) && val) {
+          next[key] = val
+        }
+      }
+      return next
+    })
+  }, [snapshot.nodes])
+
+  // Track measured card sizes & exact port offsets for dead-center edge attachment.
+  const handleMeasureNode = useCallback(
+    (nodeId: string, size: CanvasSize, portOffsets: Readonly<Record<string, CanvasPoint>>) => {
+      setMeasuredSizes((prev) => {
+        const curr = prev[nodeId]
+        if (
+          curr &&
+          Math.abs(curr.width - size.width) < 0.5 &&
+          Math.abs(curr.height - size.height) < 0.5
+        ) {
+          return prev
+        }
+        return { ...prev, [nodeId]: size }
+      })
+      setMeasuredPortOffsets((prev) => {
+        let prevCount = 0
+        for (const key of Object.keys(prev)) {
+          if (extractNodeIdFromPortKey(key) === nodeId) prevCount += 1
+        }
+        const nextEntries = Object.entries(portOffsets)
+        let changed = prevCount !== nextEntries.length
+        if (!changed) {
+          for (const [key, pt] of nextEntries) {
+            const curr = prev[key]
+            if (!curr || Math.abs(curr.x - pt.x) >= 0.5 || Math.abs(curr.y - pt.y) >= 0.5) {
+              changed = true
+              break
+            }
+          }
+        }
+        if (!changed) return prev
+        const next: Record<string, CanvasPoint> = {}
+        for (const [key, pt] of Object.entries(prev)) {
+          if (extractNodeIdFromPortKey(key) !== nodeId) {
+            next[key] = pt
+          }
+        }
+        for (const [key, pt] of nextEntries) {
+          next[key] = pt
+        }
+        return next
+      })
+    },
+    []
+  )
+
+  const handleFitView = useCallback(() => {
+    const size = containerSizeRef.current
+    if (size.width <= 0 || size.height <= 0) return
+    const bounds = getNodesBoundingRect(snapshotRef.current.nodes, measuredSizesRef.current)
+    if (!bounds) {
+      activeController.setViewport({ x: 0, y: 0, zoom: 1 })
+      return
+    }
+    activeController.setViewport(
+      computeFitViewport(bounds, size, {
+        padding: 64,
+        minZoom,
+        maxZoom: Math.min(maxZoom, 1.15)
+      })
+    )
+  }, [activeController, minZoom, maxZoom])
+
+  const handleAutoLayout = useCallback(() => {
+    if (readOnly) return
+    flushArrowNudge()
+    activeController.autoLayout({
+      direction: layoutDirection,
+      measuredSizes: measuredSizesRef.current
+    })
+    // Fit nicely after re-laying out nodes.
+    const size = containerSizeRef.current
+    if (size.width > 0 && size.height > 0) {
+      const bounds = getNodesBoundingRect(
+        activeController.getSnapshot().nodes,
+        measuredSizesRef.current
+      )
+      if (bounds) {
+        activeController.setViewport(
+          computeFitViewport(bounds, size, {
+            padding: 64,
+            minZoom,
+            maxZoom: Math.min(maxZoom, 1.08)
+          })
+        )
+      }
+    }
+  }, [readOnly, flushArrowNudge, activeController, layoutDirection, minZoom, maxZoom])
+
+  const handleZoomAtCenter = useCallback(
+    (nextZoom: number) => {
+      const size = containerSizeRef.current
+      activeController.zoomTo(nextZoom, {
+        x: size.width / 2,
+        y: size.height / 2
+      })
+    },
+    [activeController]
+  )
+
+  const handlePanToWorldCenter = useCallback(
+    (worldX: number, worldY: number) => {
+      const size = containerSizeRef.current
+      const zoom = snapshotRef.current.viewport.zoom
+      activeController.setViewport({
+        x: size.width / 2 - worldX * zoom,
+        y: size.height / 2 - worldY * zoom,
+        zoom
+      })
+    },
+    [activeController]
+  )
+
+  // Non-passive wheel listener: Ctrl/Cmd+wheel zooms at cursor; regular wheel pans smoothly.
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+
+    const onWheel = (event: WheelEvent): void => {
+      // Allow nested scrollable inputs/panels inside a node card to scroll naturally unless zooming.
+      const target = event.target instanceof Element ? event.target : null
+      if (!event.ctrlKey && !event.metaKey && target?.closest('[data-canvas-scrollable]')) {
+        return
+      }
+      event.preventDefault()
+
+      const unitScale =
+        event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? WHEEL_PAGE_PX : 1
+      const dx = event.deltaX * unitScale
+      const dy = event.deltaY * unitScale
+
+      if (event.ctrlKey || event.metaKey) {
+        const rect = el.getBoundingClientRect()
+        const clampedDy = clamp(dy, -60, 60)
+        const factor = Math.exp(-clampedDy * 0.004)
+        const currentZoom = snapshotRef.current.viewport.zoom
+        activeController.zoomTo(clamp(currentZoom * factor, minZoom, maxZoom), {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top
+        })
+      } else {
+        activeController.panBy(-dx, -dy)
+      }
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+    }
+  }, [activeController, minZoom, maxZoom])
+
+  // Purely precompute compatible target ports while wiring (zero ref reads during render).
+  const compatiblePortKeys = useMemo<ReadonlySet<string> | null>(() => {
+    if (!wireOrigin) return null
+    const targetKind: 'input' | 'output' = wireOrigin.kind === 'output' ? 'input' : 'output'
+    const keys = new Set<string>()
+    for (const candidateNode of snapshot.nodes) {
+      if (candidateNode.id === wireOrigin.nodeId) continue
+      const candidatePorts =
+        targetKind === 'input' ? (candidateNode.inputs ?? []) : (candidateNode.outputs ?? [])
+      for (const candidatePort of candidatePorts) {
+        const connection: CanvasConnection =
+          wireOrigin.kind === 'output'
+            ? {
+                source: wireOrigin.nodeId,
+                sourcePort: wireOrigin.portId,
+                target: candidateNode.id,
+                targetPort: candidatePort.id
+              }
+            : {
+                source: candidateNode.id,
+                sourcePort: candidatePort.id,
+                target: wireOrigin.nodeId,
+                targetPort: wireOrigin.portId
+              }
+        if (validateCanvasConnection(connection, snapshot.nodes, snapshot.edges, canConnect)) {
+          keys.add(`${candidateNode.id}:${targetKind}:${candidatePort.id}`)
+        }
+      }
+    }
+    return keys
+  }, [wireOrigin, snapshot.nodes, snapshot.edges, canConnect])
+
+  // Shared magnet-snap target lookup for pointermove and fast pointerup completion.
+  const findSnappedWireTarget = useCallback(
+    (
+      fromNodeId: string,
+      fromPortId: string,
+      fromKind: 'input' | 'output',
+      cursorWorld: CanvasPoint
+    ) => {
+      const snap = snapshotRef.current
+      const targetKind: 'input' | 'output' = fromKind === 'output' ? 'input' : 'output'
+      let bestDist = PORT_MAGNET_RADIUS / Math.max(0.5, Math.min(1.2, snap.viewport.zoom))
+      let snapped: {
+        readonly nodeId: string
+        readonly portId: string
+        readonly pos: ReturnType<typeof getPortWorldPosition>
+      } | null = null
+
+      for (const candidateNode of snap.nodes) {
+        if (candidateNode.id === fromNodeId) continue
+        const candidatePorts =
+          targetKind === 'input' ? (candidateNode.inputs ?? []) : (candidateNode.outputs ?? [])
+        for (const candidatePort of candidatePorts) {
+          const connection: CanvasConnection =
+            fromKind === 'output'
+              ? {
+                  source: fromNodeId,
+                  sourcePort: fromPortId,
+                  target: candidateNode.id,
+                  targetPort: candidatePort.id
+                }
+              : {
+                  source: candidateNode.id,
+                  sourcePort: candidatePort.id,
+                  target: fromNodeId,
+                  targetPort: fromPortId
+                }
+          if (
+            !validateCanvasConnection(connection, snap.nodes, snap.edges, canConnectRef.current)
+          ) {
+            continue
+          }
+          const candidatePos = getPortWorldPosition(
+            candidateNode,
+            candidatePort.id,
+            targetKind,
+            measuredSizesRef.current,
+            measuredPortOffsetsRef.current
+          )
+          const dist = Math.hypot(candidatePos.x - cursorWorld.x, candidatePos.y - cursorWorld.y)
+          if (dist <= bestDist) {
+            bestDist = dist
+            snapped = { nodeId: candidateNode.id, portId: candidatePort.id, pos: candidatePos }
+          }
+        }
+      }
+      return snapped
+    },
+    []
+  )
+
+  // Cancel any in-flight gesture cleanly (Escape / pointercancel / window.blur / lostpointercapture).
+  const cancelActiveGesture = useCallback(
+    (rollbackTransaction: boolean) => {
+      const g = gestureRef.current
+      if (!g) return
+      gestureRef.current = null
+      setIsPanning(false)
+      setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
+      setMarqueeRect(null)
+      setActiveSnapGuides([])
+      updateDraftWire(null)
+      setWireOrigin(null)
+      if (rollbackTransaction && (g.kind === 'drag-nodes' || g.kind === 'resize-node')) {
+        activeController.cancelTransaction()
+      }
+    },
+    [activeController, updateDraftWire]
+  )
+
+  // Global window blur + Space release guard so gestures or Space pan never freeze.
+  useEffect(() => {
+    const handleWindowBlur = (): void => {
+      setSpaceHeld(false)
+      flushArrowNudge()
+      cancelActiveGesture(true)
+    }
+    const handleWindowKeyUp = (event: KeyboardEvent): void => {
+      if (event.code === 'Space') {
+        setSpaceHeld(false)
+      }
+    }
+    window.addEventListener('blur', handleWindowBlur)
+    window.addEventListener('keyup', handleWindowKeyUp)
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur)
+      window.removeEventListener('keyup', handleWindowKeyUp)
+    }
+  }, [cancelActiveGesture, flushArrowNudge])
+
+  const captureViewportPointer = (pointerId: number): void => {
+    const el = viewportRef.current
+    if (!el) return
+    try {
+      el.setPointerCapture(pointerId)
+    } catch {
+      // Why: Synthetic jsdom events may not register an active OS pointer id.
+    }
+  }
+
+  const releaseViewportPointer = (pointerId: number): void => {
+    const el = viewportRef.current
+    if (!el) return
+    try {
+      if (el.hasPointerCapture(pointerId)) {
+        el.releasePointerCapture(pointerId)
+      }
+    } catch {
+      // Why: Pointer capture may already have been released on blur/cancel.
+    }
+  }
+
+  const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (gestureRef.current !== null) return
+    const viewportEl = viewportRef.current
+    if (!viewportEl) return
+    flushArrowNudge()
+
+    // Focus root so keyboard shortcuts work immediately after clicking the canvas.
+    rootRef.current?.focus({ preventScroll: true })
+
+    // Middle mouse or Hand mode / Space-hold -> Pan viewport.
+    if (event.button === 1 || (event.button === 0 && effectiveMode === 'hand')) {
+      event.preventDefault()
+      gestureRef.current = {
+        kind: 'pan',
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startViewport: snapshotRef.current.viewport
+      }
+      setIsPanning(true)
+      captureViewportPointer(event.pointerId)
+      return
+    }
+
+    // Left click on empty canvas in Select mode -> Marquee selection.
+    if (event.button === 0) {
+      const rect = viewportEl.getBoundingClientRect()
+      const startWorld = screenToWorld(
+        { x: event.clientX, y: event.clientY },
+        rect,
+        snapshotRef.current.viewport
+      )
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey
+      if (!additive) {
+        activeController.clearSelection()
+      }
+      gestureRef.current = {
+        kind: 'marquee',
+        pointerId: event.pointerId,
+        startWorld,
+        currentWorld: startWorld,
+        additive,
+        initialSelection: additive ? snapshotRef.current.selectedNodeIds : []
+      }
+      captureViewportPointer(event.pointerId)
+    }
+  }
+
+  const handleStartNodeDrag = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => {
+      if (gestureRef.current !== null) return
+      const viewportEl = viewportRef.current
+      if (!viewportEl) return
+      flushArrowNudge()
+
+      rootRef.current?.focus({ preventScroll: true })
+
+      // In Hand mode, dragging on a node pans the canvas naturally.
+      if (effectiveMode === 'hand') {
+        event.preventDefault()
+        gestureRef.current = {
+          kind: 'pan',
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startViewport: snapshotRef.current.viewport
+        }
+        setIsPanning(true)
+        captureViewportPointer(event.pointerId)
+        return
+      }
+
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey
+      const snap = snapshotRef.current
+      const alreadySelected = snap.selectedNodeIds.includes(node.id)
+      if (additive) {
+        activeController.selectNodes([node.id], 'toggle')
+        onNodeClick?.(node)
+        if (alreadySelected) {
+          return
+        }
+      } else {
+        if (!alreadySelected) {
+          activeController.selectNodes([node.id], 'replace')
+        }
+        onNodeClick?.(node)
+      }
+
+      const narrowToNodeId =
+        !additive && alreadySelected && snap.selectedNodeIds.length > 1 ? node.id : null
+
+      if (readOnly || node.locked) {
+        if (narrowToNodeId) {
+          activeController.selectNodes([narrowToNodeId], 'replace')
+        }
+        return
+      }
+
+      const nextSelected = activeController.getSnapshot().selectedNodeIds
+      const dragIds = nextSelected.includes(node.id) ? nextSelected : [node.id]
+      const startPositions: Record<string, CanvasPoint> = {}
+      for (const n of activeController.getSnapshot().nodes) {
+        if (dragIds.includes(n.id) && !n.locked) {
+          startPositions[n.id] = { x: n.position.x, y: n.position.y }
+        }
+      }
+      const movableIds = Object.keys(startPositions)
+      if (movableIds.length === 0) return
+
+      event.preventDefault()
+      gestureRef.current = {
+        kind: 'drag-nodes',
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        moved: false,
+        nodeIds: movableIds,
+        startPositions,
+        narrowToNodeId
+      }
+      captureViewportPointer(event.pointerId)
+    },
+    [effectiveMode, activeController, onNodeClick, readOnly, flushArrowNudge]
+  )
+
+  const handleStartNodeResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => {
+      if (event.button !== 0 || readOnly || node.locked || gestureRef.current !== null) return
+      flushArrowNudge()
+      event.preventDefault()
+      activeController.beginTransaction()
+      gestureRef.current = {
+        kind: 'resize-node',
+        pointerId: event.pointerId,
+        nodeId: node.id,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startSize: getNodeSize(node, measuredSizesRef.current)
+      }
+      captureViewportPointer(event.pointerId)
+    },
+    [readOnly, activeController, flushArrowNudge]
+  )
+
+  const handleStartPortWire = useCallback(
+    (
+      event: ReactPointerEvent<HTMLButtonElement>,
+      node: CanvasNode,
+      port: CanvasPortDefinition,
+      kind: 'input' | 'output'
+    ) => {
+      if (event.button !== 0 || readOnly || gestureRef.current !== null) return
+      flushArrowNudge()
+      event.preventDefault()
+      const originPos = getPortWorldPosition(
+        node,
+        port.id,
+        kind,
+        measuredSizesRef.current,
+        measuredPortOffsetsRef.current
+      )
+      const oppositePoint = {
+        x: originPos.x,
+        y: originPos.y,
+        side: getOppositePortSide(originPos.side)
+      }
+      gestureRef.current = {
+        kind: 'wire',
+        pointerId: event.pointerId,
+        fromNodeId: node.id,
+        fromPortId: port.id,
+        fromKind: kind
+      }
+      setWireOrigin({ nodeId: node.id, portId: port.id, kind })
+      updateDraftWire({
+        fromNodeId: node.id,
+        fromPortId: port.id,
+        fromKind: kind,
+        sourcePoint: kind === 'output' ? originPos : oppositePoint,
+        targetPoint: kind === 'output' ? oppositePoint : originPos,
+        snappedTarget: null
+      })
+      captureViewportPointer(event.pointerId)
+    },
+    [readOnly, updateDraftWire, flushArrowNudge]
+  )
+
+  const handleViewportPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const g = gestureRef.current
+    if (!g || g.pointerId !== event.pointerId) return
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      cancelActiveGesture(true)
+      return
+    }
+
+    const viewportEl = viewportRef.current
+    if (!viewportEl) return
+    const snap = snapshotRef.current
+
+    if (g.kind === 'pan') {
+      const dx = event.clientX - g.startClientX
+      const dy = event.clientY - g.startClientY
+      activeController.setViewport({
+        x: g.startViewport.x + dx,
+        y: g.startViewport.y + dy,
+        zoom: g.startViewport.zoom
+      })
+      return
+    }
+
+    if (g.kind === 'marquee') {
+      const rect = viewportEl.getBoundingClientRect()
+      const currentWorld = screenToWorld(
+        { x: event.clientX, y: event.clientY },
+        rect,
+        snap.viewport
+      )
+      gestureRef.current = { ...g, currentWorld }
+      const box = normalizeRect(g.startWorld, currentWorld)
+      if (box.width > 3 || box.height > 3) {
+        setMarqueeRect(box)
+        const hits = snap.nodes
+          .filter((node) => rectsIntersect(box, getNodeRect(node, measuredSizesRef.current)))
+          .map((node) => node.id)
+        const nextIds = g.additive ? Array.from(new Set([...g.initialSelection, ...hits])) : hits
+        activeController.selectNodes(nextIds, 'replace')
+      }
+      return
+    }
+
+    if (g.kind === 'drag-nodes') {
+      const rawDx = (event.clientX - g.startClientX) / snap.viewport.zoom
+      const rawDy = (event.clientY - g.startClientY) / snap.viewport.zoom
+      if (
+        !g.moved &&
+        Math.hypot(event.clientX - g.startClientX, event.clientY - g.startClientY) < 2
+      ) {
+        return
+      }
+      if (!g.moved) {
+        gestureRef.current = { ...g, moved: true }
+        activeController.beginTransaction()
+        setDraggingNodeIds(new Set(g.nodeIds))
+      }
+
+      let dx = rawDx
+      let dy = rawDy
+      let guides: readonly SnapGuideLine[] = []
+
+      const firstId = g.nodeIds[0]
+      const firstStart = firstId ? g.startPositions[firstId] : undefined
+      if (snapToGrid && firstStart) {
+        const snappedFirst = snapPointToGrid(
+          { x: firstStart.x + dx, y: firstStart.y + dy },
+          gridSize
+        )
+        dx = snappedFirst.x - firstStart.x
+        dy = snappedFirst.y - firstStart.y
+      } else if (snapGuides) {
+        const movingSet = new Set(g.nodeIds)
+        const movingRects: CanvasRect[] = []
+        const otherRects: CanvasRect[] = []
+        for (const node of snap.nodes) {
+          if (movingSet.has(node.id)) {
+            const startPos = g.startPositions[node.id] ?? node.position
+            const sz = getNodeSize(node, measuredSizesRef.current)
+            movingRects.push({
+              x: startPos.x + dx,
+              y: startPos.y + dy,
+              width: sz.width,
+              height: sz.height
+            })
+          } else {
+            otherRects.push(getNodeRect(node, measuredSizesRef.current))
+          }
+        }
+        if (movingRects.length > 0 && otherRects.length > 0) {
+          const union = unionRects(movingRects)
+          const snapped = computeAlignmentSnap(union, otherRects)
+          dx += snapped.deltaX
+          dy += snapped.deltaY
+          guides = snapped.guides
+        }
+      }
+
+      setActiveSnapGuides(guides)
+      const nextPositions: Record<string, CanvasPoint> = {}
+      for (const id of g.nodeIds) {
+        const startPos = g.startPositions[id]
+        if (!startPos) continue
+        nextPositions[id] = {
+          x: Math.round((startPos.x + dx) * 10) / 10,
+          y: Math.round((startPos.y + dy) * 10) / 10
+        }
+      }
+      activeController.moveNodes(nextPositions, { recordHistory: false })
+      return
+    }
+
+    if (g.kind === 'resize-node') {
+      const dx = (event.clientX - g.startClientX) / snap.viewport.zoom
+      const dy = (event.clientY - g.startClientY) / snap.viewport.zoom
+      activeController.resizeNode(
+        g.nodeId,
+        {
+          width: g.startSize.width + dx,
+          height: g.startSize.height + dy
+        },
+        { recordHistory: false }
+      )
+      return
+    }
+
+    if (g.kind === 'wire') {
+      const rect = viewportEl.getBoundingClientRect()
+      const cursorWorld = screenToWorld({ x: event.clientX, y: event.clientY }, rect, snap.viewport)
+      const originNode = snap.nodes.find((n) => n.id === g.fromNodeId)
+      if (!originNode) return
+      const originPos = getPortWorldPosition(
+        originNode,
+        g.fromPortId,
+        g.fromKind,
+        measuredSizesRef.current,
+        measuredPortOffsetsRef.current
+      )
+      const snapped = findSnappedWireTarget(g.fromNodeId, g.fromPortId, g.fromKind, cursorWorld)
+      const endPoint = snapped
+        ? snapped.pos
+        : { x: cursorWorld.x, y: cursorWorld.y, side: getOppositePortSide(originPos.side) }
+
+      updateDraftWire({
+        fromNodeId: g.fromNodeId,
+        fromPortId: g.fromPortId,
+        fromKind: g.fromKind,
+        sourcePoint: g.fromKind === 'output' ? originPos : endPoint,
+        targetPoint: g.fromKind === 'output' ? endPoint : originPos,
+        snappedTarget: snapped ? { nodeId: snapped.nodeId, portId: snapped.portId } : null
+      })
+    }
+  }
+
+  const handleViewportPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const g = gestureRef.current
+    if (!g || g.pointerId !== event.pointerId) return
+    releaseViewportPointer(event.pointerId)
+
+    if (g.kind === 'drag-nodes') {
+      if (g.moved) {
+        activeController.commitTransaction()
+      } else if (g.narrowToNodeId) {
+        activeController.selectNodes([g.narrowToNodeId], 'replace')
+      }
+    } else if (g.kind === 'resize-node') {
+      activeController.commitTransaction()
+    } else if (g.kind === 'wire') {
+      let target = draftWireRef.current?.snappedTarget ?? null
+      if (!target) {
+        const viewportEl = viewportRef.current
+        if (viewportEl) {
+          const rect = viewportEl.getBoundingClientRect()
+          const cursorWorld = screenToWorld(
+            { x: event.clientX, y: event.clientY },
+            rect,
+            snapshotRef.current.viewport
+          )
+          const freshSnapped = findSnappedWireTarget(
+            g.fromNodeId,
+            g.fromPortId,
+            g.fromKind,
+            cursorWorld
+          )
+          if (freshSnapped) {
+            target = { nodeId: freshSnapped.nodeId, portId: freshSnapped.portId }
+          }
+        }
+      }
+      if (target) {
+        const connection: CanvasConnection =
+          g.fromKind === 'output'
+            ? {
+                source: g.fromNodeId,
+                sourcePort: g.fromPortId,
+                target: target.nodeId,
+                targetPort: target.portId
+              }
+            : {
+                source: target.nodeId,
+                sourcePort: target.portId,
+                target: g.fromNodeId,
+                targetPort: g.fromPortId
+              }
+        if (declarativeEdges !== undefined && !onEdgesChange && onConnectCallback) {
+          const snap = activeController.getSnapshot()
+          if (validateCanvasConnection(connection, snap.nodes, snap.edges, canConnectRef.current)) {
+            onConnectCallback(connection)
+          }
+        } else {
+          const created = activeController.connect(connection)
+          if (created) {
+            onConnectCallback?.(connection)
+          }
+        }
+      }
+    }
+
+    gestureRef.current = null
+    setIsPanning(false)
+    setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
+    setMarqueeRect(null)
+    setActiveSnapGuides([])
+    updateDraftWire(null)
+    setWireOrigin(null)
+  }
+
+  const handleViewportPointerCancel = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const g = gestureRef.current
+    if (!g || g.pointerId !== event.pointerId) return
+    releaseViewportPointer(event.pointerId)
+    cancelActiveGesture(true)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    const target = event.target instanceof Element ? event.target : null
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        (target instanceof HTMLElement && target.isContentEditable))
+    ) {
+      return
+    }
+    if (target?.closest('[role="menu"], [role="listbox"], [role="dialog"], [role="toolbar"]')) {
+      return
+    }
+
+    const mod = event.metaKey || event.ctrlKey
+    const key = event.key.toLowerCase()
+
+    if (event.code === 'Space') {
+      if (
+        target?.closest(
+          'button, a, [role="button"], [role="menuitem"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], summary'
+        )
+      ) {
+        return
+      }
+      event.preventDefault()
+      if (!event.repeat) {
+        setSpaceHeld(true)
+      }
+      return
+    }
+
+    if (event.key === 'Escape') {
+      flushArrowNudge()
+      if (gestureRef.current !== null) {
+        event.preventDefault()
+        cancelActiveGesture(true)
+        return
+      }
+      const liveSnap = activeController.getSnapshot()
+      if (liveSnap.selectedNodeIds.length > 0 || liveSnap.selectedEdgeIds.length > 0) {
+        event.preventDefault()
+        activeController.clearSelection()
+      }
+      return
+    }
+
+    if (!mod && key === 'v') {
+      event.preventDefault()
+      setInteractionMode('select')
+      return
+    }
+    if (!mod && key === 'h') {
+      event.preventDefault()
+      setInteractionMode('hand')
+      return
+    }
+
+    if (key === '0') {
+      event.preventDefault()
+      handleFitView()
+      return
+    }
+
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault()
+      handleZoomAtCenter(snapshotRef.current.viewport.zoom + ZOOM_STEP)
+      return
+    }
+    if (event.key === '-') {
+      event.preventDefault()
+      handleZoomAtCenter(snapshotRef.current.viewport.zoom - ZOOM_STEP)
+      return
+    }
+
+    if (mod && key === 'a') {
+      event.preventDefault()
+      activeController.selectAll()
+      return
+    }
+
+    if (readOnly) return
+
+    if (mod && key === 'z') {
+      event.preventDefault()
+      flushArrowNudge()
+      if (event.shiftKey) {
+        activeController.redo()
+      } else {
+        activeController.undo()
+      }
+      return
+    }
+    if (mod && key === 'y') {
+      event.preventDefault()
+      flushArrowNudge()
+      activeController.redo()
+      return
+    }
+    if (mod && key === 'd') {
+      event.preventDefault()
+      flushArrowNudge()
+      activeController.duplicateSelection()
+      return
+    }
+
+    const isCanvasOrNodeFocus =
+      target !== null &&
+      (target.getAttribute('data-slot') === 'root' || target.getAttribute('data-slot') === 'node')
+
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (!isCanvasOrNodeFocus) return
+      flushArrowNudge()
+      if (
+        snapshotRef.current.selectedNodeIds.length > 0 ||
+        snapshotRef.current.selectedEdgeIds.length > 0
+      ) {
+        event.preventDefault()
+        activeController.deleteSelection()
+      }
+      return
+    }
+
+    if (
+      event.key === 'ArrowUp' ||
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowRight'
+    ) {
+      if (!isCanvasOrNodeFocus) return
+      const selected = snapshotRef.current.selectedNodeIds
+      if (selected.length === 0) return
+      event.preventDefault()
+      const step = snapToGrid
+        ? event.shiftKey
+          ? gridSize * 2
+          : gridSize
+        : event.shiftKey
+          ? gridSize
+          : 2
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+      const nextPositions: Record<string, CanvasPoint> = {}
+      for (const node of snapshotRef.current.nodes) {
+        if (selected.includes(node.id) && !node.locked) {
+          nextPositions[node.id] = { x: node.position.x + dx, y: node.position.y + dy }
+        }
+      }
+      if (Object.keys(nextPositions).length === 0) return
+      if (!arrowNudgeActiveRef.current) {
+        arrowNudgeActiveRef.current = true
+        activeController.beginTransaction()
+      }
+      activeController.moveNodes(nextPositions, { recordHistory: false })
+      if (arrowNudgeTimerRef.current !== null) {
+        window.clearTimeout(arrowNudgeTimerRef.current)
+      }
+      arrowNudgeTimerRef.current = window.setTimeout(() => {
+        arrowNudgeTimerRef.current = null
+        if (arrowNudgeActiveRef.current) {
+          arrowNudgeActiveRef.current = false
+          activeController.commitTransaction()
+        }
+      }, 400)
+    }
+  }
+
+  const handleAddNodeAtPosition = useCallback(
+    (item: CanvasNodeCatalogItem, worldPosition?: CanvasPoint) => {
+      if (readOnly) return
+      flushArrowNudge()
+      const snap = snapshotRef.current
+      const size = containerSizeRef.current
+      const w = item.defaultWidth ?? DEFAULT_NODE_WIDTH
+      const h = item.defaultHeight ?? DEFAULT_NODE_HEIGHT
+      const targetPos: CanvasPoint = worldPosition ?? {
+        x: Math.round((size.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
+        y: Math.round((size.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
+      }
+      const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
+      activeController.addNode({
+        type: item.type,
+        title: item.label,
+        subtitle: item.category,
+        position: pos,
+        width: item.defaultWidth,
+        height: item.defaultHeight,
+        resizable: item.resizable,
+        collapsible: item.collapsible,
+        tone: item.tone,
+        accentColor: item.accentColor,
+        icon: item.icon,
+        inputs: item.inputs,
+        outputs: item.outputs,
+        data: item.createData ? item.createData() : {}
+      })
+      queueMicrotask(() => {
+        rootRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [readOnly, snapToGrid, gridSize, activeController, flushArrowNudge]
+  )
+
+  const handleInsertNodeOnEdge = useCallback(
+    (edgeId: string, item: CanvasNodeCatalogItem) => {
+      if (readOnly) return
+      flushArrowNudge()
+      activeController.insertNodeOnEdge(
+        edgeId,
+        {
+          type: item.type,
+          title: item.label,
+          subtitle: item.category,
+          width: item.defaultWidth,
+          height: item.defaultHeight,
+          resizable: item.resizable,
+          collapsible: item.collapsible,
+          tone: item.tone,
+          accentColor: item.accentColor,
+          icon: item.icon,
+          inputs: item.inputs,
+          outputs: item.outputs,
+          data: item.createData ? item.createData() : {}
+        },
+        { measuredSizes: measuredSizesRef.current }
+      )
+      queueMicrotask(() => {
+        rootRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [readOnly, activeController, flushArrowNudge]
+  )
+
+  // Hoisted stable callbacks so panning/zooming never re-renders memoized node cards or edges.
+  const handleSelectEdge = useCallback(
+    (edge: CanvasEdge, additive: boolean) => {
+      activeController.selectEdges([edge.id], additive ? 'toggle' : 'replace')
+      onEdgeClick?.(edge)
+    },
+    [activeController, onEdgeClick]
+  )
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      flushArrowNudge()
+      activeController.removeEdges([edgeId])
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleUpdateNodeData = useCallback(
+    (id: string, updater: unknown | ((prev: unknown) => unknown)) => {
+      flushArrowNudge()
+      activeController.updateNodeData(id, updater)
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleUpdateNode = useCallback(
+    (id: string, patch: CanvasNodePatch) => {
+      flushArrowNudge()
+      activeController.updateNode(id, patch)
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleSelectNode = useCallback(
+    (targetNode: CanvasNode, additive: boolean) => {
+      activeController.selectNodes([targetNode.id], additive ? 'toggle' : 'replace')
+      onNodeClick?.(targetNode)
+    },
+    [activeController, onNodeClick]
+  )
+
+  const handleToggleNodeCollapse = useCallback(
+    (id: string) => {
+      flushArrowNudge()
+      activeController.toggleNodeCollapse(id)
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleDuplicateNode = useCallback(
+    (id: string) => {
+      flushArrowNudge()
+      activeController.selectNodes([id], 'replace')
+      activeController.duplicateSelection()
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleDeleteNode = useCallback(
+    (id: string) => {
+      flushArrowNudge()
+      activeController.removeNodes([id])
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleAddNodeAtCenter = useCallback(
+    (item: CanvasNodeCatalogItem) => {
+      handleAddNodeAtPosition(item)
+    },
+    [handleAddNodeAtPosition]
+  )
+
+  const handleUndo = useCallback(() => {
+    flushArrowNudge()
+    activeController.undo()
+  }, [activeController, flushArrowNudge])
+
+  const handleRedo = useCallback(() => {
+    flushArrowNudge()
+    activeController.redo()
+  }, [activeController, flushArrowNudge])
+
+  const handleZoomIn = useCallback(() => {
+    handleZoomAtCenter(snapshotRef.current.viewport.zoom + ZOOM_STEP)
+  }, [handleZoomAtCenter])
+
+  const handleZoomOut = useCallback(() => {
+    handleZoomAtCenter(snapshotRef.current.viewport.zoom - ZOOM_STEP)
+  }, [handleZoomAtCenter])
+
+  const getCanvasContextMenuItems = useCallback((): readonly AdapterMenuItem[] => {
+    const worldPt = contextWorldPointRef.current
+    const defaults: AdapterMenuItem[] = []
+    if (!readOnly && catalog.length > 0) {
+      defaults.push({
+        type: 'submenu',
+        id: 'kumi-canvas-add-here',
+        label: labels.addNodeHere,
+        icon: <Plus size={14} />,
+        items: catalog.map((item) => ({
+          id: `kumi-canvas-add-${item.type}`,
+          label: item.label,
+          icon: item.icon,
+          onSelect: () => handleAddNodeAtPosition(item, worldPt)
+        }))
+      })
+      defaults.push({ type: 'separator', id: 'kumi-canvas-sep-1' })
+    }
+    if (!readOnly && snapshotRef.current.nodes.length > 0) {
+      defaults.push({
+        id: 'kumi-canvas-layout',
+        label: labels.autoLayout,
+        icon: <Workflow size={14} />,
+        onSelect: handleAutoLayout
+      })
+    }
+    defaults.push({
+      id: 'kumi-canvas-fit',
+      label: labels.fitView,
+      icon: <Maximize2 size={14} />,
+      shortcut: '0',
+      onSelect: handleFitView
+    })
+    if (snapshotRef.current.nodes.length > 0) {
+      defaults.push({
+        id: 'kumi-canvas-select-all',
+        label: labels.selectAll,
+        icon: <CheckSquare size={14} />,
+        shortcut: '⌘A',
+        onSelect: () => activeController.selectAll()
+      })
+    }
+
+    const custom = getCanvasMenuItems?.(worldPt)
+    if (!custom) return defaults
+    if (custom.placement === 'replace') return custom.items
+    if (custom.placement === 'before') {
+      return custom.items.length > 0 && defaults.length > 0
+        ? [...custom.items, { type: 'separator', id: 'kumi-canvas-custom-before' }, ...defaults]
+        : [...custom.items, ...defaults]
+    }
+    return custom.items.length > 0 && defaults.length > 0
+      ? [...defaults, { type: 'separator', id: 'kumi-canvas-custom-after' }, ...custom.items]
+      : [...defaults, ...custom.items]
+  }, [
+    readOnly,
+    catalog,
+    labels,
+    handleAddNodeAtPosition,
+    handleAutoLayout,
+    handleFitView,
+    activeController,
+    getCanvasMenuItems
+  ])
+
+  const selectedNodeSet = useMemo(
+    () => new Set(snapshot.selectedNodeIds),
+    [snapshot.selectedNodeIds]
+  )
+  const snappedPortKey =
+    draftWire?.snappedTarget && draftWire
+      ? `${draftWire.snappedTarget.nodeId}:${draftWire.fromKind === 'output' ? 'input' : 'output'}:${draftWire.snappedTarget.portId}`
+      : null
+
+  const gridSpacing = useMemo(() => {
+    let step = Math.max(1, gridSize) * Math.max(0.05, snapshot.viewport.zoom)
+    while (step < 10) {
+      step *= 2
+    }
+    return step
+  }, [gridSize, snapshot.viewport.zoom])
+  const gridDotSize = clamp(1.15 * Math.sqrt(snapshot.viewport.zoom), 0.9, 1.8)
+  const gridStyle = useMemo<CSSProperties>(
+    () => ({
+      backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
+      backgroundPosition: `${snapshot.viewport.x}px ${snapshot.viewport.y}px`,
+      // Why: CSS custom property passes zoom-adapted dot radius cleanly into radial-gradient grid.
+      ...({ '--_kumi-grid-dot': `${gridDotSize}px` } as CSSProperties)
+    }),
+    [gridSpacing, gridDotSize, snapshot.viewport.x, snapshot.viewport.y]
+  )
+
+  const worldStyle = useMemo<CSSProperties>(
+    () => ({
+      transform: `translate3d(${snapshot.viewport.x}px, ${snapshot.viewport.y}px, 0) scale(${snapshot.viewport.zoom})`
+    }),
+    [snapshot.viewport.x, snapshot.viewport.y, snapshot.viewport.zoom]
+  )
+
+  const viewportStage = (
+    <div
+      ref={viewportRef}
+      data-slot="viewport"
+      dir="ltr"
+      data-mode={effectiveMode}
+      data-panning={isPanning ? '' : undefined}
+      data-wiring={draftWire ? '' : undefined}
+      className={cx(!unstyled && 'kumi-canvas-viewport', classNames?.viewport) || undefined}
+      onPointerDown={handleViewportPointerDown}
+      onPointerMove={handleViewportPointerMove}
+      onPointerUp={handleViewportPointerUp}
+      onPointerCancel={handleViewportPointerCancel}
+      onLostPointerCapture={handleViewportPointerCancel}
+      onDoubleClick={(event) => {
+        const target = event.target instanceof Element ? event.target : null
+        if (event.target !== event.currentTarget && target?.getAttribute('data-slot') !== 'grid') {
+          return
+        }
+        handleFitView()
+      }}
+      onContextMenuCapture={(event) => {
+        const el = viewportRef.current
+        if (!el) return
+        const rect = el.getBoundingClientRect()
+        contextWorldPointRef.current = screenToWorld(
+          { x: event.clientX, y: event.clientY },
+          rect,
+          snapshotRef.current.viewport
+        )
+      }}
+    >
+      {showGrid ? (
+        <div
+          data-slot="grid"
+          aria-hidden="true"
+          style={gridStyle}
+          className={cx(!unstyled && 'kumi-canvas-grid', classNames?.grid) || undefined}
+        />
+      ) : null}
+
+      {/* Transformed World Coordinate Stage (pinned dir="ltr" inside RTL-aware chrome) */}
+      <div
+        data-slot="world"
+        style={worldStyle}
+        className={cx(!unstyled && 'kumi-canvas-world', classNames?.world) || undefined}
+      >
+        {/* Snap Alignment Hairlines */}
+        {activeSnapGuides.length > 0 ? (
+          <svg
+            data-slot="snap-guides"
+            aria-hidden="true"
+            className={
+              cx(!unstyled && 'kumi-canvas-snap-guides', classNames?.snapGuides) || undefined
+            }
+          >
+            {activeSnapGuides.map((guide, index) =>
+              guide.orientation === 'vertical' ? (
+                <line
+                  key={`v-${index}-${guide.position}`}
+                  x1={guide.position}
+                  y1={guide.start}
+                  x2={guide.position}
+                  y2={guide.end}
+                  className={cx(!unstyled && 'kumi-canvas-snap-line') || undefined}
+                />
+              ) : (
+                <line
+                  key={`h-${index}-${guide.position}`}
+                  x1={guide.start}
+                  y1={guide.position}
+                  x2={guide.end}
+                  y2={guide.position}
+                  className={cx(!unstyled && 'kumi-canvas-snap-line') || undefined}
+                />
+              )
+            )}
+          </svg>
+        ) : null}
+
+        {/* Edges & Midpoint Controls */}
+        <CanvasEdges
+          nodes={snapshot.nodes}
+          edges={snapshot.edges}
+          selectedEdgeIds={snapshot.selectedEdgeIds}
+          edgeStyle={edgeStyle}
+          measuredSizes={measuredSizes}
+          measuredPortOffsets={measuredPortOffsets}
+          draftWire={draftWire}
+          catalog={catalog}
+          readOnly={readOnly}
+          labels={labels}
+          unstyled={unstyled}
+          classNames={classNames}
+          onSelectEdge={handleSelectEdge}
+          onDeleteEdge={handleDeleteEdge}
+          onInsertNodeOnEdge={handleInsertNodeOnEdge}
+        />
+
+        {/* Node Cards Layer */}
+        <div
+          data-slot="nodes-layer"
+          className={
+            cx(!unstyled && 'kumi-canvas-nodes-layer', classNames?.nodesLayer) || undefined
+          }
+        >
+          {snapshot.nodes.map((node) => {
+            const def = registry?.get(node.type)
+            const bodyRenderer = def?.render ?? renderNode
+            return (
+              <CanvasNodeCard
+                key={node.id}
+                node={node}
+                selected={selectedNodeSet.has(node.id)}
+                dragging={draggingNodeIds.has(node.id)}
+                readOnly={readOnly}
+                contextMenuEnabled={contextMenuEnabled}
+                activeWireFrom={wireOrigin}
+                snappedPortKey={snappedPortKey}
+                compatiblePortKeys={compatiblePortKeys}
+                renderBody={bodyRenderer}
+                renderHeaderActions={renderNodeHeaderActions}
+                getNodeMenuItems={getNodeMenuItems}
+                labels={labels}
+                unstyled={unstyled}
+                classNames={classNames}
+                onUpdateData={handleUpdateNodeData}
+                onUpdateNode={handleUpdateNode}
+                onSelectNode={handleSelectNode}
+                onDoubleClickNode={onNodeDoubleClick}
+                onStartNodeDrag={handleStartNodeDrag}
+                onStartNodeResize={handleStartNodeResize}
+                onStartPortWire={handleStartPortWire}
+                onToggleCollapse={handleToggleNodeCollapse}
+                onDuplicateNode={handleDuplicateNode}
+                onDeleteNode={handleDeleteNode}
+                onMeasureNode={handleMeasureNode}
+              />
+            )
+          })}
+        </div>
+
+        {/* Marquee Selection Box */}
+        {marqueeRect ? (
+          <div
+            data-slot="marquee"
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-canvas-marquee', classNames?.marquee) || undefined}
+            style={{
+              transform: `translate3d(${marqueeRect.x}px, ${marqueeRect.y}px, 0)`,
+              width: marqueeRect.width,
+              height: marqueeRect.height
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Empty State */}
+      {snapshot.nodes.length === 0 ? (
+        <div
+          data-slot="empty-state"
+          className={cx(!unstyled && 'kumi-canvas-empty', classNames?.emptyState) || undefined}
+        >
+          {emptyState ?? (
+            <div className={cx(!unstyled && 'kumi-canvas-empty-card') || undefined}>
+              <p className={cx(!unstyled && 'kumi-canvas-empty-title') || undefined}>
+                {labels.emptyTitle}
+              </p>
+              <p className={cx(!unstyled && 'kumi-canvas-empty-desc') || undefined}>
+                {labels.emptyDescription}
+              </p>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+
+  return (
+    <div
+      {...domRestProps}
+      ref={mergedRootRef}
+      role="region"
+      aria-roledescription="interactive workflow canvas"
+      aria-label={domRestProps['aria-label'] ?? labels.canvasRegion}
+      tabIndex={domRestProps.tabIndex ?? 0}
+      dir={dir}
+      data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={density}
+      data-slot="root"
+      data-readonly={readOnly ? '' : undefined}
+      style={style}
+      className={cx(!unstyled && 'kumi-canvas', classNames?.root, className) || undefined}
+      onKeyDown={(event) => {
+        handleKeyDown(event)
+        domRestProps.onKeyDown?.(event)
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          flushArrowNudge()
+        }
+        domRestProps.onBlur?.(event)
+      }}
+    >
+      {contextMenuEnabled ? (
+        <ContextMenuAdapter
+          getItems={getCanvasContextMenuItems}
+          unstyled={unstyled}
+          ariaLabel={labels.canvasRegion}
+        >
+          {viewportStage}
+        </ContextMenuAdapter>
+      ) : (
+        viewportStage
+      )}
+
+      {/* Optional Host Corner Overlays */}
+      {topStartOverlay ? (
+        <div
+          className={cx(!unstyled && 'kumi-canvas-overlay-start') || undefined}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {topStartOverlay}
+        </div>
+      ) : null}
+
+      {topEndOverlay ? (
+        <div
+          className={cx(!unstyled && 'kumi-canvas-overlay-end') || undefined}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {topEndOverlay}
+        </div>
+      ) : null}
+
+      {/* Floating Bottom-Center Frosted Controls Dock */}
+      {showControls ? (
+        <CanvasControls
+          interactionMode={effectiveMode}
+          onInteractionModeChange={setInteractionMode}
+          catalog={catalog}
+          onAddNode={handleAddNodeAtCenter}
+          onAutoLayout={handleAutoLayout}
+          snapToGrid={snapToGrid}
+          onToggleSnapToGrid={toggleSnapToGrid}
+          canUndo={snapshot.canUndo}
+          canRedo={snapshot.canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          zoom={snapshot.viewport.zoom}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onZoomTo={handleZoomAtCenter}
+          onFitView={handleFitView}
+          showMinimap={showMinimap}
+          onToggleMinimap={toggleMinimap}
+          readOnly={readOnly}
+          hasNodes={snapshot.nodes.length > 0}
+          extra={controlsExtra}
+          labels={labels}
+          unstyled={unstyled}
+          classNames={classNames}
+        />
+      ) : null}
+
+      {/* Floating Bottom-Right Interactive Minimap */}
+      {showMinimap ? (
+        <CanvasMinimap
+          nodes={snapshot.nodes}
+          edges={snapshot.edges}
+          selectedNodeIds={snapshot.selectedNodeIds}
+          viewport={snapshot.viewport}
+          containerSize={containerSize}
+          measuredSizes={measuredSizes}
+          labels={labels}
+          unstyled={unstyled}
+          classNames={classNames}
+          onPanToWorldCenter={handlePanToWorldCenter}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function getOppositePortSide(side: CanvasPortSide): CanvasPortSide {
+  switch (side) {
+    case 'right':
+      return 'left'
+    case 'left':
+      return 'right'
+    case 'bottom':
+      return 'top'
+    case 'top':
+      return 'bottom'
+  }
+}
+
+function extractNodeIdFromPortKey(key: string): string {
+  const inputIdx = key.indexOf(':input:')
+  if (inputIdx >= 0) return key.slice(0, inputIdx)
+  const outputIdx = key.indexOf(':output:')
+  if (outputIdx >= 0) return key.slice(0, outputIdx)
+  const sep = key.indexOf(':')
+  return sep >= 0 ? key.slice(0, sep) : key
+}
+
+function unionRects(rects: readonly CanvasRect[]): CanvasRect {
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const r of rects) {
+    minX = Math.min(minX, r.x)
+    minY = Math.min(minY, r.y)
+    maxX = Math.max(maxX, r.x + r.width)
+    maxY = Math.max(maxY, r.y + r.height)
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY)
+  }
+}
