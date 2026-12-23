@@ -7,10 +7,13 @@ import {
   type AgentMessage,
   type AgentStarterPrompt
 } from '@jeryfan/kumi/ai'
+import { JsonViewer } from '@jeryfan/kumi/json-viewer'
 import { Panel, PanelGroup, PanelHandle } from '@jeryfan/kumi/panel-group'
+import { TraceViewer, type TraceSpan } from '@jeryfan/kumi/trace-viewer'
 import { FileViewer } from '@jeryfan/kumi/viewer'
 import { sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
 import {
+  Activity,
   Bot,
   FileCode2,
   FileSpreadsheet,
@@ -29,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import { usePlaygroundWorkspace } from '../workspaceContext.js'
+import { createInitialAgentTrace, createTurnTrace } from './agentTraceData.js'
 
 const MODEL_OPTIONS = ['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4.1'] as const
 const studioMarkdown = new Marked({ gfm: true, breaks: false })
@@ -161,7 +165,12 @@ export function AgentStudioApp(): ReactNode {
   const [useMarkedRenderer, setUseMarkedRenderer] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [showArtifactPane, setShowArtifactPane] = useState(true)
+  const [rightPaneMode, setRightPaneMode] = useState<'artifact' | 'trace'>('artifact')
   const [activeArtifactId, setActiveArtifactId] = useState<string>('file-architecture-notes')
+  const [traceSpans, setTraceSpans] = useState<readonly TraceSpan[]>(() =>
+    createInitialAgentTrace('claude-sonnet-4')
+  )
+  const [selectedTraceSpanId, setSelectedTraceSpanId] = useState<string | null>('span-synth')
 
   const timersRef = useRef<number[]>([])
   const activeStreamMsgIdRef = useRef<string | null>(null)
@@ -182,12 +191,22 @@ export function AgentStudioApp(): ReactNode {
 
   const handleOpenArtifact = useCallback((artifact: AgentArtifactRef) => {
     setActiveArtifactId(artifact.id)
+    setRightPaneMode('artifact')
     setShowArtifactPane(true)
   }, [])
 
   const handleStop = useCallback(() => {
     clearTimers()
     setStreaming(false)
+    setTraceSpans((prev) =>
+      prev.length === 0
+        ? prev
+        : prev.map((span, idx) =>
+            idx === prev.length - 1
+              ? { ...span, status: 'error', errorMessage: 'Cancelled by user' }
+              : span
+          )
+    )
     const msgId = activeStreamMsgIdRef.current
     activeStreamMsgIdRef.current = null
     if (!msgId) return
@@ -284,6 +303,9 @@ export function AgentStudioApp(): ReactNode {
       }
 
       setStreaming(true)
+      const runId = String(stamp)
+      setTraceSpans(createTurnTrace(runId, model, promptText, targetArtifact.title))
+      setSelectedTraceSpanId(`span-${runId}-synth`)
 
       const reasoningFull =
         `Inspecting workspace context for "${promptText.slice(0, 64)}".\n` +
@@ -464,6 +486,8 @@ export function AgentStudioApp(): ReactNode {
     setComposerValue('')
     setAttachments([])
     setMessages([])
+    setTraceSpans([])
+    setSelectedTraceSpanId(null)
   }, [clearTimers])
 
   const handleLoadSample = useCallback(() => {
@@ -474,7 +498,9 @@ export function AgentStudioApp(): ReactNode {
     setAttachments([])
     setMessages(createInitialThread())
     setActiveArtifactId('file-architecture-notes')
-  }, [clearTimers])
+    setTraceSpans(createInitialAgentTrace(model))
+    setSelectedTraceSpanId('span-synth')
+  }, [clearTimers, model])
 
   const handleRegenerateMessage = useCallback(
     (msg: AgentMessage) => {
@@ -497,7 +523,9 @@ export function AgentStudioApp(): ReactNode {
     <AgentThread
       messages={messages}
       renderMarkdown={useMarkedRenderer ? renderStudioMarkdown : undefined}
-      activeArtifactId={showArtifactPane ? activeArtifactId : undefined}
+      activeArtifactId={
+        showArtifactPane && rightPaneMode === 'artifact' ? activeArtifactId : undefined
+      }
       onOpenArtifact={handleOpenArtifact}
       starterPrompts={STARTER_PROMPTS}
       onSelectStarterPrompt={(item) => runSimulatedTurn(item.prompt, [])}
@@ -578,6 +606,7 @@ export function AgentStudioApp(): ReactNode {
             type="button"
             onClick={() => setUseMarkedRenderer((prev) => !prev)}
             aria-pressed={useMarkedRenderer}
+            aria-label="Toggle Marked markdown renderer"
             title="Toggle marked + sanitizeMarkdownHtml custom renderMarkdown mode"
             className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
               useMarkedRenderer
@@ -591,10 +620,40 @@ export function AgentStudioApp(): ReactNode {
 
           <button
             type="button"
-            onClick={() => setShowArtifactPane((prev) => !prev)}
-            aria-pressed={showArtifactPane}
+            onClick={() => {
+              if (showArtifactPane && rightPaneMode === 'trace') {
+                setShowArtifactPane(false)
+              } else {
+                setRightPaneMode('trace')
+                setShowArtifactPane(true)
+              }
+            }}
+            aria-pressed={showArtifactPane && rightPaneMode === 'trace'}
+            aria-label="Toggle execution trace pane"
             className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
-              showArtifactPane
+              showArtifactPane && rightPaneMode === 'trace'
+                ? 'border-kumi-ring/50 bg-kumi-ring/10 text-kumi-fg'
+                : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+            }`}
+          >
+            <Activity size={13} aria-hidden="true" />
+            <span className="hidden sm:inline">Trace</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (showArtifactPane && rightPaneMode === 'artifact') {
+                setShowArtifactPane(false)
+              } else {
+                setRightPaneMode('artifact')
+                setShowArtifactPane(true)
+              }
+            }}
+            aria-pressed={showArtifactPane && rightPaneMode === 'artifact'}
+            aria-label="Toggle artifact pane"
+            className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
+              showArtifactPane && rightPaneMode === 'artifact'
                 ? 'border-kumi-ring/50 bg-kumi-ring/10 text-kumi-fg'
                 : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
             }`}
@@ -608,41 +667,78 @@ export function AgentStudioApp(): ReactNode {
         </div>
       </header>
 
-      {/* Split-Pane Agent Thread + Live FileViewer Artifact (AgentThread remains mounted across pane toggles) */}
+      {/* Split-Pane Agent Thread + Artifact / Execution Trace Pane (AgentThread remains mounted across pane toggles) */}
       <div className="min-h-0 flex-1 overflow-hidden">
         <PanelGroup orientation="horizontal" variant="hairline">
-          <Panel id="agent-thread" defaultSize="54%" minSize="32%">
+          <Panel id="agent-thread" defaultSize="52%" minSize="32%">
             <div className="h-full w-full overflow-hidden">{threadPane}</div>
           </Panel>
-          {showArtifactPane && activeFile ? (
+          {showArtifactPane ? (
             <>
               <PanelHandle />
-              <Panel id="agent-artifact" defaultSize="46%" minSize="28%">
+              <Panel id="agent-artifact" defaultSize="48%" minSize="30%">
                 <div className="flex h-full w-full flex-col overflow-hidden bg-kumi-surface">
                   <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3">
-                    <span className="truncate text-xs font-semibold text-kumi-fg">
-                      {activeFile.resource.name}
-                    </span>
-                    <div className="flex flex-shrink-0 items-center gap-1.5">
-                      <span className="rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 font-mono text-[10px] text-kumi-fg-muted">
-                        Artifact
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="inline-flex items-center rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+                        <button
+                          type="button"
+                          aria-pressed={rightPaneMode === 'artifact'}
+                          onClick={() => setRightPaneMode('artifact')}
+                          className={`h-5 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+                            rightPaneMode === 'artifact'
+                              ? 'bg-kumi-surface-subtle text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:text-kumi-fg'
+                          }`}
+                        >
+                          Artifact
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={rightPaneMode === 'trace'}
+                          onClick={() => setRightPaneMode('trace')}
+                          className={`h-5 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
+                            rightPaneMode === 'trace'
+                              ? 'bg-kumi-surface-subtle text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:text-kumi-fg'
+                          }`}
+                        >
+                          Trace
+                        </button>
+                      </div>
+                      <span className="truncate text-xs font-semibold text-kumi-fg">
+                        {rightPaneMode === 'trace'
+                          ? 'Run Waterfall'
+                          : (activeFile?.resource.name ?? 'Artifact')}
                       </span>
-                      <button
-                        type="button"
-                        aria-label="Close artifact pane"
-                        onClick={() => setShowArtifactPane(false)}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
-                      >
-                        <X size={13} aria-hidden="true" />
-                      </button>
                     </div>
+                    <button
+                      type="button"
+                      aria-label="Close inspector pane"
+                      onClick={() => setShowArtifactPane(false)}
+                      className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
                   </div>
                   <div className="min-h-0 flex-1 overflow-hidden">
-                    <FileViewer
-                      resource={activeFile.resource}
-                      registry={registry}
-                      toolbar={false}
-                    />
+                    {rightPaneMode === 'trace' ? (
+                      <TraceViewer
+                        spans={traceSpans}
+                        selectedSpanId={selectedTraceSpanId}
+                        onSelectedSpanIdChange={setSelectedTraceSpanId}
+                        defaultTreeWidth={236}
+                        renderPayload={(payload) => (
+                          <JsonViewer value={payload} toolbar={false} defaultExpandDepth={2} />
+                        )}
+                      />
+                    ) : activeFile ? (
+                      <FileViewer
+                        resource={activeFile.resource}
+                        registry={registry}
+                        toolbar={false}
+                      />
+                    ) : null}
                   </div>
                 </div>
               </Panel>

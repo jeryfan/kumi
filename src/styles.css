@@ -18,6 +18,7 @@
 @import './components/archive/archive.css';
 @import './components/log-viewer/log-viewer.css';
 @import './components/json-viewer/json-viewer.css';
+@import './components/trace-viewer/trace-viewer.css';
 @import './components/canvas/canvas.css';
 @import './components/data-grid/data-grid.css';
 @import './components/kanban/kanban.css';

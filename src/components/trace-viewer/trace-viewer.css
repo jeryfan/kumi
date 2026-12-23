@@ -1,0 +1,1268 @@
+/* Default layered styles for TraceViewer (@jeryfan/kumi/trace-viewer.css). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  :where(.kumi-trace, .kumi-trace *, .kumi-trace *::before, .kumi-trace *::after) {
+    box-sizing: border-box;
+  }
+
+  .kumi-trace {
+    --_kumi-trace-llm: #6d28d9;
+    --_kumi-trace-http: #0369a1;
+    --_kumi-trace-db: #0f766e;
+    --_kumi-trace-bar-fg: #ffffff;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow: hidden;
+  }
+
+  /* 4-tier light/dark cascade supporting nested theme scopes */
+  [data-theme='dark'] .kumi-trace,
+  .dark .kumi-trace,
+  .kumi-trace[data-theme='dark'],
+  .kumi-trace.dark {
+    --_kumi-trace-llm: #a78bfa;
+    --_kumi-trace-http: #38bdf8;
+    --_kumi-trace-db: #2dd4bf;
+    --_kumi-trace-bar-fg: #0b1120;
+  }
+
+  [data-theme='dark'] [data-theme='light'] .kumi-trace,
+  .dark [data-theme='light'] .kumi-trace,
+  [data-theme='dark'] .kumi-trace[data-theme='light'],
+  .dark .kumi-trace[data-theme='light'] {
+    --_kumi-trace-llm: #6d28d9;
+    --_kumi-trace-http: #0369a1;
+    --_kumi-trace-db: #0f766e;
+    --_kumi-trace-bar-fg: #ffffff;
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-trace,
+  [data-theme='light'] .dark .kumi-trace,
+  [data-theme='light'] .kumi-trace[data-theme='dark'],
+  [data-theme='light'] .kumi-trace.dark {
+    --_kumi-trace-llm: #a78bfa;
+    --_kumi-trace-http: #38bdf8;
+    --_kumi-trace-db: #2dd4bf;
+    --_kumi-trace-bar-fg: #0b1120;
+  }
+
+  /* Toolbar */
+  .kumi-trace-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    flex-shrink: 0;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-trace-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-trace-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-stat > strong {
+    font-family: var(--kumi-font-mono);
+    font-weight: 600;
+  }
+
+  .kumi-trace-stat-sep {
+    width: 1px;
+    height: 12px;
+    background-color: var(--kumi-border);
+  }
+
+  .kumi-trace-stat-muted {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, var(--kumi-surface));
+    color: var(--kumi-danger);
+  }
+
+  .kumi-trace-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .kumi-trace-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1 1 112px;
+    min-width: 104px;
+    max-width: 164px;
+    height: 26px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease,
+      background-color 140ms ease;
+  }
+
+  .kumi-trace-search:focus-within {
+    border-color: var(--kumi-ring);
+    background-color: var(--kumi-surface);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+  }
+
+  .kumi-trace-search-icon {
+    position: absolute;
+    inset-inline-start: 7px;
+    color: var(--kumi-fg-muted);
+    pointer-events: none;
+  }
+
+  .kumi-trace-search-input {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 11.5px;
+    padding-inline-start: 24px;
+    padding-inline-end: 22px;
+    outline: 2px solid transparent;
+  }
+
+  .kumi-trace-search-input::placeholder {
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-search-input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  .kumi-trace-search-clear {
+    position: absolute;
+    inset-inline-end: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-trace-search-clear:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-search-clear:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-trace-filter-group {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-trace-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: calc(var(--kumi-radius-md) - 2px);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .kumi-trace-filter-btn:hover {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-filter-btn[data-active='true'] {
+    border-color: var(--kumi-border-strong);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-weight: 600;
+  }
+
+  .kumi-trace-filter-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-trace-filter-count {
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .kumi-trace-icon-btn:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-icon-btn[data-active='true'] {
+    border-color: color-mix(in srgb, var(--kumi-warning) 55%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-warning) 10%, var(--kumi-surface));
+    color: var(--kumi-warning);
+  }
+
+  .kumi-trace-icon-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-trace-reset-zoom {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 50%, var(--kumi-border));
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-ring) 12%, var(--kumi-surface));
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-trace-reset-zoom:hover {
+    background-color: color-mix(in srgb, var(--kumi-ring) 18%, var(--kumi-surface));
+  }
+
+  .kumi-trace-reset-zoom:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* Minimap */
+  .kumi-trace-minimap {
+    position: relative;
+    flex-shrink: 0;
+    height: 30px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 65%, var(--kumi-surface));
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  .kumi-trace-minimap:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: -2px;
+  }
+
+  .kumi-trace-minimap-bars {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    height: 100%;
+    padding: 4px 0;
+  }
+
+  .kumi-trace-minimap-bar {
+    position: relative;
+    height: 2px;
+    min-width: 2px;
+    border-radius: 1px;
+    background-color: var(--kumi-ring);
+    opacity: 0.78;
+  }
+
+  .kumi-trace-minimap-bar[data-kind='llm'] {
+    background-color: var(--_kumi-trace-llm);
+  }
+
+  .kumi-trace-minimap-bar[data-kind='tool'] {
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-trace-minimap-bar[data-kind='retrieval'] {
+    background-color: var(--kumi-success);
+  }
+
+  .kumi-trace-minimap-bar[data-kind='guardrail'] {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-trace-minimap-bar[data-kind='http'] {
+    background-color: var(--_kumi-trace-http);
+  }
+
+  .kumi-trace-minimap-bar[data-kind='db'] {
+    background-color: var(--_kumi-trace-db);
+  }
+
+  .kumi-trace-minimap-bar[data-status='error'] {
+    background-color: var(--kumi-danger);
+    opacity: 1;
+  }
+
+  .kumi-trace-minimap-bar[data-status='skipped'] {
+    background-color: var(--kumi-border-strong);
+    opacity: 0.65;
+  }
+
+  .kumi-trace-minimap-window {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-inline: 1.5px solid var(--kumi-ring);
+    background-color: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    pointer-events: none;
+  }
+
+  /* Main body + Detail stack */
+  .kumi-trace-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .kumi-trace-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    outline: none;
+  }
+
+  .kumi-trace-table {
+    display: block;
+    width: 100%;
+  }
+
+  .kumi-trace-header-group {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .kumi-trace-body-group {
+    display: block;
+  }
+
+  .kumi-trace-header-row,
+  .kumi-trace-row {
+    display: grid;
+    grid-template-columns:
+      clamp(160px, var(--_kumi-trace-tree-width, 264px), max(160px, calc(100% - 160px)))
+      minmax(160px, 1fr);
+    align-items: stretch;
+  }
+
+  .kumi-trace-header-row {
+    height: 28px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-col-span {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding-inline: 10px;
+    border-inline-end: 1px solid var(--kumi-border);
+  }
+
+  .kumi-trace-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    inset-inline-end: -4px;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 3;
+    outline: 2px solid transparent;
+  }
+
+  .kumi-trace-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    border-radius: 1px;
+    background-color: transparent;
+    transition: background-color 120ms ease;
+  }
+
+  .kumi-trace-resize-handle:hover::after,
+  .kumi-trace-resize-handle:focus-visible::after {
+    background-color: var(--kumi-ring);
+  }
+
+  .kumi-trace-col-ruler {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .kumi-trace-ruler-tick {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--kumi-fg-muted);
+    padding-inline: 4px;
+  }
+
+  .kumi-trace-ruler-tick[data-edge='start'] {
+    transform: translate(0, -50%);
+    padding-inline-start: 6px;
+  }
+
+  .kumi-trace-ruler-tick[data-edge='end'] {
+    transform: translate(-100%, -50%);
+    padding-inline-end: 6px;
+  }
+
+  .kumi-trace-ruler-tick:dir(rtl) {
+    transform: translate(50%, -50%);
+  }
+
+  .kumi-trace-ruler-tick[data-edge='start']:dir(rtl) {
+    transform: translate(0, -50%);
+  }
+
+  .kumi-trace-ruler-tick[data-edge='end']:dir(rtl) {
+    transform: translate(100%, -50%);
+  }
+
+  /* Span Rows */
+  .kumi-trace-row {
+    height: 30px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 60%, transparent);
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .kumi-trace[data-kumi-density='compact'] .kumi-trace-row {
+    height: 26px;
+  }
+
+  .kumi-trace-row:hover {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-trace-row[data-selected='true'] {
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface));
+  }
+
+  .kumi-trace-row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: -2px;
+  }
+
+  .kumi-trace-row[data-context-only='true'] .kumi-trace-tree-cell,
+  .kumi-trace-row[data-context-only='true'] .kumi-trace-bar {
+    opacity: 0.72;
+  }
+
+  .kumi-trace-tree-cell {
+    container-type: inline-size;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding-inline-end: 8px;
+    border-inline-end: 1px solid var(--kumi-border);
+    overflow: hidden;
+  }
+
+  .kumi-trace-chevron-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-trace-chevron-btn:hover {
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-chevron {
+    transition: transform 140ms ease;
+  }
+
+  .kumi-trace-chevron-btn[data-expanded='false'] .kumi-trace-chevron:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
+  .kumi-trace-chevron-btn[data-expanded='true'] .kumi-trace-chevron {
+    transform: rotate(90deg);
+  }
+
+  .kumi-trace-chevron-spacer {
+    width: 16px;
+    flex-shrink: 0;
+  }
+
+  .kumi-trace-kind-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+    background-color: var(--kumi-ring);
+  }
+
+  .kumi-trace-kind-dot[data-kind='llm'] {
+    background-color: var(--_kumi-trace-llm);
+  }
+
+  .kumi-trace-kind-dot[data-kind='tool'] {
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-trace-kind-dot[data-kind='retrieval'] {
+    background-color: var(--kumi-success);
+  }
+
+  .kumi-trace-kind-dot[data-kind='guardrail'] {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-trace-kind-dot[data-kind='http'] {
+    background-color: var(--_kumi-trace-http);
+  }
+
+  .kumi-trace-kind-dot[data-kind='db'] {
+    background-color: var(--_kumi-trace-db);
+  }
+
+  .kumi-trace-kind-dot[data-status='error'] {
+    background-color: var(--kumi-danger);
+  }
+
+  .kumi-trace-span-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-error-icon {
+    flex-shrink: 0;
+    color: var(--kumi-danger);
+  }
+
+  .kumi-trace-critical-icon {
+    flex-shrink: 0;
+    color: var(--kumi-warning);
+  }
+
+  .kumi-trace-service {
+    padding-inline-start: 4px;
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 82px;
+    flex-shrink: 0;
+  }
+
+  @container (max-width: 268px) {
+    .kumi-trace-service {
+      display: none;
+    }
+  }
+
+  /* Waterfall Lane */
+  .kumi-trace-lane-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    margin-inline: 3px;
+  }
+
+  .kumi-trace-gridlines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .kumi-trace-gridline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: color-mix(in srgb, var(--kumi-border) 50%, transparent);
+  }
+
+  .kumi-trace-bar {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 15px;
+    min-width: 3px;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    padding-inline: 5px;
+    background-color: var(--kumi-ring);
+    color: var(--_kumi-trace-bar-fg);
+  }
+
+  .kumi-trace-bar[data-kind='llm'] {
+    background-color: var(--_kumi-trace-llm);
+  }
+
+  .kumi-trace-bar[data-kind='tool'] {
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-trace-bar[data-kind='retrieval'] {
+    background-color: var(--kumi-success);
+  }
+
+  .kumi-trace-bar[data-kind='guardrail'] {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-trace-bar[data-kind='http'] {
+    background-color: var(--_kumi-trace-http);
+  }
+
+  .kumi-trace-bar[data-kind='db'] {
+    background-color: var(--_kumi-trace-db);
+  }
+
+  .kumi-trace-bar[data-status='error'] {
+    background-color: var(--kumi-danger);
+  }
+
+  .kumi-trace-bar[data-status='skipped'] {
+    background-color: var(--kumi-border-strong);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-bar[data-critical='true'] {
+    box-shadow:
+      0 0 0 1px var(--kumi-surface),
+      0 0 0 2.5px var(--kumi-warning);
+  }
+
+  .kumi-trace-bar-label-inside {
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kumi-trace-bar-label-outside {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .kumi-trace-bar-label-outside[data-align='after'] {
+    padding-inline-start: 6px;
+  }
+
+  .kumi-trace-bar-label-outside[data-align='before'] {
+    transform: translate(-100%, -50%);
+    padding-inline-end: 6px;
+  }
+
+  .kumi-trace-bar-label-outside[data-align='before']:dir(rtl) {
+    transform: translate(100%, -50%);
+  }
+
+  /* Event markers sit cleanly along the bottom rim of the waterfall bar (never covering text) */
+  .kumi-trace-event-marker {
+    position: absolute;
+    top: calc(50% + 7px);
+    width: 6px;
+    height: 6px;
+    transform: translate(-50%, -50%) rotate(45deg);
+    border: 1px solid var(--kumi-surface);
+    background-color: var(--kumi-fg);
+    z-index: 1;
+  }
+
+  .kumi-trace-event-marker:dir(rtl) {
+    transform: translate(50%, -50%) rotate(45deg);
+  }
+
+  .kumi-trace-event-marker[data-level='warn'] {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-trace-event-marker[data-level='error'] {
+    background-color: var(--kumi-danger);
+  }
+
+  /* Detail Drawer */
+  .kumi-trace-detail {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    height: 44%;
+    min-height: min(170px, 48%);
+    max-height: 360px;
+    border-top: 1px solid var(--kumi-border-strong);
+    background-color: var(--kumi-surface);
+    overflow: hidden;
+  }
+
+  .kumi-trace-detail-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    flex-shrink: 0;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-trace-detail-title-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .kumi-trace-kind-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--kumi-radius-sm);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    background-color: color-mix(in srgb, var(--kumi-ring) 12%, var(--kumi-surface));
+    color: var(--kumi-fg);
+    border: 1px solid var(--kumi-border);
+    flex-shrink: 0;
+  }
+
+  .kumi-trace-kind-badge[data-kind='llm'] {
+    border-color: color-mix(in srgb, var(--_kumi-trace-llm) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-kind-badge[data-kind='tool'] {
+    border-color: color-mix(in srgb, var(--kumi-info) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-kind-badge[data-kind='retrieval'] {
+    border-color: color-mix(in srgb, var(--kumi-success) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-kind-badge[data-kind='guardrail'] {
+    border-color: color-mix(in srgb, var(--kumi-warning) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-detail-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 9999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    background-color: color-mix(in srgb, var(--kumi-success) 10%, var(--kumi-surface));
+    color: var(--kumi-success);
+  }
+
+  .kumi-trace-status-pill[data-status='error'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, var(--kumi-surface));
+    color: var(--kumi-danger);
+  }
+
+  .kumi-trace-status-pill[data-status='running'] {
+    background-color: color-mix(in srgb, var(--kumi-info) 10%, var(--kumi-surface));
+    color: var(--kumi-info);
+  }
+
+  .kumi-trace-status-pill[data-status='skipped'] {
+    background-color: var(--kumi-surface);
+    border: 1px solid var(--kumi-border);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-critical-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 9999px;
+    font-size: 10px;
+    font-weight: 600;
+    flex-shrink: 0;
+    background-color: color-mix(in srgb, var(--kumi-warning) 9%, var(--kumi-surface));
+    color: var(--kumi-warning);
+  }
+
+  .kumi-trace-detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .kumi-trace-detail-tabs {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-trace-detail-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: calc(var(--kumi-radius-md) - 2px);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-trace-detail-tab:hover {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-detail-tab[data-active='true'] {
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+    font-weight: 600;
+  }
+
+  .kumi-trace-detail-tab:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-trace-detail-tab-count {
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-detail-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-trace-detail-close:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-detail-close:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-trace-detail-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px;
+    outline: none;
+  }
+
+  .kumi-trace-detail-overview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .kumi-trace-detail-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid color-mix(in srgb, var(--kumi-danger) 35%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, var(--kumi-surface));
+    color: var(--kumi-danger);
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+  }
+
+  .kumi-trace-detail-error > svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .kumi-trace-detail-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 6px;
+  }
+
+  .kumi-trace-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-trace-metric-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-metric-value {
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-section-heading {
+    margin-bottom: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-attrs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px 10px;
+    margin: 0;
+  }
+
+  .kumi-trace-attr-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 7px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+  }
+
+  .kumi-trace-attr-key {
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-attr-val {
+    margin: 0;
+    color: var(--kumi-fg);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-io-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+
+  .kumi-trace-io-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .kumi-trace-io-custom {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    overflow: auto;
+    max-height: 220px;
+  }
+
+  .kumi-trace-io-custom > * {
+    min-height: 0;
+  }
+
+  .kumi-trace-io-pre {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--kumi-radius-md);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    line-height: 1.48;
+    overflow: auto;
+    max-height: 200px;
+  }
+
+  .kumi-trace-events-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .kumi-trace-event-item {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--kumi-radius-sm);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    font-size: 11.5px;
+  }
+
+  .kumi-trace-event-item[data-level='warn'] {
+    border-color: color-mix(in srgb, var(--kumi-warning) 35%, var(--kumi-border));
+  }
+
+  .kumi-trace-event-item[data-level='warn'] .kumi-trace-event-name {
+    color: var(--kumi-warning);
+  }
+
+  .kumi-trace-event-item[data-level='error'] {
+    border-color: color-mix(in srgb, var(--kumi-danger) 35%, var(--kumi-border));
+  }
+
+  .kumi-trace-event-item[data-level='error'] .kumi-trace-event-name {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-trace-event-time {
+    flex-shrink: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-event-name {
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-event-meta {
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-trace-detail-muted {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--kumi-fg-muted);
+  }
+
+  /* Empty */
+  .kumi-trace-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 36px 16px;
+    text-align: center;
+  }
+
+  .kumi-trace-empty-text {
+    margin: 0;
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-trace-empty-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-trace-empty-btn:hover {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-trace-empty-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-trace-search,
+    .kumi-trace-filter-btn,
+    .kumi-trace-icon-btn,
+    .kumi-trace-resize-handle::after,
+    .kumi-trace-row,
+    .kumi-trace-chevron {
+      transition: none;
+    }
+  }
+}
