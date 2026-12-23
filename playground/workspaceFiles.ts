@@ -236,6 +236,14 @@ const SAMPLE_JSON = JSON.stringify(
     workspace: 'Kumi Workspace',
     version: '0.1.0',
     storage: 'local-first',
+    strictTypes: true,
+    zeroOptionalCorePeers: true,
+    budgets: {
+      kanbanGzipKb: 8.87,
+      logViewerGzipKb: 9.42,
+      dataGridGzipKb: 10.5,
+      maxVirtualRows: 50000
+    },
     formats: [
       'md',
       'pdf',
@@ -251,7 +259,8 @@ const SAMPLE_JSON = JSON.stringify(
       'zip'
     ],
     themes: ['neutral', 'celadon', 'matcha', 'lavender', 'amber', 'champagne', 'glacier', 'pearl'],
-    shells: ['TabbedWorkbench', 'SidebarWorkbench', 'PanelGroup', 'Content']
+    shells: ['TabbedWorkbench', 'SidebarWorkbench', 'PanelGroup', 'Content'],
+    legacyBridge: null
   },
   null,
   2

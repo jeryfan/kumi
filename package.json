@@ -158,6 +158,11 @@
       "import": "./dist/components/log-viewer/index.js"
     },
     "./log-viewer.css": "./src/components/log-viewer/log-viewer.css",
+    "./json-viewer": {
+      "types": "./dist/components/json-viewer/index.d.ts",
+      "import": "./dist/components/json-viewer/index.js"
+    },
+    "./json-viewer.css": "./src/components/json-viewer/json-viewer.css",
     "./canvas": {
       "types": "./dist/components/canvas/index.d.ts",
       "import": "./dist/components/canvas/index.js"

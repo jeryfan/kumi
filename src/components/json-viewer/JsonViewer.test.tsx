@@ -1,0 +1,306 @@
+// Unit and integration tests for @jeryfan/kumi/json-viewer (JsonViewer, jsonUtils, and jsonViewerPlugin).
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
+import { notebookViewerPlugin } from '../notebook/index.js'
+import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+import {
+  formatJsonPathSegment,
+  JsonViewer,
+  jsonViewerPlugin,
+  parseJsonTextSafe,
+  searchJsonValue,
+  serializeJsonSafely
+} from './index.js'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const SAMPLE_DATA = {
+  name: '@jeryfan/kumi',
+  version: '0.1.0',
+  private: false,
+  budgets: {
+    kanbanGzipKb: 8.87,
+    logViewerGzipKb: 9.2,
+    zeroPeer: true
+  },
+  exports: {
+    './kanban': {
+      import: './dist/components/kanban/index.js',
+      types: './dist/components/kanban/index.d.ts'
+    }
+  },
+  domains: ['shell', 'viewers', 'editors', 'ai'],
+  deprecated: null
+}
+
+describe('jsonUtils', () => {
+  it('formats standard dot and bracket JSONPath segments cleanly', () => {
+    expect(formatJsonPathSegment('$', 'budgets')).toBe('$.budgets')
+    expect(formatJsonPathSegment('$.exports', './kanban')).toBe('$.exports["./kanban"]')
+    expect(formatJsonPathSegment('$.domains', 2)).toBe('$.domains[2]')
+  })
+
+  it('safely parses valid JSON including UTF-8 BOM and reports invalid JSON cleanly', () => {
+    expect(parseJsonTextSafe('{"ok":true}')).toEqual({ ok: true, value: { ok: true } })
+    expect(parseJsonTextSafe('\uFEFF{"bom":1}')).toEqual({ ok: true, value: { bom: 1 } })
+    const failed = parseJsonTextSafe('{bad')
+    expect(failed.ok).toBe(false)
+  })
+
+  it('serializes top-level strings as valid JSON and handles DAG + cyclic objects even with sortKeys=true', () => {
+    expect(serializeJsonSafely('hello')).toBe('"hello"')
+    expect(serializeJsonSafely('')).toBe('""')
+
+    const shared = { id: 1 }
+    const dag = { first: shared, second: shared }
+    expect(serializeJsonSafely(dag, true)).not.toContain('[Circular]')
+
+    const cyclic: Record<string, unknown> = { b: 1 }
+    cyclic.a = cyclic
+    const serialized = serializeJsonSafely(cyclic, true)
+    expect(serialized).toContain('"[Circular]"')
+    expect(serialized).toContain('"b": 1')
+  })
+
+  it('searches keys and values without cascading false-positive matches to descendant paths', () => {
+    const exportsHit = searchJsonValue(SAMPLE_DATA, 'exports', false, false)
+    expect(exportsHit.matchedPaths).toEqual(['$.exports'])
+
+    const dollarHit = searchJsonValue(SAMPLE_DATA, '$', false, false)
+    expect(dollarHit.matchedPaths).toEqual([])
+
+    const deepHit = searchJsonValue(SAMPLE_DATA, 'kanban/index.js', false, false)
+    expect(deepHit.matchedPaths).toEqual(['$.exports["./kanban"].import'])
+    expect(deepHit.revealPathSet.has('$')).toBe(true)
+    expect(deepHit.revealPathSet.has('$.exports')).toBe(true)
+    expect(deepHit.revealPathSet.has('$.exports["./kanban"]')).toBe(true)
+  })
+})
+
+describe('JsonViewer', () => {
+  it('renders interactive syntax-colored tree with aria-posinset/setsize, rootName, and standalone data-kumi-scope', () => {
+    const ref = createRef<HTMLDivElement>()
+    render(<JsonViewer ref={ref} value={SAMPLE_DATA} rootName="package.json" />)
+
+    const region = screen.getByRole('region', { name: 'JSON explorer' })
+    expect(ref.current).toBe(region)
+    expect(region.getAttribute('data-kumi-scope')).toBe('')
+    expect(region.getAttribute('data-kumi-density')).toBe('comfortable')
+    expect(screen.getByText('package.json')).toBeTruthy()
+    expect(screen.getByText('"@jeryfan/kumi"')).toBeTruthy()
+    expect(screen.getByText('8.87')).toBeTruthy()
+    expect(screen.getByText('null')).toBeTruthy()
+
+    const nameRow = document.querySelector('[data-path="$.name"]')
+    expect(nameRow?.getAttribute('aria-posinset')).toBe('1')
+    expect(nameRow?.getAttribute('aria-setsize')).toBe('7')
+  })
+
+  it('supports keyboard tree navigation and keeps arrow keys working after clicking a chevron', () => {
+    render(<JsonViewer value={SAMPLE_DATA} defaultExpandDepth={1} />)
+
+    const rootItem = document.querySelector('[data-path="$"]') as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement for focus/keyDown assertions.
+    expect(rootItem).not.toBeNull()
+    if (!rootItem) return
+
+    rootItem.focus()
+    fireEvent.keyDown(rootItem, { key: 'ArrowDown' })
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.name')
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'End' }) // Why: asserting keyboard End moves to last visible node.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.deprecated')
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Home' }) // Why: asserting keyboard Home returns to root node.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$')
+
+    // Clicking pointer chevron keeps focus on treeitem so ArrowDown still works immediately.
+    const budgetsRow = document.querySelector('[data-path="$.budgets"]')
+    const chevron = budgetsRow?.querySelector('.kumi-json-chevron-hit')
+    expect(chevron).not.toBeNull()
+    if (chevron) {
+      fireEvent.click(chevron)
+    }
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets')
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' }) // Why: confirming arrow navigation works right after chevron click.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets.kanbanGzipKb')
+  })
+
+  it('auto-reveals search matches, advances Next match on first click, and supports Raw mode match nav', () => {
+    render(<JsonViewer value={SAMPLE_DATA} defaultExpandDepth={1} />)
+
+    expect(screen.queryByText('"./dist/components/kanban/index.js"')).toBeNull()
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search keys or values…' })
+    fireEvent.change(searchInput, { target: { value: 'kanban/index' } })
+
+    const matchCountEl = document.querySelector('.kumi-json-match-count')
+    expect(matchCountEl?.textContent).toBe('1 / 2')
+    expect(document.querySelectorAll('mark.kumi-json-mark').length).toBeGreaterThan(0)
+
+    // First click on Next match immediately advances 1 / 2 -> 2 / 2.
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(matchCountEl?.textContent).toBe('2 / 2')
+
+    // Raw mode preserves match counter & Prev/Next stepping.
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }))
+    expect(document.querySelector('.kumi-json-match-count')?.textContent).toBe('1 / 2')
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(document.querySelector('.kumi-json-match-count')?.textContent).toBe('2 / 2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(document.activeElement).toBe(searchInput)
+  })
+
+  it('switches cleanly between Tree and Raw views, sorts keys, and toggles expand/collapse all', () => {
+    render(<JsonViewer value={SAMPLE_DATA} defaultExpandDepth={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort keys alphabetically' }))
+    const items = Array.from(document.querySelectorAll('[role="treeitem"]')).map((el) =>
+      el.getAttribute('data-path')
+    )
+    expect(items[1]).toBe('$.budgets')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(document.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(document.querySelectorAll('[role="treeitem"]').length).toBeGreaterThan(10)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }))
+    expect(document.querySelector('.kumi-json-raw')).not.toBeNull()
+    expect(screen.getByText(/"kanbanGzipKb"/)).toBeTruthy()
+  })
+
+  it('makes selected row Copy Path and Copy Value keyboard-reachable and handles clipboard rejection honestly', async () => {
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValueOnce(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+
+    const onCopyPath = vi.fn()
+    const onCopyValue = vi.fn()
+    render(
+      <JsonViewer
+        value={SAMPLE_DATA}
+        defaultExpandDepth={3}
+        onCopyPath={onCopyPath}
+        onCopyValue={onCopyValue}
+      />
+    )
+
+    const targetRow = document.querySelector(
+      '[data-path="$.exports[\\"./kanban\\"].import"]'
+    ) as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement for row selection/focus assertions.
+    expect(targetRow).not.toBeNull()
+    if (!targetRow) return
+
+    fireEvent.click(targetRow)
+
+    const copyPathBtn = targetRow.querySelector('button[aria-label="Copy JSONPath"]')
+    const copyValBtn = targetRow.querySelector('button[aria-label="Copy value"]')
+    expect(copyPathBtn?.getAttribute('tabindex')).toBe('0')
+    expect(copyValBtn?.getAttribute('tabindex')).toBe('0')
+    if (!copyPathBtn || !copyValBtn) return
+
+    fireEvent.click(copyPathBtn)
+    expect(onCopyPath).toHaveBeenCalledWith('$.exports["./kanban"].import')
+    await Promise.resolve()
+    expect(copyPathBtn.getAttribute('data-copied')).toBeNull()
+
+    fireEvent.click(copyPathBtn)
+    await waitFor(() => {
+      expect(copyPathBtn.getAttribute('data-copied')).toBe('true')
+    })
+
+    fireEvent.click(copyValBtn)
+    expect(onCopyValue).toHaveBeenCalledWith(
+      '$.exports["./kanban"].import',
+      './dist/components/kanban/index.js'
+    )
+  })
+
+  it('renders controlled syntax error state with disabled Tree/Raw toggles for invalid rawText JSON', () => {
+    render(<JsonViewer rawText='{"broken": }' />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('Invalid JSON syntax')
+    expect((screen.getByRole('button', { name: 'Tree' }) as HTMLButtonElement).disabled).toBe(true) // Why: asserting Tree button is disabled on invalid JSON.
+    expect((screen.getByRole('button', { name: 'Raw' }) as HTMLButtonElement).disabled).toBe(true) // Why: asserting Raw button is disabled on invalid JSON.
+  })
+
+  it('integrates with FileViewer unified toolbar, supports +json MIMEs, and yields to notebookViewerPlugin for .ipynb', () => {
+    const registry = createViewerRegistry().use(notebookViewerPlugin()).use(jsonViewerPlugin())
+
+    const { rerender } = render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'error.json',
+          extension: 'json',
+          mimeType: 'application/problem+json',
+          source: { kind: 'text', text: JSON.stringify(SAMPLE_DATA, null, 2) }
+        }}
+      />
+    )
+
+    expect(screen.getByRole('tree', { name: 'error.json' })).toBeTruthy()
+    // Embedded JsonViewer uses FileViewer's single toolbar (no duplicate .kumi-json-toolbar).
+    expect(document.querySelector('.kumi-json-toolbar')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Raw JSON' })).toBeTruthy()
+
+    // A .ipynb served with application/json still resolves to notebookViewerPlugin (priority 20 > 15).
+    rerender(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'analysis.ipynb',
+          extension: 'ipynb',
+          mimeType: 'application/json',
+          source: {
+            kind: 'text',
+            text: JSON.stringify({
+              nbformat: 4,
+              nbformat_minor: 5,
+              metadata: {},
+              cells: [{ cell_type: 'markdown', source: ['# Notebook OK'] }]
+            })
+          }
+        }}
+      />
+    )
+    expect(screen.queryByRole('tree', { name: 'analysis.ipynb' })).toBeNull()
+  })
+
+  it('supports unstyled mode, custom classNames, RTL inheritance, and live KumiProvider density', () => {
+    const { rerender } = render(
+      <KumiProvider density="compact">
+        <JsonViewer value={SAMPLE_DATA} unstyled classNames={{ root: 'custom-json' }} />
+      </KumiProvider>
+    )
+
+    const region = screen.getByRole('region', { name: 'JSON explorer' })
+    expect(region.className).toBe('custom-json')
+    expect(region.getAttribute('data-kumi-scope')).toBeNull()
+    expect(region.getAttribute('data-kumi-density')).toBe('compact')
+    // Must NOT forcibly stamp dir="ltr" when KumiProvider is default LTR so host <html dir="rtl"> works.
+    expect(region.getAttribute('dir')).toBeNull()
+
+    rerender(
+      <KumiProvider density="comfortable" dir="rtl">
+        <JsonViewer value={SAMPLE_DATA} />
+      </KumiProvider>
+    )
+    expect(region.getAttribute('data-kumi-density')).toBe('comfortable')
+    expect(region.getAttribute('dir')).toBe('rtl')
+    expect(region.classList.contains('kumi-json')).toBe(true)
+  })
+})

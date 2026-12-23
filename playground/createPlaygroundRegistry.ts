@@ -1,6 +1,7 @@
-// Shared Workspace ViewerRegistry registering all 9 Kumi format plugins (built-ins, Markdown, Mermaid, Notebook, PDF, DOCX, Slides, Spreadsheet, Archive).
+// Shared Workspace ViewerRegistry registering all 10 Kumi format plugins (built-ins, Markdown, Mermaid, Notebook, JSON, PDF, DOCX, Slides, Spreadsheet, Archive).
 import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
 import { docxViewerPlugin } from '@jeryfan/kumi/docx'
+import { jsonViewerPlugin } from '@jeryfan/kumi/json-viewer'
 import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
 import { mermaidViewerPlugin } from '@jeryfan/kumi/mermaid'
 import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
@@ -46,6 +47,7 @@ export function createPlaygroundViewerRegistry(): ViewerRegistry {
     .use(markdownViewerPlugin())
     .use(mermaidViewerPlugin())
     .use(notebookViewerPlugin({ renderMarkdown: renderNotebookMarkdown }))
+    .use(jsonViewerPlugin())
     .use(pdfViewerPlugin(pdfAssets))
     .use(docxViewerPlugin())
     .use(slidesViewerPlugin())

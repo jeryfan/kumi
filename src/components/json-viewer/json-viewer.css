@@ -1,0 +1,685 @@
+/* Chrome DevTools / Insomnia-grade JsonViewer styles inside @layer components.kumi (zero !important, zero global resets). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  :where(.kumi-json, .kumi-json *, .kumi-json *::before, .kumi-json *::after) {
+    box-sizing: border-box;
+  }
+
+  .kumi-json {
+    --_kumi-json-bg: var(--kumi-surface);
+    --_kumi-json-toolbar-bg: var(--kumi-surface-subtle);
+    --_kumi-json-pill-active-bg: var(--kumi-surface);
+    --_kumi-json-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, var(--_kumi-json-bg));
+    --_kumi-json-row-selected: color-mix(in srgb, var(--kumi-ring) 11%, var(--_kumi-json-bg));
+    --_kumi-json-row-match: color-mix(in srgb, var(--kumi-warning) 9%, var(--_kumi-json-bg));
+    --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 12.5%, var(--_kumi-json-bg));
+    --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 28%, var(--_kumi-json-bg));
+    --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 44%, var(--_kumi-json-bg));
+    --_kumi-json-key: #6d28d9;
+    --_kumi-json-string: #166534;
+    --_kumi-json-number: #1d4ed8;
+    --_kumi-json-boolean: #92400e;
+    --_kumi-json-null: #475569;
+    --_kumi-json-indent: 16px;
+    --_kumi-json-row-py: 3px;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--_kumi-json-bg);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  [data-theme='dark'] .kumi-json,
+  .dark .kumi-json,
+  .kumi-json[data-theme='dark'],
+  .kumi-json.dark {
+    --_kumi-json-bg: var(--kumi-bg);
+    --_kumi-json-toolbar-bg: var(--kumi-surface);
+    --_kumi-json-pill-active-bg: var(--kumi-surface-subtle);
+    --_kumi-json-row-hover: color-mix(in srgb, var(--kumi-fg) 6%, var(--_kumi-json-bg));
+    --_kumi-json-row-selected: color-mix(in srgb, var(--kumi-ring) 15%, var(--_kumi-json-bg));
+    --_kumi-json-row-match: color-mix(in srgb, var(--kumi-warning) 11%, var(--_kumi-json-bg));
+    --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 17%, var(--_kumi-json-bg));
+    --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, var(--_kumi-json-bg));
+    --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 38%, var(--_kumi-json-bg));
+    --_kumi-json-key: #c4b5fd;
+    --_kumi-json-string: #86efac;
+    --_kumi-json-number: #93c5fd;
+    --_kumi-json-boolean: #fcd34d;
+    --_kumi-json-null: #94a3b8;
+  }
+
+  [data-theme='light'] .kumi-json,
+  .kumi-json[data-theme='light'] {
+    --_kumi-json-bg: var(--kumi-surface);
+    --_kumi-json-toolbar-bg: var(--kumi-surface-subtle);
+    --_kumi-json-pill-active-bg: var(--kumi-surface);
+    --_kumi-json-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, var(--_kumi-json-bg));
+    --_kumi-json-row-selected: color-mix(in srgb, var(--kumi-ring) 11%, var(--_kumi-json-bg));
+    --_kumi-json-row-match: color-mix(in srgb, var(--kumi-warning) 9%, var(--_kumi-json-bg));
+    --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 12.5%, var(--_kumi-json-bg));
+    --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 28%, var(--_kumi-json-bg));
+    --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 44%, var(--_kumi-json-bg));
+    --_kumi-json-key: #6d28d9;
+    --_kumi-json-string: #166534;
+    --_kumi-json-number: #1d4ed8;
+    --_kumi-json-boolean: #92400e;
+    --_kumi-json-null: #475569;
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-json,
+  [data-theme='light'] .dark .kumi-json,
+  [data-theme='light'] .kumi-json[data-theme='dark'],
+  [data-theme='light'] .kumi-json.dark {
+    --_kumi-json-bg: var(--kumi-bg);
+    --_kumi-json-toolbar-bg: var(--kumi-surface);
+    --_kumi-json-pill-active-bg: var(--kumi-surface-subtle);
+    --_kumi-json-row-hover: color-mix(in srgb, var(--kumi-fg) 6%, var(--_kumi-json-bg));
+    --_kumi-json-row-selected: color-mix(in srgb, var(--kumi-ring) 15%, var(--_kumi-json-bg));
+    --_kumi-json-row-match: color-mix(in srgb, var(--kumi-warning) 11%, var(--_kumi-json-bg));
+    --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 17%, var(--_kumi-json-bg));
+    --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, var(--_kumi-json-bg));
+    --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 38%, var(--_kumi-json-bg));
+    --_kumi-json-key: #c4b5fd;
+    --_kumi-json-string: #86efac;
+    --_kumi-json-number: #93c5fd;
+    --_kumi-json-boolean: #fcd34d;
+    --_kumi-json-null: #94a3b8;
+  }
+
+  .kumi-json[data-kumi-density='compact'] {
+    --_kumi-json-indent: 14px;
+    --_kumi-json-row-py: 1.5px;
+    font-size: 11.5px;
+  }
+
+  .kumi-json-embedded {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* Toolbar */
+  .kumi-json-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--_kumi-json-toolbar-bg);
+    flex-shrink: 0;
+  }
+
+  .kumi-json-toolbar-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .kumi-json-toolbar-end {
+    display: flex;
+    flex: 1 1 200px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .kumi-json-mode-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-bg);
+  }
+
+  .kumi-json-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-json-mode-btn:hover:not(:disabled) {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-mode-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .kumi-json-mode-btn[data-active='true'] {
+    background-color: var(--_kumi-json-pill-active-bg);
+    color: var(--kumi-fg);
+    box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-json-mode-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-json-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1 1 150px;
+    min-width: 120px;
+    max-width: 220px;
+  }
+
+  .kumi-json-search-icon {
+    position: absolute;
+    inset-inline-start: 8px;
+    color: var(--kumi-fg-muted);
+    pointer-events: none;
+  }
+
+  .kumi-json-search-input {
+    width: 100%;
+    height: 26px;
+    margin: 0;
+    padding-block: 0;
+    padding-inline: 26px 22px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-bg);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 11.5px;
+    outline: none;
+    transition:
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-json-search-input::placeholder {
+    color: var(--kumi-fg-muted);
+    opacity: 0.85;
+  }
+
+  .kumi-json-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+
+  .kumi-json-search-input:focus {
+    outline: 2px solid transparent;
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+  }
+
+  .kumi-json-search-clear {
+    position: absolute;
+    inset-inline-end: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-json-search-clear:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-search-clear:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+  }
+
+  .kumi-json-match-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .kumi-json-match-count {
+    padding-inline: 4px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+    white-space: nowrap;
+  }
+
+  .kumi-json-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .kumi-json-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
+  }
+
+  .kumi-json-icon-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-icon-btn[data-active='true'] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 42%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-icon-btn[data-copied='true'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-json-icon-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  .kumi-json-icon-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* Scroll Viewports */
+  .kumi-json-scroll,
+  .kumi-json-raw {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .kumi-json[data-kumi-density='compact'] .kumi-json-scroll,
+  .kumi-json[data-kumi-density='compact'] .kumi-json-raw {
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .kumi-json-scroll,
+    .kumi-json-raw {
+      scrollbar-width: thin;
+      scrollbar-color: var(--kumi-border-strong) transparent;
+    }
+  }
+
+  .kumi-json-scroll::-webkit-scrollbar,
+  .kumi-json-raw::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .kumi-json-scroll::-webkit-scrollbar-button,
+  .kumi-json-raw::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .kumi-json-scroll::-webkit-scrollbar-thumb,
+  .kumi-json-raw::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background-color: var(--kumi-border-strong);
+  }
+
+  .kumi-json-scroll::-webkit-scrollbar-track,
+  .kumi-json-scroll::-webkit-scrollbar-corner,
+  .kumi-json-raw::-webkit-scrollbar-track,
+  .kumi-json-raw::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* Interactive Tree Rows */
+  .kumi-json-tree {
+    padding: 8px 6px 12px;
+    min-width: max-content;
+  }
+
+  .kumi-json-row {
+    --_kumi-json-row-bg: var(--_kumi-json-bg);
+
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-block: var(--_kumi-json-row-py);
+    padding-inline-start: calc(6px + var(--_kumi-json-depth, 0) * var(--_kumi-json-indent));
+    padding-inline-end: 0;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--_kumi-json-row-bg);
+    cursor: default;
+    outline: none;
+    transition: background-color 80ms ease;
+  }
+
+  .kumi-json-row:hover {
+    --_kumi-json-row-bg: var(--_kumi-json-row-hover);
+  }
+
+  .kumi-json-row[data-matched='true'] {
+    --_kumi-json-row-bg: var(--_kumi-json-row-match);
+  }
+
+  .kumi-json-row[data-selected='true'] {
+    --_kumi-json-row-bg: var(--_kumi-json-row-selected);
+  }
+
+  .kumi-json-row[data-active-match='true'] {
+    --_kumi-json-row-bg: var(--_kumi-json-row-active-match);
+  }
+
+  .kumi-json-row:focus-visible {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+  }
+
+  .kumi-json-chevron-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .kumi-json-chevron-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-json-chevron-hit:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-chevron-rtl:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
+  .kumi-json-row-content {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 0 auto;
+    padding-inline-end: 8px;
+    white-space: pre;
+  }
+
+  .kumi-json-root-name {
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-key {
+    color: var(--_kumi-json-key);
+    font-weight: 500;
+  }
+
+  .kumi-json-index {
+    color: var(--kumi-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-json-colon {
+    color: var(--kumi-fg-muted);
+    margin-inline-start: -4px;
+  }
+
+  .kumi-json-brace {
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-json-count {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--kumi-fg) 6%, transparent);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-json-val[data-kind='string'] {
+    color: var(--_kumi-json-string);
+  }
+
+  .kumi-json-val[data-kind='number'] {
+    color: var(--_kumi-json-number);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-json-val[data-kind='boolean'] {
+    color: var(--_kumi-json-boolean);
+    font-weight: 550;
+  }
+
+  .kumi-json-val[data-kind='null'],
+  .kumi-json-val[data-kind='undefined'],
+  .kumi-json-val[data-kind='circular'] {
+    color: var(--_kumi-json-null);
+    font-style: italic;
+  }
+
+  .kumi-json-row-actions {
+    position: sticky;
+    inset-inline-end: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
+    padding-inline: 6px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--_kumi-json-row-bg);
+    box-shadow: -8px 0 8px -4px var(--_kumi-json-row-bg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 90ms ease;
+    flex-shrink: 0;
+  }
+
+  .kumi-json-row:hover .kumi-json-row-actions,
+  .kumi-json-row:focus-within .kumi-json-row-actions,
+  .kumi-json-row[data-selected='true'] .kumi-json-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: none) {
+    .kumi-json-row-actions {
+      opacity: 0.8;
+      pointer-events: auto;
+    }
+  }
+
+  .kumi-json-row-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+  }
+
+  .kumi-json-row-btn:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-row-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-json-row-btn[data-copied='true'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-json-mark {
+    padding: 0 2px;
+    border-radius: 2px;
+    background-color: var(--_kumi-json-mark-bg);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-mark[data-active-match='true'] {
+    background-color: var(--_kumi-json-mark-active-bg);
+  }
+
+  /* Raw View */
+  .kumi-json-raw-lines {
+    padding: 10px 12px;
+    min-width: max-content;
+  }
+
+  .kumi-json-raw-line {
+    display: flex;
+    gap: 14px;
+    border-radius: 3px;
+  }
+
+  .kumi-json-raw-line[data-active-match='true'] {
+    background-color: var(--_kumi-json-row-active-match);
+  }
+
+  .kumi-json-raw-num {
+    min-width: 32px;
+    text-align: end;
+    color: color-mix(in srgb, var(--kumi-fg-muted) 76%, transparent);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    flex-shrink: 0;
+  }
+
+  .kumi-json-raw-code {
+    white-space: pre;
+    color: var(--kumi-fg);
+  }
+
+  /* Error & Truncation States */
+  .kumi-json-error {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    gap: 8px;
+    padding: 16px;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-json-error-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kumi-danger);
+    flex-shrink: 0;
+  }
+
+  .kumi-json-error-msg {
+    margin: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-json-raw-pre {
+    min-height: 0;
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface-subtle);
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    overflow: auto;
+  }
+
+  .kumi-json-truncated {
+    padding: 7px 12px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-json-mode-btn,
+    .kumi-json-search-input,
+    .kumi-json-icon-btn,
+    .kumi-json-row,
+    .kumi-json-row-actions {
+      transition: none;
+    }
+  }
+}
