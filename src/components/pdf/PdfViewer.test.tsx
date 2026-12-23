@@ -596,6 +596,9 @@ describe('PdfViewer', () => {
     await waitFor(() => {
       expect(screen.getByText('1 / 2')).toBeTruthy()
       expect(onPageChange).toHaveBeenLastCalledWith(2, 3)
+      expect(screen.getByRole('button', { name: 'Previous page' }).hasAttribute('disabled')).toBe(
+        false
+      )
     })
 
     // User manually navigates back to page 1 while Find stays open -> must NOT snap back to page 2!

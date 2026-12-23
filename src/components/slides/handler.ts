@@ -80,17 +80,26 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
   )
 }
 
+function addTransferableBytes(unique: Set<ArrayBuffer>, bytes: Uint8Array | undefined): void {
+  if (
+    bytes &&
+    isArrayBuffer(bytes.buffer) &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    unique.add(bytes.buffer)
+  }
+}
+
 function collectTransferableImageBuffers(deck: ParsedPresentation): ArrayBuffer[] {
   const unique = new Set<ArrayBuffer>()
   for (const slide of deck.slides) {
+    addTransferableBytes(unique, slide.backgroundImage?.bytes)
+    for (const dec of slide.decorations ?? []) {
+      addTransferableBytes(unique, dec.imageBytes)
+    }
     for (const img of slide.images) {
-      if (
-        isArrayBuffer(img.bytes.buffer) &&
-        img.bytes.byteOffset === 0 &&
-        img.bytes.byteLength === img.bytes.buffer.byteLength
-      ) {
-        unique.add(img.bytes.buffer)
-      }
+      addTransferableBytes(unique, img.bytes)
     }
   }
   return Array.from(unique)

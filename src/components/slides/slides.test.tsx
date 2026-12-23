@@ -719,4 +719,491 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
       code: 'MAX_SLIDES_EXCEEDED'
     })
   })
+
+  it('inherits slideLayout -> slideMaster background blipFill and decorative logo, skips placeholder prompts, inherits placeholder bounds, and respects showMasterSp="0"', async () => {
+    const bgJpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46])
+    const createdUrls: string[] = []
+    const revokedUrls: string[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:kumi-master-${createdUrls.length + 1}`
+      createdUrls.push(url)
+      return url
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revokedUrls.push(url)
+    })
+
+    const presentationXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:sldIdLst>
+          <p:sldId id="256" r:id="rId1"/>
+          <p:sldId id="257" r:id="rId2"/>
+          <p:sldId id="258" r:id="rId3"/>
+        </p:sldIdLst>
+        <p:sldSz cx="12192000" cy="6858000"/>
+      </p:presentation>`
+
+    const presentationRels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>
+        <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide3.xml"/>
+      </Relationships>`
+
+    const theme1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Custom">
+        <a:themeElements>
+          <a:clrScheme name="Custom">
+            <a:dk1><a:sysClr val="windowText" lastClr="111827"/></a:dk1>
+            <a:lt1><a:sysClr val="window" lastClr="F9FAFB"/></a:lt1>
+            <a:dk2><a:srgbClr val="1F2937"/></a:dk2>
+            <a:lt2><a:srgbClr val="E5E7EB"/></a:lt2>
+            <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
+            <a:accent2><a:srgbClr val="DC2626"/></a:accent2>
+            <a:accent3><a:srgbClr val="16A34A"/></a:accent3>
+            <a:accent4><a:srgbClr val="D97706"/></a:accent4>
+            <a:accent5><a:srgbClr val="7C3AED"/></a:accent5>
+            <a:accent6><a:srgbClr val="0891B2"/></a:accent6>
+            <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
+            <a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink>
+          </a:clrScheme>
+          <a:fmtScheme name="Custom">
+            <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
+            <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+            <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
+          </a:fmtScheme>
+        </a:themeElements>
+      </a:theme>`
+
+    const slideMaster1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sldMaster xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:cSld>
+          <p:bg>
+            <p:bgPr>
+              <a:blipFill><a:blip r:embed="rIdBg"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
+            </p:bgPr>
+          </p:bg>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Master Body"/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="952500" y="1905000"/><a:ext cx="7620000" cy="2857500"/></a:xfrm></p:spPr>
+              <p:txBody><a:p><a:r><a:t>Click to edit Master text styles</a:t></a:r></a:p></p:txBody>
+            </p:sp>
+            <p:pic>
+              <p:nvPicPr><p:cNvPr id="3" name="Brand Logo" descr="Company emblem"/><p:nvPr/></p:nvPicPr>
+              <p:blipFill><a:blip r:embed="rIdLogo"/></p:blipFill>
+              <p:spPr><a:xfrm><a:off x="10477500" y="190500"/><a:ext cx="1333500" cy="381000"/></a:xfrm></p:spPr>
+            </p:pic>
+          </p:spTree>
+        </p:cSld>
+        <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+      </p:sldMaster>`
+
+    const slideMaster1Rels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdTheme" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
+        <Relationship Id="rIdBg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/master-bg.jpeg"/>
+        <Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo.png"/>
+      </Relationships>`
+
+    const slideLayout1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Title Placeholder"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="571500" y="381000"/><a:ext cx="8572500" cy="952500"/></a:xfrm></p:spPr>
+              <p:txBody><a:p><a:r><a:t>单击此处编辑母版标题样式</a:t></a:r></a:p></p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+      </p:sldLayout>`
+
+    const slideLayout1Rels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdMaster" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+      </Relationships>`
+
+    const slideLayout2Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>
+          <p:spTree/>
+        </p:cSld>
+      </p:sldLayout>`
+
+    const slide1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="5" name="Slide Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+              <p:txBody><a:p><a:r><a:t>Inherited Master Slide</a:t></a:r></a:p></p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+      </p:sld>`
+
+    const slide2Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld showMasterSp="0" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:bg>
+            <p:bgPr>
+              <a:gradFill>
+                <a:gsLst>
+                  <a:gs pos="0"><a:srgbClr val="0F172A"/></a:gs>
+                  <a:gs pos="100000"><a:schemeClr val="accent1"/></a:gs>
+                </a:gsLst>
+                <a:lin ang="5400000"/>
+              </a:gradFill>
+            </p:bgPr>
+          </p:bg>
+          <p:spTree/>
+        </p:cSld>
+      </p:sld>`
+
+    const slide3Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+        <p:cSld><p:spTree/></p:cSld>
+      </p:sld>`
+
+    const linkToLayout1 = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdL1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+      </Relationships>`
+
+    const linkToLayout2 = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdL2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout2.xml"/>
+      </Relationships>`
+
+    const pptx = await buildZipArchive([
+      ['ppt/presentation.xml', presentationXml],
+      ['ppt/_rels/presentation.xml.rels', presentationRels],
+      ['ppt/theme/theme1.xml', theme1Xml],
+      ['ppt/slideMasters/slideMaster1.xml', slideMaster1Xml],
+      ['ppt/slideMasters/_rels/slideMaster1.xml.rels', slideMaster1Rels],
+      ['ppt/slideLayouts/slideLayout1.xml', slideLayout1Xml],
+      ['ppt/slideLayouts/_rels/slideLayout1.xml.rels', slideLayout1Rels],
+      ['ppt/slideLayouts/slideLayout2.xml', slideLayout2Xml],
+      ['ppt/slideLayouts/_rels/slideLayout2.xml.rels', slideLayout1Rels],
+      ['ppt/media/master-bg.jpeg', bgJpegBytes],
+      ['ppt/media/logo.png', MINIMAL_PNG_BYTES],
+      ['ppt/slides/slide1.xml', slide1Xml],
+      ['ppt/slides/_rels/slide1.xml.rels', linkToLayout1],
+      ['ppt/slides/slide2.xml', slide2Xml],
+      ['ppt/slides/_rels/slide2.xml.rels', linkToLayout1],
+      ['ppt/slides/slide3.xml', slide3Xml],
+      ['ppt/slides/_rels/slide3.xml.rels', linkToLayout2]
+    ])
+
+    const deck = await parsePptx(pptx)
+    expect(deck.slideWidthPx).toBe(1280)
+    expect(deck.slideHeightPx).toBe(720)
+    expect(deck.slides).toHaveLength(3)
+
+    // Slide 1 inherits master blipFill background + master decorative logo + layout title placeholder bounds, skipping prompt copy.
+    const s1 = deck.slides[0]
+    expect(s1?.backgroundImage?.name).toBe('master-bg.jpeg')
+    expect(s1?.backgroundImage?.mimeType).toBe('image/jpeg')
+    expect(s1?.backgroundImage?.mode).toBe('stretch')
+    expect(s1?.images).toHaveLength(1)
+    expect(s1?.images[0]?.name).toBe('logo.png')
+    expect(s1?.images[0]?.bounds).toEqual({ x: 1100, y: 20, width: 140, height: 40 })
+    expect(s1?.textBoxes).toHaveLength(1)
+    expect(s1?.textBoxes[0]?.bounds).toEqual({ x: 60, y: 40, width: 900, height: 100 })
+    expect(s1?.plainText).not.toContain('Click to edit')
+    expect(s1?.plainText).not.toContain('单击此处编辑母版')
+
+    // Slide 2 suppresses master decorative logo via showMasterSp="0" and overrides background with gradient.
+    const s2 = deck.slides[1]
+    expect(s2?.images).toHaveLength(0)
+    expect(s2?.backgroundImage).toBeUndefined()
+    expect(s2?.backgroundGradient).toBe('linear-gradient(180deg, #0F172A 0%, #2563EB 100%)')
+
+    // Slide 3 resolves layout bgRef idx="1001" schemeClr bg1 -> lt1 (#F9FAFB) and still inherits master logo.
+    const s3 = deck.slides[2]
+    expect(s3?.backgroundColor).toBe('#F9FAFB')
+    expect(s3?.images).toHaveLength(1)
+
+    // Worker handler transfers unique ArrayBuffers (background JPEG + logo PNG = 2, even though logo is shared by slides 1 & 3).
+    let capturedTransfer: ArrayBuffer[] | undefined
+    const handle = createSlidesWorkerHandler((_msg, transfer) => {
+      capturedTransfer = transfer
+    })
+    await handle({ id: 42, type: 'parse', buffer: pptx.slice().buffer })
+    expect(capturedTransfer).toHaveLength(2)
+
+    // SlidesViewer renders the master background image and master logo cleanly and revokes deduplicated Blob URLs on unmount.
+    const { container, unmount } = render(
+      <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="master.pptx" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Inherited Master Slide')).toBeTruthy()
+    })
+    const bgImg = container.querySelector('img[data-slot="slides-bg-image"]')
+    expect(bgImg).not.toBeNull()
+    expect(bgImg?.getAttribute('src')).toBe('blob:kumi-master-1')
+    const logoImg = screen.getByAltText('Company emblem')
+    expect(logoImg.getAttribute('src')).toBe('blob:kumi-master-2')
+
+    unmount()
+    expect(revokedUrls).toEqual(createdUrls)
+  })
+
+  it('parses custGeom SVG paths, sysClr/schemeClr/alpha/tint/shade colors, rotation/flip, and renders exact SVG paths in SlidesViewer', async () => {
+    const themeXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:themeElements>
+          <a:clrScheme name="T">
+            <a:dk1><a:srgbClr val="102030"/></a:dk1>
+            <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
+            <a:dk2><a:srgbClr val="334155"/></a:dk2>
+            <a:lt2><a:srgbClr val="E2E8F0"/></a:lt2>
+            <a:accent1><a:srgbClr val="3B82F6"/></a:accent1>
+            <a:accent2><a:srgbClr val="EF4444"/></a:accent2>
+            <a:accent3><a:srgbClr val="10B981"/></a:accent3>
+            <a:accent4><a:srgbClr val="F59E0B"/></a:accent4>
+            <a:accent5><a:srgbClr val="8B5CF6"/></a:accent5>
+            <a:accent6><a:srgbClr val="06B6D4"/></a:accent6>
+            <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
+            <a:folHlink><a:srgbClr val="9333EA"/></a:folHlink>
+          </a:clrScheme>
+        </a:themeElements>
+      </a:theme>`
+
+    const slideXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <p:cSld>
+          <p:bg><p:bgPr><a:solidFill><a:srgbClr val="0F172A"/></a:solidFill></p:bgPr></p:bg>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="10" name="Red Wave"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm rot="10800000" flipH="1"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+                <a:custGeom>
+                  <a:pathLst>
+                    <a:path w="200" h="100">
+                      <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                      <a:lnTo><a:pt x="100" y="20"/></a:lnTo>
+                      <a:cubicBezTo><a:pt x="120" y="30"/><a:pt x="160" y="70"/><a:pt x="200" y="100"/></a:cubicBezTo>
+                      <a:quadBezTo><a:pt x="100" y="90"/><a:pt x="0" y="100"/></a:quadBezTo>
+                      <a:close/>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:solidFill><a:srgbClr val="B80000"><a:alpha val="90000"/></a:srgbClr></a:solidFill>
+                <a:ln><a:noFill/></a:ln>
+              </p:spPr>
+              <p:style>
+                <a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef>
+              </p:style>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="11" name="White SVG Icon"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="2857500" y="952500"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+                <a:custGeom>
+                  <a:pathLst>
+                    <a:path w="100" h="100">
+                      <a:moveTo><a:pt x="100" y="50"/></a:moveTo>
+                      <a:arcTo wR="50" hR="50" stAng="0" swAng="10800000"/>
+                      <a:close/>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:solidFill><a:sysClr val="window" lastClr="FFFFFF"/></a:solidFill>
+                <a:ln w="19050"><a:solidFill><a:prstClr val="gold"/></a:solidFill></a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="12" name="Scheme Label"/><p:nvPr/></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="476250" y="2857500"/><a:ext cx="3810000" cy="952500"/></a:xfrm></p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="ctr"/>
+                <a:p>
+                  <a:r>
+                    <a:rPr sz="2400"><a:schemeClr val="tx1"/></a:rPr>
+                    <a:t>Override Color</a:t>
+                  </a:r>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+        <p:clrMapOvr>
+          <a:overrideClrMapping bg1="dk1" tx1="accent1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+        </p:clrMapOvr>
+      </p:sld>`
+
+    // Ensure rPr solidFill wraps schemeClr for text run color test as well.
+    const validSlideXml = slideXml.replace(
+      '<a:rPr sz="2400"><a:schemeClr val="tx1"/></a:rPr>',
+      '<a:rPr sz="2400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:rPr>'
+    )
+
+    const pptx = await buildZipArchive([
+      ['ppt/theme/theme1.xml', themeXml],
+      ['ppt/slides/slide1.xml', validSlideXml]
+    ])
+
+    const deck = await parsePptx(pptx)
+    const slide = deck.slides[0]
+    expect(slide?.decorations).toHaveLength(2)
+
+    const redWave = slide?.decorations?.[0]
+    expect(redWave?.fill).toBe('rgba(184, 0, 0, 0.9)')
+    expect(redWave?.stroke).toBeUndefined()
+    expect(redWave?.rotationDeg).toBe(180)
+    expect(redWave?.flipH).toBe(true)
+    expect(redWave?.customPaths).toEqual([
+      {
+        d: 'M0 0 L100 20 C120 30 160 70 200 100 Q100 90 0 100 Z',
+        width: 200,
+        height: 100
+      }
+    ])
+
+    const whiteIcon = slide?.decorations?.[1]
+    expect(whiteIcon?.fill).toBe('#FFFFFF')
+    expect(whiteIcon?.stroke).toBe('#FFD700')
+    expect(whiteIcon?.strokeWidthPx).toBe(2)
+    expect(whiteIcon?.customPaths?.[0]?.d).toContain('A50 50 0 0 1 0 50')
+
+    // clrMapOvr remapped tx1 -> accent1 (#3B82F6)
+    expect(slide?.textBoxes[0]?.verticalAlign).toBe('middle')
+    expect(slide?.textBoxes[0]?.paragraphs[0]?.runs[0]?.color).toBe('#3B82F6')
+
+    const { container } = render(
+      <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="vectors.pptx" />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Override Color')).toBeTruthy()
+    })
+
+    const customShapes = container.querySelectorAll('[data-slot="slides-custom-shape"]')
+    expect(customShapes).toHaveLength(2)
+    expect((customShapes[0] as HTMLElement).style.transform).toBe('rotate(180deg) scaleX(-1)')
+    const svgPaths = container.querySelectorAll('[data-slot="slides-custom-shape"] svg path')
+    expect(svgPaths).toHaveLength(2)
+    expect(svgPaths[0]?.getAttribute('fill')).toBe('rgba(184, 0, 0, 0.9)')
+    expect(svgPaths[0]?.getAttribute('d')).toBe(
+      'M0 0 L100 20 C120 30 160 70 200 100 Q100 90 0 100 Z'
+    )
+    expect(svgPaths[1]?.getAttribute('fill')).toBe('#FFFFFF')
+    expect(svgPaths[1]?.getAttribute('stroke')).toBe('#FFD700')
+  })
+
+  it('recursively transforms nested grpSp child coordinates for pictures and shapes and unwraps mc:AlternateContent Fallback', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-grp-img')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const slideXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <p:cSld>
+          <p:spTree>
+            <p:grpSp>
+              <p:nvGrpSpPr><p:cNvPr id="20" name="Outer Group"/><p:nvPr/></p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="952500" y="952500"/>
+                  <a:ext cx="3810000" cy="1905000"/>
+                  <a:chOff x="0" y="0"/>
+                  <a:chExt cx="1905000" cy="952500"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:pic>
+                <p:nvPicPr><p:cNvPr id="21" name="Grouped Photo" descr="Scaled photo"/><p:nvPr/></p:nvPicPr>
+                <p:blipFill><a:blip r:embed="rIdPic1"/></p:blipFill>
+                <p:spPr>
+                  <a:xfrm><a:off x="95250" y="190500"/><a:ext cx="476250" cy="285750"/></a:xfrm>
+                </p:spPr>
+              </p:pic>
+              <p:grpSp>
+                <p:nvGrpSpPr><p:cNvPr id="22" name="Inner Group"/><p:nvPr/></p:nvGrpSpPr>
+                <p:grpSpPr>
+                  <a:xfrm>
+                    <a:off x="476250" y="95250"/>
+                    <a:ext cx="952500" cy="476250"/>
+                    <a:chOff x="476250" y="95250"/>
+                    <a:chExt cx="952500" cy="476250"/>
+                  </a:xfrm>
+                </p:grpSpPr>
+                <p:sp>
+                  <p:nvSpPr><p:cNvPr id="23" name="Grouped Label"/><p:nvPr/></p:nvSpPr>
+                  <p:spPr>
+                    <a:xfrm><a:off x="571500" y="190500"/><a:ext cx="762000" cy="285750"/></a:xfrm>
+                  </p:spPr>
+                  <p:txBody><a:p><a:r><a:t>THANK YOU</a:t></a:r></a:p></p:txBody>
+                </p:sp>
+              </p:grpSp>
+            </p:grpSp>
+            <mc:AlternateContent>
+              <mc:Choice Requires="p14">
+                <p:sp>
+                  <p:nvSpPr><p:cNvPr id="30" name="Unsupported Choice"/><p:nvPr/></p:nvSpPr>
+                  <p:txBody><a:p><a:r><a:t>Should not appear</a:t></a:r></a:p></p:txBody>
+                </p:sp>
+              </mc:Choice>
+              <mc:Fallback>
+                <p:sp>
+                  <p:nvSpPr><p:cNvPr id="31" name="Fallback Box"/><p:nvPr/></p:nvSpPr>
+                  <p:spPr><a:xfrm><a:off x="95250" y="4762500"/><a:ext cx="1905000" cy="476250"/></a:xfrm></p:spPr>
+                  <p:txBody><a:p><a:r><a:t>Fallback Copy</a:t></a:r></a:p></p:txBody>
+                </p:sp>
+              </mc:Fallback>
+            </mc:AlternateContent>
+          </p:spTree>
+        </p:cSld>
+      </p:sld>`
+
+    const slideRels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdPic1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/group.png"/>
+      </Relationships>`
+
+    const pptx = await buildZipArchive([
+      ['ppt/slides/slide1.xml', slideXml],
+      ['ppt/slides/_rels/slide1.xml.rels', slideRels],
+      ['ppt/media/group.png', MINIMAL_PNG_BYTES]
+    ])
+
+    const deck = await parsePptx(pptx)
+    const slide = deck.slides[0]
+
+    // Outer group maps [0..200, 0..100] -> [100..500, 100..300] (2x scale + (100,100) offset)
+    expect(slide?.images).toHaveLength(1)
+    expect(slide?.images[0]?.bounds).toEqual({ x: 120, y: 140, width: 100, height: 60 })
+
+    // Inner group passes through to outer 2x scale: (60,20,80,30) -> (100+120, 100+40, 160, 60) = (220,140,160,60)
+    expect(slide?.textBoxes).toHaveLength(2)
+    expect(slide?.textBoxes[0]?.paragraphs[0]?.text).toBe('THANK YOU')
+    expect(slide?.textBoxes[0]?.bounds).toEqual({ x: 220, y: 140, width: 160, height: 60 })
+
+    // AlternateContent prefers Fallback over unsupported Requires="p14" Choice
+    expect(slide?.textBoxes[1]?.paragraphs[0]?.text).toBe('Fallback Copy')
+    expect(slide?.plainText).not.toContain('Should not appear')
+
+    render(<SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="groups.pptx" />)
+    await waitFor(() => {
+      expect(screen.getByText('THANK YOU')).toBeTruthy()
+      expect(screen.getByText('Fallback Copy')).toBeTruthy()
+    })
+    const groupedImg = screen.getByAltText('Scaled photo') as HTMLImageElement
+    expect(groupedImg.style.left).toBe('120px')
+    expect(groupedImg.style.top).toBe('140px')
+    expect(groupedImg.style.width).toBe('100px')
+    expect(groupedImg.style.height).toBe('60px')
+  })
 })

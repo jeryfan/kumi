@@ -9,6 +9,23 @@ import {
   parseXml,
   type XmlElement
 } from '../viewer/xml.js'
+import {
+  DEFAULT_PARSED_THEME,
+  DEFAULT_SCHEME_COLOR_MAP,
+  parseColorMap,
+  parseCustomGeometry,
+  parseThemeDocument,
+  resolveBgRefFill,
+  resolveContainerFill,
+  resolveShapeStroke,
+  resolveStyleFillRef,
+  type CustomPathBudget,
+  type ParsedTheme,
+  type SlideCustomPath,
+  type SlideCustomPathFillMode
+} from './drawingMl.js'
+
+export type { SlideCustomPath, SlideCustomPathFillMode }
 
 export type SlidesParseErrorCode =
   | 'INVALID_ARCHIVE'
@@ -44,12 +61,33 @@ export interface SlideBounds {
   readonly height: number
 }
 
+export interface SlideBackgroundImage {
+  readonly id: string
+  readonly name: string
+  readonly mimeType: string
+  readonly bytes: Uint8Array
+  readonly mode: 'stretch' | 'tile'
+}
+
 export interface SlideDecoration {
   readonly id: string
   readonly bounds: SlideBounds
   readonly fill?: string
+  readonly fillGradient?: string
+  readonly imageId?: string
+  readonly imageMimeType?: string
+  readonly imageBytes?: Uint8Array
+  readonly imageMode?: 'stretch' | 'tile'
   readonly stroke?: string
+  readonly strokeWidthPx?: number
+  readonly strokeDash?: 'solid' | 'dash' | 'dot'
   readonly radiusPx?: number
+  readonly presetGeometry?: string
+  readonly customPaths?: readonly SlideCustomPath[]
+  readonly rotationDeg?: number
+  readonly flipH?: boolean
+  readonly flipV?: boolean
+  readonly zOrder?: number
 }
 
 export interface SlideTextRun {
@@ -75,8 +113,18 @@ export interface SlideTextBox {
   readonly paragraphs: readonly SlideParagraph[]
   readonly bounds?: SlideBounds
   readonly fill?: string
+  readonly fillGradient?: string
   readonly stroke?: string
+  readonly strokeWidthPx?: number
+  readonly strokeDash?: 'solid' | 'dash' | 'dot'
   readonly radiusPx?: number
+  readonly presetGeometry?: string
+  readonly customPaths?: readonly SlideCustomPath[]
+  readonly rotationDeg?: number
+  readonly flipH?: boolean
+  readonly flipV?: boolean
+  readonly verticalAlign?: 'top' | 'middle' | 'bottom'
+  readonly zOrder?: number
 }
 
 export interface SlideTableCell {
@@ -87,6 +135,7 @@ export interface SlideTable {
   readonly id: string
   readonly rows: readonly (readonly SlideTableCell[])[]
   readonly bounds?: SlideBounds
+  readonly zOrder?: number
 }
 
 export interface SlideImage {
@@ -96,12 +145,18 @@ export interface SlideImage {
   readonly bytes: Uint8Array
   readonly alt?: string
   readonly bounds?: SlideBounds
+  readonly rotationDeg?: number
+  readonly flipH?: boolean
+  readonly flipV?: boolean
+  readonly zOrder?: number
 }
 
 export interface ParsedSlide {
   readonly index: number
   readonly title: string
   readonly backgroundColor?: string
+  readonly backgroundGradient?: string
+  readonly backgroundImage?: SlideBackgroundImage
   readonly decorations?: readonly SlideDecoration[]
   readonly textBoxes: readonly SlideTextBox[]
   readonly tables: readonly SlideTable[]
@@ -131,6 +186,116 @@ interface OoxmlRelationship {
   readonly target: string
 }
 
+interface RawEmuTransform {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly rotationDeg: number
+  readonly flipH: boolean
+  readonly flipV: boolean
+}
+
+interface GroupCoordinateFrame {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly chX: number
+  readonly chY: number
+  readonly chWidth: number
+  readonly chHeight: number
+  readonly rotationDeg: number
+  readonly flipH: boolean
+  readonly flipV: boolean
+}
+
+interface PlaceholderDefaults {
+  readonly transform?: RawEmuTransform
+  readonly defaultFontSizePx?: number
+  readonly defaultColor?: string
+  readonly defaultAlign?: SlideParagraph['align']
+  readonly defaultBold?: boolean
+}
+
+type ResolvedBackground =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'solid'; readonly color: string }
+  | { readonly kind: 'gradient'; readonly css: string }
+  | {
+      readonly kind: 'image'
+      readonly name: string
+      readonly mimeType: string
+      readonly bytes: Uint8Array<ArrayBuffer>
+      readonly mode: 'stretch' | 'tile'
+    }
+
+interface PendingDecoration {
+  readonly decoration: SlideDecoration
+  readonly blipFill?: { readonly rId: string; readonly mode: 'stretch' | 'tile' }
+}
+
+interface PendingImageRef {
+  readonly rId: string
+  readonly alt?: string
+  readonly bounds?: SlideBounds
+  readonly rotationDeg?: number
+  readonly flipH?: boolean
+  readonly flipV?: boolean
+  readonly zOrder: number
+}
+
+interface ParsedPartElements {
+  readonly decorations: readonly SlideDecoration[]
+  readonly textBoxes: readonly SlideTextBox[]
+  readonly tables: readonly SlideTable[]
+  readonly images: readonly SlideImage[]
+}
+
+interface ParsedSlideMaster {
+  readonly theme: ParsedTheme
+  readonly colorMap: Readonly<Record<string, string>>
+  readonly background: ResolvedBackground | null
+  readonly placeholders: ReadonlyMap<string, PlaceholderDefaults>
+  readonly decorative: ParsedPartElements
+}
+
+interface ParsedSlideLayout {
+  readonly master: ParsedSlideMaster
+  readonly colorMap: Readonly<Record<string, string>>
+  readonly background: ResolvedBackground | null
+  readonly placeholders: ReadonlyMap<string, PlaceholderDefaults>
+  readonly decorative: ParsedPartElements
+  readonly showMasterSp: boolean
+}
+
+interface ArchiveContext {
+  readonly findEntry: (path: string) => FileEntry | undefined
+  readonly readTextEntry: (path: string) => Promise<string | null>
+  readonly readMediaBytes: (path: string) => Promise<Uint8Array<ArrayBuffer> | null>
+  readonly readRels: (partPath: string) => Promise<ReadonlyMap<string, OoxmlRelationship>>
+  readonly themeCache: Map<string, ParsedTheme>
+  readonly masterCache: Map<string, ParsedSlideMaster>
+  readonly layoutCache: Map<string, ParsedSlideLayout | null>
+  readonly notesCache: Map<string, string>
+  readonly signal?: AbortSignal
+}
+
+interface WalkShapeTreeContext {
+  readonly theme: ParsedTheme
+  readonly colorMap: Readonly<Record<string, string>>
+  readonly skipPlaceholders: boolean
+  readonly placeholders?: ReadonlyMap<string, PlaceholderDefaults>
+  readonly fallbackPlaceholders?: ReadonlyMap<string, PlaceholderDefaults>
+  readonly customPathBudget: CustomPathBudget
+  readonly zCounter: { next: number }
+  readonly decorations: PendingDecoration[]
+  readonly textBoxes: SlideTextBox[]
+  readonly tables: SlideTable[]
+  readonly pendingImages: PendingImageRef[]
+  readonly unsupportedSet: Set<string>
+}
+
 const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 const DEFAULT_MAX_COMPRESSION_RATIO = 100
 const DEFAULT_MAX_ENTRY_COUNT = 2_000
@@ -139,11 +304,30 @@ const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
 const DEFAULT_SLIDE_WIDTH_PX = 960
 const DEFAULT_SLIDE_HEIGHT_PX = 540
 const EMU_PER_PIXEL = 9525
+const MAX_GROUP_DEPTH = 32
+const MAX_CUSTOM_PATH_COMMANDS_PER_SLIDE = 20_000
 const DRIVE_LETTER_RE = /^[a-zA-Z]:/
 const SLIDE_FILE_RE = /^ppt\/slides\/slide(\d+)\.xml$/i
+const SUPPORTED_MC_REQUIRES = new Set(['a', 'p', 'r', 'v'])
+const RECOGNIZED_TREE_TAGS = new Set([
+  'sp',
+  'cxnSp',
+  'pic',
+  'grpSp',
+  'graphicFrame',
+  'AlternateContent'
+])
+const EMPTY_RELS: ReadonlyMap<string, OoxmlRelationship> = new Map()
+const EMPTY_PLACEHOLDERS: ReadonlyMap<string, PlaceholderDefaults> = new Map()
+const EMPTY_PART_ELEMENTS: ParsedPartElements = {
+  decorations: [],
+  textBoxes: [],
+  tables: [],
+  images: []
+}
 
 /**
- * Parses a PPTX binary archive into a structured preview model (text boxes, tables, embedded images, and speaker notes).
+ * Parses a PPTX binary archive into a structured preview model (backgrounds, layout/master inheritance, custom vector paths, groups, text boxes, tables, embedded images, and speaker notes).
  * Enforces streaming ZIP decompression byte/ratio/entry limits, Zip-Slip rejection, and DOCTYPE/ENTITY XML rejection.
  */
 export async function parsePptx(
@@ -226,10 +410,53 @@ export async function parsePptx(
       return new TextDecoder('utf-8').decode(data)
     }
 
+    const mediaCache = new Map<string, Uint8Array<ArrayBuffer> | null>()
+    const readMediaBytes = async (path: string): Promise<Uint8Array<ArrayBuffer> | null> => {
+      const cacheKey = path.toLowerCase()
+      if (mediaCache.has(cacheKey)) {
+        return mediaCache.get(cacheKey) ?? null
+      }
+      const entry = findEntry(path)
+      if (!entry) {
+        mediaCache.set(cacheKey, null)
+        return null
+      }
+      const data = await readEntryBytesMetered(entry, budget, signal)
+      mediaCache.set(cacheKey, data)
+      return data
+    }
+
+    const relsCache = new Map<string, ReadonlyMap<string, OoxmlRelationship>>()
+    const readRels = async (partPath: string): Promise<ReadonlyMap<string, OoxmlRelationship>> => {
+      const cacheKey = partPath.toLowerCase()
+      const cached = relsCache.get(cacheKey)
+      if (cached) return cached
+      const relsPath = deriveRelsPath(partPath)
+      const relsXml = await readTextEntry(relsPath)
+      const parsed = relsXml
+        ? parseRelationships(relsXml, getDirectoryPrefix(partPath))
+        : EMPTY_RELS
+      relsCache.set(cacheKey, parsed)
+      return parsed
+    }
+
+    const archiveCtx: ArchiveContext = {
+      findEntry,
+      readTextEntry,
+      readMediaBytes,
+      readRels,
+      themeCache: new Map(),
+      masterCache: new Map(),
+      layoutCache: new Map(),
+      notesCache: new Map(),
+      signal
+    }
+
     const presentationXmlStr = await readTextEntry('ppt/presentation.xml')
     let slideWidthPx = DEFAULT_SLIDE_WIDTH_PX
     let slideHeightPx = DEFAULT_SLIDE_HEIGHT_PX
     const slidePaths: string[] = []
+    let presentationRels: ReadonlyMap<string, OoxmlRelationship> = EMPTY_RELS
 
     if (presentationXmlStr !== null) {
       const presentationDoc = parseXml(presentationXmlStr)
@@ -243,15 +470,13 @@ export async function parsePptx(
         }
       }
 
-      const relsXmlStr = await readTextEntry('ppt/_rels/presentation.xml.rels')
-      const relsMap = relsXmlStr ? parseRelationships(relsXmlStr, 'ppt/') : new Map()
-
+      presentationRels = await readRels('ppt/presentation.xml')
       const sldIdLst = findChild(presentationDoc, 'sldIdLst')
       if (sldIdLst) {
         for (const sldId of findChildren(sldIdLst, 'sldId')) {
           const rId = getAttr(sldId, 'r:id') ?? getAttr(sldId, 'id')
           if (!rId) continue
-          const rel = relsMap.get(rId)
+          const rel = presentationRels.get(rId)
           if (rel && rel.target) {
             slidePaths.push(rel.target)
           }
@@ -280,6 +505,12 @@ export async function parsePptx(
       )
     }
 
+    const presentationTheme = await loadThemeForPart(
+      presentationRels,
+      archiveCtx,
+      DEFAULT_PARSED_THEME
+    )
+
     const slides: ParsedSlide[] = []
     for (let i = 0; i < slidePaths.length; i += 1) {
       throwIfAborted(signal)
@@ -289,21 +520,13 @@ export async function parsePptx(
       if (slideXmlStr === null) continue
 
       const slideDoc = parseXml(slideXmlStr)
-      const relsPath = deriveRelsPath(slidePath)
-      const slideRelsXmlStr = await readTextEntry(relsPath)
-      const slideDir = getDirectoryPrefix(slidePath)
-      const slideRels = slideRelsXmlStr
-        ? parseRelationships(slideRelsXmlStr, slideDir)
-        : new Map<string, OoxmlRelationship>()
-
+      const slideRels = await readRels(slidePath)
       const parsedSlide = await parseSlideDocument({
         slideIndex: slides.length + 1,
         slideDoc,
         slideRels,
-        findEntry,
-        readTextEntry,
-        budget,
-        signal
+        presentationTheme,
+        archiveCtx
       })
       slides.push(parsedSlide)
     }
@@ -380,80 +603,118 @@ interface ParseSlideParams {
   readonly slideIndex: number
   readonly slideDoc: XmlElement
   readonly slideRels: ReadonlyMap<string, OoxmlRelationship>
-  readonly findEntry: (path: string) => FileEntry | undefined
-  readonly readTextEntry: (path: string) => Promise<string | null>
-  readonly budget: ZipSecurityBudget
-  readonly signal?: AbortSignal
+  readonly presentationTheme: ParsedTheme
+  readonly archiveCtx: ArchiveContext
 }
 
 async function parseSlideDocument({
   slideIndex,
   slideDoc,
   slideRels,
-  findEntry,
-  readTextEntry,
-  budget,
-  signal
+  presentationTheme,
+  archiveCtx
 }: ParseSlideParams): Promise<ParsedSlide> {
+  const layout = await loadSlideLayout(slideRels, presentationTheme, archiveCtx)
+  const effectiveTheme = layout?.master.theme ?? presentationTheme
+  const baseColorMap = layout?.colorMap ?? DEFAULT_SCHEME_COLOR_MAP
+  const clrMapOvr = findChild(slideDoc, 'clrMapOvr')
+  const overrideMapping = clrMapOvr ? findChild(clrMapOvr, 'overrideClrMapping') : undefined
+  const effectiveColorMap = overrideMapping
+    ? parseColorMap(overrideMapping, baseColorMap)
+    : baseColorMap
+
+  const cSld = findChild(slideDoc, 'cSld')
+  const slideBg = cSld
+    ? await resolveBackground(cSld, slideRels, effectiveTheme, effectiveColorMap, archiveCtx)
+    : null
+  const effectiveBg = slideBg ?? layout?.background ?? layout?.master.background ?? null
+
+  const backgroundColor = effectiveBg?.kind === 'solid' ? effectiveBg.color : undefined
+  const backgroundGradient = effectiveBg?.kind === 'gradient' ? effectiveBg.css : undefined
+  const backgroundImage: SlideBackgroundImage | undefined =
+    effectiveBg?.kind === 'image'
+      ? {
+          id: `slide-${slideIndex}-bg-img`,
+          name: effectiveBg.name,
+          mimeType: effectiveBg.mimeType,
+          bytes: effectiveBg.bytes,
+          mode: effectiveBg.mode
+        }
+      : undefined
+
   const decorations: SlideDecoration[] = []
   const textBoxes: SlideTextBox[] = []
   const tables: SlideTable[] = []
   const images: SlideImage[] = []
   const unsupportedSet = new Set<string>()
-  const pendingImages: Array<{
-    readonly rId: string
-    readonly alt?: string
-    readonly bounds?: SlideBounds
-  }> = []
+  const zCounter = { next: 0 }
 
-  const cSld = findChild(slideDoc, 'cSld')
-  const backgroundColor = cSld ? extractSlideBackgroundColor(cSld) : undefined
+  const showMasterShapes = isOoxmlEnabled(getAttr(slideDoc, 'showMasterSp'))
+  if (showMasterShapes && layout) {
+    if (layout.showMasterSp) {
+      appendInheritedElements(
+        layout.master.decorative,
+        `s${slideIndex}-m`,
+        zCounter,
+        decorations,
+        textBoxes,
+        tables,
+        images
+      )
+    }
+    appendInheritedElements(
+      layout.decorative,
+      `s${slideIndex}-l`,
+      zCounter,
+      decorations,
+      textBoxes,
+      tables,
+      images
+    )
+  }
+
+  const slideOwnTextBoxStart = textBoxes.length
   const spTree = cSld ? findChild(cSld, 'spTree') : undefined
-
   if (spTree) {
-    walkShapeTree(spTree, decorations, textBoxes, tables, pendingImages, unsupportedSet)
+    const parsedSlideParts = await parseShapeTreeElements({
+      spTree,
+      rels: slideRels,
+      theme: effectiveTheme,
+      colorMap: effectiveColorMap,
+      skipPlaceholders: false,
+      placeholders: layout?.placeholders,
+      fallbackPlaceholders: layout?.master.placeholders,
+      idPrefix: `slide-${slideIndex}`,
+      zCounter,
+      unsupportedSet,
+      archiveCtx
+    })
+    for (const dec of parsedSlideParts.decorations) decorations.push(dec)
+    for (const box of parsedSlideParts.textBoxes) textBoxes.push(box)
+    for (const tbl of parsedSlideParts.tables) tables.push(tbl)
+    for (const img of parsedSlideParts.images) images.push(img)
   }
 
   if (findChild(slideDoc, 'timing')) {
     unsupportedSet.add('Animations')
   }
 
-  for (let idx = 0; idx < pendingImages.length; idx += 1) {
-    const imgRef = pendingImages[idx]
-    if (!imgRef) continue
-    const rel = slideRels.get(imgRef.rId)
-    if (!rel) continue
-    const entry = findEntry(rel.target)
-    if (!entry) continue
-    const imageBytes = await readEntryBytesMetered(entry, budget, signal)
-    const fileName = rel.target.split('/').pop() ?? `image-${idx + 1}`
-    images.push({
-      id: `slide-${slideIndex}-img-${idx + 1}`,
-      name: fileName,
-      mimeType: inferImageMimeType(fileName),
-      bytes: imageBytes,
-      alt: imgRef.alt || fileName,
-      bounds: imgRef.bounds
-    })
-  }
-
   let notes = ''
   for (const rel of slideRels.values()) {
     if (rel.type.toLowerCase().endsWith('/notesslide') || /notesslide/i.test(rel.target)) {
-      const notesXmlStr = await readTextEntry(rel.target)
-      if (notesXmlStr !== null) {
-        notes = extractSpeakerNotes(parseXml(notesXmlStr))
-      }
+      notes = await loadSpeakerNotes(rel.target, archiveCtx)
       break
     }
   }
 
-  const titleBox = textBoxes.find((box) => box.kind === 'title')
-  const firstParagraph = titleBox?.paragraphs[0]?.text ?? textBoxes[0]?.paragraphs[0]?.text ?? ''
+  const slideOwnTextBoxes = textBoxes.slice(slideOwnTextBoxStart)
+  const titleBox = slideOwnTextBoxes.find((box) => box.kind === 'title')
+  const firstParagraph =
+    titleBox?.paragraphs[0]?.text ?? slideOwnTextBoxes[0]?.paragraphs[0]?.text ?? ''
   const title = firstParagraph.trim() || `Slide ${slideIndex}`
 
   const plainParts: string[] = []
-  for (const box of textBoxes) {
+  for (const box of slideOwnTextBoxes) {
     for (const para of box.paragraphs) {
       if (para.text.length > 0) {
         plainParts.push(para.text)
@@ -478,7 +739,9 @@ async function parseSlideDocument({
   return {
     index: slideIndex,
     title,
-    backgroundColor,
+    ...(backgroundColor ? { backgroundColor } : {}),
+    ...(backgroundGradient ? { backgroundGradient } : {}),
+    ...(backgroundImage ? { backgroundImage } : {}),
     decorations: decorations.length > 0 ? decorations : undefined,
     textBoxes,
     tables,
@@ -489,68 +752,512 @@ async function parseSlideDocument({
   }
 }
 
-function walkShapeTree(
-  container: XmlElement,
+async function loadThemeForPart(
+  rels: ReadonlyMap<string, OoxmlRelationship>,
+  archiveCtx: ArchiveContext,
+  fallback: ParsedTheme
+): Promise<ParsedTheme> {
+  const themeRel = findRelByTypeSuffix(rels, '/theme')
+  const targetPath = themeRel?.target ?? 'ppt/theme/theme1.xml'
+  const cacheKey = targetPath.toLowerCase()
+  const cached = archiveCtx.themeCache.get(cacheKey)
+  if (cached) return cached
+
+  const xmlStr = await archiveCtx.readTextEntry(targetPath)
+  if (xmlStr === null) {
+    archiveCtx.themeCache.set(cacheKey, fallback)
+    return fallback
+  }
+  const parsed = parseThemeDocument(parseXml(xmlStr))
+  archiveCtx.themeCache.set(cacheKey, parsed)
+  return parsed
+}
+
+async function loadSlideLayout(
+  slideRels: ReadonlyMap<string, OoxmlRelationship>,
+  presentationTheme: ParsedTheme,
+  archiveCtx: ArchiveContext
+): Promise<ParsedSlideLayout | null> {
+  const layoutRel = findRelByTypeSuffix(slideRels, '/slidelayout')
+  if (!layoutRel) return null
+  const cacheKey = layoutRel.target.toLowerCase()
+  if (archiveCtx.layoutCache.has(cacheKey)) {
+    return archiveCtx.layoutCache.get(cacheKey) ?? null
+  }
+
+  const layoutXmlStr = await archiveCtx.readTextEntry(layoutRel.target)
+  if (layoutXmlStr === null) {
+    archiveCtx.layoutCache.set(cacheKey, null)
+    return null
+  }
+
+  const layoutDoc = parseXml(layoutXmlStr)
+  const layoutRels = await archiveCtx.readRels(layoutRel.target)
+  const master = await loadSlideMaster(layoutRels, presentationTheme, archiveCtx)
+
+  const clrMapOvr = findChild(layoutDoc, 'clrMapOvr')
+  const overrideMapping = clrMapOvr ? findChild(clrMapOvr, 'overrideClrMapping') : undefined
+  const colorMap = overrideMapping
+    ? parseColorMap(overrideMapping, master.colorMap)
+    : master.colorMap
+
+  const cSld = findChild(layoutDoc, 'cSld')
+  const background = cSld
+    ? await resolveBackground(cSld, layoutRels, master.theme, colorMap, archiveCtx)
+    : null
+
+  const spTree = cSld ? findChild(cSld, 'spTree') : undefined
+  const placeholders = spTree
+    ? extractPlaceholders(spTree, master.theme, colorMap)
+    : EMPTY_PLACEHOLDERS
+  const decorative = spTree
+    ? await parseShapeTreeElements({
+        spTree,
+        rels: layoutRels,
+        theme: master.theme,
+        colorMap,
+        skipPlaceholders: true,
+        placeholders: master.placeholders,
+        idPrefix: 'layout',
+        zCounter: { next: 0 },
+        unsupportedSet: new Set(),
+        archiveCtx
+      })
+    : EMPTY_PART_ELEMENTS
+
+  const parsedLayout: ParsedSlideLayout = {
+    master,
+    colorMap,
+    background,
+    placeholders,
+    decorative,
+    showMasterSp: isOoxmlEnabled(getAttr(layoutDoc, 'showMasterSp'))
+  }
+  archiveCtx.layoutCache.set(cacheKey, parsedLayout)
+  return parsedLayout
+}
+
+async function loadSlideMaster(
+  layoutRels: ReadonlyMap<string, OoxmlRelationship>,
+  presentationTheme: ParsedTheme,
+  archiveCtx: ArchiveContext
+): Promise<ParsedSlideMaster> {
+  const masterRel = findRelByTypeSuffix(layoutRels, '/slidemaster')
+  if (!masterRel) {
+    return buildFallbackMaster(presentationTheme)
+  }
+  const cacheKey = masterRel.target.toLowerCase()
+  const cached = archiveCtx.masterCache.get(cacheKey)
+  if (cached) return cached
+
+  const masterXmlStr = await archiveCtx.readTextEntry(masterRel.target)
+  if (masterXmlStr === null) {
+    const fallback = buildFallbackMaster(presentationTheme)
+    archiveCtx.masterCache.set(cacheKey, fallback)
+    return fallback
+  }
+
+  const masterDoc = parseXml(masterXmlStr)
+  const masterRels = await archiveCtx.readRels(masterRel.target)
+  const theme = await loadThemeForPart(masterRels, archiveCtx, presentationTheme)
+  const colorMap = parseColorMap(findChild(masterDoc, 'clrMap'))
+
+  const cSld = findChild(masterDoc, 'cSld')
+  const background = cSld
+    ? await resolveBackground(cSld, masterRels, theme, colorMap, archiveCtx)
+    : null
+
+  const spTree = cSld ? findChild(cSld, 'spTree') : undefined
+  const placeholders = spTree ? extractPlaceholders(spTree, theme, colorMap) : EMPTY_PLACEHOLDERS
+  const decorative = spTree
+    ? await parseShapeTreeElements({
+        spTree,
+        rels: masterRels,
+        theme,
+        colorMap,
+        skipPlaceholders: true,
+        idPrefix: 'master',
+        zCounter: { next: 0 },
+        unsupportedSet: new Set(),
+        archiveCtx
+      })
+    : EMPTY_PART_ELEMENTS
+
+  const parsedMaster: ParsedSlideMaster = {
+    theme,
+    colorMap,
+    background,
+    placeholders,
+    decorative
+  }
+  archiveCtx.masterCache.set(cacheKey, parsedMaster)
+  return parsedMaster
+}
+
+function buildFallbackMaster(theme: ParsedTheme): ParsedSlideMaster {
+  return {
+    theme,
+    colorMap: DEFAULT_SCHEME_COLOR_MAP,
+    background: null,
+    placeholders: EMPTY_PLACEHOLDERS,
+    decorative: EMPTY_PART_ELEMENTS
+  }
+}
+
+async function resolveBackground(
+  cSld: XmlElement,
+  rels: ReadonlyMap<string, OoxmlRelationship>,
+  theme: ParsedTheme,
+  colorMap: Readonly<Record<string, string>>,
+  archiveCtx: ArchiveContext
+): Promise<ResolvedBackground | null> {
+  const bg = findChild(cSld, 'bg')
+  if (!bg) return null
+
+  const bgPr = findChild(bg, 'bgPr')
+  if (bgPr) {
+    const fill = resolveContainerFill(bgPr, theme, colorMap)
+    if (fill) {
+      if (fill.kind === 'blip') {
+        const rel = rels.get(fill.rId)
+        if (rel) {
+          const mediaBytes = await archiveCtx.readMediaBytes(rel.target)
+          if (mediaBytes && mediaBytes.byteLength > 0) {
+            const fileName = rel.target.split('/').pop() ?? 'background'
+            return {
+              kind: 'image',
+              name: fileName,
+              mimeType: inferImageMimeType(fileName),
+              bytes: mediaBytes,
+              mode: fill.mode
+            }
+          }
+        }
+        return null
+      }
+      if (fill.kind === 'solid') return { kind: 'solid', color: fill.color }
+      if (fill.kind === 'gradient') return { kind: 'gradient', css: fill.css }
+      return { kind: 'none' }
+    }
+  }
+
+  const bgRef = findChild(bg, 'bgRef')
+  if (bgRef) {
+    const fill = resolveBgRefFill(bgRef, theme, colorMap)
+    if (fill?.kind === 'solid') return { kind: 'solid', color: fill.color }
+    if (fill?.kind === 'gradient') return { kind: 'gradient', css: fill.css }
+    if (fill?.kind === 'none') return { kind: 'none' }
+  }
+
+  return null
+}
+
+function appendInheritedElements(
+  source: ParsedPartElements,
+  prefix: string,
+  zCounter: { next: number },
   decorations: SlideDecoration[],
   textBoxes: SlideTextBox[],
   tables: SlideTable[],
-  pendingImages: Array<{
-    readonly rId: string
-    readonly alt?: string
-    readonly bounds?: SlideBounds
-  }>,
-  unsupportedSet: Set<string>
+  images: SlideImage[]
 ): void {
-  for (const child of findChildren(container)) {
-    switch (child.localName) {
-      case 'sp': {
-        const extracted = extractShapeOrTextBox(child, textBoxes.length + 1, decorations.length + 1)
-        if (extracted?.kind === 'textBox') {
-          textBoxes.push(extracted.box)
-        } else if (extracted?.kind === 'decoration') {
-          decorations.push(extracted.decoration)
-        }
+  type Tagged =
+    | { readonly kind: 'dec'; readonly z: number; readonly item: SlideDecoration }
+    | { readonly kind: 'box'; readonly z: number; readonly item: SlideTextBox }
+    | { readonly kind: 'tbl'; readonly z: number; readonly item: SlideTable }
+    | { readonly kind: 'img'; readonly z: number; readonly item: SlideImage }
+
+  const merged: Tagged[] = []
+  for (const item of source.decorations) merged.push({ kind: 'dec', z: item.zOrder ?? 0, item })
+  for (const item of source.textBoxes) merged.push({ kind: 'box', z: item.zOrder ?? 0, item })
+  for (const item of source.tables) merged.push({ kind: 'tbl', z: item.zOrder ?? 0, item })
+  for (const item of source.images) merged.push({ kind: 'img', z: item.zOrder ?? 0, item })
+  merged.sort((a, b) => a.z - b.z)
+
+  for (let i = 0; i < merged.length; i += 1) {
+    const entry = merged[i]
+    if (!entry) continue
+    const nextZ = zCounter.next
+    zCounter.next += 1
+    switch (entry.kind) {
+      case 'dec':
+        decorations.push({
+          ...entry.item,
+          id: `${prefix}-${entry.item.id}-${i}`,
+          ...(entry.item.imageId ? { imageId: `${prefix}-${entry.item.imageId}-${i}` } : {}),
+          zOrder: nextZ
+        })
         break
-      }
-      case 'grpSp': {
-        walkShapeTree(child, decorations, textBoxes, tables, pendingImages, unsupportedSet)
+      case 'box':
+        textBoxes.push({
+          ...entry.item,
+          id: `${prefix}-${entry.item.id}-${i}`,
+          zOrder: nextZ
+        })
         break
-      }
-      case 'pic': {
-        const picInfo = extractPictureRef(child)
-        if (picInfo) {
-          pendingImages.push(picInfo)
-        }
+      case 'tbl':
+        tables.push({
+          ...entry.item,
+          id: `${prefix}-${entry.item.id}-${i}`,
+          zOrder: nextZ
+        })
         break
-      }
-      case 'graphicFrame': {
-        extractGraphicFrame(child, tables, unsupportedSet)
-        break
-      }
-      default:
+      case 'img':
+        images.push({
+          ...entry.item,
+          id: `${prefix}-${entry.item.id}-${i}`,
+          zOrder: nextZ
+        })
         break
     }
   }
 }
 
-const HEX_RGB_6_RE = /^[0-9a-fA-F]{6}$/
+async function parseShapeTreeElements({
+  spTree,
+  rels,
+  theme,
+  colorMap,
+  skipPlaceholders,
+  placeholders,
+  fallbackPlaceholders,
+  idPrefix,
+  zCounter,
+  unsupportedSet,
+  archiveCtx
+}: {
+  readonly spTree: XmlElement
+  readonly rels: ReadonlyMap<string, OoxmlRelationship>
+  readonly theme: ParsedTheme
+  readonly colorMap: Readonly<Record<string, string>>
+  readonly skipPlaceholders: boolean
+  readonly placeholders?: ReadonlyMap<string, PlaceholderDefaults>
+  readonly fallbackPlaceholders?: ReadonlyMap<string, PlaceholderDefaults>
+  readonly idPrefix: string
+  readonly zCounter: { next: number }
+  readonly unsupportedSet: Set<string>
+  readonly archiveCtx: ArchiveContext
+}): Promise<ParsedPartElements> {
+  const pendingDecorations: PendingDecoration[] = []
+  const textBoxes: SlideTextBox[] = []
+  const tables: SlideTable[] = []
+  const pendingImages: PendingImageRef[] = []
 
-function parseSrgbColor(container: XmlElement | undefined): string | undefined {
-  if (!container) return undefined
-  const solidFill = findChild(container, 'solidFill')
-  if (!solidFill) return undefined
-  const srgbClr = findChild(solidFill, 'srgbClr')
-  const val = srgbClr ? getAttr(srgbClr, 'val')?.trim() : undefined
-  return val && HEX_RGB_6_RE.test(val) ? `#${val.toUpperCase()}` : undefined
+  const ctx: WalkShapeTreeContext = {
+    theme,
+    colorMap,
+    skipPlaceholders,
+    placeholders,
+    fallbackPlaceholders,
+    customPathBudget: { remainingCommands: MAX_CUSTOM_PATH_COMMANDS_PER_SLIDE },
+    zCounter,
+    decorations: pendingDecorations,
+    textBoxes,
+    tables,
+    pendingImages,
+    unsupportedSet
+  }
+
+  walkShapeTree(spTree, ctx, [])
+
+  const decorations: SlideDecoration[] = []
+  for (let idx = 0; idx < pendingDecorations.length; idx += 1) {
+    const pending = pendingDecorations[idx]
+    if (!pending) continue
+    if (pending.blipFill) {
+      const rel = rels.get(pending.blipFill.rId)
+      const mediaBytes = rel ? await archiveCtx.readMediaBytes(rel.target) : null
+      if (rel && mediaBytes && mediaBytes.byteLength > 0) {
+        const fileName = rel.target.split('/').pop() ?? `shape-img-${idx + 1}`
+        decorations.push({
+          ...pending.decoration,
+          imageId: `${idPrefix}-decimg-${idx + 1}`,
+          imageMimeType: inferImageMimeType(fileName),
+          imageBytes: mediaBytes,
+          imageMode: pending.blipFill.mode
+        })
+        continue
+      }
+      if (
+        !pending.decoration.fill &&
+        !pending.decoration.fillGradient &&
+        !pending.decoration.stroke
+      ) {
+        continue
+      }
+    }
+    decorations.push(pending.decoration)
+  }
+
+  const images: SlideImage[] = []
+  for (let idx = 0; idx < pendingImages.length; idx += 1) {
+    const imgRef = pendingImages[idx]
+    if (!imgRef) continue
+    const rel = rels.get(imgRef.rId)
+    if (!rel) continue
+    const imageBytes = await archiveCtx.readMediaBytes(rel.target)
+    if (!imageBytes) continue
+    const fileName = rel.target.split('/').pop() ?? `image-${idx + 1}`
+    images.push({
+      id: `${idPrefix}-img-${idx + 1}`,
+      name: fileName,
+      mimeType: inferImageMimeType(fileName),
+      bytes: imageBytes,
+      alt: imgRef.alt || fileName,
+      bounds: imgRef.bounds,
+      ...(imgRef.rotationDeg ? { rotationDeg: imgRef.rotationDeg } : {}),
+      ...(imgRef.flipH ? { flipH: true } : {}),
+      ...(imgRef.flipV ? { flipV: true } : {}),
+      zOrder: imgRef.zOrder
+    })
+  }
+
+  return { decorations, textBoxes, tables, images }
 }
 
-function extractSlideBackgroundColor(cSld: XmlElement): string | undefined {
-  const bg = findChild(cSld, 'bg')
-  const bgPr = bg ? findChild(bg, 'bgPr') : undefined
-  return parseSrgbColor(bgPr)
+function walkShapeTree(
+  container: XmlElement,
+  ctx: WalkShapeTreeContext,
+  groupFrames: readonly GroupCoordinateFrame[]
+): void {
+  if (groupFrames.length > MAX_GROUP_DEPTH) {
+    return
+  }
+
+  for (const child of findChildren(container)) {
+    if (child.localName === 'AlternateContent') {
+      for (const unwrapped of unwrapAlternateContent(child)) {
+        processTreeElement(unwrapped, ctx, groupFrames)
+      }
+      continue
+    }
+    processTreeElement(child, ctx, groupFrames)
+  }
 }
 
-function extractXfrmBounds(xfrm: XmlElement | undefined): SlideBounds | undefined {
+function processTreeElement(
+  child: XmlElement,
+  ctx: WalkShapeTreeContext,
+  groupFrames: readonly GroupCoordinateFrame[]
+): void {
+  switch (child.localName) {
+    case 'sp':
+    case 'cxnSp': {
+      const isConnector = child.localName === 'cxnSp'
+      const extracted = extractShapeOrTextBox(child, isConnector, ctx, groupFrames)
+      if (extracted?.kind === 'textBox') {
+        ctx.textBoxes.push(extracted.box)
+      } else if (extracted?.kind === 'decoration') {
+        ctx.decorations.push({
+          decoration: extracted.decoration,
+          blipFill: extracted.blipFill
+        })
+      }
+      break
+    }
+    case 'grpSp': {
+      const frame = extractGroupFrame(child)
+      const nextFrames = frame ? [...groupFrames, frame] : groupFrames
+      walkShapeTree(child, ctx, nextFrames)
+      break
+    }
+    case 'pic': {
+      const picInfo = extractPictureRef(child, ctx, groupFrames)
+      if (picInfo) {
+        ctx.pendingImages.push(picInfo)
+      }
+      break
+    }
+    case 'graphicFrame': {
+      extractGraphicFrame(child, ctx, groupFrames)
+      break
+    }
+    default:
+      break
+  }
+}
+
+function unwrapAlternateContent(node: XmlElement): readonly XmlElement[] {
+  const choices = findChildren(node, 'Choice')
+  const fallback = findChild(node, 'Fallback')
+
+  for (const choice of choices) {
+    const choiceChildren = findChildren(choice)
+    if (choiceChildren.length === 0) continue
+    const requires = (getAttr(choice, 'Requires') ?? '').trim()
+    const tokens = requires.length > 0 ? requires.split(/\s+/) : []
+    if (
+      tokens.length > 0 &&
+      tokens.every((prefix) => SUPPORTED_MC_REQUIRES.has(prefix.toLowerCase()))
+    ) {
+      return flattenAlternateChildren(choiceChildren)
+    }
+  }
+
+  if (fallback) {
+    const fbChildren = findChildren(fallback)
+    if (fbChildren.length > 0) {
+      return flattenAlternateChildren(fbChildren)
+    }
+  }
+
+  for (const choice of choices) {
+    const recognized = flattenAlternateChildren(findChildren(choice)).filter((el) =>
+      RECOGNIZED_TREE_TAGS.has(el.localName)
+    )
+    if (recognized.length > 0) return recognized
+  }
+
+  return []
+}
+
+function flattenAlternateChildren(children: readonly XmlElement[]): readonly XmlElement[] {
+  const out: XmlElement[] = []
+  for (const child of children) {
+    if (child.localName === 'AlternateContent') {
+      for (const nested of unwrapAlternateContent(child)) {
+        out.push(nested)
+      }
+    } else {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+function extractGroupFrame(grpSp: XmlElement): GroupCoordinateFrame | null {
+  const grpSpPr = findChild(grpSp, 'grpSpPr')
+  const xfrm = grpSpPr ? findChild(grpSpPr, 'xfrm') : undefined
+  if (!xfrm) return null
+
+  const raw = parseRawEmuTransform(xfrm)
+  if (!raw || (raw.width <= 0 && raw.height <= 0)) {
+    return null
+  }
+
+  const chOff = findChild(xfrm, 'chOff')
+  const chExt = findChild(xfrm, 'chExt')
+  const chXRaw = chOff ? Number.parseInt(getAttr(chOff, 'x') ?? '', 10) : Number.NaN
+  const chYRaw = chOff ? Number.parseInt(getAttr(chOff, 'y') ?? '', 10) : Number.NaN
+  const chWRaw = chExt ? Number.parseInt(getAttr(chExt, 'cx') ?? '', 10) : Number.NaN
+  const chHRaw = chExt ? Number.parseInt(getAttr(chExt, 'cy') ?? '', 10) : Number.NaN
+
+  return {
+    x: raw.x,
+    y: raw.y,
+    width: raw.width,
+    height: raw.height,
+    chX: Number.isFinite(chXRaw) ? chXRaw : 0,
+    chY: Number.isFinite(chYRaw) ? chYRaw : 0,
+    chWidth: Number.isFinite(chWRaw) && chWRaw > 0 ? chWRaw : raw.width,
+    chHeight: Number.isFinite(chHRaw) && chHRaw > 0 ? chHRaw : raw.height,
+    rotationDeg: raw.rotationDeg,
+    flipH: raw.flipH,
+    flipV: raw.flipV
+  }
+}
+
+function parseRawEmuTransform(xfrm: XmlElement | undefined): RawEmuTransform | undefined {
   if (!xfrm) return undefined
   const off = findChild(xfrm, 'off')
   const ext = findChild(xfrm, 'ext')
@@ -563,75 +1270,285 @@ function extractXfrmBounds(xfrm: XmlElement | undefined): SlideBounds | undefine
     !Number.isFinite(yEmu) ||
     !Number.isFinite(cxEmu) ||
     !Number.isFinite(cyEmu) ||
-    cxEmu <= 0 ||
-    cyEmu <= 0
+    cxEmu < 0 ||
+    cyEmu < 0 ||
+    (cxEmu === 0 && cyEmu === 0)
   ) {
     return undefined
   }
+  const rotRaw = Number.parseInt(getAttr(xfrm, 'rot') ?? '0', 10)
+  const rotationDeg = Number.isFinite(rotRaw) ? Math.round((rotRaw / 60_000) * 100) / 100 : 0
+  const flipH = isTruthyOoxmlBool(getAttr(xfrm, 'flipH'))
+  const flipV = isTruthyOoxmlBool(getAttr(xfrm, 'flipV'))
+
   return {
-    x: Math.round(xEmu / EMU_PER_PIXEL),
-    y: Math.round(yEmu / EMU_PER_PIXEL),
-    width: Math.max(1, Math.round(cxEmu / EMU_PER_PIXEL)),
-    height: Math.max(1, Math.round(cyEmu / EMU_PER_PIXEL))
+    x: xEmu,
+    y: yEmu,
+    width: cxEmu,
+    height: cyEmu,
+    rotationDeg,
+    flipH,
+    flipV
   }
 }
 
-function extractShapeGeometry(sp: XmlElement): {
-  readonly bounds?: SlideBounds
-  readonly fill?: string
-  readonly stroke?: string
-  readonly radiusPx?: number
-} {
-  const spPr = findChild(sp, 'spPr')
-  if (!spPr) return {}
+function applyGroupFrames(
+  raw: RawEmuTransform | undefined,
+  groupFrames: readonly GroupCoordinateFrame[]
+): RawEmuTransform | undefined {
+  if (!raw) return undefined
+  if (groupFrames.length === 0) return raw
 
-  const bounds = extractXfrmBounds(findChild(spPr, 'xfrm'))
-  const fill = parseSrgbColor(spPr)
-  const ln = findChild(spPr, 'ln')
-  const stroke = parseSrgbColor(ln)
+  let x = raw.x
+  let y = raw.y
+  let width = raw.width
+  let height = raw.height
+  let rotationDeg = raw.rotationDeg
+  let flipH = raw.flipH
+  let flipV = raw.flipV
 
-  const prstGeom = findChild(spPr, 'prstGeom')
-  const prst = prstGeom ? getAttr(prstGeom, 'prst') : undefined
-  const radiusPx =
-    prst === 'roundRect' ? 10 : prst === 'ellipse' ? 999 : prst === 'rect' ? 0 : undefined
+  for (let i = groupFrames.length - 1; i >= 0; i -= 1) {
+    const frame = groupFrames[i]
+    if (!frame || frame.width <= 0 || frame.height <= 0) continue
+    const sx = frame.chWidth > 0 ? frame.width / frame.chWidth : 1
+    const sy = frame.chHeight > 0 ? frame.height / frame.chHeight : 1
 
-  return { bounds, fill, stroke, radiusPx }
+    x = frame.x + (x - frame.chX) * sx
+    y = frame.y + (y - frame.chY) * sy
+    width *= sx
+    height *= sy
+
+    if (frame.flipH) {
+      x = frame.x + frame.width - (x - frame.x + width)
+      flipH = !flipH
+    }
+    if (frame.flipV) {
+      y = frame.y + frame.height - (y - frame.y + height)
+      flipV = !flipV
+    }
+    if (frame.rotationDeg !== 0) {
+      const gcx = frame.x + frame.width / 2
+      const gcy = frame.y + frame.height / 2
+      const ccx = x + width / 2
+      const ccy = y + height / 2
+      const rad = (frame.rotationDeg * Math.PI) / 180
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      const dx = ccx - gcx
+      const dy = ccy - gcy
+      const rcx = gcx + dx * cos - dy * sin
+      const rcy = gcy + dx * sin + dy * cos
+      x = rcx - width / 2
+      y = rcy - height / 2
+      rotationDeg = Math.round(((rotationDeg + frame.rotationDeg) % 360) * 100) / 100
+    }
+  }
+
+  return { x, y, width, height, rotationDeg, flipH, flipV }
+}
+
+function toSlideBounds(
+  raw: RawEmuTransform | undefined,
+  allowZeroAxis: boolean
+): SlideBounds | undefined {
+  if (!raw) return undefined
+  if (!allowZeroAxis && (raw.width <= 0 || raw.height <= 0)) {
+    return undefined
+  }
+  const width = allowZeroAxis
+    ? Math.max(0, Math.round(raw.width / EMU_PER_PIXEL))
+    : Math.max(1, Math.round(raw.width / EMU_PER_PIXEL))
+  const height = allowZeroAxis
+    ? Math.max(0, Math.round(raw.height / EMU_PER_PIXEL))
+    : Math.max(1, Math.round(raw.height / EMU_PER_PIXEL))
+  if (width === 0 && height === 0) {
+    return undefined
+  }
+  return {
+    x: Math.round(raw.x / EMU_PER_PIXEL),
+    y: Math.round(raw.y / EMU_PER_PIXEL),
+    width,
+    height
+  }
+}
+
+function extractPlaceholders(
+  spTree: XmlElement,
+  theme: ParsedTheme,
+  colorMap: Readonly<Record<string, string>>
+): ReadonlyMap<string, PlaceholderDefaults> {
+  const map = new Map<string, PlaceholderDefaults>()
+  for (const sp of findChildren(spTree, 'sp')) {
+    const nvSpPr = findChild(sp, 'nvSpPr')
+    const nvPr = nvSpPr ? findChild(nvSpPr, 'nvPr') : undefined
+    const ph = nvPr ? findChild(nvPr, 'ph') : undefined
+    if (!ph) continue
+
+    const spPr = findChild(sp, 'spPr')
+    const transform = parseRawEmuTransform(spPr ? findChild(spPr, 'xfrm') : undefined)
+    const txBody = findChild(sp, 'txBody')
+    const lstStyle = txBody ? findChild(txBody, 'lstStyle') : undefined
+    const lvl1 = lstStyle ? findChild(lstStyle, 'lvl1pPr') : undefined
+    const defRPr = lvl1 ? findChild(lvl1, 'defRPr') : undefined
+
+    const szRaw = defRPr ? Number.parseInt(getAttr(defRPr, 'sz') ?? '', 10) : Number.NaN
+    const defaultFontSizePx =
+      Number.isFinite(szRaw) && szRaw > 0 ? Math.round((szRaw / 100) * (96 / 72)) : undefined
+    const fill = resolveContainerFill(defRPr, theme, colorMap)
+    const defaultColor = fill?.kind === 'solid' ? fill.color : undefined
+    const defaultAlign = parseParagraphAlign(lvl1 ? getAttr(lvl1, 'algn') : undefined)
+    const defaultBold = parseOptionalOoxmlBool(defRPr, 'b')
+
+    const entry: PlaceholderDefaults = {
+      ...(transform ? { transform } : {}),
+      ...(defaultFontSizePx !== undefined ? { defaultFontSizePx } : {}),
+      ...(defaultColor !== undefined ? { defaultColor } : {}),
+      ...(defaultAlign !== undefined ? { defaultAlign } : {}),
+      ...(defaultBold !== undefined ? { defaultBold } : {})
+    }
+
+    for (const key of buildPlaceholderKeys(ph)) {
+      if (!map.has(key)) {
+        map.set(key, entry)
+      }
+    }
+  }
+  return map
+}
+
+function buildPlaceholderKeys(ph: XmlElement): readonly string[] {
+  const type = (getAttr(ph, 'type') ?? '').trim().toLowerCase()
+  const idx = (getAttr(ph, 'idx') ?? '').trim().toLowerCase()
+  const keys: string[] = []
+  if (type.length > 0 && idx.length > 0) keys.push(`${type}:${idx}`)
+  if (idx.length > 0) keys.push(`idx:${idx}`)
+  if (type.length > 0) keys.push(`type:${type}`)
+  return keys
+}
+
+function lookupPlaceholderDefaults(
+  ph: XmlElement | undefined,
+  primary?: ReadonlyMap<string, PlaceholderDefaults>,
+  fallback?: ReadonlyMap<string, PlaceholderDefaults>
+): PlaceholderDefaults | undefined {
+  if (!ph) return undefined
+  const keys = buildPlaceholderKeys(ph)
+  if (keys.length === 0) return undefined
+  for (const key of keys) {
+    const hit = primary?.get(key)
+    if (hit?.transform) return hit
+  }
+  for (const key of keys) {
+    const hit = fallback?.get(key)
+    if (hit?.transform) return hit
+  }
+  for (const key of keys) {
+    const hit = primary?.get(key) ?? fallback?.get(key)
+    if (hit) return hit
+  }
+  return undefined
 }
 
 function extractShapeOrTextBox(
   sp: XmlElement,
-  textOrder: number,
-  decorOrder: number
+  isConnector: boolean,
+  ctx: WalkShapeTreeContext,
+  groupFrames: readonly GroupCoordinateFrame[]
 ):
   | { readonly kind: 'textBox'; readonly box: SlideTextBox }
-  | { readonly kind: 'decoration'; readonly decoration: SlideDecoration }
+  | {
+      readonly kind: 'decoration'
+      readonly decoration: SlideDecoration
+      readonly blipFill?: { readonly rId: string; readonly mode: 'stretch' | 'tile' }
+    }
   | null {
-  const nvSpPr = findChild(sp, 'nvSpPr')
-  const nvPr = nvSpPr ? findChild(nvSpPr, 'nvPr') : undefined
+  const nvContainer = findChild(sp, isConnector ? 'nvCxnSpPr' : 'nvSpPr')
+  const nvPr = nvContainer ? findChild(nvContainer, 'nvPr') : undefined
   const ph = nvPr ? findChild(nvPr, 'ph') : undefined
-  const phType = (ph ? getAttr(ph, 'type') : undefined)?.toLowerCase() ?? ''
+  if (ctx.skipPlaceholders && ph) {
+    return null
+  }
 
-  // Skip slide number / footer / date placeholders unless they contain meaningful user copy.
+  const phType = (ph ? getAttr(ph, 'type') : undefined)?.toLowerCase() ?? ''
   if (phType === 'sldnum') {
     return null
   }
 
-  const geom = extractShapeGeometry(sp)
-  const cNvPr = nvSpPr ? findChild(nvSpPr, 'cNvPr') : undefined
+  const phDefaults = lookupPlaceholderDefaults(ph, ctx.placeholders, ctx.fallbackPlaceholders)
+  const spPr = findChild(sp, 'spPr')
+  const rawLocal = parseRawEmuTransform(spPr ? findChild(spPr, 'xfrm') : undefined)
+  const rawTransform = applyGroupFrames(rawLocal ?? phDefaults?.transform, groupFrames)
+
+  const prstGeom = spPr ? findChild(spPr, 'prstGeom') : undefined
+  const prst = prstGeom ? getAttr(prstGeom, 'prst') : undefined
+  const presetGeometry = prst ?? (isConnector ? 'line' : undefined)
+  const isLine = isConnector || presetGeometry === 'line' || presetGeometry === 'straightConnector1'
+  const bounds = toSlideBounds(rawTransform, isLine)
+
+  const custGeom = spPr ? findChild(spPr, 'custGeom') : undefined
+  const customPaths = custGeom
+    ? parseCustomGeometry(
+        custGeom,
+        rawLocal?.width ?? rawTransform?.width ?? 0,
+        rawLocal?.height ?? rawTransform?.height ?? 0,
+        ctx.customPathBudget
+      )
+    : undefined
+  const hasCustomPaths = Boolean(customPaths && customPaths.length > 0)
+
+  let resolvedFill = resolveContainerFill(spPr, ctx.theme, ctx.colorMap)
+  if (!resolvedFill && !isConnector) {
+    resolvedFill = resolveStyleFillRef(sp, ctx.theme, ctx.colorMap)
+  }
+  const fill = resolvedFill?.kind === 'solid' ? resolvedFill.color : undefined
+  const fillGradient = resolvedFill?.kind === 'gradient' ? resolvedFill.css : undefined
+  const blipFill =
+    resolvedFill?.kind === 'blip' ? { rId: resolvedFill.rId, mode: resolvedFill.mode } : undefined
+
+  const resolvedStroke = resolveShapeStroke(spPr, sp, ctx.theme, ctx.colorMap, isConnector)
+  const stroke = resolvedStroke?.color
+  const strokeWidthPx =
+    resolvedStroke && resolvedStroke.widthPx !== 1 ? resolvedStroke.widthPx : undefined
+  const strokeDash =
+    resolvedStroke && resolvedStroke.dash !== 'solid' ? resolvedStroke.dash : undefined
+
+  const radiusPx = deriveRadiusPx(presetGeometry)
+  const rotationDeg =
+    rawTransform && rawTransform.rotationDeg !== 0 ? rawTransform.rotationDeg : undefined
+  const flipH = rawTransform?.flipH ? true : undefined
+  const flipV = rawTransform?.flipV ? true : undefined
+
+  const cNvPr = nvContainer ? findChild(nvContainer, 'cNvPr') : undefined
   const rawId = cNvPr ? getAttr(cNvPr, 'id') : undefined
 
   const txBody = findChild(sp, 'txBody')
-  if (!txBody) {
-    if (geom.bounds && (geom.fill || geom.stroke)) {
+  const paragraphs = txBody ? extractParagraphs(txBody, ctx.theme, ctx.colorMap, phDefaults) : []
+
+  if (paragraphs.length === 0) {
+    const hasVisual = Boolean(fill || fillGradient || blipFill || stroke)
+    if (bounds && hasVisual) {
+      const zOrder = ctx.zCounter.next
+      ctx.zCounter.next += 1
+      const decorOrder = ctx.decorations.length + 1
       return {
         kind: 'decoration',
         decoration: {
           id: rawId ? `dec-${rawId}-${decorOrder}` : `dec-${decorOrder}`,
-          bounds: geom.bounds,
-          fill: geom.fill,
-          stroke: geom.stroke,
-          radiusPx: geom.radiusPx
-        }
+          bounds,
+          ...(fill ? { fill } : {}),
+          ...(fillGradient ? { fillGradient } : {}),
+          ...(stroke ? { stroke } : {}),
+          ...(strokeWidthPx !== undefined ? { strokeWidthPx } : {}),
+          ...(strokeDash ? { strokeDash } : {}),
+          ...(radiusPx !== undefined ? { radiusPx } : {}),
+          ...(presetGeometry ? { presetGeometry } : {}),
+          ...(hasCustomPaths ? { customPaths } : {}),
+          ...(rotationDeg !== undefined ? { rotationDeg } : {}),
+          ...(flipH ? { flipH } : {}),
+          ...(flipV ? { flipV } : {}),
+          zOrder
+        },
+        ...(blipFill ? { blipFill } : {})
       }
     }
     return null
@@ -644,20 +1561,61 @@ function extractShapeOrTextBox(
     kind = 'subtitle'
   }
 
+  const bodyPr = txBody ? findChild(txBody, 'bodyPr') : undefined
+  const verticalAlign = parseVerticalAlign(bodyPr ? getAttr(bodyPr, 'anchor') : undefined)
+  const zOrder = ctx.zCounter.next
+  ctx.zCounter.next += 1
+  const textOrder = ctx.textBoxes.length + 1
+
+  return {
+    kind: 'textBox',
+    box: {
+      id: rawId ? `tx-${rawId}-${textOrder}` : `tx-${textOrder}`,
+      kind,
+      paragraphs,
+      ...(bounds ? { bounds } : {}),
+      ...(fill ? { fill } : {}),
+      ...(fillGradient ? { fillGradient } : {}),
+      ...(stroke ? { stroke } : {}),
+      ...(strokeWidthPx !== undefined ? { strokeWidthPx } : {}),
+      ...(strokeDash ? { strokeDash } : {}),
+      ...(radiusPx !== undefined ? { radiusPx } : {}),
+      ...(presetGeometry ? { presetGeometry } : {}),
+      ...(hasCustomPaths ? { customPaths } : {}),
+      ...(rotationDeg !== undefined ? { rotationDeg } : {}),
+      ...(flipH ? { flipH } : {}),
+      ...(flipV ? { flipV } : {}),
+      ...(verticalAlign ? { verticalAlign } : {}),
+      zOrder
+    }
+  }
+}
+
+function extractParagraphs(
+  txBody: XmlElement,
+  theme: ParsedTheme,
+  colorMap: Readonly<Record<string, string>>,
+  phDefaults?: PlaceholderDefaults
+): SlideParagraph[] {
+  const lstStyle = findChild(txBody, 'lstStyle')
   const paragraphs: SlideParagraph[] = []
+
   for (const pEl of findChildren(txBody, 'p')) {
     const pPr = findChild(pEl, 'pPr')
     const levelRaw = pPr ? getAttr(pPr, 'lvl') : undefined
-    const level = levelRaw !== undefined ? Number.parseInt(levelRaw, 10) : undefined
-    const algnRaw = pPr ? getAttr(pPr, 'algn') : undefined
-    const align: SlideParagraph['align'] =
-      algnRaw === 'ctr'
-        ? 'center'
-        : algnRaw === 'r'
-          ? 'right'
-          : algnRaw === 'l'
-            ? 'left'
-            : undefined
+    const parsedLevel = levelRaw !== undefined ? Number.parseInt(levelRaw, 10) : Number.NaN
+    const level = Number.isFinite(parsedLevel) ? parsedLevel : undefined
+    const lvlIndex = level !== undefined && level >= 0 && level <= 8 ? level + 1 : 1
+    const lvlStyle = lstStyle ? findChild(lstStyle, `lvl${lvlIndex}pPr`) : undefined
+    const defRPr =
+      (pPr ? findChild(pPr, 'defRPr') : undefined) ??
+      (lvlStyle ? findChild(lvlStyle, 'defRPr') : undefined)
+
+    const align =
+      parseParagraphAlign(pPr ? getAttr(pPr, 'algn') : undefined) ??
+      parseParagraphAlign(lvlStyle ? getAttr(lvlStyle, 'algn') : undefined) ??
+      phDefaults?.defaultAlign
+
     const hasBuNone = pPr ? Boolean(findChild(pPr, 'buNone')) : false
     const hasExplicitBullet = pPr
       ? Boolean(findChild(pPr, 'buChar') || findChild(pPr, 'buAutoNum'))
@@ -670,15 +1628,32 @@ function extractShapeOrTextBox(
         const tEl = findChild(node, 't')
         const text = tEl ? getTextContent(tEl) : ''
         if (text.length === 0) continue
+
         const rPr = findChild(node, 'rPr')
-        const bold = rPr ? isTruthyOoxmlBool(getAttr(rPr, 'b')) : false
-        const italic = rPr ? isTruthyOoxmlBool(getAttr(rPr, 'i')) : false
-        const uAttr = rPr ? getAttr(rPr, 'u') : undefined
+        const bold =
+          parseOptionalOoxmlBool(rPr, 'b') ??
+          parseOptionalOoxmlBool(defRPr, 'b') ??
+          phDefaults?.defaultBold ??
+          false
+        const italic =
+          parseOptionalOoxmlBool(rPr, 'i') ?? parseOptionalOoxmlBool(defRPr, 'i') ?? false
+        const uAttr =
+          (rPr ? getAttr(rPr, 'u') : undefined) ?? (defRPr ? getAttr(defRPr, 'u') : undefined)
         const underline = Boolean(uAttr && uAttr !== 'none')
-        const szRaw = rPr ? Number.parseInt(getAttr(rPr, 'sz') ?? '', 10) : Number.NaN
+
+        const szStr =
+          (rPr ? getAttr(rPr, 'sz') : undefined) ?? (defRPr ? getAttr(defRPr, 'sz') : undefined)
+        const szRaw = szStr !== undefined ? Number.parseInt(szStr, 10) : Number.NaN
         const fontSizePx =
-          Number.isFinite(szRaw) && szRaw > 0 ? Math.round((szRaw / 100) * (96 / 72)) : undefined
-        const color = parseSrgbColor(rPr)
+          Number.isFinite(szRaw) && szRaw > 0
+            ? Math.round((szRaw / 100) * (96 / 72))
+            : phDefaults?.defaultFontSizePx
+
+        const runFill =
+          resolveContainerFill(rPr, theme, colorMap) ??
+          resolveContainerFill(defRPr, theme, colorMap)
+        const color = runFill?.kind === 'solid' ? runFill.color : phDefaults?.defaultColor
+
         runs.push({
           text,
           bold: bold || undefined,
@@ -697,46 +1672,28 @@ function extractShapeOrTextBox(
       paragraphs.push({
         runs,
         text: joined,
-        level: Number.isFinite(level) ? level : undefined,
+        level,
         bullet: bullet || undefined,
         align
       })
     }
   }
 
-  if (paragraphs.length === 0) {
-    if (geom.bounds && (geom.fill || geom.stroke)) {
-      return {
-        kind: 'decoration',
-        decoration: {
-          id: rawId ? `dec-${rawId}-${decorOrder}` : `dec-${decorOrder}`,
-          bounds: geom.bounds,
-          fill: geom.fill,
-          stroke: geom.stroke,
-          radiusPx: geom.radiusPx
-        }
-      }
-    }
-    return null
-  }
-
-  return {
-    kind: 'textBox',
-    box: {
-      id: rawId ? `tx-${rawId}-${textOrder}` : `tx-${textOrder}`,
-      kind,
-      paragraphs,
-      bounds: geom.bounds,
-      fill: geom.fill,
-      stroke: geom.stroke,
-      radiusPx: geom.radiusPx
-    }
-  }
+  return paragraphs
 }
 
 function extractPictureRef(
-  pic: XmlElement
-): { readonly rId: string; readonly alt?: string; readonly bounds?: SlideBounds } | null {
+  pic: XmlElement,
+  ctx: WalkShapeTreeContext,
+  groupFrames: readonly GroupCoordinateFrame[]
+): PendingImageRef | null {
+  const nvPicPr = findChild(pic, 'nvPicPr')
+  const nvPr = nvPicPr ? findChild(nvPicPr, 'nvPr') : undefined
+  const ph = nvPr ? findChild(nvPr, 'ph') : undefined
+  if (ctx.skipPlaceholders && ph) {
+    return null
+  }
+
   const blipFill = findChild(pic, 'blipFill')
   const blip = blipFill ? findChild(blipFill, 'blip') : findDescendants(pic, 'blip')[0]
   if (!blip) {
@@ -747,37 +1704,59 @@ function extractPictureRef(
     return null
   }
 
-  const nvPicPr = findChild(pic, 'nvPicPr')
   const cNvPr = nvPicPr ? findChild(nvPicPr, 'cNvPr') : undefined
   const descr = cNvPr ? getAttr(cNvPr, 'descr') : undefined
   const name = cNvPr ? getAttr(cNvPr, 'name') : undefined
+
+  const phDefaults = lookupPlaceholderDefaults(ph, ctx.placeholders, ctx.fallbackPlaceholders)
   const spPr = findChild(pic, 'spPr')
-  const bounds = spPr ? extractXfrmBounds(findChild(spPr, 'xfrm')) : undefined
+  const rawLocal = parseRawEmuTransform(spPr ? findChild(spPr, 'xfrm') : undefined)
+  const rawTransform = applyGroupFrames(rawLocal ?? phDefaults?.transform, groupFrames)
+  const bounds = toSlideBounds(rawTransform, false)
+
+  const zOrder = ctx.zCounter.next
+  ctx.zCounter.next += 1
 
   return {
     rId,
     alt: descr?.trim() || name?.trim() || undefined,
-    bounds
+    bounds,
+    rotationDeg:
+      rawTransform && rawTransform.rotationDeg !== 0 ? rawTransform.rotationDeg : undefined,
+    flipH: rawTransform?.flipH ? true : undefined,
+    flipV: rawTransform?.flipV ? true : undefined,
+    zOrder
   }
 }
 
 function extractGraphicFrame(
   frame: XmlElement,
-  tables: SlideTable[],
-  unsupportedSet: Set<string>
+  ctx: WalkShapeTreeContext,
+  groupFrames: readonly GroupCoordinateFrame[]
 ): void {
+  const nvGraphicFramePr = findChild(frame, 'nvGraphicFramePr')
+  const nvPr = nvGraphicFramePr ? findChild(nvGraphicFramePr, 'nvPr') : undefined
+  const ph = nvPr ? findChild(nvPr, 'ph') : undefined
+  if (ctx.skipPlaceholders && ph) {
+    return
+  }
+
   const graphic = findChild(frame, 'graphic')
   const graphicData = graphic ? findChild(graphic, 'graphicData') : undefined
   const uri = graphicData ? (getAttr(graphicData, 'uri') ?? '') : ''
 
   if (/diagram/i.test(uri) || findDescendants(frame, 'relIds').length > 0) {
-    unsupportedSet.add('SmartArt')
+    ctx.unsupportedSet.add('SmartArt')
   }
   if (/chart/i.test(uri) || findDescendants(frame, 'chart').length > 0) {
-    unsupportedSet.add('Charts')
+    ctx.unsupportedSet.add('Charts')
   }
 
-  const frameBounds = extractXfrmBounds(findChild(frame, 'xfrm'))
+  const phDefaults = lookupPlaceholderDefaults(ph, ctx.placeholders, ctx.fallbackPlaceholders)
+  const rawLocal = parseRawEmuTransform(findChild(frame, 'xfrm'))
+  const rawTransform = applyGroupFrames(rawLocal ?? phDefaults?.transform, groupFrames)
+  const frameBounds = toSlideBounds(rawTransform, false)
+
   const tblElements = findDescendants(frame, 'tbl')
   for (const tbl of tblElements) {
     const rows: SlideTableCell[][] = []
@@ -802,13 +1781,27 @@ function extractGraphicFrame(
     }
 
     if (rows.length > 0) {
-      tables.push({
-        id: `tbl-${tables.length + 1}`,
+      const zOrder = ctx.zCounter.next
+      ctx.zCounter.next += 1
+      ctx.tables.push({
+        id: `tbl-${ctx.tables.length + 1}`,
         rows,
-        bounds: frameBounds
+        bounds: frameBounds,
+        zOrder
       })
     }
   }
+}
+
+async function loadSpeakerNotes(notesPath: string, archiveCtx: ArchiveContext): Promise<string> {
+  const cacheKey = notesPath.toLowerCase()
+  const cached = archiveCtx.notesCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
+  const notesXmlStr = await archiveCtx.readTextEntry(notesPath)
+  const notes = notesXmlStr !== null ? extractSpeakerNotes(parseXml(notesXmlStr)) : ''
+  archiveCtx.notesCache.set(cacheKey, notes)
+  return notes
 }
 
 function extractSpeakerNotes(notesDoc: XmlElement): string {
@@ -842,6 +1835,61 @@ function extractSpeakerNotes(notesDoc: XmlElement): string {
   }
 
   return lines.join('\n')
+}
+
+function deriveRadiusPx(prst: string | undefined): number | undefined {
+  switch (prst) {
+    case 'roundRect':
+    case 'round1Rect':
+    case 'round2SameRect':
+    case 'snip1Rect':
+    case 'snip2SameRect':
+      return 10
+    case 'ellipse':
+      return 999
+    case 'rect':
+      return 0
+    default:
+      return undefined
+  }
+}
+
+function parseParagraphAlign(raw: string | undefined): SlideParagraph['align'] {
+  switch (raw) {
+    case 'ctr':
+      return 'center'
+    case 'r':
+      return 'right'
+    case 'l':
+      return 'left'
+    default:
+      return undefined
+  }
+}
+
+function parseVerticalAlign(raw: string | undefined): SlideTextBox['verticalAlign'] {
+  switch (raw) {
+    case 'ctr':
+      return 'middle'
+    case 'b':
+      return 'bottom'
+    case 't':
+      return 'top'
+    default:
+      return undefined
+  }
+}
+
+function findRelByTypeSuffix(
+  rels: ReadonlyMap<string, OoxmlRelationship>,
+  suffixLower: string
+): OoxmlRelationship | undefined {
+  for (const rel of rels.values()) {
+    if (rel.type.toLowerCase().endsWith(suffixLower)) {
+      return rel
+    }
+  }
+  return undefined
 }
 
 function parseRelationships(relsXml: string, baseDir: string): Map<string, OoxmlRelationship> {
@@ -1027,6 +2075,20 @@ function inferImageMimeType(filename: string): string {
 
 function isTruthyOoxmlBool(value: string | undefined): boolean {
   return value === '1' || value === 'true'
+}
+
+function parseOptionalOoxmlBool(
+  element: XmlElement | undefined,
+  attr: string
+): boolean | undefined {
+  if (!element) return undefined
+  const val = getAttr(element, attr)
+  if (val === undefined) return undefined
+  return val === '1' || val === 'true'
+}
+
+function isOoxmlEnabled(value: string | undefined): boolean {
+  return value !== '0' && value !== 'false'
 }
 
 function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {

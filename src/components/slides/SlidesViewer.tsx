@@ -13,6 +13,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -46,6 +48,11 @@ import {
   parsePptx,
   type ParsedPresentation,
   type ParsedSlide,
+  type SlideBounds,
+  type SlideCustomPath,
+  type SlideDecoration,
+  type SlideImage,
+  type SlideTable,
   type SlideTextBox
 } from './parser.js'
 
@@ -178,6 +185,8 @@ export function SlidesViewer({
   )
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 /**
  * Internal PPTX document view rendered inside FileViewer (used by both SlidesViewer and slidesViewerPlugin).
  */
@@ -269,12 +278,32 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         if (!active || controller.signal.aborted) return
 
         const urlsMap = new Map<string, string>()
-        for (const slide of deck.slides) {
-          for (const img of slide.images) {
-            const blob = new Blob([copyToArrayBuffer(img.bytes)], { type: img.mimeType })
-            const url = URL.createObjectURL(blob)
+        const bytesToUrl = new Map<Uint8Array, string>()
+        const registerImageBlob = (id: string, bytesData: Uint8Array, mimeType: string) => {
+          let url = bytesToUrl.get(bytesData)
+          if (!url) {
+            const blob = new Blob([copyToArrayBuffer(bytesData)], { type: mimeType })
+            url = URL.createObjectURL(blob)
             createdUrls.push(url)
-            urlsMap.set(img.id, url)
+            bytesToUrl.set(bytesData, url)
+          }
+          urlsMap.set(id, url)
+        }
+        for (const slide of deck.slides) {
+          if (slide.backgroundImage) {
+            registerImageBlob(
+              slide.backgroundImage.id,
+              slide.backgroundImage.bytes,
+              slide.backgroundImage.mimeType
+            )
+          }
+          for (const dec of slide.decorations ?? []) {
+            if (dec.imageId && dec.imageBytes && dec.imageMimeType) {
+              registerImageBlob(dec.imageId, dec.imageBytes, dec.imageMimeType)
+            }
+          }
+          for (const img of slide.images) {
+            registerImageBlob(img.id, img.bytes, img.mimeType)
           }
         }
 
@@ -438,7 +467,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   }, [deck])
 
   const deckAspectRatio = deck?.aspectRatio ?? 16 / 9
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (gridView || !deck || totalSlides === 0) {
       return
     }
@@ -1082,6 +1111,7 @@ function SlideCanvas({
           imageUrls={imageUrls}
           findQuery={findQuery}
           findCaseSensitive={findCaseSensitive}
+          explicitWidth={canvasWidth}
           fallbackWidth={canvasWidth ?? 760}
           interactive
           unstyled={unstyled}
@@ -1178,6 +1208,7 @@ interface SpatialSlideSurfaceProps {
   readonly imageUrls: ReadonlyMap<string, string>
   readonly findQuery: string
   readonly findCaseSensitive: boolean
+  readonly explicitWidth?: number
   readonly fallbackWidth: number
   readonly interactive: boolean
   readonly unstyled: boolean
@@ -1190,14 +1221,19 @@ function SpatialSlideSurface({
   imageUrls,
   findQuery,
   findCaseSensitive,
+  explicitWidth,
   fallbackWidth,
   interactive,
   unstyled
 }: SpatialSlideSurfaceProps): ReactNode {
+  const svgIdPrefix = useId().replace(/:/g, '')
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const [measuredWidth, setMeasuredWidth] = useState(fallbackWidth)
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
+    if (explicitWidth !== undefined && explicitWidth > 0) {
+      return
+    }
     const node = viewportRef.current
     if (!node) return
     const sync = () => {
@@ -1212,11 +1248,14 @@ function SpatialSlideSurface({
     return () => {
       observer.disconnect()
     }
-  }, [])
+  }, [explicitWidth])
 
-  const scale = slideWidthPx > 0 ? measuredWidth / slideWidthPx : 1
+  const effectiveWidth =
+    explicitWidth !== undefined && explicitWidth > 0 ? explicitWidth : measuredWidth
+  const scale = slideWidthPx > 0 ? effectiveWidth / slideWidthPx : 1
   const surfaceBg = slide.backgroundColor ?? '#FFFFFF'
-  const surfaceInk = getContrastInkColor(surfaceBg)
+  const surfaceInk = getContrastInkColor(surfaceBg, slide.backgroundGradient)
+  const bgImgSrc = slide.backgroundImage ? imageUrls.get(slide.backgroundImage.id) : undefined
 
   const boundedTextBoxes = slide.textBoxes.filter((box) => box.bounds !== undefined)
   const unboundedTextBoxes = slide.textBoxes.filter((box) => box.bounds === undefined)
@@ -1224,6 +1263,13 @@ function SpatialSlideSurface({
   const unboundedImages = slide.images.filter((img) => img.bounds === undefined)
   const boundedTables = slide.tables.filter((tbl) => tbl.bounds !== undefined)
   const unboundedTables = slide.tables.filter((tbl) => tbl.bounds === undefined)
+
+  const spatialLayers = buildOrderedSpatialLayers(
+    slide.decorations ?? [],
+    boundedImages,
+    boundedTextBoxes,
+    boundedTables
+  )
 
   const hasFallbackFlow =
     unboundedTextBoxes.length > 0 || unboundedImages.length > 0 || unboundedTables.length > 0
@@ -1265,131 +1311,210 @@ function SpatialSlideSurface({
           height: `${slideHeightPx}px`,
           transform: `scale(${scale})`,
           backgroundColor: surfaceBg,
+          backgroundImage: slide.backgroundGradient,
           color: surfaceInk,
           pointerEvents: interactive ? 'auto' : 'none',
           userSelect: interactive ? 'text' : 'none'
         }}
       >
-        {slide.decorations?.map((dec) => (
-          <div
-            key={dec.id}
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: `${dec.bounds.x}px`,
-              top: `${dec.bounds.y}px`,
-              width: `${dec.bounds.width}px`,
-              height: `${dec.bounds.height}px`,
-              backgroundColor: dec.fill,
-              border: dec.stroke ? `1px solid ${dec.stroke}` : undefined,
-              borderRadius: dec.radiusPx !== undefined ? `${dec.radiusPx}px` : undefined
-            }}
-          />
-        ))}
-        {boundedImages.map((img) => {
-          if (!img.bounds) return null
-          const src = imageUrls.get(img.id)
-          if (!src) return null
-          return (
-            <img
-              key={img.id}
-              src={src}
-              alt={img.alt ?? img.name}
-              draggable={false}
-              className={cx(!unstyled && 'kumi-slides-spatial-image') || undefined}
+        {bgImgSrc && slide.backgroundImage ? (
+          slide.backgroundImage.mode === 'tile' ? (
+            <div
+              aria-hidden="true"
+              data-slot="slides-bg-image"
+              className={cx(!unstyled && 'kumi-slides-bg-tile') || undefined}
               style={{
-                left: `${img.bounds.x}px`,
-                top: `${img.bounds.y}px`,
-                width: `${img.bounds.width}px`,
-                height: `${img.bounds.height}px`
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                backgroundImage: `url("${bgImgSrc}")`,
+                backgroundRepeat: 'repeat',
+                backgroundSize: 'auto'
               }}
             />
+          ) : (
+            <img
+              src={bgImgSrc}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              data-slot="slides-bg-image"
+              className={cx(!unstyled && 'kumi-slides-bg-image') || undefined}
+              style={
+                unstyled
+                  ? {
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'fill',
+                      pointerEvents: 'none',
+                      userSelect: 'none'
+                    }
+                  : undefined
+              }
+            />
           )
-        })}
-        {boundedTextBoxes.map((box) => {
-          if (!box.bounds) return null
-          return (
-            <div
-              key={box.id}
-              className={cx(!unstyled && 'kumi-slides-spatial-box') || undefined}
-              style={{
-                left: `${box.bounds.x}px`,
-                top: `${box.bounds.y}px`,
-                width: `${box.bounds.width}px`,
-                height: `${box.bounds.height}px`,
-                backgroundColor: box.fill,
-                color: box.fill ? getContrastInkColor(box.fill) : undefined,
-                border: box.stroke ? `1px solid ${box.stroke}` : undefined,
-                borderRadius: box.radiusPx !== undefined ? `${box.radiusPx}px` : undefined
-              }}
-            >
-              {box.paragraphs.map((para, idx) => (
-                <p
-                  key={`${box.id}-sp-${idx}`}
-                  data-bullet={para.bullet ? '' : undefined}
-                  className={
-                    cx(
-                      !unstyled && 'kumi-slides-spatial-paragraph',
-                      !unstyled && para.bullet && 'kumi-slides-spatial-paragraph-bullet'
-                    ) || undefined
-                  }
+        ) : null}
+
+        {spatialLayers.map((layer, layerIdx) => {
+          switch (layer.kind) {
+            case 'decoration':
+              return (
+                <SpatialDecorationView
+                  key={layer.item.id}
+                  decoration={layer.item}
+                  imageUrl={layer.item.imageId ? imageUrls.get(layer.item.imageId) : undefined}
+                  svgIdPrefix={`${svgIdPrefix}-d${layerIdx}`}
+                  unstyled={unstyled}
+                />
+              )
+            case 'image': {
+              const img = layer.item
+              if (!img.bounds) return null
+              const src = imageUrls.get(img.id)
+              if (!src) return null
+              const imgTransform = buildElementTransform(img.rotationDeg, img.flipH, img.flipV)
+              return (
+                <img
+                  key={img.id}
+                  src={src}
+                  alt={img.alt ?? img.name}
+                  draggable={false}
+                  className={cx(!unstyled && 'kumi-slides-spatial-image') || undefined}
                   style={{
-                    textAlign: para.align,
-                    paddingInlineStart: para.level ? `${para.level * 18}px` : undefined
+                    position: unstyled ? 'absolute' : undefined,
+                    display: unstyled ? 'block' : undefined,
+                    left: `${img.bounds.x}px`,
+                    top: `${img.bounds.y}px`,
+                    width: `${img.bounds.width}px`,
+                    height: `${img.bounds.height}px`,
+                    transform: imgTransform,
+                    transformOrigin: imgTransform ? 'center center' : undefined
+                  }}
+                />
+              )
+            }
+            case 'textBox': {
+              const box = layer.item
+              if (!box.bounds) return null
+              const hasCustomPaths = Boolean(box.customPaths && box.customPaths.length > 0)
+              const boxTransform = buildElementTransform(box.rotationDeg, box.flipH, box.flipV)
+              const borderRadius = resolveShapeBorderRadius(box.presetGeometry, box.radiusPx)
+              const justifyContent =
+                box.verticalAlign === 'middle'
+                  ? 'center'
+                  : box.verticalAlign === 'bottom'
+                    ? 'flex-end'
+                    : 'flex-start'
+              return (
+                <div
+                  key={box.id}
+                  className={cx(!unstyled && 'kumi-slides-spatial-box') || undefined}
+                  style={{
+                    position: unstyled ? 'absolute' : undefined,
+                    left: `${box.bounds.x}px`,
+                    top: `${box.bounds.y}px`,
+                    width: `${box.bounds.width}px`,
+                    height: `${box.bounds.height}px`,
+                    justifyContent,
+                    backgroundColor: hasCustomPaths ? undefined : box.fill,
+                    backgroundImage: hasCustomPaths ? undefined : box.fillGradient,
+                    color: box.fill ? getContrastInkColor(box.fill) : undefined,
+                    border:
+                      !hasCustomPaths && box.stroke
+                        ? `${box.strokeWidthPx ?? 1}px ${resolveStrokeCssStyle(box.strokeDash)} ${box.stroke}`
+                        : undefined,
+                    borderRadius: hasCustomPaths ? undefined : borderRadius,
+                    transform: boxTransform,
+                    transformOrigin: boxTransform ? 'center center' : undefined
                   }}
                 >
-                  {para.bullet ? (
-                    <span
-                      aria-hidden="true"
-                      className={cx(!unstyled && 'kumi-slides-bullet-dot') || undefined}
-                    >
-                      •
-                    </span>
+                  {hasCustomPaths && box.customPaths ? (
+                    <CustomPathsSvg
+                      paths={box.customPaths}
+                      bounds={box.bounds}
+                      fill={box.fill}
+                      fillGradient={box.fillGradient}
+                      stroke={box.stroke}
+                      strokeWidthPx={box.strokeWidthPx}
+                      strokeDash={box.strokeDash}
+                      svgIdPrefix={`${svgIdPrefix}-tb${layerIdx}`}
+                      unstyled={unstyled}
+                    />
                   ) : null}
-                  <span>
-                    {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
-                  </span>
-                </p>
-              ))}
-            </div>
-          )
-        })}
-        {boundedTables.map((table) => {
-          if (!table.bounds) return null
-          return (
-            <div
-              key={table.id}
-              className={cx(!unstyled && 'kumi-slides-spatial-table-box') || undefined}
-              style={{
-                left: `${table.bounds.x}px`,
-                top: `${table.bounds.y}px`,
-                width: `${table.bounds.width}px`,
-                height: `${table.bounds.height}px`
-              }}
-            >
-              <table className={cx(!unstyled && 'kumi-slides-table') || undefined}>
-                <tbody>
-                  {table.rows.map((row, rowIdx) => (
-                    <tr key={`${table.id}-r-${rowIdx}`}>
-                      {row.map((cell, cellIdx) => {
-                        const CellTag = rowIdx === 0 ? 'th' : 'td'
-                        return (
-                          <CellTag key={`${table.id}-r-${rowIdx}-c-${cellIdx}`}>
-                            {renderHighlightedText(
-                              cell.text,
-                              findQuery,
-                              findCaseSensitive,
-                              unstyled
-                            )}
-                          </CellTag>
-                        )
-                      })}
-                    </tr>
+                  {box.paragraphs.map((para, idx) => (
+                    <p
+                      key={`${box.id}-sp-${idx}`}
+                      data-bullet={para.bullet ? '' : undefined}
+                      className={
+                        cx(
+                          !unstyled && 'kumi-slides-spatial-paragraph',
+                          !unstyled && para.bullet && 'kumi-slides-spatial-paragraph-bullet'
+                        ) || undefined
+                      }
+                      style={{
+                        position: hasCustomPaths ? 'relative' : undefined,
+                        textAlign: para.align,
+                        paddingInlineStart: para.level ? `${para.level * 18}px` : undefined
+                      }}
+                    >
+                      {para.bullet ? (
+                        <span
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-slides-bullet-dot') || undefined}
+                        >
+                          •
+                        </span>
+                      ) : null}
+                      <span>
+                        {renderParagraphRuns(para.runs, findQuery, findCaseSensitive, unstyled)}
+                      </span>
+                    </p>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )
+                </div>
+              )
+            }
+            case 'table': {
+              const table = layer.item
+              if (!table.bounds) return null
+              return (
+                <div
+                  key={table.id}
+                  className={cx(!unstyled && 'kumi-slides-spatial-table-box') || undefined}
+                  style={{
+                    position: unstyled ? 'absolute' : undefined,
+                    left: `${table.bounds.x}px`,
+                    top: `${table.bounds.y}px`,
+                    width: `${table.bounds.width}px`,
+                    height: `${table.bounds.height}px`
+                  }}
+                >
+                  <table className={cx(!unstyled && 'kumi-slides-table') || undefined}>
+                    <tbody>
+                      {table.rows.map((row, rowIdx) => (
+                        <tr key={`${table.id}-r-${rowIdx}`}>
+                          {row.map((cell, cellIdx) => {
+                            const CellTag = rowIdx === 0 ? 'th' : 'td'
+                            return (
+                              <CellTag key={`${table.id}-r-${rowIdx}-c-${cellIdx}`}>
+                                {renderHighlightedText(
+                                  cell.text,
+                                  findQuery,
+                                  findCaseSensitive,
+                                  unstyled
+                                )}
+                              </CellTag>
+                            )
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            }
+          }
         })}
         {hasFallbackFlow ? (
           <div
@@ -1481,8 +1606,469 @@ function SpatialSlideSurface({
   )
 }
 
+type OrderedSpatialLayer =
+  | {
+      readonly kind: 'decoration'
+      readonly z: number
+      readonly order: number
+      readonly item: SlideDecoration
+    }
+  | {
+      readonly kind: 'image'
+      readonly z: number
+      readonly order: number
+      readonly item: SlideImage
+    }
+  | {
+      readonly kind: 'textBox'
+      readonly z: number
+      readonly order: number
+      readonly item: SlideTextBox
+    }
+  | {
+      readonly kind: 'table'
+      readonly z: number
+      readonly order: number
+      readonly item: SlideTable
+    }
+
+function buildOrderedSpatialLayers(
+  decorations: readonly SlideDecoration[],
+  images: readonly SlideImage[],
+  textBoxes: readonly SlideTextBox[],
+  tables: readonly SlideTable[]
+): readonly OrderedSpatialLayer[] {
+  const layers: OrderedSpatialLayer[] = []
+  let hasExplicitZ = false
+  let order = 0
+
+  for (const item of decorations) {
+    if (item.zOrder !== undefined) hasExplicitZ = true
+    layers.push({ kind: 'decoration', z: item.zOrder ?? order, order, item })
+    order += 1
+  }
+  for (const item of images) {
+    if (item.zOrder !== undefined) hasExplicitZ = true
+    layers.push({ kind: 'image', z: item.zOrder ?? 100_000 + order, order, item })
+    order += 1
+  }
+  for (const item of textBoxes) {
+    if (item.zOrder !== undefined) hasExplicitZ = true
+    layers.push({ kind: 'textBox', z: item.zOrder ?? 200_000 + order, order, item })
+    order += 1
+  }
+  for (const item of tables) {
+    if (item.zOrder !== undefined) hasExplicitZ = true
+    layers.push({ kind: 'table', z: item.zOrder ?? 300_000 + order, order, item })
+    order += 1
+  }
+
+  if (hasExplicitZ) {
+    layers.sort((a, b) => (a.z !== b.z ? a.z - b.z : a.order - b.order))
+  }
+  return layers
+}
+
+const PRESET_SVG_POLYGONS: Readonly<Record<string, string>> = {
+  triangle: '50,0 100,100 0,100',
+  rtTriangle: '0,0 100,100 0,100',
+  diamond: '50,0 100,50 50,100 0,50',
+  rightArrow: '0,25 65,25 65,0 100,50 65,100 65,75 0,75',
+  leftArrow: '100,25 35,25 35,0 0,50 35,100 35,75 100,75',
+  upArrow: '50,0 100,35 75,35 75,100 25,100 25,35 0,35',
+  downArrow: '25,0 75,0 75,65 100,65 50,100 0,65 25,65',
+  pentagon: '50,0 100,38 81,100 19,100 0,38',
+  hexagon: '25,0 75,0 100,50 75,100 25,100 0,50',
+  chevron: '0,0 75,0 100,50 75,100 0,100 25,50'
+}
+
+interface SpatialDecorationViewProps {
+  readonly decoration: SlideDecoration
+  readonly imageUrl?: string
+  readonly svgIdPrefix: string
+  readonly unstyled: boolean
+}
+
+function SpatialDecorationView({
+  decoration,
+  imageUrl,
+  svgIdPrefix,
+  unstyled
+}: SpatialDecorationViewProps): ReactNode {
+  const { bounds } = decoration
+  const transform = buildElementTransform(
+    decoration.rotationDeg,
+    decoration.flipH,
+    decoration.flipV
+  )
+
+  if (decoration.customPaths && decoration.customPaths.length > 0) {
+    return (
+      <div
+        aria-hidden="true"
+        data-slot="slides-custom-shape"
+        className={cx(!unstyled && 'kumi-slides-decoration') || undefined}
+        style={{
+          position: 'absolute',
+          left: `${bounds.x}px`,
+          top: `${bounds.y}px`,
+          width: `${bounds.width}px`,
+          height: `${bounds.height}px`,
+          pointerEvents: 'none',
+          transform,
+          transformOrigin: transform ? 'center center' : undefined
+        }}
+      >
+        <CustomPathsSvg
+          paths={decoration.customPaths}
+          bounds={bounds}
+          fill={decoration.fill}
+          fillGradient={decoration.fillGradient}
+          imageUrl={imageUrl}
+          imageMode={decoration.imageMode}
+          stroke={decoration.stroke}
+          strokeWidthPx={decoration.strokeWidthPx}
+          strokeDash={decoration.strokeDash}
+          svgIdPrefix={svgIdPrefix}
+          unstyled={unstyled}
+        />
+      </div>
+    )
+  }
+
+  const preset = decoration.presetGeometry
+  if (preset === 'line' || preset === 'straightConnector1') {
+    const strokeW = decoration.strokeWidthPx ?? 1.5
+    const minDim = Math.max(strokeW * 2, 6)
+    const boxW = Math.max(minDim, bounds.width)
+    const boxH = Math.max(minDim, bounds.height)
+    const padX = bounds.width < minDim ? (minDim - bounds.width) / 2 : 0
+    const padY = bounds.height < minDim ? (minDim - bounds.height) / 2 : 0
+    const x1 = padX
+    const y1 = padY
+    const x2 = padX + bounds.width
+    const y2 = padY + bounds.height
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox={`0 0 ${boxW} ${boxH}`}
+        className={cx(!unstyled && 'kumi-slides-custom-svg') || undefined}
+        style={{
+          position: 'absolute',
+          left: `${bounds.x - padX}px`,
+          top: `${bounds.y - padY}px`,
+          width: `${boxW}px`,
+          height: `${boxH}px`,
+          overflow: 'visible',
+          pointerEvents: 'none',
+          transform,
+          transformOrigin: transform ? 'center center' : undefined
+        }}
+      >
+        <line
+          x1={x1}
+          y1={y1}
+          x2={x2}
+          y2={y2}
+          stroke={decoration.stroke ?? decoration.fill ?? 'currentColor'}
+          strokeWidth={strokeW}
+          strokeDasharray={resolveSvgDashArray(decoration.strokeDash, strokeW)}
+        />
+      </svg>
+    )
+  }
+
+  const polygonPoints =
+    preset && Object.hasOwn(PRESET_SVG_POLYGONS, preset) ? PRESET_SVG_POLYGONS[preset] : undefined
+  if (polygonPoints) {
+    const strokeW = decoration.strokeWidthPx ?? 1
+    const scaleFactor = Math.sqrt(
+      (100 / Math.max(1, bounds.width)) * (100 / Math.max(1, bounds.height))
+    )
+    const scaledStroke = strokeW * scaleFactor
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className={cx(!unstyled && 'kumi-slides-custom-svg') || undefined}
+        style={{
+          position: 'absolute',
+          left: `${bounds.x}px`,
+          top: `${bounds.y}px`,
+          width: `${bounds.width}px`,
+          height: `${bounds.height}px`,
+          overflow: 'visible',
+          pointerEvents: 'none',
+          transform,
+          transformOrigin: transform ? 'center center' : undefined
+        }}
+      >
+        <polygon
+          points={polygonPoints}
+          fill={decoration.fill ?? 'none'}
+          stroke={decoration.stroke}
+          strokeWidth={decoration.stroke ? scaledStroke : undefined}
+          strokeDasharray={
+            decoration.stroke ? resolveSvgDashArray(decoration.strokeDash, scaledStroke) : undefined
+          }
+        />
+      </svg>
+    )
+  }
+
+  const borderRadius = resolveShapeBorderRadius(preset, decoration.radiusPx)
+  const tileBg =
+    imageUrl && decoration.imageMode === 'tile' ? `url("${imageUrl}")` : decoration.fillGradient
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cx(!unstyled && 'kumi-slides-decoration') || undefined}
+      style={{
+        position: 'absolute',
+        left: `${bounds.x}px`,
+        top: `${bounds.y}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`,
+        boxSizing: 'border-box',
+        backgroundColor: decoration.fill,
+        backgroundImage: tileBg,
+        backgroundRepeat: imageUrl && decoration.imageMode === 'tile' ? 'repeat' : undefined,
+        border: decoration.stroke
+          ? `${decoration.strokeWidthPx ?? 1}px ${resolveStrokeCssStyle(decoration.strokeDash)} ${decoration.stroke}`
+          : undefined,
+        borderRadius,
+        overflow: imageUrl ? 'hidden' : undefined,
+        pointerEvents: 'none',
+        transform,
+        transformOrigin: transform ? 'center center' : undefined
+      }}
+    >
+      {imageUrl && decoration.imageMode !== 'tile' ? (
+        <img
+          src={imageUrl}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'fill',
+            display: 'block'
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+interface CustomPathsSvgProps {
+  readonly paths: readonly SlideCustomPath[]
+  readonly bounds: SlideBounds
+  readonly fill?: string
+  readonly fillGradient?: string
+  readonly imageUrl?: string
+  readonly imageMode?: 'stretch' | 'tile'
+  readonly stroke?: string
+  readonly strokeWidthPx?: number
+  readonly strokeDash?: 'solid' | 'dash' | 'dot'
+  readonly svgIdPrefix: string
+  readonly unstyled: boolean
+}
+
+function CustomPathsSvg({
+  paths,
+  bounds,
+  fill,
+  fillGradient,
+  imageUrl,
+  stroke,
+  strokeWidthPx,
+  strokeDash,
+  svgIdPrefix,
+  unstyled
+}: CustomPathsSvgProps): ReactNode {
+  const parsedGradient = fillGradient ? parseCssGradientForSvg(fillGradient) : null
+
+  return (
+    <>
+      {paths.map((pathItem, idx) => {
+        const w = Math.max(1, pathItem.width)
+        const h = Math.max(1, pathItem.height)
+        const paintId = `${svgIdPrefix}-p${idx}`
+        const strokeScale = Math.sqrt(
+          (w / Math.max(1, bounds.width)) * (h / Math.max(1, bounds.height))
+        )
+        const scaledStrokeWidth = (strokeWidthPx ?? 1) * strokeScale
+        const hasStroke = Boolean(stroke && pathItem.stroke !== false)
+
+        let pathFill = 'none'
+        let defsNode: ReactNode = null
+
+        if (pathItem.fillMode !== 'none') {
+          if (imageUrl) {
+            pathFill = `url(#${paintId})`
+            defsNode = (
+              <defs>
+                <pattern id={paintId} patternUnits="userSpaceOnUse" width={w} height={h}>
+                  <image href={imageUrl} width={w} height={h} preserveAspectRatio="none" />
+                </pattern>
+              </defs>
+            )
+          } else if (parsedGradient) {
+            pathFill = `url(#${paintId})`
+            defsNode = (
+              <defs>
+                {parsedGradient.radial ? (
+                  <radialGradient id={paintId} cx="50%" cy="50%" r="50%">
+                    {parsedGradient.stops.map((stop, sIdx) => (
+                      <stop key={sIdx} offset={`${stop.offset}%`} stopColor={stop.color} />
+                    ))}
+                  </radialGradient>
+                ) : (
+                  <linearGradient
+                    id={paintId}
+                    x1={parsedGradient.x1}
+                    y1={parsedGradient.y1}
+                    x2={parsedGradient.x2}
+                    y2={parsedGradient.y2}
+                  >
+                    {parsedGradient.stops.map((stop, sIdx) => (
+                      <stop key={sIdx} offset={`${stop.offset}%`} stopColor={stop.color} />
+                    ))}
+                  </linearGradient>
+                )}
+              </defs>
+            )
+          } else if (fill) {
+            pathFill = fill
+          }
+        }
+
+        return (
+          <svg
+            key={paintId}
+            aria-hidden="true"
+            viewBox={`0 0 ${w} ${h}`}
+            preserveAspectRatio="none"
+            className={cx(!unstyled && 'kumi-slides-custom-svg') || undefined}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              overflow: 'visible',
+              display: 'block',
+              pointerEvents: 'none'
+            }}
+          >
+            {defsNode}
+            <path
+              d={pathItem.d}
+              fill={pathFill}
+              stroke={hasStroke ? stroke : undefined}
+              strokeWidth={hasStroke ? scaledStrokeWidth : undefined}
+              strokeDasharray={
+                hasStroke ? resolveSvgDashArray(strokeDash, scaledStrokeWidth) : undefined
+              }
+            />
+          </svg>
+        )
+      })}
+    </>
+  )
+}
+
+interface ParsedSvgGradient {
+  readonly radial: boolean
+  readonly x1: string
+  readonly y1: string
+  readonly x2: string
+  readonly y2: string
+  readonly stops: readonly { readonly color: string; readonly offset: number }[]
+}
+
+const LINEAR_GRAD_RE = /^linear-gradient\(\s*([+-]?\d*\.?\d+)deg\s*,\s*(.+)\)$/i
+const RADIAL_GRAD_RE = /^radial-gradient\(\s*circle\s*,\s*(.+)\)$/i
+const GRAD_STOP_RE = /(#[0-9a-fA-F]{6}|rgba?\([^)]+\))\s+([+-]?\d*\.?\d+)%/g
+
+function parseCssGradientForSvg(css: string): ParsedSvgGradient | null {
+  const trimmed = css.trim()
+  const radMatch = RADIAL_GRAD_RE.exec(trimmed)
+  const linMatch = LINEAR_GRAD_RE.exec(trimmed)
+  const stopStr = radMatch?.[1] ?? linMatch?.[2]
+  if (!stopStr) return null
+
+  const stops: Array<{ readonly color: string; readonly offset: number }> = []
+  GRAD_STOP_RE.lastIndex = 0
+  let match: RegExpExecArray | null = null
+  while ((match = GRAD_STOP_RE.exec(stopStr)) !== null) {
+    const color = match[1]
+    const offset = Number.parseFloat(match[2] ?? '0')
+    if (color && Number.isFinite(offset)) {
+      stops.push({ color, offset })
+    }
+  }
+  if (stops.length === 0) return null
+
+  if (radMatch) {
+    return { radial: true, x1: '0%', y1: '0%', x2: '100%', y2: '100%', stops }
+  }
+
+  const deg = Number.parseFloat(linMatch?.[1] ?? '180')
+  const rad = ((deg - 90) * Math.PI) / 180
+  const dx = Math.cos(rad)
+  const dy = Math.sin(rad)
+  const x1 = `${Math.round((50 - dx * 50) * 10) / 10}%`
+  const y1 = `${Math.round((50 - dy * 50) * 10) / 10}%`
+  const x2 = `${Math.round((50 + dx * 50) * 10) / 10}%`
+  const y2 = `${Math.round((50 + dy * 50) * 10) / 10}%`
+  return { radial: false, x1, y1, x2, y2, stops }
+}
+
+function buildElementTransform(
+  rotationDeg?: number,
+  flipH?: boolean,
+  flipV?: boolean
+): string | undefined {
+  const parts: string[] = []
+  if (rotationDeg && rotationDeg !== 0) {
+    parts.push(`rotate(${rotationDeg}deg)`)
+  }
+  if (flipH) {
+    parts.push('scaleX(-1)')
+  }
+  if (flipV) {
+    parts.push('scaleY(-1)')
+  }
+  return parts.length > 0 ? parts.join(' ') : undefined
+}
+
+function resolveShapeBorderRadius(preset?: string, radiusPx?: number): string | undefined {
+  if (preset === 'ellipse') return '50%'
+  return radiusPx !== undefined ? `${radiusPx}px` : undefined
+}
+
+function resolveStrokeCssStyle(dash?: 'solid' | 'dash' | 'dot'): string {
+  if (dash === 'dash') return 'dashed'
+  if (dash === 'dot') return 'dotted'
+  return 'solid'
+}
+
+function resolveSvgDashArray(
+  dash: 'solid' | 'dash' | 'dot' | undefined,
+  strokeWidth: number
+): string | undefined {
+  if (dash === 'dash') return `${strokeWidth * 4} ${strokeWidth * 2.5}`
+  if (dash === 'dot') return `${strokeWidth * 1.5} ${strokeWidth * 2}`
+  return undefined
+}
+
 function hasSpatialElements(slide: ParsedSlide): boolean {
   return (
+    slide.backgroundImage !== undefined ||
+    slide.backgroundGradient !== undefined ||
     slide.textBoxes.some((box) => box.bounds !== undefined) ||
     slide.images.some((img) => img.bounds !== undefined) ||
     slide.tables.some((tbl) => tbl.bounds !== undefined) ||
@@ -1500,19 +2086,52 @@ function srgbChannelToLinear(channel: number): number {
   return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
 }
 
-function getContrastInkColor(backgroundColor: string): string {
-  const hex = backgroundColor.trim().replace(/^#/, '')
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+const COLOR_HEX_RE = /#([0-9a-fA-F]{6})/
+const COLOR_RGBA_RE =
+  /rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([0-9]*\.?[0-9]+))?\s*\)/i
+
+function getContrastInkColor(backgroundColor: string, backgroundGradient?: string): string {
+  const sample = backgroundGradient ?? backgroundColor
+  const rgb = parseRgbChannelsForContrast(sample) ?? parseRgbChannelsForContrast(backgroundColor)
+  if (!rgb) {
     return LIGHT_SURFACE_INK
   }
-  const r = Number.parseInt(hex.slice(0, 2), 16) / 255
-  const g = Number.parseInt(hex.slice(2, 4), 16) / 255
-  const b = Number.parseInt(hex.slice(4, 6), 16) / 255
   const luminance =
-    0.2126 * srgbChannelToLinear(r) +
-    0.7152 * srgbChannelToLinear(g) +
-    0.0722 * srgbChannelToLinear(b)
+    0.2126 * srgbChannelToLinear(rgb.r) +
+    0.7152 * srgbChannelToLinear(rgb.g) +
+    0.0722 * srgbChannelToLinear(rgb.b)
   return luminance < 0.4 ? DARK_SURFACE_INK : LIGHT_SURFACE_INK
+}
+
+function parseRgbChannelsForContrast(
+  raw: string
+): { readonly r: number; readonly g: number; readonly b: number } | null {
+  const rgbaMatch = COLOR_RGBA_RE.exec(raw)
+  if (rgbaMatch) {
+    const r = Number.parseInt(rgbaMatch[1] ?? '255', 10) / 255
+    const g = Number.parseInt(rgbaMatch[2] ?? '255', 10) / 255
+    const b = Number.parseInt(rgbaMatch[3] ?? '255', 10) / 255
+    const a = rgbaMatch[4] !== undefined ? Number.parseFloat(rgbaMatch[4]) : 1
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a)) {
+      return null
+    }
+    const alpha = Math.min(1, Math.max(0, a))
+    return {
+      r: r * alpha + (1 - alpha),
+      g: g * alpha + (1 - alpha),
+      b: b * alpha + (1 - alpha)
+    }
+  }
+  const hexMatch = COLOR_HEX_RE.exec(raw)
+  if (hexMatch?.[1]) {
+    const hex = hexMatch[1]
+    return {
+      r: Number.parseInt(hex.slice(0, 2), 16) / 255,
+      g: Number.parseInt(hex.slice(2, 4), 16) / 255,
+      b: Number.parseInt(hex.slice(4, 6), 16) / 255
+    }
+  }
+  return null
 }
 
 interface SlideTextBoxViewProps {
