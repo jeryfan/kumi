@@ -40,7 +40,7 @@
   }
 
   .kumi-pdf-page[data-current] {
-    border-color: color-mix(in srgb, var(--kumi-accent) 32%, var(--kumi-border-strong));
+    border-color: color-mix(in srgb, var(--kumi-ring) 42%, var(--kumi-border));
   }
 
   .kumi-pdf-canvas {

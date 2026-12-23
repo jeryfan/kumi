@@ -29,14 +29,14 @@
 
 ## 3. `--kumi-*` 语义变量规范
 
-`src/tokens.css` 与 `src/themes/tokens.ts`（`KUMI_THEME_TOKEN_KEYS`）保持一一同步，涵盖 25 个变量：
+`src/tokens.css` 与 `src/themes/tokens.ts`（`KUMI_THEME_TOKEN_KEYS`）保持一一同步，涵盖 26 个变量：
 
 - **表面与文本**：`--kumi-bg`、`--kumi-surface`、`--kumi-surface-subtle`、`--kumi-surface-hover`、`--kumi-border`、`--kumi-border-strong`、`--kumi-fg`、`--kumi-fg-muted`
-- **强调与状态**：`--kumi-accent` / `--kumi-accent-fg`、`--kumi-danger`、`--kumi-success`、`--kumi-warning`、`--kumi-info`
+- **强调、交互轮廓与状态**：`--kumi-accent` / `--kumi-accent-fg`、`--kumi-ring`（柔和聚焦/选中/停靠指示色，默认中性主题为克制的深青灰蓝 `#4b718a` / `#7ba3be`，避免纯黑硬框）、`--kumi-danger`、`--kumi-success`、`--kumi-warning`、`--kumi-info`
 - **尺寸与排版**：`--kumi-radius-sm/md/lg`、`--kumi-shadow-sm/md`、`--kumi-font-sans/mono`
 - **层级**：`--kumi-z-panel`（`20`）、`--kumi-z-modal`（`40`）、`--kumi-z-popover`（`50`）、`--kumi-z-tooltip`（`70`），保持稳定层序 `panel (20) < modal (40) < popover (50) < tooltip (70)`
 
-暗色模式（`[data-theme="dark"]` / `.dark` 作用在 `[data-kumi-scope]` 自身或祖先）切换 `color-scheme: dark`，并联动 `[data-kumi-scope]` 内的细滚动条与表单控件配色（不污染宿主全局滚动条）。局部覆盖直接将 `createThemeVariables()`（来自 `@jeryfan/kumi/themes`，Server-Safe）传给 `<KumiProvider style={...}>`，无需任何类型强转。
+暗色模式（`[data-theme="dark"]` / `.dark` 作用在 `[data-kumi-scope]` 自身或祖先）切换 `color-scheme: dark`，并联动 `[data-kumi-scope]` 内的细滚动条与表单控件配色（不污染宿主全局滚动条）。局部覆盖可直接将 `createThemeVariables()` 或按需调色板预设 `getThemePresetVariables(presetId, mode)`（来自 `@jeryfan/kumi/themes`，Server-Safe，内置 `neutral` + 7 套 Tender Silk 亮/暗双模式预设）传给 `<KumiProvider style={...}>`，无需任何类型强转。
 
 ## 4. 弹层与 Portal 样式契约
 
@@ -51,6 +51,6 @@
 @import '@jeryfan/kumi/tailwind.css';
 ```
 
-- 可直接使用 `bg-kumi-bg`、`bg-kumi-surface`、`text-kumi-fg-muted`、`text-kumi-success`、`text-kumi-warning`、`text-kumi-info`、`text-kumi-danger`、`border-kumi-border`、`rounded-kumi-md` 等无冲突工具类。
-- **shadcn/ui 桥接**：将 `className="kumi-shadcn-bridge"` 挂载在与 `.dark` 相同元素或其内层容器上，即可将 `--kumi-*` 映射到 `--background`、`--foreground`、`--card`、`--muted`、`--accent`、`--muted-foreground`、`--border`、`--input`、`--primary`、`--primary-foreground`、`--destructive`。
+- 可直接使用 `bg-kumi-bg`、`bg-kumi-surface`、`text-kumi-fg-muted`、`border-kumi-ring`、`text-kumi-success`、`text-kumi-warning`、`text-kumi-info`、`text-kumi-danger`、`border-kumi-border`、`rounded-kumi-md` 等无冲突工具类。
+- **shadcn/ui 桥接**：将 `className="kumi-shadcn-bridge"` 挂载在与 `.dark` 相同元素或其内层容器上，即可将 `--kumi-*` 映射到 `--background`、`--foreground`、`--card`、`--muted`、`--accent`、`--muted-foreground`、`--border`、`--input`、`--primary`、`--primary-foreground`、`--ring`、`--destructive`。
 - **格式说明**：`.kumi-shadcn-bridge` 面向 **CSS Color 值格式**（Tailwind CSS v4 / 新版 shadcn oklch）；旧版 shadcn 的裸 HSL 通道格式（如 `0 0% 100%`）需在宿主侧自行包一层 `hsl(var(--background))`。

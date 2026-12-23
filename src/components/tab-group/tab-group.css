@@ -285,7 +285,7 @@
   }
 
   .kumi-tab:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
   }
 
@@ -345,7 +345,7 @@
   }
 
   .kumi-tab-bar[data-variant='underline'] .kumi-tab[data-active] {
-    border-bottom-color: var(--kumi-accent);
+    border-bottom-color: var(--kumi-ring);
     background-color: transparent;
   }
 
@@ -357,7 +357,7 @@
   }
 
   .kumi-tab-bar[data-variant='underline'][data-orientation='vertical'] .kumi-tab[data-active] {
-    border-inline-start-color: var(--kumi-accent);
+    border-inline-start-color: var(--kumi-ring);
     background-color: var(--kumi-surface-subtle);
   }
 
@@ -475,12 +475,12 @@
     height: 22px;
     padding: 0 6px;
     margin: 0;
-    border: 1px solid color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
     border-radius: 4px;
     background-color: var(--kumi-surface);
     color: var(--kumi-fg);
     font: inherit;
-    box-shadow: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
     outline: none;
   }
 
@@ -553,7 +553,7 @@
     width: 6px;
     height: 6px;
     border-radius: 999px;
-    background-color: var(--kumi-accent);
+    background-color: var(--kumi-ring);
     flex: 0 0 auto;
   }
 
@@ -709,7 +709,8 @@
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
     transition:
       background-color 120ms ease,
-      border-color 120ms ease;
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
   .kumi-tab-overflow-search-box:hover:not(:focus-within) {
@@ -718,8 +719,8 @@
 
   .kumi-tab-overflow-search-box:focus-within {
     background-color: var(--kumi-surface);
-    border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
-    box-shadow: none;
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
   }
 
   .kumi-tab-overflow-search-icon {
@@ -942,7 +943,7 @@
     width: 34%;
     height: 2px;
     border-radius: 999px;
-    background: linear-gradient(90deg, transparent 0%, var(--kumi-accent) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, var(--kumi-ring) 50%, transparent 100%);
     animation: kumi-tab-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
@@ -982,7 +983,7 @@
     width: 2px;
     margin: 4px -1px;
     border-radius: 999px;
-    background-color: var(--kumi-accent);
+    background-color: var(--kumi-ring);
     pointer-events: none;
   }
 

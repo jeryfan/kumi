@@ -107,13 +107,13 @@
   }
 
   .kumi-content[data-active] {
-    border-color: color-mix(in srgb, var(--kumi-accent) 42%, var(--kumi-border-strong));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--kumi-ring) 46%, var(--kumi-border));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 12%, transparent);
   }
 
   .kumi-content[data-active]:not([data-shadow='none']) {
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--kumi-accent) 16%, transparent),
+      0 0 0 2px color-mix(in srgb, var(--kumi-ring) 12%, transparent),
       var(--kumi-content-elevation);
   }
 
@@ -268,7 +268,7 @@
     width: 34%;
     height: 2px;
     border-radius: 999px;
-    background: linear-gradient(90deg, transparent 0%, var(--kumi-accent) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, var(--kumi-ring) 50%, transparent 100%);
     animation: kumi-content-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
@@ -302,9 +302,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 1.5px dashed color-mix(in srgb, var(--kumi-accent) 55%, var(--kumi-border-strong));
+    border: 1.5px dashed color-mix(in srgb, var(--kumi-ring) 60%, transparent);
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 6%, var(--kumi-surface) 90%);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     pointer-events: none;
@@ -395,7 +395,7 @@
   .kumi-content-resize-handle:hover::after,
   .kumi-content-resize-handle[data-active]::after,
   .kumi-content-resize-handle:focus-visible::after {
-    background-color: color-mix(in srgb, var(--kumi-accent) 62%, var(--kumi-border-strong));
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {

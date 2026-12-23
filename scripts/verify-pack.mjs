@@ -330,12 +330,17 @@ function verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles) 
 function verifyNodeEsmSmoke(sandbox) {
   const code = `
     import assert from 'node:assert/strict'
-    import { KUMI_THEME_TOKEN_KEYS, createThemeVariables } from '@jeryfan/kumi/themes'
+    import { KUMI_THEME_PRESETS, KUMI_THEME_PRESET_IDS, KUMI_THEME_TOKEN_KEYS, createThemeVariables, getThemePresetVariables } from '@jeryfan/kumi/themes'
     import { isSafeViewerUrl, sanitizeHtml, sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
 
     assert.equal(KUMI_THEME_TOKEN_KEYS.accent, '--kumi-accent')
+    assert.equal(KUMI_THEME_TOKEN_KEYS.ring, '--kumi-ring')
     assert.equal(KUMI_THEME_TOKEN_KEYS.zModal, '--kumi-z-modal')
     assert.deepEqual(createThemeVariables({ accent: '#000', border: '' }), { '--kumi-accent': '#000' })
+    assert.ok(KUMI_THEME_PRESET_IDS.length >= 8)
+    assert.equal(KUMI_THEME_PRESETS.celadon.id, 'celadon')
+    const celadonVars = getThemePresetVariables('celadon', 'light')
+    assert.ok(typeof celadonVars['--kumi-ring'] === 'string' && celadonVars['--kumi-ring'].length > 0)
 
     assert.equal(isSafeViewerUrl('https://example.com/a.pdf'), true)
     assert.equal(isSafeViewerUrl('../docs/guide.md'), true)

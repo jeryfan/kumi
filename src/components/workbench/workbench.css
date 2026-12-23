@@ -246,7 +246,7 @@
     width: 2.5px;
     border-start-end-radius: 999px;
     border-end-end-radius: 999px;
-    background-color: var(--kumi-accent);
+    background-color: var(--kumi-ring);
   }
 
   .kumi-workbench-rail-item:disabled {
@@ -255,7 +255,7 @@
   }
 
   .kumi-workbench-rail-item:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: 1px;
   }
 
@@ -361,7 +361,7 @@
   .kumi-workbench-sidebar-resize:hover::after,
   .kumi-workbench-sidebar-resize[data-resizing]::after,
   .kumi-workbench-sidebar-resize:focus-visible::after {
-    background-color: color-mix(in srgb, var(--kumi-accent) 68%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
   /* Main canvas surface (framed card vs flat workspace) */

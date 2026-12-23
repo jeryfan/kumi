@@ -12,6 +12,7 @@
   --color-kumi-fg-muted: var(--kumi-fg-muted);
   --color-kumi-accent: var(--kumi-accent);
   --color-kumi-accent-fg: var(--kumi-accent-fg);
+  --color-kumi-ring: var(--kumi-ring);
   --color-kumi-danger: var(--kumi-danger);
   --color-kumi-success: var(--kumi-success);
   --color-kumi-warning: var(--kumi-warning);
@@ -38,6 +39,7 @@
     --kumi-border-strong: var(--input, var(--border));
     --kumi-accent: var(--primary);
     --kumi-accent-fg: var(--primary-foreground);
+    --kumi-ring: var(--ring, var(--primary));
     --kumi-danger: var(--destructive);
   }
 }

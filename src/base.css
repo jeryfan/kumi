@@ -132,7 +132,7 @@
   }
 
   .kumi-icon-btn:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: 1px;
   }
 

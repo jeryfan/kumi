@@ -49,7 +49,8 @@
     flex: 0 1 220px;
     transition:
       background-color 120ms ease,
-      border-color 120ms ease;
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
   .kumi-archive-filter:hover:not(:focus-within) {
@@ -58,8 +59,8 @@
 
   .kumi-archive-filter:focus-within {
     background-color: var(--kumi-surface);
-    border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
-    box-shadow: none;
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
   }
 
   .kumi-archive-filter-input {

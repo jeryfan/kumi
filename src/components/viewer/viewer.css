@@ -168,7 +168,7 @@
   }
 
   .kumi-viewer-zoom-btn:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
   }
 
@@ -208,7 +208,7 @@
   }
 
   .kumi-viewer-zoom-level:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
   }
 
@@ -246,7 +246,8 @@
     outline: none;
     transition:
       background-color 120ms ease,
-      border-color 120ms ease;
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
   .kumi-viewer-findbar-input::-webkit-search-decoration,
@@ -267,8 +268,8 @@
 
   .kumi-viewer-findbar-input:focus {
     background-color: var(--kumi-surface);
-    border-color: color-mix(in srgb, var(--kumi-accent) 44%, var(--kumi-border-strong));
-    box-shadow: none;
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
   }
 
   .kumi-viewer-findbar-toggle {
@@ -299,8 +300,8 @@
   }
 
   .kumi-viewer-findbar-toggle[data-active] {
-    border-color: var(--kumi-border-strong);
-    background-color: var(--kumi-surface-subtle);
+    border-color: color-mix(in srgb, var(--kumi-ring) 45%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 12%, transparent);
     color: var(--kumi-fg);
   }
 
@@ -354,7 +355,7 @@
   }
 
   .kumi-viewer-rail-trigger:focus-visible .kumi-viewer-rail-ticks {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: 4px;
     border-radius: var(--kumi-radius-sm);
   }
@@ -385,7 +386,7 @@
 
   .kumi-viewer-rail-tick[data-active] {
     width: 17px;
-    background-color: var(--kumi-fg);
+    background-color: var(--kumi-ring);
   }
 
   .kumi-viewer-rail {
@@ -586,7 +587,7 @@
     width: 34%;
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, transparent 0%, var(--kumi-accent) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, var(--kumi-ring) 50%, transparent 100%);
     animation: kumi-viewer-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
@@ -731,7 +732,7 @@
     width: 4px;
     height: 4px;
     border-radius: 999px;
-    background-color: var(--kumi-accent);
+    background-color: var(--kumi-ring);
     animation: kumi-viewer-dot-pulse 1.2s ease-in-out infinite;
   }
 
@@ -834,7 +835,7 @@
   }
 
   .kumi-viewer-action-btn:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: 1px;
   }
 
@@ -1029,9 +1030,9 @@
   }
 
   .kumi-outline-btn[data-active] {
-    background-color: var(--kumi-surface-hover);
+    background-color: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
     font-weight: 600;
-    color: var(--kumi-accent);
+    color: var(--kumi-ring);
   }
 
   .kumi-thumbnail-viewport {
@@ -1079,11 +1080,11 @@
   }
 
   .kumi-thumbnail-item[data-active] {
-    background-color: color-mix(in srgb, var(--kumi-accent) 9%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 10%, transparent);
   }
 
   .kumi-thumbnail-item:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
   }
 
@@ -1099,7 +1100,7 @@
   }
 
   .kumi-thumbnail-item[data-active] .kumi-thumbnail-number {
-    color: var(--kumi-accent);
+    color: var(--kumi-ring);
     font-weight: 600;
   }
 
@@ -1121,9 +1122,9 @@
   }
 
   .kumi-thumbnail-item[data-active] .kumi-thumbnail-preview {
-    border-color: var(--kumi-accent);
+    border-color: color-mix(in srgb, var(--kumi-ring) 70%, transparent);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--kumi-accent) 75%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--kumi-ring) 45%, transparent),
       var(--kumi-shadow-sm);
   }
 

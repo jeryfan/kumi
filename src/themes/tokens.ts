@@ -11,6 +11,7 @@ export const KUMI_THEME_TOKEN_KEYS = {
   fgMuted: '--kumi-fg-muted',
   accent: '--kumi-accent',
   accentFg: '--kumi-accent-fg',
+  ring: '--kumi-ring',
   danger: '--kumi-danger',
   success: '--kumi-success',
   warning: '--kumi-warning',

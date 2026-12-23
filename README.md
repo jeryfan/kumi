@@ -37,16 +37,16 @@ pnpm add @jeryfan/kumi react react-dom
 ```tsx
 import '@jeryfan/kumi/styles.css'
 import { KumiProvider } from '@jeryfan/kumi'
-import { createThemeVariables } from '@jeryfan/kumi/themes'
+import { createThemeVariables, getThemePresetVariables } from '@jeryfan/kumi/themes'
 
-const themeVars = createThemeVariables({
-  accent: '#4f46e5',
-  accentFg: '#ffffff'
-})
+// 直接使用内置 8 套「柔丝调色板」（neutral / celadon / matcha / lavender / amber / champagne / glacier / pearl）
+const presetVars = getThemePresetVariables('celadon', 'light')
+// 或按需覆写语义 Token（含柔和聚焦环 --kumi-ring）
+const customVars = createThemeVariables({ accent: '#25424e', ring: '#4b718a' })
 
 export function App({ children }: { children: React.ReactNode }) {
   return (
-    <KumiProvider data-theme="light" density="comfortable" style={themeVars}>
+    <KumiProvider data-theme="light" density="comfortable" style={{ ...presetVars, ...customVars }}>
       {children}
     </KumiProvider>
   )

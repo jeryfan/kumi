@@ -2,13 +2,21 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { KUMI_THEME_TOKEN_KEYS, createThemeVariables } from './index.js'
+import {
+  KUMI_THEME_PRESETS,
+  KUMI_THEME_PRESET_IDS,
+  KUMI_THEME_TOKEN_KEYS,
+  createThemeVariables,
+  getThemePreset,
+  getThemePresetVariables
+} from './index.js'
 
 describe('createThemeVariables', () => {
-  it('maps typed token overrides including status colors to --kumi-* CSS custom properties', () => {
+  it('maps typed token overrides including ring and status colors to --kumi-* CSS custom properties', () => {
     const vars = createThemeVariables({
       accent: '#2563eb',
       accentFg: '#ffffff',
+      ring: '#4b718a',
       success: '#16a34a',
       warning: '#d97706',
       info: '#2563eb',
@@ -19,6 +27,7 @@ describe('createThemeVariables', () => {
     expect(vars).toEqual({
       [KUMI_THEME_TOKEN_KEYS.accent]: '#2563eb',
       [KUMI_THEME_TOKEN_KEYS.accentFg]: '#ffffff',
+      [KUMI_THEME_TOKEN_KEYS.ring]: '#4b718a',
       [KUMI_THEME_TOKEN_KEYS.success]: '#16a34a',
       [KUMI_THEME_TOKEN_KEYS.warning]: '#d97706',
       [KUMI_THEME_TOKEN_KEYS.info]: '#2563eb',
@@ -36,5 +45,30 @@ describe('createThemeVariables', () => {
     )
     const tsVars = new Set<string>(Object.values(KUMI_THEME_TOKEN_KEYS))
     expect(Array.from(cssVars).toSorted()).toEqual(Array.from(tsVars).toSorted())
+  })
+})
+
+describe('KUMI_THEME_PRESETS', () => {
+  it('provides light and dark variable sets for every preset and merges caller overrides last', () => {
+    expect(KUMI_THEME_PRESET_IDS.length).toBe(Object.keys(KUMI_THEME_PRESETS).length)
+    expect(getThemePresetVariables('neutral', 'light')).toEqual({})
+    expect(getThemePresetVariables('neutral', 'dark')).toEqual({})
+
+    for (const id of KUMI_THEME_PRESET_IDS) {
+      const preset = getThemePreset(id)
+      expect(preset.swatches).toHaveLength(4)
+      if (id === 'neutral') continue
+      const lightVars = getThemePresetVariables(id, 'light')
+      const darkVars = getThemePresetVariables(id, 'dark')
+      expect(lightVars['--kumi-accent']).toBeTruthy()
+      expect(lightVars['--kumi-ring']).toBeTruthy()
+      expect(darkVars['--kumi-accent']).toBeTruthy()
+      expect(darkVars['--kumi-ring']).toBeTruthy()
+      expect(lightVars['--kumi-bg']).not.toBe(darkVars['--kumi-bg'])
+    }
+
+    const overridden = getThemePresetVariables('celadon', 'light', { ring: '#336699' })
+    expect(overridden['--kumi-ring']).toBe('#336699')
+    expect(overridden['--kumi-accent']).toBe('#4b718a')
   })
 })

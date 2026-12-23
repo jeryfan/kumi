@@ -9,9 +9,11 @@ export const NON_CLIENT_MODULES = [
   'utils/index',
   'utils/utils',
   'themes/index',
+  'themes/presets',
   'themes/tokens',
   'components/viewer/sanitize',
   'components/pdf/vite',
+  'components/slides/drawingMl',
   'components/slides/worker',
   'components/spreadsheet/worker'
 ]

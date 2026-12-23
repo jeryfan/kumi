@@ -86,11 +86,11 @@
 
   .kumi-panel-group[data-variant='hairline']:not([data-single-panel])
     .kumi-panel[data-active]:not([data-maximized]) {
-    box-shadow: inset 0 1.5px 0 0 color-mix(in srgb, var(--kumi-accent) 55%, transparent);
+    box-shadow: inset 0 1.5px 0 0 color-mix(in srgb, var(--kumi-ring) 62%, transparent);
   }
 
   .kumi-panel:focus-visible {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 58%, transparent);
   }
 
   .kumi-panel[data-maximized] {
@@ -177,7 +177,7 @@
   .kumi-panel-group[data-variant='cards']
     .kumi-panel-handle[data-dragging]
     .kumi-panel-handle-indicator {
-    background-color: color-mix(in srgb, var(--kumi-accent) 68%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
   .kumi-panel-group[data-variant='hairline'] .kumi-panel-handle[data-orientation='horizontal'] {
@@ -215,11 +215,11 @@
   .kumi-panel-group[data-variant='hairline'] .kumi-panel-handle:hover,
   .kumi-panel-group[data-variant='hairline'] .kumi-panel-handle:focus-visible,
   .kumi-panel-group[data-variant='hairline'] .kumi-panel-handle[data-dragging] {
-    background-color: color-mix(in srgb, var(--kumi-accent) 68%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
   .kumi-panel-handle:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: 1px;
   }
 
@@ -349,7 +349,7 @@
   }
 
   .kumi-panel-tab:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--kumi-accent) 48%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
   }
 
@@ -598,7 +598,7 @@
     width: 34%;
     height: 2px;
     border-radius: 999px;
-    background: linear-gradient(90deg, transparent 0%, var(--kumi-accent) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, var(--kumi-ring) 50%, transparent 100%);
     animation: kumi-panel-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
@@ -640,11 +640,12 @@
 
   .kumi-panel-dock-preview {
     position: fixed;
-    border: 1.5px solid color-mix(in srgb, var(--kumi-accent) 75%, transparent);
+    border: 1.5px solid color-mix(in srgb, var(--kumi-ring) 58%, transparent);
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-accent) 10%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
     transition:
       left 80ms ease,
       top 80ms ease,
@@ -654,9 +655,9 @@
 
   .kumi-panel-dock-edge-bar {
     position: fixed;
-    border: 1.5px dashed color-mix(in srgb, var(--kumi-accent) 75%, transparent);
+    border: 1.5px dashed color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-accent) 14%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, transparent);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
   }
@@ -713,8 +714,8 @@
   }
 
   .kumi-panel-dock-compass-cell[data-active] {
-    border-color: var(--kumi-accent);
-    background-color: var(--kumi-accent);
+    border-color: var(--kumi-ring);
+    background-color: var(--kumi-ring);
   }
 
   .kumi-panel-drag-ghost {

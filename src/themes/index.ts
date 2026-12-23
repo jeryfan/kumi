@@ -1,4 +1,13 @@
-// Explicit barrel for L0 theme variable utilities (server-safe).
+// Explicit barrel for L0 theme variable utilities and curated presets (server-safe).
+export {
+  KUMI_THEME_PRESETS,
+  KUMI_THEME_PRESET_IDS,
+  getThemePreset,
+  getThemePresetVariables,
+  type KumiThemeMode,
+  type KumiThemePreset,
+  type KumiThemePresetId
+} from './presets.js'
 export {
   KUMI_THEME_TOKEN_KEYS,
   createThemeVariables,
