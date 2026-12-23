@@ -15,7 +15,7 @@
 pnpm add @jeryfan/kumi react react-dom
 ```
 
-按需安装可选 peer 依赖（**18 个核心子路径零可选依赖即可开箱运行**，包括 `TabGroup`、`PanelGroup`、`Workbench`、`Content`、`TreeView`、`CommandPalette`、`FileViewer` 内置预览、`NotebookViewer`、`LogViewer`、`JsonViewer`、`WorkflowCanvas`、`DataGrid`、`KanbanBoard`、`AI Suite` 与 `viewer/sanitize`）：
+按需安装可选 peer 依赖（**20 个核心子路径零可选依赖即可开箱运行**，包括 `TabGroup`、`PanelGroup`、`Workbench`、`Content`、`TreeView`、`CommandPalette`、`FileViewer` 内置预览、`NotebookViewer`、`LogViewer`、`JsonViewer`、`TraceViewer`、`WorkflowCanvas`、`DataGrid`、`KanbanBoard`、`PropertyInspector`、`AI Suite` 与 `viewer/sanitize`）：
 
 | 功能子路径                                               | 需安装的可选 Peer 依赖                                   |
 | :------------------------------------------------------- | :------------------------------------------------------- |
@@ -105,6 +105,7 @@ const controller = createPanelController({
 - **`FileViewer` 与格式插件**（`@jeryfan/kumi/viewer` 等）：内置文本/代码/图片/SVG/音视频/安全沙箱 HTML，通过注册表按需挂载 Markdown、Mermaid、Jupyter Notebook、JSON（`jsonViewerPlugin()`）、离线 PDF（配 `@jeryfan/kumi/pdf/vite` 零 CDN 托管资源）、DOCX（Shadow DOM 隔离与外链追踪剥离）、PPTX、XLSX/CSV 与 ZIP 压缩包浏览；支持 `toolbar="embedded"`、`renderToolbar` 与 `rail?: boolean`。
 - **`LogViewer`**（`@jeryfan/kumi/log-viewer`）：高性能虚拟化变高日志流浏览器（`ResizeObserver` 动态测高），支持级别筛选、实时搜索、JSON 结构化详情展开、环形缓冲安全自动跟底、换行切换与一键复制。
 - **`JsonViewer`**（`@jeryfan/kumi/json-viewer`）：零依赖交互式 JSON 树与源码视图，支持路径/键值搜索与精准高亮、键名排序、循环引用安全序列化、层级展开/折叠与一键复制 JSON Path / 值；亦可经 `jsonViewerPlugin()` 无缝嵌入 `FileViewer`。
+- **`TraceViewer`**（`@jeryfan/kumi/trace-viewer`）：层级执行链路与耗时瀑布流浏览器，支持合并子区间计算真实自身耗时、关键路径高亮、小地图刷选与键盘缩放、可调宽树形时间轴以及可组合 `JsonViewer` 的 Span 详情抽屉。
 
 ```tsx
 import { createViewerRegistry, builtinViewerPlugins, FileViewer } from '@jeryfan/kumi/viewer'
@@ -126,6 +127,7 @@ const registry = createViewerRegistry()
 - **`WorkflowCanvas`**（`@jeryfan/kumi/canvas`）：Coze 级无限缩放平移工作流编排画布，支持节点端口贝塞尔连线、框选多选、小地图、对齐吸附、撤销重做、运行状态脉冲高亮与可定制节点检视。
 - **`DataGrid`**（`@jeryfan/kumi/data-grid`）：零依赖虚拟化交互式数据网格，支持万级行流畅滚动、多列排序、快速筛选、列宽拖拽、左右列固定、行多选、行内编辑与单元格复制。
 - **`KanbanBoard`**（`@jeryfan/kumi/kanban`）：零依赖交互式看板，支持跨列拖拽与列内排序、WIP 在制品上限警示、折叠列、搜索过滤、受控/非受控新建与删除卡片以及上下文操作菜单。
+- **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 12 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签与键值对），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
 
 ### AI 交互表面（`ai`）
 
@@ -137,8 +139,8 @@ const registry = createViewerRegistry()
 
 - **核心与主题**：`@jeryfan/kumi`、`@jeryfan/kumi/provider`、`@jeryfan/kumi/themes`（Server-Safe）
 - **工作台壳（`shell`）**：`@jeryfan/kumi/tab-group`、`@jeryfan/kumi/tab-group/dnd`、`@jeryfan/kumi/panel-group`、`@jeryfan/kumi/workbench`、`@jeryfan/kumi/content`、`@jeryfan/kumi/tree-view`、`@jeryfan/kumi/command-palette`
-- **文件与结构化浏览（`viewers`）**：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）、`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`、`@jeryfan/kumi/pdf/vite`（Node）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`、`@jeryfan/kumi/slides/worker`（Worker）、`@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet/worker`（Worker）、`@jeryfan/kumi/archive`、`@jeryfan/kumi/log-viewer`、`@jeryfan/kumi/json-viewer`
-- **开发者工作面（`editors`）**：`@jeryfan/kumi/canvas`、`@jeryfan/kumi/data-grid`、`@jeryfan/kumi/kanban`
+- **文件与结构化浏览（`viewers`）**：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）、`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`、`@jeryfan/kumi/pdf/vite`（Node）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`、`@jeryfan/kumi/slides/worker`（Worker）、`@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet/worker`（Worker）、`@jeryfan/kumi/archive`、`@jeryfan/kumi/log-viewer`、`@jeryfan/kumi/json-viewer`、`@jeryfan/kumi/trace-viewer`
+- **开发者工作面（`editors`）**：`@jeryfan/kumi/canvas`、`@jeryfan/kumi/data-grid`、`@jeryfan/kumi/kanban`、`@jeryfan/kumi/inspector`
 - **AI 交互表面（`ai`）**：`@jeryfan/kumi/ai`
 - **样式**：`@jeryfan/kumi/styles.css`、`@jeryfan/kumi/tokens.css`、`@jeryfan/kumi/base.css`、`@jeryfan/kumi/tailwind.css` 以及各组件独立 `<component>.css`
 

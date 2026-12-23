@@ -26,7 +26,7 @@
 
 已落地子路径与后续高阶能力统一遵守：
 
-- **零依赖壳 + 独立子路径插件注册**：不要在共享壳组件内写可静态分析的 `import('pdfjs-dist')`（未安装 peer 的宿主在 Vite / Webpack / Turbopack 下仍会解析报错）。核心与 18 个零可选依赖子路径（含 `tab-group`、`panel-group`、`workbench`、`content`、`tree-view`、`command-palette`、`viewer`、`viewer/sanitize`、`notebook`、`log-viewer`、`json-viewer`、`canvas`、`data-grid`、`kanban`、`ai`）均保持零 optional peer；重引擎拆分为独立子路径并显式声明 optional peer。
+- **零依赖壳 + 独立子路径插件注册**：不要在共享壳组件内写可静态分析的 `import('pdfjs-dist')`（未安装 peer 的宿主在 Vite / Webpack / Turbopack 下仍会解析报错）。核心与 20 个零可选依赖子路径（含 `tab-group`、`panel-group`、`workbench`、`content`、`tree-view`、`command-palette`、`viewer`、`viewer/sanitize`、`notebook`、`log-viewer`、`json-viewer`、`trace-viewer`、`canvas`、`data-grid`、`kanban`、`inspector`、`ai`）均保持零 optional peer；重引擎拆分为独立子路径并显式声明 optional peer。
 - **已落地 optional peer 矩阵**：
   - `@dnd-kit/core`、`@dnd-kit/sortable`、`@dnd-kit/utilities` → `@jeryfan/kumi/tab-group/dnd`
   - `marked` → `@jeryfan/kumi/markdown`
