@@ -121,6 +121,7 @@ class AiToolApproveRequest(BaseModel):
     toolName: Literal["create_task", "save_wiki_page", "write_code_file"]
     approved: bool = True
     input: dict[str, Any] = Field(default_factory=dict)
+    parentSpanId: str | None = Field(default=None, max_length=96)
 
 
 class ChatPinnedNote(BaseModel):

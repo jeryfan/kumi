@@ -82,12 +82,24 @@ async def run_draft_workflow(
     user: AuthenticatedUser | None = OptionalUser,
 ) -> WorkflowExecuteResponse:
     result = await execute_workflow_graph(req, owner_id=user.uid if user else None)
+    persisted = False
     if user and req.workflowId:
         try:
-            _persist_run_record(user.uid, req.workflowId, result.model_dump())
+            _persist_run_record(
+                user.uid,
+                req.workflowId,
+                {**result.model_dump(), "persisted": True, "origin": "cloud"},
+            )
+            persisted = True
         except Exception:
-            pass
-    return result
+            # Why: Transient Firestore persistence failure must not drop the completed run result; report persisted=False instead.
+            persisted = False
+    return result.model_copy(
+        update={
+            "persisted": persisted,
+            "origin": "cloud" if persisted else "server",
+        }
+    )
 
 
 @router.post("/run-stream")
@@ -99,11 +111,24 @@ async def stream_draft_workflow(
 
     async def _event_stream() -> AsyncIterator[str]:
         async for event_name, payload in stream_workflow_graph(req, owner_id=owner_id):
-            if event_name == "run_end" and owner_id and req.workflowId:
-                try:
-                    _persist_run_record(owner_id, req.workflowId, payload)
-                except Exception:
-                    pass
+            if event_name == "run_end":
+                persisted = False
+                if owner_id and req.workflowId:
+                    try:
+                        _persist_run_record(
+                            owner_id,
+                            req.workflowId,
+                            {**payload, "persisted": True, "origin": "cloud"},
+                        )
+                        persisted = True
+                    except Exception:
+                        # Why: Persistence failure must not abort SSE run_end delivery; report persisted=False and origin="server" accurately.
+                        persisted = False
+                payload = {
+                    **payload,
+                    "persisted": persisted,
+                    "origin": "cloud" if persisted else "server",
+                }
             encoded = json.dumps(payload, ensure_ascii=False)
             yield f"event: {event_name}\ndata: {encoded}\n\n"
 
@@ -136,8 +161,13 @@ async def execute_saved_workflow(
         }
     )
     result = await execute_workflow_graph(effective_req, owner_id=user.uid)
-    _persist_run_record(user.uid, workflow_id, result.model_dump(), doc)
-    return result
+    _persist_run_record(
+        user.uid,
+        workflow_id,
+        {**result.model_dump(), "persisted": True, "origin": "cloud"},
+        doc,
+    )
+    return result.model_copy(update={"persisted": True, "origin": "cloud"})
 
 
 @router.get("/{workflow_id}/runs")
@@ -179,6 +209,7 @@ def publish_workflow_version(
         "notes": req.notes.strip(),
         "createdAt": now,
         "graph": {
+            "version": 1,
             "nodes": nodes,
             "edges": edges,
             "viewport": req.viewport or {"x": 0, "y": 0, "zoom": 1},

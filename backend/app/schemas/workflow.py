@@ -75,3 +75,5 @@ class WorkflowExecuteResponse(BaseModel):
     runtimeValues: dict[str, Any]
     steps: list[WorkflowRunStepResult]
     error: str | None = None
+    persisted: bool | None = None
+    origin: str | None = None

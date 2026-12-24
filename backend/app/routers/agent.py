@@ -137,13 +137,30 @@ def _build_python_eval_snippet(prompt: str) -> str | None:
 def _detect_write_proposal(prompt: str, history: list[dict[str, Any]]) -> dict[str, Any] | None:
     low = prompt.strip().lower()
     if low.startswith("/ticket") or any(
-        kw in low for kw in ("create issue", "create a ticket", "create ticket", "create task", "file a bug", "file bug", "into a work studio ticket", "to work studio")
+        kw in low
+        for kw in (
+            "create issue",
+            "create a ticket",
+            "create ticket",
+            "create task",
+            "file a bug",
+            "file bug",
+            "bug ticket",
+            "work studio ticket",
+            "draft a work studio",
+            "draft work studio",
+            "draft a ticket",
+            "draft ticket",
+            "into a work studio ticket",
+            "to work studio",
+        )
     ):
         clean_title = re.sub(
-            r"(?i)^(?:/ticket|create (?:a |an )?(?:issue|ticket|task)|file (?:a )?(?:bug|issue|ticket)(?: for)?|turn these action items into (?:a )?work studio ticket)\s*[:\-]?\s*",
+            r"(?i)^(?:/ticket|(?:create|draft|open|file)\s+(?:a\s+|an\s+)?(?:work\s+studio\s+)?(?:bug\s+|feature\s+|chore\s+)?(?:issue|ticket|task|bug)(?:\s+for)?|turn these action items into (?:a\s+)?work studio ticket)\s*[:\-]?\s*",
             "",
             prompt.strip(),
         ).strip()
+        clean_title = re.sub(r"(?i)\s*\(requires approval\)\s*$", "", clean_title).strip()
         if len(clean_title) < 4:
             clean_title = "Follow-up engineering action item"
         title = clean_title.splitlines()[0][:140]
@@ -247,12 +264,53 @@ def _generate_artifact(prompt: str, now_iso: str) -> dict[str, Any]:
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Interactive Quota Estimator</title>
     <style>
-      body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; }
-      .card { max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; }
-      h2 { margin: 0 0 12px; font-size: 18px; }
-      label { display: block; font-size: 13px; margin-bottom: 12px; }
-      input { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
-      .out { margin-top: 14px; padding: 12px; background: #eff6ff; border-radius: 8px; font-weight: 600; color: #1d4ed8; }
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --card-bg: #ffffff;
+        --card-border: #e2e8f0;
+        --fg: #0f172a;
+        --fg-muted: #475569;
+        --input-bg: #ffffff;
+        --input-border: #cbd5e1;
+        --out-bg: #eff6ff;
+        --out-border: #bfdbfe;
+        --out-fg: #1d4ed8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #0f1115;
+          --card-bg: #171a21;
+          --card-border: #2a303c;
+          --fg: #f1f5f9;
+          --fg-muted: #94a3b8;
+          --input-bg: #111318;
+          --input-border: #334155;
+          --out-bg: #172554;
+          --out-border: #1e40af;
+          --out-fg: #93c5fd;
+        }
+      }
+      :root[data-theme="dark"],
+      body[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --card-bg: #171a21;
+        --card-border: #2a303c;
+        --fg: #f1f5f9;
+        --fg-muted: #94a3b8;
+        --input-bg: #111318;
+        --input-border: #334155;
+        --out-bg: #172554;
+        --out-border: #1e40af;
+        --out-fg: #93c5fd;
+      }
+      body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 24px; background: var(--bg); color: var(--fg); }
+      .card { max-width: 460px; margin: 0 auto; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 20px; }
+      h2 { margin: 0 0 12px; font-size: 18px; color: var(--fg); }
+      label { display: block; font-size: 13px; color: var(--fg-muted); margin-bottom: 12px; }
+      input { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: 8px; }
+      .out { margin-top: 14px; padding: 12px; background: var(--out-bg); border: 1px solid var(--out-border); border-radius: 8px; font-weight: 600; color: var(--out-fg); }
     </style>
   </head>
   <body>
@@ -481,6 +539,12 @@ async def respond_turn(
                 "status": "ok",
                 "startMs": span_start,
                 "durationMs": span_dur,
+                "input": proposal["input"],
+                "output": {
+                    "toolCallId": tc_id,
+                    "toolName": proposal["toolName"],
+                    "status": "awaiting-approval",
+                },
                 "metadata": {"toolName": proposal["toolName"], "awaitingApproval": True},
             }
         )
@@ -517,18 +581,21 @@ async def respond_turn(
             }
             tool_calls.append(tc)
             parts.append({"type": "tool-call", **tc})
-            traces.append(
-                {
-                    "id": f"span-py-{now_ms}",
-                    "parentId": root_span_id,
-                    "name": "tool.python_eval",
-                    "kind": "tool",
-                    "status": "ok" if ok else "error",
-                    "startMs": offset_ms,
-                    "durationMs": dur_ms,
-                    "metadata": {"exitCode": eval_res.get("exitCode", 0)},
-                }
-            )
+            py_span: dict[str, Any] = {
+                "id": f"span-py-{now_ms}",
+                "parentId": root_span_id,
+                "name": "tool.python_eval",
+                "kind": "tool",
+                "status": "ok" if ok else "error",
+                "startMs": offset_ms,
+                "durationMs": dur_ms,
+                "input": {"code": snippet},
+                "output": output_payload,
+                "metadata": {"exitCode": eval_res.get("exitCode", 0)},
+            }
+            if not ok:
+                py_span["errorMessage"] = str(eval_res.get("error") or "Evaluation failed.")
+            traces.append(py_span)
             if ok:
                 formatted_val = json.dumps(eval_res.get("result"), indent=2) if isinstance(eval_res.get("result"), (dict, list)) else str(eval_res.get("result"))
                 tool_summaries.append(f"### Calculation Result (`python_eval`)\n\n```json\n{formatted_val}\n```")
@@ -566,12 +633,14 @@ async def respond_turn(
         )
         dur_ms = max(1, int((time.perf_counter() - t_start) * 1000))
         citations.extend(hits)
+        search_input = {"query": search_query, "scope": "wiki_pages, code_files, tasks"}
+        search_output = {"matchCount": len(hits), "matches": hits}
         tc = {
             "id": f"tc-{now_ms}-search",
             "name": "workspace_search",
             "status": "completed",
-            "input": {"query": search_query, "scope": "wiki_pages, code_files, tasks"},
-            "output": {"matchCount": len(hits), "matches": hits},
+            "input": search_input,
+            "output": search_output,
             "durationMs": dur_ms,
         }
         tool_calls.append(tc)
@@ -585,6 +654,8 @@ async def respond_turn(
                 "status": "ok",
                 "startMs": offset_ms,
                 "durationMs": dur_ms,
+                "input": {**search_input, "references": list(req.references)},
+                "output": search_output,
                 "metadata": {"query": search_query[:120], "matchCount": len(hits)},
             }
         )
@@ -614,12 +685,14 @@ async def respond_turn(
         artifact = _generate_artifact(prompt, now_iso)
         dur_ms = max(1, int((time.perf_counter() - t_start) * 1000))
         artifacts.append(artifact)
+        art_input = {"kind": artifact["kind"], "title": artifact["title"]}
+        art_output = {"artifactId": artifact["id"], "kind": artifact["kind"], "language": artifact["language"]}
         tc = {
             "id": f"tc-{now_ms}-art",
             "name": "create_artifact",
             "status": "completed",
-            "input": {"kind": artifact["kind"], "title": artifact["title"]},
-            "output": {"artifactId": artifact["id"], "kind": artifact["kind"], "language": artifact["language"]},
+            "input": art_input,
+            "output": art_output,
             "durationMs": dur_ms,
         }
         tool_calls.append(tc)
@@ -633,6 +706,8 @@ async def respond_turn(
                 "status": "ok",
                 "startMs": offset_ms,
                 "durationMs": dur_ms,
+                "input": {**art_input, "prompt": prompt[:300]},
+                "output": {**art_output, "title": artifact["title"], "contentLength": len(artifact["content"])},
                 "metadata": {"artifactId": artifact["id"], "kind": artifact["kind"]},
             }
         )
@@ -699,6 +774,18 @@ async def respond_turn(
             "startMs": synth_offset,
             "durationMs": synth_dur,
             "tokens": tokens,
+            "input": {
+                "model": req.model,
+                "mode": req.mode,
+                "prompt": prompt[:1000],
+                "historyTurns": len(req.history),
+                "toolSummaryCount": len(tool_summaries),
+            },
+            "output": {
+                "reply": reply[:2000],
+                "provider": provider,
+                "usage": usage,
+            },
             "metadata": {"provider": provider},
         }
     )
@@ -713,6 +800,20 @@ async def respond_turn(
         "durationMs": total_dur,
         "tokens": tokens,
         "costUsd": round(tokens * 0.000003, 6),
+        "input": {
+            "prompt": prompt[:1000],
+            "mode": req.mode,
+            "model": req.model,
+            "enabledTools": sorted(enabled_tools),
+            "references": list(req.references),
+        },
+        "output": {
+            "reply": reply[:2000],
+            "toolCalls": [tc["name"] for tc in tool_calls],
+            "citationCount": len(citations),
+            "artifactIds": [a["id"] for a in artifacts],
+            "usage": usage,
+        },
         "metadata": {"toolsInvoked": [tc["name"] for tc in tool_calls], "provider": provider},
     }
     all_traces = [root_span, *traces]
@@ -745,9 +846,15 @@ def approve_tool_call(
     t0 = time.perf_counter()
     now_iso = utc_now_iso()
     now_ms = int(time.time() * 1000)
+    parent_span_id = req.parentSpanId
+    if not parent_span_id:
+        tc_match = re.match(r"^tc-(\d+)-approve$", req.toolCallId)
+        if tc_match:
+            parent_span_id = f"span-root-{tc_match.group(1)}"
 
     if not req.approved:
         dur_ms = max(1, int((time.perf_counter() - t0) * 1000))
+        reject_out = {"rejected": True, "toolCallId": req.toolCallId, "toolName": req.toolName}
         return {
             "toolCallId": req.toolCallId,
             "toolName": req.toolName,
@@ -755,11 +862,15 @@ def approve_tool_call(
             "output": {"rejected": True},
             "trace": {
                 "id": f"span-approve-{now_ms}",
+                "parentId": parent_span_id,
                 "name": f"tool.rejected ({req.toolName})",
                 "kind": "tool",
                 "status": "ok",
                 "startMs": 0,
                 "durationMs": dur_ms,
+                "input": req.input,
+                "output": reject_out,
+                "metadata": {"toolCallId": req.toolCallId, "toolName": req.toolName, "rejected": True},
             },
         }
 
@@ -843,20 +954,24 @@ def approve_tool_call(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported tool '{req.toolName}'.")
 
     dur_ms = max(1, int((time.perf_counter() - t0) * 1000))
+    exec_output = {"createdId": record["id"], "targetApp": target_app, "record": record}
     return {
         "toolCallId": req.toolCallId,
         "toolName": req.toolName,
         "status": "completed",
         "targetApp": target_app,
         "record": record,
-        "output": {"createdId": record["id"], "targetApp": target_app, "record": record},
+        "output": exec_output,
         "trace": {
             "id": f"span-exec-{now_ms}",
+            "parentId": parent_span_id,
             "name": f"tool.execute ({req.toolName})",
             "kind": "tool",
             "status": "ok",
             "startMs": 0,
             "durationMs": dur_ms,
-            "metadata": {"createdId": record["id"], "targetApp": target_app},
+            "input": payload_in,
+            "output": exec_output,
+            "metadata": {"toolCallId": req.toolCallId, "createdId": record["id"], "targetApp": target_app},
         },
     }

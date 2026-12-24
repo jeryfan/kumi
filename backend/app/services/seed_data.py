@@ -1,6 +1,15 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+
+def _offset_iso(now_iso: str, hours_ago: float) -> str:
+    try:
+        base = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
+    except ValueError:
+        base = datetime.now(timezone.utc)
+    return (base - timedelta(hours=hours_ago)).isoformat()
 
 
 def starter_code_files(now_iso: str) -> list[dict[str, Any]]:
@@ -693,11 +702,11 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
                     "summary": "Initial handbook version",
                     "content": "# Welcome to Beacon\n\nInitial operating principles.",
                     "savedBy": "Maya Lin",
-                    "savedAt": now_iso,
+                    "savedAt": _offset_iso(now_iso, 168),
                 }
             ],
             "updatedBy": "Maya Lin",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 2.5),
         },
         {
             "id": "wiki-weekly-sync",
@@ -722,7 +731,7 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
 """,
             "revisions": [],
             "updatedBy": "Alex Rivera",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 5.5),
         },
         {
             "id": "wiki-architecture",
@@ -743,8 +752,10 @@ Beacon separates high-throughput event ingestion from financial ledger reconcili
 3. **Alert Engine**: Evaluates 75%, 90%, and 100% quota thresholds and dispatches webhook/email alerts.
 4. **Billing Reconciler**: Syncs tiered overages and active seats to Stripe with full webhook replay protection.
 
+## Dataflow Topology
+
 ```mermaid
-flowchart LR
+flowchart TD
     API[Edge Ingest API] --> Queue[Event Stream]
     Queue --> Rollup[UTC Rollup Worker]
     Rollup --> Alerts[Threshold Alerts]
@@ -758,11 +769,11 @@ flowchart LR
                     "summary": "Added Mermaid dataflow diagram",
                     "content": "# System Architecture Overview\n\nCore ingestion and billing services overview.",
                     "savedBy": "Kenji Sato",
-                    "savedAt": now_iso,
+                    "savedAt": _offset_iso(now_iso, 48),
                 }
             ],
             "updatedBy": "Kenji Sato",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 14),
         },
         {
             "id": "wiki-db-migration",
@@ -785,7 +796,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 """,
             "revisions": [],
             "updatedBy": "Priya Nair",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 29),
         },
         {
             "id": "wiki-api-versioning",
@@ -805,7 +816,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 """,
             "revisions": [],
             "updatedBy": "Kenji Sato",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 52),
         },
         {
             "id": "wiki-incident-runbook",
@@ -833,7 +844,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 """,
             "revisions": [],
             "updatedBy": "Priya Nair",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 76),
         },
         {
             "id": "wiki-cycle18-prd",
@@ -858,7 +869,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 """,
             "revisions": [],
             "updatedBy": "Maya Lin",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 102),
         },
         {
             "id": "wiki-release-playbook",
@@ -880,7 +891,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 """,
             "revisions": [],
             "updatedBy": "Alex Rivera",
-            "updatedAt": now_iso,
+            "updatedAt": _offset_iso(now_iso, 134),
         },
     ]
 

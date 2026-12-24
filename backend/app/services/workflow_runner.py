@@ -150,10 +150,57 @@ def _is_safe_public_url(raw_url: str) -> tuple[bool, str]:
     return True, ""
 
 
+_SECRET_MASK = "••••••••"
+
+
+def _collect_secret_values(env_vars: list[dict[str, Any]]) -> list[str]:
+    secrets: set[str] = set()
+    for env_var in env_vars:
+        if not isinstance(env_var, dict):
+            continue
+        explicit_flag = env_var.get("secret")
+        vtype = str(env_var.get("valueType") or env_var.get("type") or "").strip().lower()
+        is_secret = (
+            explicit_flag is True
+            or bool(env_var.get("isSecret"))
+            or (explicit_flag is not False and vtype == "secret")
+        )
+        if not is_secret:
+            continue
+        raw_val = env_var.get("value")
+        if raw_val is None:
+            continue
+        val_str = str(raw_val)
+        if len(val_str) >= 4:
+            secrets.add(val_str)
+    return sorted(secrets, key=len, reverse=True)
+
+
+def _redact_secrets(value: Any, secret_values: list[str]) -> Any:
+    if not secret_values or value is None:
+        return value
+    if isinstance(value, str):
+        masked = value
+        for secret in secret_values:
+            if secret in masked:
+                masked = masked.replace(secret, _SECRET_MASK)
+        return masked
+    if isinstance(value, list):
+        return [_redact_secrets(item, secret_values) for item in value]
+    if isinstance(value, tuple):
+        return [_redact_secrets(item, secret_values) for item in value]
+    if isinstance(value, dict):
+        return {
+            (_redact_secrets(k, secret_values) if isinstance(k, str) else k): _redact_secrets(v, secret_values)
+            for k, v in value.items()
+        }
+    return value
+
+
 def _evaluate_condition(cond: dict[str, Any], runtime: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     var_key = str(cond.get("variable") or "").strip()
     op = str(cond.get("operator") or "is").strip().lower()
-    rhs_mode = str(cond.get("valueType") or cond.get("rhsMode") or "constant").strip().lower()
+    rhs_mode = str(cond.get("valueMode") or cond.get("valueType") or cond.get("rhsMode") or "constant").strip().lower()
     raw_expected = cond.get("value")
     if rhs_mode == "variable":
         expected_val = _resolve_var(str(raw_expected or ""), runtime)
@@ -345,16 +392,20 @@ async def _run_http_node(
         "attempts": 0,
     }
 
-    def _handle_failure(err_msg: str, status_code: int = 0) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None, set[str]]:
+    def _handle_failure(
+        err_msg: str,
+        status_code: int = 0,
+        raw_body: str = "",
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None, set[str]]:
         if error_strategy == "default-value":
-            default_body = str(data.get("defaultOutputText") or "{}")
+            default_body = _render_template(str(data.get("defaultOutputText") or "{}"), runtime)
             process_data["fallbackApplied"] = "default-value"
             process_data["originalError"] = err_msg
             return step_inputs, process_data, {"status_code": status_code, "body": default_body, "headers": {}, "error": err_msg}, None, {"out"}
         if error_strategy == "fail-branch":
             process_data["routedTo"] = "fail-branch"
-            return step_inputs, process_data, {"status_code": status_code, "body": "", "headers": {}, "error": err_msg}, err_msg, {"fail-branch"}
-        return step_inputs, process_data, {"status_code": status_code, "error": err_msg}, err_msg, set()
+            return step_inputs, process_data, {"status_code": status_code, "body": raw_body, "headers": {}, "error": err_msg}, err_msg, {"fail-branch"}
+        return step_inputs, process_data, {"status_code": status_code, "body": raw_body, "error": err_msg}, err_msg, set()
 
     if not url:
         return _handle_failure("HTTP request URL is required.")
@@ -416,6 +467,7 @@ async def _run_http_node(
             try:
                 parsed_json = resp.json()
             except Exception:
+                # Why: Non-JSON HTTP responses (plain text/HTML) are valid; omit parsed json field when body is not JSON.
                 parsed_json = None
             if resp.status_code >= 500 and attempt < max_retries:
                 last_error = f"HTTP {resp.status_code}"
@@ -428,8 +480,12 @@ async def _run_http_node(
             }
             if parsed_json is not None:
                 out["json"] = parsed_json
-            if resp.status_code >= 400 and error_strategy in ("fail", "fail-branch", "default-value"):
-                return _handle_failure(f"HTTP request returned status {resp.status_code}.", resp.status_code)
+            if resp.status_code >= 400 and error_strategy in ("none", "fail", "fail-branch", "default-value"):
+                return _handle_failure(
+                    f"HTTP request returned status {resp.status_code}.",
+                    resp.status_code,
+                    raw_body,
+                )
             return step_inputs, process_data, out, None, {"out"}
         except Exception as exc:
             last_error = f"HTTP request failed: {exc}"
@@ -605,6 +661,13 @@ async def stream_workflow_graph(
     run_t0 = time.perf_counter()
     run_id = f"run-{int(time.time() * 1000)}"
     mode = "single-step" if req.targetNodeId else "workflow"
+    secret_values = _collect_secret_values(req.envVars)
+
+    def _redact(value: Any) -> Any:
+        return _redact_secrets(value, secret_values)
+
+    def _redact_err(value: str | None) -> str | None:
+        return _redact_secrets(value, secret_values) if value is not None else None
 
     runtime: dict[str, Any] = {
         "sys.workflow_run_id": run_id,
@@ -621,6 +684,32 @@ async def stream_workflow_graph(
         runtime[k] = v
     for k, v in req.overriddenRuntimeValues.items():
         runtime[k] = v
+
+    def _commit_node_outputs(
+        node_id: str,
+        node_type: str,
+        outputs: dict[str, Any],
+        process_data: dict[str, Any],
+        rt: dict[str, Any],
+    ) -> None:
+        mocked_keys: list[str] = []
+        overridden = req.overriddenRuntimeValues
+        for k, v in list(outputs.items()):
+            full_key = f"{node_id}.{k}"
+            if full_key in overridden:
+                mocked_val = overridden[full_key]
+                rt[full_key] = mocked_val
+                outputs[k] = mocked_val
+                mocked_keys.append(full_key)
+            elif node_type == "start" and k in overridden:
+                mocked_val = overridden[k]
+                rt[full_key] = mocked_val
+                outputs[k] = mocked_val
+                mocked_keys.append(full_key)
+            else:
+                rt[full_key] = v
+        if mocked_keys:
+            process_data["mockedKeys"] = mocked_keys
 
     yield (
         "run_start",
@@ -661,8 +750,14 @@ async def stream_workflow_graph(
         parent_step_id: str | None = None,
         iteration_index: int | None = None,
         check_activation: bool = True,
+        scoped_runtime: dict[str, Any] | None = None,
+        propagate_error: bool = True,
+        step_sink: list[WorkflowRunStepResult] | None = None,
+        error_box: list[str] | None = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         nonlocal total_tokens, run_status, run_error, final_outputs
+        rt = runtime if scoped_runtime is None else scoped_runtime
+        target_steps = steps if step_sink is None else step_sink
         active_ports: dict[str, set[str]] = {}
         node_ids_in_scope = {str(n["id"]) for n in nodes_to_run}
 
@@ -699,13 +794,13 @@ async def stream_workflow_graph(
                         startOffsetMs=start_offset_ms,
                         durationMs=0,
                         inputs={},
-                        processData={"skipped": True, "reason": "Upstream branch not activated"},
+                        processData={"skipped": True, "reason": "Upstream branch not activated", "activePorts": []},
                         outputs={},
                         startedAt=step_started,
                         parentStepId=parent_step_id,
                         iterationIndex=iteration_index,
                     )
-                    steps.append(skipped_step)
+                    target_steps.append(skipped_step)
                     active_ports[node_id] = set()
                     yield ("step_end", skipped_step.model_dump())
                     continue
@@ -740,51 +835,61 @@ async def stream_workflow_graph(
                         continue
                     fname = str(field["name"])
                     full_key = f"{node_id}.{fname}"
+                    is_overridden = full_key in req.overriddenRuntimeValues or fname in req.overriddenRuntimeValues
                     if full_key in req.overriddenRuntimeValues:
                         val = req.overriddenRuntimeValues[full_key]
                     elif fname in req.overriddenRuntimeValues:
                         val = req.overriddenRuntimeValues[fname]
                     else:
                         val = req.inputs.get(full_key, req.inputs.get(fname, field.get("defaultValue", "")))
-                    ftype = str(field.get("type") or "text")
-                    if ftype == "number" and isinstance(val, str) and val.strip():
-                        try:
-                            num = float(val)
-                            val = int(num) if num.is_integer() else num
-                        except ValueError:
-                            pass
-                    elif ftype == "boolean" and isinstance(val, str):
-                        val = val.strip().lower() in ("true", "1", "yes")
+                    if not is_overridden:
+                        ftype = str(field.get("type") or "text")
+                        if ftype == "number" and isinstance(val, str) and val.strip():
+                            try:
+                                num = float(val)
+                                val = int(num) if num.is_integer() else num
+                            except ValueError:
+                                # Why: Preserve non-numeric string input if user supplied an unparseable value.
+                                pass
+                        elif ftype == "boolean" and isinstance(val, str):
+                            val = val.strip().lower() in ("true", "1", "yes")
                     step_inputs[fname] = val
                     outputs[fname] = val
-                    runtime[full_key] = val
                 process_data = {"fieldCount": len(outputs)}
 
             elif node_type == "knowledge":
                 query_key = str(data.get("queryVariable") or "")
-                query_val = _resolve_var(query_key, runtime) if query_key else None
+                query_val = _resolve_var(query_key, rt) if query_key else None
                 query_text = str(
                     query_val
                     if query_val is not None
-                    else _render_template(str(data.get("query") or ""), runtime) or req.inputs.get("user_query") or ""
+                    else _render_template(str(data.get("query") or ""), rt) or req.inputs.get("user_query") or ""
                 ).strip()
                 datasets = [str(d) for d in (data.get("datasets") or []) if str(d).strip()]
                 top_k = max(1, min(20, int(data.get("topK") or 3)))
-                score_threshold = float(data.get("scoreThreshold") if data.get("scoreThreshold") is not None else 0.2)
+                score_threshold_enabled = bool(data.get("scoreThresholdEnabled", True))
+                raw_score_threshold = float(data.get("scoreThreshold") if data.get("scoreThreshold") is not None else 0.2)
+                effective_score_threshold = raw_score_threshold if score_threshold_enabled else 0.0
+                retrieval_mode = str(data.get("retrievalMode") or "hybrid").strip().lower()
+                if retrieval_mode not in ("vector", "full-text", "hybrid"):
+                    retrieval_mode = "hybrid"
                 rerank_enabled = bool(data.get("rerankEnabled", False))
                 step_inputs = {
                     "query": query_text,
                     "datasets": datasets,
                     "topK": top_k,
-                    "scoreThreshold": score_threshold,
+                    "scoreThresholdEnabled": score_threshold_enabled,
+                    "scoreThreshold": effective_score_threshold,
+                    "retrievalMode": retrieval_mode,
                 }
                 kb = search_knowledge_base(
                     query=query_text,
                     owner_id=owner_id,
                     datasets=datasets,
                     top_k=top_k,
-                    score_threshold=score_threshold,
+                    score_threshold=effective_score_threshold,
                     rerank_enabled=rerank_enabled,
+                    retrieval_mode=retrieval_mode,
                 )
                 outputs = {
                     "result": kb["result"],
@@ -796,6 +901,9 @@ async def stream_workflow_graph(
                 }
                 process_data = {
                     "source": kb["source"],
+                    "retrievalMode": kb.get("retrievalMode", retrieval_mode),
+                    "scoreThresholdEnabled": score_threshold_enabled,
+                    "scoreThreshold": effective_score_threshold,
                     "totalCandidates": kb["totalCandidates"],
                     "matchedCount": kb["count"],
                     "rerankEnabled": rerank_enabled,
@@ -818,7 +926,7 @@ async def stream_workflow_graph(
                     for cond in conds:
                         if not isinstance(cond, dict):
                             continue
-                        ok_flag, detail = _evaluate_condition(cond, runtime)
+                        ok_flag, detail = _evaluate_condition(cond, rt)
                         flags.append(ok_flag)
                         evals.append(detail)
                         if detail["variable"]:
@@ -839,7 +947,7 @@ async def stream_workflow_graph(
             elif node_type == "classifier":
                 classes = [c for c in (data.get("classes") or []) if isinstance(c, dict)]
                 query_key = str(data.get("queryVariable") or "")
-                query_text = str(_resolve_var(query_key, runtime) or req.inputs.get("user_query") or "").strip()
+                query_text = str(_resolve_var(query_key, rt) or req.inputs.get("user_query") or "").strip()
                 step_inputs = {"query": query_text, "classes": [str(c.get("name") or "") for c in classes]}
                 picked = classes[0] if classes else {"id": "class-1", "name": "General"}
                 best_score = 0.0
@@ -879,17 +987,38 @@ async def stream_workflow_graph(
                     rendered_messages.append(
                         {
                             "role": str(m.get("role") or "user"),
-                            "text": _render_template(str(m.get("text") or ""), runtime),
+                            "text": _render_template(str(m.get("text") or ""), rt),
                         }
                     )
                 ctx_key = str(data.get("contextVariable") or "").strip()
-                ctx_val = _resolve_var(ctx_key, runtime) if ctx_key else ""
+                ctx_val = _resolve_var(ctx_key, rt) if ctx_key else ""
                 ctx_text = json.dumps(ctx_val, ensure_ascii=False) if isinstance(ctx_val, (dict, list)) else str(ctx_val or "")
                 model = str(data.get("model") or "claude-sonnet-4")
                 temp = float(data["temperature"]) if data.get("temperatureEnabled", True) and data.get("temperature") is not None else None
                 top_p = float(data["topP"]) if data.get("topPEnabled", True) and data.get("topP") is not None else None
                 max_tok = int(data["maxTokens"]) if data.get("maxTokensEnabled", True) and data.get("maxTokens") is not None else None
-                resp_fmt = str(data.get("responseFormat") or "text")
+                presence_penalty = (
+                    float(data["presencePenalty"])
+                    if data.get("presencePenaltyEnabled", True) and data.get("presencePenalty") is not None
+                    else None
+                )
+                frequency_penalty = (
+                    float(data["frequencyPenalty"])
+                    if data.get("frequencyPenaltyEnabled", True) and data.get("frequencyPenalty") is not None
+                    else None
+                )
+                raw_stops = data.get("stopSequences") if data.get("stopSequencesEnabled", True) else None
+                stop_sequences: list[str] | None = None
+                if isinstance(raw_stops, list):
+                    cleaned_stops = [str(s) for s in raw_stops if isinstance(s, str) and s]
+                    if cleaned_stops:
+                        stop_sequences = cleaned_stops[:8]
+                elif isinstance(raw_stops, str) and raw_stops.strip():
+                    cleaned_stops = [part.strip() for part in raw_stops.split(",") if part.strip()]
+                    if cleaned_stops:
+                        stop_sequences = cleaned_stops[:8]
+                resp_fmt = str(data.get("responseFormat") or "text").strip().lower()
+                structured_schema = data.get("structuredSchema") if resp_fmt == "json" else None
                 retry_enabled = bool(data.get("retryEnabled", False))
                 max_retries = max(0, min(3, int(data.get("maxRetries") or 0))) if retry_enabled else 0
                 error_strategy = str(data.get("errorStrategy") or "none").lower()
@@ -900,6 +1029,10 @@ async def stream_workflow_graph(
                     "context": ctx_text[:500] if ctx_text else "",
                     "temperature": temp,
                     "maxTokens": max_tok,
+                    "presencePenalty": presence_penalty,
+                    "frequencyPenalty": frequency_penalty,
+                    "stopSequences": stop_sequences,
+                    "responseFormat": resp_fmt,
                 }
                 llm_res: dict[str, Any] | None = None
                 last_exc = ""
@@ -913,7 +1046,11 @@ async def stream_workflow_graph(
                             temperature=temp,
                             top_p=top_p,
                             max_tokens=max_tok,
+                            presence_penalty=presence_penalty,
+                            frequency_penalty=frequency_penalty,
+                            stop_sequences=stop_sequences,
                             response_format=resp_fmt,
+                            structured_schema=structured_schema,
                         )
                         break
                     except Exception as exc:
@@ -933,27 +1070,33 @@ async def stream_workflow_graph(
                     }
                     process_data["provider"] = llm_res["provider"]
                     process_data["responseFormat"] = resp_fmt
+                    if structured_schema:
+                        process_data["structuredSchemaApplied"] = True
                 else:
                     if error_strategy == "default-value":
+                        default_text = _render_template(str(data.get("defaultOutputText") or ""), rt)
                         outputs = {
-                            "text": str(data.get("defaultOutputText") or ""),
+                            "text": default_text,
                             "usage": {"promptTokens": 0, "completionTokens": 0, "totalTokens": 0},
                             "usage_tokens": 0,
                             "model": model,
                         }
                         process_data["fallbackApplied"] = "default-value"
+                        process_data["originalError"] = last_exc
                     elif error_strategy == "fail-branch":
                         step_error = f"LLM error: {last_exc}"
                         chosen_ports = {"fail-branch"}
                         halt_on_error = False
+                        process_data["routedTo"] = "fail-branch"
                     else:
                         step_error = f"LLM error: {last_exc}"
+                        chosen_ports = set()
 
             elif node_type == "code":
                 local_inputs: dict[str, Any] = {}
                 for inp in data.get("inputs") or []:
                     if isinstance(inp, dict) and inp.get("name"):
-                        local_inputs[str(inp["name"])] = _resolve_var(str(inp.get("variable") or ""), runtime)
+                        local_inputs[str(inp["name"])] = _resolve_var(str(inp.get("variable") or ""), rt)
                 step_inputs = dict(local_inputs)
                 language = str(data.get("language") or "python")
                 code_src = str(data.get("code") or "")
@@ -968,22 +1111,30 @@ async def stream_workflow_graph(
                 process_data = code_proc
                 if code_err:
                     if error_strategy == "default-value":
-                        outputs = {"output": data.get("defaultOutputText", "")}
+                        default_val = _render_template(str(data.get("defaultOutputText") or ""), rt)
+                        outputs = {"output": default_val}
+                        for out_def in output_defs:
+                            out_name = str(out_def.get("name") or "").strip()
+                            if out_name and out_name not in outputs:
+                                outputs[out_name] = default_val
                         process_data["fallbackApplied"] = "default-value"
+                        process_data["originalError"] = code_err
                     elif error_strategy == "fail-branch":
                         step_error = code_err
                         chosen_ports = {"fail-branch"}
                         halt_on_error = False
+                        process_data["routedTo"] = "fail-branch"
                     else:
                         step_error = code_err
+                        chosen_ports = set()
                 else:
                     outputs = code_out
 
             elif node_type == "template":
-                local_map = dict(runtime)
+                local_map = dict(rt)
                 for inp in data.get("inputs") or []:
                     if isinstance(inp, dict) and inp.get("name"):
-                        resolved = _resolve_var(str(inp.get("variable") or ""), runtime)
+                        resolved = _resolve_var(str(inp.get("variable") or ""), rt)
                         local_map[str(inp["name"])] = resolved
                         step_inputs[str(inp["name"])] = resolved
                 rendered_tpl = _render_template(str(data.get("template") or ""), local_map)
@@ -992,7 +1143,7 @@ async def stream_workflow_graph(
 
             elif node_type == "parameter-extractor":
                 query_key = str(data.get("queryVariable") or data.get("inputVariable") or "")
-                src_text = str(_resolve_var(query_key, runtime) or req.inputs.get("user_query") or "")
+                src_text = str(_resolve_var(query_key, rt) or req.inputs.get("user_query") or "")
                 params_def = [p for p in (data.get("parameters") or []) if isinstance(p, dict)]
                 step_inputs = {"text": src_text[:400], "parameters": [p.get("name") for p in params_def]}
                 extracted, missing = _extract_parameters_deterministic(src_text, params_def)
@@ -1008,7 +1159,7 @@ async def stream_workflow_graph(
                 var_keys = [str(v) for v in (data.get("variables") or []) if str(v).strip()]
                 resolved_items: list[tuple[str, Any]] = []
                 for vkey in var_keys:
-                    val = _resolve_var(vkey, runtime)
+                    val = _resolve_var(vkey, rt)
                     step_inputs[vkey] = val
                     if val is not None and (not isinstance(val, str) or val.strip() != ""):
                         resolved_items.append((vkey, val))
@@ -1024,40 +1175,38 @@ async def stream_workflow_graph(
                 process_data = {"mode": agg_mode, "matchedSources": [k for k, _ in resolved_items]}
 
             elif node_type == "assigner":
-                changes, audit = _apply_assigner(data, runtime)
+                changes, audit = _apply_assigner(data, rt)
                 step_inputs = {"targets": list(changes.keys())}
                 outputs = {"assigned": changes}
                 process_data = audit
 
             elif node_type == "http":
                 step_inputs, process_data, outputs, step_error, chosen_ports = await _run_http_node(
-                    data, runtime, req.allowExternalHttp
+                    data, rt, req.allowExternalHttp
                 )
                 if step_error and "fail-branch" in chosen_ports:
                     halt_on_error = False
 
             elif node_type == "answer":
                 tpl = str(data.get("answer") or data.get("template") or "")
-                rendered_ans = _render_template(tpl, runtime)
+                rendered_ans = _render_template(tpl, rt)
                 step_inputs = {"template": tpl[:200]}
                 outputs = {"answer": rendered_ans, "text": rendered_ans}
-                final_outputs["answer"] = rendered_ans
                 process_data = {"streamed": True, "length": len(rendered_ans)}
 
             elif node_type == "end":
                 for out_def in data.get("outputs") or []:
                     if isinstance(out_def, dict) and out_def.get("name"):
                         vkey = str(out_def.get("variable") or "")
-                        val = _resolve_var(vkey, runtime)
+                        val = _resolve_var(vkey, rt)
                         step_inputs[vkey or str(out_def["name"])] = val
                         outputs[str(out_def["name"])] = val
-                final_outputs = dict(outputs)
                 process_data = {"outputCount": len(outputs)}
 
             elif node_type in ("iteration", "loop"):
-                # Reserve slot in `steps` so container precedes its child steps in waterfall order.
-                placeholder_idx = len(steps)
-                steps.append(
+                # Reserve slot in `target_steps` so container precedes its child steps in waterfall order.
+                placeholder_idx = len(target_steps)
+                target_steps.append(
                     WorkflowRunStepResult(
                         id=step_id,
                         nodeId=node_id,
@@ -1075,35 +1224,169 @@ async def stream_workflow_graph(
 
                 if node_type == "iteration":
                     iter_var = str(data.get("iteratorVariable") or data.get("inputVariable") or "")
-                    items = _coerce_iterable(_resolve_var(iter_var, runtime))[:_MAX_CONTAINER_ITERATIONS]
+                    items = _coerce_iterable(_resolve_var(iter_var, rt))[:_MAX_CONTAINER_ITERATIONS]
                     out_var = str(data.get("outputVariable") or "")
-                    step_inputs = {"iteratorVariable": iter_var, "itemCount": len(items)}
+                    error_handling = str(data.get("errorHandling") or "terminated").strip().lower()
+                    if error_handling not in ("terminated", "continue-on-error", "remove-abnormal"):
+                        error_handling = "terminated"
+                    parallel_mode = bool(data.get("parallelMode", False))
+                    raw_concurrency = data.get("maxConcurrency")
+                    try:
+                        max_concurrency = max(1, min(10, int(raw_concurrency if raw_concurrency is not None else 4)))
+                    except (TypeError, ValueError):
+                        max_concurrency = 4
+
+                    step_inputs = {
+                        "iteratorVariable": iter_var,
+                        "itemCount": len(items),
+                        "parallelMode": parallel_mode,
+                        "maxConcurrency": max_concurrency if parallel_mode else 1,
+                        "errorHandling": error_handling,
+                    }
                     collected: list[Any] = []
-                    for idx, item in enumerate(items):
-                        runtime[f"{node_id}.item"] = item
-                        runtime[f"{node_id}.index"] = idx
-                        runtime["item"] = item
-                        runtime["index"] = idx
-                        before_len = len(steps)
-                        async for ev in _execute_node_list(
-                            child_nodes,
-                            parent_step_id=step_id,
-                            iteration_index=idx,
-                            check_activation=True,
-                        ):
-                            yield ev
-                        if run_status == "error":
-                            step_error = run_error
-                            break
+                    failed_items: list[dict[str, Any]] = []
+
+                    def _extract_item_output(
+                        iter_rt: dict[str, Any],
+                        iter_steps: list[WorkflowRunStepResult],
+                        fallback_item: Any,
+                    ) -> Any:
                         if out_var:
-                            collected.append(_resolve_var(out_var, runtime))
-                        elif len(steps) > before_len:
-                            last_child_out = steps[-1].outputs
-                            collected.append(next(iter(last_child_out.values()), last_child_out))
-                        else:
-                            collected.append(item)
+                            return _resolve_var(out_var, iter_rt)
+                        if iter_steps:
+                            last_child_out = iter_steps[-1].outputs
+                            return next(iter(last_child_out.values()), last_child_out)
+                        return fallback_item
+
+                    if parallel_mode and items:
+                        sem = asyncio.Semaphore(max_concurrency)
+                        cancel_event = asyncio.Event()
+                        event_queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+                        async def _run_parallel_item(idx: int, item: Any) -> dict[str, Any]:
+                            async with sem:
+                                if cancel_event.is_set():
+                                    return {"index": idx, "cancelled": True, "error": None, "value": None, "steps": [], "conv": {}}
+                                iter_rt = dict(rt)
+                                iter_rt[f"{node_id}.item"] = item
+                                iter_rt[f"{node_id}.index"] = idx
+                                iter_rt["item"] = item
+                                iter_rt["index"] = idx
+                                iter_steps: list[WorkflowRunStepResult] = []
+                                iter_errors: list[str] = []
+                                async for ev in _execute_node_list(
+                                    child_nodes,
+                                    parent_step_id=step_id,
+                                    iteration_index=idx,
+                                    check_activation=True,
+                                    scoped_runtime=iter_rt,
+                                    propagate_error=False,
+                                    step_sink=iter_steps,
+                                    error_box=iter_errors,
+                                ):
+                                    await event_queue.put(ev)
+                                if iter_errors:
+                                    if error_handling == "terminated":
+                                        cancel_event.set()
+                                    return {
+                                        "index": idx,
+                                        "cancelled": False,
+                                        "error": iter_errors[0],
+                                        "value": None,
+                                        "steps": iter_steps,
+                                        "conv": {},
+                                    }
+                                conv_updates = {
+                                    k: v
+                                    for k, v in iter_rt.items()
+                                    if k.startswith("conversation.") and rt.get(k) != v
+                                }
+                                return {
+                                    "index": idx,
+                                    "cancelled": False,
+                                    "error": None,
+                                    "value": _extract_item_output(iter_rt, iter_steps, item),
+                                    "steps": iter_steps,
+                                    "conv": conv_updates,
+                                }
+
+                        async def _run_all_parallel() -> list[dict[str, Any]]:
+                            try:
+                                return list(await asyncio.gather(*(_run_parallel_item(i, it) for i, it in enumerate(items))))
+                            finally:
+                                await event_queue.put(None)
+
+                        gather_task = asyncio.create_task(_run_all_parallel())
+                        while True:
+                            queued_ev = await event_queue.get()
+                            if queued_ev is None:
+                                break
+                            yield queued_ev
+                        parallel_results = await gather_task
+
+                        for res in parallel_results:
+                            if res["cancelled"]:
+                                continue
+                            target_steps.extend(res["steps"])
+                            if res["error"]:
+                                failed_items.append({"index": res["index"], "error": res["error"]})
+                                if error_handling == "terminated":
+                                    if step_error is None:
+                                        step_error = res["error"]
+                                    break
+                                if error_handling == "continue-on-error":
+                                    collected.append(None)
+                                # remove-abnormal omits failed items cleanly
+                            else:
+                                for ck, cv in res["conv"].items():
+                                    rt[ck] = cv
+                                collected.append(res["value"])
+                    else:
+                        for idx, item in enumerate(items):
+                            iter_rt = dict(rt)
+                            iter_rt[f"{node_id}.item"] = item
+                            iter_rt[f"{node_id}.index"] = idx
+                            iter_rt["item"] = item
+                            iter_rt["index"] = idx
+                            iter_steps: list[WorkflowRunStepResult] = []
+                            iter_errors: list[str] = []
+                            async for ev in _execute_node_list(
+                                child_nodes,
+                                parent_step_id=step_id,
+                                iteration_index=idx,
+                                check_activation=True,
+                                scoped_runtime=iter_rt,
+                                propagate_error=False,
+                                step_sink=iter_steps,
+                                error_box=iter_errors,
+                            ):
+                                yield ev
+                            target_steps.extend(iter_steps)
+                            if iter_errors:
+                                failed_items.append({"index": idx, "error": iter_errors[0]})
+                                if error_handling == "terminated":
+                                    step_error = iter_errors[0]
+                                    break
+                                if error_handling == "continue-on-error":
+                                    collected.append(None)
+                                continue
+                            for ck, cv in iter_rt.items():
+                                if ck.startswith("conversation.") and rt.get(ck) != cv:
+                                    rt[ck] = cv
+                            collected.append(_extract_item_output(iter_rt, iter_steps, item))
+
                     outputs = {"output": collected, "results": collected, "count": len(collected)}
-                    process_data = {"totalItems": len(items), "completedItems": len(collected), "childNodeCount": len(child_nodes)}
+                    process_data = {
+                        "totalItems": len(items),
+                        "completedItems": len(collected),
+                        "failedItems": len(failed_items),
+                        "childNodeCount": len(child_nodes),
+                        "parallelMode": parallel_mode,
+                        "maxConcurrency": max_concurrency if parallel_mode else 1,
+                        "errorHandling": error_handling,
+                    }
+                    if failed_items:
+                        process_data["errors"] = failed_items
                 else:
                     max_iters = max(1, min(_MAX_CONTAINER_ITERATIONS, int(data.get("maxIterations") or 5)))
                     loop_vars = data.get("loopVars") or data.get("variables") or []
@@ -1113,8 +1396,8 @@ async def stream_workflow_graph(
                             lname = str(lv["name"])
                             loop_var_names.append(lname)
                             init_val = lv.get("value")
-                            runtime[f"loop.{lname}"] = init_val
-                            runtime[f"{node_id}.{lname}"] = init_val
+                            rt[f"loop.{lname}"] = init_val
+                            rt[f"{node_id}.{lname}"] = init_val
                     break_conds = [c for c in (data.get("breakConditions") or []) if isinstance(c, dict)]
                     break_logic = str(data.get("breakLogicalOperator") or "and").lower()
                     step_inputs = {"maxIterations": max_iters, "loopVars": loop_var_names}
@@ -1122,29 +1405,34 @@ async def stream_workflow_graph(
                     terminated_by = "max-iterations"
                     last_iter_out: Any = None
                     for idx in range(max_iters):
-                        runtime["loop.index"] = idx
-                        runtime[f"{node_id}.index"] = idx
-                        before_len = len(steps)
+                        rt["loop.index"] = idx
+                        rt[f"{node_id}.index"] = idx
+                        before_len = len(target_steps)
+                        loop_errors: list[str] = []
                         async for ev in _execute_node_list(
                             child_nodes,
                             parent_step_id=step_id,
                             iteration_index=idx,
                             check_activation=True,
+                            scoped_runtime=rt,
+                            propagate_error=False,
+                            step_sink=target_steps,
+                            error_box=loop_errors,
                         ):
                             yield ev
                         completed += 1
-                        if run_status == "error":
-                            step_error = run_error
+                        if loop_errors:
+                            step_error = loop_errors[0]
                             terminated_by = "error"
                             break
-                        if len(steps) > before_len:
-                            last_iter_out = steps[-1].outputs
+                        if len(target_steps) > before_len:
+                            last_iter_out = target_steps[-1].outputs
                         if break_conds:
-                            checks = [_evaluate_condition(c, runtime)[0] for c in break_conds]
+                            checks = [_evaluate_condition(c, rt)[0] for c in break_conds]
                             if (all(checks) if break_logic == "and" else any(checks)):
                                 terminated_by = "break-condition"
                                 break
-                    loop_snapshot = {name: runtime.get(f"loop.{name}") for name in loop_var_names}
+                    loop_snapshot = {name: rt.get(f"loop.{name}") for name in loop_var_names}
                     outputs = {
                         "iterations": completed,
                         "terminatedBy": terminated_by,
@@ -1158,9 +1446,17 @@ async def stream_workflow_graph(
                         "childNodeCount": len(child_nodes),
                     }
 
-                for k, v in outputs.items():
-                    runtime[f"{node_id}.{k}"] = v
+                if step_error:
+                    chosen_ports = set()
+                    if error_box is not None:
+                        error_box.append(step_error)
+                    if propagate_error:
+                        run_status = "error"
+                        run_error = step_error
+
+                _commit_node_outputs(node_id, node_type, outputs, process_data, rt)
                 active_ports[node_id] = chosen_ports
+                process_data["activePorts"] = sorted(chosen_ports)
                 duration_ms = max(1, int((time.perf_counter() - step_t0) * 1000))
                 container_step = WorkflowRunStepResult(
                     id=step_id,
@@ -1170,29 +1466,39 @@ async def stream_workflow_graph(
                     status="error" if step_error else "success",
                     startOffsetMs=start_offset_ms,
                     durationMs=duration_ms,
-                    inputs=step_inputs,
-                    processData=process_data,
-                    outputs=outputs,
-                    error=step_error,
+                    inputs=_redact(step_inputs),
+                    processData=_redact(process_data),
+                    outputs=_redact(outputs),
+                    error=_redact_err(step_error),
                     startedAt=step_started,
                     parentStepId=parent_step_id,
                     iterationIndex=iteration_index,
                 )
-                steps[placeholder_idx] = container_step
+                target_steps[placeholder_idx] = container_step
                 yield ("step_end", container_step.model_dump())
                 if step_error:
                     break
                 continue
 
-            for k, v in outputs.items():
-                runtime[f"{node_id}.{k}"] = v
+            _commit_node_outputs(node_id, node_type, outputs, process_data, rt)
+            if node_type == "end":
+                final_outputs = dict(outputs)
+            elif node_type == "answer":
+                final_outputs["answer"] = outputs.get("answer", "")
+
+            if step_error and halt_on_error:
+                chosen_ports = set()
+                if error_box is not None:
+                    error_box.append(step_error)
+                if propagate_error:
+                    run_status = "error"
+                    run_error = step_error
+
             active_ports[node_id] = chosen_ports
+            process_data["activePorts"] = sorted(chosen_ports)
 
             duration_ms = max(1, int((time.perf_counter() - step_t0) * 1000))
             step_status = "error" if step_error else "success"
-            if step_error and halt_on_error:
-                run_status = "error"
-                run_error = step_error
 
             step_rec = WorkflowRunStepResult(
                 id=step_id,
@@ -1204,15 +1510,15 @@ async def stream_workflow_graph(
                 durationMs=duration_ms,
                 tokens=step_tokens,
                 usage=step_usage,
-                inputs=step_inputs,
-                processData=process_data,
-                outputs=outputs,
-                error=step_error,
+                inputs=_redact(step_inputs),
+                processData=_redact(process_data),
+                outputs=_redact(outputs),
+                error=_redact_err(step_error),
                 startedAt=step_started,
                 parentStepId=parent_step_id,
                 iterationIndex=iteration_index,
             )
-            steps.append(step_rec)
+            target_steps.append(step_rec)
             yield ("step_end", step_rec.model_dump())
 
             if step_error and halt_on_error:
@@ -1249,10 +1555,10 @@ async def stream_workflow_graph(
         durationMs=total_ms,
         totalTokens=total_tokens,
         inputs=req.inputs,
-        outputs=final_outputs,
-        runtimeValues={k: v for k, v in runtime.items() if not k.startswith("env.")},
+        outputs=_redact(final_outputs),
+        runtimeValues=_redact({k: v for k, v in runtime.items() if not k.startswith("env.")}),
         steps=steps,
-        error=run_error,
+        error=_redact_err(run_error),
     )
     yield ("run_end", response.model_dump())
 
