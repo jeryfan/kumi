@@ -133,7 +133,7 @@ const INITIAL_SPRINT_CARDS: readonly KanbanCardData<SprintCardMeta>[] = [
     id: 'sprint-209',
     columnId: 'done',
     identifier: 'KUMI-209',
-    title: 'Ship Coze-grade infinite WorkflowCanvas',
+    title: 'Ship infinite WorkflowCanvas',
     description: 'Bezier ports, minimap, auto-layout, and live execution trace.',
     priority: 'high',
     assignee: 'Kenji Sato',

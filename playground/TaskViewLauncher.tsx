@@ -304,7 +304,7 @@ function AppearanceMiniPreview(): ReactNode {
 function FlowCanvasMiniPreview(): ReactNode {
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface-subtle/60">
-      {/* Subtle dot grid hint + connected Coze workflow nodes */}
+      {/* Subtle dot grid hint + connected workflow nodes */}
       <svg
         viewBox="0 0 260 130"
         className="h-full w-full"
