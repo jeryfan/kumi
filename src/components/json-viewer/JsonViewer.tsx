@@ -20,7 +20,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,8 +27,13 @@ import {
   type KeyboardEvent,
   type ReactNode
 } from 'react'
+import {
+  copyTextToClipboard,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx, mergeRefs } from '../../utils/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   buildFlattenedJsonTree,
   collectDefaultExpandedPaths,
@@ -46,20 +50,6 @@ import {
   type JsonViewerProps,
   type JsonViewMode
 } from './types.js'
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
-
-const SR_ONLY_STYLE: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clipPath: 'inset(50%)',
-  whiteSpace: 'nowrap',
-  border: 0
-}
 
 export function JsonViewer(props: JsonViewerProps): ReactNode {
   const {
@@ -105,8 +95,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
   const density = densityProp ?? kumi.density
   const explicitDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : undefined
   const stampedDir = explicitDir ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
-  const baseId = useId()
-  const sanitizedBaseId = baseId.replace(/:/g, '')
+  const sanitizedBaseId = sanitizeDomId('kumi-json', useId())
 
   const labels = useMemo<JsonViewerLabels>(
     () => ({
@@ -398,7 +387,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
   )
 
   const handleCopyAllJson = useCallback(() => {
-    void writeClipboardText(rawFormatted).then((ok) => {
+    void copyTextToClipboard(rawFormatted).then((ok) => {
       if (ok) flashCopied('__all__', labels.copiedJson)
     })
   }, [flashCopied, labels.copiedJson, rawFormatted])
@@ -406,7 +395,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
   const handleCopyNodePath = useCallback(
     (node: JsonTreeNode) => {
       onCopyPath?.(node.path)
-      void writeClipboardText(node.path).then((ok) => {
+      void copyTextToClipboard(node.path).then((ok) => {
         if (ok) flashCopied(`path:${node.path}`, labels.copiedPath)
       })
     },
@@ -422,7 +411,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
             ? node.value
             : node.formattedValue
       onCopyValue?.(node.path, serialized)
-      void writeClipboardText(serialized).then((ok) => {
+      void copyTextToClipboard(serialized).then((ok) => {
         if (ok) flashCopied(`val:${node.path}`, labels.copiedValue)
       })
     },
@@ -612,12 +601,16 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
       data-kumi-density={density}
       className={cx(!unstyled && 'kumi-json', classNames?.root, className) || undefined}
     >
-      <div role="status" aria-live="polite" aria-atomic="true" style={SR_ONLY_STYLE}>
+      <div role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN_STYLE}>
         {announcement}
       </div>
 
       {toolbar ? (
-        <div className={cx(!unstyled && 'kumi-json-toolbar', classNames?.toolbar) || undefined}>
+        <div
+          role="toolbar"
+          aria-label={labels.toolbarLabel}
+          className={cx(!unstyled && 'kumi-json-toolbar', classNames?.toolbar) || undefined}
+        >
           <div className={cx(!unstyled && 'kumi-json-toolbar-start') || undefined}>
             {toolbarStart}
             <div
@@ -863,146 +856,161 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
                 const pathCopied = copiedTarget === `path:${node.path}`
                 const valCopied = copiedTarget === `val:${node.path}`
 
+                const nodeDisplayLabel = node.keyName ?? rootName ?? node.path
+
                 return (
                   <div
                     key={node.path}
-                    ref={(el) => {
-                      if (el) {
-                        rowElMapRef.current.set(node.path, el)
-                      } else {
-                        rowElMapRef.current.delete(node.path)
-                      }
-                    }}
-                    role="treeitem"
-                    aria-labelledby={contentId}
-                    aria-level={node.depth + 1}
-                    aria-posinset={node.posInSet}
-                    aria-setsize={node.setSize}
-                    aria-expanded={node.expandable ? isExpanded : undefined}
-                    aria-selected={isSelected}
-                    tabIndex={isSelected ? 0 : -1}
-                    data-path={node.path}
-                    data-kind={node.kind}
+                    role="none"
                     data-selected={isSelected ? 'true' : undefined}
                     data-matched={isMatched ? 'true' : undefined}
                     data-active-match={isActiveMatch ? 'true' : undefined}
                     style={
                       { '--_kumi-json-depth': node.depth } as CSSProperties // Why: CSS custom property drives RTL-safe inline indentation per tree level.
                     }
-                    onFocus={() => setSelectedPath(node.path)}
-                    onClick={(event) => {
-                      if (hasSelectedTextIn(event.currentTarget)) return
-                      setSelectedPath(node.path)
-                      if (node.expandable) {
-                        togglePathExpanded(node.path)
-                      }
-                      onNodeSelect?.(node)
-                    }}
-                    onKeyDown={(event) => handleRowKeyDown(event, node, index)}
                     className={cx(!unstyled && 'kumi-json-row', classNames?.row) || undefined}
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cx(!unstyled && 'kumi-json-chevron-slot') || undefined}
+                    <div
+                      ref={(el) => {
+                        if (el) {
+                          rowElMapRef.current.set(node.path, el)
+                        } else {
+                          rowElMapRef.current.delete(node.path)
+                        }
+                      }}
+                      role="treeitem"
+                      aria-labelledby={contentId}
+                      aria-level={node.depth + 1}
+                      aria-posinset={node.posInSet}
+                      aria-setsize={node.setSize}
+                      aria-expanded={node.expandable ? isExpanded : undefined}
+                      aria-selected={isSelected}
+                      tabIndex={isSelected ? 0 : -1}
+                      data-path={node.path}
+                      data-kind={node.kind}
+                      data-selected={isSelected ? 'true' : undefined}
+                      data-matched={isMatched ? 'true' : undefined}
+                      data-active-match={isActiveMatch ? 'true' : undefined}
+                      onFocus={() => setSelectedPath(node.path)}
+                      onClick={(event) => {
+                        if (hasSelectedTextIn(event.currentTarget)) return
+                        setSelectedPath(node.path)
+                        if (node.expandable) {
+                          togglePathExpanded(node.path)
+                        }
+                        onNodeSelect?.(node)
+                      }}
+                      onKeyDown={(event) => handleRowKeyDown(event, node, index)}
+                      className={cx(!unstyled && 'kumi-json-treeitem') || undefined}
                     >
-                      {node.expandable ? (
-                        <span
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            setSelectedPath(node.path)
-                            togglePathExpanded(node.path)
-                            rowElMapRef.current.get(node.path)?.focus()
-                          }}
-                          className={cx(!unstyled && 'kumi-json-chevron-hit') || undefined}
-                        >
-                          {isExpanded ? (
-                            <ChevronDown size={12} aria-hidden="true" />
-                          ) : (
-                            <ChevronRight
-                              size={12}
-                              aria-hidden="true"
-                              className={cx(!unstyled && 'kumi-json-chevron-rtl') || undefined}
-                            />
-                          )}
-                        </span>
-                      ) : null}
-                    </span>
-
-                    <span
-                      id={contentId}
-                      className={cx(!unstyled && 'kumi-json-row-content') || undefined}
-                    >
-                      {node.keyName !== null ? (
-                        <>
+                      <span
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-json-chevron-slot') || undefined}
+                      >
+                        {node.expandable ? (
                           <span
-                            className={
-                              cx(
-                                !unstyled &&
-                                  (node.isArrayIndex ? 'kumi-json-index' : 'kumi-json-key')
-                              ) || undefined
+                            title={
+                              isExpanded
+                                ? labels.collapseNode(nodeDisplayLabel)
+                                : labels.expandNode(nodeDisplayLabel)
                             }
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setSelectedPath(node.path)
+                              togglePathExpanded(node.path)
+                              rowElMapRef.current.get(node.path)?.focus()
+                            }}
+                            className={cx(!unstyled && 'kumi-json-chevron-hit') || undefined}
+                          >
+                            {isExpanded ? (
+                              <ChevronDown size={12} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight
+                                size={12}
+                                aria-hidden="true"
+                                className={cx(!unstyled && 'kumi-json-chevron-rtl') || undefined}
+                              />
+                            )}
+                          </span>
+                        ) : null}
+                      </span>
+
+                      <span
+                        id={contentId}
+                        className={cx(!unstyled && 'kumi-json-row-content') || undefined}
+                      >
+                        {node.keyName !== null ? (
+                          <>
+                            <span
+                              className={
+                                cx(
+                                  !unstyled &&
+                                    (node.isArrayIndex ? 'kumi-json-index' : 'kumi-json-key')
+                                ) || undefined
+                              }
+                            >
+                              {renderHighlighted(
+                                node.keyName,
+                                searchQuery,
+                                caseSensitive,
+                                unstyled,
+                                isActiveMatch
+                              )}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className={cx(!unstyled && 'kumi-json-colon') || undefined}
+                            >
+                              :
+                            </span>
+                          </>
+                        ) : rootName ? (
+                          <>
+                            <span className={cx(!unstyled && 'kumi-json-root-name') || undefined}>
+                              {rootName}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className={cx(!unstyled && 'kumi-json-colon') || undefined}
+                            >
+                              :
+                            </span>
+                          </>
+                        ) : null}
+
+                        {node.kind === 'object' || node.kind === 'array' ? (
+                          <>
+                            <span className={cx(!unstyled && 'kumi-json-brace') || undefined}>
+                              {node.expandable
+                                ? isExpanded
+                                  ? node.kind === 'array'
+                                    ? '['
+                                    : '{'
+                                  : node.previewText
+                                : node.kind === 'array'
+                                  ? '[]'
+                                  : '{}'}
+                            </span>
+                            <span className={cx(!unstyled && 'kumi-json-count') || undefined}>
+                              {countLabel}
+                            </span>
+                          </>
+                        ) : (
+                          <span
+                            data-kind={node.kind}
+                            className={cx(!unstyled && 'kumi-json-val') || undefined}
                           >
                             {renderHighlighted(
-                              node.keyName,
+                              node.formattedValue,
                               searchQuery,
                               caseSensitive,
                               unstyled,
                               isActiveMatch
                             )}
                           </span>
-                          <span
-                            aria-hidden="true"
-                            className={cx(!unstyled && 'kumi-json-colon') || undefined}
-                          >
-                            :
-                          </span>
-                        </>
-                      ) : rootName ? (
-                        <>
-                          <span className={cx(!unstyled && 'kumi-json-root-name') || undefined}>
-                            {rootName}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className={cx(!unstyled && 'kumi-json-colon') || undefined}
-                          >
-                            :
-                          </span>
-                        </>
-                      ) : null}
-
-                      {node.kind === 'object' || node.kind === 'array' ? (
-                        <>
-                          <span className={cx(!unstyled && 'kumi-json-brace') || undefined}>
-                            {node.expandable
-                              ? isExpanded
-                                ? node.kind === 'array'
-                                  ? '['
-                                  : '{'
-                                : node.previewText
-                              : node.kind === 'array'
-                                ? '[]'
-                                : '{}'}
-                          </span>
-                          <span className={cx(!unstyled && 'kumi-json-count') || undefined}>
-                            {countLabel}
-                          </span>
-                        </>
-                      ) : (
-                        <span
-                          data-kind={node.kind}
-                          className={cx(!unstyled && 'kumi-json-val') || undefined}
-                        >
-                          {renderHighlighted(
-                            node.formattedValue,
-                            searchQuery,
-                            caseSensitive,
-                            unstyled,
-                            isActiveMatch
-                          )}
-                        </span>
-                      )}
-                    </span>
+                        )}
+                      </span>
+                    </div>
 
                     <span
                       className={cx(!unstyled && 'kumi-json-row-actions') || undefined}
@@ -1086,17 +1094,4 @@ function renderHighlighted(
       <span key={i}>{seg.text}</span>
     )
   )
-}
-
-async function writeClipboardText(text: string): Promise<boolean> {
-  if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
-    return false
-  }
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // Why: Clipboard permission can be denied or unfocused; returning false prevents false-positive Copied feedback.
-    return false
-  }
 }

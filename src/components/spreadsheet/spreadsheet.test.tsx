@@ -694,8 +694,12 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       'Sum: 10'
     )
 
-    // Clicking Select-all corner selects A1:C4
-    fireEvent.click(screen.getByRole('columnheader', { name: 'Select all cells' }))
+    // Clicking Select-all corner button (nested inside structural columnheader) selects A1:C4
+    const selectAllBtn = screen.getByRole('button', { name: 'Select all cells' })
+    expect(selectAllBtn.getAttribute('role')).toBeNull()
+    expect(selectAllBtn.parentElement?.getAttribute('role')).toBe('columnheader')
+    expect(selectAllBtn.parentElement?.getAttribute('aria-colindex')).toBe('1')
+    fireEvent.click(selectAllBtn)
     expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe(
       'A1:C4'
     )
@@ -991,5 +995,305 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       expect(screen.getByTestId('sheet-unsafe').getAttribute('data-viewer-status')).toBe('error')
     })
     unsafeView.unmount()
+  })
+
+  it('rejects styles.xml DOCTYPE/ENTITY payloads while preserving fallback on non-security malformed styles.xml', async () => {
+    const validSheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" s="1"><v>42</v></c></row></sheetData></worksheet>'
+
+    const doctypeStylesXlsx = await buildZipArchive([
+      ['xl/styles.xml', '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><styleSheet/>'],
+      ['xl/worksheets/sheet1.xml', validSheet]
+    ])
+    await expect(parseXlsx(doctypeStylesXlsx)).rejects.toMatchObject({
+      name: 'XmlParseError',
+      code: 'FORBIDDEN_DOCTYPE'
+    })
+
+    const entityStylesXlsx = await buildZipArchive([
+      [
+        'xl/styles.xml',
+        '<?xml version="1.0"?><!ENTITY xxe SYSTEM "file:///etc/passwd"><styleSheet/>'
+      ],
+      ['xl/worksheets/sheet1.xml', validSheet]
+    ])
+    await expect(parseXlsx(entityStylesXlsx)).rejects.toMatchObject({
+      name: 'XmlParseError',
+      code: 'FORBIDDEN_ENTITY'
+    })
+
+    // Non-security malformed optional styles.xml still falls back to raw cell value cleanly.
+    const malformedStylesXlsx = await buildZipArchive([
+      ['xl/styles.xml', '<styleSheet><unclosed'],
+      ['xl/worksheets/sheet1.xml', validSheet]
+    ])
+    const fallbackWorkbook = await parseXlsx(malformedStylesXlsx)
+    expect(fallbackWorkbook.sheets[0]?.rows[0]?.cells).toEqual([[0, '42']])
+  })
+
+  it('clamps >100 decimal digits in crafted formatCode to 20 without throwing RangeError', async () => {
+    const craftedFormat = `0.${'0'.repeat(120)}`
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <numFmts count="1">
+          <numFmt numFmtId="164" formatCode="${craftedFormat}"/>
+        </numFmts>
+        <cellXfs count="2">
+          <xf numFmtId="0"/>
+          <xf numFmtId="164"/>
+        </cellXfs>
+      </styleSheet>`
+    const sheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetData>
+          <row r="1">
+            <c r="A1" s="1"><v>3.5</v></c>
+          </row>
+        </sheetData>
+      </worksheet>`
+
+    const xlsx = await buildZipArchive([
+      ['xl/styles.xml', stylesXml],
+      ['xl/worksheets/sheet1.xml', sheetXml]
+    ])
+
+    const parsed = await parseXlsx(xlsx)
+    expect(parsed.sheets[0]?.rows[0]?.cells).toEqual([[0, `3.5${'0'.repeat(19)}`]])
+  })
+
+  it('wraps raw zip.js archive and decompression errors in SpreadsheetParseError("INVALID_ARCHIVE")', async () => {
+    const notAZip = new Uint8Array([0x4e, 0x4f, 0x54, 0x2d, 0x5a, 0x49, 0x50, 0x21])
+    await expect(parseXlsx(notAZip)).rejects.toSatisfy(
+      (err: unknown) => err instanceof SpreadsheetParseError && err.code === 'INVALID_ARCHIVE'
+    )
+
+    // Corrupt deflate payload bytes inside an otherwise valid ZIP structure -> wraps decompression failure.
+    const validZip = await buildZipArchive(
+      [
+        [
+          'xl/worksheets/sheet1.xml',
+          `<worksheet><sheetData>${'A'.repeat(200)}</sheetData></worksheet>`
+        ]
+      ],
+      { level: 6 }
+    )
+    const corruptedZip = validZip.slice()
+    // Flip bytes inside the compressed entry payload right after the local header (~offset 60).
+    for (let i = 60; i < Math.min(corruptedZip.length - 40, 80); i += 1) {
+      corruptedZip[i] = (corruptedZip[i] ?? 0) ^ 0xff
+    }
+    await expect(parseXlsx(corruptedZip)).rejects.toSatisfy(
+      (err: unknown) => err instanceof SpreadsheetParseError && err.code === 'INVALID_ARCHIVE'
+    )
+  })
+
+  it('validates workerSrc() factory return value and reports clean error state without silent fallback', async () => {
+    const invalidFactories: ReadonlyArray<() => Worker> = [
+      // Why: Intentionally testing runtime validation of malformed workerSrc() return values.
+      () => null as unknown as Worker,
+      // Why: Intentionally testing missing terminate() method on workerSrc() return value.
+      () => ({ postMessage: () => {} }) as unknown as Worker,
+      // Why: Intentionally testing missing postMessage() method on workerSrc() return value.
+      () => ({ terminate: () => {} }) as unknown as Worker
+    ]
+
+    for (let i = 0; i < invalidFactories.length; i += 1) {
+      const factory = invalidFactories[i]
+      if (!factory) continue
+      const view = render(
+        <SpreadsheetViewer
+          data-testid={`invalid-worker-${i}`}
+          source={{ kind: 'text', text: 'A,B\n1,2' }}
+          name={`invalid-${i}.csv`}
+          workerSrc={factory}
+        />
+      )
+      await waitFor(() => {
+        expect(screen.getByTestId(`invalid-worker-${i}`).getAttribute('data-viewer-status')).toBe(
+          'error'
+        )
+      })
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toMatch(/workerSrc/i)
+      view.unmount()
+    }
+  })
+
+  it('sets sanitized cell IDs and tracks aria-activedescendant on role="grid"', async () => {
+    const csv = 'ColA,ColB\nAlpha,10\nBeta,20'
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'text', text: csv }} name="a11y.csv" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Alpha')).toBeTruthy()
+    })
+
+    const grid = screen.getByRole('grid', { name: 'a11y' })
+    const cellA1 = container.querySelector('[data-cell-ref="A1"]')
+    const cellB1 = container.querySelector('[data-cell-ref="B1"]')
+    const cellB2 = container.querySelector('[data-cell-ref="B2"]')
+    expect(cellA1?.id).toMatch(/^[a-zA-Z0-9_-]+$/)
+    expect(grid.getAttribute('aria-activedescendant')).toBe(cellA1?.id)
+
+    fireEvent.keyDown(grid, { key: 'ArrowRight' })
+    expect(grid.getAttribute('aria-activedescendant')).toBe(cellB1?.id)
+
+    fireEvent.keyDown(grid, { key: 'ArrowDown' })
+    expect(grid.getAttribute('aria-activedescendant')).toBe(cellB2?.id)
+
+    const resolvedEl = grid.getAttribute('aria-activedescendant')
+      ? document.getElementById(grid.getAttribute('aria-activedescendant') ?? '')
+      : null
+    expect(resolvedEl).toBe(cellB2)
+  })
+
+  it('supports controlled activeSheet with symmetric onActiveSheetChange and uncontrolled initialSheet', async () => {
+    const xlsx = await createSampleXlsx()
+    const onActiveSheetChange = vi.fn()
+
+    // 1. Controlled mode: stays on activeSheet={0} until parent updates prop, and resets selection on prop switch.
+    const controlled = render(
+      <SpreadsheetViewer
+        source={{ kind: 'bytes', bytes: xlsx }}
+        name="controlled.xlsx"
+        activeSheet={0}
+        onActiveSheetChange={onActiveSheetChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    })
+    expect(onActiveSheetChange).not.toHaveBeenCalled()
+
+    // Select C2 on sheet 0 before requesting switch.
+    const cellC2 = controlled.container.querySelector('[data-cell-ref="C2"]')
+    if (cellC2) {
+      fireEvent.click(cellC2)
+    }
+    expect(
+      controlled.container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent
+    ).toBe('C2')
+
+    // Click Details tab -> notifies host with (1, 'Details'), does NOT switch while prop remains 0.
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }))
+    expect(onActiveSheetChange).toHaveBeenCalledTimes(1)
+    expect(onActiveSheetChange).toHaveBeenCalledWith(1, 'Details')
+    expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    expect(screen.queryByText('APAC')).toBeNull()
+
+    // Parent updates activeSheet={1} -> switches to Details and resets active cell to A1.
+    controlled.rerender(
+      <SpreadsheetViewer
+        source={{ kind: 'bytes', bytes: xlsx }}
+        name="controlled.xlsx"
+        activeSheet={1}
+        onActiveSheetChange={onActiveSheetChange}
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('APAC')).toBeTruthy()
+    })
+    expect(
+      controlled.container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent
+    ).toBe('A1')
+    expect(onActiveSheetChange).toHaveBeenCalledTimes(1)
+    controlled.unmount()
+
+    // 2. Uncontrolled mode with initialSheet={1} starts on Details and notifies onActiveSheetChange on click.
+    const uncontrolledSpy = vi.fn()
+    render(
+      <SpreadsheetViewer
+        source={{ kind: 'bytes', bytes: xlsx }}
+        name="uncontrolled.xlsx"
+        initialSheet={1}
+        onActiveSheetChange={uncontrolledSpy}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('APAC')).toBeTruthy()
+    })
+    expect(uncontrolledSpy).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }))
+    expect(screen.getByText('Kumi Grid')).toBeTruthy()
+    expect(uncontrolledSpy).toHaveBeenCalledTimes(1)
+    expect(uncontrolledSpy).toHaveBeenCalledWith(0, 'Summary')
+  })
+
+  it('wires all spreadsheet UI/ARIA labels to custom labels overrides and respects compact density', async () => {
+    const csv = 'Item,Value\nA,10\nB,25'
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+
+    const { container, unmount } = render(
+      <KumiProvider density="compact">
+        <SpreadsheetViewer
+          source={{ kind: 'text', text: csv }}
+          name="localized.csv"
+          labels={{
+            find: 'Buscar en documento',
+            formulaBar: 'Barra de fórmulas',
+            activeCell: 'Celda activa',
+            selectAll: 'Seleccionar todo',
+            worksheets: 'Hojas de cálculo',
+            copied: 'Copiado',
+            selectionSum: (sumText) => `Suma: ${sumText}`,
+            sheetStats: (rows, cols) => `${rows} filas × ${cols} cols`
+          }}
+        />
+      </KumiProvider>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('25')).toBeTruthy()
+    })
+
+    const viewerEl = container.querySelector('[data-slot="spreadsheet-viewer"]')
+    expect(viewerEl?.getAttribute('data-kumi-density')).toBe('compact')
+    const firstRow = container.querySelector('[data-slot="spreadsheet-row"]') as HTMLElement | null
+    expect(firstRow?.style.height).toBe('26px')
+
+    expect(screen.getByRole('button', { name: 'Buscar en documento' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Barra de fórmulas' })).toBeTruthy()
+    expect(screen.getByLabelText('Celda activa')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Seleccionar todo' })).toBeTruthy()
+    expect(screen.getByRole('tablist', { name: 'Hojas de cálculo' })).toBeTruthy()
+    expect(screen.getByText('3 filas × 2 cols')).toBeTruthy()
+
+    const b2 = container.querySelector('[data-cell-ref="B2"]')
+    const b3 = container.querySelector('[data-cell-ref="B3"]')
+    if (b2 && b3) {
+      fireEvent.pointerDown(b2, { button: 0 })
+      fireEvent.pointerEnter(b3)
+      fireEvent.pointerUp(window)
+    }
+    expect(screen.getByText('Suma: 35')).toBeTruthy()
+
+    const grid = container.querySelector('[data-slot="spreadsheet-viewport"]')
+    if (grid) {
+      fireEvent.keyDown(grid, { key: 'c', ctrlKey: true })
+    }
+    await waitFor(() => {
+      expect(screen.getByText('Copiado')).toBeTruthy()
+    })
+    unmount()
+
+    // Empty sheet custom label
+    render(
+      <SpreadsheetViewer
+        source={{ kind: 'text', text: '' }}
+        name="empty.csv"
+        labels={{ emptySheet: 'Hoja vacía.' }}
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Hoja vacía.')).toBeTruthy()
+    })
   })
 })

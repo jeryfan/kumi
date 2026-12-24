@@ -343,9 +343,9 @@ describe('PdfViewer', () => {
       expect(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' })).toBeTruthy()
     })
 
-    // No left-of-filename toolbar toggle button and no Fit width / Actual size buttons.
+    // No left-of-filename toolbar toggle button and no standalone Actual size button.
     expect(screen.queryByRole('button', { name: 'Toggle thumbnails' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Fit width' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Actual size' })).toBeNull()
 
     // Click left-edge tick strip to open the minimal thumbnails-only drawer.
     fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Pages' }))
@@ -881,5 +881,197 @@ describe('PdfViewer', () => {
       expect(screen.getByText('2 / 2')).toBeTruthy()
       expect(scrollSpy).toHaveBeenCalled()
     })
+  })
+
+  it('re-renders Lightbox canvas crisply at live zoom without CSS double-scaling', async () => {
+    const session = createMockPdfSession({
+      pages: [{ width: 600, height: 800, textItems: [{ str: 'Crisp Lightbox PDF' }] }]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="crisp.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        defaultZoom={2}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Crisp Lightbox PDF')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const dialog = await screen.findByRole('dialog')
+
+    await waitFor(() => {
+      const lightboxPage = dialog.querySelector('[data-slot="pdf-page"]') as HTMLElement | null
+      const lightboxCanvas = dialog.querySelector('canvas') as HTMLCanvasElement | null
+      expect(lightboxPage).not.toBeNull()
+      expect(lightboxCanvas).not.toBeNull()
+      // Backing pixel buffer rasterizes at live 2x zoom (1200x1600 at dpr=1) for crisp text.
+      expect(lightboxCanvas?.width).toBe(1200)
+      expect(lightboxCanvas?.height).toBe(1600)
+      // CSS display box stays at 1x (600x800) so LightboxOverlay's ZoomableStage scale(2) does not double-scale.
+      expect(lightboxPage?.style.width).toBe('600px')
+      expect(lightboxPage?.style.height).toBe('800px')
+      expect(lightboxCanvas?.style.width).toBe('600px')
+      expect(lightboxCanvas?.style.height).toBe('800px')
+    })
+
+    // Zooming in inside Lightbox (2.0 -> 2.25) re-renders the canvas backing store at 2.25x while keeping 1x layout box.
+    const lightboxZoomIn = dialog.querySelector('button[aria-label="Zoom in"]')
+    expect(lightboxZoomIn).not.toBeNull()
+    if (lightboxZoomIn) {
+      fireEvent.click(lightboxZoomIn)
+    }
+
+    await waitFor(() => {
+      const lightboxCanvas = dialog.querySelector('canvas') as HTMLCanvasElement | null
+      const lightboxPage = dialog.querySelector('[data-slot="pdf-page"]') as HTMLElement | null
+      expect(lightboxCanvas?.width).toBe(1350)
+      expect(lightboxCanvas?.height).toBe(1800)
+      expect(lightboxPage?.style.width).toBe('600px')
+      expect(lightboxPage?.style.height).toBe('800px')
+    })
+  })
+
+  it('exposes role="region" and accessible label on the focusable scroll viewport', async () => {
+    const session = createMockPdfSession({
+      pages: [{ textItems: [{ str: 'Accessible PDF region' }] }]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    const { container } = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="a11y.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Accessible PDF region')).toBeTruthy()
+    })
+
+    const region = screen.getByRole('region', { name: 'PDF document' })
+    expect(region).toBe(container.querySelector('[data-slot="pdf-scroll-viewport"]'))
+    expect(region.getAttribute('tabindex')).toBe('0')
+  })
+
+  it('supports controlled page alongside initialPage and onPageChange without internal mutation', async () => {
+    const pages: MockPageSpec[] = Array.from({ length: 5 }, (_, idx) => ({
+      width: 600,
+      height: 800,
+      textItems: [{ str: `Controlled page ${idx + 1}` }]
+    }))
+    const session = createMockPdfSession({ pages })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    const onPageChange = vi.fn()
+    const source = { kind: 'bytes' as const, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }
+
+    const { container, rerender } = render(
+      <PdfViewer
+        source={source}
+        name="controlled.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={0}
+        page={2}
+        initialPage={1}
+        onPageChange={onPageChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Controlled page 2')).toBeTruthy()
+    })
+    const scrollViewport = container.querySelector(
+      '[data-slot="pdf-scroll-viewport"]'
+    ) as HTMLElement
+    // Starts at controlled page 2 (offset 824) and does not echo onPageChange on initial mount.
+    expect(scrollViewport.scrollTop).toBe(824)
+    expect(onPageChange).not.toHaveBeenCalled()
+
+    // Clicking Next page requests page 3 via onPageChange, keeping UI on page 2 until host updates `page`.
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(onPageChange).toHaveBeenCalledTimes(1)
+    expect(onPageChange).toHaveBeenLastCalledWith(3, 5)
+    expect(
+      container
+        .querySelector('[data-slot="pdf-page"][data-current]')
+        ?.getAttribute('data-page-number')
+    ).toBe('2')
+
+    // Host updates controlled `page` to 4 -> viewer renders page 4, syncs scrollTop, and does not echo onPageChange.
+    rerender(
+      <PdfViewer
+        source={source}
+        name="controlled.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={0}
+        page={4}
+        initialPage={1}
+        onPageChange={onPageChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Controlled page 4')).toBeTruthy()
+    })
+    expect(scrollViewport.scrollTop).toBe(3 * 824)
+    expect(onPageChange).toHaveBeenCalledTimes(1)
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('wires custom labels overrides across toolbar, scroll region, pages, thumbnails, and Lightbox', async () => {
+    const session = createMockPdfSession({
+      pages: [
+        { textItems: [{ str: 'Localized PDF page 1' }] },
+        { textItems: [{ str: 'Localized PDF page 2' }] }
+      ]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="handbuch.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        labels={{
+          previousPage: 'Vorherige Seite',
+          nextPage: 'Nächste Seite',
+          pages: 'Seiten',
+          noPages: 'Keine Seiten',
+          documentRegion: 'PDF-Dokument',
+          pageLabel: (n) => `Seite ${n}`,
+          lightboxTitle: (name, n, total) => `${name} (${n} von ${total})`,
+          fullscreen: 'Vollbild',
+          exitFullscreen: 'Vollbild schließen'
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Localized PDF page 1')).toBeTruthy()
+    })
+
+    expect(screen.getByRole('button', { name: 'Vorherige Seite' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Nächste Seite' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'PDF-Dokument' })).toBeTruthy()
+    expect(document.querySelector('canvas[aria-label="Seite 1"]')).not.toBeNull()
+
+    // Thumbnail rail uses custom pages & pageLabel overrides.
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Seiten' }))
+    await waitFor(() => {
+      expect(screen.getByRole('navigation', { name: 'Seiten' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Seite 2' })).toBeTruthy()
+    })
+
+    // Lightbox uses custom lightboxTitle override.
+    fireEvent.click(screen.getByRole('button', { name: 'Vollbild' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('handbuch.pdf (1 von 2)')
   })
 })

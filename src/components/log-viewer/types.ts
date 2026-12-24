@@ -35,6 +35,7 @@ export type LogViewerSlot =
 
 export interface LogViewerLabels {
   readonly viewerLabel: string
+  readonly toolbarLabel: string
   readonly levelFilterLabel: string
   readonly allLevels: string
   readonly levelLabels: Readonly<Record<LogLevel, string>>
@@ -67,6 +68,7 @@ export interface LogViewerLabels {
 
 export const DEFAULT_LOG_VIEWER_LABELS: LogViewerLabels = {
   viewerLabel: 'Log console',
+  toolbarLabel: 'Log console controls',
   levelFilterLabel: 'Filter by log level',
   allLevels: 'All',
   levelLabels: {

@@ -27,4 +27,10 @@ export {
   type SlideTextRun
 } from './parser.js'
 export { slidesViewerPlugin, type SlidesViewerPluginOptions } from './plugin.js'
-export { SlidesViewer, type SlidesViewerOptions, type SlidesViewerProps } from './SlidesViewer.js'
+export {
+  DEFAULT_SLIDES_VIEWER_LABELS,
+  SlidesViewer,
+  type SlidesViewerLabels,
+  type SlidesViewerOptions,
+  type SlidesViewerProps
+} from './SlidesViewer.js'

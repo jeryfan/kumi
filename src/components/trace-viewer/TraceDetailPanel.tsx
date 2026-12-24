@@ -2,17 +2,28 @@
 // Internal Span Detail drawer panel for TraceViewer (private to src/components/trace-viewer).
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
   Cpu,
   Flame,
   Loader2,
   MinusCircle,
   X
 } from 'lucide-react'
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { cx } from '../../utils/index.js'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react'
+import { copyTextToClipboard } from '../../adapters/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import {
   formatAttributeValue,
   formatTraceCost,
@@ -43,19 +54,6 @@ export interface TraceDetailPanelProps {
   readonly onClose: () => void
 }
 
-function renderStatusIcon(status: TraceSpanStatus): ReactNode {
-  switch (status) {
-    case 'error':
-      return <AlertCircle size={11} aria-hidden="true" />
-    case 'running':
-      return <Loader2 size={11} aria-hidden="true" />
-    case 'skipped':
-      return <MinusCircle size={11} aria-hidden="true" />
-    case 'ok':
-      return <CheckCircle2 size={11} aria-hidden="true" />
-  }
-}
-
 export function TraceDetailPanel({
   node,
   minStartMs,
@@ -68,13 +66,36 @@ export function TraceDetailPanel({
   onClose
 }: TraceDetailPanelProps): ReactNode {
   const [tab, setTab] = useState<DetailTab>('overview')
-  const idPrefix = useId()
+  const [copiedPayload, setCopiedPayload] = useState<'input' | 'output' | null>(null)
+  const idPrefix = sanitizeDomId('kumi-trace-detail', useId())
   const tabRefs = useRef<Record<DetailTab, HTMLButtonElement | null>>({
     overview: null,
     io: null,
     events: null
   })
+  const mountedRef = useRef(true)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { span } = node
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const handleCopyPayload = useCallback((kind: 'input' | 'output', payload: unknown) => {
+    const serialized = serializeTracePayload(payload)
+    void copyTextToClipboard(serialized).then((ok) => {
+      if (!mountedRef.current || !ok) return
+      setCopiedPayload(kind)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setCopiedPayload(null)
+      }, 1500)
+    })
+  }, [])
 
   const handlePanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
@@ -87,6 +108,8 @@ export function TraceDetailPanel({
   if (renderSpanDetail) {
     return (
       <div
+        role="region"
+        aria-label={span.name}
         onKeyDown={handlePanelKeyDown}
         className={cx(!unstyled && 'kumi-trace-detail', className) || undefined}
       >
@@ -205,7 +228,7 @@ export function TraceDetailPanel({
                   role="tab"
                   tabIndex={selected ? 0 : -1}
                   aria-selected={selected}
-                  aria-controls={`${idPrefix}-panel-${item.id}`}
+                  aria-controls={selected ? `${idPrefix}-panel-${item.id}` : undefined}
                   data-active={selected ? 'true' : undefined}
                   onClick={() => setTab(item.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, item.id)}
@@ -242,7 +265,10 @@ export function TraceDetailPanel({
         {tab === 'overview' ? (
           <div className={cx(!unstyled && 'kumi-trace-detail-overview') || undefined}>
             {span.errorMessage ? (
-              <div role="alert" className={cx(!unstyled && 'kumi-trace-detail-error') || undefined}>
+              <div
+                data-tone="error"
+                className={cx(!unstyled && 'kumi-trace-detail-error') || undefined}
+              >
                 <AlertCircle size={13} aria-hidden="true" />
                 <span>{span.errorMessage}</span>
               </div>
@@ -354,8 +380,34 @@ export function TraceDetailPanel({
             <div className={cx(!unstyled && 'kumi-trace-io-grid') || undefined}>
               {span.input !== undefined ? (
                 <div className={cx(!unstyled && 'kumi-trace-io-block') || undefined}>
-                  <div className={cx(!unstyled && 'kumi-trace-section-heading') || undefined}>
-                    {labels.detailInput}
+                  <div className={cx(!unstyled && 'kumi-trace-io-header') || undefined}>
+                    <div className={cx(!unstyled && 'kumi-trace-section-heading') || undefined}>
+                      {labels.detailInput}
+                    </div>
+                    {!renderPayload ? (
+                      <button
+                        type="button"
+                        data-copied={copiedPayload === 'input' ? 'true' : undefined}
+                        aria-label={
+                          copiedPayload === 'input'
+                            ? labels.detailCopiedPayload
+                            : `${labels.detailCopyPayload}: ${labels.detailInput}`
+                        }
+                        title={
+                          copiedPayload === 'input'
+                            ? labels.detailCopiedPayload
+                            : labels.detailCopyPayload
+                        }
+                        onClick={() => handleCopyPayload('input', span.input)}
+                        className={cx(!unstyled && 'kumi-trace-copy-btn') || undefined}
+                      >
+                        {copiedPayload === 'input' ? (
+                          <Check size={11} aria-hidden="true" />
+                        ) : (
+                          <Copy size={11} aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : null}
                   </div>
                   {renderPayload ? (
                     <div className={cx(!unstyled && 'kumi-trace-io-custom') || undefined}>
@@ -370,8 +422,34 @@ export function TraceDetailPanel({
               ) : null}
               {span.output !== undefined ? (
                 <div className={cx(!unstyled && 'kumi-trace-io-block') || undefined}>
-                  <div className={cx(!unstyled && 'kumi-trace-section-heading') || undefined}>
-                    {labels.detailOutput}
+                  <div className={cx(!unstyled && 'kumi-trace-io-header') || undefined}>
+                    <div className={cx(!unstyled && 'kumi-trace-section-heading') || undefined}>
+                      {labels.detailOutput}
+                    </div>
+                    {!renderPayload ? (
+                      <button
+                        type="button"
+                        data-copied={copiedPayload === 'output' ? 'true' : undefined}
+                        aria-label={
+                          copiedPayload === 'output'
+                            ? labels.detailCopiedPayload
+                            : `${labels.detailCopyPayload}: ${labels.detailOutput}`
+                        }
+                        title={
+                          copiedPayload === 'output'
+                            ? labels.detailCopiedPayload
+                            : labels.detailCopyPayload
+                        }
+                        onClick={() => handleCopyPayload('output', span.output)}
+                        className={cx(!unstyled && 'kumi-trace-copy-btn') || undefined}
+                      >
+                        {copiedPayload === 'output' ? (
+                          <Check size={11} aria-hidden="true" />
+                        ) : (
+                          <Copy size={11} aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : null}
                   </div>
                   {renderPayload ? (
                     <div className={cx(!unstyled && 'kumi-trace-io-custom') || undefined}>
@@ -420,4 +498,17 @@ export function TraceDetailPanel({
       </div>
     </div>
   )
+}
+
+function renderStatusIcon(status: TraceSpanStatus): ReactNode {
+  switch (status) {
+    case 'error':
+      return <AlertCircle size={11} aria-hidden="true" />
+    case 'running':
+      return <Loader2 size={11} aria-hidden="true" />
+    case 'skipped':
+      return <MinusCircle size={11} aria-hidden="true" />
+    case 'ok':
+      return <CheckCircle2 size={11} aria-hidden="true" />
+  }
 }

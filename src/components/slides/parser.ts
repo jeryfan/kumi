@@ -39,8 +39,8 @@ export type SlidesParseErrorCode =
 export class SlidesParseError extends Error {
   readonly code: SlidesParseErrorCode
 
-  constructor(code: SlidesParseErrorCode, message: string) {
-    super(message)
+  constructor(code: SlidesParseErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'SlidesParseError'
     this.code = code
   }
@@ -389,13 +389,21 @@ export async function parsePptx(
         }
       }
     } catch (err: unknown) {
+      if (err instanceof SlidesParseError || isAbortLikeError(err, signal)) {
+        throw err
+      }
       if (isZipJsUnsafeFilenameError(err)) {
         throw new SlidesParseError(
           'ZIP_SLIP',
-          'Rejected unsafe ZIP entry path (path traversal or invalid filename).'
+          'Rejected unsafe ZIP entry path (path traversal or invalid filename).',
+          { cause: err }
         )
       }
-      throw err
+      throw new SlidesParseError(
+        'INVALID_ARCHIVE',
+        `Invalid or corrupted PPTX archive: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err }
+      )
     }
 
     const findEntry = (path: string): FileEntry | undefined =>
@@ -2032,7 +2040,18 @@ async function readEntryBytesMetered(
     }
   })
 
-  await entry.getData(writer, { useWebWorkers: false, signal })
+  try {
+    await entry.getData(writer, { useWebWorkers: false, signal })
+  } catch (err: unknown) {
+    if (err instanceof SlidesParseError || isAbortLikeError(err, signal)) {
+      throw err
+    }
+    throw new SlidesParseError(
+      'INVALID_ARCHIVE',
+      `Failed to decompress PPTX entry "${entry.filename}": ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err }
+    )
+  }
   throwIfAborted(signal)
   return concatChunks(chunks, entryBytes)
 }
@@ -2100,6 +2119,22 @@ function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
 
 function isZipJsUnsafeFilenameError(err: unknown): boolean {
   return err instanceof Error && /unsafe filename/i.test(err.message)
+}
+
+function isAbortLikeError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true
+  }
+  if (err instanceof Error && err.name === 'AbortError') {
+    return true
+  }
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    // Why: Narrowing unknown thrown DOMException-like objects across worker/node runtimes without DOM lib assumptions.
+    (err as { readonly name?: unknown }).name === 'AbortError'
+  )
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

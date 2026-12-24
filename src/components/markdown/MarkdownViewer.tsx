@@ -1,17 +1,20 @@
 // Markdown viewer with GFM tables/task lists/footnotes, heading outline rail, math/code-highlight/custom-block callbacks, and strict sanitization.
-import { Code, Eye } from 'lucide-react'
+import { Check, Code, Copy, Eye } from 'lucide-react'
 import { Marked, type Token, type Tokens, type TokensList } from 'marked'
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode
 } from 'react'
-import { cx } from '../../utils/index.js'
+import { copyTextToClipboard, prefersReducedMotion } from '../../adapters/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import {
   createViewerRegistry,
   FileViewer,
@@ -29,8 +32,11 @@ import {
   type ViewerPlugin,
   type ViewerRenderContext,
   type ViewerResource,
+  type ViewerSource,
   type ViewerToolbarAction
 } from '../viewer/index.js'
+
+export type MarkdownViewMode = 'rendered' | 'source'
 
 export interface MarkdownCodeBlockContext {
   readonly code: string
@@ -40,11 +46,25 @@ export interface MarkdownCodeBlockContext {
 export interface MarkdownViewerLabels {
   readonly showSource: string
   readonly showRendered: string
+  readonly outline: string
+  readonly copyCode: string
+  readonly copiedCode: string
+  readonly copyFailed: string
+  readonly footnotes: string
+  readonly backToReference: string
+  readonly section: (index: number) => string
 }
 
 export const DEFAULT_MARKDOWN_VIEWER_LABELS: MarkdownViewerLabels = {
   showSource: 'Show source',
-  showRendered: 'Show rendered'
+  showRendered: 'Show rendered',
+  outline: 'Outline',
+  copyCode: 'Copy code',
+  copiedCode: 'Copied',
+  copyFailed: 'Copy failed',
+  footnotes: 'Footnotes',
+  backToReference: 'Back to reference',
+  section: (index) => `Section ${index}`
 }
 
 export interface MarkdownViewerOptions {
@@ -56,9 +76,13 @@ export interface MarkdownViewerOptions {
   readonly renderCodeBlock?: (ctx: MarkdownCodeBlockContext) => ReactNode
   /** Whether to show the heading outline rail when headings exist (defaults to false). */
   readonly showOutline?: boolean
-  /** Default display mode: rendered Markdown or raw source (defaults to 'rendered'). */
-  readonly defaultViewMode?: 'rendered' | 'source'
-  /** Optional label overrides for Markdown-specific toolbar actions. */
+  /** Controlled display mode: rendered Markdown or raw source. */
+  readonly viewMode?: MarkdownViewMode
+  /** Default display mode when uncontrolled: rendered Markdown or raw source (defaults to 'rendered'). */
+  readonly defaultViewMode?: MarkdownViewMode
+  /** Callback invoked whenever the viewer toggles or switches display mode. */
+  readonly onViewModeChange?: (mode: MarkdownViewMode) => void
+  /** Optional label overrides for Markdown-specific controls and assistive landmarks. */
   readonly labels?: Partial<MarkdownViewerLabels>
 }
 
@@ -74,15 +98,19 @@ export interface MarkdownDocumentProps {
 
 type RenderedSegment =
   | { readonly kind: 'html'; readonly key: string; readonly html: string }
+  | {
+      readonly kind: 'code'
+      readonly key: string
+      readonly code: string
+      readonly lang: string
+      readonly highlightedHtml: string | null
+    }
   | { readonly kind: 'custom'; readonly key: string; readonly node: ReactNode }
 
 interface ParsedMarkdownOutput {
   readonly segments: readonly RenderedSegment[]
   readonly outline: readonly ViewerOutlineItem[]
 }
-
-const FOOTNOTE_DEF_RE = /^\[\^([a-zA-Z0-9_-]+)\]:\s*(.+)$/
-const FOOTNOTE_REF_RE = /\[\^([a-zA-Z0-9_-]+)\]/g
 
 const MarkdownStandaloneOptionsContext = createContext<MarkdownViewerOptions | null>(null)
 
@@ -106,31 +134,56 @@ export function MarkdownViewer({
   renderMath,
   renderCodeBlock,
   showOutline = false,
+  viewMode,
   defaultViewMode = 'rendered',
+  onViewModeChange,
   labels,
   ...viewerProps
 }: MarkdownViewerProps): ReactNode {
+  const textSourceValue = source.kind === 'text' ? source.text : null
+  const nonTextSource = source.kind === 'text' ? undefined : source
+  const stableSource = useMemo<ViewerSource>(
+    () =>
+      nonTextSource !== undefined ? nonTextSource : { kind: 'text', text: textSourceValue ?? '' },
+    [nonTextSource, textSourceValue]
+  )
+
   const resource = useMemo<ViewerResource>(
     () => ({
       name,
       mimeType: 'text/markdown',
       extension: 'md',
       size,
-      source
+      source: stableSource
     }),
-    [name, size, source]
+    [name, size, stableSource]
   )
 
-  const markdownLabels = useMemo<Partial<MarkdownViewerLabels> | undefined>(
-    () =>
-      labels?.showSource !== undefined || labels?.showRendered !== undefined
-        ? {
-            showSource: labels.showSource,
-            showRendered: labels.showRendered
-          }
-        : undefined,
-    [labels?.showRendered, labels?.showSource]
-  )
+  const markdownLabels = useMemo<Partial<MarkdownViewerLabels> | undefined>(() => {
+    if (!labels) return undefined
+    const extracted: Partial<MarkdownViewerLabels> = {
+      ...(labels.showSource !== undefined ? { showSource: labels.showSource } : {}),
+      ...(labels.showRendered !== undefined ? { showRendered: labels.showRendered } : {}),
+      ...(labels.outline !== undefined ? { outline: labels.outline } : {}),
+      ...(labels.copyCode !== undefined ? { copyCode: labels.copyCode } : {}),
+      ...(labels.copiedCode !== undefined ? { copiedCode: labels.copiedCode } : {}),
+      ...(labels.copyFailed !== undefined ? { copyFailed: labels.copyFailed } : {}),
+      ...(labels.footnotes !== undefined ? { footnotes: labels.footnotes } : {}),
+      ...(labels.backToReference !== undefined ? { backToReference: labels.backToReference } : {}),
+      ...(labels.section !== undefined ? { section: labels.section } : {})
+    }
+    return Object.keys(extracted).length > 0 ? extracted : undefined
+  }, [
+    labels?.backToReference,
+    labels?.copiedCode,
+    labels?.copyCode,
+    labels?.copyFailed,
+    labels?.footnotes,
+    labels?.outline,
+    labels?.section,
+    labels?.showRendered,
+    labels?.showSource
+  ])
 
   const options = useMemo<MarkdownViewerOptions>(
     () => ({
@@ -138,10 +191,21 @@ export function MarkdownViewer({
       renderMath,
       renderCodeBlock,
       showOutline,
+      viewMode,
       defaultViewMode,
+      onViewModeChange,
       labels: markdownLabels
     }),
-    [defaultViewMode, highlightCode, markdownLabels, renderCodeBlock, renderMath, showOutline]
+    [
+      defaultViewMode,
+      highlightCode,
+      markdownLabels,
+      onViewModeChange,
+      renderCodeBlock,
+      renderMath,
+      showOutline,
+      viewMode
+    ]
   )
 
   const registry = useMemo(() => {
@@ -171,14 +235,35 @@ export function MarkdownViewer({
  */
 export function MarkdownDocument({ context, options }: MarkdownDocumentProps): ReactNode {
   const { resolvedSource, findQuery, findCaseSensitive, unstyled } = context
+  const rawInstanceId = useId()
+  const scopeId = useMemo(() => sanitizeDomId('kumi-md', rawInstanceId), [rawInstanceId])
   const showOutline = options?.showOutline ?? false
-  const showSourceLabel = options?.labels?.showSource ?? DEFAULT_MARKDOWN_VIEWER_LABELS.showSource
-  const showRenderedLabel =
-    options?.labels?.showRendered ?? DEFAULT_MARKDOWN_VIEWER_LABELS.showRendered
+  const resolvedLabels = useMemo<MarkdownViewerLabels>(
+    () => mergeMarkdownViewerLabels(options?.labels),
+    [options?.labels]
+  )
 
-  const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
+  const controlledViewMode = options?.viewMode
+  const onViewModeChange = options?.onViewModeChange
+  const [uncontrolledViewMode, setUncontrolledViewMode] = useState<MarkdownViewMode>(
     options?.defaultViewMode ?? 'rendered'
   )
+  const isControlledViewMode = controlledViewMode !== undefined
+  const viewMode: MarkdownViewMode = isControlledViewMode
+    ? controlledViewMode
+    : uncontrolledViewMode
+
+  const setViewMode = useCallback(
+    (next: MarkdownViewMode) => {
+      if (next === viewMode) return
+      if (!isControlledViewMode) {
+        setUncontrolledViewMode(next)
+      }
+      onViewModeChange?.(next)
+    },
+    [isControlledViewMode, onViewModeChange, viewMode]
+  )
+
   const [activeHeadingState, setActiveHeadingState] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
     readonly id: string | null
@@ -235,28 +320,45 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     () => [
       {
         id: 'markdown-toggle-source',
-        label: viewMode === 'source' ? showRenderedLabel : showSourceLabel,
+        label: viewMode === 'source' ? resolvedLabels.showRendered : resolvedLabels.showSource,
         icon: viewMode === 'source' ? <Eye size={15} /> : <Code size={15} />,
         active: viewMode === 'source',
         onSelect: () => {
-          setViewMode((prev) => (prev === 'rendered' ? 'source' : 'rendered'))
+          setViewMode(viewMode === 'rendered' ? 'source' : 'rendered')
         }
       }
     ],
-    [showRenderedLabel, showSourceLabel, viewMode]
+    [resolvedLabels.showRendered, resolvedLabels.showSource, setViewMode, viewMode]
   )
   useViewerToolbarActions(toolbarActions)
 
   const parsed = useMemo<ParsedMarkdownOutput>(
     () =>
       compileMarkdownDocument(markdownText, {
+        scopeId,
         highlightCode: options?.highlightCode,
         renderMath: options?.renderMath,
         renderCodeBlock: options?.renderCodeBlock,
+        footnotesLabel: resolvedLabels.footnotes,
+        backToReferenceLabel: resolvedLabels.backToReference,
+        sectionLabel: resolvedLabels.section,
         unstyled
       }),
-    [markdownText, options?.highlightCode, options?.renderCodeBlock, options?.renderMath, unstyled]
+    [
+      markdownText,
+      options?.highlightCode,
+      options?.renderCodeBlock,
+      options?.renderMath,
+      resolvedLabels.backToReference,
+      resolvedLabels.footnotes,
+      resolvedLabels.section,
+      scopeId,
+      unstyled
+    ]
   )
+
+  const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
+  const flatOutlineIdSet = useMemo(() => new Set(flatOutlineIds), [flatOutlineIds])
 
   const clampedMatchIdx =
     matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0
@@ -294,7 +396,29 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
       pendingHeadingIdRef.current = item.id
       setViewMode('rendered')
     },
-    [resolvedSource, viewMode]
+    [resolvedSource, setViewMode, viewMode]
+  )
+
+  const handleArticleClick = useCallback(
+    (event: MouseEvent<HTMLElement>) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const anchor = target.closest('a[href^="#"]')
+      if (!anchor) return
+      const href = anchor.getAttribute('href')
+      if (!href || href.length <= 1) return
+      const root = articleRef.current
+      if (!root) return
+      const rawTargetId = decodeAnchorFragment(href.slice(1))
+      const matchedEl = findScopedTargetElement(root, rawTargetId, scopeId)
+      if (!matchedEl) return
+      event.preventDefault()
+      scrollElementIntoView(matchedEl)
+      if (flatOutlineIdSet.has(matchedEl.id)) {
+        setActiveHeadingState({ source: resolvedSource, id: matchedEl.id })
+      }
+    },
+    [flatOutlineIdSet, resolvedSource, scopeId]
   )
 
   // Flush deferred outline jump once switching from Source mode mounts the rendered article DOM.
@@ -307,6 +431,42 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     pendingHeadingIdRef.current = null
     scrollToHeadingElement(root, pendingId)
   }, [parsed, viewMode])
+
+  // Track active scoped heading while the user scrolls through the rendered document.
+  useEffect(() => {
+    if (!showOutline || viewMode !== 'rendered' || flatOutlineIds.length === 0) return
+    const root = articleRef.current
+    if (!root) return
+
+    const handleScroll = () => {
+      if (root.clientHeight <= 0) return
+      const rootRect = root.getBoundingClientRect()
+      const threshold = rootRect.top + 32
+      let nextActiveId: string | null = null
+      const elements = root.querySelectorAll<HTMLElement>('[id]')
+      for (const el of elements) {
+        if (!flatOutlineIdSet.has(el.id)) continue
+        const rect = el.getBoundingClientRect()
+        if (rect.top <= threshold) {
+          nextActiveId = el.id
+        } else {
+          break
+        }
+      }
+      if (nextActiveId !== null) {
+        setActiveHeadingState((prev) =>
+          prev.source === resolvedSource && prev.id === nextActiveId
+            ? prev
+            : { source: resolvedSource, id: nextActiveId }
+        )
+      }
+    }
+
+    root.addEventListener('scroll', handleScroll, { passive: true })
+    return () => {
+      root.removeEventListener('scroll', handleScroll)
+    }
+  }, [flatOutlineIdSet, flatOutlineIds.length, resolvedSource, showOutline, viewMode])
 
   // Apply TreeWalker highlights ONLY inside dangerouslySetInnerHTML subtrees and derive matchCount from actual DOM marks.
   useEffect(() => {
@@ -364,7 +524,6 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     viewMode
   ])
 
-  const flatOutlineIds = useMemo(() => collectFlatOutlineIds(parsed.outline), [parsed.outline])
   const activeOutlineIndex = useMemo(() => {
     if (!activeHeadingId) return 1
     const idx = flatOutlineIds.indexOf(activeHeadingId)
@@ -381,13 +540,14 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
         active={showOutline && parsed.outline.length > 0}
         totalItems={flatOutlineIds.length}
         activeItem={activeOutlineIndex}
-        title="Outline"
+        title={resolvedLabels.outline}
         countLabel={flatOutlineIds.length > 0 ? String(flatOutlineIds.length) : undefined}
       >
         <ViewerOutlineRail
           items={parsed.outline}
           activeId={activeHeadingId}
           onSelect={handleSelectOutline}
+          title={resolvedLabels.outline}
           hideHeader
           unstyled={unstyled}
         />
@@ -411,24 +571,77 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
           data-slot="markdown-viewer"
           className={cx(!unstyled && 'kumi-markdown-viewer') || undefined}
         >
-          <article className={cx(!unstyled && 'kumi-markdown-prose') || undefined}>
-            {parsed.segments.map((segment) =>
-              segment.kind === 'custom' ? (
-                <div
-                  key={segment.key}
-                  data-slot="markdown-custom-block"
-                  className={cx(!unstyled && 'kumi-markdown-custom-block') || undefined}
-                >
-                  {segment.node}
-                </div>
-              ) : (
+          <article
+            className={cx(!unstyled && 'kumi-markdown-prose') || undefined}
+            onClick={handleArticleClick}
+          >
+            {parsed.segments.map((segment) => {
+              if (segment.kind === 'custom') {
+                return (
+                  <div
+                    key={segment.key}
+                    data-slot="markdown-custom-block"
+                    className={cx(!unstyled && 'kumi-markdown-custom-block') || undefined}
+                  >
+                    {segment.node}
+                  </div>
+                )
+              }
+              if (segment.kind === 'code') {
+                const sanitizedLang = segment.lang.replace(/[^a-zA-Z0-9_-]/g, '')
+                const langClassName = sanitizedLang ? `language-${sanitizedLang}` : undefined
+                return (
+                  <div
+                    key={segment.key}
+                    data-slot="markdown-code-block"
+                    data-lang={segment.lang || undefined}
+                    className={cx(!unstyled && 'kumi-markdown-codeblock') || undefined}
+                  >
+                    <div className={cx(!unstyled && 'kumi-markdown-codeblock-header') || undefined}>
+                      {segment.lang ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-markdown-codeblock-lang') || undefined}
+                        >
+                          {segment.lang}
+                        </span>
+                      ) : null}
+                      <CodeBlockCopyButton
+                        code={segment.code}
+                        copyLabel={resolvedLabels.copyCode}
+                        copiedLabel={resolvedLabels.copiedCode}
+                        copyFailedLabel={resolvedLabels.copyFailed}
+                        unstyled={unstyled}
+                      />
+                    </div>
+                    <pre className={cx(!unstyled && 'kumi-markdown-pre') || undefined}>
+                      {segment.highlightedHtml !== null ? (
+                        <code
+                          data-kumi-raw-html=""
+                          className={langClassName}
+                          dangerouslySetInnerHTML={{ __html: segment.highlightedHtml }}
+                        />
+                      ) : (
+                        <code className={langClassName}>
+                          {renderDeclarativeFindText(
+                            segment.code,
+                            findQuery,
+                            findCaseSensitive,
+                            unstyled
+                          )}
+                        </code>
+                      )}
+                    </pre>
+                  </div>
+                )
+              }
+              return (
                 <div
                   key={segment.key}
                   data-kumi-raw-html=""
                   dangerouslySetInnerHTML={{ __html: segment.html }}
                 />
               )
-            )}
+            })}
           </article>
         </div>
       )}
@@ -436,24 +649,160 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
   )
 }
 
+interface CodeBlockCopyButtonProps {
+  readonly code: string
+  readonly copyLabel: string
+  readonly copiedLabel: string
+  readonly copyFailedLabel: string
+  readonly unstyled: boolean
+}
+
+type CopyFeedbackState = 'idle' | 'copied' | 'failed'
+
+function CodeBlockCopyButton({
+  code,
+  copyLabel,
+  copiedLabel,
+  copyFailedLabel,
+  unstyled
+}: CodeBlockCopyButtonProps): ReactNode {
+  const [copyState, setCopyState] = useState<CopyFeedbackState>('idle')
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    setCopyState('idle')
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [code])
+
+  const handleCopy = useCallback(() => {
+    void copyTextToClipboard(code).then((copied) => {
+      if (!mountedRef.current) return
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current)
+      }
+      setCopyState(copied ? 'copied' : 'failed')
+      timerRef.current = setTimeout(() => {
+        if (mountedRef.current) {
+          setCopyState('idle')
+        }
+      }, 1800)
+    })
+  }, [code])
+
+  const label =
+    copyState === 'copied' ? copiedLabel : copyState === 'failed' ? copyFailedLabel : copyLabel
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      data-slot="markdown-code-copy"
+      data-copied={copyState === 'copied' ? 'true' : undefined}
+      data-copy-failed={copyState === 'failed' ? 'true' : undefined}
+      className={cx(!unstyled && 'kumi-markdown-codeblock-copy') || undefined}
+      onClick={handleCopy}
+    >
+      {copyState === 'copied' ? (
+        <Check size={12} aria-hidden="true" />
+      ) : (
+        <Copy size={12} aria-hidden="true" />
+      )}
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function mergeMarkdownViewerLabels(
+  overrides?: Partial<MarkdownViewerLabels>
+): MarkdownViewerLabels {
+  if (!overrides) {
+    return DEFAULT_MARKDOWN_VIEWER_LABELS
+  }
+  return {
+    ...DEFAULT_MARKDOWN_VIEWER_LABELS,
+    ...overrides
+  }
+}
+
+function scrollElementIntoView(el: Element): void {
+  if (typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start'
+    })
+  }
+}
+
 function scrollToHeadingElement(root: HTMLElement, headingId: string): void {
   const headings = root.querySelectorAll('[id]')
   for (const el of headings) {
     if (el.id === headingId) {
-      if (typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }
+      scrollElementIntoView(el)
       break
     }
+  }
+}
+
+function findScopedTargetElement(
+  root: HTMLElement,
+  rawTargetId: string,
+  scopeId: string
+): HTMLElement | null {
+  if (rawTargetId.length === 0) return null
+  const scopePrefix = `${scopeId}-`
+  const candidates = rawTargetId.startsWith(scopePrefix)
+    ? [rawTargetId]
+    : [
+        rawTargetId,
+        `${scopePrefix}h-${rawTargetId}`,
+        `${scopePrefix}h-${rawTargetId.toLowerCase()}`,
+        `${scopePrefix}id-${rawTargetId}`
+      ]
+  const elements = root.querySelectorAll<HTMLElement>('[id]')
+  for (const candidate of candidates) {
+    for (const el of elements) {
+      if (el.id === candidate) {
+        return el
+      }
+    }
+  }
+  return null
+}
+
+function decodeAnchorFragment(fragment: string): string {
+  if (!fragment.includes('%')) return fragment
+  try {
+    return decodeURIComponent(fragment)
+  } catch {
+    // Why: Malformed percent-encoding in untrusted Markdown anchor fragments must degrade to the raw fragment instead of throwing URIError.
+    return fragment
   }
 }
 
 function compileMarkdownDocument(
   rawMarkdown: string,
   options: {
+    readonly scopeId: string
     readonly highlightCode?: (code: string, lang: string) => string
     readonly renderMath?: (expression: string, displayMode: boolean) => string
     readonly renderCodeBlock?: (ctx: MarkdownCodeBlockContext) => ReactNode
+    readonly footnotesLabel: string
+    readonly backToReferenceLabel: string
+    readonly sectionLabel: (index: number) => string
     readonly unstyled: boolean
   }
 ): ParsedMarkdownOutput {
@@ -461,9 +810,11 @@ function compileMarkdownDocument(
     return { segments: [], outline: [] }
   }
 
-  const { unstyled } = options
+  const { scopeId, unstyled } = options
+  const scopePrefix = `${scopeId}-`
   const { body, footnotes } = extractFootnotes(rawMarkdown)
   const slugCounts = new Map<string, number>()
+  const slugToScopedId = new Map<string, string>()
   const footnoteRefCounts = new Map<string, number>()
   const flatHeadings: Array<{
     readonly id: string
@@ -496,7 +847,7 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<div${blockClassAttr}>${sanitizeMarkdownHtml(mathRenderer(expr, true))}</div>`
+            return `<div${blockClassAttr}>${safeRenderMath(mathRenderer, expr, true)}</div>`
           }
         },
         {
@@ -516,7 +867,7 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<span${inlineClassAttr}>${sanitizeMarkdownHtml(mathRenderer(expr, false))}</span>`
+            return `<span${inlineClassAttr}>${safeRenderMath(mathRenderer, expr, false)}</span>`
           }
         }
       ]
@@ -529,21 +880,22 @@ function compileMarkdownDocument(
       heading({ tokens, depth }: Tokens.Heading) {
         const innerHtml = this.parser.parseInline(tokens)
         const plainLabel = decodeHeadingEntities(stripHtmlTags(innerHtml)).trim()
-        const id = createUniqueSlug(plainLabel, slugCounts)
+        const slug = createUniqueSlug(plainLabel, slugCounts)
+        const scopedId = `${scopePrefix}h-${slug}`
+        slugToScopedId.set(slug, scopedId)
         flatHeadings.push({
-          id,
-          label: plainLabel || `Section ${flatHeadings.length + 1}`,
+          id: scopedId,
+          label: plainLabel || options.sectionLabel(flatHeadings.length + 1),
           level: depth
         })
-        return `<h${depth} id="${escapeAttr(id)}">${innerHtml}</h${depth}>\n`
+        return `<h${depth} id="${escapeAttr(scopedId)}" data-heading-slug="${escapeAttr(slug)}">${innerHtml}</h${depth}>\n`
       },
       code({ text, lang }: Tokens.Code) {
         const cleanLang = (lang ?? '').trim().split(/\s+/)[0] ?? ''
-        const langClass = cleanLang
-          ? ` class="language-${escapeAttr(cleanLang.replace(/[^a-zA-Z0-9_-]/g, ''))}"`
-          : ''
-        if (options.highlightCode) {
-          const highlighted = sanitizeMarkdownHtml(options.highlightCode(text, cleanLang))
+        const sanitizedLang = cleanLang.replace(/[^a-zA-Z0-9_-]/g, '')
+        const langClass = sanitizedLang ? ` class="language-${escapeAttr(sanitizedLang)}"` : ''
+        const highlighted = safeHighlightCode(text, cleanLang, options.highlightCode)
+        if (highlighted !== null) {
           return `<pre${preClassAttr}><code${langClass}>${highlighted}</code></pre>\n`
         }
         return `<pre${preClassAttr}><code${langClass}>${escapeText(text)}</code></pre>\n`
@@ -552,17 +904,23 @@ function compileMarkdownDocument(
   })
 
   const tokensList = instance.lexer(body)
-  const segments: RenderedSegment[] = []
+  const rawSegments: RenderedSegment[] = []
   let buffer: Token[] = []
 
   const flushBuffer = (segmentIndex: number) => {
     if (buffer.length === 0) return
     const slice = attachLinks(buffer, tokensList.links)
     const rendered = instance.parser(slice)
-    const withFootnotes = replaceFootnoteRefs(rendered, footnotes, footnoteRefCounts, unstyled)
+    const withFootnotes = replaceFootnoteRefs(
+      rendered,
+      footnotes,
+      footnoteRefCounts,
+      scopePrefix,
+      unstyled
+    )
     const safeHtml = sanitizeMarkdownHtml(withFootnotes)
     if (safeHtml.length > 0) {
-      segments.push({
+      rawSegments.push({
         kind: 'html',
         key: `md-html-${segmentIndex}`,
         html: safeHtml
@@ -574,43 +932,261 @@ function compileMarkdownDocument(
   for (let i = 0; i < tokensList.length; i += 1) {
     const token = tokensList[i]
     if (!token) continue
-    if (token.type === 'code' && options.renderCodeBlock) {
+    if (token.type === 'code') {
       const codeToken = token as Tokens.Code // Why: Narrowed by token.type === 'code' discriminator from marked lexer.
       const lang = (codeToken.lang ?? '').trim().split(/\s+/)[0] ?? ''
-      const customNode = options.renderCodeBlock({
-        code: codeToken.text,
-        lang
-      })
-      if (customNode !== null && customNode !== undefined) {
-        flushBuffer(i)
-        segments.push({
-          kind: 'custom',
-          key: `md-custom-${i}`,
-          node: customNode
-        })
-        continue
+      if (options.renderCodeBlock) {
+        let customNode: ReactNode = null
+        try {
+          customNode = options.renderCodeBlock({
+            code: codeToken.text,
+            lang
+          })
+        } catch {
+          // Why: A host-supplied custom code-block renderer error must degrade cleanly to standard code block rendering instead of crashing MarkdownViewer.
+          customNode = null
+        }
+        if (customNode !== null && customNode !== undefined && customNode !== false) {
+          flushBuffer(i)
+          rawSegments.push({
+            kind: 'custom',
+            key: `md-custom-${i}`,
+            node: customNode
+          })
+          continue
+        }
       }
+      flushBuffer(i)
+      const highlightedHtml = safeHighlightCode(codeToken.text, lang, options.highlightCode)
+      rawSegments.push({
+        kind: 'code',
+        key: `md-code-${i}`,
+        code: codeToken.text,
+        lang,
+        highlightedHtml
+      })
+      continue
     }
     buffer.push(token)
   }
   flushBuffer(tokensList.length)
 
   if (footnotes.size > 0) {
-    const fnHtml = renderFootnotesSection(instance, footnotes, unstyled)
+    const fnHtml = renderFootnotesSection(
+      instance,
+      footnotes,
+      scopePrefix,
+      options.footnotesLabel,
+      options.backToReferenceLabel,
+      unstyled
+    )
     const safeFnHtml = sanitizeMarkdownHtml(fnHtml)
     if (safeFnHtml.length > 0) {
-      segments.push({ kind: 'html', key: 'md-footnotes', html: safeFnHtml })
+      rawSegments.push({ kind: 'html', key: 'md-footnotes', html: safeFnHtml })
     }
   }
+
+  const rawIdToScopedId = new Map<string, string>()
+  for (const segment of rawSegments) {
+    if (segment.kind === 'html') {
+      collectRawHtmlIds(segment.html, scopePrefix, rawIdToScopedId)
+    } else if (segment.kind === 'code' && segment.highlightedHtml !== null) {
+      collectRawHtmlIds(segment.highlightedHtml, scopePrefix, rawIdToScopedId)
+    }
+  }
+
+  const usedRawIdCounts = new Map<string, number>()
+  const segments: RenderedSegment[] = rawSegments.map((segment) => {
+    if (segment.kind === 'html') {
+      return {
+        ...segment,
+        html: rewriteSanitizedHtml(segment.html, {
+          scopePrefix,
+          slugToScopedId,
+          rawIdToScopedId,
+          usedRawIdCounts,
+          wrapTables: true,
+          unstyled
+        })
+      }
+    }
+    if (segment.kind === 'code' && segment.highlightedHtml !== null) {
+      return {
+        ...segment,
+        highlightedHtml: rewriteSanitizedHtml(segment.highlightedHtml, {
+          scopePrefix,
+          slugToScopedId,
+          rawIdToScopedId,
+          usedRawIdCounts,
+          wrapTables: false,
+          unstyled
+        })
+      }
+    }
+    return segment
+  })
 
   const outline = buildOutlineTree(flatHeadings)
 
   return { segments, outline }
 }
 
+function safeRenderMath(
+  renderMath: (expression: string, displayMode: boolean) => string,
+  expression: string,
+  displayMode: boolean
+): string {
+  try {
+    const output = renderMath(expression, displayMode)
+    if (typeof output === 'string') {
+      return sanitizeMarkdownHtml(output)
+    }
+    return `<code>${escapeText(expression)}</code>`
+  } catch {
+    // Why: A host-supplied math renderer error must degrade cleanly to escaped raw expression text instead of crashing MarkdownViewer.
+    return `<code>${escapeText(expression)}</code>`
+  }
+}
+
+function safeHighlightCode(
+  code: string,
+  lang: string,
+  highlightCode?: (code: string, lang: string) => string
+): string | null {
+  if (!highlightCode) return null
+  try {
+    const output = highlightCode(code, lang)
+    return typeof output === 'string' ? sanitizeMarkdownHtml(output) : null
+  } catch {
+    // Why: A host-supplied syntax highlighter error must degrade cleanly to plain escaped code text instead of crashing MarkdownViewer.
+    return null
+  }
+}
+
+function collectRawHtmlIds(
+  html: string,
+  scopePrefix: string,
+  rawIdToScopedId: Map<string, string>
+): void {
+  let pos = 0
+  while (pos < html.length) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) break
+    const gt = html.indexOf('>', lt + 1)
+    if (gt === -1) break
+    if (html[lt + 1] !== '/') {
+      const tag = html.slice(lt, gt + 1)
+      const idMatch = /\sid="([^"]*)"/.exec(tag)
+      if (idMatch && idMatch[1] !== undefined) {
+        const rawId = decodeHeadingEntities(idMatch[1])
+        if (rawId.length > 0 && !rawId.startsWith(scopePrefix) && !rawIdToScopedId.has(rawId)) {
+          rawIdToScopedId.set(rawId, `${scopePrefix}id-${rawId}`)
+        }
+      }
+    }
+    pos = gt + 1
+  }
+}
+
+function rewriteSanitizedHtml(
+  html: string,
+  options: {
+    readonly scopePrefix: string
+    readonly slugToScopedId: ReadonlyMap<string, string>
+    readonly rawIdToScopedId: ReadonlyMap<string, string>
+    readonly usedRawIdCounts: Map<string, number>
+    readonly wrapTables: boolean
+    readonly unstyled: boolean
+  }
+): string {
+  const { scopePrefix, slugToScopedId, rawIdToScopedId, usedRawIdCounts, wrapTables, unstyled } =
+    options
+  const tableWrapOpen = unstyled
+    ? '<div data-slot="markdown-table-wrap">'
+    : '<div class="kumi-markdown-table-wrap" data-slot="markdown-table-wrap">'
+  const out: string[] = []
+  let tableDepth = 0
+  let pos = 0
+
+  while (pos < html.length) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) {
+      out.push(html.slice(pos))
+      break
+    }
+    if (lt > pos) {
+      out.push(html.slice(pos, lt))
+    }
+    const gt = html.indexOf('>', lt + 1)
+    if (gt === -1) {
+      out.push(html.slice(lt))
+      break
+    }
+
+    let tag = html.slice(lt, gt + 1)
+    const isClosing = tag[1] === '/'
+
+    if (!isClosing) {
+      tag = tag.replace(/\sid="([^"]*)"/, (full, encodedId: string) => {
+        const rawId = decodeHeadingEntities(encodedId)
+        if (rawId.length === 0 || rawId.startsWith(scopePrefix)) {
+          return full
+        }
+        const count = usedRawIdCounts.get(rawId) ?? 0
+        usedRawIdCounts.set(rawId, count + 1)
+        const baseScoped = rawIdToScopedId.get(rawId) ?? `${scopePrefix}id-${rawId}`
+        const scopedId = count === 0 ? baseScoped : `${baseScoped}-${count + 1}`
+        return ` id="${escapeAttr(scopedId)}"`
+      })
+
+      if (/^<a(?=[\s>])/.test(tag)) {
+        tag = tag.replace(/\shref="(#[^"]*)"/, (full, encodedHref: string) => {
+          const href = decodeHeadingEntities(encodedHref)
+          const rawFrag = href.slice(1)
+          if (rawFrag.length === 0 || rawFrag.startsWith(scopePrefix)) {
+            return full
+          }
+          const decodedFrag = decodeAnchorFragment(rawFrag)
+          const targetScopedId =
+            slugToScopedId.get(decodedFrag) ??
+            slugToScopedId.get(decodedFrag.toLowerCase()) ??
+            rawIdToScopedId.get(decodedFrag) ??
+            rawIdToScopedId.get(rawFrag)
+          if (!targetScopedId) {
+            return full
+          }
+          return ` href="#${escapeAttr(targetScopedId)}"`
+        })
+      }
+
+      if (wrapTables && /^<table(?=[\s>])/.test(tag)) {
+        if (tableDepth === 0) {
+          out.push(tableWrapOpen)
+        }
+        tableDepth += 1
+      }
+      out.push(tag)
+    } else {
+      out.push(tag)
+      if (wrapTables && tag === '</table>' && tableDepth > 0) {
+        tableDepth -= 1
+        if (tableDepth === 0) {
+          out.push('</div>')
+        }
+      }
+    }
+
+    pos = gt + 1
+  }
+
+  return out.join('')
+}
+
 function attachLinks(tokens: Token[], links: TokensList['links']): TokensList {
   return Object.assign([...tokens], { links })
 }
+
+const FOOTNOTE_DEF_RE = /^\[\^([a-zA-Z0-9_-]+)\]:\s*(.+)$/
 
 function extractFootnotes(markdown: string): {
   readonly body: string
@@ -666,6 +1242,7 @@ function replaceFootnoteRefs(
   html: string,
   footnotes: ReadonlyMap<string, string>,
   refCounts: Map<string, number>,
+  scopePrefix: string,
   unstyled: boolean
 ): string {
   if (footnotes.size === 0 || !html.includes('[^')) {
@@ -680,18 +1257,30 @@ function replaceFootnoteRefs(
     const lt = html.indexOf('<', pos)
     if (lt === -1) {
       const text = html.slice(pos)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order, refCounts, unstyled) : text)
+      out.push(
+        codeDepth === 0
+          ? replaceFootnotesInText(text, order, refCounts, scopePrefix, unstyled)
+          : text
+      )
       break
     }
     if (lt > pos) {
       const text = html.slice(pos, lt)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(text, order, refCounts, unstyled) : text)
+      out.push(
+        codeDepth === 0
+          ? replaceFootnotesInText(text, order, refCounts, scopePrefix, unstyled)
+          : text
+      )
     }
 
     const gt = html.indexOf('>', lt + 1)
     if (gt === -1) {
       const rest = html.slice(lt)
-      out.push(codeDepth === 0 ? replaceFootnotesInText(rest, order, refCounts, unstyled) : rest)
+      out.push(
+        codeDepth === 0
+          ? replaceFootnotesInText(rest, order, refCounts, scopePrefix, unstyled)
+          : rest
+      )
       break
     }
 
@@ -714,10 +1303,13 @@ function replaceFootnoteRefs(
   return out.join('')
 }
 
+const FOOTNOTE_REF_RE = /\[\^([a-zA-Z0-9_-]+)\]/g
+
 function replaceFootnotesInText(
   text: string,
   order: readonly string[],
   refCounts: Map<string, number>,
+  scopePrefix: string,
   unstyled: boolean
 ): string {
   if (!text.includes('[^')) {
@@ -732,26 +1324,31 @@ function replaceFootnotesInText(
     const safeId = escapeAttr(id)
     const count = refCounts.get(id) ?? 0
     refCounts.set(id, count + 1)
-    const refId = count === 0 ? `kumi-fnref-${safeId}` : `kumi-fnref-${safeId}-${count + 1}`
-    return `<sup${supClassAttr}><a href="#kumi-fn-${safeId}" id="${refId}" data-footnote-ref="${safeId}">[${num}]</a></sup>`
+    const refId =
+      count === 0 ? `${scopePrefix}fnref-${safeId}` : `${scopePrefix}fnref-${safeId}-${count + 1}`
+    return `<sup${supClassAttr}><a href="#${scopePrefix}fn-${safeId}" id="${refId}" data-footnote-ref="${safeId}">[${num}]</a></sup>`
   })
 }
 
 function renderFootnotesSection(
   instance: Marked,
   footnotes: ReadonlyMap<string, string>,
+  scopePrefix: string,
+  footnotesLabel: string,
+  backToReferenceLabel: string,
   unstyled: boolean
 ): string {
   const items: string[] = []
+  const escapedBackrefLabel = escapeAttr(backToReferenceLabel)
   for (const [id, content] of footnotes.entries()) {
     const safeId = escapeAttr(id)
     const inlineParsed = instance.parseInline(content, { async: false })
     items.push(
-      `<li id="kumi-fn-${safeId}">${inlineParsed} <a href="#kumi-fnref-${safeId}" data-footnote-backref="${safeId}" aria-label="Back to reference">↩</a></li>`
+      `<li id="${scopePrefix}fn-${safeId}">${inlineParsed} <a href="#${scopePrefix}fnref-${safeId}" data-footnote-backref="${safeId}" aria-label="${escapedBackrefLabel}">↩</a></li>`
     )
   }
   const sectionClassAttr = unstyled ? '' : ' class="kumi-markdown-footnotes"'
-  return `<section${sectionClassAttr} aria-label="Footnotes"><hr><ol>${items.join('')}</ol></section>`
+  return `<section${sectionClassAttr} aria-label="${escapeAttr(footnotesLabel)}"><hr><ol>${items.join('')}</ol></section>`
 }
 
 function buildOutlineTree(

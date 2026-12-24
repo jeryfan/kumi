@@ -15,8 +15,8 @@ export type ArchiveErrorCode =
 export class ArchiveError extends Error {
   readonly code: ArchiveErrorCode
 
-  constructor(code: ArchiveErrorCode, message: string) {
-    super(message)
+  constructor(code: ArchiveErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'ArchiveError'
     this.code = code
   }
@@ -172,13 +172,7 @@ export async function readArchiveIndex(
         })
       }
     } catch (err: unknown) {
-      if (isZipJsUnsafeFilenameError(err)) {
-        throw new ArchiveError(
-          'ZIP_SLIP',
-          'Rejected unsafe archive entry path (path traversal or invalid filename).'
-        )
-      }
-      throw err
+      throw toArchiveReadError(err, 'Invalid or corrupted ZIP archive.')
     }
 
     const { tree, totalFiles, totalFolders } = buildArchiveTree(entries)
@@ -220,6 +214,10 @@ export async function extractArchiveEntry(
 
   const normalizedTarget = validateArchiveEntryPath(targetPath)
   const bytes = toUint8Array(input)
+  if (bytes.byteLength === 0) {
+    throw new ArchiveError('INVALID_ARCHIVE', 'ZIP archive is empty.')
+  }
+
   const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
   const maxEntryExtractBytes = options.maxEntryExtractBytes ?? DEFAULT_MAX_ENTRY_EXTRACT_BYTES
   const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
@@ -250,13 +248,7 @@ export async function extractArchiveEntry(
         }
       }
     } catch (err: unknown) {
-      if (isZipJsUnsafeFilenameError(err)) {
-        throw new ArchiveError(
-          'ZIP_SLIP',
-          'Rejected unsafe archive entry path (path traversal or invalid filename).'
-        )
-      }
-      throw err
+      throw toArchiveReadError(err, 'Invalid or corrupted ZIP archive.')
     }
 
     if (!matchedEntry) {
@@ -312,7 +304,14 @@ export async function extractArchiveEntry(
       }
     })
 
-    await matchedEntry.getData(writer, { useWebWorkers: false, signal })
+    try {
+      await matchedEntry.getData(writer, { useWebWorkers: false, signal })
+    } catch (err: unknown) {
+      throw toArchiveReadError(
+        err,
+        `Failed to read archive entry "${normalizedTarget}" from ZIP archive.`
+      )
+    }
     throwIfAborted(signal)
 
     const merged = concatChunks(chunks, actualBytes)
@@ -618,6 +617,28 @@ function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
     return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
   }
   return new Uint8Array(input)
+}
+
+function toArchiveReadError(err: unknown, fallbackMessage: string): unknown {
+  if (err instanceof ArchiveError || isArchiveAbortError(err)) {
+    return err
+  }
+  if (isZipJsUnsafeFilenameError(err)) {
+    return new ArchiveError(
+      'ZIP_SLIP',
+      'Rejected unsafe archive entry path (path traversal or invalid filename).',
+      { cause: err }
+    )
+  }
+  const detail = err instanceof Error && err.message.trim().length > 0 ? ` (${err.message})` : ''
+  return new ArchiveError('INVALID_ARCHIVE', `${fallbackMessage}${detail}`, { cause: err })
+}
+
+function isArchiveAbortError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') {
+    return true
+  }
+  return err instanceof Error && err.name === 'AbortError'
 }
 
 function isZipJsUnsafeFilenameError(err: unknown): boolean {

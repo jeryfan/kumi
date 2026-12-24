@@ -1,4 +1,4 @@
-// Unit and integration tests for ArchiveViewer, archiveViewerPlugin, directory tree, lazy extraction, and ZIP security.
+// Unit and integration tests for ArchiveViewer, archiveViewerPlugin, directory tree, lazy extraction, A11y, labels, and ZIP security.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { createRef, useState } from 'react'
@@ -7,12 +7,14 @@ import {
   builtinViewerPlugins,
   createViewerRegistry,
   FileViewer,
-  type ViewerResource
+  type ViewerResource,
+  type ViewerStatus
 } from '../viewer/index.js'
 import {
   ArchiveError,
   ArchiveViewer,
   archiveViewerPlugin,
+  DEFAULT_ARCHIVE_VIEWER_LABELS,
   extractArchiveEntry,
   readArchiveIndex,
   validateArchiveEntryPath
@@ -23,15 +25,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+interface ZipTestEntryOptions {
+  readonly level?: number
+  readonly password?: string
+}
+
 async function buildZipArchive(
-  entries: ReadonlyArray<readonly [path: string, content: string, options?: { level?: number }]>
+  entries: ReadonlyArray<readonly [path: string, content: string, options?: ZipTestEntryOptions]>
 ): Promise<Uint8Array<ArrayBuffer>> {
   const writer = new Uint8ArrayWriter()
   const zip = new ZipWriter(writer, { useWebWorkers: false })
   for (const [path, content, options] of entries) {
     await zip.add(path, new TextReader(content), {
       useWebWorkers: false,
-      level: options?.level
+      level: options?.level,
+      password: options?.password
     })
   }
   await zip.close()
@@ -128,124 +136,82 @@ describe('readArchiveIndex and extractArchiveEntry security', () => {
       extractArchiveEntry(storedZip, 'large.txt', { maxEntryExtractBytes: 1_024 })
     ).rejects.toThrowError(/single-file extraction limit/i)
   })
-})
 
-describe('ArchiveViewer and archiveViewerPlugin', () => {
-  it('renders tree with expand/collapse, filters entries, and extracts clicked file via onOpenResource', async () => {
-    const bytes = await createSampleArchive()
-    const opened: ViewerResource[] = []
-    const rootRef = createRef<HTMLDivElement>()
+  it('wraps corrupt, invalid-header, truncated, and empty buffers in ArchiveError(INVALID_ARCHIVE) while preserving AbortError', async () => {
+    const invalidHeader = new TextEncoder().encode('not-a-real-zip-archive')
+    const truncatedPk = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00])
+    const emptyBytes = new Uint8Array(0)
 
-    render(
-      <ArchiveViewer
-        ref={rootRef}
-        data-testid="archive-root"
-        source={{ kind: 'bytes', bytes }}
-        name="bundle.zip"
-        onOpenResource={(child) => {
-          opened.push(child)
-        }}
-      />
+    await expect(readArchiveIndex(invalidHeader)).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
+    )
+    await expect(readArchiveIndex(truncatedPk)).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
+    )
+    await expect(readArchiveIndex(emptyBytes)).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
+    )
+    await expect(extractArchiveEntry(invalidHeader, 'a.txt')).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
+    )
+    await expect(extractArchiveEntry(emptyBytes, 'a.txt')).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
     )
 
-    await waitFor(() => {
-      expect(screen.getByRole('tree')).toBeTruthy()
-    })
-
-    // Standalone root outputs data-kumi-scope without KumiProvider and forwards ref.
-    expect(rootRef.current).toBe(screen.getByTestId('archive-root'))
-    expect(rootRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
-
-    // Depth 1 expanded by default -> docs/guide.md visible, docs/nested collapsed so notes.txt hidden.
-    expect(screen.getByText('guide.md')).toBeTruthy()
-    expect(screen.queryByText('notes.txt')).toBeNull()
-
-    // Expand nested folder -> notes.txt appears
-    fireEvent.click(screen.getByRole('button', { name: /nested/i }))
-    expect(screen.getByText('notes.txt')).toBeTruthy()
-
-    // Click notes.txt -> lazily extracts single entry and calls onOpenResource
-    fireEvent.click(screen.getByRole('button', { name: /notes\.txt/i }))
-    await waitFor(() => {
-      expect(opened).toHaveLength(1)
-    })
-
-    const child = opened[0]
-    expect(child?.name).toBe('notes.txt')
-    expect(child?.mimeType).toBe('text/plain')
-    expect(child?.source.kind).toBe('bytes')
-    if (child?.source.kind === 'bytes') {
-      const data =
-        child.source.bytes instanceof Uint8Array
-          ? child.source.bytes
-          : new Uint8Array(child.source.bytes)
-      expect(new TextDecoder().decode(data)).toBe('Hello from inside the ZIP archive!')
+    // Valid central directory with corrupted deflate payload wraps decompression errors in INVALID_ARCHIVE.
+    const validZip = await buildZipArchive([
+      ['data.txt', 'The quick brown fox jumps over the lazy dog. '.repeat(50), { level: 6 }]
+    ])
+    const corruptedPayload = new Uint8Array(validZip)
+    for (let i = 40; i < 60 && i < corruptedPayload.length; i += 1) {
+      corruptedPayload[i] = (corruptedPayload[i] ?? 0) ^ 0xff
     }
-
-    // Inline filter isolates manifest.json
-    fireEvent.change(screen.getByLabelText('Filter archive entries'), {
-      target: { value: 'manifest' }
-    })
-    expect(screen.getByText('manifest.json')).toBeTruthy()
-    expect(screen.queryByText('app.ts')).toBeNull()
-  })
-
-  it('opens an extracted archive file end-to-end inside FileViewer using archiveViewerPlugin()', async () => {
-    const bytes = await createSampleArchive()
-    const registry = createViewerRegistry().use(builtinViewerPlugins()).use(archiveViewerPlugin())
-
-    function HostWorkbench() {
-      const [resource, setResource] = useState<ViewerResource>({
-        id: 'root-zip',
-        name: 'workspace.zip',
-        source: { kind: 'bytes', bytes }
-      })
-      return (
-        <FileViewer
-          resource={resource}
-          registry={registry}
-          onOpenResource={(child) => {
-            setResource(child)
-          }}
-        />
-      )
-    }
-
-    render(<HostWorkbench />)
-
-    await waitFor(() => {
-      expect(screen.getByRole('tree')).toBeTruthy()
-    })
-
-    // Expand docs/nested and click notes.txt -> FileViewer seamlessly transitions to built-in TextViewer!
-    fireEvent.click(screen.getByRole('button', { name: /nested/i }))
-    fireEvent.click(screen.getByRole('button', { name: /notes\.txt/i }))
-
-    await waitFor(() => {
-      expect(screen.getByText('Hello from inside the ZIP archive!')).toBeTruthy()
-    })
-  })
-
-  it('shows inline error alert when clicking an entry that exceeds maxEntryExtractBytes', async () => {
-    const storedZip = await buildZipArchive([['oversized.txt', 'B'.repeat(4_096), { level: 0 }]])
-
-    render(
-      <ArchiveViewer
-        source={{ kind: 'bytes', bytes: storedZip }}
-        name="limited.zip"
-        maxEntryExtractBytes={512}
-      />
+    await expect(extractArchiveEntry(corruptedPayload, 'data.txt')).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'INVALID_ARCHIVE'
     )
 
-    await waitFor(() => {
-      expect(screen.getByText('oversized.txt')).toBeTruthy()
-    })
+    // Pre-aborted signal re-throws AbortError untouched (not wrapped in ArchiveError).
+    const controller = new AbortController()
+    controller.abort()
+    await expect(readArchiveIndex(validZip, { signal: controller.signal })).rejects.toSatisfy(
+      (err: unknown) =>
+        !(err instanceof ArchiveError) && err instanceof Error && err.name === 'AbortError'
+    )
+    await expect(
+      extractArchiveEntry(validZip, 'data.txt', { signal: controller.signal })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        !(err instanceof ArchiveError) && err instanceof Error && err.name === 'AbortError'
+    )
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: /oversized\.txt/i }))
+  it('indexes encrypted entries and rejects extraction with ArchiveError(ENCRYPTED_ENTRY)', async () => {
+    const encryptedZip = await buildZipArchive([
+      ['secret.txt', 'top secret content', { password: 'pw' }],
+      ['public.txt', 'open text']
+    ])
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toMatch(/single-file extraction limit/i)
-    })
+    const index = await readArchiveIndex(encryptedZip)
+    const secretNode = index.tree.find((node) => node.path === 'secret.txt')
+    const publicNode = index.tree.find((node) => node.path === 'public.txt')
+
+    expect(secretNode?.encrypted).toBe(true)
+    expect(publicNode?.encrypted).toBe(false)
+
+    await expect(extractArchiveEntry(encryptedZip, 'secret.txt')).rejects.toSatisfy(
+      (err: unknown) => err instanceof ArchiveError && err.code === 'ENCRYPTED_ENTRY'
+    )
+  })
+
+  it('reads a valid 0-entry ZIP archive cleanly', async () => {
+    const emptyZip = await buildZipArchive([])
+    const index = await readArchiveIndex(emptyZip)
+
+    expect(index.entries).toHaveLength(0)
+    expect(index.tree).toHaveLength(0)
+    expect(index.totalFiles).toBe(0)
+    expect(index.totalFolders).toBe(0)
+    expect(index.totalUncompressedBytes).toBe(0)
   })
 
   it('extracts the last matching entry for duplicate ZIP entry paths consistently with readArchiveIndex', async () => {
@@ -282,6 +248,130 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     expect(new TextDecoder().decode(extracted.bytes)).toBe('second version')
     expect(treeNode?.uncompressedSize).toBe('second version'.length)
   })
+})
+
+describe('ArchiveViewer and archiveViewerPlugin', () => {
+  it('renders tree with expand/collapse, filters entries, and extracts clicked file via onOpenResource', async () => {
+    const bytes = await createSampleArchive()
+    const opened: ViewerResource[] = []
+    const rootRef = createRef<HTMLDivElement>()
+
+    render(
+      <ArchiveViewer
+        ref={rootRef}
+        data-testid="archive-root"
+        source={{ kind: 'bytes', bytes }}
+        name="bundle.zip"
+        onOpenResource={(child) => {
+          opened.push(child)
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    // Standalone root outputs data-kumi-scope without KumiProvider and forwards ref.
+    expect(rootRef.current).toBe(screen.getByTestId('archive-root'))
+    expect(rootRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    // Depth 1 expanded by default -> docs/guide.md visible, docs/nested collapsed so notes.txt hidden.
+    expect(screen.getByText('guide.md')).toBeTruthy()
+    expect(screen.queryByText('notes.txt')).toBeNull()
+
+    // Expand nested folder -> notes.txt appears
+    fireEvent.click(screen.getByRole('treeitem', { name: /nested/i }))
+    expect(screen.getByText('notes.txt')).toBeTruthy()
+
+    // Click notes.txt -> lazily extracts single entry and calls onOpenResource
+    fireEvent.click(screen.getByRole('treeitem', { name: /notes\.txt/i }))
+    await waitFor(() => {
+      expect(opened).toHaveLength(1)
+    })
+
+    const child = opened[0]
+    expect(child?.name).toBe('notes.txt')
+    expect(child?.mimeType).toBe('text/plain')
+    expect(child?.source.kind).toBe('bytes')
+    if (child?.source.kind === 'bytes') {
+      const data =
+        child.source.bytes instanceof Uint8Array
+          ? child.source.bytes
+          : new Uint8Array(child.source.bytes)
+      expect(new TextDecoder().decode(data)).toBe('Hello from inside the ZIP archive!')
+    }
+
+    // Inline filter isolates manifest.json
+    fireEvent.change(screen.getByLabelText(DEFAULT_ARCHIVE_VIEWER_LABELS.filterLabel), {
+      target: { value: 'manifest' }
+    })
+    expect(screen.getByText('manifest.json')).toBeTruthy()
+    expect(screen.queryByText('app.ts')).toBeNull()
+  })
+
+  it('opens an extracted archive file end-to-end inside FileViewer using archiveViewerPlugin()', async () => {
+    const bytes = await createSampleArchive()
+    const registry = createViewerRegistry().use(builtinViewerPlugins()).use(archiveViewerPlugin())
+
+    function HostWorkbench() {
+      const [resource, setResource] = useState<ViewerResource>({
+        id: 'root-zip',
+        name: 'workspace.zip',
+        source: { kind: 'bytes', bytes }
+      })
+      return (
+        <FileViewer
+          resource={resource}
+          registry={registry}
+          onOpenResource={(child) => {
+            setResource(child)
+          }}
+        />
+      )
+    }
+
+    render(<HostWorkbench />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    // Expand docs/nested and click notes.txt -> FileViewer seamlessly transitions to built-in TextViewer!
+    fireEvent.click(screen.getByRole('treeitem', { name: /nested/i }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /notes\.txt/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Hello from inside the ZIP archive!')).toBeTruthy()
+    })
+  })
+
+  it('shows inline error alert when clicking an entry that exceeds maxEntryExtractBytes and dismisses cleanly', async () => {
+    const storedZip = await buildZipArchive([['oversized.txt', 'B'.repeat(4_096), { level: 0 }]])
+
+    render(
+      <ArchiveViewer
+        source={{ kind: 'bytes', bytes: storedZip }}
+        name="limited.zip"
+        maxEntryExtractBytes={512}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('oversized.txt')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('treeitem', { name: /oversized\.txt/i }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toMatch(/single-file extraction limit/i)
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: DEFAULT_ARCHIVE_VIEWER_LABELS.dismissError })
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 
   it('resets extractingPath and cancels stale extraction when switching archives (P1-8)', async () => {
     const archiveA = await buildZipArchive([['shared.txt', 'from archive A']])
@@ -303,7 +393,7 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     })
 
     // Click shared.txt in archive A and immediately switch to archive B before extraction completes.
-    fireEvent.click(screen.getByRole('button', { name: /shared\.txt/i }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /shared\.txt/i }))
     rerender(
       <ArchiveViewer
         source={{ kind: 'bytes', bytes: archiveB }}
@@ -318,20 +408,21 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByLabelText('Archive contents of b.zip')).toBeTruthy()
     })
 
-    // Button for shared.txt in archive B must NOT remain stuck in "Extracting..." / disabled state.
-    const btnB = screen.getByRole('button', { name: /shared\.txt/i }) as HTMLButtonElement
-    expect(btnB.disabled).toBe(false)
-    expect(btnB.textContent).not.toContain('Extracting...')
+    // Row for shared.txt in archive B must NOT remain stuck in "Extracting..." / disabled state.
+    const rowB = screen.getByRole('treeitem', { name: /shared\.txt/i })
+    expect(rowB.getAttribute('aria-disabled')).toBeNull()
+    expect(rowB.getAttribute('aria-busy')).toBeNull()
+    expect(rowB.textContent).not.toContain('Extracting...')
 
     // Clicking shared.txt in archive B extracts archive B's contents cleanly.
-    fireEvent.click(btnB)
+    fireEvent.click(rowB)
     await waitFor(() => {
       expect(opened).toHaveLength(1)
       expect(opened[0]?.meta?.archiveName).toBe('b.zip')
     })
   })
 
-  it('supports roving-tabindex keyboard tree navigation, clears inline filter when Find opens, ignores defaultExpandedDepth prop changes, and delays download URL revoke by 10s', async () => {
+  it('supports roving-tabindex keyboard tree navigation, Enter/Space activation, clears inline filter when Find opens, ignores defaultExpandedDepth prop changes, and delays download URL revoke by 10s', async () => {
     const bytes = await createSampleArchive()
     const source = { kind: 'bytes' as const, bytes }
 
@@ -343,21 +434,21 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByRole('tree')).toBeTruthy()
     })
 
-    const getRowButtons = () =>
-      Array.from(container.querySelectorAll<HTMLButtonElement>('.kumi-archive-row-btn'))
+    const getTreeItems = () =>
+      Array.from(container.querySelectorAll<HTMLDivElement>('[role="treeitem"]'))
 
     // Only the first visible row has tabIndex=0 initially (roving tabindex).
-    const initialButtons = getRowButtons()
-    expect(initialButtons[0]?.tabIndex).toBe(0)
-    expect(initialButtons.slice(1).every((btn) => btn.tabIndex === -1)).toBe(true)
+    const initialRows = getTreeItems()
+    expect(initialRows[0]?.tabIndex).toBe(0)
+    expect(initialRows.slice(1).every((row) => row.tabIndex === -1)).toBe(true)
 
     // Visible order at depth 1: docs (expanded), docs/nested (collapsed), docs/guide.md, src (expanded), src/app.ts, manifest.json.
-    const docsBtn = initialButtons[0]
-    expect(docsBtn).toBeDefined()
-    if (docsBtn) {
-      docsBtn.focus()
+    const docsRow = initialRows[0]
+    expect(docsRow).toBeDefined()
+    if (docsRow) {
+      docsRow.focus()
       // ArrowRight on expanded folder moves focus to its first child (nested).
-      fireEvent.keyDown(docsBtn, { key: 'ArrowRight' })
+      fireEvent.keyDown(docsRow, { key: 'ArrowRight' })
     }
     expect(document.activeElement?.textContent).toContain('nested')
 
@@ -367,7 +458,7 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     }
     expect(screen.getByText('notes.txt')).toBeTruthy()
 
-    // ArrowRight again enters child notes.txt; ArrowLeft returns to parent nested; ArrowLeft again collapses nested.
+    // ArrowRight again enters child notes.txt; ArrowLeft returns to parent nested; Space collapses nested; Enter re-expands it.
     if (document.activeElement) {
       fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
     }
@@ -376,6 +467,14 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
     }
     expect(document.activeElement?.textContent).toContain('nested')
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: ' ' })
+    }
+    expect(screen.queryByText('notes.txt')).toBeNull()
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'Enter' })
+    }
+    expect(screen.getByText('notes.txt')).toBeTruthy()
     if (document.activeElement) {
       fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
     }
@@ -417,7 +516,11 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {})
 
-    fireEvent.click(screen.getByRole('button', { name: /manifest\.json/i }))
+    // Activate manifest.json via Enter keyboard key -> opens inspector with Download button.
+    const manifestRow = screen.getByRole('treeitem', { name: /manifest\.json/i })
+    manifestRow.focus()
+    fireEvent.keyDown(manifestRow, { key: 'Enter' })
+
     const downloadBtn = await screen.findByRole('button', { name: 'Download' })
     fireEvent.click(downloadBtn)
     expect(createUrlSpy).toHaveBeenCalled()
@@ -425,5 +528,439 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     const revokeCall = setTimeoutSpy.mock.calls.find((call) => call[1] === 10_000)
     expect(revokeCall).toBeDefined()
     expect(revokeUrlSpy).not.toHaveBeenCalled()
+  })
+
+  it('satisfies ARIA tree accessibility: no nested interactive elements inside treeitem, and accurate aria-level, aria-setsize, aria-posinset, and aria-expanded', async () => {
+    const bytes = await createSampleArchive()
+    const { container } = render(
+      <ArchiveViewer source={{ kind: 'bytes', bytes }} name="a11y.zip" defaultExpandedDepth={1} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    const treeItems = Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+    expect(treeItems.length).toBe(6)
+
+    // No nested buttons, links, inputs, or focusable elements inside any role="treeitem".
+    for (const item of treeItems) {
+      expect(item.querySelector('button, a, input, select, textarea, [tabindex]')).toBeNull()
+    }
+
+    const attrs = (path: string) => {
+      const el = container.querySelector<HTMLElement>(`[role="treeitem"][data-path="${path}"]`)
+      return {
+        level: el?.getAttribute('aria-level'),
+        posinset: el?.getAttribute('aria-posinset'),
+        setsize: el?.getAttribute('aria-setsize'),
+        expanded: el?.getAttribute('aria-expanded')
+      }
+    }
+
+    // Root siblings: docs (1/3), src (2/3), manifest.json (3/3)
+    expect(attrs('docs')).toEqual({ level: '1', posinset: '1', setsize: '3', expanded: 'true' })
+    expect(attrs('src')).toEqual({ level: '1', posinset: '2', setsize: '3', expanded: 'true' })
+    expect(attrs('manifest.json')).toEqual({
+      level: '1',
+      posinset: '3',
+      setsize: '3',
+      expanded: null
+    })
+
+    // docs children: nested (1/2), guide.md (2/2)
+    expect(attrs('docs/nested')).toEqual({
+      level: '2',
+      posinset: '1',
+      setsize: '2',
+      expanded: 'false'
+    })
+    expect(attrs('docs/guide.md')).toEqual({
+      level: '2',
+      posinset: '2',
+      setsize: '2',
+      expanded: null
+    })
+
+    // src children: app.ts (1/1)
+    expect(attrs('src/app.ts')).toEqual({
+      level: '2',
+      posinset: '1',
+      setsize: '1',
+      expanded: null
+    })
+
+    // Expanding docs/nested exposes level 3 child with posinset 1, setsize 1.
+    fireEvent.click(screen.getByRole('treeitem', { name: /nested/i }))
+    expect(attrs('docs/nested')).toEqual({
+      level: '2',
+      posinset: '1',
+      setsize: '2',
+      expanded: 'true'
+    })
+    expect(attrs('docs/nested/notes.txt')).toEqual({
+      level: '3',
+      posinset: '1',
+      setsize: '1',
+      expanded: null
+    })
+
+    // Filtering recomputes visible sibling setsize/posinset accurately without gaps.
+    fireEvent.change(screen.getByLabelText('Filter archive entries'), {
+      target: { value: 'notes.txt' }
+    })
+    expect(attrs('docs')).toEqual({ level: '1', posinset: '1', setsize: '1', expanded: 'true' })
+    expect(attrs('docs/nested')).toEqual({
+      level: '2',
+      posinset: '1',
+      setsize: '1',
+      expanded: 'true'
+    })
+    expect(attrs('docs/nested/notes.txt')).toEqual({
+      level: '3',
+      posinset: '1',
+      setsize: '1',
+      expanded: null
+    })
+  })
+
+  it('surfaces typed ArchiveError(INVALID_ARCHIVE) on corrupt ZIP via onStatusChange and renderError', async () => {
+    const statuses: Array<{ readonly status: ViewerStatus; readonly error?: Error }> = []
+    const corruptBytes = new TextEncoder().encode('corrupted-zip-data-header')
+
+    render(
+      <ArchiveViewer
+        source={{ kind: 'bytes', bytes: corruptBytes }}
+        name="corrupt.zip"
+        onStatusChange={(status, error) => {
+          statuses.push({ status, error })
+        }}
+        renderError={(error) => (
+          <div role="alert" data-testid="custom-archive-error">
+            {error instanceof ArchiveError ? `${error.code}:${error.message}` : error.message}
+          </div>
+        )}
+      />
+    )
+
+    const alert = await screen.findByTestId('custom-archive-error')
+    expect(alert.textContent).toContain('INVALID_ARCHIVE:')
+
+    const errorEvent = statuses.find((entry) => entry.status === 'error')
+    expect(errorEvent?.error).toBeInstanceOf(ArchiveError)
+    if (errorEvent?.error instanceof ArchiveError) {
+      expect(errorEvent.error.code).toBe('INVALID_ARCHIVE')
+    }
+  })
+
+  it('displays encrypted entry badge and surfaces inline error alert when clicking an encrypted entry', async () => {
+    const encryptedZip = await buildZipArchive([
+      ['secret.txt', 'hidden payload', { password: 'secret-password' }],
+      ['readme.txt', 'public payload']
+    ])
+
+    const { container } = render(
+      <ArchiveViewer source={{ kind: 'bytes', bytes: encryptedZip }} name="locked.zip" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    const secretRow = container.querySelector<HTMLElement>('[data-path="secret.txt"]')
+    const publicRow = container.querySelector<HTMLElement>('[data-path="readme.txt"]')
+    expect(secretRow?.querySelector('[data-slot="archive-badge"]')?.getAttribute('title')).toBe(
+      DEFAULT_ARCHIVE_VIEWER_LABELS.encryptedEntry
+    )
+    expect(secretRow?.textContent).toContain(DEFAULT_ARCHIVE_VIEWER_LABELS.encryptedEntry)
+    expect(publicRow?.querySelector('[data-slot="archive-badge"]')).toBeNull()
+
+    // Clicking encrypted file surfaces inline alert instead of crashing.
+    if (secretRow) {
+      fireEvent.click(secretRow)
+    }
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toMatch(/password-protected/i)
+    })
+  })
+
+  it('renders empty archive state for valid 0-entry ZIP and no-matches state for unmatched filter', async () => {
+    const emptyZip = await buildZipArchive([])
+
+    const { rerender } = render(
+      <ArchiveViewer source={{ kind: 'bytes', bytes: emptyZip }} name="empty.zip" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText(DEFAULT_ARCHIVE_VIEWER_LABELS.emptyArchive)).toBeTruthy()
+    })
+    expect(screen.getByText('0 files · 0 B')).toBeTruthy()
+
+    const sampleBytes = await createSampleArchive()
+    rerender(<ArchiveViewer source={{ kind: 'bytes', bytes: sampleBytes }} name="sample.zip" />)
+
+    await waitFor(() => {
+      expect(screen.getByText('manifest.json')).toBeTruthy()
+    })
+
+    fireEvent.change(screen.getByLabelText(DEFAULT_ARCHIVE_VIEWER_LABELS.filterLabel), {
+      target: { value: 'no-such-file-xyz' }
+    })
+    expect(screen.getByText(DEFAULT_ARCHIVE_VIEWER_LABELS.noMatches)).toBeTruthy()
+  })
+
+  it('strips default .kumi-* classes and data-kumi-scope when unstyled={true} while keeping ARIA semantics and interactions', async () => {
+    const bytes = await createSampleArchive()
+
+    const { container } = render(
+      <ArchiveViewer
+        unstyled
+        data-testid="unstyled-archive"
+        source={{ kind: 'bytes', bytes }}
+        name="plain.zip"
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    expect(screen.getByTestId('unstyled-archive').hasAttribute('data-kumi-scope')).toBe(false)
+    const kumiClassNodes = Array.from(container.querySelectorAll('[class]')).filter((el) =>
+      /\bkumi-/.test(el.className)
+    )
+    expect(kumiClassNodes).toHaveLength(0)
+
+    // Tree interactions still function normally when unstyled.
+    fireEvent.click(screen.getByRole('treeitem', { name: /nested/i }))
+    expect(screen.getByText('notes.txt')).toBeTruthy()
+  })
+
+  it('applies custom ArchiveViewerLabels and FileViewerLabels overrides in both standalone viewer and archiveViewerPlugin', async () => {
+    const encryptedZip = await buildZipArchive([
+      ['vault/secret.txt', 'classified', { password: 'pw' }],
+      ['public.txt', 'hello']
+    ])
+
+    const { container } = render(
+      <ArchiveViewer
+        source={{ kind: 'bytes', bytes: encryptedZip }}
+        name="custom.zip"
+        labels={{
+          summary: (files, folders, size) => `FILES=${files}|FOLDERS=${folders}|SIZE=${size}`,
+          filterLabel: 'Search ZIP entries',
+          filterPlaceholder: 'Type path...',
+          dismissError: 'Close alert',
+          treeLabel: (archiveName) => `Tree for ${archiveName}`,
+          noMatches: 'Nothing found here',
+          emptyArchive: 'Zero entries',
+          encryptedEntry: 'Locked file',
+          extracting: 'Unpacking...',
+          download: 'Save file'
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Tree for custom.zip' })).toBeTruthy()
+    })
+
+    expect(screen.getByText(/FILES=2\|FOLDERS=1\|SIZE=/)).toBeTruthy()
+    const filterInput = screen.getByLabelText('Search ZIP entries')
+    expect(filterInput.getAttribute('placeholder')).toBe('Type path...')
+
+    // Custom encrypted badge label
+    const secretBadge = container.querySelector(
+      '[data-path="vault/secret.txt"] [data-slot="archive-badge"]'
+    )
+    expect(secretBadge?.getAttribute('title')).toBe('Locked file')
+
+    // Trigger encrypted extraction error -> custom dismissError label
+    fireEvent.click(screen.getByRole('treeitem', { name: /secret\.txt/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Close alert' })).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Close alert' }))
+
+    // Select public.txt -> inspector download button uses overridden FileViewerLabels.download
+    fireEvent.click(screen.getByRole('treeitem', { name: /public\.txt/i }))
+    expect(await screen.findByRole('button', { name: 'Save file' })).toBeTruthy()
+
+    // Filter with no matches -> custom noMatches label
+    fireEvent.change(filterInput, { target: { value: 'missing-entry' } })
+    expect(screen.getByText('Nothing found here')).toBeTruthy()
+
+    // Also verify archiveViewerPlugin({ labels }) overrides on an empty ZIP
+    cleanup()
+    const emptyZip = await buildZipArchive([])
+    const registry = createViewerRegistry().use(
+      archiveViewerPlugin({
+        labels: {
+          emptyArchive: 'Plugin empty archive message',
+          treeLabel: (archiveName) => `Plugin tree: ${archiveName}`
+        }
+      })
+    )
+    render(
+      <FileViewer
+        resource={{ name: 'plugin-empty.zip', source: { kind: 'bytes', bytes: emptyZip } }}
+        registry={registry}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Plugin tree: plugin-empty.zip' })).toBeTruthy()
+    })
+    expect(screen.getByText('Plugin empty archive message')).toBeTruthy()
+  })
+
+  it('toggles fullscreen modal via toolbar button and closes via Escape key and Exit fullscreen button', async () => {
+    const bytes = await createSampleArchive()
+
+    render(<ArchiveViewer source={{ kind: 'bytes', bytes }} name="fullscreen.zip" />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    // Enter fullscreen
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toBeTruthy()
+    expect(dialog.querySelector('[data-slot="archive-fullscreen-header"]')).toBeTruthy()
+    expect(dialog.querySelector('[role="tree"]')).toBeTruthy()
+
+    // Close fullscreen with Escape key
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(screen.getByRole('tree')).toBeTruthy()
+
+    // Re-enter fullscreen and close via Exit fullscreen button
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  })
+
+  it('reverses ArrowLeft/ArrowRight expand and collapse behavior when dir="rtl"', async () => {
+    const bytes = await createSampleArchive()
+
+    const { container } = render(
+      <div dir="rtl">
+        <ArchiveViewer source={{ kind: 'bytes', bytes }} name="rtl.zip" defaultExpandedDepth={1} />
+      </div>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    const docsRow = container.querySelector<HTMLElement>('[role="treeitem"][data-path="docs"]')
+    expect(docsRow).toBeTruthy()
+    if (docsRow) {
+      docsRow.focus()
+      // In RTL, ArrowLeft on expanded folder moves into its first child (nested).
+      fireEvent.keyDown(docsRow, { key: 'ArrowLeft' })
+    }
+    expect(document.activeElement?.getAttribute('data-path')).toBe('docs/nested')
+    expect(screen.queryByText('notes.txt')).toBeNull()
+
+    // In RTL, ArrowLeft on collapsed nested folder expands it.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
+    }
+    expect(screen.getByText('notes.txt')).toBeTruthy()
+
+    // ArrowLeft again moves focus into child notes.txt.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' })
+    }
+    expect(document.activeElement?.getAttribute('data-path')).toBe('docs/nested/notes.txt')
+
+    // In RTL, ArrowRight on child returns focus to parent nested.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
+    }
+    expect(document.activeElement?.getAttribute('data-path')).toBe('docs/nested')
+
+    // In RTL, ArrowRight on expanded nested folder collapses it.
+    if (document.activeElement) {
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
+    }
+    expect(screen.queryByText('notes.txt')).toBeNull()
+  })
+
+  it('steps through Find matches with Next/Previous controls and respects case sensitivity', async () => {
+    const bytes = await buildZipArchive([
+      ['Alpha.txt', '1'],
+      ['alpha-two.txt', '2'],
+      ['sub/ALPHA-three.txt', '3'],
+      ['other.txt', '4']
+    ])
+
+    const { container } = render(
+      <ArchiveViewer source={{ kind: 'bytes', bytes }} name="find.zip" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tree')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByLabelText('Find...')
+    fireEvent.change(findInput, { target: { value: 'alpha' } })
+
+    const getFindCount = () => container.querySelector('[data-slot="find-count"]')?.textContent
+    const getActivePath = () =>
+      container.querySelector('[data-find-active]')?.getAttribute('data-path')
+
+    // Case-insensitive by default: matches sub/ALPHA-three.txt, Alpha.txt, alpha-two.txt (3 matches).
+    await waitFor(() => {
+      expect(getFindCount()).toBe('1 / 3')
+    })
+    const firstActive = getActivePath()
+    expect(firstActive).toBeTruthy()
+
+    const nextBtn = screen.getByRole('button', { name: 'Next match' })
+    const prevBtn = screen.getByRole('button', { name: 'Previous match' })
+
+    fireEvent.click(nextBtn)
+    await waitFor(() => {
+      expect(getFindCount()).toBe('2 / 3')
+    })
+    const secondActive = getActivePath()
+    expect(secondActive).not.toBe(firstActive)
+
+    fireEvent.click(nextBtn)
+    await waitFor(() => {
+      expect(getFindCount()).toBe('3 / 3')
+    })
+    const thirdActive = getActivePath()
+    expect(thirdActive).not.toBe(secondActive)
+
+    // Next wraps around to 1 / 3; Previous wraps back to 3 / 3.
+    fireEvent.click(nextBtn)
+    await waitFor(() => {
+      expect(getFindCount()).toBe('1 / 3')
+    })
+    expect(getActivePath()).toBe(firstActive)
+
+    fireEvent.click(prevBtn)
+    await waitFor(() => {
+      expect(getFindCount()).toBe('3 / 3')
+    })
+    expect(getActivePath()).toBe(thirdActive)
+
+    // Enable Match case -> only lowercase "alpha-two.txt" matches "alpha".
+    const matchCaseBtn = screen.getByRole('button', { name: 'Match case' })
+    fireEvent.click(matchCaseBtn)
+    await waitFor(() => {
+      expect(getFindCount()).toBe('1 / 1')
+    })
+    expect(getActivePath()).toBe('alpha-two.txt')
   })
 })

@@ -2,6 +2,17 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
+  [data-theme='dark'],
+  .dark {
+    --_kumi-notebook-img-bg: #ffffff;
+    --_kumi-notebook-img-padding: 6px;
+  }
+
+  [data-theme='light'] {
+    --_kumi-notebook-img-bg: transparent;
+    --_kumi-notebook-img-padding: 0;
+  }
+
   .kumi-notebook-viewer,
   .kumi-notebook-source {
     flex: 1 1 auto;
@@ -26,6 +37,13 @@
     gap: 14px;
     max-width: 920px;
     margin: 0 auto;
+  }
+
+  .kumi-notebook-empty {
+    padding: 32px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--kumi-fg-muted);
   }
 
   .kumi-notebook-cell {
@@ -95,6 +113,13 @@
     text-decoration-color: var(--kumi-info);
   }
 
+  .kumi-notebook-markdown a:focus-visible,
+  .kumi-notebook-output-html a:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
   .kumi-notebook-markdown code {
     padding: 0.14em 0.36em;
     border-radius: 4px;
@@ -142,12 +167,16 @@
     border-top: 1px solid var(--kumi-border);
   }
 
-  .kumi-notebook-markdown table {
-    display: block;
-    width: max-content;
+  .kumi-notebook-table-wrap {
     max-width: 100%;
     overflow-x: auto;
     margin: 0 0 0.9em;
+  }
+
+  .kumi-notebook-markdown table {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
     border-collapse: collapse;
     font-size: 12.5px;
   }
@@ -258,22 +287,21 @@
     max-width: 100%;
     height: auto;
     border-radius: var(--kumi-radius-sm);
-  }
-
-  [data-theme='dark'] .kumi-notebook-output-img,
-  .dark .kumi-notebook-output-img {
-    background-color: #ffffff;
-    padding: 6px;
-  }
-
-  [data-theme='light'] .kumi-notebook-output-img {
-    background-color: transparent;
-    padding: 0;
+    background-color: var(--_kumi-notebook-img-bg, transparent);
+    padding: var(--_kumi-notebook-img-padding, 0);
   }
 
   .kumi-notebook-output-html {
     overflow-x: auto;
     color: var(--kumi-fg);
+  }
+
+  .kumi-notebook-output-html .kumi-notebook-table-wrap {
+    margin: 0 0 0.6em;
+  }
+
+  .kumi-notebook-output-html .kumi-notebook-table-wrap:last-child {
+    margin-bottom: 0;
   }
 
   .kumi-notebook-output-html table {
@@ -291,5 +319,12 @@
   .kumi-notebook-output-html th {
     background-color: var(--kumi-surface-subtle);
     font-weight: 600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-notebook-markdown a,
+    .kumi-notebook-output-html a {
+      transition-duration: 0.01ms;
+    }
   }
 }

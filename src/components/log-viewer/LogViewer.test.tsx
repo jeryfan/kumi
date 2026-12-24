@@ -201,9 +201,18 @@ describe('LogViewer', () => {
     const warnRow = firstExpand.closest('.kumi-log-row') as HTMLDivElement | null // Why: narrowing closest Element to HTMLDivElement for focus/keyDown.
     expect(warnRow).not.toBeNull()
     if (!warnRow) return
+    // aria-expanded must ONLY live on the interactive expand <button>, never on the role-less row <div>.
+    expect(warnRow.getAttribute('aria-expanded')).toBeNull()
+    expect(firstExpand.getAttribute('aria-expanded')).toBe('true')
+    const controlsId = firstExpand.getAttribute('aria-controls') ?? ''
+    expect(controlsId).toMatch(/^[a-zA-Z0-9_-]+$/)
+    expect(document.getElementById(controlsId)).not.toBeNull()
+    expect(screen.getByRole('toolbar', { name: 'Log console controls' })).toBeTruthy()
+
     warnRow.focus()
     fireEvent.keyDown(warnRow, { key: 'Enter' })
     expect(screen.queryByText(/fixtures\/legacy\.ts/)).toBeNull()
+    expect(warnRow.getAttribute('aria-expanded')).toBeNull()
 
     // Non-empty text selection blocks accidental row click toggle.
     vi.spyOn(window, 'getSelection').mockReturnValue({

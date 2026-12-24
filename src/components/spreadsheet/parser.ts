@@ -6,6 +6,7 @@ import {
   getAttr,
   getTextContent,
   parseXml,
+  XmlParseError,
   type XmlElement
 } from '../viewer/xml.js'
 
@@ -23,8 +24,8 @@ export type SpreadsheetParseErrorCode =
 export class SpreadsheetParseError extends Error {
   readonly code: SpreadsheetParseErrorCode
 
-  constructor(code: SpreadsheetParseErrorCode, message: string) {
-    super(message)
+  constructor(code: SpreadsheetParseErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'SpreadsheetParseError'
     this.code = code
   }
@@ -206,13 +207,24 @@ export async function parseXlsx(
         }
       }
     } catch (err: unknown) {
+      if (err instanceof SpreadsheetParseError || isAbortLikeError(err)) {
+        throw err
+      }
+      if (signal?.aborted) {
+        throwIfAborted(signal)
+      }
       if (isZipJsUnsafeFilenameError(err)) {
         throw new SpreadsheetParseError(
           'ZIP_SLIP',
-          'Rejected unsafe ZIP entry path (path traversal or invalid filename).'
+          'Rejected unsafe ZIP entry path (path traversal or invalid filename).',
+          { cause: err }
         )
       }
-      throw err
+      throw new SpreadsheetParseError(
+        'INVALID_ARCHIVE',
+        `Invalid or corrupted XLSX archive: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err }
+      )
     }
 
     const findEntry = (path: string): FileEntry | undefined =>
@@ -806,8 +818,14 @@ function parseStylesNumberFormats(stylesXml: string): readonly (string | null)[]
       result.push(customFormats.get(fmtId) ?? BUILTIN_NUM_FMTS[fmtId] ?? null)
     }
     return result
-  } catch {
-    // Why: Malformed optional styles.xml must not fail worksheet parsing; gracefully fall back to raw cell values.
+  } catch (err: unknown) {
+    if (
+      err instanceof XmlParseError &&
+      (err.code === 'FORBIDDEN_DOCTYPE' || err.code === 'FORBIDDEN_ENTITY')
+    ) {
+      throw err
+    }
+    // Why: Malformed optional styles.xml must not fail worksheet parsing; gracefully fall back to raw cell values while rejecting XXE/DOCTYPE payloads.
     return null
   }
 }
@@ -983,11 +1001,12 @@ function formatStyledNumber(rawValue: string, formatCode: string): string {
     }
   }
 
+  const clampedDecimals = Math.min(20, Math.max(0, decimals))
   const sign = scaled < 0 ? '-' : ''
   const formatted = Math.abs(scaled).toLocaleString('en-US', {
     useGrouping,
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
+    minimumFractionDigits: clampedDecimals,
+    maximumFractionDigits: clampedDecimals
   })
   return `${sign}${prefix}${formatted}${isPercent ? '%' : ''}${suffix}`
 }
@@ -1259,7 +1278,21 @@ async function readEntryBytesMetered(
     }
   })
 
-  await entry.getData(writer, { useWebWorkers: false, signal })
+  try {
+    await entry.getData(writer, { useWebWorkers: false, signal })
+  } catch (err: unknown) {
+    if (err instanceof SpreadsheetParseError || isAbortLikeError(err)) {
+      throw err
+    }
+    if (signal?.aborted) {
+      throwIfAborted(signal)
+    }
+    throw new SpreadsheetParseError(
+      'INVALID_ARCHIVE',
+      `Failed to decompress XLSX entry "${entry.filename}": ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err }
+    )
+  }
   throwIfAborted(signal)
   return concatChunks(chunks, entryBytes)
 }
@@ -1330,4 +1363,11 @@ function throwIfAborted(signal?: AbortSignal): void {
     error.name = 'AbortError'
     throw error
   }
+}
+
+function isAbortLikeError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return true
+  }
+  return error instanceof Error && error.name === 'AbortError'
 }

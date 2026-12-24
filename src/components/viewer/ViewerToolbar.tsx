@@ -25,25 +25,6 @@ export type { ViewerToolbarProps } from './types.js'
 const COMPACT_TOOLBAR_BREAKPOINT = 540
 const ZOOM_PRESETS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
-function FitPageIcon({ size = 15 }: { readonly size?: number }): ReactNode {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.85"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="4" width="18" height="16" rx="2.5" strokeDasharray="3 2.5" opacity="0.65" />
-      <rect x="7" y="7.5" width="10" height="9" rx="1.5" />
-    </svg>
-  )
-}
-
 export function ViewerToolbar({
   title,
   badge,
@@ -57,6 +38,7 @@ export function ViewerToolbar({
   onZoomIn,
   onZoomOut,
   onZoomSelect,
+  onFitWidth,
   onFitPage,
   onActualSize,
   onRotateClockwise,
@@ -120,6 +102,14 @@ export function ViewerToolbar({
 
   const zoomMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
     const items: AdapterMenuItem[] = []
+    if (onFitWidth) {
+      items.push({
+        id: 'kumi-zoom-fit-width',
+        label: labels.fitWidth,
+        icon: <FitWidthIcon size={14} />,
+        onSelect: onFitWidth
+      })
+    }
     if (onFitPage) {
       items.push({
         id: 'kumi-zoom-fit-page',
@@ -127,6 +117,8 @@ export function ViewerToolbar({
         icon: <FitPageIcon size={14} />,
         onSelect: onFitPage
       })
+    }
+    if (items.length > 0) {
       items.push({ type: 'separator', id: 'kumi-zoom-sep' })
     }
     for (const preset of ZOOM_PRESETS) {
@@ -148,7 +140,17 @@ export function ViewerToolbar({
       })
     }
     return items
-  }, [labels.fitPage, maxZoom, minZoom, onActualSize, onFitPage, onZoomSelect, zoom])
+  }, [
+    labels.fitPage,
+    labels.fitWidth,
+    maxZoom,
+    minZoom,
+    onActualSize,
+    onFitPage,
+    onFitWidth,
+    onZoomSelect,
+    zoom
+  ])
 
   const primaryPluginActions = useMemo(
     () => pluginActions.filter((action) => action.priority !== 'overflow'),
@@ -307,6 +309,15 @@ export function ViewerToolbar({
         data-slot="toolbar-end"
         className={cx(!unstyled && 'kumi-viewer-toolbar-end') || undefined}
       >
+        {!compact && capabilities?.zoom && onFitWidth ? (
+          <IconButtonAdapter
+            label={labels.fitWidth}
+            icon={<FitWidthIcon size={15} />}
+            unstyled={unstyled}
+            onClick={onFitWidth}
+          />
+        ) : null}
+
         {!compact && capabilities?.zoom && onFitPage ? (
           <IconButtonAdapter
             label={labels.fitPage}
@@ -388,5 +399,46 @@ export function ViewerToolbar({
         {toolbarEnd}
       </div>
     </div>
+  )
+}
+
+function FitWidthIcon({ size = 15 }: { readonly size?: number }): ReactNode {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 5v14" opacity="0.65" />
+      <path d="M20 5v14" opacity="0.65" />
+      <path d="M7.5 12h9" />
+      <path d="M10 9.5 7.5 12 10 14.5" />
+      <path d="M14 9.5 16.5 12 14 14.5" />
+    </svg>
+  )
+}
+
+function FitPageIcon({ size = 15 }: { readonly size?: number }): ReactNode {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2.5" strokeDasharray="3 2.5" opacity="0.65" />
+      <rect x="7" y="7.5" width="10" height="9" rx="1.5" />
+    </svg>
   )
 }

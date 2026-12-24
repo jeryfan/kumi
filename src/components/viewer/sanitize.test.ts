@@ -323,4 +323,107 @@ describe('rewriteStaticHtmlLinks', () => {
     expect(sanitized).toContain('<blockquote>Quote</blockquote>')
     expect(sanitized).toContain('<q>Short</q>')
   })
+
+  it('prevents HTML5 foreign-content parser differentials across <svg>/<math> raw-like tags, SVG <title>, and breakout tags', () => {
+    // Foreign <textarea>, <style>, <title> stay in Data state in HTML5; breakout tags like <meta> pop back to HTML.
+    const payloads = [
+      '<svg><textarea><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></textarea></svg>',
+      '<svg><title><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></title></svg>',
+      '<svg><style><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></style></svg>',
+      '<svg><font><textarea><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></textarea></font></svg>',
+      '<math><textarea><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></textarea></math>',
+      '<math><annotation-xml><textarea><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></textarea></annotation-xml></math>',
+      '<math><mtext><mglyph><textarea><meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test/"><a href="https://evil.test/out">Go</a></textarea></mglyph></mtext></math>'
+    ]
+
+    for (const payload of payloads) {
+      const rewritten = rewriteStaticHtmlLinks(payload)
+      expect(rewritten).not.toContain('http-equiv="refresh"')
+      expect(rewritten).not.toContain('<base')
+      expect(rewritten).not.toMatch(/\shref="https:\/\/evil\.test\/out"/)
+      expect(rewritten).toContain('data-kumi-blocked-href="https://evil.test/out"')
+
+      const stripped = stripUnsafeDocumentTags(payload, { scriptingEnabled: true })
+      expect(stripped).not.toContain('http-equiv="refresh"')
+      expect(stripped).not.toContain('<base')
+
+      const sanitized = sanitizeHtml(payload)
+      expect(sanitized.toLowerCase()).not.toContain('http-equiv')
+      expect(sanitized.toLowerCase()).not.toContain('<base')
+      expect(sanitized.toLowerCase()).not.toContain('evil.test')
+    }
+
+    // Foreign-content breakout tags (<div>, <p>, <font color=...>, <br/>, </p>) pop <svg> before document </body>.
+    const breakoutCases = [
+      '<html><body><svg><div>ok</div></body></html>',
+      '<html><body><svg><p>ok</p></body></html>',
+      '<html><body><svg><font color="red">ok</font></body></html>',
+      '<html><body><svg><br/><span>ok</span></body></html>',
+      '<html><body><svg></p><section>ok</section></body></html>'
+    ]
+    for (const doc of breakoutCases) {
+      const injected = injectBeforeDocumentBodyClose(doc, '<script id="bridge"></script>')
+      expect(injected.indexOf('<script id="bridge"></script>')).toBeLessThan(
+        injected.lastIndexOf('</body>')
+      )
+    }
+
+    // Breakout inside <template><svg><p> stops at <template> and does not inject bridge inside inert <template>.
+    const templateBreakout =
+      '<html><body><template><svg><p></body></template><main>real</main></body></html>'
+    const injectedTemplate = injectBeforeDocumentBodyClose(
+      templateBreakout,
+      '<script id="bridge"></script>'
+    )
+    expect(injectedTemplate.indexOf('<script id="bridge"></script>')).toBeGreaterThan(
+      injectedTemplate.indexOf('</template>')
+    )
+    expect(injectedTemplate.indexOf('<script id="bridge"></script>')).toBeLessThan(
+      injectedTemplate.lastIndexOf('</body>')
+    )
+
+    // SVG <title> is an HTML integration point: <script> inside it enters raw-text mode so inner </body> is ignored.
+    const svgTitleScript =
+      '<html><body><svg><title><script>var s="</body>";</script></title></svg><p>live</p></body></html>'
+    const injectedSvgTitle = injectBeforeDocumentBodyClose(
+      svgTitleScript,
+      '<script id="bridge"></script>'
+    )
+    expect(injectedSvgTitle.indexOf('<script id="bridge"></script>')).toBeGreaterThan(
+      injectedSvgTitle.indexOf('</svg>')
+    )
+
+    // sanitizeHtml drops mXSS payloads nested inside foreign <textarea>, <title>, and <style>.
+    const foreignMxss = [
+      '<svg><textarea><p><img src=x onerror=alert(1)></p></textarea></svg><p>ok</p>',
+      '<svg><title><img src=x onerror=alert(1)></title></svg><p>ok</p>',
+      '<svg><style><img src=x onerror=alert(1)></style></svg><p>ok</p>'
+    ]
+    for (const payload of foreignMxss) {
+      const sanitized = sanitizeHtml(payload)
+      expect(sanitized.toLowerCase()).not.toContain('onerror')
+      expect(sanitized.toLowerCase()).not.toContain('<script')
+      expect(sanitized).toBe('<p>ok</p>')
+    }
+  })
+
+  it('scans thousands of raw-text elements in linear O(N) time without full-string lowercasing', () => {
+    const chunk = '<style>/* </stylex> */ .a { color: red; }</STYLE><script>1</Script >'
+    const largeHtml = `<html><head>${chunk.repeat(2000)}</head><body><a href="https://evil.test">X</a></body></html>`
+
+    const start = performance.now()
+    const rewritten = rewriteStaticHtmlLinks(largeHtml)
+    const stripped = stripUnsafeDocumentTags(largeHtml, { scriptingEnabled: true })
+    const injected = injectBeforeDocumentBodyClose(largeHtml, '<script id="b"></script>')
+    const sanitized = sanitizeHtml(largeHtml)
+    const elapsedMs = performance.now() - start
+
+    expect(rewritten).toContain('data-kumi-blocked-href="https://evil.test"')
+    expect(stripped).toContain('</html>')
+    expect(injected.indexOf('<script id="b"></script>')).toBeLessThan(
+      injected.lastIndexOf('</body>')
+    )
+    expect(sanitized).toBe('<a href="https://evil.test">X</a>')
+    expect(elapsedMs).toBeLessThan(1000)
+  })
 })

@@ -37,9 +37,7 @@
     background-color: #ffffff;
     border: 1px solid color-mix(in srgb, var(--kumi-border) 90%, transparent);
     border-radius: 4px;
-    box-shadow:
-      0 1px 3px rgba(0, 0, 0, 0.06),
-      0 10px 28px -8px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--kumi-shadow-md);
     overflow: hidden;
   }
 
@@ -105,5 +103,26 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-pdf-scroll-viewport:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-pdf-text-layer mark[data-active] {
+      outline: 2px solid Highlight;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-pdf-scroll-viewport {
+      scroll-behavior: auto;
+    }
+
+    .kumi-pdf-page {
+      transition: none;
+    }
   }
 }

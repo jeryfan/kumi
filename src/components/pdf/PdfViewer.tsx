@@ -36,6 +36,7 @@ import {
   useViewerToolbarActions,
   ViewerRailPortal,
   ViewerThumbnailRail,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -44,6 +45,26 @@ import {
   type ViewerToolbarAction
 } from '../viewer/index.js'
 
+export interface PdfViewerLabels {
+  readonly previousPage: string
+  readonly nextPage: string
+  readonly pages: string
+  readonly noPages: string
+  readonly documentRegion: string
+  readonly pageLabel: (pageNumber: number) => string
+  readonly lightboxTitle: (name: string, pageNumber: number, totalPages: number) => string
+}
+
+export const DEFAULT_PDF_VIEWER_LABELS: PdfViewerLabels = {
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
+  pages: 'Pages',
+  noPages: 'No pages',
+  documentRegion: 'PDF document',
+  pageLabel: (pageNumber) => `Page ${pageNumber}`,
+  lightboxTitle: (name, pageNumber, totalPages) => `${name} — Page ${pageNumber} / ${totalPages}`
+}
+
 export interface PdfViewerOptions {
   /** Required offline PDF.js worker URL or factory function returning a Web Worker (zero CDN fallback). */
   readonly workerSrc?: string | (() => Worker)
@@ -51,7 +72,9 @@ export interface PdfViewerOptions {
   readonly cMapUrl?: string
   /** Optional local URL directory containing PDF.js standard fonts (e.g. `"/assets/kumi-pdf/standard_fonts/"`). */
   readonly standardFontDataUrl?: string
-  /** Initial 1-based page number to display when the document loads (defaults to 1). */
+  /** Controlled 1-based active page number. Pair with `onPageChange` for controlled navigation. */
+  readonly page?: number
+  /** Initial 1-based page number to display when the document loads in uncontrolled mode (defaults to 1). */
   readonly initialPage?: number
   /** Callback fired whenever the active page or total page count changes. */
   readonly onPageChange?: (page: number, totalPages: number) => void
@@ -59,9 +82,14 @@ export interface PdfViewerOptions {
   readonly showThumbnails?: boolean
   /** Number of extra pages to render above and below the visible window (defaults to 2). */
   readonly overscan?: number
+  /** Optional label overrides for PDF-specific toolbar, rail, page, and lightbox text. */
+  readonly labels?: Partial<PdfViewerLabels>
 }
 
-export interface PdfViewerProps extends StandaloneViewerProps, PdfViewerOptions {}
+export interface PdfViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<PdfViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & PdfViewerLabels>
+}
 
 export interface PdfDocumentProps {
   readonly context: ViewerRenderContext
@@ -145,10 +173,12 @@ export function PdfViewer({
   workerSrc,
   cMapUrl,
   standardFontDataUrl,
+  page,
   initialPage,
   onPageChange,
   showThumbnails = true,
   overscan,
+  labels,
   ...viewerProps
 }: PdfViewerProps): ReactNode {
   const resource = useMemo<ViewerResource>(
@@ -162,17 +192,59 @@ export function PdfViewer({
     [name, size, source]
   )
 
+  const pdfLabels = useMemo<Partial<PdfViewerLabels> | undefined>(
+    () =>
+      labels?.previousPage !== undefined ||
+      labels?.nextPage !== undefined ||
+      labels?.pages !== undefined ||
+      labels?.noPages !== undefined ||
+      labels?.documentRegion !== undefined ||
+      labels?.pageLabel !== undefined ||
+      labels?.lightboxTitle !== undefined
+        ? {
+            previousPage: labels.previousPage,
+            nextPage: labels.nextPage,
+            pages: labels.pages,
+            noPages: labels.noPages,
+            documentRegion: labels.documentRegion,
+            pageLabel: labels.pageLabel,
+            lightboxTitle: labels.lightboxTitle
+          }
+        : undefined,
+    [
+      labels?.documentRegion,
+      labels?.lightboxTitle,
+      labels?.nextPage,
+      labels?.noPages,
+      labels?.pageLabel,
+      labels?.pages,
+      labels?.previousPage
+    ]
+  )
+
   const options = useMemo<PdfViewerOptions>(
     () => ({
       workerSrc,
       cMapUrl,
       standardFontDataUrl,
+      page,
       initialPage,
       onPageChange,
       showThumbnails,
-      overscan
+      overscan,
+      labels: pdfLabels
     }),
-    [cMapUrl, initialPage, onPageChange, overscan, showThumbnails, standardFontDataUrl, workerSrc]
+    [
+      cMapUrl,
+      initialPage,
+      onPageChange,
+      overscan,
+      page,
+      pdfLabels,
+      showThumbnails,
+      standardFontDataUrl,
+      workerSrc
+    ]
   )
 
   const registry = useMemo(() => {
@@ -195,7 +267,7 @@ export function PdfViewer({
 
   return (
     <PdfStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
     </PdfStandaloneOptionsContext.Provider>
   )
 }
@@ -219,9 +291,15 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
   const showThumbnails = options?.showThumbnails ?? true
   const overscan = Math.max(0, options?.overscan ?? DEFAULT_OVERSCAN)
+  const controlledPage = options?.page
+  const isControlledPage = controlledPage !== undefined
   const initialPageOption = options?.initialPage ?? 1
   const onPageChange = options?.onPageChange
   const workerSrcKey = getWorkerSrcKey(options?.workerSrc)
+  const pdfLabels = useMemo<PdfViewerLabels>(
+    () => mergePdfViewerLabels(options?.labels),
+    [options?.labels]
+  )
 
   const [state, setState] = useState<PdfLoadedState>({
     source: resolvedSource,
@@ -232,7 +310,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     basePageHeight: DEFAULT_PAGE_HEIGHT
   })
 
-  const [currentPage, setCurrentPage] = useState<number>(1)
+  const [uncontrolledPage, setUncontrolledPage] = useState<number>(1)
   const [scrollTop, setScrollTop] = useState<number>(0)
   const [viewportHeight, setViewportHeight] = useState<number>(0)
   const [pageDimensionsMap, setPageDimensionsMap] = useState<
@@ -248,11 +326,21 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const inFlightPagesRef = useRef<Set<number>>(new Set())
   const rawPageItemsRef = useRef<Map<number, readonly unknown[]>>(new Map())
   const currentPageRef = useRef<number>(1)
+  const controlledPageRef = useRef<number | undefined>(controlledPage)
+  controlledPageRef.current = controlledPage
+  const isControlledPageRef = useRef<boolean>(isControlledPage)
+  isControlledPageRef.current = isControlledPage
   const zoomRef = useRef<number>(zoom)
   const onPageChangeRef = useRef(onPageChange)
   const initialPageRef = useRef(initialPageOption)
   const workerSrcRef = useRef(options?.workerSrc)
   const pendingInitialScrollPageRef = useRef<number | null>(null)
+  const prevSyncedControlledPageRef = useRef<{
+    readonly doc: PDFDocumentProxy
+    readonly page: number
+  } | null>(null)
+  const scrollOriginatedPageRef = useRef<number | null>(null)
+  const lastScrollNotifiedPageRef = useRef<number | null>(null)
   const prevLayoutRef = useRef<{
     readonly doc: PDFDocumentProxy
     readonly zoom: number
@@ -313,6 +401,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     inFlightPagesRef.current.clear()
     rawPageItemsRef.current.clear()
     pendingInitialScrollPageRef.current = null
+    prevSyncedControlledPageRef.current = null
+    scrollOriginatedPageRef.current = null
+    lastScrollNotifiedPageRef.current = null
     prevLayoutRef.current = null
     lastReportedPageRef.current = null
     setPageDimensionsMap(new Map())
@@ -402,10 +493,14 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
         }
       }
 
-      const startPage = numPages > 0 ? clamp(Math.trunc(initialPageRef.current), 1, numPages) : 1
+      const desiredStart =
+        controlledPageRef.current !== undefined ? controlledPageRef.current : initialPageRef.current
+      const startPage = numPages > 0 ? clamp(Math.trunc(desiredStart), 1, numPages) : 1
       currentPageRef.current = startPage
       pendingInitialScrollPageRef.current = startPage > 1 ? startPage : null
-      setCurrentPage(startPage)
+      if (!isControlledPageRef.current) {
+        setUncontrolledPage(startPage)
+      }
       setState({
         source: resolvedSource,
         status: 'ready',
@@ -452,11 +547,17 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const pdfDocument = isCurrent ? state.document : null
   const numPages = isCurrent ? state.numPages : 0
 
+  const currentPage =
+    numPages > 0
+      ? clamp(Math.trunc(isControlledPage ? controlledPage : uncontrolledPage), 1, numPages)
+      : 1
+  currentPageRef.current = currentPage
+
   useViewerStatus(status, loadError)
 
-  // Notify host when active page or page count changes once document is ready.
+  // Notify host when active page or page count changes once document is ready in uncontrolled mode.
   useEffect(() => {
-    if (status !== 'ready' || numPages <= 0) {
+    if (status !== 'ready' || numPages <= 0 || isControlledPage) {
       return
     }
     const prev = lastReportedPageRef.current
@@ -465,7 +566,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     }
     lastReportedPageRef.current = { page: currentPage, total: numPages }
     onPageChangeRef.current?.(currentPage, numPages)
-  }, [currentPage, numPages, status])
+  }, [currentPage, isControlledPage, numPages, status])
 
   // Track viewport height for virtualized page windowing.
   useEffect(() => {
@@ -587,8 +688,16 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     (targetPage: number) => {
       if (numPages <= 0) return
       const clamped = clamp(Math.trunc(targetPage), 1, numPages)
+      if (isControlledPageRef.current) {
+        if (clamped !== currentPageRef.current) {
+          lastScrollNotifiedPageRef.current = null
+          scrollOriginatedPageRef.current = null
+          onPageChangeRef.current?.(clamped, numPages)
+        }
+        return
+      }
       currentPageRef.current = clamped
-      setCurrentPage(clamped)
+      setUncontrolledPage(clamped)
 
       const el = scrollContainerRef.current
       if (el) {
@@ -607,7 +716,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     goToPageRef.current = goToPage
   }, [goToPage])
 
-  // Scroll to initialPage > 1 once the document finishes loading and the scroll viewport mounts.
+  // Scroll to initialPage / initial controlled page > 1 once the document finishes loading and the scroll viewport mounts.
   useEffect(() => {
     if (status !== 'ready' || !pdfDocument) return
     const targetPage = pendingInitialScrollPageRef.current
@@ -621,6 +730,32 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     setScrollTop(targetTop)
     scheduleReleaseScrollSync(suppressScrollSyncRef)
   }, [pageLayout, pdfDocument, status])
+
+  // Keep scroll viewport synced when the host updates the controlled `page` prop externally.
+  useEffect(() => {
+    if (status !== 'ready' || !pdfDocument || !isControlledPage) {
+      prevSyncedControlledPageRef.current = null
+      return
+    }
+    const prev = prevSyncedControlledPageRef.current
+    prevSyncedControlledPageRef.current = { doc: pdfDocument, page: currentPage }
+    lastScrollNotifiedPageRef.current = null
+    if (!prev || prev.doc !== pdfDocument || prev.page === currentPage) {
+      return
+    }
+    if (scrollOriginatedPageRef.current === currentPage) {
+      scrollOriginatedPageRef.current = null
+      return
+    }
+    scrollOriginatedPageRef.current = null
+    const el = scrollContainerRef.current
+    if (!el) return
+    const targetTop = pageLayout.entries[currentPage - 1]?.top ?? 0
+    suppressScrollSyncRef.current = true
+    el.scrollTop = targetTop
+    setScrollTop(targetTop)
+    scheduleReleaseScrollSync(suppressScrollSyncRef)
+  }, [currentPage, isControlledPage, pageLayout, pdfDocument, status])
 
   // Preserve proportional vertical scroll position when zoom or rotation changes the stack extent.
   useEffect(() => {
@@ -737,20 +872,28 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     () => [
       {
         id: 'pdf-prev-page',
-        label: 'Previous page',
+        label: pdfLabels.previousPage,
         icon: <ChevronLeft size={15} />,
         disabled: status !== 'ready' || currentPage <= 1,
         onSelect: goToPreviousPage
       },
       {
         id: 'pdf-next-page',
-        label: 'Next page',
+        label: pdfLabels.nextPage,
         icon: <ChevronRight size={15} />,
         disabled: status !== 'ready' || currentPage >= numPages,
         onSelect: goToNextPage
       }
     ],
-    [currentPage, goToNextPage, goToPreviousPage, numPages, status]
+    [
+      currentPage,
+      goToNextPage,
+      goToPreviousPage,
+      numPages,
+      pdfLabels.nextPage,
+      pdfLabels.previousPage,
+      status
+    ]
   )
 
   useViewerToolbarActions(toolbarActions)
@@ -768,8 +911,16 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           el.scrollHeight > el.clientHeight && nextTop + el.clientHeight >= el.scrollHeight - 2
         const estimatedPage = atBottom ? numPages : findPageAtScrollTop(pageLayout.entries, nextTop)
         if (estimatedPage !== currentPageRef.current) {
+          if (isControlledPageRef.current) {
+            if (lastScrollNotifiedPageRef.current !== estimatedPage) {
+              lastScrollNotifiedPageRef.current = estimatedPage
+              scrollOriginatedPageRef.current = estimatedPage
+              onPageChangeRef.current?.(estimatedPage, numPages)
+            }
+            return
+          }
           currentPageRef.current = estimatedPage
-          setCurrentPage(estimatedPage)
+          setUncontrolledPage(estimatedPage)
         }
       }
     },
@@ -809,12 +960,19 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       items.push({
         id: `pdf-thumb-${pageNumber}`,
         pageNumber,
-        label: `Page ${pageNumber}`,
+        label: pdfLabels.pageLabel(pageNumber),
         aspectRatio
       })
     }
     return items
-  }, [effectiveBaseHeight, effectiveBaseWidth, numPages, pageDimensionsMap, rotationSwapped])
+  }, [
+    effectiveBaseHeight,
+    effectiveBaseWidth,
+    numPages,
+    pageDimensionsMap,
+    pdfLabels,
+    rotationSwapped
+  ])
 
   // Compute virtualized page range: scroll-based when laid out, currentPage-centered when viewportHeight is 0.
   let visibleStartPage = 0
@@ -1042,7 +1200,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
             onSelectPage={goToPage}
             renderThumbnail={renderThumbnail}
             itemHeight={136}
-            title="Pages"
+            title={pdfLabels.pages}
+            emptyMessage={pdfLabels.noPages}
             hideHeader
             unstyled={unstyled}
           />
@@ -1051,6 +1210,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
 
       <div
         ref={scrollContainerRef}
+        role="region"
+        aria-label={pdfLabels.documentRegion}
         tabIndex={0}
         data-slot="pdf-scroll-viewport"
         className={cx(!unstyled && 'kumi-pdf-scroll-viewport') || undefined}
@@ -1077,6 +1238,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
                 key={pageNumber}
                 pdfDocument={pdfDocument}
                 pageNumber={pageNumber}
+                pageLabel={pdfLabels.pageLabel(pageNumber)}
                 zoom={zoom}
                 rotation={normalizedRotation}
                 fallbackWidth={effectiveBaseWidth}
@@ -1098,7 +1260,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       <LightboxOverlay
         open={stageControls.fullscreenOpen}
         onOpenChange={stageControls.setFullscreenOpen}
-        title={`${resource.name} — Page ${currentPage} / ${numPages}`}
+        title={pdfLabels.lightboxTitle(resource.name, currentPage, numPages)}
         zoom={zoom}
         onZoomChange={setZoom}
         rotation={stageControls.rotation}
@@ -1111,7 +1273,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
           <PdfPageView
             pdfDocument={pdfDocument}
             pageNumber={currentPage}
-            zoom={1}
+            pageLabel={pdfLabels.pageLabel(currentPage)}
+            zoom={zoom}
+            displayZoom={1}
             rotation={normalizedRotation}
             fallbackWidth={effectiveBaseWidth}
             fallbackHeight={effectiveBaseHeight}
@@ -1127,6 +1291,21 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       </LightboxOverlay>
     </div>
   )
+}
+
+function mergePdfViewerLabels(overrides?: Partial<PdfViewerLabels>): PdfViewerLabels {
+  if (!overrides) {
+    return DEFAULT_PDF_VIEWER_LABELS
+  }
+  return {
+    previousPage: overrides.previousPage ?? DEFAULT_PDF_VIEWER_LABELS.previousPage,
+    nextPage: overrides.nextPage ?? DEFAULT_PDF_VIEWER_LABELS.nextPage,
+    pages: overrides.pages ?? DEFAULT_PDF_VIEWER_LABELS.pages,
+    noPages: overrides.noPages ?? DEFAULT_PDF_VIEWER_LABELS.noPages,
+    documentRegion: overrides.documentRegion ?? DEFAULT_PDF_VIEWER_LABELS.documentRegion,
+    pageLabel: overrides.pageLabel ?? DEFAULT_PDF_VIEWER_LABELS.pageLabel,
+    lightboxTitle: overrides.lightboxTitle ?? DEFAULT_PDF_VIEWER_LABELS.lightboxTitle
+  }
 }
 
 interface PdfPageLayoutEntry {
@@ -1247,7 +1426,10 @@ function scheduleReleaseScrollSync(ref: { current: boolean }): void {
 interface PdfPageViewProps {
   readonly pdfDocument: PDFDocumentProxy
   readonly pageNumber: number
+  readonly pageLabel: string
   readonly zoom: number
+  /** CSS display scale (defaults to `zoom`). Pass `1` inside ZoomableStage/LightboxOverlay so canvas rasterizes at `zoom` without double-scaling layout. */
+  readonly displayZoom?: number
   readonly rotation: number
   readonly fallbackWidth: number
   readonly fallbackHeight: number
@@ -1266,7 +1448,9 @@ interface PdfPageViewProps {
 function PdfPageView({
   pdfDocument,
   pageNumber,
+  pageLabel,
   zoom,
+  displayZoom,
   rotation,
   fallbackWidth,
   fallbackHeight,
@@ -1408,8 +1592,9 @@ function PdfPageView({
     measuredSize.rotation === normalizedRotation
       ? measuredSize
       : { width: fallbackWidth, height: fallbackHeight }
-  const displayWidth = Math.max(1, Math.round(pageSize.width * zoom))
-  const displayHeight = Math.max(1, Math.round(pageSize.height * zoom))
+  const effectiveDisplayZoom = displayZoom ?? zoom
+  const displayWidth = Math.max(1, Math.round(pageSize.width * effectiveDisplayZoom))
+  const displayHeight = Math.max(1, Math.round(pageSize.height * effectiveDisplayZoom))
 
   return (
     <div
@@ -1427,7 +1612,7 @@ function PdfPageView({
     >
       <canvas
         ref={canvasRef}
-        aria-label={`Page ${pageNumber}`}
+        aria-label={pageLabel}
         className={cx(!unstyled && 'kumi-pdf-canvas') || undefined}
         style={{ width: `${displayWidth}px`, height: `${displayHeight}px` }}
       />
@@ -1443,9 +1628,9 @@ function PdfPageView({
               dir={span.dir === 'rtl' ? 'rtl' : 'ltr'}
               className={cx(!unstyled && 'kumi-pdf-text-span') || undefined}
               style={{
-                left: `${Math.round(span.left * zoom * 10) / 10}px`,
-                top: `${Math.round(span.top * zoom * 10) / 10}px`,
-                fontSize: `${Math.round(span.fontSize * zoom * 10) / 10}px`
+                left: `${Math.round(span.left * effectiveDisplayZoom * 10) / 10}px`,
+                top: `${Math.round(span.top * effectiveDisplayZoom * 10) / 10}px`,
+                fontSize: `${Math.round(span.fontSize * effectiveDisplayZoom * 10) / 10}px`
               }}
             >
               {spanMatches && spanMatches.length > 0

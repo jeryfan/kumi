@@ -197,16 +197,21 @@ describe('JsonViewer', () => {
       />
     )
 
-    const targetRow = document.querySelector(
-      '[data-path="$.exports[\\"./kanban\\"].import"]'
+    const targetItem = document.querySelector(
+      '[role="treeitem"][data-path="$.exports[\\"./kanban\\"].import"]'
     ) as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement for row selection/focus assertions.
-    expect(targetRow).not.toBeNull()
-    if (!targetRow) return
+    expect(targetItem).not.toBeNull()
+    if (!targetItem) return
 
-    fireEvent.click(targetRow)
+    // Copy buttons MUST NOT be nested inside role="treeitem" (prevents nested-interactive violation).
+    expect(targetItem.querySelector('button')).toBeNull()
+    const targetRow = targetItem.parentElement
+    expect(targetRow?.getAttribute('role')).toBe('none')
 
-    const copyPathBtn = targetRow.querySelector('button[aria-label="Copy JSONPath"]')
-    const copyValBtn = targetRow.querySelector('button[aria-label="Copy value"]')
+    fireEvent.click(targetItem)
+
+    const copyPathBtn = targetRow?.querySelector('button[aria-label="Copy JSONPath"]') ?? null
+    const copyValBtn = targetRow?.querySelector('button[aria-label="Copy value"]') ?? null
     expect(copyPathBtn?.getAttribute('tabindex')).toBe('0')
     expect(copyValBtn?.getAttribute('tabindex')).toBe('0')
     if (!copyPathBtn || !copyValBtn) return
@@ -228,6 +233,31 @@ describe('JsonViewer', () => {
     )
   })
 
+  it('exposes toolbar ARIA, sanitized DOM IDs, and expandNode/collapseNode chevron titles', () => {
+    render(
+      <JsonViewer
+        value={SAMPLE_DATA}
+        defaultExpandDepth={1}
+        labels={{
+          toolbarLabel: 'Custom JSON controls',
+          expandNode: (name) => `Open ${name}`,
+          collapseNode: (name) => `Close ${name}`
+        }}
+      />
+    )
+
+    expect(screen.getByRole('toolbar', { name: 'Custom JSON controls' })).toBeTruthy()
+    const rootItem = document.querySelector('[role="treeitem"][data-path="$"]')
+    const labelledBy = rootItem?.getAttribute('aria-labelledby') ?? ''
+    expect(labelledBy).toMatch(/^[a-zA-Z0-9_-]+$/)
+    expect(document.getElementById(labelledBy)).not.toBeNull()
+
+    const budgetsChevron = document.querySelector('[data-path="$.budgets"] .kumi-json-chevron-hit')
+    expect(budgetsChevron?.getAttribute('title')).toBe('Open budgets')
+    if (budgetsChevron) fireEvent.click(budgetsChevron)
+    expect(budgetsChevron?.getAttribute('title')).toBe('Close budgets')
+  })
+
   it('renders controlled syntax error state with disabled Tree/Raw toggles for invalid rawText JSON', () => {
     render(<JsonViewer rawText='{"broken": }' />)
 
@@ -237,8 +267,20 @@ describe('JsonViewer', () => {
     expect((screen.getByRole('button', { name: 'Raw' }) as HTMLButtonElement).disabled).toBe(true) // Why: asserting Raw button is disabled on invalid JSON.
   })
 
-  it('integrates with FileViewer unified toolbar, supports +json MIMEs, and yields to notebookViewerPlugin for .ipynb', () => {
-    const registry = createViewerRegistry().use(notebookViewerPlugin()).use(jsonViewerPlugin())
+  it('integrates with FileViewer unified toolbar, supports +json MIMEs, wires plugin labels, and yields to notebookViewerPlugin for .ipynb', () => {
+    const registry = createViewerRegistry()
+      .use(notebookViewerPlugin())
+      .use(
+        jsonViewerPlugin({
+          labels: {
+            rawViewAction: 'Inspect raw',
+            expandAll: 'Unfold all',
+            collapseAll: 'Fold all',
+            sortKeys: 'Alphabetize',
+            copyJson: 'Clone JSON'
+          }
+        })
+      )
 
     const { rerender } = render(
       <FileViewer
@@ -255,7 +297,11 @@ describe('JsonViewer', () => {
     expect(screen.getByRole('tree', { name: 'error.json' })).toBeTruthy()
     // Embedded JsonViewer uses FileViewer's single toolbar (no duplicate .kumi-json-toolbar).
     expect(document.querySelector('.kumi-json-toolbar')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Raw JSON' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Inspect raw' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unfold all' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Fold all' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Alphabetize' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Clone JSON' })).toBeTruthy()
 
     // A .ipynb served with application/json still resolves to notebookViewerPlugin (priority 20 > 15).
     rerender(
@@ -278,6 +324,34 @@ describe('JsonViewer', () => {
       />
     )
     expect(screen.queryByRole('tree', { name: 'analysis.ipynb' })).toBeNull()
+  })
+
+  it('reports 1-based FileViewer Find match index so Next immediately advances 1 / 2 -> 2 / 2', () => {
+    const registry = createViewerRegistry().use(jsonViewerPlugin())
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'package.json',
+          extension: 'json',
+          mimeType: 'application/json',
+          source: { kind: 'text', text: JSON.stringify(SAMPLE_DATA, null, 2) }
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByRole('searchbox', { name: 'Find...' })
+    fireEvent.change(findInput, { target: { value: 'kanban/index' } })
+
+    const countEl = document.querySelector('[data-slot="find-count"]')
+    expect(countEl?.textContent).toBe('1 / 2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(countEl?.textContent).toBe('2 / 2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(countEl?.textContent).toBe('1 / 2')
   })
 
   it('supports unstyled mode, custom classNames, RTL inheritance, and live KumiProvider density', () => {

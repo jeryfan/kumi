@@ -4,6 +4,7 @@
 @layer components.kumi {
   .kumi-slides-viewer {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -50,8 +51,7 @@
     background-color: var(--kumi-surface);
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--kumi-border) 95%, transparent),
-      0 12px 32px -8px rgba(0, 0, 0, 0.14),
-      0 2px 6px -1px rgba(0, 0, 0, 0.06);
+      var(--kumi-shadow-md);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -653,6 +653,16 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     user-select: none;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-slides-viewer:focus-visible,
+    .kumi-slides-grid-card:focus-visible,
+    .kumi-slides-notes-close:focus-visible,
+    .kumi-slides-presentation-hud-btn:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

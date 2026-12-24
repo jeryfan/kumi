@@ -96,14 +96,36 @@ mark[data-kumi-find-mark] {
 }
 
 mark[data-kumi-find-mark][data-active] {
-  background-color: var(--kumi-warning, #d97706);
-  color: #111317;
+  background-color: var(--kumi-warning, #9a5b00);
+  color: var(--kumi-accent-fg, #ffffff);
 }
 `
 
 const SAFE_DOCX_IMAGE_SRC_RE =
-  /^\s*(?:blob:[^\s]+|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)\s*$/i
+  /^\s*(?:blob:[^\s"'\\()]+|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)\s*$/i
 const SAFE_DOCX_CSS_FRAGMENT_RE = /^#[a-zA-Z0-9_.:-]+$/
+const FORBIDDEN_DOCX_TAGS = new Set([
+  'script',
+  'iframe',
+  'object',
+  'embed',
+  'link',
+  'base',
+  'meta',
+  'form',
+  'template',
+  'audio',
+  'video',
+  'source',
+  'math',
+  'use',
+  'feimage',
+  'animate',
+  'animatetransform',
+  'animatemotion',
+  'set',
+  'foreignobject'
+])
 const SVG_FUNCIRI_ATTRS = new Set([
   'fill',
   'stroke',
@@ -116,9 +138,7 @@ const SVG_FUNCIRI_ATTRS = new Set([
   'marker-end',
   'cursor'
 ])
-const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g
-const CSS_HEX_ESCAPE_RE = /\\([0-9a-fA-F]{1,6})\s?/g
-const CSS_NON_HEX_ESCAPE_RE = /\\([^\r\n\f0-9a-fA-F])/g
+const CSS_HEX_DIGIT_RE = /[0-9a-fA-F]/
 const CSS_AT_RULE_RE = /@(?:import|charset|namespace|font-face)\b[^;{]*(?:;|\{[^{}]*\})?/gi
 
 /**
@@ -654,22 +674,133 @@ function hardenShadowStyles(container: HTMLElement): void {
 function normalizeDocxCssEscapes(rawCss: string): string {
   let css = rawCss
   for (let pass = 0; pass < 4; pass += 1) {
-    const prev = css
-    css = css
-      .replace(CSS_COMMENT_RE, '')
-      .replace(CSS_HEX_ESCAPE_RE, (_match, hex: string) => {
-        const codePoint = Number.parseInt(hex, 16)
-        if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) {
-          return ''
-        }
-        return String.fromCodePoint(codePoint)
-      })
-      .replace(CSS_NON_HEX_ESCAPE_RE, '$1')
-    if (css === prev) {
+    const next = normalizeDocxCssPass(css)
+    if (next === css) {
       break
     }
+    css = next
   }
-  return css.replace(CSS_COMMENT_RE, '')
+  return css
+}
+
+function normalizeDocxCssPass(css: string): string {
+  let out = ''
+  let i = 0
+  const len = css.length
+
+  while (i < len) {
+    const ch = css[i]
+
+    // Preserve CSS string literals and their escape sequences (e.g. content: "\"" or "\\").
+    if (ch === '"' || ch === "'") {
+      const quote = ch
+      out += quote
+      i += 1
+      while (i < len) {
+        const sc = css[i]
+        if (sc === '\\') {
+          if (i + 1 >= len) {
+            i += 1
+            break
+          }
+          const escaped = css[i + 1]
+          if (escaped === '\r' && css[i + 2] === '\n') {
+            i += 3
+            continue
+          }
+          if (escaped === '\n' || escaped === '\r' || escaped === '\f') {
+            i += 2
+            continue
+          }
+          out += '\\' + (escaped ?? '')
+          i += 2
+          continue
+        }
+        if (sc === quote) {
+          out += quote
+          i += 1
+          break
+        }
+        // Unescaped newline terminates a malformed CSS string (CSS Syntax Level 3 bad-string-token).
+        if (sc === '\n' || sc === '\r' || sc === '\f') {
+          out += sc
+          i += 1
+          break
+        }
+        out += sc ?? ''
+        i += 1
+      }
+      continue
+    }
+
+    // Strip CSS comments outside string literals so u/**/rl(...) and @im/**/port cannot bypass sanitization.
+    if (ch === '/' && css[i + 1] === '*') {
+      const closeIdx = css.indexOf('*/', i + 2)
+      if (closeIdx === -1) {
+        break
+      }
+      i = closeIdx + 2
+      continue
+    }
+
+    // Decode CSS escapes outside string literals to defeat @\69mport and u\2f *x*\2f rl(...) smuggling.
+    if (ch === '\\' && i + 1 < len) {
+      const nextChar = css[i + 1] ?? ''
+      if (nextChar === '\r' || nextChar === '\n' || nextChar === '\f') {
+        out += ch
+        i += 1
+        continue
+      }
+      if (CSS_HEX_DIGIT_RE.test(nextChar)) {
+        let hexEnd = i + 1
+        while (hexEnd < len && hexEnd < i + 7 && CSS_HEX_DIGIT_RE.test(css[hexEnd] ?? '')) {
+          hexEnd += 1
+        }
+        const hex = css.slice(i + 1, hexEnd)
+        let advance = hexEnd
+        // CSS Syntax Level 3: a single trailing whitespace character after a hex escape is consumed.
+        if (advance < len) {
+          const ws = css[advance]
+          if (ws === '\r' && css[advance + 1] === '\n') {
+            advance += 2
+          } else if (ws === ' ' || ws === '\t' || ws === '\n' || ws === '\r' || ws === '\f') {
+            advance += 1
+          }
+        }
+        const codePoint = Number.parseInt(hex, 16)
+        if (Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff) {
+          const decoded = String.fromCodePoint(codePoint)
+          // Keep decoded quotes/backslashes/newlines escaped so an identifier escape cannot forge a string boundary.
+          if (
+            decoded === '"' ||
+            decoded === "'" ||
+            decoded === '\\' ||
+            decoded === '\n' ||
+            decoded === '\r' ||
+            decoded === '\f'
+          ) {
+            out += css.slice(i, advance)
+          } else {
+            out += decoded
+          }
+        }
+        i = advance
+        continue
+      }
+      if (nextChar === '"' || nextChar === "'" || nextChar === '\\') {
+        out += '\\' + nextChar
+      } else {
+        out += nextChar
+      }
+      i += 2
+      continue
+    }
+
+    out += ch ?? ''
+    i += 1
+  }
+
+  return out
 }
 
 /**
@@ -821,11 +952,11 @@ function stripMatchingCssQuotes(value: string): string {
  * strips executable/foreign tags, event handlers, xlink:href, unsafe CSS/SVG funciri attributes, and untrusted URLs.
  */
 export function hardenRenderedShadowDom(root: HTMLElement): void {
-  // Remove any executable HTML or SVG elements if produced by docx-preview altChunks or malformed OOXML.
-  for (const dangerous of root.querySelectorAll(
-    'script, iframe, object, embed, link, use, feImage, feimage, animate, animateTransform, animateMotion, set, foreignObject, foreignobject'
-  )) {
-    dangerous.remove()
+  // Remove any executable, document-control, media, form, template, MathML, or active SVG elements.
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (FORBIDDEN_DOCX_TAGS.has(el.localName.toLowerCase())) {
+      el.remove()
+    }
   }
 
   hardenShadowStyles(root)
@@ -834,7 +965,15 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
     const tag = el.localName.toLowerCase()
     for (const attr of Array.from(el.attributes)) {
       const lowerAttr = attr.name.toLowerCase()
-      if (lowerAttr.startsWith('on') || lowerAttr === 'xlink:href' || lowerAttr.endsWith(':href')) {
+      if (
+        lowerAttr.startsWith('on') ||
+        lowerAttr === 'xlink:href' ||
+        lowerAttr.endsWith(':href') ||
+        lowerAttr === 'background' ||
+        lowerAttr === 'poster' ||
+        lowerAttr === 'srcset' ||
+        (lowerAttr === 'src' && tag !== 'img')
+      ) {
         el.removeAttribute(attr.name)
         continue
       }
@@ -869,17 +1008,17 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
       }
     }
 
-    if (tag === 'img' || tag === 'image') {
-      el.removeAttribute('srcset')
+    if (tag === 'img') {
       const src = el.getAttribute('src')
       if (src !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(src)) {
         el.removeAttribute('src')
       }
-      if (tag === 'image') {
-        const href = el.getAttribute('href')
-        if (href !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(href)) {
-          el.removeAttribute('href')
-        }
+    }
+
+    if (tag === 'image') {
+      const href = el.getAttribute('href')
+      if (href !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(href)) {
+        el.removeAttribute('href')
       }
     }
   }

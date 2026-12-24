@@ -1339,4 +1339,357 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     })
     unsafeView.unmount()
   })
+
+  it('sanitizes React 19 useId() guillemets so SVG url(#...) gradient and pattern IDs stay valid', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-svg-pattern')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const svgDefsSlideXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:cSld>
+          <p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Gradient Custom Shape"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+                <a:custGeom>
+                  <a:pathLst>
+                    <a:path w="200" h="100">
+                      <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                      <a:lnTo><a:pt x="200" y="0"/></a:lnTo>
+                      <a:lnTo><a:pt x="200" y="100"/></a:lnTo>
+                      <a:close/>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:gradFill>
+                  <a:gsLst>
+                    <a:gs pos="0"><a:srgbClr val="1D4ED8"/></a:gs>
+                    <a:gs pos="100000"><a:srgbClr val="9333EA"/></a:gs>
+                  </a:gsLst>
+                  <a:lin ang="5400000"/>
+                </a:gradFill>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="3" name="Pattern Custom Shape"/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="1905000" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+                <a:custGeom>
+                  <a:pathLst>
+                    <a:path w="100" h="100">
+                      <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+                      <a:lnTo><a:pt x="100" y="100"/></a:lnTo>
+                      <a:lnTo><a:pt x="0" y="100"/></a:lnTo>
+                      <a:close/>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:blipFill><a:blip r:embed="rIdPat"/></a:blipFill>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="4" name="Label"/><p:nvPr/></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="0" y="1905000"/><a:ext cx="3810000" cy="476250"/></a:xfrm></p:spPr>
+              <p:txBody><a:p><a:r><a:t>SVG Defs Ready</a:t></a:r></a:p></p:txBody>
+            </p:sp>
+          </p:spTree>
+        </p:cSld>
+      </p:sld>`
+
+    const slideRels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdPat" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/pattern.png"/>
+      </Relationships>`
+
+    const pptx = await buildZipArchive([
+      ['ppt/slides/slide1.xml', svgDefsSlideXml],
+      ['ppt/slides/_rels/slide1.xml.rels', slideRels],
+      ['ppt/media/pattern.png', MINIMAL_PNG_BYTES]
+    ])
+
+    const { container } = render(
+      <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="svg-ids.pptx" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('SVG Defs Ready')).toBeTruthy()
+    })
+
+    const linearGrad = container.querySelector(
+      '[data-slot="slides-custom-shape"] svg defs linearGradient'
+    )
+    const patternEl = container.querySelector('[data-slot="slides-custom-shape"] svg defs pattern')
+    expect(linearGrad).not.toBeNull()
+    expect(patternEl).not.toBeNull()
+
+    const gradId = linearGrad?.getAttribute('id') ?? ''
+    const patId = patternEl?.getAttribute('id') ?? ''
+    expect(gradId).toMatch(/^kumi-slide-[a-zA-Z0-9_-]+$/)
+    expect(patId).toMatch(/^kumi-slide-[a-zA-Z0-9_-]+$/)
+    expect(gradId).not.toMatch(/[«»:]/)
+    expect(patId).not.toMatch(/[«»:]/)
+
+    const svgPaths = Array.from(
+      container.querySelectorAll('[data-slot="slides-custom-shape"] svg path')
+    )
+    const fills = svgPaths.map((el) => el.getAttribute('fill'))
+    expect(fills).toContain(`url(#${gradId})`)
+    expect(fills).toContain(`url(#${patId})`)
+  })
+
+  it('validates workerSrc() factory return value and rejects malformed or throwing factories', async () => {
+    const pptx = await createSamplePptx()
+    const badFactories: Array<readonly [string, () => Worker]> = [
+      [
+        'null',
+        // Why: Test double intentionally returning null to verify workerSrc() runtime validation.
+        () => null as unknown as Worker
+      ],
+      [
+        'missing-terminate',
+        // Why: Test double omitting terminate() to verify workerSrc() runtime validation.
+        () => ({ postMessage: vi.fn() }) as unknown as Worker
+      ],
+      [
+        'missing-postMessage',
+        // Why: Test double omitting postMessage() to verify workerSrc() runtime validation.
+        () => ({ terminate: vi.fn() }) as unknown as Worker
+      ],
+      [
+        'throws',
+        () => {
+          throw new Error('Factory init failed')
+        }
+      ]
+    ]
+
+    for (const [label, factory] of badFactories) {
+      const view = render(
+        <SlidesViewer
+          data-testid={`slides-bad-worker-${label}`}
+          source={{ kind: 'bytes', bytes: pptx }}
+          name={`${label}.pptx`}
+          workerSrc={factory}
+        />
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`slides-bad-worker-${label}`).getAttribute('data-viewer-status')
+        ).toBe('error')
+      })
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toMatch(/worker factory/i)
+      view.unmount()
+    }
+  })
+
+  it('wraps raw ZIP parsing and corruption errors in SlidesParseError(INVALID_ARCHIVE) while preserving AbortError', async () => {
+    // Non-ZIP garbage bytes wrap into SlidesParseError('INVALID_ARCHIVE').
+    const notAZip = new TextEncoder().encode('NOT-A-VALID-ZIP-ARCHIVE-AT-ALL')
+    await expect(parsePptx(notAZip)).rejects.toSatisfy(
+      (err: unknown) => err instanceof SlidesParseError && err.code === 'INVALID_ARCHIVE'
+    )
+
+    // Truncated ZIP bytes also wrap into SlidesParseError('INVALID_ARCHIVE').
+    const validPptx = await createSamplePptx()
+    const truncated = validPptx.slice(0, Math.floor(validPptx.byteLength / 2))
+    await expect(parsePptx(truncated)).rejects.toSatisfy(
+      (err: unknown) => err instanceof SlidesParseError && err.code === 'INVALID_ARCHIVE'
+    )
+
+    // Pre-aborted signal still rejects with AbortError.
+    const controller = new AbortController()
+    controller.abort()
+    await expect(parsePptx(validPptx, { signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError'
+    })
+  })
+
+  it('supports controlled slideIndex and controlled notesOpen with symmetric change callbacks', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-ctrl')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const onSlideChange = vi.fn()
+    const onNotesOpenChange = vi.fn()
+    const source = { kind: 'bytes' as const, bytes: pptx }
+
+    const { container, rerender } = render(
+      <SlidesViewer
+        source={source}
+        name="controlled.pptx"
+        slideIndex={2}
+        initialSlide={1}
+        onSlideChange={onSlideChange}
+        notesOpen={false}
+        defaultNotesOpen
+        onNotesOpenChange={onNotesOpenChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+    })
+    // Controlled mode does not echo onSlideChange on initial mount and respects notesOpen={false} over defaultNotesOpen.
+    expect(onSlideChange).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-slot="slides-notes"]')).toBeNull()
+
+    // Pressing ArrowLeft requests slide 1 without mutating internal state until host updates slideIndex.
+    const viewerEl = container.querySelector('[data-slot="slides-viewer"]') as HTMLElement
+    fireEvent.keyDown(viewerEl, { key: 'ArrowLeft' })
+    expect(onSlideChange).toHaveBeenCalledTimes(1)
+    expect(onSlideChange).toHaveBeenLastCalledWith(1, 2)
+    expect(screen.getByRole('heading', { level: 2, name: 'Roadmap 2027' })).toBeTruthy()
+
+    // Clicking Show speaker notes calls onNotesOpenChange(true) without opening internally.
+    fireEvent.click(screen.getByRole('button', { name: 'Show speaker notes' }))
+    expect(onNotesOpenChange).toHaveBeenCalledTimes(1)
+    expect(onNotesOpenChange).toHaveBeenLastCalledWith(true)
+    expect(container.querySelector('[data-slot="slides-notes"]')).toBeNull()
+
+    // Host updates both controlled props -> slide 1 renders and notes drawer opens without echoing callbacks.
+    rerender(
+      <SlidesViewer
+        source={source}
+        name="controlled.pptx"
+        slideIndex={1}
+        initialSlide={1}
+        onSlideChange={onSlideChange}
+        notesOpen
+        defaultNotesOpen
+        onNotesOpenChange={onNotesOpenChange}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+      expect(screen.getByText('Emphasize enterprise retention.')).toBeTruthy()
+    })
+    expect(onSlideChange).toHaveBeenCalledTimes(1)
+    expect(onNotesOpenChange).toHaveBeenCalledTimes(1)
+
+    // Escape closes notes via onNotesOpenChange(false) when controlled.
+    fireEvent.keyDown(viewerEl, { key: 'Escape' })
+    expect(onNotesOpenChange).toHaveBeenCalledTimes(2)
+    expect(onNotesOpenChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('locks body scroll, manages focus and Escape restoration, and avoids duplicate data-kumi-scope in SlidesPresentationOverlay', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-overlay')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    document.body.style.overflow = 'scroll'
+    try {
+      const { unmount } = render(
+        <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="present.pptx" />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+      })
+
+      const fullscreenBtn = screen.getByRole('button', { name: 'Fullscreen' })
+      fullscreenBtn.focus()
+      expect(document.activeElement).toBe(fullscreenBtn)
+
+      fireEvent.click(fullscreenBtn)
+      const dialog = await screen.findByRole('dialog')
+
+      // Body scroll is locked while presentation overlay is open.
+      expect(document.body.style.overflow).toBe('hidden')
+      // Focus moves into the presentation dialog.
+      expect(document.activeElement).toBe(dialog)
+      // PortalAdapter provides data-kumi-scope; inner dialog does not duplicate it.
+      expect(dialog.parentElement?.hasAttribute('data-kumi-scope')).toBe(true)
+      expect(dialog.hasAttribute('data-kumi-scope')).toBe(false)
+
+      // Escape exits presentation mode, restores previous body overflow, and restores focus to trigger button.
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+      })
+      expect(document.body.style.overflow).toBe('scroll')
+      expect(document.activeElement).toBe(fullscreenBtn)
+
+      // Unmounting while presentation overlay is open also cleanly restores body overflow.
+      fireEvent.click(fullscreenBtn)
+      await screen.findByRole('dialog')
+      expect(document.body.style.overflow).toBe('hidden')
+      unmount()
+      expect(document.body.style.overflow).toBe('scroll')
+    } finally {
+      document.body.style.overflow = ''
+    }
+  })
+
+  it('wires custom labels overrides across toolbar, rail, grid view, speaker notes, canvas, and presentation overlay', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-i18n')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    render(
+      <SlidesViewer
+        source={{ kind: 'bytes', bytes: pptx }}
+        name="quartal.pptx"
+        labels={{
+          gridView: 'Rasteransicht',
+          singleSlideView: 'Einzelfolienansicht',
+          showSpeakerNotes: 'Notizen anzeigen',
+          hideSpeakerNotes: 'Notizen ausblenden',
+          slides: 'Folien',
+          noSlides: 'Keine Folien',
+          slideGridOverview: 'Folienübersicht',
+          slideLabel: (index, title) => `Folie ${index}: ${title}`,
+          speakerNotes: 'Sprechernotizen',
+          closeSpeakerNotes: 'Notizen schließen',
+          emptySpeakerNotes: 'Keine Notizen für diese Folie.',
+          previousPresentationSlide: 'Vorherige Folie',
+          nextPresentationSlide: 'Nächste Folie',
+          unsupportedElementsNotice: (els) => `Nicht unterstützt: ${els.join(', ')}`,
+          fullscreen: 'Präsentieren',
+          exitFullscreen: 'Präsentation beenden'
+        }}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+
+    // Slide article & omitted notice use custom labels.
+    expect(screen.getByRole('article', { name: 'Folie 1: Quarterly Review' })).toBeTruthy()
+    expect(screen.getByRole('note').textContent).toBe('Nicht unterstützt: Animations')
+
+    // Thumbnail rail title uses custom slides label.
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Folien' }))
+    await waitFor(() => {
+      expect(screen.getByRole('navigation', { name: 'Folien' })).toBeTruthy()
+    })
+
+    // Grid view uses custom toolbar button, region label, and slide card labels.
+    fireEvent.click(screen.getByRole('button', { name: 'Rasteransicht' }))
+    expect(screen.getByRole('region', { name: 'Folienübersicht' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Folie 2: Roadmap 2027' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Einzelfolienansicht' })).toBeTruthy()
+
+    // Select slide 2 from grid, open notes -> shows localized empty notes message and close label.
+    fireEvent.click(screen.getByRole('button', { name: 'Folie 2: Roadmap 2027' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Notizen anzeigen' }))
+    expect(screen.getByRole('region', { name: 'Sprechernotizen' })).toBeTruthy()
+    expect(screen.getByText('Keine Notizen für diese Folie.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Notizen schließen' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Notizen ausblenden' })).toBeTruthy()
+
+    // Presentation overlay uses localized prev/next/exit button labels.
+    fireEvent.click(screen.getByRole('button', { name: 'Präsentieren' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.querySelector('button[aria-label="Vorherige Folie"]')).not.toBeNull()
+    expect(dialog.querySelector('button[aria-label="Nächste Folie"]')).not.toBeNull()
+    expect(dialog.querySelector('button[aria-label="Präsentation beenden"]')).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+  })
 })

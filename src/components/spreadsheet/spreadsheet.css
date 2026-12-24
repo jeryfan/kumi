@@ -3,14 +3,61 @@
 
 @layer components.kumi {
   .kumi-spreadsheet-viewer {
+    --_kumi-sheet-header-row-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 65%,
+      var(--kumi-surface)
+    );
+    --_kumi-sheet-header-row-border: color-mix(in srgb, var(--kumi-border) 80%, transparent);
+    --_kumi-sheet-axis-bg: var(--kumi-surface-subtle);
+    --_kumi-sheet-axis-fg: var(--kumi-fg-muted);
+
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+    isolation: isolate;
     background-color: var(--kumi-bg);
     color: var(--kumi-fg);
+  }
+
+  /* 4-tier light/dark cascade supporting nested light-in-dark and dark-in-light scopes */
+  [data-theme='dark'] .kumi-spreadsheet-viewer,
+  .dark .kumi-spreadsheet-viewer,
+  .kumi-spreadsheet-viewer[data-theme='dark'],
+  .kumi-spreadsheet-viewer.dark {
+    --_kumi-sheet-header-row-bg: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface));
+    --_kumi-sheet-header-row-border: var(--kumi-border-strong);
+    --_kumi-sheet-axis-bg: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
+    --_kumi-sheet-axis-fg: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
+  }
+
+  [data-theme='light'] .kumi-spreadsheet-viewer,
+  .kumi-spreadsheet-viewer[data-theme='light'],
+  [data-theme='dark'] [data-theme='light'] .kumi-spreadsheet-viewer,
+  .dark [data-theme='light'] .kumi-spreadsheet-viewer,
+  [data-theme='dark'] .kumi-spreadsheet-viewer[data-theme='light'],
+  .dark .kumi-spreadsheet-viewer[data-theme='light'] {
+    --_kumi-sheet-header-row-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 65%,
+      var(--kumi-surface)
+    );
+    --_kumi-sheet-header-row-border: color-mix(in srgb, var(--kumi-border) 80%, transparent);
+    --_kumi-sheet-axis-bg: var(--kumi-surface-subtle);
+    --_kumi-sheet-axis-fg: var(--kumi-fg-muted);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-spreadsheet-viewer,
+  [data-theme='light'] .dark .kumi-spreadsheet-viewer,
+  [data-theme='light'] .kumi-spreadsheet-viewer[data-theme='dark'],
+  [data-theme='light'] .kumi-spreadsheet-viewer.dark {
+    --_kumi-sheet-header-row-bg: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface));
+    --_kumi-sheet-header-row-border: var(--kumi-border-strong);
+    --_kumi-sheet-axis-bg: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
+    --_kumi-sheet-axis-fg: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
   }
 
   /* Excel-style syntax-highlighted formula bar (inspired by codex WorkbookFormulaBar) */
@@ -56,7 +103,7 @@
   }
 
   .kumi-spreadsheet-formula-fx {
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: var(--kumi-font-serif, ui-serif, Georgia, 'Times New Roman', serif);
     font-size: 13px;
     font-style: italic;
     font-weight: 600;
@@ -167,18 +214,33 @@
     border: 0;
     border-inline-end: 1px solid var(--kumi-border);
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
-    cursor: pointer;
+    background-color: var(--_kumi-sheet-axis-bg);
+    color: var(--_kumi-sheet-axis-fg);
     box-sizing: border-box;
     transition: background-color 100ms ease;
   }
 
   .kumi-spreadsheet-corner:hover,
   .kumi-spreadsheet-corner[data-selected] {
-    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface-subtle));
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-sheet-axis-bg));
   }
 
-  .kumi-spreadsheet-corner:focus-visible {
+  .kumi-spreadsheet-corner-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .kumi-spreadsheet-corner-btn:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1.5px;
   }
@@ -192,8 +254,8 @@
     padding: 0 6px;
     border-inline-end: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
-    color: var(--kumi-fg-muted);
+    background-color: var(--_kumi-sheet-axis-bg);
+    color: var(--_kumi-sheet-axis-fg);
     font-family: var(--kumi-font-mono);
     font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
     font-weight: 600;
@@ -209,11 +271,11 @@
   }
 
   .kumi-spreadsheet-col-header:hover {
-    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--kumi-surface-subtle));
+    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--_kumi-sheet-axis-bg));
   }
 
   .kumi-spreadsheet-col-header[data-selected] {
-    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface-subtle));
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-sheet-axis-bg));
     color: var(--kumi-fg);
   }
 
@@ -232,8 +294,8 @@
     padding: 0 8px;
     border-inline-end: 1px solid var(--kumi-border);
     border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
-    background-color: var(--kumi-surface-subtle);
-    color: var(--kumi-fg-muted);
+    background-color: var(--_kumi-sheet-axis-bg);
+    color: var(--_kumi-sheet-axis-fg);
     font-family: var(--kumi-font-mono);
     font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
     font-variant-numeric: tabular-nums;
@@ -246,11 +308,11 @@
   }
 
   .kumi-spreadsheet-row-header:hover {
-    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--kumi-surface-subtle));
+    background-color: color-mix(in srgb, var(--kumi-fg) 5%, var(--_kumi-sheet-axis-bg));
   }
 
   .kumi-spreadsheet-row-header[data-selected] {
-    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface-subtle));
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-sheet-axis-bg));
     color: var(--kumi-fg);
     font-weight: 600;
   }
@@ -277,24 +339,9 @@
   }
 
   .kumi-spreadsheet-cell[data-header-row] {
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 65%, var(--kumi-surface));
+    background-color: var(--_kumi-sheet-header-row-bg);
+    border-bottom-color: var(--_kumi-sheet-header-row-border);
     font-weight: 600;
-  }
-
-  [data-theme='dark'] .kumi-spreadsheet-cell[data-header-row],
-  .dark .kumi-spreadsheet-cell[data-header-row] {
-    background-color: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface));
-    border-bottom-color: var(--kumi-border-strong);
-  }
-
-  [data-theme='dark'] .kumi-spreadsheet-col-header,
-  .dark .kumi-spreadsheet-col-header,
-  [data-theme='dark'] .kumi-spreadsheet-row-header,
-  .dark .kumi-spreadsheet-row-header,
-  [data-theme='dark'] .kumi-spreadsheet-corner,
-  .dark .kumi-spreadsheet-corner {
-    background-color: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
-    color: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
   }
 
   .kumi-spreadsheet-cell[data-numeric] {
@@ -455,5 +502,74 @@
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+  }
+
+  /* Compact density scaling (supports both ancestor KumiProvider and direct data attribute) */
+  [data-kumi-density='compact'] .kumi-spreadsheet-formula-bar,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-formula-bar {
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-formula-ref,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-formula-ref {
+    min-width: 46px;
+    height: 20px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-formula-fx,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-formula-fx {
+    font-size: 12px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-formula-value,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-formula-value {
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-col-header,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-col-header,
+  [data-kumi-density='compact'] .kumi-spreadsheet-row-header,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-row-header {
+    padding: 0 5px;
+    font-size: calc(10.5px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-cell,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-cell {
+    padding: 0 7px;
+    font-size: calc(12px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-footer,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-footer {
+    gap: 8px;
+    padding: 3px 8px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-tab,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-tab {
+    height: 20px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-spreadsheet-summary-metric,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-summary-metric,
+  [data-kumi-density='compact'] .kumi-spreadsheet-stats,
+  .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-stats {
+    font-size: 10.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-spreadsheet-corner,
+    .kumi-spreadsheet-col-header,
+    .kumi-spreadsheet-row-header,
+    .kumi-spreadsheet-tab {
+      transition: none;
+    }
   }
 }

@@ -104,20 +104,37 @@ export interface FileViewerLabels {
   readonly exitFullscreen: string
   readonly find: string
   readonly findPlaceholder: string
+  readonly findMatchCase?: string
   readonly findPrevious: string
   readonly findNext: string
   readonly closeFind: string
   readonly toggleOutline: string
   readonly toggleThumbnails: string
+  readonly pages?: string
+  readonly outline?: string
+  readonly emptyOutline?: string
+  readonly emptyPages?: string
+  readonly expandOutlineItem?: (label: string) => string
+  readonly collapseOutlineItem?: (label: string) => string
+  readonly pageNumber?: (pageNumber: number) => string
   readonly showRail: string
   readonly dockRail: string
   readonly undockRail: string
   readonly moreActions: string
+  readonly emptyDescription?: string
   readonly unsupportedTitle: string
   readonly unsupportedDescription: string
   readonly tooLargeTitle: string
   readonly tooLargeDescription: (sizeText: string, limitText: string) => string
   readonly errorTitle: string
+  readonly showHtmlSource?: string
+  readonly showRenderedHtml?: string
+  readonly showLineNumbers?: string
+  readonly hideLineNumbers?: string
+  readonly enableWordWrap?: string
+  readonly disableWordWrap?: string
+  readonly truncatedTextNotice?: (shownText: string, totalText: string) => string
+  readonly showFullText?: string
 }
 
 export type ViewerToolbarVariant = 'default' | 'embedded'
@@ -174,8 +191,12 @@ export interface FileViewerProps extends Omit<
   readonly renderToolbar?: (props: ViewerToolbarProps) => ReactNode
   /** Whether to show the left outline/thumbnail navigation rail when the active format provides one (defaults to true). */
   readonly rail?: boolean
+  /** Controlled docked state of the outline/thumbnail navigation rail. Pair with `onRailDockedChange`. */
+  readonly railDocked?: boolean
   /** Whether the outline/thumbnail rail starts docked side-by-side instead of collapsed hover-reveal mode (defaults to false). */
   readonly defaultRailDocked?: boolean
+  /** Callback invoked when the user docks or undocks the navigation rail. */
+  readonly onRailDockedChange?: (docked: boolean) => void
   readonly maxBytes?: number
   readonly onDownload?: (resource: ViewerResource) => void
   readonly onOpenResource?: (resource: ViewerResource) => void
@@ -213,7 +234,7 @@ export interface ViewerThumbnailItem {
   readonly aspectRatio?: number
 }
 
-export const DEFAULT_FILE_VIEWER_LABELS: FileViewerLabels = {
+export const DEFAULT_FILE_VIEWER_LABELS: Required<FileViewerLabels> = {
   toolbar: 'File preview toolbar',
   loading: 'Loading preview...',
   retry: 'Retry',
@@ -229,24 +250,44 @@ export const DEFAULT_FILE_VIEWER_LABELS: FileViewerLabels = {
   exitFullscreen: 'Exit fullscreen',
   find: 'Find in document',
   findPlaceholder: 'Find...',
+  findMatchCase: 'Match case',
   findPrevious: 'Previous match',
   findNext: 'Next match',
   closeFind: 'Close find',
   toggleOutline: 'Toggle outline',
   toggleThumbnails: 'Toggle thumbnails',
+  pages: 'Pages',
+  outline: 'Outline',
+  emptyOutline: 'No headings',
+  emptyPages: 'No pages',
+  expandOutlineItem: (label) => `Expand ${label}`,
+  collapseOutlineItem: (label) => `Collapse ${label}`,
+  pageNumber: (pageNumber) => `Page ${pageNumber}`,
   showRail: 'Show navigation sidebar',
   dockRail: 'Dock sidebar',
   undockRail: 'Undock sidebar',
   moreActions: 'More actions',
+  emptyDescription: 'No file selected',
   unsupportedTitle: 'Preview unavailable',
   unsupportedDescription: 'This file format does not have a registered previewer.',
   tooLargeTitle: 'File is too large to preview',
   tooLargeDescription: (sizeText, limitText) =>
     `File size (${sizeText}) exceeds the preview limit (${limitText}).`,
-  errorTitle: 'Unable to load preview'
+  errorTitle: 'Unable to load preview',
+  showHtmlSource: 'Show HTML source',
+  showRenderedHtml: 'Show rendered HTML',
+  showLineNumbers: 'Show line numbers',
+  hideLineNumbers: 'Hide line numbers',
+  enableWordWrap: 'Enable word wrap',
+  disableWordWrap: 'Disable word wrap',
+  truncatedTextNotice: (shownText, totalText) =>
+    `Showing first ${shownText} of ${totalText} characters.`,
+  showFullText: 'Show full text'
 }
 
-export function mergeFileViewerLabels(overrides?: Partial<FileViewerLabels>): FileViewerLabels {
+export function mergeFileViewerLabels(
+  overrides?: Partial<FileViewerLabels>
+): Required<FileViewerLabels> {
   if (!overrides) {
     return DEFAULT_FILE_VIEWER_LABELS
   }

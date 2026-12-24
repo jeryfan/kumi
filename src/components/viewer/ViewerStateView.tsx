@@ -198,7 +198,7 @@ export function ViewerStateView({
           className={cx(!unstyled && 'kumi-viewer-state-icon') || undefined}
         />
         <p className={cx(!unstyled && 'kumi-viewer-state-description') || undefined}>
-          No file selected
+          {labels.emptyDescription ?? 'No file selected'}
         </p>
       </div>
     )

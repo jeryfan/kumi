@@ -28,7 +28,9 @@ export {
 } from './parser.js'
 export { spreadsheetViewerPlugin, type SpreadsheetViewerPluginOptions } from './plugin.js'
 export {
+  DEFAULT_SPREADSHEET_VIEWER_LABELS,
   SpreadsheetViewer,
+  type SpreadsheetViewerLabels,
   type SpreadsheetViewerOptions,
   type SpreadsheetViewerProps
 } from './SpreadsheetViewer.js'

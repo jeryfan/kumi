@@ -1,7 +1,64 @@
-/* Scoped styles for MermaidViewer diagram stage and source pane inside @layer components.kumi (zero !important). */
+/* Scoped styles for MermaidViewer diagram stage, floating embedded toolbar pill, and source pane inside @layer components.kumi (zero !important). */
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
+  .kumi-mermaid-root > .kumi-viewer-toolbar[data-variant='embedded'],
+  .kumi-viewer:has(.kumi-mermaid-viewer) > .kumi-viewer-toolbar[data-variant='embedded'] {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    z-index: var(--kumi-z-panel);
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    min-height: 0;
+    padding: 3px 5px;
+    gap: 4px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    box-shadow: var(--kumi-shadow-sm);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .kumi-mermaid-root > .kumi-viewer-toolbar[data-variant='embedded']:hover,
+  .kumi-mermaid-root > .kumi-viewer-toolbar[data-variant='embedded']:focus-within,
+  .kumi-viewer:has(.kumi-mermaid-viewer) > .kumi-viewer-toolbar[data-variant='embedded']:hover,
+  .kumi-viewer:has(.kumi-mermaid-viewer)
+    > .kumi-viewer-toolbar[data-variant='embedded']:focus-within {
+    border-color: var(--kumi-border-strong);
+    background-color: color-mix(in srgb, var(--kumi-surface) 96%, transparent);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-mermaid-root
+    > .kumi-viewer-toolbar[data-variant='embedded']
+    .kumi-viewer-toolbar-start:empty,
+  .kumi-viewer:has(.kumi-mermaid-viewer)
+    > .kumi-viewer-toolbar[data-variant='embedded']
+    .kumi-viewer-toolbar-start:empty {
+    display: none;
+  }
+
+  .kumi-mermaid-root
+    > .kumi-viewer-toolbar[data-variant='embedded']
+    .kumi-viewer-toolbar-start:not(:empty),
+  .kumi-viewer:has(.kumi-mermaid-viewer)
+    > .kumi-viewer-toolbar[data-variant='embedded']
+    .kumi-viewer-toolbar-start:not(:empty) {
+    flex: 0 1 auto;
+  }
+
+  .kumi-mermaid-root:has(> .kumi-viewer-toolbar[data-variant='embedded']) .kumi-mermaid-source,
+  .kumi-viewer:has(.kumi-mermaid-viewer):has(> .kumi-viewer-toolbar[data-variant='embedded'])
+    .kumi-mermaid-source {
+    padding-block-start: 44px;
+  }
+
   .kumi-mermaid-viewer {
     display: flex;
     flex-direction: column;
@@ -39,5 +96,19 @@
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-mermaid-root > .kumi-viewer-toolbar[data-variant='embedded'],
+    .kumi-viewer:has(.kumi-mermaid-viewer) > .kumi-viewer-toolbar[data-variant='embedded'] {
+      transition-duration: 0.01ms;
+    }
+
+    .kumi-mermaid-svg svg,
+    .kumi-mermaid-svg svg * {
+      animation-duration: 0.01ms;
+      animation-iteration-count: 1;
+      transition-duration: 0.01ms;
+    }
   }
 }

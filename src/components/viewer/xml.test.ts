@@ -96,4 +96,67 @@ describe('parseXml', () => {
     expect(() => parseXml('<a><b></b>')).toThrowError(/Unclosed XML element/)
     expect(() => parseXml('   ')).toThrowError(/no root element/)
   })
+
+  it('safely handles numeric character references, NUL (&#0;), unpaired surrogates, and out-of-range code points', () => {
+    const doc = parseXml(
+      '<root attr="&#65;-&#x42;-&#0;-&#x0;-&#xD800;-&#xDFFF;-&#55296;-&#x110000;-&#x1F680;">&#65;&#0;&#x0;&#xD800;&#xDFFF;&#x110000;&#x1F680;</root>'
+    )
+    const text = getTextContent(doc)
+    expect(text).toBe('A&#0;&#x0;&#xD800;&#xDFFF;&#x110000;🚀')
+    expect(text).not.toContain('\u0000')
+    expect(getAttr(doc, 'attr')).toBe('A-B-&#0;-&#x0;-&#xD800;-&#xDFFF;-&#55296;-&#x110000;-🚀')
+  })
+
+  it('resolves duplicate attributes deterministically (last wins) while keeping null-prototype dictionary', () => {
+    const doc = parseXml('<node id="first" kind="alpha" id="second" />')
+    expect(Object.getPrototypeOf(doc.attributes)).toBeNull()
+    expect(getAttr(doc, 'id')).toBe('second')
+    expect(getAttr(doc, 'kind')).toBe('alpha')
+  })
+
+  it('handles CDATA literal content, split ]]> sequences, unterminated CDATA, and out-of-root CDATA', () => {
+    // XML encodes literal "]]>" inside CDATA by splitting across two CDATA sections: "]]]]><![CDATA[>"
+    const doc = parseXml('<root><![CDATA[a < b & c ]]]]><![CDATA[> tail]]></root>')
+    expect(getTextContent(doc)).toBe('a < b & c ]]> tail')
+
+    expect(() => parseXml('<root><![CDATA[unterminated</root>')).toThrowError(XmlParseError)
+    try {
+      parseXml('<![CDATA[outside]]><root/>')
+      expect.unreachable('should reject CDATA outside root')
+    } catch (err) {
+      expect(err).toBeInstanceOf(XmlParseError)
+      expect((err as XmlParseError).code).toBe('SYNTAX_ERROR')
+    }
+  })
+
+  it('enforces exact maxNodes boundary across both elements and text/CDATA nodes', () => {
+    // 3 element nodes: <a>, <b/>, <c/>
+    const exactElements = parseXml('<a><b/><c/></a>', { maxNodes: 3 })
+    expect(findChildren(exactElements)).toHaveLength(2)
+
+    try {
+      parseXml('<a><b/><c/></a>', { maxNodes: 2 })
+      expect.unreachable('should throw MAX_NODES_EXCEEDED when element count exceeds maxNodes')
+    } catch (err) {
+      expect(err).toBeInstanceOf(XmlParseError)
+      expect((err as XmlParseError).code).toBe('MAX_NODES_EXCEEDED')
+    }
+
+    // 1 element node + 1 text node = 2 nodes
+    const exactWithText = parseXml('<a>hello</a>', { maxNodes: 2 })
+    expect(getTextContent(exactWithText)).toBe('hello')
+
+    try {
+      parseXml('<a>hello</a>', { maxNodes: 1 })
+      expect.unreachable('should count text nodes against maxNodes')
+    } catch (err) {
+      expect(err).toBeInstanceOf(XmlParseError)
+      expect((err as XmlParseError).code).toBe('MAX_NODES_EXCEEDED')
+    }
+
+    // 1 element node + 1 CDATA text node = 2 nodes
+    const exactWithCdata = parseXml('<a><![CDATA[raw]]></a>', { maxNodes: 2 })
+    expect(getTextContent(exactWithCdata)).toBe('raw')
+    expect(() => parseXml('<a><![CDATA[raw]]></a>', { maxNodes: 1 })).toThrowError(XmlParseError)
+  })
 })

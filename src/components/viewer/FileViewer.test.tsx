@@ -14,6 +14,7 @@ import {
   useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
+  ViewerOutlineRail,
   ViewerRailPortal,
   ViewerThumbnailRail,
   ViewerToolbar,
@@ -1824,6 +1825,228 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       </ZoomableStage>
     )
     expect(canvas.getAttribute('style')).toContain('translate3d(0px, 0px, 0px)')
+  })
+
+  it('wires onFitWidth in ViewerToolbar button and zoom menu dropdown', async () => {
+    const onFitWidth = vi.fn()
+    render(
+      <ViewerToolbar
+        title="photo.png"
+        capabilities={{ zoom: true }}
+        zoom={1}
+        onFitWidth={onFitWidth}
+        onFitPage={() => {}}
+        labels={DEFAULT_FILE_VIEWER_LABELS}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit width' }))
+    expect(onFitWidth).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom (100%)' }))
+    const fitWidthMenuItem = await screen.findByRole('menuitem', { name: 'Fit width' })
+    fireEvent.click(fitWidthMenuItem)
+    expect(onFitWidth).toHaveBeenCalledTimes(2)
+  })
+
+  it('applies VISUALLY_HIDDEN_STYLE inline on status live region when unstyled={true}', () => {
+    const { container } = render(
+      <FileViewer unstyled resource={{ name: 'a.txt', source: { kind: 'text', text: 'hello' } }} />
+    )
+
+    const status = container.querySelector('[role="status"]')
+    expect(status).not.toBeNull()
+    expect(status?.className).toBe('')
+    expect(status?.getAttribute('style')).toContain('position: absolute')
+    expect(status?.getAttribute('style')).toContain('overflow: hidden')
+  })
+
+  it('supports controlled railDocked and onRailDockedChange alongside defaultRailDocked', () => {
+    const onRailDockedChange = vi.fn()
+    const registry = createViewerRegistry().use({
+      id: 'kumi:controlled-rail-test',
+      capabilities: { outline: true },
+      canHandle: () => true,
+      render: () => <TestHoverRailBody />
+    })
+    const resource = { name: 'deck.test', source: { kind: 'text' as const, text: 'slides' } }
+
+    const { container, rerender } = render(
+      <FileViewer
+        registry={registry}
+        resource={resource}
+        railDocked={false}
+        onRailDockedChange={onRailDockedChange}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="rail"]')?.getAttribute('data-rail-mode')).toBe(
+      'floating'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Slides' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dock sidebar' }))
+    expect(onRailDockedChange).toHaveBeenCalledWith(true)
+    // Remains controlled at false until parent updates prop.
+    expect(container.querySelector('[data-slot="rail"]')?.getAttribute('data-rail-mode')).toBe(
+      'floating'
+    )
+
+    rerender(
+      <FileViewer
+        registry={registry}
+        resource={resource}
+        railDocked={true}
+        onRailDockedChange={onRailDockedChange}
+      />
+    )
+    expect(container.querySelector('[data-slot="rail"]')?.getAttribute('data-rail-mode')).toBe(
+      'docked'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undock sidebar' }))
+    expect(onRailDockedChange).toHaveBeenCalledWith(false)
+  })
+
+  it('traps throwing highlightCode in TextViewer and falls back to plain lines', () => {
+    const registry = createViewerRegistry().use(
+      builtinViewerPlugins({
+        text: {
+          highlightCode: () => {
+            throw new Error('highlighter crashed')
+          }
+        }
+      })
+    )
+
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{ name: 'broken.ts', source: { kind: 'text', text: 'const ok = 1' } }}
+      />
+    )
+
+    expect(screen.getByText('const ok = 1')).toBeTruthy()
+  })
+
+  it('wires custom labels across empty state, find match-case, rails, HtmlViewer, and TextViewer', () => {
+    const customLabels = {
+      emptyDescription: 'Aucun fichier',
+      findMatchCase: 'Respecter la casse',
+      pages: 'Pages FR',
+      outline: 'Plan FR',
+      emptyOutline: 'Aucun titre',
+      emptyPages: 'Aucune page',
+      expandOutlineItem: (label: string) => `Deplier ${label}`,
+      collapseOutlineItem: (label: string) => `Replier ${label}`,
+      pageNumber: (page: number) => `Page numero ${page}`,
+      showHtmlSource: 'Voir source HTML',
+      showRenderedHtml: 'Voir rendu HTML',
+      showLineNumbers: 'Afficher numeros',
+      hideLineNumbers: 'Masquer numeros',
+      enableWordWrap: 'Activer retour',
+      disableWordWrap: 'Desactiver retour',
+      truncatedTextNotice: (shown: string, total: string) => `${shown} sur ${total}`,
+      showFullText: 'Tout afficher'
+    }
+
+    const { rerender } = render(<FileViewer resource={null} labels={customLabels} />)
+    expect(screen.getByText('Aucun fichier')).toBeTruthy()
+
+    const textRegistry = createViewerRegistry().use(
+      builtinViewerPlugins({ text: { maxCharacters: 5 } })
+    )
+    rerender(
+      <FileViewer
+        registry={textRegistry}
+        resource={{ name: 'note.txt', source: { kind: 'text', text: 'abcdefghij' } }}
+        labels={customLabels}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Masquer numeros' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Activer retour' })).toBeTruthy()
+    expect(screen.getByText('5 sur 10')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tout afficher' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    expect(screen.getByRole('button', { name: 'Respecter la casse' })).toBeTruthy()
+
+    rerender(
+      <FileViewer
+        resource={{ name: 'page.html', source: { kind: 'text', text: '<p>Hi</p>' } }}
+        labels={customLabels}
+      />
+    )
+    const htmlToggle = screen.getByRole('button', { name: 'Voir source HTML' })
+    fireEvent.click(htmlToggle)
+    expect(screen.getByRole('button', { name: 'Voir rendu HTML' })).toBeTruthy()
+
+    const { unmount: unmountOutline } = render(
+      <ViewerOutlineRail
+        items={[
+          { id: 's1', label: 'Intro', level: 1, children: [{ id: 's2', label: 'Sub', level: 2 }] }
+        ]}
+        onSelect={() => {}}
+        labels={customLabels}
+      />
+    )
+    expect(screen.getByRole('navigation', { name: 'Plan FR' })).toBeTruthy()
+    const collapseBtn = screen.getByRole('button', { name: 'Replier Intro' })
+    fireEvent.click(collapseBtn)
+    expect(screen.getByRole('button', { name: 'Deplier Intro' })).toBeTruthy()
+    unmountOutline()
+
+    render(
+      <ViewerThumbnailRail
+        items={[{ id: 'p1', pageNumber: 3 }]}
+        onSelectPage={() => {}}
+        labels={customLabels}
+      />
+    )
+    expect(screen.getByRole('navigation', { name: 'Pages FR' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Page numero 3' })).toBeTruthy()
+  })
+
+  it('mounts blob ImageViewer and bytes MediaViewer without a blank ready frame', () => {
+    const createSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValueOnce('blob:kumi-img-noblink')
+      .mockReturnValueOnce('blob:kumi-vid-noblink')
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const imageStatuses: string[] = []
+    const mediaStatuses: string[] = []
+
+    try {
+      const { container: imgContainer } = render(
+        <FileViewer
+          onStatusChange={(s) => imageStatuses.push(s)}
+          resource={{
+            name: 'pic.png',
+            source: {
+              kind: 'blob',
+              blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
+            }
+          }}
+        />
+      )
+      expect(imgContainer.querySelector('img')?.getAttribute('src')).toBe('blob:kumi-img-noblink')
+      expect(imageStatuses[imageStatuses.length - 1]).toBe('ready')
+
+      const { container: mediaContainer } = render(
+        <FileViewer
+          onStatusChange={(s) => mediaStatuses.push(s)}
+          resource={{
+            name: 'clip.mp4',
+            source: { kind: 'bytes', bytes: new Uint8Array([0, 1, 2]) }
+          }}
+        />
+      )
+      expect(mediaContainer.querySelector('video')?.getAttribute('src')).toBe(
+        'blob:kumi-vid-noblink'
+      )
+      expect(mediaStatuses[mediaStatuses.length - 1]).toBe('ready')
+    } finally {
+      createSpy.mockRestore()
+      revokeSpy.mockRestore()
+    }
   })
 })
 

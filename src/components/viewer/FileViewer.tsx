@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
-import { IconButtonAdapter } from '../../adapters/index.js'
+import { IconButtonAdapter, VISUALLY_HIDDEN_STYLE } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   ViewerContextProvider,
@@ -61,28 +61,6 @@ interface ScopedTransientState extends TransientResourceState {
   readonly source: ViewerResource['source'] | null
 }
 
-function createDefaultTransientState(
-  identityKey: string | null,
-  source: ViewerResource['source'] | null,
-  defaultZoom: number,
-  railDocked: boolean
-): ScopedTransientState {
-  return {
-    identityKey,
-    source,
-    uncontrolledZoom: clamp(defaultZoom, MIN_ZOOM, MAX_ZOOM),
-    rotation: 0,
-    fitMode: 'none',
-    fitRequestKey: 0,
-    findOpen: false,
-    findQuery: '',
-    fullscreenOpen: false,
-    railHoverOpen: false,
-    railOpenedExplicitly: false,
-    hasOpenedRailOnce: railDocked
-  }
-}
-
 type Stage1Resolution =
   | { readonly phase: 'loading' }
   | { readonly phase: 'resolved'; readonly source: ViewerResolvedSource }
@@ -128,7 +106,9 @@ export function FileViewer({
   toolbarEnd,
   renderToolbar,
   rail = true,
+  railDocked: controlledRailDocked,
   defaultRailDocked = false,
+  onRailDockedChange,
   maxBytes: propMaxBytes,
   onDownload,
   onOpenResource,
@@ -163,9 +143,10 @@ export function FileViewer({
   const [attemptKey, setAttemptKey] = useState(0)
   const [findFocusKey, setFindFocusKey] = useState(0)
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
-  const [railDocked, setRailDocked] = useState(defaultRailDocked)
+  const [uncontrolledRailDocked, setUncontrolledRailDocked] = useState(defaultRailDocked)
+  const railDocked = controlledRailDocked ?? uncontrolledRailDocked
   const [scopedTransient, setScopedTransient] = useState<ScopedTransientState>(() =>
-    createDefaultTransientState(resourceIdentityKey, resourceSource, defaultZoom, defaultRailDocked)
+    createDefaultTransientState(resourceIdentityKey, resourceSource, defaultZoom, railDocked)
   )
   const [railHost, setRailHost] = useState<HTMLElement | null>(null)
   const [railMeta, setRailMeta] = useState<ViewerRailMeta>({})
@@ -561,22 +542,17 @@ export function FileViewer({
   const setRailOpenCompat = useCallback(
     (open: boolean) => {
       railOpenedExplicitlyRef.current = false
-      if (open) {
-        setRailDocked(true)
-        updateTransient(() => ({
-          hasOpenedRailOnce: true,
-          railHoverOpen: false,
-          railOpenedExplicitly: false
-        }))
-      } else {
-        setRailDocked(false)
-        updateTransient(() => ({
-          railHoverOpen: false,
-          railOpenedExplicitly: false
-        }))
+      if (controlledRailDocked === undefined) {
+        setUncontrolledRailDocked(open)
       }
+      onRailDockedChange?.(open)
+      updateTransient((prev) => ({
+        hasOpenedRailOnce: open ? true : prev.hasOpenedRailOnce,
+        railHoverOpen: false,
+        railOpenedExplicitly: false
+      }))
     },
-    [updateTransient]
+    [controlledRailDocked, onRailDockedChange, updateTransient]
   )
 
   const setRailDockedState = useCallback(
@@ -585,14 +561,17 @@ export function FileViewer({
         pendingRailFocusRef.current = true
       }
       railOpenedExplicitlyRef.current = false
-      setRailDocked(docked)
+      if (controlledRailDocked === undefined) {
+        setUncontrolledRailDocked(docked)
+      }
+      onRailDockedChange?.(docked)
       updateTransient((prev) => ({
         hasOpenedRailOnce: docked ? true : prev.hasOpenedRailOnce,
         railHoverOpen: false,
         railOpenedExplicitly: false
       }))
     },
-    [updateTransient]
+    [controlledRailDocked, onRailDockedChange, updateTransient]
   )
 
   const isReady = effectiveStatus === 'ready'
@@ -828,7 +807,7 @@ export function FileViewer({
   const resolvedRailCount = railMeta.countLabel
   const hasRailHeading = Boolean(resolvedRailTitle || resolvedRailCount)
   const railAriaTopic =
-    resolvedRailTitle ?? (plugin?.capabilities?.thumbnails ? 'Pages' : 'Outline')
+    resolvedRailTitle ?? (plugin?.capabilities?.thumbnails ? labels.pages : labels.outline)
 
   const liveAnnouncement = effectiveStatus === 'loading' ? labels.loading : ''
 
@@ -912,6 +891,7 @@ export function FileViewer({
           aria-live="polite"
           aria-atomic="true"
           className={cx(!unstyled && 'kumi-sr-only') || undefined}
+          style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
         >
           {liveAnnouncement}
         </div>
@@ -1172,6 +1152,28 @@ export function FileViewer({
       </div>
     </ViewerContextProvider>
   )
+}
+
+function createDefaultTransientState(
+  identityKey: string | null,
+  source: ViewerResource['source'] | null,
+  defaultZoom: number,
+  railDocked: boolean
+): ScopedTransientState {
+  return {
+    identityKey,
+    source,
+    uncontrolledZoom: clamp(defaultZoom, MIN_ZOOM, MAX_ZOOM),
+    rotation: 0,
+    fitMode: 'none',
+    fitRequestKey: 0,
+    findOpen: false,
+    findQuery: '',
+    fullscreenOpen: false,
+    railHoverOpen: false,
+    railOpenedExplicitly: false,
+    hasOpenedRailOnce: railDocked
+  }
 }
 
 function tryResolveSynchronously(

@@ -5,7 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,9 +15,14 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
-import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import {
+  copyTextToClipboard,
+  IconButtonAdapter,
+  ModalOverlayAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx } from '../../utils/index.js'
+import { clamp, cx, sanitizeDomId } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
   createViewerRegistry,
@@ -29,6 +34,7 @@ import {
   useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -44,6 +50,31 @@ import {
   type SpreadsheetFormat
 } from './parser.js'
 
+export interface SpreadsheetViewerLabels {
+  readonly emptySheet: string
+  readonly selectAll: string
+  readonly worksheets: string
+  readonly formulaBar: string
+  readonly activeCell: string
+  readonly copied: string
+  readonly copiedTruncated: (maxCells: number) => string
+  readonly selectionSum: (formattedSum: string) => string
+  readonly sheetStats: (rowCount: number, colCount: number) => string
+}
+
+export const DEFAULT_SPREADSHEET_VIEWER_LABELS: SpreadsheetViewerLabels = {
+  emptySheet: 'This sheet is empty.',
+  selectAll: 'Select all cells',
+  worksheets: 'Worksheets',
+  formulaBar: 'Formula bar',
+  activeCell: 'Active cell',
+  copied: 'Copied',
+  copiedTruncated: (maxCells) => `Copied first ${maxCells.toLocaleString('en-US')} cells`,
+  selectionSum: (formattedSum) => `Sum: ${formattedSum}`,
+  sheetStats: (rowCount, colCount) =>
+    `${rowCount.toLocaleString('en-US')} rows × ${colCount.toLocaleString('en-US')} cols`
+}
+
 export interface SpreadsheetViewerOptions {
   /** Explicit spreadsheet format override; inferred from file extension/MIME type when omitted. */
   readonly format?: SpreadsheetFormat
@@ -52,19 +83,28 @@ export interface SpreadsheetViewerOptions {
   readonly maxUncompressedBytes?: number
   readonly maxCompressionRatio?: number
   readonly maxEntryCount?: number
-  /** Fixed pixel height for virtualized grid rows (defaults to 32). */
+  /** Fixed pixel height for virtualized grid rows (defaults to 32, or 26 in compact density). */
   readonly rowHeight?: number
   /** Extra rows rendered above and below the visible viewport (defaults to 6). */
   readonly overscanRows?: number
   /** Extra columns rendered before and after the visible viewport (defaults to 4). */
   readonly overscanCols?: number
-  /** Initial 0-based active sheet index (defaults to 0). */
+  /** Controlled 0-based active sheet index. When provided, sheet selection is controlled by the host. */
+  readonly activeSheet?: number
+  /** Initial 0-based active sheet index when uncontrolled (defaults to 0). */
   readonly initialSheet?: number
-  /** Fired whenever the active sheet changes. */
+  /** Fired whenever the user selects a sheet (symmetric with `activeSheet` / `initialSheet`). */
+  readonly onActiveSheetChange?: (index: number, name: string) => void
+  /** Legacy alias for `onActiveSheetChange`; fired whenever the active sheet changes. */
   readonly onSheetChange?: (index: number, name: string) => void
+  /** Optional label overrides for spreadsheet-specific UI and ARIA strings. */
+  readonly labels?: Partial<SpreadsheetViewerLabels>
 }
 
-export interface SpreadsheetViewerProps extends StandaloneViewerProps, SpreadsheetViewerOptions {}
+export interface SpreadsheetViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<SpreadsheetViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & SpreadsheetViewerLabels>
+}
 
 export interface SpreadsheetDocumentProps {
   readonly context: ViewerRenderContext
@@ -99,10 +139,12 @@ type SpreadsheetZoomStyle = CSSProperties & {
 }
 
 const DEFAULT_ROW_HEIGHT = 32
+const COMPACT_ROW_HEIGHT = 26
 const DEFAULT_OVERSCAN_ROWS = 6
 const DEFAULT_OVERSCAN_COLS = 4
 const ROW_HEADER_WIDTH = 54
 const COL_HEADER_HEIGHT = 30
+const COMPACT_COL_HEADER_HEIGHT = 26
 const FALLBACK_VIEWPORT_HEIGHT = 480
 const FALLBACK_VIEWPORT_WIDTH = 900
 const MIN_SPREADSHEET_ZOOM = 0.25
@@ -115,8 +157,6 @@ const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
 const EMPTY_CELL_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map()
 const EMPTY_NUMERIC_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, number>> = new Map()
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 let nextSpreadsheetWorkerRequestId = 1
 
@@ -146,8 +186,11 @@ export function SpreadsheetViewer({
   rowHeight,
   overscanRows,
   overscanCols,
+  activeSheet,
   initialSheet = 0,
+  onActiveSheetChange,
   onSheetChange,
+  labels,
   ...viewerProps
 }: SpreadsheetViewerProps): ReactNode {
   const inferredFormat = format ?? inferSpreadsheetFormatFromName(name)
@@ -162,6 +205,21 @@ export function SpreadsheetViewer({
     [inferredFormat, name, size, source]
   )
 
+  const spreadsheetLabels = useMemo<Partial<SpreadsheetViewerLabels> | undefined>(
+    () => extractSpreadsheetLabels(labels),
+    [
+      labels?.activeCell,
+      labels?.copied,
+      labels?.copiedTruncated,
+      labels?.emptySheet,
+      labels?.formulaBar,
+      labels?.selectAll,
+      labels?.selectionSum,
+      labels?.sheetStats,
+      labels?.worksheets
+    ]
+  )
+
   const options = useMemo<SpreadsheetViewerOptions>(
     () => ({
       format,
@@ -172,19 +230,25 @@ export function SpreadsheetViewer({
       rowHeight,
       overscanRows,
       overscanCols,
+      activeSheet,
       initialSheet,
-      onSheetChange
+      onActiveSheetChange,
+      onSheetChange,
+      labels: spreadsheetLabels
     }),
     [
+      activeSheet,
       format,
       initialSheet,
       maxCompressionRatio,
       maxEntryCount,
       maxUncompressedBytes,
+      onActiveSheetChange,
       onSheetChange,
       overscanCols,
       overscanRows,
       rowHeight,
+      spreadsheetLabels,
       workerSrc
     ]
   )
@@ -207,7 +271,7 @@ export function SpreadsheetViewer({
 
   return (
     <SpreadsheetStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
     </SpreadsheetStandaloneOptionsContext.Provider>
   )
 }
@@ -226,8 +290,15 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     labels,
     unstyled
   } = context
-  const { dir } = useKumi()
+  const { dir, density } = useKumi()
   const stageControls = useViewerStageControls()
+  const rawInstanceId = useId()
+  const gridIdPrefix = useMemo(() => sanitizeDomId('kumi-sheet', rawInstanceId), [rawInstanceId])
+
+  const sheetLabels = useMemo<SpreadsheetViewerLabels>(
+    () => mergeSpreadsheetLabels(options?.labels),
+    [options?.labels]
+  )
 
   const resolvedFormat = options?.format ?? inferSpreadsheetFormat(resource)
   const workerSrc = options?.workerSrc
@@ -235,19 +306,27 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
-  const safeRowHeight = Math.max(20, options?.rowHeight ?? DEFAULT_ROW_HEIGHT)
+  const defaultRowHeight = density === 'compact' ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT
+  const defaultColHeaderHeight =
+    density === 'compact' ? COMPACT_COL_HEADER_HEIGHT : COL_HEADER_HEIGHT
+  const safeRowHeight = Math.max(20, options?.rowHeight ?? defaultRowHeight)
   const safeOverscanRows = Math.max(1, options?.overscanRows ?? DEFAULT_OVERSCAN_ROWS)
   const safeOverscanCols = Math.max(1, options?.overscanCols ?? DEFAULT_OVERSCAN_COLS)
+  const controlledSheet = options?.activeSheet
+  const isControlledSheet = controlledSheet !== undefined
   const initialSheet = options?.initialSheet ?? 0
+  const onActiveSheetChange = options?.onActiveSheetChange
   const onSheetChange = options?.onSheetChange
 
   const zoom = clamp(contextZoom, MIN_SPREADSHEET_ZOOM, MAX_SPREADSHEET_ZOOM)
   const scaledRowHeight = Math.max(18, Math.round(safeRowHeight * zoom))
   const scaledRowHeaderWidth = Math.max(38, Math.round(ROW_HEADER_WIDTH * zoom))
-  const scaledColHeaderHeight = Math.max(22, Math.round(COL_HEADER_HEIGHT * zoom))
+  const scaledColHeaderHeight = Math.max(22, Math.round(defaultColHeaderHeight * zoom))
 
   const [loadState, setLoadState] = useState<SpreadsheetLoadState | null>(null)
-  const [activeSheetIndex, setActiveSheetIndex] = useState(() => Math.max(0, initialSheet))
+  const [uncontrolledSheetIndex, setUncontrolledSheetIndex] = useState(() =>
+    Math.max(0, initialSheet)
+  )
   const [selection, setSelection] = useState<CellSelection>({
     anchor: { row: 0, col: 0 },
     focus: { row: 0, col: 0 }
@@ -274,11 +353,13 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const zoomRef = useRef(zoom)
   const workerSrcRef = useRef(workerSrc)
+  const onActiveSheetChangeRef = useRef(onActiveSheetChange)
   const onSheetChangeRef = useRef(onSheetChange)
   const initialSheetRef = useRef(initialSheet)
-  const lastReportedSheetRef = useRef<{ readonly index: number; readonly name: string } | null>(
-    null
-  )
+  const prevRenderedSheetRef = useRef<{
+    readonly source: ViewerRenderContext['resolvedSource']
+    readonly index: number
+  } | null>(null)
 
   useEffect(() => {
     zoomRef.current = zoom
@@ -287,6 +368,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   useEffect(() => {
     workerSrcRef.current = workerSrc
   }, [workerSrc])
+
+  useEffect(() => {
+    onActiveSheetChangeRef.current = onActiveSheetChange
+  }, [onActiveSheetChange])
 
   useEffect(() => {
     onSheetChangeRef.current = onSheetChange
@@ -340,7 +425,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const controller = new AbortController()
     let active = true
     let activeWorker: Worker | null = null
-    lastReportedSheetRef.current = null
+    prevRenderedSheetRef.current = null
 
     const run = async () => {
       try {
@@ -349,30 +434,31 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
         const defaultSheetName = stripExtension(resource.name) || 'Sheet1'
         const activeWorkerSrc = workerSrcRef.current
-        const workbook = activeWorkerSrc
-          ? await parseSpreadsheetInWorker(
-              bytes,
-              resolvedFormat,
-              activeWorkerSrc,
-              {
+        const workbook =
+          activeWorkerSrc !== undefined
+            ? await parseSpreadsheetInWorker(
+                bytes,
+                resolvedFormat,
+                activeWorkerSrc,
+                {
+                  sheetName: defaultSheetName,
+                  maxUncompressedBytes,
+                  maxCompressionRatio,
+                  maxEntryCount
+                },
+                controller.signal,
+                (worker) => {
+                  activeWorker = worker
+                }
+              )
+            : await parseSpreadsheet(bytes, {
+                format: resolvedFormat,
                 sheetName: defaultSheetName,
                 maxUncompressedBytes,
                 maxCompressionRatio,
-                maxEntryCount
-              },
-              controller.signal,
-              (worker) => {
-                activeWorker = worker
-              }
-            )
-          : await parseSpreadsheet(bytes, {
-              format: resolvedFormat,
-              sheetName: defaultSheetName,
-              maxUncompressedBytes,
-              maxCompressionRatio,
-              maxEntryCount,
-              signal: controller.signal
-            })
+                maxEntryCount,
+                signal: controller.signal
+              })
 
         if (!active || controller.signal.aborted) return
         setLoadState({ source: resolvedSource, workbook })
@@ -380,7 +466,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           workbook.sheets.length > 0
             ? clamp(initialSheetRef.current, 0, workbook.sheets.length - 1)
             : 0
-        setActiveSheetIndex(clampedSheet)
+        setUncontrolledSheetIndex(clampedSheet)
         setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
         scrollPosRef.current = { top: 0, left: 0 }
         setScrollPos({ top: 0, left: 0 })
@@ -419,18 +505,28 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   useViewerStatus(loadError ? 'error' : workbook ? 'ready' : 'loading', loadError)
 
   const sheetCount = workbook?.sheets.length ?? 0
-  const safeSheetIndex = sheetCount > 0 ? clamp(activeSheetIndex, 0, sheetCount - 1) : 0
+  const requestedSheetIndex = isControlledSheet ? controlledSheet : uncontrolledSheetIndex
+  const safeSheetIndex = sheetCount > 0 ? clamp(requestedSheetIndex, 0, sheetCount - 1) : 0
   const activeSheet: ParsedSheet | null = workbook?.sheets[safeSheetIndex] ?? null
 
   useEffect(() => {
-    if (!activeSheet) return
-    const prev = lastReportedSheetRef.current
-    if (prev && prev.index === safeSheetIndex && prev.name === activeSheet.name) {
+    if (!activeSheet) {
+      prevRenderedSheetRef.current = null
       return
     }
-    lastReportedSheetRef.current = { index: safeSheetIndex, name: activeSheet.name }
-    onSheetChangeRef.current?.(safeSheetIndex, activeSheet.name)
-  }, [activeSheet, safeSheetIndex])
+    const prev = prevRenderedSheetRef.current
+    prevRenderedSheetRef.current = { source: resolvedSource, index: safeSheetIndex }
+    if (prev && prev.source === resolvedSource && prev.index !== safeSheetIndex) {
+      setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
+      const next = { top: 0, left: 0 }
+      scrollPosRef.current = next
+      setScrollPos(next)
+      if (viewportRef.current) {
+        viewportRef.current.scrollTop = 0
+        viewportRef.current.scrollLeft = 0
+      }
+    }
+  }, [activeSheet, resolvedSource, safeSheetIndex])
 
   useEffect(() => {
     const el = viewportRef.current
@@ -744,17 +840,30 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     setScrollPos(next)
   }, [])
 
-  const handleSelectSheet = useCallback((index: number) => {
-    setActiveSheetIndex(index)
-    setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
-    const next = { top: 0, left: 0 }
-    scrollPosRef.current = next
-    setScrollPos(next)
-    if (viewportRef.current) {
-      viewportRef.current.scrollTop = 0
-      viewportRef.current.scrollLeft = 0
-    }
-  }, [])
+  const handleSelectSheet = useCallback(
+    (index: number) => {
+      if (!workbook || workbook.sheets.length === 0) return
+      const clamped = clamp(index, 0, workbook.sheets.length - 1)
+      const targetSheet = workbook.sheets[clamped]
+      if (!targetSheet) return
+      if (!isControlledSheet) {
+        setUncontrolledSheetIndex(clamped)
+        setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
+        const next = { top: 0, left: 0 }
+        scrollPosRef.current = next
+        setScrollPos(next)
+        if (viewportRef.current) {
+          viewportRef.current.scrollTop = 0
+          viewportRef.current.scrollLeft = 0
+        }
+      }
+      if (clamped !== safeSheetIndex) {
+        onActiveSheetChangeRef.current?.(clamped, targetSheet.name)
+        onSheetChangeRef.current?.(clamped, targetSheet.name)
+      }
+    },
+    [isControlledSheet, safeSheetIndex, workbook]
+  )
 
   const normalizedSelection = useMemo(() => {
     if (!activeSheet || activeSheet.rowCount === 0 || activeSheet.colCount === 0) {
@@ -868,13 +977,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
 
     const tsv = lines.join('\n')
-    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(tsv)
-    } catch {
-      // Why: Clipboard permission denial or non-secure context failure must not display false copy feedback.
+    const copied = await copyTextToClipboard(tsv)
+    if (!copied) {
       return
     }
     flashCopiedNotice(truncated ? 'truncated' : 'copied')
@@ -1144,11 +1248,12 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       return (
         <div
           data-slot="spreadsheet-viewer"
+          data-kumi-density={unstyled ? undefined : density}
           className={cx(!unstyled && 'kumi-spreadsheet-viewer') || undefined}
         >
           <div className={cx(!unstyled && 'kumi-spreadsheet-empty') || undefined}>
             <Table2 size={24} aria-hidden="true" />
-            <span>This sheet is empty.</span>
+            <span>{sheetLabels.emptySheet}</span>
           </div>
           {workbook.sheets.length > 0 ? (
             <SheetTabBar
@@ -1158,6 +1263,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
               activeSheet={activeSheet}
               selectionNumericCount={0}
               selectionSum={0}
+              sheetLabels={sheetLabels}
               unstyled={unstyled}
             />
           ) : null}
@@ -1222,6 +1328,11 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
     const visibleCols = Array.from(visibleColSet).toSorted((a, b) => a - b)
     const visibleRows = Array.from(visibleRowSet).toSorted((a, b) => a - b)
+    const isActiveCellRendered =
+      visibleRowSet.has(activeOriginRow) && visibleColSet.has(activeOriginCol)
+    const activeDescendantId = isActiveCellRendered
+      ? `${gridIdPrefix}-r${activeOriginRow}-c${activeOriginCol}`
+      : undefined
 
     const overlayTop = scaledColHeaderHeight + minRow * scaledRowHeight
     const overlayLeft = scaledRowHeaderWidth + (colOffsets[minCol] ?? 0)
@@ -1236,12 +1347,14 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return (
       <div
         data-slot="spreadsheet-viewer"
+        data-kumi-density={unstyled ? undefined : density}
         className={cx(!unstyled && 'kumi-spreadsheet-viewer') || undefined}
       >
         <SpreadsheetFormulaBar
           cellRef={selectedCellRef}
           value={formulaBarValue}
           copiedNotice={copiedNotice}
+          sheetLabels={sheetLabels}
           unstyled={unstyled}
         />
 
@@ -1249,9 +1362,11 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           ref={setViewportRef}
           role="grid"
           tabIndex={0}
-          aria-label={activeSheet.name}
+          aria-label={activeSheet.name || sheetLabels.worksheets}
           aria-rowcount={activeSheet.rowCount + 1}
           aria-colcount={activeSheet.colCount + 1}
+          aria-activedescendant={activeDescendantId}
+          aria-multiselectable="true"
           data-slot="spreadsheet-viewport"
           className={cx(!unstyled && 'kumi-spreadsheet-viewport') || undefined}
           onScroll={handleScroll}
@@ -1271,19 +1386,24 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                 width: `${scaledRowHeaderWidth + totalGridWidth}px`
               }}
             >
-              <button
-                type="button"
+              <div
                 role="columnheader"
                 aria-colindex={1}
-                aria-label="Select all cells"
                 data-selected={isFullSheet ? '' : undefined}
                 className={cx(!unstyled && 'kumi-spreadsheet-corner') || undefined}
                 style={{
                   width: `${scaledRowHeaderWidth}px`,
                   height: `${scaledColHeaderHeight}px`
                 }}
-                onClick={handleSelectAll}
-              />
+              >
+                <button
+                  type="button"
+                  aria-label={sheetLabels.selectAll}
+                  aria-pressed={isFullSheet}
+                  className={cx(!unstyled && 'kumi-spreadsheet-corner-btn') || undefined}
+                  onClick={handleSelectAll}
+                />
+              </div>
               {visibleCols.map((colIdx) => {
                 const colWidth = scaledColumnWidths[colIdx] ?? 100
                 const colLeft = scaledRowHeaderWidth + (colOffsets[colIdx] ?? 0)
@@ -1393,6 +1513,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                     return (
                       <div
                         key={`cell-${rowIdx}-${colIdx}`}
+                        id={`${gridIdPrefix}-r${rowIdx}-c${colIdx}`}
                         role="gridcell"
                         aria-colindex={colIdx + 2}
                         aria-colspan={colSpan > 1 ? colSpan : undefined}
@@ -1456,6 +1577,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           activeSheet={activeSheet}
           selectionNumericCount={selectionSummary.numericCount}
           selectionSum={selectionSummary.sum}
+          sheetLabels={sheetLabels}
           unstyled={unstyled}
         />
       </div>
@@ -1505,6 +1627,7 @@ interface SheetTabBarProps {
   readonly activeSheet: ParsedSheet | null
   readonly selectionNumericCount: number
   readonly selectionSum: number
+  readonly sheetLabels: SpreadsheetViewerLabels
   readonly unstyled: boolean
 }
 
@@ -1515,6 +1638,7 @@ function SheetTabBar({
   activeSheet,
   selectionNumericCount,
   selectionSum,
+  sheetLabels,
   unstyled
 }: SheetTabBarProps): ReactNode {
   const { dir } = useKumi()
@@ -1546,7 +1670,7 @@ function SheetTabBar({
     >
       <div
         role="tablist"
-        aria-label="Worksheets"
+        aria-label={sheetLabels.worksheets}
         className={cx(!unstyled && 'kumi-spreadsheet-tablist') || undefined}
       >
         {sheets.map((sheet, idx) => {
@@ -1583,14 +1707,14 @@ function SheetTabBar({
               data-slot="spreadsheet-selection-sum"
               className={cx(!unstyled && 'kumi-spreadsheet-summary-metric') || undefined}
             >
-              {`Sum: ${formatSummaryNumber(selectionSum)}`}
+              {sheetLabels.selectionSum(formatSummaryNumber(selectionSum))}
             </span>
           ) : null}
           <span
             data-slot="spreadsheet-stats"
             className={cx(!unstyled && 'kumi-spreadsheet-stats') || undefined}
           >
-            {`${activeSheet.rowCount.toLocaleString('en-US')} rows × ${activeSheet.colCount.toLocaleString('en-US')} cols`}
+            {sheetLabels.sheetStats(activeSheet.rowCount, activeSheet.colCount)}
           </span>
         </div>
       ) : null}
@@ -1622,7 +1746,13 @@ function parseSpreadsheetInWorker(
     let worker: Worker
     try {
       if (typeof workerSrc === 'function') {
-        worker = workerSrc()
+        const created: unknown = workerSrc()
+        if (!isValidWorker(created)) {
+          throw new Error(
+            'Invalid spreadsheet "workerSrc" factory return value: expected a Worker object with postMessage() and terminate().'
+          )
+        }
+        worker = created
       } else {
         const trimmed = workerSrc.trim()
         if (trimmed.length === 0 || UNSAFE_WORKER_SCHEME_RE.test(trimmed)) {
@@ -1633,7 +1763,7 @@ function parseSpreadsheetInWorker(
         worker = new Worker(trimmed, { type: 'module' })
       }
     } catch (err: unknown) {
-      // Why: Convert Worker construction failures (e.g. invalid URL or CSP block) into rejected promise for error state.
+      // Why: Convert Worker construction failures (e.g. invalid URL, invalid factory return, or CSP block) into rejected promise for error state.
       reject(err instanceof Error ? err : new Error(String(err)))
       return
     }
@@ -1681,22 +1811,43 @@ function parseSpreadsheetInWorker(
       reject(new Error('Spreadsheet parser Web Worker message deserialization failed.'))
     }
 
-    signal.addEventListener('abort', onAbort, { once: true })
-    worker.addEventListener('message', onMessage)
-    worker.addEventListener('error', onError)
-    worker.addEventListener('messageerror', onMessageError)
+    try {
+      signal.addEventListener('abort', onAbort, { once: true })
+      worker.addEventListener('message', onMessage)
+      worker.addEventListener('error', onError)
+      worker.addEventListener('messageerror', onMessageError)
 
-    // Always copy binary buffer before transferring so caller's ArrayBuffer is never neutered.
-    const bufferCopy = copyToArrayBuffer(bytes)
-    const request: SpreadsheetWorkerRequest = {
-      id: requestId,
-      type: 'parse',
-      format,
-      buffer: bufferCopy,
-      options
+      // Always copy binary buffer before transferring so caller's ArrayBuffer is never neutered.
+      const bufferCopy = copyToArrayBuffer(bytes)
+      const request: SpreadsheetWorkerRequest = {
+        id: requestId,
+        type: 'parse',
+        format,
+        buffer: bufferCopy,
+        options
+      }
+      worker.postMessage(request, [bufferCopy])
+    } catch (err: unknown) {
+      // Why: Ensure worker listeners and instance are cleaned up if dispatch fails synchronously.
+      cleanup()
+      reject(err instanceof Error ? err : new Error(String(err)))
     }
-    worker.postMessage(request, [bufferCopy])
   })
+}
+
+function isValidWorker(value: unknown): value is Worker {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'postMessage' in value &&
+    typeof value.postMessage === 'function' &&
+    'terminate' in value &&
+    typeof value.terminate === 'function' &&
+    'addEventListener' in value &&
+    typeof value.addEventListener === 'function' &&
+    'removeEventListener' in value &&
+    typeof value.removeEventListener === 'function'
+  )
 }
 
 function collectSheetFindHits(
@@ -1880,6 +2031,7 @@ interface SpreadsheetFormulaBarProps {
   readonly cellRef: string
   readonly value: string
   readonly copiedNotice: CopiedNotice
+  readonly sheetLabels: SpreadsheetViewerLabels
   readonly unstyled: boolean
 }
 
@@ -1887,6 +2039,7 @@ function SpreadsheetFormulaBar({
   cellRef,
   value,
   copiedNotice,
+  sheetLabels,
   unstyled
 }: SpreadsheetFormulaBarProps): ReactNode {
   const tokens = useMemo(() => (value.startsWith('=') ? tokenizeFormula(value) : null), [value])
@@ -1894,13 +2047,13 @@ function SpreadsheetFormulaBar({
   return (
     <div
       role="region"
-      aria-label="Formula bar"
+      aria-label={sheetLabels.formulaBar}
       data-slot="spreadsheet-formula-bar"
       className={cx(!unstyled && 'kumi-spreadsheet-formula-bar') || undefined}
     >
       <span
         data-slot="spreadsheet-active-ref"
-        aria-label="Active cell"
+        aria-label={sheetLabels.activeCell}
         title={cellRef}
         className={cx(!unstyled && 'kumi-spreadsheet-formula-ref') || undefined}
       >
@@ -1940,10 +2093,84 @@ function SpreadsheetFormulaBar({
           className={cx(!unstyled && 'kumi-spreadsheet-formula-copied') || undefined}
         >
           {copiedNotice === 'truncated'
-            ? `Copied first ${MAX_COPY_CELLS.toLocaleString('en-US')} cells`
-            : 'Copied'}
+            ? sheetLabels.copiedTruncated(MAX_COPY_CELLS)
+            : sheetLabels.copied}
         </span>
       ) : null}
     </div>
   )
+}
+
+function extractSpreadsheetLabels(
+  labels?: Partial<FileViewerLabels & SpreadsheetViewerLabels>
+): Partial<SpreadsheetViewerLabels> | undefined {
+  if (!labels) return undefined
+  const extracted: {
+    emptySheet?: string
+    selectAll?: string
+    worksheets?: string
+    formulaBar?: string
+    activeCell?: string
+    copied?: string
+    copiedTruncated?: (maxCells: number) => string
+    selectionSum?: (formattedSum: string) => string
+    sheetStats?: (rowCount: number, colCount: number) => string
+  } = {}
+  let hasAny = false
+  if (labels.emptySheet !== undefined) {
+    extracted.emptySheet = labels.emptySheet
+    hasAny = true
+  }
+  if (labels.selectAll !== undefined) {
+    extracted.selectAll = labels.selectAll
+    hasAny = true
+  }
+  if (labels.worksheets !== undefined) {
+    extracted.worksheets = labels.worksheets
+    hasAny = true
+  }
+  if (labels.formulaBar !== undefined) {
+    extracted.formulaBar = labels.formulaBar
+    hasAny = true
+  }
+  if (labels.activeCell !== undefined) {
+    extracted.activeCell = labels.activeCell
+    hasAny = true
+  }
+  if (labels.copied !== undefined) {
+    extracted.copied = labels.copied
+    hasAny = true
+  }
+  if (labels.copiedTruncated !== undefined) {
+    extracted.copiedTruncated = labels.copiedTruncated
+    hasAny = true
+  }
+  if (labels.selectionSum !== undefined) {
+    extracted.selectionSum = labels.selectionSum
+    hasAny = true
+  }
+  if (labels.sheetStats !== undefined) {
+    extracted.sheetStats = labels.sheetStats
+    hasAny = true
+  }
+  return hasAny ? extracted : undefined
+}
+
+function mergeSpreadsheetLabels(
+  overrides?: Partial<SpreadsheetViewerLabels>
+): SpreadsheetViewerLabels {
+  if (!overrides) {
+    return DEFAULT_SPREADSHEET_VIEWER_LABELS
+  }
+  return {
+    emptySheet: overrides.emptySheet ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.emptySheet,
+    selectAll: overrides.selectAll ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.selectAll,
+    worksheets: overrides.worksheets ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.worksheets,
+    formulaBar: overrides.formulaBar ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.formulaBar,
+    activeCell: overrides.activeCell ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.activeCell,
+    copied: overrides.copied ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.copied,
+    copiedTruncated: overrides.copiedTruncated ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.copiedTruncated,
+    selectionSum: overrides.selectionSum ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.selectionSum,
+    sheetStats: overrides.sheetStats ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.sheetStats
+  }
 }

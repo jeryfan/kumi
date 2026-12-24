@@ -105,10 +105,10 @@ export function ViewerFindBar({
         onKeyDown={handleInputKeyDown}
       />
 
-      <TooltipAdapter label="Match case" unstyled={unstyled}>
+      <TooltipAdapter label={labels.findMatchCase ?? 'Match case'} unstyled={unstyled}>
         <button
           type="button"
-          aria-label="Match case"
+          aria-label={labels.findMatchCase ?? 'Match case'}
           aria-pressed={caseSensitive}
           data-active={caseSensitive ? '' : undefined}
           className={cx(!unstyled && 'kumi-viewer-findbar-toggle') || undefined}

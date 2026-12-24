@@ -1,5 +1,8 @@
-// Unit tests for MermaidViewer: strict securityLevel, serial render queue, useId cleaning, and SVG XSS sanitization.
+// Unit tests for MermaidViewer: strict securityLevel, serial render queue, useId cleaning, Kumi theme bridging, and SVG XSS sanitization.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
@@ -15,16 +18,19 @@ vi.mock('mermaid', () => ({
 }))
 
 import {
+  DEFAULT_MERMAID_VIEWER_LABELS,
   MermaidViewer,
   mermaidViewerPlugin,
   sanitizeMermaidId,
-  sanitizeMermaidSvg
+  sanitizeMermaidSvg,
+  type MermaidViewMode
 } from './index.js'
 
 afterEach(() => {
   cleanup()
   initializeMock.mockReset()
   renderMock.mockReset()
+  vi.restoreAllMocks()
 })
 
 describe('sanitizeMermaidId', () => {
@@ -173,6 +179,145 @@ describe('sanitizeMermaidSvg', () => {
     expect(withVoidInForeignObject.toLowerCase()).not.toContain('<meta')
     expect(withVoidInForeignObject.toLowerCase()).not.toContain('<link')
     expect(withVoidInForeignObject).toContain('<span>Preserved</span>')
+  })
+
+  it('blocks @layer, @property, and @counter-style at-rules (including nested blocks and hex escapes) and drops unscoped brace-less trailing CSS', () => {
+    const dangerousAtRules = sanitizeMermaidSvg(
+      [
+        '<svg><style>',
+        '@layer reset, base;',
+        '@layer base { body { display: none; } }',
+        '@\\6cayer obfuscated { .leak { color: red; } }',
+        '@property --kumi-surface { syntax: "*"; inherits: true; initial-value: red; }',
+        '@counter-style spoof { system: cyclic; symbols: "X"; }',
+        '.node { fill: #2563eb; }',
+        '</style><rect class="node" /></svg>'
+      ].join('\n'),
+      { scopeSelector: '[data-mermaid-scope="sec1"]' }
+    )
+
+    const lower = dangerousAtRules.toLowerCase()
+    expect(lower).not.toContain('@layer')
+    expect(lower).not.toContain('@property')
+    expect(lower).not.toContain('@counter-style')
+    expect(lower).not.toContain('display: none')
+    expect(lower).not.toContain('--kumi-surface')
+    expect(lower).not.toContain('spoof')
+    expect(dangerousAtRules).toContain('[data-mermaid-scope="sec1"] .node { fill: #2563eb; }')
+
+    const trailingAndLeading = sanitizeMermaidSvg(
+      [
+        '<svg><style>',
+        '@unknown-statement foo;',
+        '} body { opacity: 0; }',
+        '.safe { stroke: #111; }',
+        '@media screen { trailing-without-braces }',
+        '@unscoped-trailing-rule bar;',
+        'dangling-selector',
+        '</style></svg>'
+      ].join('\n'),
+      { scopeSelector: '[data-mermaid-scope="sec2"]' }
+    )
+
+    expect(trailingAndLeading).not.toContain('@unknown-statement')
+    expect(trailingAndLeading).not.toContain('@unscoped-trailing-rule')
+    expect(trailingAndLeading).not.toContain('dangling-selector')
+    expect(trailingAndLeading).not.toContain('trailing-without-braces')
+    expect(trailingAndLeading).not.toContain('@media')
+    expect(trailingAndLeading).toContain('[data-mermaid-scope="sec2"] body { opacity: 0; }')
+    expect(trailingAndLeading).toContain('[data-mermaid-scope="sec2"] .safe { stroke: #111; }')
+  })
+
+  it('enforces a strict safe attribute allowlist across SVG and <foreignObject>, blocking network/scripting attributes like background, poster, src, srcset, and action', () => {
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" preserveAspectRatio="xMidYMid meet" role="img" aria-roledescription="flowchart" data-id="root-1" poster="https://evil.example/p.png" src="https://evil.example/s.svg" background="https://evil.example/bg.png">',
+      '<g transform="translate(10, 10)" action="https://evil.example/post" formaction="https://evil.example/form" srcset="https://evil.example/2x.png 2x" ping="https://evil.example/ping" data="https://evil.example/obj">',
+      '<path d="M0 0 L10 10" stroke="#111" stroke-dasharray="4 2" marker-end="url(#arrow)" onanimationstart="alert(1)" />',
+      '<foreignObject x="0" y="0" width="120" height="60" xlink:href="https://evil.example/fo">',
+      '<table xmlns="http://www.w3.org/1999/xhtml" background="https://evil.example/leak.png" class="tbl" dir="ltr" lang="en">',
+      '<tbody><tr background="https://evil.example/tr.png">',
+      '<td background="https://evil.example/td.png" poster="https://evil.example/td-poster.png" src="https://evil.example/td.png" srcset="https://evil.example/td2x.png 2x" action="https://evil.example/act" formaction="https://evil.example/fa" href="javascript:alert(1)" colspan="2" rowspan="1" align="center" valign="middle" width="100" height="30" title="Cell Title" role="cell" aria-label="Cell A" data-cell="a1" style="color: #141518; background: url(https://evil.example/css-leak.png)">Safe Cell</td>',
+      '</tr></tbody></table>',
+      '<div xmlns="https://evil.example/bad-ns" tabindex="0" contenteditable="true" id="lbl-1">Label</div>',
+      '</foreignObject>',
+      '</g>',
+      '</svg>'
+    ].join('')
+
+    const clean = sanitizeMermaidSvg(svg)
+    const lower = clean.toLowerCase()
+
+    expect(lower).not.toContain('evil.example')
+    expect(lower).not.toContain('background=')
+    expect(lower).not.toContain('poster=')
+    expect(lower).not.toContain('src=')
+    expect(lower).not.toContain('srcset=')
+    expect(lower).not.toContain('action=')
+    expect(lower).not.toContain('formaction=')
+    expect(lower).not.toContain('ping=')
+    expect(lower).not.toContain(' data=')
+    expect(lower).not.toContain('href=')
+    expect(lower).not.toContain('onanimationstart')
+    expect(lower).not.toContain('tabindex=')
+    expect(lower).not.toContain('contenteditable=')
+
+    // Valid SVG and foreignObject HTML attributes remain intact.
+    expect(clean).toContain('xmlns="http://www.w3.org/2000/svg"')
+    expect(clean).toContain('viewBox="0 0 200 100"')
+    expect(clean).toContain('preserveAspectRatio="xMidYMid meet"')
+    expect(clean).toContain('aria-roledescription="flowchart"')
+    expect(clean).toContain('data-id="root-1"')
+    expect(clean).toContain('transform="translate(10, 10)"')
+    expect(clean).toContain('stroke-dasharray="4 2"')
+    expect(clean).toContain('marker-end="url(#arrow)"')
+    expect(clean).toContain('xmlns="http://www.w3.org/1999/xhtml"')
+    expect(clean).toContain('colspan="2"')
+    expect(clean).toContain('rowspan="1"')
+    expect(clean).toContain('align="center"')
+    expect(clean).toContain('valign="middle"')
+    expect(clean).toContain('title="Cell Title"')
+    expect(clean).toContain('role="cell"')
+    expect(clean).toContain('aria-label="Cell A"')
+    expect(clean).toContain('data-cell="a1"')
+    expect(clean).toContain('style="color: #141518; background: none"')
+    expect(clean).toContain('id="lbl-1"')
+    expect(clean).toContain('Safe Cell')
+  })
+
+  it('tracks SVG and foreignObject tag stacks separately, dropping unmatched </svg>, </foreignObject>, and breakout closing tags', () => {
+    const leadingBreakout = sanitizeMermaidSvg(
+      '</svg><script>alert(1)</script><svg><text>Safe A</text></svg></svg><script>alert(2)</script>'
+    )
+    expect(leadingBreakout).toBe('<svg><text>Safe A</text></svg>')
+
+    const foreignObjectBreakout = sanitizeMermaidSvg(
+      '<svg><foreignObject width="100" height="40"><div></svg><script>alert(3)</script><div class="empty" /><span>Inside FO</span></div></foreignObject></foreignObject><text>After FO</text></svg>'
+    )
+    expect(foreignObjectBreakout.toLowerCase()).not.toContain('<script')
+    expect(foreignObjectBreakout).toBe(
+      '<svg><foreignObject width="100" height="40"><div><div class="empty"></div><span>Inside FO</span></div></foreignObject><text>After FO</text></svg>'
+    )
+
+    const unmatchedForeignAndNested = sanitizeMermaidSvg(
+      '<svg></foreignObject><g><text>Open</svg><foreignObject><div>Outside</div></foreignObject>'
+    )
+    expect(unmatchedForeignAndNested).toBe('<svg><g><text>Open</text></g></svg>Outside')
+  })
+
+  it('sanitizes large inputs with thousands of <script>/<style> blocks and url() calls in linear O(N) time', () => {
+    const repeatedScripts = '<script>alert(1)</script>'.repeat(4000)
+    const repeatedStyles = '<style>.a { fill: url(#grad); }</style>'.repeat(1000)
+    const largeCss = `<style>${'.n{fill:url(#g);stroke:url(https://evil.example/x)}'.repeat(1500)}</style>`
+    const hugeSvg = `<svg>${repeatedScripts}${repeatedStyles}${largeCss}<text>Done</text></svg>`
+
+    const startMs = performance.now()
+    const clean = sanitizeMermaidSvg(hugeSvg, { scopeSelector: '[data-mermaid-scope="perf"]' })
+    const elapsedMs = performance.now() - startMs
+
+    expect(clean.toLowerCase()).not.toContain('<script')
+    expect(clean.toLowerCase()).not.toContain('evil.example')
+    expect(clean).toContain('<text>Done</text>')
+    expect(elapsedMs).toBeLessThan(1500)
   })
 })
 
@@ -351,5 +496,299 @@ describe('MermaidViewer serial render queue and integration', () => {
     expect(await screen.findByText(/Syntax error in diagram/)).toBeTruthy()
     expect(initializedThemes).toEqual(['dark'])
     expect(document.querySelector('[id^="dkumi-mermaid-"]')).toBeNull()
+  })
+
+  it('bridges Kumi computed CSS tokens into Mermaid base themeVariables in auto mode (light, dark, and live token updates) while keeping explicit themes untouched', async () => {
+    const initCalls: Array<{
+      readonly theme?: string
+      readonly themeVariables?: Readonly<Record<string, unknown>>
+    }> = []
+    initializeMock.mockImplementation(
+      (cfg: {
+        readonly theme?: string
+        readonly themeVariables?: Readonly<Record<string, unknown>>
+      }) => {
+        initCalls.push(cfg)
+      }
+    )
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 240 120"><text>Themed Diagram</text></svg>'
+    })
+
+    const activeTokens: Record<string, string> = {
+      '--kumi-surface': '#fdfefd',
+      '--kumi-surface-subtle': '#eaf2ee',
+      '--kumi-border-strong': 'rgba(52, 85, 106, 0.19)',
+      '--kumi-fg': '#17232b',
+      '--kumi-fg-muted': '#586d78',
+      '--kumi-ring': '#4b718a',
+      '--kumi-font-sans': 'Inter, sans-serif'
+    }
+
+    const originalGetComputedStyle = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((elt, pseudoElt) => {
+      const base = originalGetComputedStyle(elt, pseudoElt)
+      return new Proxy(base, {
+        get(target, prop, receiver) {
+          if (prop === 'getPropertyValue') {
+            return (name: string) => activeTokens[name] ?? target.getPropertyValue(name)
+          }
+          const value = Reflect.get(target, prop, receiver)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+      })
+    })
+
+    const { container, rerender } = render(
+      <KumiProvider data-theme="light">
+        <MermaidViewer
+          source={{ kind: 'text', text: 'flowchart LR\n  A --> B' }}
+          name="theme.mmd"
+        />
+      </KumiProvider>
+    )
+
+    expect(await screen.findByText('Themed Diagram')).toBeTruthy()
+    expect(initCalls).toHaveLength(1)
+    expect(initCalls[0]?.theme).toBe('base')
+    expect(initCalls[0]?.themeVariables).toMatchObject({
+      darkMode: false,
+      background: '#fdfefd',
+      mainBkg: '#eaf2ee',
+      primaryColor: '#eaf2ee',
+      primaryTextColor: '#17232b',
+      primaryBorderColor: 'rgba(52, 85, 106, 0.19)',
+      secondaryBorderColor: '#4b718a',
+      lineColor: '#586d78',
+      defaultLinkColor: '#4b718a',
+      fontFamily: 'Inter, sans-serif'
+    })
+
+    // Updating Kumi CSS tokens + dark scope re-renders Mermaid with dark bridged themeVariables.
+    activeTokens['--kumi-surface'] = '#131b1f'
+    activeTokens['--kumi-surface-subtle'] = '#1a242a'
+    activeTokens['--kumi-fg'] = '#eaf2f4'
+    activeTokens['--kumi-ring'] = '#8bbcc4'
+
+    const providerEl = container.querySelector('[data-theme="light"]') as HTMLElement
+    act(() => {
+      providerEl.setAttribute('data-theme', 'dark')
+      providerEl.setAttribute('style', '--kumi-surface: #131b1f;')
+    })
+
+    await waitFor(() => {
+      expect(initCalls.length).toBeGreaterThanOrEqual(2)
+    })
+    const darkCall = initCalls.at(-1)
+    expect(darkCall?.theme).toBe('base')
+    expect(darkCall?.themeVariables).toMatchObject({
+      darkMode: true,
+      background: '#131b1f',
+      primaryColor: '#1a242a',
+      primaryTextColor: '#eaf2f4',
+      defaultLinkColor: '#8bbcc4'
+    })
+
+    // Explicit non-auto theme skips bridged themeVariables.
+    rerender(
+      <KumiProvider data-theme="dark">
+        <MermaidViewer
+          theme="forest"
+          source={{ kind: 'text', text: 'flowchart LR\n  A --> B' }}
+          name="theme.mmd"
+        />
+      </KumiProvider>
+    )
+
+    await waitFor(() => {
+      expect(initCalls.at(-1)?.theme).toBe('forest')
+    })
+    expect(initCalls.at(-1)?.themeVariables).toBeUndefined()
+  })
+
+  it('supports controlled viewMode + onViewModeChange without re-rendering Mermaid, plus uncontrolled defaultViewMode', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 200 100"><text>Controlled Diagram</text></svg>'
+    })
+
+    const onModeSpy = vi.fn()
+    const stableSource = { kind: 'text' as const, text: 'flowchart TD\n  Start --> Finish' }
+
+    function ControlledHarness() {
+      const [mode, setMode] = useState<MermaidViewMode>('rendered')
+      return (
+        <MermaidViewer
+          source={stableSource}
+          viewMode={mode}
+          onViewModeChange={(next) => {
+            onModeSpy(next)
+            setMode(next)
+          }}
+        />
+      )
+    }
+
+    render(<ControlledHarness />)
+    expect(await screen.findByText('Controlled Diagram')).toBeTruthy()
+    const renderCallsAfterMount = renderMock.mock.calls.length
+
+    fireEvent.click(screen.getByRole('button', { name: DEFAULT_MERMAID_VIEWER_LABELS.showSource }))
+    expect(onModeSpy).toHaveBeenCalledWith('source')
+    expect(screen.getByText(/Start --> Finish/)).toBeTruthy()
+    expect(renderMock.mock.calls.length).toBe(renderCallsAfterMount)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: DEFAULT_MERMAID_VIEWER_LABELS.showRendered })
+    )
+    expect(onModeSpy).toHaveBeenCalledWith('rendered')
+    expect(screen.getByText('Controlled Diagram')).toBeTruthy()
+    expect(renderMock.mock.calls.length).toBe(renderCallsAfterMount)
+
+    cleanup()
+
+    const uncontrolledSpy = vi.fn()
+    render(
+      <MermaidViewer
+        source={stableSource}
+        defaultViewMode="source"
+        onViewModeChange={uncontrolledSpy}
+      />
+    )
+    expect(await screen.findByText(/Start --> Finish/)).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', { name: DEFAULT_MERMAID_VIEWER_LABELS.showRendered })
+    )
+    expect(uncontrolledSpy).toHaveBeenCalledWith('rendered')
+    expect(await screen.findByText('Controlled Diagram')).toBeTruthy()
+  })
+
+  it('wires custom MermaidViewerLabels and FileViewerLabels across toolbar, regions, and empty-source error state', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 180 90"><text>Labeled Graph</text></svg>'
+    })
+
+    const customLabels = {
+      showSource: 'View source code',
+      showRendered: 'View rendered graph',
+      diagram: 'Architecture diagram',
+      source: 'Architecture source',
+      emptySource: 'Nothing to render here.',
+      fullscreen: 'Expand diagram'
+    } as const
+
+    render(
+      <MermaidViewer source={{ kind: 'text', text: 'graph LR; X-->Y;' }} labels={customLabels} />
+    )
+
+    expect(await screen.findByText('Labeled Graph')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Architecture diagram' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Expand diagram' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View source code' }))
+    expect(screen.getByRole('region', { name: 'Architecture source' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'View rendered graph' })).toBeTruthy()
+
+    cleanup()
+
+    render(<MermaidViewer source={{ kind: 'text', text: '   ' }} labels={customLabels} />)
+    expect(await screen.findByText('Nothing to render here.')).toBeTruthy()
+  })
+
+  it('renders sleek embedded toolbar root contract preserving className/classNames, supports unstyled mode, and includes reduced-motion CSS', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 320 160"><text>Embedded Flow</text></svg>'
+    })
+
+    const { container } = render(
+      <MermaidViewer
+        source={{ kind: 'text', text: 'flowchart LR\n  A --> B' }}
+        toolbar="embedded"
+        className="host-mermaid"
+        classNames={{ root: 'slot-root', toolbar: 'slot-toolbar' }}
+      />
+    )
+
+    expect(await screen.findByText('Embedded Flow')).toBeTruthy()
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+    expect(root.classList.contains('kumi-viewer')).toBe(true)
+    expect(root.classList.contains('kumi-mermaid-root')).toBe(true)
+    expect(root.classList.contains('host-mermaid')).toBe(true)
+    expect(root.classList.contains('slot-root')).toBe(true)
+
+    const toolbar = container.querySelector('[data-slot="toolbar"]') as HTMLElement
+    expect(toolbar.getAttribute('data-variant')).toBe('embedded')
+    expect(toolbar.classList.contains('slot-toolbar')).toBe(true)
+
+    // Embedded toolbar controls (zoom, source toggle, fullscreen) remain fully clickable and accessible.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(container.querySelector('[data-slot="zoom-level"]')?.textContent).toBe('125%')
+    fireEvent.click(screen.getByRole('button', { name: DEFAULT_MERMAID_VIEWER_LABELS.showSource }))
+    expect(screen.getByText(/flowchart LR/)).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', { name: DEFAULT_MERMAID_VIEWER_LABELS.showRendered })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    expect(await screen.findByRole('button', { name: 'Exit fullscreen' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }))
+
+    cleanup()
+
+    const headless = render(
+      <MermaidViewer
+        source={{ kind: 'text', text: 'flowchart LR\n  A --> B' }}
+        toolbar="embedded"
+        unstyled
+        className="headless-mermaid"
+      />
+    )
+    expect(await screen.findByText('Embedded Flow')).toBeTruthy()
+    const headlessRoot = headless.container.querySelector('[data-slot="root"]') as HTMLElement
+    expect(headlessRoot.classList.contains('headless-mermaid')).toBe(true)
+    expect(headlessRoot.getAttribute('data-kumi-scope')).toBeNull()
+    const anyKumiClass = Array.from(headless.container.querySelectorAll('*')).some((el) =>
+      Array.from(el.classList).some((cls) => cls.startsWith('kumi-'))
+    )
+    expect(anyKumiClass).toBe(false)
+
+    const css = readFileSync(resolvePath(import.meta.dirname, './mermaid.css'), 'utf8')
+    const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(cssWithoutComments).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(cssWithoutComments).toContain(
+      ".kumi-mermaid-root > .kumi-viewer-toolbar[data-variant='embedded']"
+    )
+    expect(cssWithoutComments).not.toContain('!important')
+  })
+
+  it('forwards custom labels and controlled viewMode options through mermaidViewerPlugin()', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 180 90"><text>Plugin Diagram</text></svg>'
+    })
+
+    const onModeChange = vi.fn()
+    const registry = createViewerRegistry().use(
+      mermaidViewerPlugin({
+        defaultViewMode: 'source',
+        onViewModeChange: onModeChange,
+        labels: {
+          showRendered: 'Back to visual',
+          source: 'Raw Mermaid DSL'
+        }
+      })
+    )
+
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'plugin.mmd',
+          source: { kind: 'text', text: 'graph TD\n  P1 --> P2' }
+        }}
+      />
+    )
+
+    expect(await screen.findByRole('region', { name: 'Raw Mermaid DSL' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to visual' }))
+    expect(onModeChange).toHaveBeenCalledWith('rendered')
+    expect(await screen.findByText('Plugin Diagram')).toBeTruthy()
   })
 })

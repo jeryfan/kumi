@@ -53,6 +53,8 @@ export interface RulerTick {
 
 export const DEFAULT_TRACE_LABELS: TraceLabels = {
   region: 'Execution trace viewer',
+  toolbarLabel: 'Trace viewer controls',
+  filterGroupLabel: 'Filter spans by status',
   searchPlaceholder: 'Filter spans…',
   searchLabel: 'Filter spans',
   clearSearch: 'Clear span filter',
@@ -84,6 +86,8 @@ export const DEFAULT_TRACE_LABELS: TraceLabels = {
   detailAttributes: 'Attributes',
   detailInput: 'Input',
   detailOutput: 'Output',
+  detailCopyPayload: 'Copy payload',
+  detailCopiedPayload: 'Copied payload',
   detailNoAttributes: 'No span attributes recorded.',
   detailNoPayload: 'No input or output payload recorded.',
   detailNoEvents: 'No events recorded on this span.',
@@ -92,6 +96,7 @@ export const DEFAULT_TRACE_LABELS: TraceLabels = {
   clearFilters: 'Clear filters',
   spansSummary: (count) => `${count} ${count === 1 ? 'span' : 'spans'}`,
   errorsSummary: (count) => `${count} ${count === 1 ? 'error' : 'errors'}`,
+  tokensSummary: (formatted) => `${formatted} tok`,
   criticalBadge: 'Critical',
   formatStatus: (status: TraceSpanStatus) => status,
   formatKind: (kind: TraceSpanKind) => kind

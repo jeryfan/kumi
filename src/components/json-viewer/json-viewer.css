@@ -29,6 +29,7 @@
 
     container-type: inline-size;
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -390,40 +391,6 @@
     line-height: 1.45;
   }
 
-  @supports not selector(::-webkit-scrollbar) {
-    .kumi-json-scroll,
-    .kumi-json-raw {
-      scrollbar-width: thin;
-      scrollbar-color: var(--kumi-border-strong) transparent;
-    }
-  }
-
-  .kumi-json-scroll::-webkit-scrollbar,
-  .kumi-json-raw::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .kumi-json-scroll::-webkit-scrollbar-button,
-  .kumi-json-raw::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .kumi-json-scroll::-webkit-scrollbar-thumb,
-  .kumi-json-raw::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background-color: var(--kumi-border-strong);
-  }
-
-  .kumi-json-scroll::-webkit-scrollbar-track,
-  .kumi-json-scroll::-webkit-scrollbar-corner,
-  .kumi-json-raw::-webkit-scrollbar-track,
-  .kumi-json-raw::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-
   /* Interactive Tree Rows */
   .kumi-json-tree {
     padding: 8px 6px 12px;
@@ -442,7 +409,6 @@
     border-radius: var(--kumi-radius-sm);
     background-color: var(--_kumi-json-row-bg);
     cursor: default;
-    outline: none;
     transition: background-color 80ms ease;
   }
 
@@ -462,7 +428,18 @@
     --_kumi-json-row-bg: var(--_kumi-json-row-active-match);
   }
 
-  .kumi-json-row:focus-visible {
+  .kumi-json-treeitem {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+    border-radius: var(--kumi-radius-sm);
+    cursor: default;
+    outline: none;
+  }
+
+  .kumi-json-treeitem:focus-visible {
     box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
@@ -715,7 +692,7 @@
     flex-shrink: 0;
   }
 
-  @container (max-width: 380px) {
+  @container (max-width: 480px) {
     .kumi-json-tree {
       min-width: 0;
     }
@@ -724,6 +701,10 @@
       position: relative;
       align-items: flex-start;
       padding-inline-end: 46px;
+    }
+
+    .kumi-json-treeitem {
+      align-items: flex-start;
     }
 
     .kumi-json-chevron-slot {
@@ -752,6 +733,14 @@
       margin-inline-start: 0;
       padding-inline: 3px;
       box-shadow: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kumi-json-treeitem:focus-visible,
+    .kumi-json-search-input:focus {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
 

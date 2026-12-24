@@ -9,6 +9,7 @@ import {
   Copy
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { copyTextToClipboard } from '../../adapters/index.js'
 import {
   isAbortError,
   matchesResource,
@@ -23,7 +24,7 @@ import {
 } from '../viewer/index.js'
 import { JsonViewer } from './JsonViewer.js'
 import { collectDefaultExpandedPaths, parseJsonTextSafe, serializeJsonSafely } from './jsonUtils.js'
-import type { JsonViewMode } from './types.js'
+import { DEFAULT_JSON_VIEWER_LABELS, type JsonViewerLabels, type JsonViewMode } from './types.js'
 
 const JSON_EXTENSIONS = ['json'] as const
 const JSON_MIMES = ['application/json', 'text/json'] as const
@@ -36,6 +37,7 @@ export interface JsonViewerPluginOptions {
   readonly defaultViewMode?: JsonViewMode
   readonly defaultSortKeys?: boolean
   readonly maxNodes?: number
+  readonly labels?: Partial<JsonViewerLabels>
 }
 
 /**
@@ -78,6 +80,13 @@ function JsonFileDocument({
   const { resource, resolvedSource, findQuery, findCaseSensitive, unstyled } = context
   const defaultExpandDepth = options.defaultExpandDepth ?? 3
   const maxNodes = options.maxNodes ?? 8000
+  const labels = useMemo<JsonViewerLabels>(
+    () => ({
+      ...DEFAULT_JSON_VIEWER_LABELS,
+      ...options.labels
+    }),
+    [options.labels]
+  )
 
   const [loaded, setLoaded] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
@@ -146,22 +155,14 @@ function JsonFileDocument({
   const handleCopyAll = useCallback(() => {
     if (!parsed?.ok) return
     const text = serializeJsonSafely(parsed.value, sortKeys, 2)
-    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
-      return
-    }
-    void navigator.clipboard.writeText(text).then(
-      () => {
-        if (!mountedRef.current) return
-        setCopied(true)
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = setTimeout(() => {
-          if (mountedRef.current) setCopied(false)
-        }, 1500)
-      },
-      () => {
-        // Why: Ignore denied clipboard permission without showing fake Copied confirmation.
-      }
-    )
+    void copyTextToClipboard(text).then((ok) => {
+      if (!mountedRef.current || !ok) return
+      setCopied(true)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setCopied(false)
+      }, 1500)
+    })
   }, [parsed, sortKeys])
 
   const handleExpandAll = useCallback(() => {
@@ -177,10 +178,14 @@ function JsonFileDocument({
 
   const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(() => {
     if (!isReady || !isValidJson) return []
+    const rawActionLabel =
+      options.labels?.rawViewAction ?? options.labels?.rawView ?? labels.rawViewAction
+    const treeActionLabel =
+      options.labels?.treeViewAction ?? options.labels?.treeView ?? labels.treeViewAction
     const actions: ViewerToolbarAction[] = [
       {
         id: 'json-mode',
-        label: viewMode === 'tree' ? 'Raw JSON' : 'Tree view',
+        label: viewMode === 'tree' ? rawActionLabel : treeActionLabel,
         icon: viewMode === 'tree' ? <Code2 size={14} /> : <Braces size={14} />,
         active: viewMode === 'raw',
         onSelect: () => setViewMode((m) => (m === 'tree' ? 'raw' : 'tree'))
@@ -190,13 +195,13 @@ function JsonFileDocument({
       actions.push(
         {
           id: 'json-expand',
-          label: 'Expand all',
+          label: labels.expandAll,
           icon: <ChevronsUpDown size={14} />,
           onSelect: handleExpandAll
         },
         {
           id: 'json-collapse',
-          label: 'Collapse all',
+          label: labels.collapseAll,
           icon: <ChevronsDownUp size={14} />,
           onSelect: handleCollapseAll
         }
@@ -205,14 +210,14 @@ function JsonFileDocument({
     actions.push(
       {
         id: 'json-sort',
-        label: 'Sort keys alphabetically',
+        label: labels.sortKeys,
         icon: <ArrowDownAZ size={14} />,
         active: sortKeys,
         onSelect: () => setSortKeys((s) => !s)
       },
       {
         id: 'json-copy',
-        label: copied ? 'Copied JSON' : 'Copy JSON',
+        label: copied ? labels.copiedJson : labels.copyJson,
         icon: copied ? <Check size={14} /> : <Copy size={14} />,
         onSelect: handleCopyAll
       }
@@ -225,6 +230,8 @@ function JsonFileDocument({
     handleExpandAll,
     isReady,
     isValidJson,
+    labels,
+    options.labels,
     sortKeys,
     viewMode
   ])
@@ -245,7 +252,7 @@ function JsonFileDocument({
     () =>
       findQuery.trim().length > 0
         ? {
-            currentIndex: totalMatches > 0 ? matchIndex % totalMatches : 0,
+            currentIndex: totalMatches > 0 ? (matchIndex % totalMatches) + 1 : 0,
             totalMatches,
             onNext: handleNextMatch,
             onPrevious: handlePrevMatch
@@ -276,6 +283,7 @@ function JsonFileDocument({
       onActiveMatchIndexChange={setMatchIndex}
       onMatchCountChange={setTotalMatches}
       maxNodes={maxNodes}
+      labels={options.labels}
       unstyled={unstyled}
       aria-label={resource.name}
       className={unstyled ? undefined : 'kumi-json-embedded'}

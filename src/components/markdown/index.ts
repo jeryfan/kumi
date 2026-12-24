@@ -5,6 +5,7 @@ export {
   type MarkdownCodeBlockContext,
   type MarkdownViewerLabels,
   type MarkdownViewerOptions,
-  type MarkdownViewerProps
+  type MarkdownViewerProps,
+  type MarkdownViewMode
 } from './MarkdownViewer.js'
 export { markdownViewerPlugin, type MarkdownViewerPluginOptions } from './plugin.js'

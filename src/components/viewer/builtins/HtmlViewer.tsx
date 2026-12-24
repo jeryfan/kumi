@@ -34,7 +34,7 @@ const LINK_MESSAGE_TYPE = 'kumi:html-viewer:navigate'
 const LINK_BRIDGE_SCRIPT = `<script>(function(){document.addEventListener('click',function(e){var t=e.target;while(t&&t.nodeType===1){var tag=(t.localName||t.tagName||'').toLowerCase();if(tag==='a'||tag==='area'){var h=t.getAttribute('href')||t.getAttribute('xlink:href');if(h&&h.trim().charAt(0)!=='#'){e.preventDefault();window.parent.postMessage({type:'${LINK_MESSAGE_TYPE}',href:h},'*');}return;}t=t.parentElement;}},true);})();</script>`
 
 export function HtmlViewer({ context, options }: HtmlViewerProps): ReactNode {
-  const { resource, resolvedSource, onOpenResource, unstyled } = context
+  const { resource, resolvedSource, onOpenResource, labels, unstyled } = context
   const allowScripts = options?.allowScripts ?? false
   const onNavigate = options?.onNavigate
 
@@ -110,11 +110,14 @@ export function HtmlViewer({ context, options }: HtmlViewerProps): ReactNode {
     }
   }, [allowScripts, onNavigate, onOpenResource, viewMode])
 
+  const showRenderedHtmlLabel = labels.showRenderedHtml ?? 'Show rendered HTML'
+  const showHtmlSourceLabel = labels.showHtmlSource ?? 'Show HTML source'
+
   const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
     () => [
       {
         id: 'html-toggle-source',
-        label: viewMode === 'source' ? 'Show rendered HTML' : 'Show HTML source',
+        label: viewMode === 'source' ? showRenderedHtmlLabel : showHtmlSourceLabel,
         icon: viewMode === 'source' ? <Eye size={15} /> : <Code size={15} />,
         active: viewMode === 'source',
         onSelect: () => {
@@ -122,7 +125,7 @@ export function HtmlViewer({ context, options }: HtmlViewerProps): ReactNode {
         }
       }
     ],
-    [viewMode]
+    [showHtmlSourceLabel, showRenderedHtmlLabel, viewMode]
   )
 
   useViewerToolbarActions(toolbarActions)

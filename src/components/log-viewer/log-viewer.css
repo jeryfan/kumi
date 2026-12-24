@@ -24,6 +24,7 @@
     --_kumi-log-row-pad-y: 4px;
 
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -358,34 +359,6 @@
   .kumi-log[data-kumi-density='compact'] .kumi-log-viewport {
     font-size: 11px;
     line-height: 1.45;
-  }
-
-  @supports not selector(::-webkit-scrollbar) {
-    .kumi-log-viewport {
-      scrollbar-width: thin;
-      scrollbar-color: var(--kumi-border-strong) transparent;
-    }
-  }
-
-  .kumi-log-viewport::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .kumi-log-viewport::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .kumi-log-viewport::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background-color: var(--kumi-border-strong);
-  }
-
-  .kumi-log-viewport::-webkit-scrollbar-track,
-  .kumi-log-viewport::-webkit-scrollbar-corner {
-    background: transparent;
   }
 
   .kumi-log-canvas {
@@ -782,6 +755,14 @@
     font-size: 10px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-log-search-input:focus,
+    .kumi-log-row:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

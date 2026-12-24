@@ -36,7 +36,7 @@ export function MediaViewer({ context }: MediaViewerProps): ReactNode {
   const currentError = mediaError?.source === resolvedSource ? mediaError.error : undefined
   const metadata: MediaMetadata =
     metadataState?.source === resolvedSource ? metadataState.metadata : {}
-  useViewerStatus(currentError ? 'error' : 'ready', currentError)
+  useViewerStatus(currentError ? 'error' : mediaUrl ? 'ready' : 'loading', currentError)
 
   if (!mediaUrl || currentError) {
     return null

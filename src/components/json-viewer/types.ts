@@ -34,9 +34,12 @@ export type JsonViewerSlot = 'root' | 'toolbar' | 'searchInput' | 'tree' | 'row'
 
 export interface JsonViewerLabels {
   readonly viewerLabel: string
+  readonly toolbarLabel: string
   readonly viewModeGroupLabel: string
   readonly treeView: string
   readonly rawView: string
+  readonly treeViewAction: string
+  readonly rawViewAction: string
   readonly searchPlaceholder: string
   readonly clearSearch: string
   readonly matchCase: string
@@ -63,9 +66,12 @@ export interface JsonViewerLabels {
 
 export const DEFAULT_JSON_VIEWER_LABELS: JsonViewerLabels = {
   viewerLabel: 'JSON explorer',
+  toolbarLabel: 'JSON viewer controls',
   viewModeGroupLabel: 'JSON view mode',
   treeView: 'Tree',
   rawView: 'Raw',
+  treeViewAction: 'Tree view',
+  rawViewAction: 'Raw JSON',
   searchPlaceholder: 'Search keys or values…',
   clearSearch: 'Clear search',
   matchCase: 'Match case',

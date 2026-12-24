@@ -1,5 +1,6 @@
 // React 19 StrictMode-safe hook managing ObjectURLs for Blob/bytes/text viewer sources without revoking caller URLs.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { createManagedObjectUrl } from './source.js'
 import type { ViewerResolvedSource } from './types.js'
 
@@ -12,7 +13,8 @@ interface ManagedUrlState {
 /**
  * Resolves a displayable URL for a ViewerResolvedSource.
  * Returns caller-owned `kind: 'url'` strings synchronously without ever revoking them,
- * and creates/revokes kumi-owned ObjectURLs inside `useEffect` for React 19 StrictMode safety.
+ * and creates/revokes kumi-owned ObjectURLs inside `useIsomorphicLayoutEffect` so blob/bytes
+ * media renders without a 1-frame blank flash while staying React 19 StrictMode safe.
  */
 export function useManagedObjectUrl(
   source: ViewerResolvedSource | null,
@@ -20,7 +22,7 @@ export function useManagedObjectUrl(
 ): string | null {
   const [managed, setManaged] = useState<ManagedUrlState | null>(null)
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!source || source.kind === 'url') {
       setManaged(null)
       return

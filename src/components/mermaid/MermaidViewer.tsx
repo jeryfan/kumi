@@ -1,8 +1,18 @@
-// Mermaid diagram viewer with strict securityLevel, module-level serial render queue, React 19 useId sanitization, and SVG XSS sanitizer.
+// Mermaid diagram viewer with strict securityLevel, module-level serial render queue, React 19 useId sanitization, Kumi theme bridging, and SVG XSS sanitizer.
 import { Code, Eye } from 'lucide-react'
 import { initialize as initializeMermaid, render as renderMermaid } from 'mermaid'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { cx } from '../../utils/index.js'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import {
   createViewerRegistry,
   FileViewer,
@@ -13,6 +23,7 @@ import {
   useViewerStatus,
   useViewerToolbarActions,
   ZoomableStage,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -22,14 +33,46 @@ import {
 
 export type MermaidThemeOption = 'auto' | 'default' | 'dark' | 'forest' | 'neutral'
 
-export interface MermaidViewerOptions {
-  /** Diagram color theme; `'auto'` detects enclosing `[data-theme="dark"]` or `.dark` scope (defaults to `'auto'`). */
-  readonly theme?: MermaidThemeOption
-  /** Default display mode: rendered diagram or source code (defaults to `'rendered'`). */
-  readonly defaultViewMode?: 'rendered' | 'source'
+export type MermaidViewMode = 'rendered' | 'source'
+
+export interface MermaidViewerLabels {
+  /** Toolbar action label when in rendered mode to switch to Mermaid source view. */
+  readonly showSource: string
+  /** Toolbar action label when in source mode to switch back to rendered diagram view. */
+  readonly showRendered: string
+  /** Accessible region label for the rendered Mermaid diagram container. */
+  readonly diagram: string
+  /** Accessible region label for the raw Mermaid source code container. */
+  readonly source: string
+  /** Error message shown when Mermaid diagram source text is empty. */
+  readonly emptySource: string
 }
 
-export interface MermaidViewerProps extends StandaloneViewerProps, MermaidViewerOptions {}
+export const DEFAULT_MERMAID_VIEWER_LABELS: MermaidViewerLabels = {
+  showSource: 'Show Mermaid source',
+  showRendered: 'Show rendered diagram',
+  diagram: 'Mermaid diagram',
+  source: 'Mermaid source',
+  emptySource: 'Mermaid diagram source is empty.'
+}
+
+export interface MermaidViewerOptions {
+  /** Diagram color theme; `'auto'` detects enclosing `[data-theme="dark"]` or `.dark` scope and bridges Kumi CSS tokens (defaults to `'auto'`). */
+  readonly theme?: MermaidThemeOption
+  /** Controlled display mode: rendered diagram or raw Mermaid source. */
+  readonly viewMode?: MermaidViewMode
+  /** Default display mode when uncontrolled: rendered diagram or source code (defaults to `'rendered'`). */
+  readonly defaultViewMode?: MermaidViewMode
+  /** Callback invoked whenever the viewer switches between rendered and source views. */
+  readonly onViewModeChange?: (mode: MermaidViewMode) => void
+  /** Optional label overrides for Mermaid-specific controls, regions, and empty-source state. */
+  readonly labels?: Partial<MermaidViewerLabels>
+}
+
+export interface MermaidViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<MermaidViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & MermaidViewerLabels>
+}
 
 export interface MermaidDiagramProps {
   readonly context: ViewerRenderContext
@@ -53,8 +96,7 @@ function enqueueMermaidRender<T>(task: () => Promise<T>): Promise<T> {
  * Sanitizes React 19 `useId()` output (e.g. `«r0»`, `:r1:`) into a valid CSS-selector-safe `[a-zA-Z0-9_-]` ID.
  */
 export function sanitizeMermaidId(rawId: string): string {
-  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/^-+|-+$/g, '')
-  return `kumi-mermaid-${cleaned || 'diagram'}`
+  return sanitizeDomId('kumi-mermaid', rawId)
 }
 
 const SVG_VOID_DROP_TAGS = new Set(['base', 'meta', 'link', 'embed', 'frame'])
@@ -180,18 +222,34 @@ const SVG_FUNCIRI_ATTRS = new Set([
   'marker-end',
   'cursor'
 ])
+const DANGEROUS_CSS_AT_RULES = new Set([
+  'import',
+  'charset',
+  'namespace',
+  'font-face',
+  'page',
+  'layer',
+  'property',
+  'counter-style'
+])
 const DANGEROUS_CSS_RULES_RE =
-  /@(?:import|charset|namespace|font-face|page)\b[^;{]*(?:;|\{[^{}]*\})?|expression\s*\([^)]*\)|-moz-binding\s*:[^;"]*|behavior\s*:[^;"]*/gi
+  /@(?:import|charset|namespace|font-face|page|layer|property|counter-style)\b[^;{]*(?:;|\{[^{}]*\})?|expression\s*\([^)]*\)|-moz-binding\s*:[^;"]*|behavior\s*:[^;"]*/gi
 
 export interface SanitizeMermaidSvgOptions {
   /** Optional CSS scope selector prefixed onto every `<style>` rule to prevent Light DOM style leakage. */
   readonly scopeSelector?: string
 }
 
+interface OpenTagEntry {
+  readonly tagName: string
+  readonly rawName: string
+}
+
 /**
  * Sanitizes rendered Mermaid SVG markup before DOM insertion.
- * Strips `<script>`, `<use>`, `<animate*>`, `<set>`, `<a href>`/`<a xlink:href>`, bare `href`/`xlink:href`,
- * all `on*` event attributes, executable tags inside `<foreignObject>`, and dangerous CSS in `<style>`/`style`.
+ * Enforces strict tag and attribute allowlists for both SVG and `<foreignObject>` scopes,
+ * tracks separate SVG and `<foreignObject>` tag stacks to drop unmatched closing tags (`</svg>`, `</foreignObject>`),
+ * and strips executable/network/scripting tags, attributes, and dangerous CSS in `<style>`/`style`.
  */
 export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOptions): string {
   if (typeof svg !== 'string' || svg.length === 0) {
@@ -200,6 +258,9 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
 
   const out: string[] = []
   const dropStack: string[] = []
+  const svgStack: OpenTagEntry[] = []
+  const foreignObjectStack: OpenTagEntry[] = []
+  let svgDepth = 0
   let foreignObjectDepth = 0
   const len = svg.length
   let pos = 0
@@ -251,7 +312,12 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
     }
 
     if (dropStack.length > 0) {
-      if (!isClosing && !selfClosing && SVG_DROP_BODY_TAGS.has(tagName)) {
+      if (
+        !isClosing &&
+        !selfClosing &&
+        (SVG_DROP_BODY_TAGS.has(tagName) ||
+          (foreignObjectDepth > 0 && (tagName === 'svg' || tagName === 'math')))
+      ) {
         if (tagName === 'script') {
           const closeStart = findClosingTagStart(svg, pos, 'script')
           if (closeStart === -1) break
@@ -270,7 +336,7 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
       continue
     }
 
-    // Handle <style> elements: drop if inside foreignObject, sanitize CSS if in SVG scope.
+    // Handle <style> elements: drop if inside foreignObject or outside <svg>, sanitize CSS in SVG scope.
     // Guard self-closing <style/> in SVG namespace so it never swallows the rest of the SVG.
     if (!isClosing && tagName === 'style') {
       if (selfClosing && foreignObjectDepth === 0) {
@@ -286,7 +352,7 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
               return closeGt === -1 ? len : closeGt + 1
             })()
       pos = afterStyle
-      if (foreignObjectDepth === 0) {
+      if (foreignObjectDepth === 0 && svgDepth > 0) {
         const cleanCss = sanitizeSvgCss(rawCss)
         const scopedCss =
           cleanCss.trim().length > 0 && options?.scopeSelector
@@ -324,39 +390,99 @@ export function sanitizeMermaidSvg(svg: string, options?: SanitizeMermaidSvgOpti
       continue
     }
 
-    const allowed =
-      foreignObjectDepth > 0
-        ? FOREIGN_OBJECT_ALLOWED_TAGS.has(tagName) || tagName === 'foreignobject'
-        : SVG_ALLOWED_TAGS.has(tagName)
+    if (foreignObjectDepth > 0) {
+      if (isClosing) {
+        if (tagName === 'foreignobject') {
+          flushOpenTags(foreignObjectStack, out)
+          const foIdx = findLastOpenTagIndex(svgStack, 'foreignobject')
+          if (foIdx !== -1) {
+            closeOpenTagsDownTo(svgStack, foIdx, rawName, out)
+            foreignObjectDepth -= 1
+          }
+        } else if (FOREIGN_OBJECT_ALLOWED_TAGS.has(tagName) && !VOID_HTML_TAGS.has(tagName)) {
+          const matchIdx = findLastOpenTagIndex(foreignObjectStack, tagName)
+          if (matchIdx !== -1) {
+            closeOpenTagsDownTo(foreignObjectStack, matchIdx, rawName, out)
+          }
+        }
+        continue
+      }
 
-    if (!allowed) {
+      if (!FOREIGN_OBJECT_ALLOWED_TAGS.has(tagName)) {
+        continue
+      }
+
+      const cleanAttrs = filterSvgAttributes(attrs, true)
+      const attrPart = cleanAttrs.length > 0 ? ` ${cleanAttrs.join(' ')}` : ''
+      if (VOID_HTML_TAGS.has(tagName)) {
+        out.push(`<${rawName}${attrPart}>`)
+      } else if (selfClosing) {
+        // HTML5 ignores self-closing syntax on non-void tags inside <foreignObject>; emit an explicit close tag.
+        out.push(`<${rawName}${attrPart}></${rawName}>`)
+      } else {
+        foreignObjectStack.push({ tagName, rawName })
+        out.push(`<${rawName}${attrPart}>`)
+      }
+      continue
+    }
+
+    if (!SVG_ALLOWED_TAGS.has(tagName)) {
       continue
     }
 
     if (isClosing) {
-      if (tagName === 'foreignobject' && foreignObjectDepth > 0) {
-        foreignObjectDepth -= 1
-      }
-      if (!VOID_HTML_TAGS.has(tagName)) {
-        out.push(`</${rawName}>`)
+      if (tagName === 'svg') {
+        if (svgDepth === 0) {
+          continue
+        }
+        const matchIdx = findLastOpenTagIndex(svgStack, 'svg')
+        if (matchIdx !== -1) {
+          closeOpenTagsDownTo(svgStack, matchIdx, rawName, out)
+          svgDepth -= 1
+        }
+      } else {
+        const matchIdx = findLastOpenTagIndexWithinSvgScope(svgStack, tagName)
+        if (matchIdx !== -1) {
+          closeOpenTagsDownTo(svgStack, matchIdx, rawName, out)
+        }
       }
       continue
     }
 
-    if (tagName === 'foreignobject' && !selfClosing) {
-      foreignObjectDepth += 1
+    if (tagName === 'foreignobject' && svgDepth === 0) {
+      continue
     }
 
-    const cleanAttrs = filterSvgAttributes(attrs)
+    const cleanAttrs = filterSvgAttributes(attrs, false)
     const attrPart = cleanAttrs.length > 0 ? ` ${cleanAttrs.join(' ')}` : ''
-    if (selfClosing || VOID_HTML_TAGS.has(tagName)) {
-      out.push(`<${rawName}${attrPart}${VOID_HTML_TAGS.has(tagName) ? '>' : ' />'}`)
+    if (selfClosing) {
+      out.push(`<${rawName}${attrPart} />`)
     } else {
+      svgStack.push({ tagName, rawName })
+      if (tagName === 'svg') {
+        svgDepth += 1
+      } else if (tagName === 'foreignobject') {
+        foreignObjectDepth += 1
+      }
       out.push(`<${rawName}${attrPart}>`)
     }
   }
 
+  flushOpenTags(foreignObjectStack, out)
+  flushOpenTags(svgStack, out)
+
   return out.join('')
+}
+
+const MermaidStandaloneOptionsContext = createContext<MermaidViewerOptions | null>(null)
+
+function MermaidStandaloneDiagram({
+  context
+}: {
+  readonly context: ViewerRenderContext
+}): ReactNode {
+  const options = useContext(MermaidStandaloneOptionsContext)
+  return <MermaidDiagram context={context} options={options ?? undefined} />
 }
 
 /**
@@ -367,7 +493,12 @@ export function MermaidViewer({
   name = 'diagram.mmd',
   size,
   theme = 'auto',
+  viewMode,
   defaultViewMode = 'rendered',
+  onViewModeChange,
+  labels,
+  unstyled = false,
+  className,
   ...viewerProps
 }: MermaidViewerProps): ReactNode {
   const resource = useMemo<ViewerResource>(
@@ -381,9 +512,33 @@ export function MermaidViewer({
     [name, size, source]
   )
 
+  const mermaidLabels = useMemo<Partial<MermaidViewerLabels> | undefined>(() => {
+    if (!labels) return undefined
+    const extracted: Partial<MermaidViewerLabels> = {
+      ...(labels.showSource !== undefined ? { showSource: labels.showSource } : {}),
+      ...(labels.showRendered !== undefined ? { showRendered: labels.showRendered } : {}),
+      ...(labels.diagram !== undefined ? { diagram: labels.diagram } : {}),
+      ...(labels.source !== undefined ? { source: labels.source } : {}),
+      ...(labels.emptySource !== undefined ? { emptySource: labels.emptySource } : {})
+    }
+    return Object.keys(extracted).length > 0 ? extracted : undefined
+  }, [
+    labels?.diagram,
+    labels?.emptySource,
+    labels?.showRendered,
+    labels?.showSource,
+    labels?.source
+  ])
+
   const options = useMemo<MermaidViewerOptions>(
-    () => ({ theme, defaultViewMode }),
-    [defaultViewMode, theme]
+    () => ({
+      theme,
+      viewMode,
+      defaultViewMode,
+      onViewModeChange,
+      labels: mermaidLabels
+    }),
+    [defaultViewMode, mermaidLabels, onViewModeChange, theme, viewMode]
   )
 
   const registry = useMemo(() => {
@@ -398,12 +553,23 @@ export function MermaidViewer({
         sourceToggle: true
       },
       canHandle: () => true,
-      render: (ctx) => <MermaidDiagram context={ctx} options={options} />
+      render: (ctx) => <MermaidStandaloneDiagram context={ctx} />
     }
     return createViewerRegistry().use(plugin)
-  }, [options])
+  }, [])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return (
+    <MermaidStandaloneOptionsContext.Provider value={options}>
+      <FileViewer
+        {...viewerProps}
+        labels={labels}
+        unstyled={unstyled}
+        className={cx(!unstyled && 'kumi-mermaid-root', className) || undefined}
+        resource={resource}
+        registry={registry}
+      />
+    </MermaidStandaloneOptionsContext.Provider>
+  )
 }
 
 /**
@@ -416,9 +582,29 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   const renderId = useMemo(() => sanitizeMermaidId(rawReactId), [rawReactId])
 
   const themeOption = options?.theme ?? 'auto'
-  const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
+  const mermaidLabels = useMemo<MermaidViewerLabels>(
+    () => mergeMermaidViewerLabels(options?.labels),
+    [options?.labels]
+  )
+  const controlledViewMode = options?.viewMode
+  const onViewModeChange = options?.onViewModeChange
+  const [uncontrolledViewMode, setUncontrolledViewMode] = useState<MermaidViewMode>(
     options?.defaultViewMode ?? 'rendered'
   )
+  const isControlledViewMode = controlledViewMode !== undefined
+  const viewMode: MermaidViewMode = isControlledViewMode ? controlledViewMode : uncontrolledViewMode
+
+  const setViewMode = useCallback(
+    (next: MermaidViewMode) => {
+      if (next === viewMode) return
+      if (!isControlledViewMode) {
+        setUncontrolledViewMode(next)
+      }
+      onViewModeChange?.(next)
+    },
+    [isControlledViewMode, onViewModeChange, viewMode]
+  )
+
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [themeRevision, setThemeRevision] = useState(0)
   const [state, setState] = useState<{
@@ -444,17 +630,20 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     }
     const el = containerRef.current
     if (!el) return
-    let lastResolved = resolveMermaidTheme(themeOption, el)
+    let lastSignature = resolveMermaidRenderConfig(themeOption, el).signature
     const observer = new MutationObserver(() => {
-      const nextResolved = resolveMermaidTheme(themeOption, el)
-      if (nextResolved !== lastResolved) {
-        lastResolved = nextResolved
+      const nextSignature = resolveMermaidRenderConfig(themeOption, el).signature
+      if (nextSignature !== lastSignature) {
+        lastSignature = nextSignature
         setThemeRevision((rev) => rev + 1)
       }
     })
     let node: Element | null = el
     while (node) {
-      observer.observe(node, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+      observer.observe(node, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'class', 'style']
+      })
       node = node.parentElement
     }
     return () => {
@@ -489,10 +678,10 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
 
       const trimmed = code.trim()
       if (trimmed.length === 0) {
-        throw new Error('Mermaid diagram source is empty.')
+        throw new Error(mermaidLabels.emptySource)
       }
 
-      const resolvedTheme = resolveMermaidTheme(themeOption, containerRef.current)
+      const resolvedConfig = resolveMermaidRenderConfig(themeOption, containerRef.current)
       const sanitizedSvg = await enqueueMermaidRender(async () => {
         if (!active || controller.signal.aborted) {
           return ''
@@ -501,7 +690,10 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
           initializeMermaid({
             startOnLoad: false,
             securityLevel: 'strict',
-            theme: resolvedTheme
+            theme: resolvedConfig.theme,
+            ...(resolvedConfig.themeVariables
+              ? { themeVariables: resolvedConfig.themeVariables }
+              : {})
           })
           const result = await renderMermaid(renderId, trimmed)
           const clean = sanitizeMermaidSvg(result.svg, {
@@ -544,7 +736,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
       active = false
       controller.abort()
     }
-  }, [renderId, resolvedSource, themeOption, themeRevision])
+  }, [mermaidLabels.emptySource, renderId, resolvedSource, themeOption, themeRevision])
 
   const isCurrent = state.source === resolvedSource && state.theme === themeOption
   const status = isCurrent ? state.status : 'loading'
@@ -557,20 +749,22 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     () => [
       {
         id: 'mermaid-toggle-source',
-        label: viewMode === 'source' ? 'Show rendered diagram' : 'Show Mermaid source',
+        label: viewMode === 'source' ? mermaidLabels.showRendered : mermaidLabels.showSource,
         icon: viewMode === 'source' ? <Eye size={15} /> : <Code size={15} />,
         active: viewMode === 'source',
         onSelect: () => {
-          setViewMode((prev) => (prev === 'rendered' ? 'source' : 'rendered'))
+          setViewMode(viewMode === 'rendered' ? 'source' : 'rendered')
         }
       }
     ],
-    [viewMode]
+    [mermaidLabels.showRendered, mermaidLabels.showSource, setViewMode, viewMode]
   )
   useViewerToolbarActions(toolbarActions)
 
   const diagramMarkup = (
     <div
+      role="region"
+      aria-label={mermaidLabels.diagram}
       data-slot="mermaid-svg"
       data-mermaid-scope={renderId}
       className={cx(!unstyled && 'kumi-mermaid-svg') || undefined}
@@ -586,6 +780,8 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     >
       {viewMode === 'source' ? (
         <div
+          role="region"
+          aria-label={mermaidLabels.source}
           data-slot="mermaid-source"
           className={cx(!unstyled && 'kumi-mermaid-source') || undefined}
         >
@@ -704,29 +900,198 @@ function applySvgDimensionAttr(
   return openTag.replace(attrRe, `$1"${value}"`)
 }
 
-function resolveMermaidTheme(
+function mergeMermaidViewerLabels(overrides?: Partial<MermaidViewerLabels>): MermaidViewerLabels {
+  if (!overrides) {
+    return DEFAULT_MERMAID_VIEWER_LABELS
+  }
+  return {
+    ...DEFAULT_MERMAID_VIEWER_LABELS,
+    ...overrides
+  }
+}
+
+interface ResolvedMermaidThemeConfig {
+  readonly theme: 'default' | 'base' | 'dark' | 'forest' | 'neutral'
+  readonly themeVariables?: Readonly<Record<string, string | boolean>>
+  readonly signature: string
+}
+
+const KUMI_MERMAID_FALLBACK_LIGHT = {
+  surface: '#ffffff',
+  surfaceSubtle: '#f4f4f5',
+  borderStrong: 'rgba(17, 24, 39, 0.165)',
+  fg: '#141518',
+  fgMuted: '#656b76',
+  ring: '#4b718a'
+} as const
+
+const KUMI_MERMAID_FALLBACK_DARK = {
+  surface: '#15171b',
+  surfaceSubtle: '#1b1d22',
+  borderStrong: 'rgba(255, 255, 255, 0.17)',
+  fg: '#ededef',
+  fgMuted: '#8b919c',
+  ring: '#7ba3be'
+} as const
+
+function resolveMermaidRenderConfig(
   option: MermaidThemeOption,
   element: HTMLElement | null
-): 'default' | 'dark' | 'forest' | 'neutral' {
+): ResolvedMermaidThemeConfig {
   if (option !== 'auto') {
-    return option
+    return { theme: option, signature: `explicit:${option}` }
   }
-  if (element) {
-    const scoped = element.closest('[data-theme], .dark')
-    if (scoped) {
-      const dataTheme = scoped.getAttribute('data-theme')
-      if (dataTheme === 'dark') {
-        return 'dark'
-      }
-      if (dataTheme !== null && dataTheme !== '') {
-        return 'default'
-      }
-      if (scoped.classList.contains('dark')) {
-        return 'dark'
-      }
+
+  const isDark = resolveAutoDarkMode(element)
+  const fallbackTheme = isDark ? 'dark' : 'default'
+
+  if (!element || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return { theme: fallbackTheme, signature: `auto-fallback:${fallbackTheme}` }
+  }
+
+  const computed = window.getComputedStyle(element)
+  const surface = readCssVar(computed, '--kumi-surface')
+  const surfaceSubtle = readCssVar(computed, '--kumi-surface-subtle')
+  const borderStrong = readCssVar(computed, '--kumi-border-strong')
+  const fg = readCssVar(computed, '--kumi-fg')
+  const fgMuted = readCssVar(computed, '--kumi-fg-muted')
+  const ring = readCssVar(computed, '--kumi-ring')
+  const fontSans = readCssVar(computed, '--kumi-font-sans')
+
+  const hasKumiTokens = Boolean(surface || surfaceSubtle || borderStrong || fg || fgMuted || ring)
+  if (!hasKumiTokens) {
+    return { theme: fallbackTheme, signature: `auto-fallback:${fallbackTheme}` }
+  }
+
+  const defaults = isDark ? KUMI_MERMAID_FALLBACK_DARK : KUMI_MERMAID_FALLBACK_LIGHT
+  const resolvedSurface = surface || defaults.surface
+  const resolvedSurfaceSubtle = surfaceSubtle || defaults.surfaceSubtle
+  const resolvedBorderStrong = borderStrong || defaults.borderStrong
+  const resolvedFg = fg || defaults.fg
+  const resolvedFgMuted = fgMuted || defaults.fgMuted
+  const resolvedRing = ring || defaults.ring
+
+  const themeVariables: Record<string, string | boolean> = {
+    darkMode: isDark,
+    background: resolvedSurface,
+    mainBkg: resolvedSurfaceSubtle,
+    primaryColor: resolvedSurfaceSubtle,
+    primaryTextColor: resolvedFg,
+    primaryBorderColor: resolvedBorderStrong,
+    secondaryColor: resolvedSurface,
+    secondaryTextColor: resolvedFg,
+    secondaryBorderColor: resolvedRing,
+    tertiaryColor: resolvedSurface,
+    tertiaryTextColor: resolvedFg,
+    tertiaryBorderColor: resolvedBorderStrong,
+    lineColor: resolvedFgMuted,
+    arrowheadColor: resolvedFgMuted,
+    textColor: resolvedFg,
+    titleColor: resolvedFg,
+    nodeBorder: resolvedBorderStrong,
+    nodeTextColor: resolvedFg,
+    clusterBkg: resolvedSurface,
+    clusterBorder: resolvedBorderStrong,
+    edgeLabelBackground: resolvedSurface,
+    defaultLinkColor: resolvedRing,
+    actorBkg: resolvedSurfaceSubtle,
+    actorBorder: resolvedBorderStrong,
+    noteBkgColor: resolvedSurfaceSubtle,
+    noteTextColor: resolvedFg,
+    noteBorderColor: resolvedRing,
+    ...(fontSans ? { fontFamily: fontSans } : {})
+  }
+
+  const signature = [
+    'auto-base',
+    isDark ? 'dark' : 'light',
+    resolvedSurface,
+    resolvedSurfaceSubtle,
+    resolvedBorderStrong,
+    resolvedFg,
+    resolvedFgMuted,
+    resolvedRing,
+    fontSans
+  ].join('|')
+
+  return { theme: 'base', themeVariables, signature }
+}
+
+function resolveAutoDarkMode(element: HTMLElement | null): boolean {
+  if (!element) {
+    return false
+  }
+  const scoped = element.closest('[data-theme], .dark')
+  if (!scoped) {
+    return false
+  }
+  const dataTheme = scoped.getAttribute('data-theme')
+  if (dataTheme === 'dark') {
+    return true
+  }
+  if (dataTheme !== null && dataTheme !== '') {
+    return false
+  }
+  return scoped.classList.contains('dark')
+}
+
+function readCssVar(computed: CSSStyleDeclaration, propertyName: string): string {
+  const value = computed.getPropertyValue(propertyName).trim()
+  if (value.length === 0 || value.includes('var(')) {
+    return ''
+  }
+  return value
+}
+
+function findLastOpenTagIndex(stack: readonly OpenTagEntry[], tagName: string): number {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (stack[i]?.tagName === tagName) {
+      return i
     }
   }
-  return 'default'
+  return -1
+}
+
+function findLastOpenTagIndexWithinSvgScope(
+  stack: readonly OpenTagEntry[],
+  tagName: string
+): number {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    const entry = stack[i]
+    if (!entry) continue
+    if (entry.tagName === tagName) {
+      return i
+    }
+    if (entry.tagName === 'svg') {
+      return -1
+    }
+  }
+  return -1
+}
+
+function closeOpenTagsDownTo(
+  stack: OpenTagEntry[],
+  matchIdx: number,
+  closingRawName: string,
+  out: string[]
+): void {
+  for (let i = stack.length - 1; i > matchIdx; i -= 1) {
+    const unclosed = stack[i]
+    if (unclosed) {
+      out.push(`</${unclosed.rawName}>`)
+    }
+  }
+  stack.length = matchIdx
+  out.push(`</${closingRawName}>`)
+}
+
+function flushOpenTags(stack: OpenTagEntry[], out: string[]): void {
+  while (stack.length > 0) {
+    const unclosed = stack.pop()
+    if (unclosed) {
+      out.push(`</${unclosed.rawName}>`)
+    }
+  }
 }
 
 interface ScannedSvgAttr {
@@ -744,31 +1109,192 @@ interface ScannedSvgTag {
   readonly endIndex: number
 }
 
-function filterSvgAttributes(attrs: readonly ScannedSvgAttr[]): string[] {
+const SAFE_ARIA_ATTR_RE = /^aria-[a-z0-9-]+$/
+const SAFE_DATA_ATTR_RE = /^data-[a-z0-9_.-]+$/
+const SAFE_SVG_XMLNS_VALUES = new Set([
+  'http://www.w3.org/2000/svg',
+  'http://www.w3.org/1999/xhtml'
+])
+const SAFE_FOREIGN_OBJECT_XMLNS_VALUES = new Set(['http://www.w3.org/1999/xhtml'])
+
+// Strict allowlist of safe SVG layout, geometry, typography, presentation, marker, gradient, filter, and a11y attributes.
+const SVG_ALLOWED_ATTRS = new Set([
+  'id',
+  'class',
+  'style',
+  'role',
+  'lang',
+  'dir',
+  'xml:space',
+  'xml:lang',
+  'xmlns',
+  'viewbox',
+  'preserveaspectratio',
+  'width',
+  'height',
+  'x',
+  'y',
+  'transform',
+  'transform-origin',
+  'version',
+  'baseprofile',
+  'd',
+  'points',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'pathlength',
+  'dx',
+  'dy',
+  'rotate',
+  'textlength',
+  'lengthadjust',
+  'text-anchor',
+  'dominant-baseline',
+  'alignment-baseline',
+  'baseline-shift',
+  'writing-mode',
+  'direction',
+  'unicode-bidi',
+  'letter-spacing',
+  'word-spacing',
+  'text-decoration',
+  'font-family',
+  'font-size',
+  'font-size-adjust',
+  'font-stretch',
+  'font-style',
+  'font-variant',
+  'font-weight',
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-opacity',
+  'stroke-width',
+  'paint-order',
+  'vector-effect',
+  'color',
+  'opacity',
+  'visibility',
+  'display',
+  'overflow',
+  'clip-path',
+  'clip-rule',
+  'mask',
+  'filter',
+  'shape-rendering',
+  'text-rendering',
+  'image-rendering',
+  'color-interpolation',
+  'color-interpolation-filters',
+  'pointer-events',
+  'cursor',
+  'isolation',
+  'mix-blend-mode',
+  'marker',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'markerwidth',
+  'markerheight',
+  'markerunits',
+  'refx',
+  'refy',
+  'orient',
+  'gradientunits',
+  'gradienttransform',
+  'spreadmethod',
+  'fx',
+  'fy',
+  'fr',
+  'offset',
+  'stop-color',
+  'stop-opacity',
+  'patternunits',
+  'patterncontentunits',
+  'patterntransform',
+  'clippathunits',
+  'maskunits',
+  'maskcontentunits',
+  'filterunits',
+  'primitiveunits',
+  'in',
+  'in2',
+  'result',
+  'mode',
+  'stddeviation',
+  'edgemode',
+  'type',
+  'values',
+  'flood-color',
+  'flood-opacity'
+])
+
+// Strict allowlist of safe HTML presentation/table/a11y attributes permitted inside <foreignObject>.
+const FOREIGN_OBJECT_ALLOWED_ATTRS = new Set([
+  'id',
+  'class',
+  'style',
+  'dir',
+  'lang',
+  'title',
+  'role',
+  'xmlns',
+  'width',
+  'height',
+  'colspan',
+  'rowspan',
+  'align',
+  'valign',
+  'scope',
+  'headers',
+  'abbr',
+  'start',
+  'reversed'
+])
+
+function filterSvgAttributes(attrs: readonly ScannedSvgAttr[], inForeignObject: boolean): string[] {
   const result: string[] = []
   const seen = new Set<string>()
+  const allowlist = inForeignObject ? FOREIGN_OBJECT_ALLOWED_ATTRS : SVG_ALLOWED_ATTRS
 
   for (const attr of attrs) {
     if (!VALID_SVG_ATTR_NAME_RE.test(attr.rawName)) continue
     const lower = attr.lowerName
     if (seen.has(lower)) continue
-    if (
-      lower.startsWith('on') ||
-      lower === 'href' ||
-      lower === 'xlink:href' ||
-      lower.endsWith(':href') ||
-      lower === 'src' ||
-      lower === 'srcdoc' ||
-      lower === 'formaction' ||
-      lower === 'action'
-    ) {
+    if (!allowlist.has(lower) && !SAFE_ARIA_ATTR_RE.test(lower) && !SAFE_DATA_ATTR_RE.test(lower)) {
+      continue
+    }
+
+    const decodedValue = decodeSvgEntitiesRepeated(attr.value)
+    if (lower === 'xmlns') {
+      const normalizedXmlns = decodedValue.trim()
+      const allowedNamespaces = inForeignObject
+        ? SAFE_FOREIGN_OBJECT_XMLNS_VALUES
+        : SAFE_SVG_XMLNS_VALUES
+      if (!allowedNamespaces.has(normalizedXmlns)) {
+        continue
+      }
+      seen.add(lower)
+      result.push(`${attr.rawName}="${escapeSvgAttr(normalizedXmlns)}"`)
       continue
     }
 
     seen.add(lower)
-    const decodedValue = decodeSvgEntitiesRepeated(attr.value)
     const sanitizedValue =
-      lower === 'style' || SVG_FUNCIRI_ATTRS.has(lower)
+      lower === 'style' || (!inForeignObject && SVG_FUNCIRI_ATTRS.has(lower))
         ? sanitizeSvgCss(decodedValue)
         : decodedValue
     result.push(`${attr.rawName}="${escapeSvgAttr(sanitizedValue)}"`)
@@ -789,10 +1315,10 @@ function sanitizeSvgCss(css: string): string {
       )
       .replace(/\\/g, '')
     cleaned = stripUnsafeCssFunctions(
-      cleaned
-        .replace(/<[^>]*>/g, '')
-        .replace(/</g, ' ')
-        .replace(DANGEROUS_CSS_RULES_RE, '')
+      stripDangerousCssAtRules(cleaned.replace(/<[^>]*>/g, '').replace(/</g, ' ')).replace(
+        DANGEROUS_CSS_RULES_RE,
+        ''
+      )
     )
     if (cleaned === prev) {
       break
@@ -801,32 +1327,141 @@ function sanitizeSvgCss(css: string): string {
   return cleaned.replace(/</g, ' ')
 }
 
+function stripDangerousCssAtRules(css: string): string {
+  const out: string[] = []
+  const len = css.length
+  let pos = 0
+  let quote: '"' | "'" | null = null
+
+  while (pos < len) {
+    const ch = css[pos]
+    if (quote) {
+      if (ch === '\\' && pos + 1 < len) {
+        out.push(css.slice(pos, pos + 2))
+        pos += 2
+        continue
+      }
+      if (ch === quote) {
+        quote = null
+      }
+      out.push(ch ?? '')
+      pos += 1
+      continue
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      out.push(ch)
+      pos += 1
+      continue
+    }
+
+    if (ch === '@') {
+      let nameEnd = pos + 1
+      while (nameEnd < len && isCssIdentChar(css.charCodeAt(nameEnd))) {
+        nameEnd += 1
+      }
+      const atName = css.slice(pos + 1, nameEnd).toLowerCase()
+      if (DANGEROUS_CSS_AT_RULES.has(atName)) {
+        pos = findDangerousAtRuleEnd(css, nameEnd)
+        continue
+      }
+    }
+
+    out.push(ch ?? '')
+    pos += 1
+  }
+
+  return out.join('')
+}
+
+function findDangerousAtRuleEnd(css: string, from: number): number {
+  let quote: '"' | "'" | null = null
+  let parenDepth = 0
+  for (let i = from; i < css.length; i += 1) {
+    const ch = css[i]
+    if (quote) {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '(') {
+      parenDepth += 1
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1
+    } else if (parenDepth === 0) {
+      if (ch === ';') {
+        return i + 1
+      }
+      if (ch === '{') {
+        const closeIdx = findMatchingBraceEnd(css, i)
+        return closeIdx === -1 ? css.length : closeIdx + 1
+      }
+      if (ch === '}') {
+        return i
+      }
+    }
+  }
+  return css.length
+}
+
+const UNSAFE_CSS_FUNCTION_NAMES = ['url', 'image-set', '-webkit-image-set'] as const
+
+interface CssFunctionMatch {
+  readonly start: number
+  readonly name: string
+  readonly openParen: number
+}
+
 function stripUnsafeCssFunctions(css: string): string {
   const lower = css.toLowerCase()
   const out: string[] = []
+  const cached: Array<CssFunctionMatch | null | undefined> = UNSAFE_CSS_FUNCTION_NAMES.map(
+    () => undefined
+  )
   let pos = 0
 
   while (pos < css.length) {
-    const next = findNextCssFunction(lower, pos, ['url', 'image-set', '-webkit-image-set'])
-    if (next === null) {
+    let best: CssFunctionMatch | null = null
+    for (let i = 0; i < UNSAFE_CSS_FUNCTION_NAMES.length; i += 1) {
+      const name = UNSAFE_CSS_FUNCTION_NAMES[i]
+      if (!name) continue
+      let entry = cached[i]
+      if (entry === undefined || (entry !== null && entry.start < pos)) {
+        entry = findNextNamedCssFunction(lower, pos, name)
+        cached[i] = entry
+      }
+      if (entry !== null && (best === null || entry.start < best.start)) {
+        best = entry
+      }
+    }
+
+    if (best === null) {
       out.push(css.slice(pos))
       break
     }
 
-    if (next.start > pos) {
-      out.push(css.slice(pos, next.start))
+    if (best.start > pos) {
+      out.push(css.slice(pos, best.start))
     }
 
-    const closeIdx = findBalancedParenEnd(css, next.openParen)
+    const closeIdx = findBalancedParenEnd(css, best.openParen)
     if (closeIdx === -1) {
       out.push('none')
       break
     }
 
-    if (next.name === 'url') {
-      const inner = stripMatchingCssQuotes(css.slice(next.openParen + 1, closeIdx).trim())
+    if (best.name === 'url') {
+      const inner = stripMatchingCssQuotes(css.slice(best.openParen + 1, closeIdx).trim())
       if (SAFE_SVG_FRAGMENT_URL_RE.test(inner)) {
-        out.push(css.slice(next.start, closeIdx + 1))
+        out.push(css.slice(best.start, closeIdx + 1))
       } else {
         out.push('none')
       }
@@ -840,43 +1475,36 @@ function stripUnsafeCssFunctions(css: string): string {
   return out.join('')
 }
 
-function findNextCssFunction(
+function findNextNamedCssFunction(
   lower: string,
   from: number,
-  names: readonly string[]
-): { readonly start: number; readonly name: string; readonly openParen: number } | null {
-  let best: { readonly start: number; readonly name: string; readonly openParen: number } | null =
-    null
-  for (const name of names) {
-    let cursor = from
-    while (cursor < lower.length) {
-      const idx = lower.indexOf(name, cursor)
-      if (idx === -1) break
-      const prevChar = idx > 0 ? lower.charCodeAt(idx - 1) : 0
-      const isWordStart =
-        idx === 0 ||
-        !(
-          (prevChar >= 0x61 && prevChar <= 0x7a) ||
-          (prevChar >= 0x30 && prevChar <= 0x39) ||
-          prevChar === 0x2d ||
-          prevChar === 0x5f
-        )
-      if (isWordStart) {
-        let parenPos = idx + name.length
-        while (parenPos < lower.length && isWs(lower.charCodeAt(parenPos))) {
-          parenPos += 1
-        }
-        if (lower[parenPos] === '(') {
-          if (!best || idx < best.start) {
-            best = { start: idx, name, openParen: parenPos }
-          }
-          break
-        }
+  name: string
+): CssFunctionMatch | null {
+  let cursor = from
+  while (cursor < lower.length) {
+    const idx = lower.indexOf(name, cursor)
+    if (idx === -1) return null
+    const prevChar = idx > 0 ? lower.charCodeAt(idx - 1) : 0
+    const isWordStart =
+      idx === 0 ||
+      !(
+        (prevChar >= 0x61 && prevChar <= 0x7a) ||
+        (prevChar >= 0x30 && prevChar <= 0x39) ||
+        prevChar === 0x2d ||
+        prevChar === 0x5f
+      )
+    if (isWordStart) {
+      let parenPos = idx + name.length
+      while (parenPos < lower.length && isWs(lower.charCodeAt(parenPos))) {
+        parenPos += 1
       }
-      cursor = idx + name.length
+      if (lower[parenPos] === '(') {
+        return { start: idx, name, openParen: parenPos }
+      }
     }
+    cursor = idx + name.length
   }
-  return best
+  return null
 }
 
 function findBalancedParenEnd(css: string, openParenIdx: number): number {
@@ -981,6 +1609,42 @@ function parseKeyframesPrelude(
   return { atRule: match[1].toLowerCase(), name }
 }
 
+function stripLeadingTopLevelStatements(rawPrelude: string): string {
+  let quote: '"' | "'" | null = null
+  let parenDepth = 0
+  let bracketDepth = 0
+  let lastBoundary = -1
+
+  for (let i = 0; i < rawPrelude.length; i += 1) {
+    const ch = rawPrelude[i]
+    if (quote) {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '(') {
+      parenDepth += 1
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth -= 1
+    } else if (ch === '[') {
+      bracketDepth += 1
+    } else if (ch === ']' && bracketDepth > 0) {
+      bracketDepth -= 1
+    } else if (parenDepth === 0 && bracketDepth === 0 && (ch === ';' || ch === '}')) {
+      lastBoundary = i
+    }
+  }
+
+  return lastBoundary === -1 ? rawPrelude : rawPrelude.slice(lastBoundary + 1)
+}
+
 function collectKeyframeNames(css: string, prefix: string, map: Map<string, string>): void {
   let pos = 0
   while (pos < css.length) {
@@ -989,7 +1653,7 @@ function collectKeyframeNames(css: string, prefix: string, map: Map<string, stri
     const closeIdx = findMatchingBraceEnd(css, openIdx)
     if (closeIdx === -1) break
 
-    const prelude = css.slice(pos, openIdx).trim()
+    const prelude = stripLeadingTopLevelStatements(css.slice(pos, openIdx)).trim()
     const body = css.slice(openIdx + 1, closeIdx)
     pos = closeIdx + 1
 
@@ -1019,10 +1683,7 @@ function scopeSvgCssRulesWithKeyframes(
   while (pos < css.length) {
     const openIdx = findNextTopLevelBrace(css, pos)
     if (openIdx === -1) {
-      const trailing = css.slice(pos).trim()
-      if (trailing.length > 0 && !trailing.includes('}')) {
-        out.push(trailing)
-      }
+      // Never emit unscoped brace-less trailing CSS fragments into Light DOM.
       break
     }
 
@@ -1031,7 +1692,7 @@ function scopeSvgCssRulesWithKeyframes(
       break
     }
 
-    const prelude = css.slice(pos, openIdx).trim()
+    const prelude = stripLeadingTopLevelStatements(css.slice(pos, openIdx)).trim()
     const body = css.slice(openIdx + 1, closeIdx)
     pos = closeIdx + 1
 
@@ -1041,7 +1702,10 @@ function scopeSvgCssRulesWithKeyframes(
 
     const lowerPrelude = prelude.toLowerCase()
     if (lowerPrelude.startsWith('@media') || lowerPrelude.startsWith('@supports')) {
-      out.push(`${prelude} { ${scopeSvgCssRulesWithKeyframes(body, scopeSelector, keyframeMap)} }`)
+      const scopedBody = scopeSvgCssRulesWithKeyframes(body, scopeSelector, keyframeMap)
+      if (scopedBody.length > 0) {
+        out.push(`${prelude} { ${scopedBody} }`)
+      }
     } else if (
       lowerPrelude.startsWith('@keyframes') ||
       lowerPrelude.startsWith('@-webkit-keyframes')
@@ -1439,24 +2103,40 @@ function scanSvgTag(input: string, start: number): ScannedSvgTag | null {
 }
 
 function findClosingTagStart(input: string, from: number, tagName: string): number {
-  const lower = input.toLowerCase()
-  const needle = `</${tagName}`
+  const len = input.length
+  const tagLen = tagName.length
   let pos = from
-  while (pos < lower.length) {
-    const idx = lower.indexOf(needle, pos)
+  while (pos < len) {
+    const idx = input.indexOf('</', pos)
     if (idx === -1) return -1
-    const after = lower[idx + needle.length]
-    if (
-      after === '>' ||
-      after === '/' ||
-      after === undefined ||
-      isWs(lower.charCodeAt(idx + needle.length))
-    ) {
-      return idx
+    const nameStart = idx + 2
+    const nameEnd = nameStart + tagLen
+    if (nameEnd <= len && matchesAsciiLower(input, nameStart, tagName)) {
+      if (
+        nameEnd === len ||
+        input[nameEnd] === '>' ||
+        input[nameEnd] === '/' ||
+        isWs(input.charCodeAt(nameEnd))
+      ) {
+        return idx
+      }
     }
-    pos = idx + needle.length
+    pos = idx + 2
   }
   return -1
+}
+
+function matchesAsciiLower(input: string, offset: number, lowerExpected: string): boolean {
+  for (let i = 0; i < lowerExpected.length; i += 1) {
+    let code = input.charCodeAt(offset + i)
+    if (code >= 0x41 && code <= 0x5a) {
+      code += 0x20
+    }
+    if (code !== lowerExpected.charCodeAt(i)) {
+      return false
+    }
+  }
+  return true
 }
 
 function escapeSvgText(text: string): string {

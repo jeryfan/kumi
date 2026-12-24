@@ -9,7 +9,11 @@ import {
   type UIEvent as ReactUIEvent
 } from 'react'
 import { cx } from '../../utils/index.js'
-import type { ViewerThumbnailItem } from './types.js'
+import {
+  DEFAULT_FILE_VIEWER_LABELS,
+  type FileViewerLabels,
+  type ViewerThumbnailItem
+} from './types.js'
 
 export interface ViewerThumbnailRailProps {
   readonly items: readonly ViewerThumbnailItem[]
@@ -20,6 +24,9 @@ export interface ViewerThumbnailRailProps {
   readonly overscan?: number
   readonly title?: string
   readonly emptyMessage?: string
+  readonly pageLabel?: (pageNumber: number) => string
+  /** Optional FileViewerLabels for localized title, empty message, and page ARIA labels. */
+  readonly labels?: Partial<FileViewerLabels>
   /** Hide the inner header when rendered inside FileViewer's floating/docked rail chrome. */
   readonly hideHeader?: boolean
   readonly unstyled?: boolean
@@ -38,12 +45,17 @@ export function ViewerThumbnailRail({
   renderThumbnail,
   itemHeight = DEFAULT_ITEM_HEIGHT,
   overscan = DEFAULT_OVERSCAN,
-  title = 'Pages',
-  emptyMessage = 'No pages',
+  title,
+  emptyMessage,
+  pageLabel,
+  labels,
   hideHeader = false,
   unstyled = false,
   className
 }: ViewerThumbnailRailProps): ReactNode {
+  const resolvedTitle = title ?? labels?.pages ?? DEFAULT_FILE_VIEWER_LABELS.pages
+  const resolvedEmpty = emptyMessage ?? labels?.emptyPages ?? DEFAULT_FILE_VIEWER_LABELS.emptyPages
+  const formatPageLabel = pageLabel ?? labels?.pageNumber ?? DEFAULT_FILE_VIEWER_LABELS.pageNumber
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pendingFocusPageRef = useRef<number | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
@@ -141,16 +153,16 @@ export function ViewerThumbnailRail({
 
   return (
     <nav
-      aria-label={title}
+      aria-label={resolvedTitle}
       data-slot="thumbnail-rail"
       className={cx(!unstyled && 'kumi-thumbnail-rail', className) || undefined}
       onKeyDown={handleKeyDown}
     >
       {!hideHeader ? (
-        <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{title}</div>
+        <div className={cx(!unstyled && 'kumi-rail-header') || undefined}>{resolvedTitle}</div>
       ) : null}
       {items.length === 0 ? (
-        <p className={cx(!unstyled && 'kumi-rail-empty') || undefined}>{emptyMessage}</p>
+        <p className={cx(!unstyled && 'kumi-rail-empty') || undefined}>{resolvedEmpty}</p>
       ) : (
         <div
           ref={scrollRef}
@@ -168,13 +180,13 @@ export function ViewerThumbnailRail({
             >
               {visibleItems.map((item) => {
                 const isActive = activePage === item.pageNumber
-                const pageLabel = item.label ?? `Page ${item.pageNumber}`
+                const resolvedPageLabel = item.label ?? formatPageLabel(item.pageNumber)
 
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    aria-label={pageLabel}
+                    aria-label={resolvedPageLabel}
                     aria-current={isActive ? 'page' : undefined}
                     data-active={isActive ? '' : undefined}
                     data-page={item.pageNumber}
@@ -198,7 +210,7 @@ export function ViewerThumbnailRail({
                       ) : item.src ? (
                         <img
                           src={item.src}
-                          alt={pageLabel}
+                          alt={resolvedPageLabel}
                           loading="lazy"
                           className={cx(!unstyled && 'kumi-thumbnail-image') || undefined}
                         />

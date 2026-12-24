@@ -15,6 +15,8 @@ export {
 } from './archive.js'
 export {
   ArchiveViewer,
+  DEFAULT_ARCHIVE_VIEWER_LABELS,
+  type ArchiveViewerLabels,
   type ArchiveViewerOptions,
   type ArchiveViewerProps
 } from './ArchiveViewer.js'

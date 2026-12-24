@@ -19,7 +19,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,8 +26,13 @@ import {
   type KeyboardEvent,
   type ReactNode
 } from 'react'
+import {
+  copyTextToClipboard,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx, mergeRefs } from '../../utils/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   ALL_LOG_LEVELS,
   buildRowOffsets,
@@ -58,18 +62,6 @@ const COMPACT_ROW_HEIGHT = 24
 const FOLLOW_BOTTOM_THRESHOLD_PX = 36
 const INTERACTIVE_ROW_CHILD_SELECTOR =
   'button, a[href], input, textarea, select, [role="button"], [contenteditable="true"]'
-
-const SR_ONLY_STYLE: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clipPath: 'inset(50%)',
-  whiteSpace: 'nowrap',
-  border: 0
-}
 
 export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactNode {
   const {
@@ -118,8 +110,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   const density = densityProp ?? kumi.density
   const effectiveDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : kumi.dir
   const baseRowHeight = density === 'compact' ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT
-  const baseId = useId()
-  const sanitizedBaseId = baseId.replace(/:/g, '')
+  const sanitizedBaseId = sanitizeDomId('kumi-log', useId())
 
   const labels = useMemo<LogViewerLabels>(
     () => ({
@@ -275,7 +266,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   // Reset match stepping when filter inputs change (supports both controlled & uncontrolled).
   const filterKey = `${searchQuery}\0${caseSensitive ? '1' : '0'}\0${activeLevels.join(',')}`
   const prevFilterKeyRef = useRef(filterKey)
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (prevFilterKeyRef.current !== filterKey) {
       prevFilterKeyRef.current = filterKey
       setActiveMatchIndex(0)
@@ -321,13 +312,13 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   }, [])
 
   // Reactively invalidate height cache on wrapLines / density / width changes and prune removed IDs.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     measuredHeightsRef.current.clear()
     setMaxRowWidth(0)
     setMeasureVersion((v) => v + 1)
   }, [density, wrapLines, wrapLines ? viewportWidth : 0])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const prev = prevExpandedSetRef.current
     if (prev === expandedSet) return
     let changed = false
@@ -366,7 +357,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   }, [entries])
 
   // Observe viewport height and width synchronously on mount to avoid initial 320px flash.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const vp = viewportRef.current
     if (!vp) return
     const syncSize = () => {
@@ -531,7 +522,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     [filteredEntries, scrollToRowIndex]
   )
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pendingId = pendingFocusIdRef.current
     if (!pendingId) return
     const node = rowElMapRef.current.get(pendingId)
@@ -561,7 +552,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   )
 
   // Clamp scrollTop when filtering shrinks content height so viewport never strands in empty space.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const vp = viewportRef.current
     if (!vp) return
     const totalH = isVirtualized ? virtualWindow.totalHeight : vp.scrollHeight
@@ -573,7 +564,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
 
   // Auto-follow on mount, ring-buffer tail updates, and virtual height growth while following.
   const tailEntryId = entries.length > 0 ? (entries[entries.length - 1]?.id ?? null) : null
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const prevTailId = prevTailIdRef.current
     const prevLen = prevEntriesLenRef.current
     const isMount = isInitialMountRef.current
@@ -623,7 +614,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   }, [entries, isFollowing, jumpToBottom, tailEntryId])
 
   // Re-pin to bottom if virtualized tail rows grow on ResizeObserver measurement while following.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!isFollowing || filteredEntries.length === 0) return
     const vp = viewportRef.current
     if (!vp) return
@@ -719,7 +710,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     (entry: LogEntry<TData>) => {
       const serialized = serializeLogEntry(entry, timestampFormat, baseTimestampMs)
       onCopyEntry?.(entry, serialized)
-      void writeClipboardText(serialized).then((ok) => {
+      void copyTextToClipboard(serialized).then((ok) => {
         if (!mountedRef.current || !ok) return
         setCopiedId(entry.id)
         announce(labels.copiedLine)
@@ -734,7 +725,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
 
   const handleCopyAll = useCallback(() => {
     const serialized = serializeLogEntries(filteredEntries, timestampFormat, baseTimestampMs)
-    void writeClipboardText(serialized).then((ok) => {
+    void copyTextToClipboard(serialized).then((ok) => {
       if (!mountedRef.current || !ok) return
       setCopiedAll(true)
       announce(labels.copiedAll)
@@ -851,12 +842,16 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
       data-wrap={wrapLines ? 'true' : 'false'}
       className={cx(!unstyled && 'kumi-log', classNames?.root, className) || undefined}
     >
-      <div role="status" aria-live="polite" aria-atomic="true" style={SR_ONLY_STYLE}>
+      <div role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN_STYLE}>
         {announcement}
       </div>
 
       {toolbar ? (
-        <div className={cx(!unstyled && 'kumi-log-toolbar', classNames?.toolbar) || undefined}>
+        <div
+          role="toolbar"
+          aria-label={labels.toolbarLabel}
+          className={cx(!unstyled && 'kumi-log-toolbar', classNames?.toolbar) || undefined}
+        >
           <div className={cx(!unstyled && 'kumi-log-toolbar-start') || undefined}>
             {toolbarStart}
             <div
@@ -1135,7 +1130,6 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                     ref={(node) => bindRowRef(entry.id, node)}
                     style={rowStyle}
                     tabIndex={isRovingActive ? 0 : -1}
-                    aria-expanded={hasDetails ? isExpanded : undefined}
                     data-entry-id={entry.id}
                     data-level={entry.level}
                     data-expanded={isExpanded ? 'true' : undefined}
@@ -1201,7 +1195,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                         className={cx(!unstyled && 'kumi-log-level-badge') || undefined}
                       >
                         <span aria-hidden="true">{labels.levelShortLabels[entry.level]}</span>
-                        <span style={SR_ONLY_STYLE}>{labels.levelLabels[entry.level]}</span>
+                        <span style={VISUALLY_HIDDEN_STYLE}>{labels.levelLabels[entry.level]}</span>
                       </span>
 
                       {entry.source ? (
@@ -1220,7 +1214,9 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                           title={labels.repeatCountLabel(entry.count)}
                         >
                           <span aria-hidden="true">×{entry.count}</span>
-                          <span style={SR_ONLY_STYLE}>{labels.repeatCountLabel(entry.count)}</span>
+                          <span style={VISUALLY_HIDDEN_STYLE}>
+                            {labels.repeatCountLabel(entry.count)}
+                          </span>
                         </span>
                       ) : null}
 
@@ -1330,19 +1326,6 @@ function renderHighlighted(
       <span key={i}>{seg.text}</span>
     )
   )
-}
-
-async function writeClipboardText(text: string): Promise<boolean> {
-  if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
-    return false
-  }
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // Why: Clipboard permission can be denied or unfocused; returning false prevents false-positive Copied UI.
-    return false
-  }
 }
 
 function triggerTextDownload(content: string, filename: string): void {

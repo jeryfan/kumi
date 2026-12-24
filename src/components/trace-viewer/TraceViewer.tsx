@@ -68,6 +68,7 @@ export function TraceViewer({
   defaultTreeWidth = 264,
   onTreeWidthChange,
   toolbar = true,
+  density: densityProp,
   labels: labelOverrides,
   unstyled = false,
   classNames,
@@ -80,6 +81,12 @@ export function TraceViewer({
 }: TraceViewerProps): ReactNode {
   const kumi = useKumi()
   const resolvedDir = dirProp ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
+  const resolvedDensity =
+    densityProp === 'compact'
+      ? 'compact'
+      : densityProp === 'default' || densityProp === 'comfortable'
+        ? 'comfortable'
+        : kumi.density
   const labels = useMemo(() => resolveTraceLabels(labelOverrides), [labelOverrides])
 
   const searchInputRef = useRef<HTMLInputElement | null>(null)
@@ -444,7 +451,7 @@ export function TraceViewer({
         }
       }
 
-      dragCleanupRef.current = () => cleanup()
+      dragCleanupRef.current = cleanup
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', cleanup)
       window.addEventListener('pointercancel', cleanup)
@@ -601,19 +608,23 @@ export function TraceViewer({
 
   return (
     <div
+      role="region"
       {...rest}
       ref={ref}
       style={rootStyle}
-      role="region"
       aria-label={resolvedAriaLabel}
       aria-labelledby={ariaLabelledBy}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : kumi.density}
+      data-kumi-density={resolvedDensity}
       className={cx(!unstyled && 'kumi-trace', classNames?.root, className) || undefined}
     >
       {toolbar ? (
-        <div className={cx(!unstyled && 'kumi-trace-toolbar', classNames?.toolbar) || undefined}>
+        <div
+          role="toolbar"
+          aria-label={labels.toolbarLabel}
+          className={cx(!unstyled && 'kumi-trace-toolbar', classNames?.toolbar) || undefined}
+        >
           <div className={cx(!unstyled && 'kumi-trace-summary', classNames?.summary) || undefined}>
             <span className={cx(!unstyled && 'kumi-trace-stat') || undefined}>
               <Clock size={12} aria-hidden="true" />
@@ -638,7 +649,7 @@ export function TraceViewer({
             {metrics.totalTokens > 0 ? (
               <span className={cx(!unstyled && 'kumi-trace-stat-muted') || undefined}>
                 <Cpu size={11} aria-hidden="true" />
-                {formatTraceTokens(metrics.totalTokens)}
+                {labels.tokensSummary(formatTraceTokens(metrics.totalTokens))}
               </span>
             ) : null}
             {metrics.totalCostUsd > 0 ? (
@@ -686,7 +697,11 @@ export function TraceViewer({
               ) : null}
             </div>
 
-            <div className={cx(!unstyled && 'kumi-trace-filter-group') || undefined}>
+            <div
+              role="group"
+              aria-label={labels.filterGroupLabel}
+              className={cx(!unstyled && 'kumi-trace-filter-group') || undefined}
+            >
               {(
                 [
                   { id: 'all', label: labels.filterAll },

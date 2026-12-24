@@ -25,7 +25,7 @@ export function ImageViewer({ context }: ImageViewerProps): ReactNode {
   const imageUrl = useManagedObjectUrl(resolvedSource, inferredMime)
 
   const currentError = imageError?.source === resolvedSource ? imageError.error : undefined
-  useViewerStatus(currentError ? 'error' : 'ready', currentError)
+  useViewerStatus(currentError ? 'error' : imageUrl ? 'ready' : 'loading', currentError)
 
   useEffect(() => {
     const img = imgRef.current

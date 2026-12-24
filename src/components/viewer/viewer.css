@@ -430,7 +430,7 @@
       transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  [dir='rtl'] .kumi-viewer-rail[data-rail-mode='floating'] {
+  .kumi-viewer-rail[data-rail-mode='floating']:dir(rtl) {
     transform: translateX(8px);
   }
 
@@ -505,6 +505,9 @@
   }
 
   .kumi-viewer-plugin-content {
+    position: relative;
+    isolation: isolate;
+    z-index: 0;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -528,6 +531,15 @@
     }
     100% {
       transform: translateX(300%);
+    }
+  }
+
+  @keyframes kumi-viewer-progress-sweep-rtl {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-300%);
     }
   }
 
@@ -596,6 +608,10 @@
     border-radius: 999px;
     background: linear-gradient(90deg, transparent 0%, var(--kumi-ring) 50%, transparent 100%);
     animation: kumi-viewer-progress-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .kumi-viewer-loading-bar:dir(rtl)::after {
+    animation-name: kumi-viewer-progress-sweep-rtl;
   }
 
   .kumi-viewer-skeleton {
@@ -757,29 +773,6 @@
     font-weight: 500;
     color: var(--kumi-fg-muted);
     letter-spacing: 0.01em;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .kumi-viewer-loading-overlay {
-      animation-duration: 0.01ms;
-      animation-delay: 0ms;
-    }
-
-    .kumi-viewer-findbar {
-      animation-duration: 0.01ms;
-    }
-
-    .kumi-viewer-rail[data-rail-mode='floating'],
-    .kumi-viewer-rail-trigger,
-    .kumi-viewer-rail-tick {
-      transition-duration: 0.01ms;
-    }
-
-    .kumi-viewer-skeleton-block,
-    .kumi-viewer-loading-bar::after,
-    .kumi-viewer-loading-dots > span {
-      animation: none;
-    }
   }
 
   .kumi-viewer-state-icon {
@@ -1356,5 +1349,120 @@
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  /* Compact density scaling under KumiProvider density="compact" */
+  [data-kumi-density='compact'] .kumi-viewer-toolbar {
+    min-height: 30px;
+    padding: 2px 8px;
+    gap: 6px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-toolbar[data-variant='embedded'] {
+    min-height: 28px;
+    padding: 2px 6px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-title {
+    font-size: 12px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-zoom-pill {
+    height: 22px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-zoom-btn {
+    width: 20px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-zoom-level {
+    min-width: 48px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-findbar {
+    padding: 3px 4px;
+    gap: 3px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-findbar-input {
+    height: 22px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-findbar-toggle {
+    height: 22px;
+    min-width: 22px;
+    font-size: 10.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-rail-chrome {
+    min-height: 28px;
+    padding-block: 2px;
+    padding-inline: 8px 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-outline-btn {
+    padding: 3px 6px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-outline-chevron,
+  [data-kumi-density='compact'] .kumi-outline-chevron-spacer {
+    height: 20px;
+  }
+
+  [data-kumi-density='compact'] .kumi-viewer-action-btn {
+    height: 24px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-lightbox-header {
+    min-height: 32px;
+    padding: 2px 8px;
+  }
+
+  [data-kumi-density='compact'] .kumi-text-viewer {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  [data-kumi-density='compact'] .kumi-text-line {
+    padding: 0 10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-viewer-loading-overlay {
+      animation-duration: 0.01ms;
+      animation-delay: 0ms;
+    }
+
+    .kumi-viewer-findbar {
+      animation-duration: 0.01ms;
+    }
+
+    .kumi-viewer-zoom-btn,
+    .kumi-viewer-zoom-level,
+    .kumi-viewer-findbar-input,
+    .kumi-viewer-findbar-toggle,
+    .kumi-viewer-rail-trigger,
+    .kumi-viewer-rail-tick,
+    .kumi-viewer-rail[data-rail-mode='floating'],
+    .kumi-viewer-action-btn,
+    .kumi-outline-chevron,
+    .kumi-outline-btn,
+    .kumi-thumbnail-item,
+    .kumi-thumbnail-preview {
+      transition-duration: 0.01ms;
+    }
+
+    .kumi-viewer-skeleton-block,
+    .kumi-viewer-loading-bar::after,
+    .kumi-viewer-loading-bar:dir(rtl)::after,
+    .kumi-viewer-loading-dots > span {
+      animation: none;
+    }
   }
 }

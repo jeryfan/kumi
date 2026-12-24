@@ -23,6 +23,8 @@
       color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
     );
     --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -254,7 +256,10 @@
   }
 
   .kumi-trace-search-clear:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -299,7 +304,10 @@
   }
 
   .kumi-trace-filter-btn:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -339,7 +347,10 @@
   }
 
   .kumi-trace-icon-btn:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -364,7 +375,10 @@
   }
 
   .kumi-trace-reset-zoom:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -382,8 +396,11 @@
   }
 
   .kumi-trace-minimap:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
-    outline-offset: -2px;
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
+    outline-offset: -1.5px;
   }
 
   .kumi-trace-minimap-bars {
@@ -582,6 +599,14 @@
     transition: background-color 100ms ease;
   }
 
+  .kumi-trace[data-kumi-density='compact'] .kumi-trace-toolbar {
+    padding: 4px 8px;
+  }
+
+  .kumi-trace[data-kumi-density='compact'] .kumi-trace-header-row {
+    height: 24px;
+  }
+
   .kumi-trace[data-kumi-density='compact'] .kumi-trace-row {
     height: 26px;
   }
@@ -595,8 +620,11 @@
   }
 
   .kumi-trace-row:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
-    outline-offset: -2px;
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
+    outline-offset: -1.5px;
   }
 
   .kumi-trace-row[data-context-only='true'] .kumi-trace-tree-cell,
@@ -1032,7 +1060,10 @@
   }
 
   .kumi-trace-detail-tab:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -1062,7 +1093,10 @@
   }
 
   .kumi-trace-detail-close:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 
@@ -1072,6 +1106,14 @@
     overflow-y: auto;
     padding: 10px 12px;
     outline: none;
+  }
+
+  .kumi-trace-detail-body:focus-visible {
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
+    outline-offset: -1.5px;
   }
 
   .kumi-trace-detail-overview {
@@ -1187,6 +1229,51 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+
+  .kumi-trace-io-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+
+  .kumi-trace-io-header .kumi-trace-section-heading {
+    margin-bottom: 0;
+  }
+
+  .kumi-trace-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .kumi-trace-copy-btn:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-trace-copy-btn[data-copied='true'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-trace-copy-btn:focus-visible {
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
+    outline-offset: 1px;
   }
 
   .kumi-trace-io-custom {
@@ -1315,7 +1402,10 @@
   }
 
   .kumi-trace-empty-btn:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
     outline-offset: 1px;
   }
 

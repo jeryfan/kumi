@@ -82,6 +82,15 @@
     text-decoration-color: var(--kumi-info);
   }
 
+  .kumi-markdown-prose a:focus-visible,
+  .kumi-markdown-prose summary:focus-visible,
+  .kumi-markdown-prose button:focus-visible,
+  .kumi-markdown-prose [tabindex]:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
   .kumi-markdown-prose code {
     margin-inline: 0;
     padding: 0.14em 0.38em;
@@ -91,6 +100,73 @@
     font-size: 0.86em;
   }
 
+  .kumi-markdown-codeblock {
+    margin: 0 0 1.15em;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 75%, var(--kumi-bg));
+    overflow: hidden;
+  }
+
+  .kumi-markdown-codeblock-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+    padding: 4px 10px 4px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 70%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 90%, var(--kumi-surface));
+  }
+
+  .kumi-markdown-codeblock-lang {
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-markdown-codeblock-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    margin: 0;
+    margin-inline-start: auto;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background-color: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
+  }
+
+  .kumi-markdown-codeblock-copy:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-markdown-codeblock-copy[data-copied='true'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-markdown-codeblock-copy[data-copy-failed='true'] {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-markdown-codeblock-copy:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 1px;
+  }
+
   .kumi-markdown-prose pre {
     margin: 0 0 1.15em;
     padding: 14px 16px;
@@ -98,6 +174,13 @@
     border-radius: var(--kumi-radius-md);
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 75%, var(--kumi-bg));
     overflow-x: auto;
+  }
+
+  .kumi-markdown-codeblock > .kumi-markdown-pre {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
   }
 
   .kumi-markdown-prose pre code {
@@ -114,12 +197,16 @@
     color: var(--kumi-fg-muted);
   }
 
-  .kumi-markdown-prose table {
-    display: block;
-    width: max-content;
+  .kumi-markdown-table-wrap {
     max-width: 100%;
-    overflow-x: auto;
     margin: 0 0 1.25em;
+    overflow-x: auto;
+  }
+
+  .kumi-markdown-prose table {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
     border-collapse: collapse;
     font-size: 13px;
   }
@@ -206,5 +293,12 @@
     margin: 1em 0;
     overflow-x: auto;
     text-align: center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-markdown-prose a,
+    .kumi-markdown-codeblock-copy {
+      transition-duration: 0.01ms;
+    }
   }
 }

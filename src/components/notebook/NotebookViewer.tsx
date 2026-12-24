@@ -23,6 +23,7 @@ import {
   useViewerFindMatch,
   useViewerStatus,
   useViewerToolbarActions,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -31,6 +32,31 @@ import {
   type ViewerToolbarAction
 } from '../viewer/index.js'
 
+export type NotebookViewMode = 'rendered' | 'source'
+
+export interface NotebookViewerLabels {
+  readonly showSource: string
+  readonly showRendered: string
+  readonly errorOutput: string
+  readonly emptyNotebook: string
+  readonly svgOutputAlt: string
+  readonly imageOutputAlt: (mimeType: string) => string
+  readonly inputPrompt: (executionCount: number | null) => string
+  readonly outputPrompt: (executionCount: number) => string
+}
+
+export const DEFAULT_NOTEBOOK_VIEWER_LABELS: NotebookViewerLabels = {
+  showSource: 'Show notebook JSON',
+  showRendered: 'Show rendered notebook',
+  errorOutput: 'Error output',
+  emptyNotebook: 'Empty notebook',
+  svgOutputAlt: 'Notebook SVG output',
+  imageOutputAlt: (mimeType) => `Notebook ${mimeType} output`,
+  inputPrompt: (executionCount) =>
+    executionCount !== null ? `In [${executionCount}]:` : 'In [ ]:',
+  outputPrompt: (executionCount) => `Out[${executionCount}]:`
+}
+
 export interface NotebookViewerOptions {
   /** Optional Markdown-to-HTML renderer for Markdown cells (output is always sanitized with sanitizeMarkdownHtml). */
   readonly renderMarkdown?: (markdown: string) => string
@@ -38,11 +64,20 @@ export interface NotebookViewerOptions {
   readonly renderMath?: (expression: string, displayMode: boolean) => string
   /** Optional code highlighter returning HTML for code cells (output is always sanitized with sanitizeHtml). */
   readonly highlightCode?: (code: string, lang: string) => string
-  /** Default display mode: rendered notebook or raw `.ipynb` JSON source (defaults to `'rendered'`). */
-  readonly defaultViewMode?: 'rendered' | 'source'
+  /** Controlled display mode: rendered notebook or raw `.ipynb` JSON source. */
+  readonly viewMode?: NotebookViewMode
+  /** Default display mode when uncontrolled (defaults to `'rendered'`). */
+  readonly defaultViewMode?: NotebookViewMode
+  /** Called when the user toggles between rendered notebook and raw `.ipynb` JSON source. */
+  readonly onViewModeChange?: (mode: NotebookViewMode) => void
+  /** Optional label overrides for Notebook-specific toolbar actions, prompts, and ARIA labels. */
+  readonly labels?: Partial<NotebookViewerLabels>
 }
 
-export interface NotebookViewerProps extends StandaloneViewerProps, NotebookViewerOptions {}
+export interface NotebookViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<NotebookViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & NotebookViewerLabels>
+}
 
 export interface NotebookDocumentProps {
   readonly context: ViewerRenderContext
@@ -77,6 +112,57 @@ type ParsedNotebookOutput =
       readonly data: Readonly<Record<string, unknown>>
     }
 
+type RenderedMimePayload =
+  | { readonly kind: 'svg'; readonly svg: string }
+  | { readonly kind: 'bitmap'; readonly mime: string; readonly dataUri: string }
+  | { readonly kind: 'html'; readonly safeHtml: string }
+  | { readonly kind: 'markdown'; readonly html: string | null; readonly rawMd: string }
+  | { readonly kind: 'json'; readonly formatted: string }
+  | { readonly kind: 'text'; readonly cleanText: string }
+  | { readonly kind: 'empty' }
+
+type RenderedNotebookOutput =
+  | { readonly outputType: 'stream'; readonly name: string; readonly cleanText: string }
+  | { readonly outputType: 'error'; readonly header: string; readonly trace: string }
+  | {
+      readonly outputType: 'rich'
+      readonly executionCount: number | null
+      readonly payload: RenderedMimePayload
+    }
+
+type RenderedNotebookCell =
+  | {
+      readonly id: string
+      readonly cellType: 'markdown'
+      readonly source: string
+      readonly renderedHtml: string | null
+    }
+  | {
+      readonly id: string
+      readonly cellType: 'raw'
+      readonly source: string
+    }
+  | {
+      readonly id: string
+      readonly cellType: 'code'
+      readonly source: string
+      readonly executionCount: number | null
+      readonly highlightedCode: string | null
+      readonly outputs: readonly RenderedNotebookOutput[]
+    }
+
+interface RenderedNotebook {
+  readonly cells: readonly RenderedNotebookCell[]
+}
+
+interface MathPlaceholderEntry {
+  readonly token: string
+  readonly html: string
+  readonly displayMode: boolean
+}
+
+const BITMAP_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
+
 const NotebookStandaloneOptionsContext = createContext<NotebookViewerOptions | null>(null)
 
 function NotebookStandaloneDocument({
@@ -98,7 +184,10 @@ export function NotebookViewer({
   renderMarkdown,
   renderMath,
   highlightCode,
+  viewMode,
   defaultViewMode = 'rendered',
+  onViewModeChange,
+  labels,
   ...viewerProps
 }: NotebookViewerProps): ReactNode {
   const resource = useMemo<ViewerResource>(
@@ -112,14 +201,84 @@ export function NotebookViewer({
     [name, size, source]
   )
 
+  const notebookLabels = useMemo<Partial<NotebookViewerLabels> | undefined>(() => {
+    if (!labels) {
+      return undefined
+    }
+    const extracted: {
+      showSource?: string
+      showRendered?: string
+      errorOutput?: string
+      emptyNotebook?: string
+      svgOutputAlt?: string
+      imageOutputAlt?: (mimeType: string) => string
+      inputPrompt?: (executionCount: number | null) => string
+      outputPrompt?: (executionCount: number) => string
+    } = {}
+    let hasAny = false
+    if (labels.showSource !== undefined) {
+      extracted.showSource = labels.showSource
+      hasAny = true
+    }
+    if (labels.showRendered !== undefined) {
+      extracted.showRendered = labels.showRendered
+      hasAny = true
+    }
+    if (labels.errorOutput !== undefined) {
+      extracted.errorOutput = labels.errorOutput
+      hasAny = true
+    }
+    if (labels.emptyNotebook !== undefined) {
+      extracted.emptyNotebook = labels.emptyNotebook
+      hasAny = true
+    }
+    if (labels.svgOutputAlt !== undefined) {
+      extracted.svgOutputAlt = labels.svgOutputAlt
+      hasAny = true
+    }
+    if (labels.imageOutputAlt !== undefined) {
+      extracted.imageOutputAlt = labels.imageOutputAlt
+      hasAny = true
+    }
+    if (labels.inputPrompt !== undefined) {
+      extracted.inputPrompt = labels.inputPrompt
+      hasAny = true
+    }
+    if (labels.outputPrompt !== undefined) {
+      extracted.outputPrompt = labels.outputPrompt
+      hasAny = true
+    }
+    return hasAny ? extracted : undefined
+  }, [
+    labels?.emptyNotebook,
+    labels?.errorOutput,
+    labels?.imageOutputAlt,
+    labels?.inputPrompt,
+    labels?.outputPrompt,
+    labels?.showRendered,
+    labels?.showSource,
+    labels?.svgOutputAlt
+  ])
+
   const options = useMemo<NotebookViewerOptions>(
     () => ({
       renderMarkdown,
       renderMath,
       highlightCode,
-      defaultViewMode
+      viewMode,
+      defaultViewMode,
+      onViewModeChange,
+      labels: notebookLabels
     }),
-    [defaultViewMode, highlightCode, renderMarkdown, renderMath]
+    [
+      defaultViewMode,
+      highlightCode,
+      notebookLabels,
+      onViewModeChange,
+      renderMarkdown,
+      renderMath,
+      viewMode
+    ]
   )
 
   const registry = useMemo(() => {
@@ -138,7 +297,7 @@ export function NotebookViewer({
 
   return (
     <NotebookStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
     </NotebookStandaloneOptionsContext.Provider>
   )
 }
@@ -148,9 +307,25 @@ export function NotebookViewer({
  */
 export function NotebookDocument({ context, options }: NotebookDocumentProps): ReactNode {
   const { resolvedSource, findQuery, findCaseSensitive, unstyled } = context
-  const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
+  const labels = useMemo(() => mergeNotebookViewerLabels(options?.labels), [options?.labels])
+
+  const [uncontrolledViewMode, setUncontrolledViewMode] = useState<NotebookViewMode>(
     options?.defaultViewMode ?? 'rendered'
   )
+  const isControlledViewMode = options?.viewMode !== undefined
+  const viewMode: NotebookViewMode = isControlledViewMode ? options.viewMode : uncontrolledViewMode
+
+  const onViewModeChangeRef = useRef(options?.onViewModeChange)
+  onViewModeChangeRef.current = options?.onViewModeChange
+
+  const toggleViewMode = useCallback(() => {
+    const next: NotebookViewMode = viewMode === 'rendered' ? 'source' : 'rendered'
+    if (!isControlledViewMode) {
+      setUncontrolledViewMode(next)
+    }
+    onViewModeChangeRef.current?.(next)
+  }, [isControlledViewMode, viewMode])
+
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const containerRef = useRef<HTMLDivElement | null>(null)
 
@@ -164,7 +339,6 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
 
   useEffect(() => {
     if (resolvedSource.kind === 'text') {
-      setLoaded({ source: resolvedSource, rawText: resolvedSource.text })
       return
     }
     const controller = new AbortController()
@@ -185,9 +359,15 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     }
   }, [resolvedSource])
 
-  const isCurrent = loaded !== null && loaded.source === resolvedSource
-  const loadError = isCurrent ? loaded.error : undefined
-  const rawText = isCurrent ? loaded.rawText : ''
+  const isSyncText = resolvedSource.kind === 'text'
+  const isCurrent = isSyncText || (loaded !== null && loaded.source === resolvedSource)
+  const loadError =
+    !isSyncText && loaded !== null && loaded.source === resolvedSource ? loaded.error : undefined
+  const rawText = isSyncText
+    ? resolvedSource.text
+    : loaded !== null && loaded.source === resolvedSource
+      ? loaded.rawText
+      : ''
 
   const parsedResult = useMemo<{
     readonly notebook?: ParsedNotebook
@@ -207,19 +387,34 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
   const effectiveError = loadError ?? parsedResult.error
   useViewerStatus(effectiveError ? 'error' : isCurrent ? 'ready' : 'loading', effectiveError)
 
+  const renderMarkdown = options?.renderMarkdown
+  const renderMath = options?.renderMath
+  const highlightCode = options?.highlightCode
+
+  // Memoize rendered markdown, highlighted code, and sanitized outputs independently of Find query state.
+  const renderedNotebook = useMemo<RenderedNotebook | null>(() => {
+    if (!parsedResult.notebook) {
+      return null
+    }
+    return renderNotebookDocument(parsedResult.notebook, {
+      renderMarkdown,
+      renderMath,
+      highlightCode,
+      unstyled
+    })
+  }, [highlightCode, parsedResult.notebook, renderMarkdown, renderMath, unstyled])
+
   const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
     () => [
       {
         id: 'notebook-toggle-source',
-        label: viewMode === 'source' ? 'Show rendered notebook' : 'Show notebook JSON',
+        label: viewMode === 'source' ? labels.showRendered : labels.showSource,
         icon: viewMode === 'source' ? <Eye size={15} /> : <Code size={15} />,
         active: viewMode === 'source',
-        onSelect: () => {
-          setViewMode((prev) => (prev === 'rendered' ? 'source' : 'rendered'))
-        }
+        onSelect: toggleViewMode
       }
     ],
-    [viewMode]
+    [labels.showRendered, labels.showSource, toggleViewMode, viewMode]
   )
   useViewerToolbarActions(toolbarActions)
 
@@ -282,8 +477,8 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     findCaseSensitive,
     findQuery,
     isCurrent,
-    parsedResult.notebook,
     rawText,
+    renderedNotebook,
     unstyled,
     viewMode
   ])
@@ -310,13 +505,13 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     findQuery,
     isCurrent,
     matchCount,
-    parsedResult.notebook,
     rawText,
+    renderedNotebook,
     unstyled,
     viewMode
   ])
 
-  if (!isCurrent || effectiveError || !parsedResult.notebook) {
+  if (!isCurrent || effectiveError || !renderedNotebook) {
     return null
   }
 
@@ -334,8 +529,6 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     )
   }
 
-  const { notebook } = parsedResult
-
   return (
     <div
       ref={containerRef}
@@ -343,26 +536,33 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
       className={cx(!unstyled && 'kumi-notebook-viewer') || undefined}
     >
       <div className={cx(!unstyled && 'kumi-notebook-cells') || undefined}>
-        {notebook.cells.map((cell, index) => (
-          <NotebookCellView
-            key={`${cell.id}-${index}`}
-            cell={cell}
-            language={notebook.language}
-            options={options}
-            findQuery={findQuery}
-            findCaseSensitive={findCaseSensitive}
-            unstyled={unstyled}
-          />
-        ))}
+        {renderedNotebook.cells.length === 0 ? (
+          <div
+            data-slot="notebook-empty"
+            className={cx(!unstyled && 'kumi-notebook-empty') || undefined}
+          >
+            {labels.emptyNotebook}
+          </div>
+        ) : (
+          renderedNotebook.cells.map((cell, index) => (
+            <NotebookCellView
+              key={`${cell.id}-${index}`}
+              cell={cell}
+              labels={labels}
+              findQuery={findQuery}
+              findCaseSensitive={findCaseSensitive}
+              unstyled={unstyled}
+            />
+          ))
+        )}
       </div>
     </div>
   )
 }
 
 interface NotebookCellViewProps {
-  readonly cell: ParsedNotebookCell
-  readonly language: string
-  readonly options?: NotebookViewerOptions
+  readonly cell: RenderedNotebookCell
+  readonly labels: NotebookViewerLabels
   readonly findQuery: string
   readonly findCaseSensitive: boolean
   readonly unstyled: boolean
@@ -370,14 +570,12 @@ interface NotebookCellViewProps {
 
 function NotebookCellView({
   cell,
-  language,
-  options,
+  labels,
   findQuery,
   findCaseSensitive,
   unstyled
 }: NotebookCellViewProps): ReactNode {
   if (cell.cellType === 'markdown') {
-    const renderedHtml = renderNotebookMarkdown(cell.source, options)
     return (
       <section
         data-cell-type="markdown"
@@ -386,11 +584,11 @@ function NotebookCellView({
           undefined
         }
       >
-        {renderedHtml !== null ? (
+        {cell.renderedHtml !== null ? (
           <div
             data-kumi-raw-html=""
             className={cx(!unstyled && 'kumi-notebook-markdown') || undefined}
-            dangerouslySetInnerHTML={{ __html: renderedHtml }}
+            dangerouslySetInnerHTML={{ __html: cell.renderedHtml }}
           />
         ) : (
           <div className={cx(!unstyled && 'kumi-notebook-markdown-plain') || undefined}>
@@ -416,10 +614,7 @@ function NotebookCellView({
     )
   }
 
-  const highlightedCode = options?.highlightCode
-    ? sanitizeHtml(options.highlightCode(cell.source, language))
-    : null
-  const promptText = cell.executionCount !== null ? `In [${cell.executionCount}]:` : 'In [ ]:'
+  const promptText = labels.inputPrompt(cell.executionCount)
 
   return (
     <section
@@ -431,8 +626,11 @@ function NotebookCellView({
       <div className={cx(!unstyled && 'kumi-notebook-input-row') || undefined}>
         <span className={cx(!unstyled && 'kumi-notebook-prompt') || undefined}>{promptText}</span>
         <pre className={cx(!unstyled && 'kumi-notebook-code-pre') || undefined}>
-          {highlightedCode !== null ? (
-            <code data-kumi-raw-html="" dangerouslySetInnerHTML={{ __html: highlightedCode }} />
+          {cell.highlightedCode !== null ? (
+            <code
+              data-kumi-raw-html=""
+              dangerouslySetInnerHTML={{ __html: cell.highlightedCode }}
+            />
           ) : (
             <code>
               {renderNotebookFindText(cell.source, findQuery, findCaseSensitive, unstyled)}
@@ -447,7 +645,7 @@ function NotebookCellView({
             <NotebookOutputView
               key={idx}
               output={output}
-              options={options}
+              labels={labels}
               findQuery={findQuery}
               findCaseSensitive={findCaseSensitive}
               unstyled={unstyled}
@@ -460,8 +658,8 @@ function NotebookCellView({
 }
 
 interface NotebookOutputViewProps {
-  readonly output: ParsedNotebookOutput
-  readonly options?: NotebookViewerOptions
+  readonly output: RenderedNotebookOutput
+  readonly labels: NotebookViewerLabels
   readonly findQuery: string
   readonly findCaseSensitive: boolean
   readonly unstyled: boolean
@@ -469,7 +667,7 @@ interface NotebookOutputViewProps {
 
 function NotebookOutputView({
   output,
-  options,
+  labels,
   findQuery,
   findCaseSensitive,
   unstyled
@@ -487,18 +685,17 @@ function NotebookOutputView({
         }
       >
         <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-          {renderNotebookFindText(stripAnsi(output.text), findQuery, findCaseSensitive, unstyled)}
+          {renderNotebookFindText(output.cleanText, findQuery, findCaseSensitive, unstyled)}
         </pre>
       </div>
     )
   }
 
   if (output.outputType === 'error') {
-    const trace = output.traceback.map(stripAnsi).join('\n')
-    const header = `${output.ename}: ${output.evalue}`
     return (
       <div
-        role="alert"
+        role="region"
+        aria-label={labels.errorOutput}
         data-output-type="error"
         className={
           cx(!unstyled && 'kumi-notebook-output', !unstyled && 'kumi-notebook-output-error') ||
@@ -506,19 +703,18 @@ function NotebookOutputView({
         }
       >
         <div className={cx(!unstyled && 'kumi-notebook-error-header') || undefined}>
-          {renderNotebookFindText(header, findQuery, findCaseSensitive, unstyled)}
+          {renderNotebookFindText(output.header, findQuery, findCaseSensitive, unstyled)}
         </div>
-        {trace.length > 0 ? (
+        {output.trace.length > 0 ? (
           <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-            {renderNotebookFindText(trace, findQuery, findCaseSensitive, unstyled)}
+            {renderNotebookFindText(output.trace, findQuery, findCaseSensitive, unstyled)}
           </pre>
         ) : null}
       </div>
     )
   }
 
-  const { data, executionCount } = output
-  const outPrompt = executionCount !== null ? `Out[${executionCount}]:` : ''
+  const outPrompt = output.executionCount !== null ? labels.outputPrompt(output.executionCount) : ''
 
   return (
     <div data-output-type="rich" className={cx(!unstyled && 'kumi-notebook-output') || undefined}>
@@ -527,8 +723,8 @@ function NotebookOutputView({
       ) : null}
       <div className={cx(!unstyled && 'kumi-notebook-output-body') || undefined}>
         <NotebookMimeBundle
-          data={data}
-          options={options}
+          payload={output.payload}
+          labels={labels}
           findQuery={findQuery}
           findCaseSensitive={findCaseSensitive}
           unstyled={unstyled}
@@ -539,99 +735,75 @@ function NotebookOutputView({
 }
 
 interface NotebookMimeBundleProps {
-  readonly data: Readonly<Record<string, unknown>>
-  readonly options?: NotebookViewerOptions
+  readonly payload: RenderedMimePayload
+  readonly labels: NotebookViewerLabels
   readonly findQuery: string
   readonly findCaseSensitive: boolean
   readonly unstyled: boolean
 }
 
 function NotebookMimeBundle({
-  data,
-  options,
+  payload,
+  labels,
   findQuery,
   findCaseSensitive,
   unstyled
 }: NotebookMimeBundleProps): ReactNode {
-  // 1. SVG output MUST be isolated inside <img> via managed ObjectURL (never inline DOM).
-  if (Object.hasOwn(data, 'image/svg+xml')) {
-    const svgText = normalizeNbString(data['image/svg+xml'])
-    if (svgText.length > 0) {
-      return <IsolatedSvgOutput svg={svgText} unstyled={unstyled} />
-    }
+  if (payload.kind === 'svg') {
+    return <IsolatedSvgOutput svg={payload.svg} alt={labels.svgOutputAlt} unstyled={unstyled} />
   }
 
-  // 2. Bitmap image outputs validated via isSafeViewerUrl.
-  const bitmapMimes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
-  for (const mime of bitmapMimes) {
-    if (Object.hasOwn(data, mime)) {
-      const rawB64 = normalizeNbString(data[mime]).replace(/\s+/g, '')
-      if (rawB64.length > 0) {
-        const dataUri = `data:${mime};base64,${rawB64}`
-        if (isSafeViewerUrl(dataUri)) {
-          return (
-            <img
-              src={dataUri}
-              alt={`Notebook ${mime} output`}
-              className={cx(!unstyled && 'kumi-notebook-output-img') || undefined}
-            />
-          )
-        }
-      }
-    }
+  if (payload.kind === 'bitmap') {
+    return (
+      <img
+        src={payload.dataUri}
+        alt={labels.imageOutputAlt(payload.mime)}
+        className={cx(!unstyled && 'kumi-notebook-output-img') || undefined}
+      />
+    )
   }
 
-  // 3. Untrusted text/html output MUST be sanitized via sanitizeHtml before insertion.
-  if (Object.hasOwn(data, 'text/html')) {
-    const rawHtml = normalizeNbString(data['text/html'])
-    const safeHtml = sanitizeHtml(rawHtml)
+  if (payload.kind === 'html') {
     return (
       <div
         data-output-mime="text/html"
         data-kumi-raw-html=""
         className={cx(!unstyled && 'kumi-notebook-output-html') || undefined}
-        dangerouslySetInnerHTML={{ __html: safeHtml }}
+        dangerouslySetInnerHTML={{ __html: payload.safeHtml }}
       />
     )
   }
 
-  // 4. Markdown output (optional callback + sanitizeMarkdownHtml).
-  if (Object.hasOwn(data, 'text/markdown')) {
-    const rawMd = normalizeNbString(data['text/markdown'])
-    const html = renderNotebookMarkdown(rawMd, options)
-    if (html !== null) {
+  if (payload.kind === 'markdown') {
+    if (payload.html !== null) {
       return (
         <div
           data-output-mime="text/markdown"
           data-kumi-raw-html=""
           className={cx(!unstyled && 'kumi-notebook-markdown') || undefined}
-          dangerouslySetInnerHTML={{ __html: html }}
+          dangerouslySetInnerHTML={{ __html: payload.html }}
         />
       )
     }
     return (
       <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-        {renderNotebookFindText(rawMd, findQuery, findCaseSensitive, unstyled)}
+        {renderNotebookFindText(payload.rawMd, findQuery, findCaseSensitive, unstyled)}
       </pre>
     )
   }
 
-  // 5. JSON output.
-  if (Object.hasOwn(data, 'application/json')) {
-    const formatted = JSON.stringify(data['application/json'], null, 2)
+  if (payload.kind === 'json') {
     return (
       <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-        {renderNotebookFindText(formatted, findQuery, findCaseSensitive, unstyled)}
+        {renderNotebookFindText(payload.formatted, findQuery, findCaseSensitive, unstyled)}
       </pre>
     )
   }
 
-  // 6. Plain text fallback.
-  if (Object.hasOwn(data, 'text/plain')) {
-    const plain = normalizeNbString(data['text/plain'])
+  if (payload.kind === 'text') {
     return (
       <pre className={cx(!unstyled && 'kumi-notebook-output-pre') || undefined}>
-        {renderNotebookFindText(stripAnsi(plain), findQuery, findCaseSensitive, unstyled)}
+        {renderNotebookFindText(payload.cleanText, findQuery, findCaseSensitive, unstyled)}
       </pre>
     )
   }
@@ -641,9 +813,11 @@ function NotebookMimeBundle({
 
 function IsolatedSvgOutput({
   svg,
+  alt,
   unstyled
 }: {
   readonly svg: string
+  readonly alt: string
   readonly unstyled: boolean
 }): ReactNode {
   const svgSource = useMemo<ViewerResolvedSource>(() => ({ kind: 'text', text: svg }), [svg])
@@ -654,36 +828,202 @@ function IsolatedSvgOutput({
   return (
     <img
       src={svgUrl}
-      alt="Notebook SVG output"
+      alt={alt}
       data-output-mime="image/svg+xml"
       className={cx(!unstyled && 'kumi-notebook-output-img') || undefined}
     />
   )
 }
 
-interface MathPlaceholderEntry {
-  readonly token: string
-  readonly html: string
-  readonly displayMode: boolean
+interface RenderNotebookOptions {
+  readonly renderMarkdown?: (markdown: string) => string
+  readonly renderMath?: (expression: string, displayMode: boolean) => string
+  readonly highlightCode?: (code: string, lang: string) => string
+  readonly unstyled: boolean
 }
 
-function renderNotebookMarkdown(source: string, options?: NotebookViewerOptions): string | null {
-  if (!options?.renderMarkdown && !options?.renderMath) {
+function renderNotebookDocument(
+  notebook: ParsedNotebook,
+  options: RenderNotebookOptions
+): RenderedNotebook {
+  const cells: RenderedNotebookCell[] = notebook.cells.map((cell) => {
+    if (cell.cellType === 'markdown') {
+      return {
+        id: cell.id,
+        cellType: 'markdown',
+        source: cell.source,
+        renderedHtml: renderNotebookMarkdown(cell.source, options)
+      }
+    }
+    if (cell.cellType === 'raw') {
+      return {
+        id: cell.id,
+        cellType: 'raw',
+        source: cell.source
+      }
+    }
+    return {
+      id: cell.id,
+      cellType: 'code',
+      source: cell.source,
+      executionCount: cell.executionCount,
+      highlightedCode: highlightNotebookCode(cell.source, notebook.language, options.highlightCode),
+      outputs: cell.outputs.map((output) => renderNotebookOutput(output, options))
+    }
+  })
+
+  return { cells }
+}
+
+function renderNotebookOutput(
+  output: ParsedNotebookOutput,
+  options: RenderNotebookOptions
+): RenderedNotebookOutput {
+  if (output.outputType === 'stream') {
+    return {
+      outputType: 'stream',
+      name: output.name,
+      cleanText: stripAnsi(output.text)
+    }
+  }
+  if (output.outputType === 'error') {
+    return {
+      outputType: 'error',
+      header: `${output.ename}: ${output.evalue}`,
+      trace: output.traceback.map(stripAnsi).join('\n')
+    }
+  }
+  return {
+    outputType: 'rich',
+    executionCount: output.executionCount,
+    payload: resolveMimePayload(output.data, options)
+  }
+}
+
+function resolveMimePayload(
+  data: Readonly<Record<string, unknown>>,
+  options: RenderNotebookOptions
+): RenderedMimePayload {
+  // 1. SVG output MUST be isolated inside <img> via managed ObjectURL (never inline DOM).
+  if (Object.hasOwn(data, 'image/svg+xml')) {
+    const svgText = normalizeNbString(data['image/svg+xml'])
+    if (svgText.length > 0) {
+      return { kind: 'svg', svg: svgText }
+    }
+  }
+
+  // 2. Bitmap image outputs validated via isSafeViewerUrl.
+  for (const mime of BITMAP_MIMES) {
+    if (Object.hasOwn(data, mime)) {
+      const rawB64 = normalizeNbString(data[mime]).replace(/\s+/g, '')
+      if (rawB64.length > 0) {
+        const dataUri = `data:${mime};base64,${rawB64}`
+        if (isSafeViewerUrl(dataUri)) {
+          return { kind: 'bitmap', mime, dataUri }
+        }
+      }
+    }
+  }
+
+  // 3. Untrusted text/html output MUST be sanitized via sanitizeHtml before insertion.
+  if (Object.hasOwn(data, 'text/html')) {
+    const rawHtml = normalizeNbString(data['text/html'])
+    const safeHtml = wrapHtmlTables(sanitizeHtml(rawHtml), options.unstyled)
+    return { kind: 'html', safeHtml }
+  }
+
+  // 4. Markdown output (optional callback + sanitizeMarkdownHtml).
+  if (Object.hasOwn(data, 'text/markdown')) {
+    const rawMd = normalizeNbString(data['text/markdown'])
+    return {
+      kind: 'markdown',
+      html: renderNotebookMarkdown(rawMd, options),
+      rawMd
+    }
+  }
+
+  // 5. JSON output.
+  if (Object.hasOwn(data, 'application/json')) {
+    const formatted = safeFormatJson(data['application/json'])
+    if (formatted !== null) {
+      return { kind: 'json', formatted }
+    }
+  }
+
+  // 6. Plain text fallback.
+  if (Object.hasOwn(data, 'text/plain')) {
+    const plain = normalizeNbString(data['text/plain'])
+    return { kind: 'text', cleanText: stripAnsi(plain) }
+  }
+
+  return { kind: 'empty' }
+}
+
+function highlightNotebookCode(
+  code: string,
+  language: string,
+  highlightCode?: (code: string, lang: string) => string
+): string | null {
+  if (!highlightCode) {
+    return null
+  }
+  try {
+    const highlighted = highlightCode(code, language)
+    if (typeof highlighted !== 'string') {
+      return null
+    }
+    return sanitizeHtml(highlighted)
+  } catch {
+    // Why: Degrade gracefully to escaped plain code when a host highlightCode callback throws.
+    return null
+  }
+}
+
+function renderNotebookMarkdown(source: string, options: RenderNotebookOptions): string | null {
+  if (!options.renderMarkdown && !options.renderMath) {
     return null
   }
   if (!options.renderMath) {
-    const html = options.renderMarkdown ? options.renderMarkdown(source) : source
-    return sanitizeMarkdownHtml(html)
+    try {
+      const html = options.renderMarkdown ? options.renderMarkdown(source) : source
+      if (typeof html !== 'string') {
+        return null
+      }
+      return wrapHtmlTables(sanitizeMarkdownHtml(html), options.unstyled)
+    } catch {
+      // Why: Fall back to plain escaped markdown rendering when a host renderMarkdown callback throws.
+      return null
+    }
   }
+
   const { text: protectedText, placeholders } = extractMathPlaceholders(source, options.renderMath)
-  let rendered = options.renderMarkdown ? options.renderMarkdown(protectedText) : protectedText
+  let rendered: string
+  if (options.renderMarkdown) {
+    try {
+      const output = options.renderMarkdown(protectedText)
+      if (typeof output !== 'string') {
+        return null
+      }
+      rendered = output
+    } catch {
+      // Why: Fall back to plain escaped markdown rendering when a host renderMarkdown callback throws.
+      return null
+    }
+  } else {
+    rendered = protectedText
+  }
+
   for (const entry of placeholders) {
     if (entry.displayMode) {
-      rendered = rendered.replace(`<p>${entry.token}</p>`, entry.html)
+      const wrapped = `<p>${entry.token}</p>`
+      if (rendered.includes(wrapped)) {
+        rendered = rendered.replace(wrapped, () => entry.html)
+        continue
+      }
     }
-    rendered = rendered.replace(entry.token, entry.html)
+    rendered = rendered.replace(entry.token, () => entry.html)
   }
-  return sanitizeMarkdownHtml(rendered)
+  return wrapHtmlTables(sanitizeMarkdownHtml(rendered), options.unstyled)
 }
 
 function extractMathPlaceholders(
@@ -696,23 +1036,42 @@ function extractMathPlaceholders(
   }
   const placeholders: MathPlaceholderEntry[] = []
 
-  const registerPlaceholder = (expression: string, displayMode: boolean): string => {
+  const registerPlaceholder = (
+    rawMatch: string,
+    expression: string,
+    displayMode: boolean
+  ): string => {
+    let mathHtml: string
+    let effectiveDisplayMode = displayMode
+    try {
+      const rendered = renderMath(expression.trim(), displayMode)
+      if (typeof rendered === 'string') {
+        mathHtml = sanitizeMarkdownHtml(rendered)
+      } else {
+        mathHtml = escapeHtml(rawMatch)
+        effectiveDisplayMode = false
+      }
+    } catch {
+      // Why: Preserve escaped math source safely when a host renderMath callback throws on invalid syntax.
+      mathHtml = escapeHtml(rawMatch)
+      effectiveDisplayMode = false
+    }
     const token = `${prefix}${placeholders.length}END`
     placeholders.push({
       token,
-      html: sanitizeMarkdownHtml(renderMath(expression.trim(), displayMode)),
-      displayMode
+      html: mathHtml,
+      displayMode: effectiveDisplayMode
     })
     return token
   }
 
   const replaceMathInProse = (prose: string): string => {
     if (!prose.includes('$')) return prose
-    const afterBlock = prose.replace(/\$\$([\s\S]+?)\$\$/g, (_full, expr: string) =>
-      registerPlaceholder(expr, true)
+    const afterBlock = prose.replace(/\$\$([\s\S]+?)\$\$/g, (full, expr: string) =>
+      registerPlaceholder(full, expr, true)
     )
-    return afterBlock.replace(/\$(?!\$)([^\n$]+?)\$(?!\$)/g, (_full, expr: string) =>
-      registerPlaceholder(expr, false)
+    return afterBlock.replace(/\$(?!\$)([^\n$]+?)\$(?!\$)/g, (full, expr: string) =>
+      registerPlaceholder(full, expr, false)
     )
   }
 
@@ -815,6 +1174,97 @@ function findMatchingBackticks(text: string, searchFrom: number, count: number):
   return -1
 }
 
+function wrapHtmlTables(safeHtml: string, unstyled: boolean): string {
+  if (!safeHtml.includes('<table')) {
+    return safeHtml
+  }
+  const openWrap = unstyled
+    ? '<div data-slot="notebook-table-wrap">'
+    : '<div data-slot="notebook-table-wrap" class="kumi-notebook-table-wrap">'
+  const out: string[] = []
+  let tableDepth = 0
+  let pos = 0
+  const len = safeHtml.length
+
+  while (pos < len) {
+    const lt = safeHtml.indexOf('<', pos)
+    if (lt === -1) {
+      out.push(safeHtml.slice(pos))
+      break
+    }
+    if (lt > pos) {
+      out.push(safeHtml.slice(pos, lt))
+    }
+    const gt = safeHtml.indexOf('>', lt + 1)
+    if (gt === -1) {
+      out.push(safeHtml.slice(lt))
+      break
+    }
+    const tag = safeHtml.slice(lt, gt + 1)
+    if (/^<table(?=[\s>])/.test(tag)) {
+      if (tableDepth === 0) {
+        out.push(openWrap)
+      }
+      tableDepth += 1
+      out.push(tag)
+    } else if (/^<\/table\s*>$/.test(tag)) {
+      out.push(tag)
+      if (tableDepth > 0) {
+        tableDepth -= 1
+        if (tableDepth === 0) {
+          out.push('</div>')
+        }
+      }
+    } else {
+      out.push(tag)
+    }
+    pos = gt + 1
+  }
+
+  if (tableDepth > 0) {
+    out.push('</div>')
+  }
+
+  return out.join('')
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function safeFormatJson(value: unknown): string | null {
+  try {
+    const formatted = JSON.stringify(value, null, 2)
+    return typeof formatted === 'string' ? formatted : null
+  } catch {
+    // Why: Avoid crashing rich output rendering if a host-provided JSON value cannot be serialized.
+    return null
+  }
+}
+
+function mergeNotebookViewerLabels(
+  overrides?: Partial<NotebookViewerLabels>
+): NotebookViewerLabels {
+  if (!overrides) {
+    return DEFAULT_NOTEBOOK_VIEWER_LABELS
+  }
+  return {
+    showSource: overrides.showSource ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.showSource,
+    showRendered: overrides.showRendered ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.showRendered,
+    errorOutput: overrides.errorOutput ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.errorOutput,
+    emptyNotebook: overrides.emptyNotebook ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.emptyNotebook,
+    svgOutputAlt: overrides.svgOutputAlt ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.svgOutputAlt,
+    imageOutputAlt: overrides.imageOutputAlt ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.imageOutputAlt,
+    inputPrompt: overrides.inputPrompt ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.inputPrompt,
+    outputPrompt: overrides.outputPrompt ?? DEFAULT_NOTEBOOK_VIEWER_LABELS.outputPrompt
+  }
+}
+
 function parseNotebookJson(rawText: string): ParsedNotebook {
   let parsed: unknown
   try {
@@ -826,6 +1276,15 @@ function parseNotebookJson(rawText: string): ParsedNotebook {
 
   if (!isPlainRecord(parsed)) {
     throw new Error('Invalid Jupyter notebook: root value must be a JSON object.')
+  }
+
+  if (
+    parsed.nbformat !== undefined &&
+    (typeof parsed.nbformat !== 'number' ||
+      !Number.isInteger(parsed.nbformat) ||
+      parsed.nbformat < 1)
+  ) {
+    throw new Error('Invalid Jupyter notebook: "nbformat" must be a positive integer.')
   }
 
   if (!Array.isArray(parsed.cells)) {

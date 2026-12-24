@@ -91,6 +91,7 @@ export async function preflightAndSanitizeDocxZip(
   })
 
   const sanitizedEntries: SanitizedZipEntry[] = []
+  const seenEntryNames = new Set<string>()
   let entryCount = 0
   let totalUncompressedBytes = 0
   let strippedExternalRelationships = 0
@@ -149,6 +150,15 @@ export async function preflightAndSanitizeDocxZip(
           `Encrypted DOCX entry "${entry.filename}" is not supported.`
         )
       }
+
+      const normalizedEntryKey = normalizeZipEntryKey(entry.filename)
+      if (seenEntryNames.has(normalizedEntryKey)) {
+        throw new DocxPreflightError(
+          'INVALID_ARCHIVE',
+          `Duplicate ZIP entry "${entry.filename}" is not allowed in DOCX archives.`
+        )
+      }
+      seenEntryNames.add(normalizedEntryKey)
 
       if (entry.directory) {
         sanitizedEntries.push({ filename: entry.filename, directory: true, data: null })
@@ -276,6 +286,18 @@ function assertSafeZipEntry(entry: Entry): void {
       `Rejected symlink ZIP entry "${entry.filename}" inside DOCX archive.`
     )
   }
+}
+
+function normalizeZipEntryKey(filename: string): string {
+  const parts = filename.replaceAll('\\', '/').split('/')
+  const cleaned: string[] = []
+  for (const part of parts) {
+    if (part.length === 0 || part === '.') {
+      continue
+    }
+    cleaned.push(part)
+  }
+  return cleaned.join('/').toLowerCase()
 }
 
 interface MeteringContext {

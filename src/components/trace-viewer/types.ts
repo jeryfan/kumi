@@ -55,8 +55,12 @@ export interface TraceSpanDetailContext {
   readonly onClose: () => void
 }
 
+export type TraceDensity = 'default' | 'comfortable' | 'compact'
+
 export interface TraceLabels {
   readonly region: string
+  readonly toolbarLabel: string
+  readonly filterGroupLabel: string
   readonly searchPlaceholder: string
   readonly searchLabel: string
   readonly clearSearch: string
@@ -88,6 +92,8 @@ export interface TraceLabels {
   readonly detailAttributes: string
   readonly detailInput: string
   readonly detailOutput: string
+  readonly detailCopyPayload: string
+  readonly detailCopiedPayload: string
   readonly detailNoAttributes: string
   readonly detailNoPayload: string
   readonly detailNoEvents: string
@@ -96,6 +102,7 @@ export interface TraceLabels {
   readonly clearFilters: string
   readonly spansSummary: (count: number) => string
   readonly errorsSummary: (count: number) => string
+  readonly tokensSummary: (formatted: string) => string
   readonly criticalBadge: string
   readonly formatStatus: (status: TraceSpanStatus) => string
   readonly formatKind: (kind: TraceSpanKind) => string
@@ -145,6 +152,7 @@ export interface TraceViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly defaultTreeWidth?: number
   readonly onTreeWidthChange?: (width: number) => void
   readonly toolbar?: boolean
+  readonly density?: TraceDensity
   readonly labels?: Partial<TraceLabels>
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<TraceViewerSlot, string>>

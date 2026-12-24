@@ -4,15 +4,12 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   type ReactNode,
   type RefObject
 } from 'react'
-import { PortalAdapter } from '../../adapters/index.js'
+import { PortalAdapter, useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import type { ViewerFindMatchReport, ViewerStatus, ViewerToolbarAction } from './types.js'
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 export interface ViewerRailMeta {
   readonly totalItems?: number

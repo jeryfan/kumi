@@ -5,7 +5,11 @@ import { cx } from '../../../utils/index.js'
 import { useViewerFindMatch, useViewerStatus, useViewerToolbarActions } from '../context.js'
 import { sanitizeHtml } from '../sanitize.js'
 import { isAbortError, readSourceAsText } from '../source.js'
-import type { ViewerRenderContext, ViewerToolbarAction } from '../types.js'
+import {
+  DEFAULT_FILE_VIEWER_LABELS,
+  type ViewerRenderContext,
+  type ViewerToolbarAction
+} from '../types.js'
 
 export interface TextViewerPluginOptions {
   readonly highlightCode?: (code: string, lang: string) => string
@@ -27,7 +31,7 @@ interface TextMatchRange {
 const DEFAULT_MAX_CHARACTERS = 500_000
 
 export function TextViewer({ context, options }: TextViewerProps): ReactNode {
-  const { resource, resolvedSource, findQuery, findCaseSensitive, unstyled } = context
+  const { resource, resolvedSource, findQuery, findCaseSensitive, labels, unstyled } = context
   const maxCharacters = options?.maxCharacters ?? DEFAULT_MAX_CHARACTERS
   const highlightCode = options?.highlightCode
 
@@ -76,11 +80,19 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
 
   useViewerStatus(loadError ? 'error' : isCurrent ? 'ready' : 'loading', loadError)
 
+  const hideLineNumbersLabel = labels.hideLineNumbers ?? DEFAULT_FILE_VIEWER_LABELS.hideLineNumbers
+  const showLineNumbersLabel = labels.showLineNumbers ?? DEFAULT_FILE_VIEWER_LABELS.showLineNumbers
+  const disableWordWrapLabel = labels.disableWordWrap ?? DEFAULT_FILE_VIEWER_LABELS.disableWordWrap
+  const enableWordWrapLabel = labels.enableWordWrap ?? DEFAULT_FILE_VIEWER_LABELS.enableWordWrap
+  const formatTruncatedNotice =
+    labels.truncatedTextNotice ?? DEFAULT_FILE_VIEWER_LABELS.truncatedTextNotice
+  const showFullTextLabel = labels.showFullText ?? DEFAULT_FILE_VIEWER_LABELS.showFullText
+
   const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
     () => [
       {
         id: 'text-line-numbers',
-        label: showLineNumbers ? 'Hide line numbers' : 'Show line numbers',
+        label: showLineNumbers ? hideLineNumbersLabel : showLineNumbersLabel,
         icon: <ListOrdered size={15} />,
         active: showLineNumbers,
         onSelect: () => {
@@ -89,7 +101,7 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
       },
       {
         id: 'text-word-wrap',
-        label: wordWrap ? 'Disable word wrap' : 'Enable word wrap',
+        label: wordWrap ? disableWordWrapLabel : enableWordWrapLabel,
         icon: <WrapText size={15} />,
         active: wordWrap,
         onSelect: () => {
@@ -97,7 +109,14 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
         }
       }
     ],
-    [showLineNumbers, wordWrap]
+    [
+      disableWordWrapLabel,
+      enableWordWrapLabel,
+      hideLineNumbersLabel,
+      showLineNumbers,
+      showLineNumbersLabel,
+      wordWrap
+    ]
   )
 
   useViewerToolbarActions(toolbarActions)
@@ -151,8 +170,13 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
     if (!highlightCode || findQuery.length > 0) {
       return null
     }
-    const rawHtml = highlightCode(visibleText, language)
-    return splitHighlightedHtmlLines(sanitizeHtml(rawHtml))
+    try {
+      const rawHtml = highlightCode(visibleText, language)
+      return splitHighlightedHtmlLines(sanitizeHtml(rawHtml))
+    } catch {
+      // Why: Host-provided syntax highlighters may throw on unsupported grammars or malformed input; degrade gracefully to plain text lines.
+      return null
+    }
   }, [findQuery.length, highlightCode, language, visibleText])
 
   const plainLines = useMemo(() => splitLinesWithOffsets(visibleText), [visibleText])
@@ -182,7 +206,10 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
           className={cx(!unstyled && 'kumi-text-truncation') || undefined}
         >
           <span>
-            {`Showing first ${maxCharacters.toLocaleString()} of ${fullText.length.toLocaleString()} characters.`}
+            {formatTruncatedNotice(
+              maxCharacters.toLocaleString(),
+              fullText.length.toLocaleString()
+            )}
           </span>
           <button
             type="button"
@@ -191,7 +218,7 @@ export function TextViewer({ context, options }: TextViewerProps): ReactNode {
               setExpanded(true)
             }}
           >
-            Show full text
+            {showFullTextLabel}
           </button>
         </div>
       ) : null}

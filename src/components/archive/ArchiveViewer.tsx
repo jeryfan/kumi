@@ -23,7 +23,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  ModalOverlayAdapter,
+  VISUALLY_HIDDEN_STYLE
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -36,6 +40,7 @@ import {
   useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -49,6 +54,35 @@ import {
   type ExtractedArchiveEntry
 } from './archive.js'
 
+export interface ArchiveViewerLabels {
+  readonly summary: (totalFiles: number, totalFolders: number, totalSize: string) => string
+  readonly filterLabel: string
+  readonly filterPlaceholder: string
+  readonly dismissError: string
+  readonly treeLabel: (archiveName: string) => string
+  readonly noMatches: string
+  readonly emptyArchive: string
+  readonly encryptedEntry: string
+  readonly extracting: string
+}
+
+export const DEFAULT_ARCHIVE_VIEWER_LABELS: ArchiveViewerLabels = {
+  summary: (totalFiles, totalFolders, totalSize) => {
+    const filesText = `${totalFiles} ${totalFiles === 1 ? 'file' : 'files'}`
+    const foldersText =
+      totalFolders > 0 ? ` · ${totalFolders} ${totalFolders === 1 ? 'folder' : 'folders'}` : ''
+    return `${filesText}${foldersText} · ${totalSize}`
+  },
+  filterLabel: 'Filter archive entries',
+  filterPlaceholder: 'Filter entries...',
+  dismissError: 'Dismiss error',
+  treeLabel: (archiveName) => `Archive contents of ${archiveName}`,
+  noMatches: 'No archive entries match your filter.',
+  emptyArchive: 'This archive is empty.',
+  encryptedEntry: 'Encrypted entry',
+  extracting: 'Extracting...'
+}
+
 export interface ArchiveViewerOptions {
   readonly maxUncompressedBytes?: number
   readonly maxCompressionRatio?: number
@@ -56,9 +90,14 @@ export interface ArchiveViewerOptions {
   readonly maxEntryExtractBytes?: number
   /** Folder depth expanded by default (defaults to 1, expanding top-level folders). */
   readonly defaultExpandedDepth?: number
+  /** Optional label overrides for archive-specific UI copy and ARIA labels. */
+  readonly labels?: Partial<ArchiveViewerLabels>
 }
 
-export interface ArchiveViewerProps extends StandaloneViewerProps, ArchiveViewerOptions {}
+export interface ArchiveViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<ArchiveViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & ArchiveViewerLabels>
+}
 
 export interface ArchiveDocumentProps {
   readonly context: ViewerRenderContext
@@ -76,6 +115,8 @@ interface FlattenedVisibleNode {
   readonly node: ArchiveTreeNode
   readonly depth: number
   readonly matched: boolean
+  readonly posInSet: number
+  readonly setSize: number
 }
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
@@ -104,6 +145,7 @@ export function ArchiveViewer({
   maxEntryCount,
   maxEntryExtractBytes,
   defaultExpandedDepth = 1,
+  labels,
   ...viewerProps
 }: ArchiveViewerProps): ReactNode {
   const resource = useMemo<ViewerResource>(
@@ -117,15 +159,53 @@ export function ArchiveViewer({
     [name, size, source]
   )
 
+  const archiveLabels = useMemo<Partial<ArchiveViewerLabels> | undefined>(
+    () =>
+      labels?.summary !== undefined ||
+      labels?.filterLabel !== undefined ||
+      labels?.filterPlaceholder !== undefined ||
+      labels?.dismissError !== undefined ||
+      labels?.treeLabel !== undefined ||
+      labels?.noMatches !== undefined ||
+      labels?.emptyArchive !== undefined ||
+      labels?.encryptedEntry !== undefined ||
+      labels?.extracting !== undefined
+        ? {
+            summary: labels.summary,
+            filterLabel: labels.filterLabel,
+            filterPlaceholder: labels.filterPlaceholder,
+            dismissError: labels.dismissError,
+            treeLabel: labels.treeLabel,
+            noMatches: labels.noMatches,
+            emptyArchive: labels.emptyArchive,
+            encryptedEntry: labels.encryptedEntry,
+            extracting: labels.extracting
+          }
+        : undefined,
+    [
+      labels?.dismissError,
+      labels?.emptyArchive,
+      labels?.encryptedEntry,
+      labels?.extracting,
+      labels?.filterLabel,
+      labels?.filterPlaceholder,
+      labels?.noMatches,
+      labels?.summary,
+      labels?.treeLabel
+    ]
+  )
+
   const options = useMemo<ArchiveViewerOptions>(
     () => ({
       maxUncompressedBytes,
       maxCompressionRatio,
       maxEntryCount,
       maxEntryExtractBytes,
-      defaultExpandedDepth
+      defaultExpandedDepth,
+      labels: archiveLabels
     }),
     [
+      archiveLabels,
       defaultExpandedDepth,
       maxCompressionRatio,
       maxEntryCount,
@@ -151,7 +231,7 @@ export function ArchiveViewer({
 
   return (
     <ArchiveStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
     </ArchiveStandaloneOptionsContext.Provider>
   )
 }
@@ -178,6 +258,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   const maxEntryCount = options?.maxEntryCount
   const maxEntryExtractBytes = options?.maxEntryExtractBytes
   const defaultExpandedDepth = options?.defaultExpandedDepth ?? 1
+  const archiveLabels = useMemo(() => mergeArchiveViewerLabels(options?.labels), [options?.labels])
 
   const [loadState, setLoadState] = useState<ArchiveLoadState | null>(null)
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(EMPTY_STRING_SET)
@@ -193,7 +274,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   const extractAbortRef = useRef<AbortController | null>(null)
   const treeRef = useRef<HTMLDivElement | null>(null)
-  const rowButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const defaultExpandedDepthRef = useRef(defaultExpandedDepth)
 
   useEffect(() => {
@@ -339,75 +420,8 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   const focusRowByPath = useCallback((path: string) => {
     setFocusedPath(path)
-    rowButtonRefs.current.get(path)?.focus()
+    rowRefs.current.get(path)?.focus()
   }, [])
-
-  const handleTreeKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>, rowIndex: number) => {
-      const current = visibleNodes[rowIndex]
-      if (!current) return
-      const { node, depth } = current
-      const isFolder = node.kind === 'folder'
-      const isExpanded = isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
-      const effectiveDir = resolveEffectiveDirection(event.currentTarget, dir)
-      const expandKey = effectiveDir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
-      const collapseKey = effectiveDir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
-
-      if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        const next = visibleNodes[Math.min(visibleNodes.length - 1, rowIndex + 1)]
-        if (next) focusRowByPath(next.node.path)
-        return
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault()
-        const prev = visibleNodes[Math.max(0, rowIndex - 1)]
-        if (prev) focusRowByPath(prev.node.path)
-        return
-      }
-      if (event.key === 'Home') {
-        event.preventDefault()
-        const first = visibleNodes[0]
-        if (first) focusRowByPath(first.node.path)
-        return
-      }
-      if (event.key === 'End') {
-        event.preventDefault()
-        const last = visibleNodes[visibleNodes.length - 1]
-        if (last) focusRowByPath(last.node.path)
-        return
-      }
-      if (event.key === expandKey) {
-        if (isFolder && !isExpanded) {
-          event.preventDefault()
-          toggleFolder(node.path)
-        } else if (isFolder && isExpanded) {
-          const firstChild = visibleNodes[rowIndex + 1]
-          if (firstChild && firstChild.depth > depth) {
-            event.preventDefault()
-            focusRowByPath(firstChild.node.path)
-          }
-        }
-        return
-      }
-      if (event.key === collapseKey) {
-        if (isFolder && isExpanded && activeQuery.length === 0) {
-          event.preventDefault()
-          toggleFolder(node.path)
-        } else if (depth > 0) {
-          for (let i = rowIndex - 1; i >= 0; i -= 1) {
-            const candidate = visibleNodes[i]
-            if (candidate && candidate.depth === depth - 1) {
-              event.preventDefault()
-              focusRowByPath(candidate.node.path)
-              break
-            }
-          }
-        }
-      }
-    },
-    [activeQuery.length, dir, expandedFolders, focusRowByPath, toggleFolder, visibleNodes]
-  )
 
   const handleActivateFile = useCallback(
     async (node: ArchiveTreeNode) => {
@@ -477,6 +491,92 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
     ]
   )
 
+  const handleTreeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>, rowIndex: number) => {
+      const current = visibleNodes[rowIndex]
+      if (!current) return
+      const { node, depth } = current
+      const isFolder = node.kind === 'folder'
+      const isExpanded = isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
+      const effectiveDir = resolveEffectiveDirection(event.currentTarget, dir)
+      const expandKey = effectiveDir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+      const collapseKey = effectiveDir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        if (extractingPath === node.path) return
+        if (isFolder) {
+          toggleFolder(node.path)
+        } else {
+          void handleActivateFile(node)
+        }
+        return
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        const next = visibleNodes[Math.min(visibleNodes.length - 1, rowIndex + 1)]
+        if (next) focusRowByPath(next.node.path)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        const prev = visibleNodes[Math.max(0, rowIndex - 1)]
+        if (prev) focusRowByPath(prev.node.path)
+        return
+      }
+      if (event.key === 'Home') {
+        event.preventDefault()
+        const first = visibleNodes[0]
+        if (first) focusRowByPath(first.node.path)
+        return
+      }
+      if (event.key === 'End') {
+        event.preventDefault()
+        const last = visibleNodes[visibleNodes.length - 1]
+        if (last) focusRowByPath(last.node.path)
+        return
+      }
+      if (event.key === expandKey) {
+        if (isFolder && !isExpanded) {
+          event.preventDefault()
+          toggleFolder(node.path)
+        } else if (isFolder && isExpanded) {
+          const firstChild = visibleNodes[rowIndex + 1]
+          if (firstChild && firstChild.depth > depth) {
+            event.preventDefault()
+            focusRowByPath(firstChild.node.path)
+          }
+        }
+        return
+      }
+      if (event.key === collapseKey) {
+        if (isFolder && isExpanded && activeQuery.length === 0) {
+          event.preventDefault()
+          toggleFolder(node.path)
+        } else if (depth > 0) {
+          for (let i = rowIndex - 1; i >= 0; i -= 1) {
+            const candidate = visibleNodes[i]
+            if (candidate && candidate.depth === depth - 1) {
+              event.preventDefault()
+              focusRowByPath(candidate.node.path)
+              break
+            }
+          }
+        }
+      }
+    },
+    [
+      activeQuery.length,
+      dir,
+      expandedFolders,
+      extractingPath,
+      focusRowByPath,
+      handleActivateFile,
+      toggleFolder,
+      visibleNodes
+    ]
+  )
+
   const handleDownloadSelected = useCallback(() => {
     if (!selectedEntry?.extracted) return
     const { bytes, mimeType, name } = selectedEntry.extracted
@@ -504,11 +604,11 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
         <div className={cx(!unstyled && 'kumi-archive-summary') || undefined}>
           <Archive size={14} aria-hidden="true" />
           <span>
-            {`${archiveIndex.totalFiles} ${archiveIndex.totalFiles === 1 ? 'file' : 'files'}`}
-            {archiveIndex.totalFolders > 0
-              ? ` · ${archiveIndex.totalFolders} ${archiveIndex.totalFolders === 1 ? 'folder' : 'folders'}`
-              : ''}
-            {` · ${formatBytes(archiveIndex.totalUncompressedBytes)}`}
+            {archiveLabels.summary(
+              archiveIndex.totalFiles,
+              archiveIndex.totalFolders,
+              formatBytes(archiveIndex.totalUncompressedBytes)
+            )}
           </span>
         </div>
 
@@ -517,8 +617,8 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
             <Search size={13} aria-hidden="true" />
             <input
               type="search"
-              aria-label="Filter archive entries"
-              placeholder="Filter entries..."
+              aria-label={archiveLabels.filterLabel}
+              placeholder={archiveLabels.filterPlaceholder}
               value={filterText}
               className={cx(!unstyled && 'kumi-archive-filter-input') || undefined}
               onChange={(event) => {
@@ -539,7 +639,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
           <span>{extractError}</span>
           <button
             type="button"
-            aria-label="Dismiss error"
+            aria-label={archiveLabels.dismissError}
             className={cx(!unstyled && 'kumi-archive-alert-close') || undefined}
             onClick={() => {
               setExtractError(null)
@@ -553,18 +653,16 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       <div
         ref={treeRef}
         role="tree"
-        aria-label={`Archive contents of ${resource.name}`}
+        aria-label={archiveLabels.treeLabel(resource.name)}
         data-slot="archive-tree"
         className={cx(!unstyled && 'kumi-archive-tree') || undefined}
       >
         {visibleNodes.length === 0 ? (
           <p className={cx(!unstyled && 'kumi-archive-empty') || undefined}>
-            {activeQuery.length > 0
-              ? 'No archive entries match your filter.'
-              : 'This archive is empty.'}
+            {activeQuery.length > 0 ? archiveLabels.noMatches : archiveLabels.emptyArchive}
           </p>
         ) : (
-          visibleNodes.map(({ node, depth, matched }, rowIndex) => {
+          visibleNodes.map(({ node, depth, matched, posInSet, setSize }, rowIndex) => {
             const isFolder = node.kind === 'folder'
             const isExpanded =
               isFolder && (activeQuery.length > 0 || expandedFolders.has(node.path))
@@ -576,88 +674,96 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
             return (
               <div
                 key={node.path}
+                ref={(el) => {
+                  if (el) {
+                    rowRefs.current.set(node.path, el)
+                  } else {
+                    rowRefs.current.delete(node.path)
+                  }
+                }}
                 role="treeitem"
+                tabIndex={isRovingTabStop ? 0 : -1}
                 aria-expanded={isFolder ? isExpanded : undefined}
                 aria-selected={isSelected || isActiveMatch}
                 aria-level={depth + 1}
+                aria-setsize={setSize}
+                aria-posinset={posInSet}
+                aria-disabled={isExtracting ? true : undefined}
+                aria-busy={isExtracting ? true : undefined}
                 data-slot="archive-item"
                 data-kind={node.kind}
                 data-path={node.path}
+                data-extracting={isExtracting ? '' : undefined}
                 data-find-match={matched ? '' : undefined}
                 data-find-active={isActiveMatch ? '' : undefined}
                 className={cx(!unstyled && 'kumi-archive-row') || undefined}
+                style={{ paddingInlineStart: `${10 + depth * 18}px` }}
+                onFocus={() => {
+                  setFocusedPath(node.path)
+                }}
+                onKeyDown={(event) => {
+                  handleTreeKeyDown(event, rowIndex)
+                }}
+                onClick={() => {
+                  setFocusedPath(node.path)
+                  if (isExtracting) return
+                  if (isFolder) {
+                    toggleFolder(node.path)
+                  } else {
+                    void handleActivateFile(node)
+                  }
+                }}
               >
-                <button
-                  ref={(el) => {
-                    if (el) {
-                      rowButtonRefs.current.set(node.path, el)
-                    } else {
-                      rowButtonRefs.current.delete(node.path)
-                    }
-                  }}
-                  type="button"
-                  tabIndex={isRovingTabStop ? 0 : -1}
-                  disabled={isExtracting}
-                  className={cx(!unstyled && 'kumi-archive-row-btn') || undefined}
-                  style={{ paddingInlineStart: `${10 + depth * 18}px` }}
-                  onFocus={() => {
-                    setFocusedPath(node.path)
-                  }}
-                  onKeyDown={(event) => {
-                    handleTreeKeyDown(event, rowIndex)
-                  }}
-                  onClick={() => {
-                    setFocusedPath(node.path)
-                    if (isFolder) {
-                      toggleFolder(node.path)
-                    } else {
-                      void handleActivateFile(node)
-                    }
-                  }}
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-archive-chevron') || undefined}
                 >
-                  <span className={cx(!unstyled && 'kumi-archive-chevron') || undefined}>
-                    {isFolder ? (
-                      isExpanded ? (
-                        <ChevronDown size={14} aria-hidden="true" />
-                      ) : (
-                        <ChevronRight
-                          size={14}
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-archive-chevron-collapsed') || undefined}
-                        />
-                      )
-                    ) : null}
-                  </span>
-
-                  <span className={cx(!unstyled && 'kumi-archive-icon') || undefined}>
-                    {isFolder ? (
-                      isExpanded ? (
-                        <FolderOpen size={15} aria-hidden="true" />
-                      ) : (
-                        <Folder size={15} aria-hidden="true" />
-                      )
+                  {isFolder ? (
+                    isExpanded ? (
+                      <ChevronDown size={14} aria-hidden="true" />
                     ) : (
-                      <FileText size={15} aria-hidden="true" />
-                    )}
-                  </span>
-
-                  <span className={cx(!unstyled && 'kumi-archive-name') || undefined}>
-                    {node.name}
-                  </span>
-
-                  {node.encrypted ? (
-                    <span
-                      title="Encrypted entry"
-                      className={cx(!unstyled && 'kumi-archive-badge') || undefined}
-                    >
-                      <Lock size={11} aria-hidden="true" />
-                    </span>
+                      <ChevronRight
+                        size={14}
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-archive-chevron-collapsed') || undefined}
+                      />
+                    )
                   ) : null}
+                </span>
 
-                  <span className={cx(!unstyled && 'kumi-archive-size') || undefined}>
-                    {isExtracting ? 'Extracting...' : formatBytes(node.uncompressedSize)}
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-archive-icon') || undefined}
+                >
+                  {isFolder ? (
+                    isExpanded ? (
+                      <FolderOpen size={15} aria-hidden="true" />
+                    ) : (
+                      <Folder size={15} aria-hidden="true" />
+                    )
+                  ) : (
+                    <FileText size={15} aria-hidden="true" />
+                  )}
+                </span>
+
+                <span className={cx(!unstyled && 'kumi-archive-name') || undefined}>
+                  {node.name}
+                </span>
+
+                {node.encrypted ? (
+                  <span
+                    title={archiveLabels.encryptedEntry}
+                    data-slot="archive-badge"
+                    className={cx(!unstyled && 'kumi-archive-badge') || undefined}
+                  >
+                    <Lock size={11} aria-hidden="true" />
+                    <span style={VISUALLY_HIDDEN_STYLE}>{archiveLabels.encryptedEntry}</span>
                   </span>
-                </button>
+                ) : null}
+
+                <span className={cx(!unstyled && 'kumi-archive-size') || undefined}>
+                  {isExtracting ? archiveLabels.extracting : formatBytes(node.uncompressedSize)}
+                </span>
               </div>
             )
           })
@@ -729,6 +835,24 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   return renderTreeBody()
 }
 
+function mergeArchiveViewerLabels(overrides?: Partial<ArchiveViewerLabels>): ArchiveViewerLabels {
+  if (!overrides) {
+    return DEFAULT_ARCHIVE_VIEWER_LABELS
+  }
+  return {
+    summary: overrides.summary ?? DEFAULT_ARCHIVE_VIEWER_LABELS.summary,
+    filterLabel: overrides.filterLabel ?? DEFAULT_ARCHIVE_VIEWER_LABELS.filterLabel,
+    filterPlaceholder:
+      overrides.filterPlaceholder ?? DEFAULT_ARCHIVE_VIEWER_LABELS.filterPlaceholder,
+    dismissError: overrides.dismissError ?? DEFAULT_ARCHIVE_VIEWER_LABELS.dismissError,
+    treeLabel: overrides.treeLabel ?? DEFAULT_ARCHIVE_VIEWER_LABELS.treeLabel,
+    noMatches: overrides.noMatches ?? DEFAULT_ARCHIVE_VIEWER_LABELS.noMatches,
+    emptyArchive: overrides.emptyArchive ?? DEFAULT_ARCHIVE_VIEWER_LABELS.emptyArchive,
+    encryptedEntry: overrides.encryptedEntry ?? DEFAULT_ARCHIVE_VIEWER_LABELS.encryptedEntry,
+    extracting: overrides.extracting ?? DEFAULT_ARCHIVE_VIEWER_LABELS.extracting
+  }
+}
+
 function resolveEffectiveDirection(
   el: HTMLElement | null,
   contextDir: 'ltr' | 'rtl'
@@ -795,12 +919,15 @@ function flattenArchiveTree(
   }
 
   const visit = (list: readonly ArchiveTreeNode[], depth: number) => {
-    for (const node of list) {
+    const visibleSiblings = hasQuery
+      ? list.filter((node) => matchesNode(node) || subtreeHasMatch(node))
+      : list
+    const setSize = visibleSiblings.length
+    for (let i = 0; i < setSize; i += 1) {
+      const node = visibleSiblings[i]
+      if (!node) continue
       const matched = matchesNode(node)
-      if (hasQuery && !matched && !subtreeHasMatch(node)) {
-        continue
-      }
-      result.push({ node, depth, matched })
+      result.push({ node, depth, matched, posInSet: i + 1, setSize })
       if (node.kind === 'folder' && (hasQuery || expandedFolders.has(node.path))) {
         visit(node.children, depth + 1)
       }

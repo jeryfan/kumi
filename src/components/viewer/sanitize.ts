@@ -297,9 +297,58 @@ const STATIC_DOCUMENT_RAW_TEXT_TAGS = new Set([
   'title'
 ])
 const INTERACTIVE_DOCUMENT_RAW_TEXT_TAGS = new Set([...STATIC_DOCUMENT_RAW_TEXT_TAGS, 'noscript'])
-const DOCUMENT_NESTED_SUBTREE_TAGS = new Set(['svg', 'math', 'template'])
 const FOREIGN_CONTAINER_TAGS = new Set(['svg', 'math'])
-const HTML_INTEGRATION_POINT_TAGS = new Set(['foreignobject', 'desc', 'annotation-xml'])
+const SVG_HTML_INTEGRATION_POINT_TAGS = new Set(['foreignobject', 'desc', 'title'])
+const MATHML_TEXT_INTEGRATION_POINT_TAGS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext'])
+const MATHML_STAY_FOREIGN_TAGS = new Set(['mglyph', 'malignmark'])
+const FONT_BREAKOUT_ATTRS = new Set(['color', 'face', 'size'])
+// HTML5 §13.2.6.5 start tags that break out of foreign content (SVG/MathML) back into HTML namespace.
+const FOREIGN_BREAKOUT_TAGS = new Set([
+  'b',
+  'big',
+  'blockquote',
+  'body',
+  'br',
+  'center',
+  'code',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'hr',
+  'i',
+  'img',
+  'li',
+  'listing',
+  'menu',
+  'meta',
+  'nobr',
+  'ol',
+  'p',
+  'pre',
+  'ruby',
+  's',
+  'small',
+  'span',
+  'strong',
+  'strike',
+  'sub',
+  'sup',
+  'table',
+  'tt',
+  'u',
+  'ul',
+  'var'
+])
 
 export interface HtmlDocumentProcessOptions {
   /** Whether the target iframe runs with scripting enabled (determines whether `<noscript>` is rawtext). */
@@ -312,15 +361,71 @@ function getDocumentRawTextTags(scriptingEnabled: boolean): ReadonlySet<string> 
 
 function isForeignNamespace(stack: readonly string[]): boolean {
   const top = stack[stack.length - 1]
-  return top === 'svg' || top === 'math'
+  return top === 'svg' || top === 'math' || top === 'mglyph' || top === 'malignmark'
+}
+
+function isHtmlIntegrationPoint(
+  foreignContainer: string | undefined,
+  tagName: string,
+  attrs: readonly ParsedAttr[]
+): boolean {
+  if (foreignContainer === 'svg') {
+    return SVG_HTML_INTEGRATION_POINT_TAGS.has(tagName)
+  }
+  if (
+    foreignContainer === 'math' ||
+    foreignContainer === 'mglyph' ||
+    foreignContainer === 'malignmark'
+  ) {
+    if (tagName === 'annotation-xml') {
+      const encoding = attrs
+        .find((attr) => attr.name === 'encoding')
+        ?.value.trim()
+        .toLowerCase()
+      return encoding === 'text/html' || encoding === 'application/xhtml+xml'
+    }
+    return MATHML_TEXT_INTEGRATION_POINT_TAGS.has(tagName)
+  }
+  return false
+}
+
+function isForeignBreakoutTag(
+  tagName: string,
+  isClosing: boolean,
+  attrs: readonly ParsedAttr[]
+): boolean {
+  if (isClosing) {
+    return tagName === 'br' || tagName === 'p'
+  }
+  if (FOREIGN_BREAKOUT_TAGS.has(tagName)) {
+    return true
+  }
+  // HTML5 §13.2.6.5: `<font>` breaks out of foreign content only when carrying color/face/size attributes.
+  if (tagName === 'font') {
+    return attrs.some((attr) => FONT_BREAKOUT_ATTRS.has(attr.name))
+  }
+  return false
 }
 
 function updateForeignStack(
   stack: string[],
   tagName: string,
   isClosing: boolean,
-  selfClosing: boolean
+  selfClosing: boolean,
+  attrs: readonly ParsedAttr[],
+  trackTemplate = false
 ): void {
+  const top = stack[stack.length - 1]
+  const inForeign = isForeignNamespace(stack)
+
+  // HTML5 §13.2.6.5: Breakout tags pop all foreign elements until an integration point or HTML namespace.
+  if (inForeign && isForeignBreakoutTag(tagName, isClosing, attrs)) {
+    while (isForeignNamespace(stack)) {
+      stack.pop()
+    }
+    return
+  }
+
   if (isClosing) {
     const idx = stack.lastIndexOf(tagName)
     if (idx !== -1) {
@@ -333,7 +438,15 @@ function updateForeignStack(
   }
   if (FOREIGN_CONTAINER_TAGS.has(tagName)) {
     stack.push(tagName)
-  } else if (isForeignNamespace(stack) && HTML_INTEGRATION_POINT_TAGS.has(tagName)) {
+  } else if (trackTemplate && !inForeign && tagName === 'template') {
+    stack.push('template')
+  } else if (inForeign && isHtmlIntegrationPoint(top, tagName, attrs)) {
+    stack.push(tagName)
+  } else if (
+    top !== undefined &&
+    MATHML_TEXT_INTEGRATION_POINT_TAGS.has(top) &&
+    MATHML_STAY_FOREIGN_TAGS.has(tagName)
+  ) {
     stack.push(tagName)
   }
 }
@@ -403,10 +516,11 @@ export function rewriteStaticHtmlLinks(html: string): string {
       break
     }
 
-    // Keep raw text elements (<style>, <script>, <iframe>, <textarea>, etc.) untouched until their closing tag.
-    // In HTML namespace, raw-text tags are never self-closing (<textarea/> still consumes until </textarea>).
+    // Keep HTML-namespace raw text elements (<style>, <script>, <iframe>, <textarea>, <title>, etc.)
+    // untouched until their closing tag. Inside foreign content (<svg>/<math>), HTML5 stays in Data state
+    // and never switches to raw-text/RCDATA scanning.
     // Note: <noscript> is NOT treated as rawtext here because scripts are disabled in static sandbox="" mode.
-    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
+    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) {
         out.push(html.slice(lt))
@@ -422,7 +536,7 @@ export function rewriteStaticHtmlLinks(html: string): string {
       continue
     }
 
-    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
+    updateForeignStack(foreignStack, tagName, isClosing, selfClosing, attrs)
 
     // Strip <base> and <meta http-equiv="refresh"> to prevent anchor hijacking or redirects.
     if (!isClosing && tagName === 'base') {
@@ -512,7 +626,7 @@ export function stripUnsafeDocumentTags(
       break
     }
 
-    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
+    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) {
         out.push(html.slice(lt))
@@ -528,7 +642,7 @@ export function stripUnsafeDocumentTags(
       continue
     }
 
-    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
+    updateForeignStack(foreignStack, tagName, isClosing, selfClosing, attrs)
 
     if (!isClosing && (tagName === 'base' || (tagName === 'meta' && isMetaRefresh(attrs)))) {
       pos = endIndex
@@ -628,8 +742,7 @@ export function injectBeforeDocumentBodyClose(
   options: HtmlDocumentProcessOptions = {}
 ): string {
   const rawTextTags = getDocumentRawTextTags(options.scriptingEnabled ?? true)
-  const nestedStack: string[] = []
-  const foreignStack: string[] = []
+  const contextStack: string[] = []
   const len = html.length
   let pos = 0
   let lastBodyCloseStart: number | null = null
@@ -660,14 +773,14 @@ export function injectBeforeDocumentBodyClose(
       continue
     }
 
-    const { tagName, isClosing, selfClosing, endIndex } = parsed
-    const inForeign = isForeignNamespace(foreignStack)
+    const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
+    const inForeign = isForeignNamespace(contextStack)
 
     if (!isClosing && !inForeign && tagName === 'plaintext') {
       break
     }
 
-    if (!isClosing && rawTextTags.has(tagName) && (!selfClosing || !inForeign)) {
+    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
       const closeStart = findRawCloseTagStart(html, endIndex, tagName)
       if (closeStart === -1) break
       const closeEnd = html.indexOf('>', closeStart)
@@ -676,22 +789,9 @@ export function injectBeforeDocumentBodyClose(
       continue
     }
 
-    updateForeignStack(foreignStack, tagName, isClosing, selfClosing)
+    updateForeignStack(contextStack, tagName, isClosing, selfClosing, attrs, true)
 
-    if (DOCUMENT_NESTED_SUBTREE_TAGS.has(tagName)) {
-      if (!isClosing && !selfClosing) {
-        nestedStack.push(tagName)
-      } else if (isClosing) {
-        const idx = nestedStack.lastIndexOf(tagName)
-        if (idx !== -1) {
-          nestedStack.length = idx
-        }
-      }
-      pos = endIndex
-      continue
-    }
-
-    if (isClosing && tagName === 'body' && nestedStack.length === 0) {
+    if (isClosing && tagName === 'body' && contextStack.length === 0) {
       lastBodyCloseStart = lt
     }
 
@@ -767,20 +867,32 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
 
     // Handle active drop-body nesting (e.g. <svg>, <math>, <template>, <form>).
     if (dropStack.length > 0) {
+      const top = dropStack[dropStack.length - 1]
       const inForeign = isForeignNamespace(dropStack)
       if (!isClosing) {
         if (!inForeign && tagName === 'plaintext') {
           break
         }
-        if (DROP_BODY_TAGS.has(tagName)) {
-          if (RAW_TEXT_TAGS.has(tagName) && (!selfClosing || !inForeign)) {
+        if (inForeign) {
+          if (!selfClosing && FOREIGN_CONTAINER_TAGS.has(tagName)) {
+            dropStack.push(tagName)
+          } else if (!selfClosing && isHtmlIntegrationPoint(top, tagName, attrs)) {
+            dropStack.push(tagName)
+          }
+        } else if (DROP_BODY_TAGS.has(tagName)) {
+          if (RAW_TEXT_TAGS.has(tagName)) {
             const afterRaw = skipRawElementBody(html, pos, tagName)
             if (afterRaw === -1) break
             pos = afterRaw
           } else if (!selfClosing) {
             dropStack.push(tagName)
           }
-        } else if (!selfClosing && inForeign && HTML_INTEGRATION_POINT_TAGS.has(tagName)) {
+        } else if (
+          !selfClosing &&
+          top !== undefined &&
+          MATHML_TEXT_INTEGRATION_POINT_TAGS.has(top) &&
+          MATHML_STAY_FOREIGN_TAGS.has(tagName)
+        ) {
           dropStack.push(tagName)
         }
       } else {
@@ -1137,27 +1249,45 @@ function skipRawElementBody(html: string, start: number, tagName: string): numbe
 }
 
 function findRawCloseTagStart(html: string, start: number, tagName: string): number {
-  const lower = html.toLowerCase()
-  const needle = `</${tagName}`
+  const len = html.length
+  const tagLen = tagName.length
   let searchFrom = start
-  while (searchFrom < lower.length) {
-    const idx = lower.indexOf(needle, searchFrom)
+  while (searchFrom < len) {
+    const idx = html.indexOf('</', searchFrom)
     if (idx === -1) {
       return -1
     }
-    const afterIdx = idx + needle.length
-    const nextChar = lower[afterIdx]
-    if (
-      nextChar === '>' ||
-      nextChar === '/' ||
-      nextChar === undefined ||
-      isWhitespaceCode(lower.charCodeAt(afterIdx))
-    ) {
-      return idx
+    const nameStart = idx + 2
+    const afterIdx = nameStart + tagLen
+    if (afterIdx <= len && matchesAsciiTagLower(html, nameStart, tagName)) {
+      if (afterIdx === len) {
+        return idx
+      }
+      const nextCode = html.charCodeAt(afterIdx)
+      if (
+        nextCode === 0x3e || // >
+        nextCode === 0x2f || // /
+        isWhitespaceCode(nextCode)
+      ) {
+        return idx
+      }
     }
-    searchFrom = afterIdx
+    searchFrom = nameStart
   }
   return -1
+}
+
+function matchesAsciiTagLower(source: string, start: number, lowerTag: string): boolean {
+  for (let i = 0; i < lowerTag.length; i += 1) {
+    let code = source.charCodeAt(start + i)
+    if (code >= 0x41 && code <= 0x5a) {
+      code += 0x20
+    }
+    if (code !== lowerTag.charCodeAt(i)) {
+      return false
+    }
+  }
+  return true
 }
 
 function findCommentEnd(html: string, start: number): number {
