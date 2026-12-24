@@ -29,7 +29,13 @@ export const DEFAULT_INSPECTOR_LABELS: InspectorLabels = {
   kvKeyLabel: (label, index) => `${label} key ${index + 1}`,
   kvValueLabel: (label, index) => `${label} value ${index + 1}`,
   colorPickerLabel: (label) => `Pick color for ${label}`,
-  scrubHint: 'Drag horizontally to adjust value'
+  scrubHint: 'Drag horizontally to adjust value',
+  variablePlaceholder: 'Select variable…',
+  insertVariable: 'Insert variable',
+  searchVariables: 'Search variables…',
+  noVariables: 'No upstream variables available.',
+  clearVariable: 'Clear variable',
+  unresolvedVariable: 'Unresolved variable'
 }
 
 export const DEFAULT_COLOR_SWATCHES: readonly string[] = [
@@ -161,6 +167,7 @@ export function resolveFieldLayout(
   if (
     field.kind === 'textarea' ||
     field.kind === 'code' ||
+    field.kind === 'template' ||
     field.kind === 'tags' ||
     field.kind === 'kv' ||
     field.kind === 'slider' ||

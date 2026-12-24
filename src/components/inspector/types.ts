@@ -12,6 +12,8 @@ export type InspectorFieldKind =
   | 'color'
   | 'tags'
   | 'kv'
+  | 'variable'
+  | 'template'
   | 'readonly'
   | 'custom'
 
@@ -22,6 +24,14 @@ export interface InspectorOption {
   readonly label: string
   readonly description?: string
   readonly disabled?: boolean
+}
+
+export interface InspectorVariableOption {
+  readonly key: string
+  readonly name: string
+  readonly group?: string
+  readonly valueType?: string
+  readonly description?: string
 }
 
 export interface InspectorKvEntry {
@@ -69,6 +79,7 @@ export interface InspectorField {
   readonly scrub?: boolean
   readonly rows?: number
   readonly options?: readonly InspectorOption[]
+  readonly variables?: readonly InspectorVariableOption[]
   readonly swatches?: readonly string[]
   readonly keyPlaceholder?: string
   readonly valuePlaceholder?: string
@@ -122,6 +133,12 @@ export interface InspectorLabels {
   readonly kvValueLabel: (label: string, index: number) => string
   readonly colorPickerLabel: (label: string) => string
   readonly scrubHint: string
+  readonly variablePlaceholder: string
+  readonly insertVariable: string
+  readonly searchVariables: string
+  readonly noVariables: string
+  readonly clearVariable: string
+  readonly unresolvedVariable: string
 }
 
 export type InspectorSlot =

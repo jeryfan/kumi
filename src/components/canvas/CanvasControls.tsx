@@ -1,4 +1,4 @@
-// Coze-style floating frosted bottom dock for @jeryfan/kumi/canvas (mode, add node, auto-layout, snap, undo/redo, zoom, minimap).
+// Floating frosted bottom dock for @jeryfan/kumi/canvas (mode, searchable node picker, find node, auto-layout, snap, undo/redo, zoom, minimap).
 import {
   ChevronDown,
   Hand,
@@ -9,20 +9,26 @@ import {
   MousePointer2,
   Plus,
   Redo2,
+  Search,
+  StickyNote,
   Undo2,
-  Workflow
+  Workflow,
+  X
 } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   DropdownMenuAdapter,
   IconButtonAdapter,
+  PopoverAdapter,
   TooltipAdapter,
   type AdapterMenuItem
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
+import { CanvasNodePicker } from './CanvasNodePicker.js'
 import type {
   CanvasInteractionMode,
   CanvasLabels,
+  CanvasNode,
   CanvasNodeCatalogItem,
   CanvasSlot
 } from './types.js'
@@ -32,8 +38,12 @@ const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5] as const
 export interface CanvasControlsProps {
   readonly interactionMode: CanvasInteractionMode
   readonly onInteractionModeChange: (mode: CanvasInteractionMode) => void
+  readonly nodes: readonly CanvasNode[]
   readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly enableNotes: boolean
   readonly onAddNode: (item: CanvasNodeCatalogItem) => void
+  readonly onAddNote: () => void
+  readonly onFocusNode: (nodeId: string) => void
   readonly onAutoLayout: () => void
   readonly snapToGrid: boolean
   readonly onToggleSnapToGrid: () => void
@@ -61,8 +71,12 @@ export interface CanvasControlsProps {
 export function CanvasControls({
   interactionMode,
   onInteractionModeChange,
+  nodes,
   catalog,
+  enableNotes,
   onAddNode,
+  onAddNote,
+  onFocusNode,
   onAutoLayout,
   snapToGrid,
   onToggleSnapToGrid,
@@ -87,36 +101,42 @@ export function CanvasControls({
   classNames
 }: CanvasControlsProps): ReactNode {
   const zoomPercent = `${Math.round(zoom * 100)}%`
+  const jumpListId = useId()
+  const [jumpOpen, setJumpOpen] = useState(false)
+  const [jumpQuery, setJumpQuery] = useState('')
+  const [jumpActiveIndex, setJumpActiveIndex] = useState(0)
+  const jumpInputRef = useRef<HTMLInputElement | null>(null)
+  const jumpListRef = useRef<HTMLDivElement | null>(null)
 
-  const addNodeMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
-    if (catalog.length === 0) return []
-    // Group by category if multiple categories exist.
-    const categories = new Map<string, CanvasNodeCatalogItem[]>()
-    for (const item of catalog) {
-      const cat = item.category ?? ''
-      const list = categories.get(cat) ?? []
-      list.push(item)
-      categories.set(cat, list)
-    }
+  useEffect(() => {
+    if (!jumpOpen) return
+    const frame = window.requestAnimationFrame(() => {
+      jumpInputRef.current?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [jumpOpen])
 
-    const items: AdapterMenuItem[] = []
-    let groupIndex = 0
-    for (const [, group] of categories) {
-      if (groupIndex > 0) {
-        items.push({ type: 'separator', id: `kumi-add-sep-${groupIndex}` })
-      }
-      for (const item of group) {
-        items.push({
-          id: `kumi-add-${item.type}`,
-          label: item.label,
-          icon: item.icon,
-          onSelect: () => onAddNode(item)
-        })
-      }
-      groupIndex += 1
+  const filteredNodes = useMemo(() => {
+    const q = jumpQuery.trim().toLowerCase()
+    if (!q) return nodes
+    return nodes.filter((node) => {
+      const hay = `${node.title} ${node.subtitle ?? ''} ${node.type} ${node.id}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [nodes, jumpQuery])
+
+  const clampedJumpIndex =
+    filteredNodes.length > 0 ? Math.min(jumpActiveIndex, filteredNodes.length - 1) : -1
+  const jumpActiveOptionId =
+    clampedJumpIndex >= 0 ? `${jumpListId}-opt-${clampedJumpIndex}` : undefined
+
+  useEffect(() => {
+    if (!jumpOpen || !jumpActiveOptionId) return
+    const el = jumpListRef.current?.querySelector<HTMLElement>(`[id="${jumpActiveOptionId}"]`)
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' })
     }
-    return items
-  }, [catalog, onAddNode])
+  }, [jumpOpen, jumpActiveOptionId])
 
   const zoomMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
     const items: AdapterMenuItem[] = [
@@ -145,6 +165,8 @@ export function CanvasControls({
     }
     return items
   }, [labels.fitView, labels.actualSize, zoom, minZoom, maxZoom, onFitView, onZoomTo])
+
+  const showAddButton = !readOnly && (catalog.length > 0 || enableNotes)
 
   return (
     <div
@@ -176,17 +198,22 @@ export function CanvasControls({
         />
       </div>
 
-      {!readOnly && addNodeMenuItems.length > 0 ? (
+      {showAddButton ? (
         <>
           <span
             className={cx(!unstyled && 'kumi-canvas-dock-sep') || undefined}
             aria-hidden="true"
           />
-          <DropdownMenuAdapter
-            items={addNodeMenuItems}
+          <CanvasNodePicker
+            catalog={catalog}
             side="top"
             align="center"
             sideOffset={10}
+            searchPlaceholder={labels.searchNodes}
+            showNoteAction={enableNotes}
+            noteActionLabel={labels.addStickyNote}
+            onSelectNode={onAddNode}
+            onAddNote={onAddNote}
             unstyled={unstyled}
             ariaLabel={labels.addNode}
             trigger={
@@ -251,6 +278,173 @@ export function CanvasControls({
       ) : null}
 
       <span className={cx(!unstyled && 'kumi-canvas-dock-sep') || undefined} aria-hidden="true" />
+
+      {/* Jump to Node Quick Search */}
+      <PopoverAdapter
+        open={jumpOpen}
+        onOpenChange={(nextOpen) => {
+          setJumpOpen(nextOpen)
+          if (!nextOpen) {
+            setJumpQuery('')
+            setJumpActiveIndex(0)
+          }
+        }}
+        side="top"
+        align="center"
+        sideOffset={10}
+        unstyled={unstyled}
+        ariaLabel={labels.findNode}
+        popupClassName={cx(!unstyled && 'kumi-canvas-node-picker') || undefined}
+        trigger={
+          <IconButtonAdapter
+            label={labels.findNode}
+            icon={<Search size={13.5} />}
+            disabled={!hasNodes}
+            active={jumpOpen}
+            unstyled={unstyled}
+            className={cx(!unstyled && 'kumi-canvas-dock-btn') || undefined}
+          />
+        }
+      >
+        <div
+          className={cx(!unstyled && 'kumi-canvas-node-picker-inner') || undefined}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div className={cx(!unstyled && 'kumi-canvas-node-picker-search') || undefined}>
+            <Search
+              size={13}
+              aria-hidden="true"
+              className={cx(!unstyled && 'kumi-canvas-node-picker-search-icon') || undefined}
+            />
+            <input
+              ref={jumpInputRef}
+              type="text"
+              role="combobox"
+              aria-expanded={jumpOpen}
+              aria-controls={jumpListId}
+              aria-activedescendant={jumpActiveOptionId}
+              aria-autocomplete="list"
+              value={jumpQuery}
+              placeholder={labels.searchNodes}
+              aria-label={labels.findNode}
+              className={cx(!unstyled && 'kumi-canvas-node-picker-input') || undefined}
+              onChange={(event) => {
+                setJumpQuery(event.target.value)
+                setJumpActiveIndex(0)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (filteredNodes.length > 0) {
+                    setJumpActiveIndex((prev) => (prev + 1) % filteredNodes.length)
+                  }
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (filteredNodes.length > 0) {
+                    setJumpActiveIndex(
+                      (prev) => (prev - 1 + filteredNodes.length) % filteredNodes.length
+                    )
+                  }
+                } else if (event.key === 'Home') {
+                  event.preventDefault()
+                  if (filteredNodes.length > 0) setJumpActiveIndex(0)
+                } else if (event.key === 'End') {
+                  event.preventDefault()
+                  if (filteredNodes.length > 0) setJumpActiveIndex(filteredNodes.length - 1)
+                } else if (event.key === 'Escape') {
+                  event.stopPropagation()
+                  if (jumpQuery) setJumpQuery('')
+                  else setJumpOpen(false)
+                } else if (event.key === 'Enter' && clampedJumpIndex >= 0) {
+                  const chosen = filteredNodes[clampedJumpIndex]
+                  if (chosen) {
+                    event.preventDefault()
+                    onFocusNode(chosen.id)
+                    setJumpOpen(false)
+                    setJumpQuery('')
+                    setJumpActiveIndex(0)
+                  }
+                }
+              }}
+            />
+            {jumpQuery ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className={cx(!unstyled && 'kumi-canvas-node-picker-clear') || undefined}
+                onClick={() => {
+                  setJumpQuery('')
+                  setJumpActiveIndex(0)
+                  jumpInputRef.current?.focus()
+                }}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          <div
+            ref={jumpListRef}
+            id={jumpListId}
+            role="listbox"
+            aria-label={labels.findNode}
+            className={cx(!unstyled && 'kumi-canvas-node-picker-list') || undefined}
+          >
+            {filteredNodes.length === 0 ? (
+              <div className={cx(!unstyled && 'kumi-canvas-node-picker-empty') || undefined}>
+                No matching nodes.
+              </div>
+            ) : (
+              filteredNodes.map((node, idx) => {
+                const isActive = idx === clampedJumpIndex
+                return (
+                  <button
+                    key={node.id}
+                    id={`${jumpListId}-opt-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    data-active={isActive ? '' : undefined}
+                    data-tone={node.tone ?? 'neutral'}
+                    className={cx(!unstyled && 'kumi-canvas-node-picker-item') || undefined}
+                    onMouseEnter={() => setJumpActiveIndex(idx)}
+                    onClick={() => {
+                      onFocusNode(node.id)
+                      setJumpOpen(false)
+                      setJumpQuery('')
+                      setJumpActiveIndex(0)
+                    }}
+                  >
+                    <span
+                      className={cx(!unstyled && 'kumi-canvas-node-picker-icon') || undefined}
+                      aria-hidden="true"
+                    >
+                      {node.variant === 'note' ? (
+                        <StickyNote size={13} aria-hidden="true" />
+                      ) : (
+                        node.icon
+                      )}
+                    </span>
+                    <span className={cx(!unstyled && 'kumi-canvas-node-picker-text') || undefined}>
+                      <span
+                        className={cx(!unstyled && 'kumi-canvas-node-picker-label') || undefined}
+                      >
+                        {node.title}
+                      </span>
+                      {node.subtitle ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-canvas-node-picker-desc') || undefined}
+                        >
+                          {node.subtitle}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+      </PopoverAdapter>
 
       {/* Zoom pill */}
       <div className={cx(!unstyled && 'kumi-canvas-zoom-group') || undefined}>

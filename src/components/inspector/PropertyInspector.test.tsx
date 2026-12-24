@@ -393,4 +393,106 @@ describe('PropertyInspector', () => {
     expect(screen.getByPlaceholderText('Rechercher…')).toBeTruthy()
     expect(screen.getByRole('group', { name: 'Input fields' })).toBeTruthy()
   })
+
+  it('supports variable picker and template fields with variable insertion and unresolved ref detection', () => {
+    const onChange = vi.fn()
+    const variableSections: readonly InspectorSection[] = [
+      {
+        id: 'vars',
+        title: 'Bindings',
+        fields: [
+          {
+            key: 'sourceVar',
+            label: 'Query source',
+            kind: 'variable',
+            defaultValue: '',
+            variables: [
+              { key: 'start.query', name: 'query', group: 'Start', valueType: 'string' },
+              { key: 'kb.score', name: 'score', group: 'Knowledge', valueType: 'number' }
+            ]
+          },
+          {
+            key: 'prompt',
+            label: 'Prompt template',
+            kind: 'template',
+            defaultValue: 'Check {{unknown.key}}',
+            variables: [{ key: 'start.query', name: 'query', group: 'Start', valueType: 'string' }]
+          }
+        ]
+      }
+    ]
+
+    render(
+      <KumiProvider>
+        <PropertyInspector sections={variableSections} onChange={onChange} />
+      </KumiProvider>
+    )
+
+    // Pick a variable in 'variable' field.
+    fireEvent.click(screen.getByRole('button', { name: 'Query source' }))
+    fireEvent.click(screen.getByRole('option', { name: /score/i }))
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceVar: 'kb.score' }),
+      expect.objectContaining({ key: 'sourceVar', value: 'kb.score' })
+    )
+
+    // Clear the selected variable cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear variable' }))
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceVar: '' }),
+      expect.objectContaining({ key: 'sourceVar', value: '' })
+    )
+
+    // Template field flags unresolved ref and inserts upstream variable via {x} picker.
+    const unresolvedChip = screen.getByTitle('Unresolved variable')
+    expect(unresolvedChip.textContent).toContain('unknown.key')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert variable' }))
+    fireEvent.click(screen.getByRole('option', { name: /query/i }))
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prompt: expect.stringContaining('{{start.query}}') }),
+      expect.objectContaining({ key: 'prompt' })
+    )
+  })
+
+  it('flags unresolved bindings when variables list is explicitly empty (disconnected node)', () => {
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'bindings',
+            title: 'Bindings',
+            fields: [
+              {
+                key: 'sourceVar',
+                label: 'Source variable',
+                kind: 'variable',
+                variables: []
+              },
+              {
+                key: 'prompt',
+                label: 'Prompt',
+                kind: 'template',
+                variables: []
+              }
+            ]
+          }
+        ]}
+        values={{
+          sourceVar: 'deleted.field',
+          prompt: 'Hello {{deleted.field}}'
+        }}
+      />
+    )
+
+    const varTrigger = screen.getByRole('button', { name: 'Source variable' })
+    expect(varTrigger.hasAttribute('data-unresolved')).toBe(true)
+    expect(varTrigger.getAttribute('aria-invalid')).toBe('true')
+
+    const unresolvedEls = screen.getAllByTitle('Unresolved variable')
+    expect(unresolvedEls.length).toBe(2)
+    const unresolvedChip = unresolvedEls.find((el) => el.tagName === 'SPAN')
+    expect(unresolvedChip?.textContent).toContain('deleted.field')
+    expect(unresolvedChip?.hasAttribute('data-unresolved')).toBe(true)
+  })
 })

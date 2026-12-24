@@ -1,4 +1,4 @@
-// SVG edge layer, live wire preview, and Coze-style midpoint + / x HTML controls for @jeryfan/kumi/canvas.
+// SVG edge layer, live wire preview, and searchable midpoint + / x HTML controls for @jeryfan/kumi/canvas.
 import { Plus, X } from 'lucide-react'
 import {
   memo,
@@ -10,8 +10,8 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { DropdownMenuAdapter, type AdapterMenuItem } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
+import { CanvasNodePicker } from './CanvasNodePicker.js'
 import {
   computeEdgeGeometry,
   getPortWorldPosition,
@@ -169,9 +169,20 @@ export const CanvasEdges = memo(function CanvasEdges({
     return computeEdgeGeometry(draftWire.sourcePoint, draftWire.targetPoint, edgeStyle)
   }, [draftWire, edgeStyle])
 
+  useEffect(() => {
+    if (openInsertEdgeId && !edges.some((e) => e.id === openInsertEdgeId)) {
+      setOpenInsertEdgeId(null)
+    }
+  }, [edges, openInsertEdgeId])
+
   const insertableCatalog = useMemo(
     () =>
-      catalog.filter((item) => (item.inputs?.length ?? 1) > 0 && (item.outputs?.length ?? 1) > 0),
+      catalog.filter(
+        (item) =>
+          item.variant !== 'note' &&
+          (item.inputs?.length ?? 1) > 0 &&
+          (item.outputs?.length ?? 1) > 0
+      ),
     [catalog]
   )
 
@@ -281,16 +292,6 @@ export const CanvasEdges = memo(function CanvasEdges({
           const hasLabel = Boolean(edge.label && edge.label.trim().length > 0)
           if (!showControls && !hasLabel) return null
 
-          const insertMenuItems: AdapterMenuItem[] = insertableCatalog.map((item) => ({
-            id: `insert-${item.type}`,
-            label: item.label,
-            icon: item.icon,
-            onSelect: () => {
-              setOpenInsertEdgeId(null)
-              onInsertNodeOnEdge(edge.id, item)
-            }
-          }))
-
           return (
             <div
               key={edge.id}
@@ -324,17 +325,24 @@ export const CanvasEdges = memo(function CanvasEdges({
               ) : null}
               {showControls ? (
                 <div className={cx(!unstyled && 'kumi-canvas-edge-actions') || undefined}>
-                  {insertMenuItems.length > 0 ? (
-                    <DropdownMenuAdapter
-                      items={insertMenuItems}
+                  {insertableCatalog.length > 0 ? (
+                    <CanvasNodePicker
+                      catalog={insertableCatalog}
                       open={openInsertEdgeId === edge.id}
                       onOpenChange={(nextOpen) => {
                         setOpenInsertEdgeId(nextOpen ? edge.id : null)
                       }}
                       side="bottom"
                       align="center"
+                      sideOffset={8}
+                      title={labels.insertNodeOnEdge}
+                      searchPlaceholder={labels.searchNodes}
                       unstyled={unstyled}
                       ariaLabel={labels.insertNodeOnEdge}
+                      onSelectNode={(item) => {
+                        setOpenInsertEdgeId(null)
+                        onInsertNodeOnEdge(edge.id, item)
+                      }}
                       trigger={
                         <button
                           type="button"

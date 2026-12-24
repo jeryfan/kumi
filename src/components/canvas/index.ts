@@ -4,6 +4,22 @@ export { createCanvasController, validateCanvasConnection } from './controller.j
 export { computeAutoLayoutPositions } from './layout.js'
 export { createCanvasRegistry } from './registry.js'
 export { DEFAULT_CANVAS_LABELS } from './types.js'
+export { VariableInspector } from './VariableInspector.js'
+export { WorkflowChecklist } from './WorkflowChecklist.js'
+export {
+  detectWorkflowCycles,
+  extractTemplateVariables,
+  getUpstreamNodeIds,
+  interpolateTemplateVariables,
+  resolveUpstreamVariables,
+  validateWorkflowGraph
+} from './workflowEngine.js'
+export { WorkflowRunPanel } from './WorkflowRunPanel.js'
+export {
+  DEFAULT_VARIABLE_INSPECTOR_LABELS,
+  DEFAULT_WORKFLOW_CHECKLIST_LABELS,
+  DEFAULT_WORKFLOW_RUN_PANEL_LABELS
+} from './workflowTypes.js'
 export type {
   CanvasAddNodeInput,
   CanvasBaseProps,
@@ -28,11 +44,14 @@ export type {
   CanvasNode,
   CanvasNodeCatalogItem,
   CanvasNodeDataMap,
+  CanvasNodeIssueSummary,
   CanvasNodePatch,
   CanvasNodeRenderContext,
   CanvasNodeStatus,
   CanvasNodeTone,
   CanvasNodeTypeDefinition,
+  CanvasNodeVariant,
+  CanvasNoteColor,
   CanvasPoint,
   CanvasPortDefinition,
   CanvasPortSide,
@@ -47,3 +66,32 @@ export type {
   CanvasSnapshot,
   CanvasViewport
 } from './types.js'
+export type {
+  ResolveUpstreamVariablesOptions,
+  ValidateWorkflowGraphOptions,
+  VariableInspectorLabels,
+  VariableInspectorProps,
+  VariableInspectorSlot,
+  WorkflowChecklistLabels,
+  WorkflowChecklistProps,
+  WorkflowChecklistSlot,
+  WorkflowNodeOutputSchema,
+  WorkflowRunInputField,
+  WorkflowRunInputOption,
+  WorkflowRunMode,
+  WorkflowRunPanelLabels,
+  WorkflowRunPanelProps,
+  WorkflowRunPanelSlot,
+  WorkflowRunRecord,
+  WorkflowRunStatus,
+  WorkflowRunStep,
+  WorkflowRunTab,
+  WorkflowValidationIssue,
+  WorkflowValidationRule,
+  WorkflowValidationRuleContext,
+  WorkflowValidationSeverity,
+  WorkflowVariableDefinition,
+  WorkflowVariableGroup,
+  WorkflowVariableScope,
+  WorkflowVariableValueType
+} from './workflowTypes.js'

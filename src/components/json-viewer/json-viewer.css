@@ -24,6 +24,7 @@
     --_kumi-json-indent: 16px;
     --_kumi-json-row-py: 3px;
 
+    container-type: inline-size;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -671,6 +672,46 @@
     font-family: var(--kumi-font-sans);
     font-size: 11.5px;
     flex-shrink: 0;
+  }
+
+  @container (max-width: 380px) {
+    .kumi-json-tree {
+      min-width: 0;
+    }
+
+    .kumi-json-row {
+      position: relative;
+      align-items: flex-start;
+      padding-inline-end: 46px;
+    }
+
+    .kumi-json-chevron-slot {
+      margin-top: 2px;
+    }
+
+    .kumi-json-row-content {
+      flex: 1 1 0;
+      min-width: 0;
+      flex-wrap: wrap;
+      align-items: baseline;
+      padding-inline-end: 4px;
+      white-space: normal;
+    }
+
+    .kumi-json-val[data-kind='string'] {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .kumi-json-row-actions {
+      position: absolute;
+      top: 2px;
+      inset-inline-end: 4px;
+      margin-inline-start: 0;
+      padding-inline: 3px;
+      box-shadow: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

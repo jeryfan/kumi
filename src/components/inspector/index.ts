@@ -12,5 +12,6 @@ export type {
   InspectorSection,
   InspectorSlot,
   InspectorValues,
+  InspectorVariableOption,
   PropertyInspectorProps
 } from './types.js'

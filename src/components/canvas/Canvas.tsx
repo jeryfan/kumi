@@ -1,5 +1,5 @@
-// Coze-grade infinite node-and-edge workflow canvas component for @jeryfan/kumi/canvas (L2 editors domain).
-import { CheckSquare, Maximize2, Plus, Workflow } from 'lucide-react'
+// Workflow-grade infinite node-and-edge canvas component for @jeryfan/kumi/canvas (L2 editors domain).
+import { CheckSquare, Maximize2, Plus, StickyNote, Workflow } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -114,6 +114,11 @@ export function Canvas(props: CanvasProps): ReactNode {
     nodeCatalog,
     renderNode,
     renderNodeHeaderActions,
+    renderNodeFloatingToolbar,
+    onRunNode,
+    enableNotes = true,
+    highlightedNodeIds,
+    issueCountByNodeId,
     interactionMode: controlledMode,
     defaultInteractionMode = 'select',
     onInteractionModeChange,
@@ -1456,6 +1461,8 @@ export function Canvas(props: CanvasProps): ReactNode {
       const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
       activeController.addNode({
         type: item.type,
+        variant: item.variant,
+        noteColor: item.noteColor,
         title: item.label,
         subtitle: item.category,
         position: pos,
@@ -1468,6 +1475,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         icon: item.icon,
         inputs: item.inputs,
         outputs: item.outputs,
+        outputsSchema: item.outputsSchema,
         data: item.createData ? item.createData() : {}
       })
       queueMicrotask(() => {
@@ -1477,14 +1485,56 @@ export function Canvas(props: CanvasProps): ReactNode {
     [readOnly, snapToGrid, gridSize, activeController, flushArrowNudge]
   )
 
+  const handleAddStickyNote = useCallback(
+    (worldPosition?: CanvasPoint) => {
+      if (readOnly || !enableNotes) return
+      flushArrowNudge()
+      const snap = snapshotRef.current
+      const size = containerSizeRef.current
+      const w = 236
+      const h = 136
+      const targetPos: CanvasPoint = worldPosition ?? {
+        x: Math.round((size.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
+        y: Math.round((size.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
+      }
+      const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
+      activeController.addNode({
+        type: 'kumi-note',
+        variant: 'note',
+        noteColor: 'amber',
+        title: labels.addStickyNote,
+        position: pos,
+        width: w,
+        height: h,
+        resizable: true,
+        collapsible: false,
+        inputs: [],
+        outputs: [],
+        data: { text: '' }
+      })
+    },
+    [
+      readOnly,
+      enableNotes,
+      snapToGrid,
+      gridSize,
+      activeController,
+      flushArrowNudge,
+      labels.addStickyNote
+    ]
+  )
+
   const handleInsertNodeOnEdge = useCallback(
     (edgeId: string, item: CanvasNodeCatalogItem) => {
       if (readOnly) return
       flushArrowNudge()
-      activeController.insertNodeOnEdge(
+      const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
+      const created = activeController.insertNodeOnEdge(
         edgeId,
         {
           type: item.type,
+          variant: item.variant,
+          noteColor: item.noteColor,
           title: item.label,
           subtitle: item.category,
           width: item.defaultWidth,
@@ -1496,15 +1546,90 @@ export function Canvas(props: CanvasProps): ReactNode {
           icon: item.icon,
           inputs: item.inputs,
           outputs: item.outputs,
+          outputsSchema: item.outputsSchema,
           data: item.createData ? item.createData() : {}
         },
-        { measuredSizes: measuredSizesRef.current }
+        { measuredSizes: measuredSizesRef.current, snapToGrid }
       )
+      if (created && onConnectCallback) {
+        for (const edge of activeController.getSnapshot().edges) {
+          if (!beforeIds.has(edge.id)) {
+            onConnectCallback({
+              source: edge.source,
+              sourcePort: edge.sourcePort,
+              target: edge.target,
+              targetPort: edge.targetPort
+            })
+          }
+        }
+      }
       queueMicrotask(() => {
         rootRef.current?.focus({ preventScroll: true })
       })
     },
-    [readOnly, activeController, flushArrowNudge]
+    [readOnly, activeController, flushArrowNudge, snapToGrid, onConnectCallback]
+  )
+
+  const handleAppendConnectedNode = useCallback(
+    (sourceNodeId: string, sourcePortId: string, item: CanvasNodeCatalogItem) => {
+      if (readOnly) return
+      flushArrowNudge()
+      const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
+      const created = activeController.appendConnectedNode(
+        sourceNodeId,
+        sourcePortId,
+        {
+          type: item.type,
+          variant: item.variant,
+          noteColor: item.noteColor,
+          title: item.label,
+          subtitle: item.category,
+          width: item.defaultWidth,
+          height: item.defaultHeight,
+          resizable: item.resizable,
+          collapsible: item.collapsible,
+          tone: item.tone,
+          accentColor: item.accentColor,
+          icon: item.icon,
+          inputs: item.inputs,
+          outputs: item.outputs,
+          outputsSchema: item.outputsSchema,
+          data: item.createData ? item.createData() : {}
+        },
+        { measuredSizes: measuredSizesRef.current, snapToGrid }
+      )
+      if (created && onConnectCallback) {
+        for (const edge of activeController.getSnapshot().edges) {
+          if (!beforeIds.has(edge.id)) {
+            onConnectCallback({
+              source: edge.source,
+              sourcePort: edge.sourcePort,
+              target: edge.target,
+              targetPort: edge.targetPort
+            })
+          }
+        }
+      }
+      queueMicrotask(() => {
+        rootRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [readOnly, activeController, flushArrowNudge, snapToGrid, onConnectCallback]
+  )
+
+  const handleFocusNodeById = useCallback(
+    (nodeId: string) => {
+      const size = containerSizeRef.current
+      activeController.selectNodes([nodeId], 'replace')
+      if (size.width > 0 && size.height > 0) {
+        activeController.focusNode(nodeId, size)
+      }
+      const target = snapshotRef.current.nodes.find((n) => n.id === nodeId)
+      if (target) {
+        onNodeClick?.(target)
+      }
+    },
+    [activeController, onNodeClick]
   )
 
   // Hoisted stable callbacks so panning/zooming never re-renders memoized node cards or edges.
@@ -1539,6 +1664,15 @@ export function Canvas(props: CanvasProps): ReactNode {
     },
     [activeController, flushArrowNudge]
   )
+
+  const handleBeginNoteTransaction = useCallback(() => {
+    flushArrowNudge()
+    activeController.beginTransaction()
+  }, [activeController, flushArrowNudge])
+
+  const handleCommitNoteTransaction = useCallback(() => {
+    activeController.commitTransaction()
+  }, [activeController])
 
   const handleSelectNode = useCallback(
     (targetNode: CanvasNode, additive: boolean) => {
@@ -1580,6 +1714,10 @@ export function Canvas(props: CanvasProps): ReactNode {
     [handleAddNodeAtPosition]
   )
 
+  const handleAddStickyNoteAtCenter = useCallback(() => {
+    handleAddStickyNote()
+  }, [handleAddStickyNote])
+
   const handleUndo = useCallback(() => {
     flushArrowNudge()
     activeController.undo()
@@ -1601,19 +1739,29 @@ export function Canvas(props: CanvasProps): ReactNode {
   const getCanvasContextMenuItems = useCallback((): readonly AdapterMenuItem[] => {
     const worldPt = contextWorldPointRef.current
     const defaults: AdapterMenuItem[] = []
-    if (!readOnly && catalog.length > 0) {
-      defaults.push({
-        type: 'submenu',
-        id: 'kumi-canvas-add-here',
-        label: labels.addNodeHere,
-        icon: <Plus size={14} />,
-        items: catalog.map((item) => ({
-          id: `kumi-canvas-add-${item.type}`,
-          label: item.label,
-          icon: item.icon,
-          onSelect: () => handleAddNodeAtPosition(item, worldPt)
-        }))
-      })
+    if (!readOnly && (catalog.length > 0 || enableNotes)) {
+      if (catalog.length > 0) {
+        defaults.push({
+          type: 'submenu',
+          id: 'kumi-canvas-add-here',
+          label: labels.addNodeHere,
+          icon: <Plus size={14} />,
+          items: catalog.map((item) => ({
+            id: `kumi-canvas-add-${item.type}`,
+            label: item.label,
+            icon: item.icon,
+            onSelect: () => handleAddNodeAtPosition(item, worldPt)
+          }))
+        })
+      }
+      if (enableNotes) {
+        defaults.push({
+          id: 'kumi-canvas-add-note',
+          label: labels.addStickyNote,
+          icon: <StickyNote size={14} />,
+          onSelect: () => handleAddStickyNote(worldPt)
+        })
+      }
       defaults.push({ type: 'separator', id: 'kumi-canvas-sep-1' })
     }
     if (!readOnly && snapshotRef.current.nodes.length > 0) {
@@ -1655,13 +1803,32 @@ export function Canvas(props: CanvasProps): ReactNode {
   }, [
     readOnly,
     catalog,
+    enableNotes,
     labels,
     handleAddNodeAtPosition,
+    handleAddStickyNote,
     handleAutoLayout,
     handleFitView,
     activeController,
     getCanvasMenuItems
   ])
+
+  const connectableCatalog = useMemo(
+    () => catalog.filter((item) => item.variant !== 'note' && (item.inputs?.length ?? 1) > 0),
+    [catalog]
+  )
+
+  const outgoingCountByPortByNode = useMemo(() => {
+    const counts: Record<string, Record<string, number>> = {}
+    for (const edge of snapshot.edges) {
+      const nodeBucket = counts[edge.source] ?? {}
+      nodeBucket[edge.sourcePort] = (nodeBucket[edge.sourcePort] ?? 0) + 1
+      counts[edge.source] = nodeBucket
+    }
+    return counts
+  }, [snapshot.edges])
+
+  const highlightedNodeSet = useMemo(() => new Set(highlightedNodeIds ?? []), [highlightedNodeIds])
 
   const selectedNodeSet = useMemo(
     () => new Set(snapshot.selectedNodeIds),
@@ -1812,21 +1979,30 @@ export function Canvas(props: CanvasProps): ReactNode {
                 node={node}
                 selected={selectedNodeSet.has(node.id)}
                 dragging={draggingNodeIds.has(node.id)}
+                highlighted={highlightedNodeSet.has(node.id)}
+                issueSummary={issueCountByNodeId?.[node.id]}
                 readOnly={readOnly}
                 contextMenuEnabled={contextMenuEnabled}
+                connectCatalog={connectableCatalog}
+                outgoingCountByPort={outgoingCountByPortByNode[node.id]}
                 activeWireFrom={wireOrigin}
                 snappedPortKey={snappedPortKey}
                 compatiblePortKeys={compatiblePortKeys}
                 renderBody={bodyRenderer}
                 renderHeaderActions={renderNodeHeaderActions}
+                renderFloatingToolbar={renderNodeFloatingToolbar}
                 getNodeMenuItems={getNodeMenuItems}
                 labels={labels}
                 unstyled={unstyled}
                 classNames={classNames}
                 onUpdateData={handleUpdateNodeData}
                 onUpdateNode={handleUpdateNode}
+                onBeginTransaction={handleBeginNoteTransaction}
+                onCommitTransaction={handleCommitNoteTransaction}
                 onSelectNode={handleSelectNode}
                 onDoubleClickNode={onNodeDoubleClick}
+                onRunNode={onRunNode}
+                onAppendConnectedNode={handleAppendConnectedNode}
                 onStartNodeDrag={handleStartNodeDrag}
                 onStartNodeResize={handleStartNodeResize}
                 onStartPortWire={handleStartPortWire}
@@ -1883,9 +2059,9 @@ export function Canvas(props: CanvasProps): ReactNode {
       aria-roledescription="interactive workflow canvas"
       aria-label={domRestProps['aria-label'] ?? labels.canvasRegion}
       tabIndex={domRestProps.tabIndex ?? 0}
-      dir={dir}
+      dir={domRestProps.dir ?? (dir === 'rtl' ? 'rtl' : undefined)}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={density}
+      data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
       data-readonly={readOnly ? '' : undefined}
       style={style}
@@ -1937,8 +2113,12 @@ export function Canvas(props: CanvasProps): ReactNode {
         <CanvasControls
           interactionMode={effectiveMode}
           onInteractionModeChange={setInteractionMode}
+          nodes={snapshot.nodes}
           catalog={catalog}
+          enableNotes={enableNotes}
           onAddNode={handleAddNodeAtCenter}
+          onAddNote={handleAddStickyNoteAtCenter}
+          onFocusNode={handleFocusNodeById}
           onAutoLayout={handleAutoLayout}
           snapToGrid={snapToGrid}
           onToggleSnapToGrid={toggleSnapToGrid}

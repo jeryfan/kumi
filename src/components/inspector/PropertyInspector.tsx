@@ -29,7 +29,14 @@ import {
 } from './utils.js'
 
 function usesNativeLabelElement(field: InspectorField, isLocked: boolean): boolean {
-  if (field.kind === 'kv' || field.kind === 'readonly' || field.kind === 'custom') return false
+  if (
+    field.kind === 'kv' ||
+    field.kind === 'variable' ||
+    field.kind === 'readonly' ||
+    field.kind === 'custom'
+  ) {
+    return false
+  }
   if (field.kind === 'tags' && isLocked) return false
   return true
 }

@@ -30,6 +30,7 @@ import type {
   CanvasSnapshot,
   CanvasViewport
 } from './types.js'
+import type { WorkflowNodeOutputSchema } from './workflowTypes.js'
 
 interface GraphHistoryEntry {
   readonly nodes: readonly CanvasNode[]
@@ -154,6 +155,15 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     return { nodes, edges }
   }
 
+  function flushOpenTransaction(): void {
+    if (transactionBaseline === null) return
+    const baseline = transactionBaseline
+    transactionBaseline = null
+    if (baseline.nodes !== nodes || baseline.edges !== edges) {
+      pushHistory(baseline)
+    }
+  }
+
   function generateNodeId(type: string): string {
     const safePrefix = type.replace(/[^a-zA-Z0-9_-]/g, '') || 'node'
     let candidate = `${safePrefix}-${idCounter}`
@@ -177,23 +187,33 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     return `${base}-${idx}`
   }
 
-  function resolveNodeFromInput(input: CanvasAddNodeInput): CanvasNode {
+  function resolveNodeFromInput(input: CanvasAddNodeInput, snapOverride?: boolean): CanvasNode {
     const def = registry?.get(input.type)
-    const position = defaultSnap ? snapPointToGrid(input.position, gridSize) : input.position
-    const inputs = input.inputs ?? def?.inputs ?? [{ id: 'in', side: 'left' as const }]
-    const outputs = input.outputs ?? def?.outputs ?? [{ id: 'out', side: 'right' as const }]
+    const variant = input.variant ?? def?.variant ?? 'default'
+    const shouldSnap = snapOverride ?? defaultSnap
+    const position = shouldSnap ? snapPointToGrid(input.position, gridSize) : input.position
+    const isNote = variant === 'note'
+    const inputs = isNote
+      ? []
+      : (input.inputs ?? def?.inputs ?? [{ id: 'in', side: 'left' as const }])
+    const outputs = isNote
+      ? []
+      : (input.outputs ?? def?.outputs ?? [{ id: 'out', side: 'right' as const }])
+    const outputsSchema = input.outputsSchema ?? def?.outputsSchema
     return {
       id: input.id ?? generateNodeId(input.type),
       type: input.type,
-      title: input.title ?? def?.label ?? input.type,
+      variant,
+      noteColor: input.noteColor ?? def?.noteColor ?? (isNote ? 'amber' : undefined),
+      title: input.title ?? def?.label ?? (isNote ? 'Note' : input.type),
       subtitle: input.subtitle ?? def?.category,
       position: { x: position.x, y: position.y },
       width: input.width ?? def?.defaultWidth,
       height: input.height ?? def?.defaultHeight,
       minWidth: input.minWidth,
       minHeight: input.minHeight,
-      resizable: input.resizable ?? def?.resizable,
-      collapsible: input.collapsible ?? def?.collapsible ?? true,
+      resizable: input.resizable ?? def?.resizable ?? (isNote ? true : undefined),
+      collapsible: input.collapsible ?? def?.collapsible ?? !isNote,
       collapsed: input.collapsed ?? false,
       locked: input.locked ?? false,
       tone: input.tone ?? def?.tone ?? 'neutral',
@@ -204,6 +224,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       durationMs: input.durationMs,
       inputs: inputs.map((p) => ({ ...p })),
       outputs: outputs.map((p) => ({ ...p })),
+      outputsSchema: outputsSchema?.map((s) => ({ ...s })),
       data: input.data !== undefined ? input.data : def?.createData ? def.createData() : {}
     }
   }
@@ -229,6 +250,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const nodesSame = nextNodes === nodes
       const edgesSame = nextEdges === edges
       if (nodesSame && edgesSame) return
+      flushOpenTransaction()
       if (replaceOptions?.recordHistory) {
         pushHistory(captureEntry())
       }
@@ -243,6 +265,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     },
 
     addNode(input) {
+      flushOpenTransaction()
       pushHistory(captureEntry())
       const node = resolveNodeFromInput(input)
       nodes = [...nodes, node]
@@ -326,6 +349,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (!current || current.collapsible === false) return
       const nextCollapsed = collapsed ?? !current.collapsed
       if (Boolean(current.collapsed) === nextCollapsed) return
+      flushOpenTransaction()
       pushHistory(captureEntry())
       nodes = [
         ...nodes.slice(0, idx),
@@ -341,6 +365,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const removable = nodes.filter((n) => idSet.has(n.id) && !n.locked)
       if (removable.length === 0) return
       const removeSet = new Set(removable.map((n) => n.id))
+      flushOpenTransaction()
       pushHistory(captureEntry())
       nodes = nodes.filter((n) => !removeSet.has(n.id))
       edges = edges.filter((e) => !removeSet.has(e.source) && !removeSet.has(e.target))
@@ -393,6 +418,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (!validateCanvasConnection(connection, nodes, edges, options.canConnect)) {
         return null
       }
+      flushOpenTransaction()
       pushHistory(captureEntry())
       const edge: CanvasEdge = {
         id: extra?.id ?? generateEdgeId(connection),
@@ -446,6 +472,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const idSet = new Set(ids)
       const nextEdges = edges.filter((e) => !idSet.has(e.id) || e.deletable === false)
       if (nextEdges.length === edges.length) return
+      flushOpenTransaction()
       pushHistory(captureEntry())
       edges = nextEdges
       pruneSelection()
@@ -485,10 +512,13 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         y: computedY
       }
 
-      const newNode = resolveNodeFromInput({
-        ...nodeInput,
-        position: computedPos
-      })
+      const newNode = resolveNodeFromInput(
+        {
+          ...nodeInput,
+          position: computedPos
+        },
+        insertOptions?.snapToGrid
+      )
 
       const sourcePortDef = findPort(sourceNode.outputs, edge.sourcePort)
       const targetPortDef = findPort(targetNode.inputs, edge.targetPort)
@@ -498,6 +528,33 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return null
       }
 
+      const leftConn: CanvasConnection = {
+        source: edge.source,
+        sourcePort: edge.sourcePort,
+        target: newNode.id,
+        targetPort: firstIn
+      }
+      const rightConn: CanvasConnection = {
+        source: newNode.id,
+        sourcePort: firstOut,
+        target: edge.target,
+        targetPort: edge.targetPort
+      }
+      const remainingEdges = edges.filter((e) => e.id !== edgeId)
+      const previewNodes = [...nodes, newNode]
+      if (
+        !validateCanvasConnection(leftConn, previewNodes, remainingEdges, options.canConnect) ||
+        !validateCanvasConnection(
+          rightConn,
+          previewNodes,
+          [...remainingEdges, { id: '__preview__', ...leftConn }],
+          options.canConnect
+        )
+      ) {
+        return null
+      }
+
+      flushOpenTransaction()
       pushHistory(captureEntry())
 
       let baseNodes = nodes
@@ -558,19 +615,6 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         )
       }
 
-      const remainingEdges = edges.filter((e) => e.id !== edgeId)
-      const leftConn: CanvasConnection = {
-        source: edge.source,
-        sourcePort: edge.sourcePort,
-        target: newNode.id,
-        targetPort: firstIn
-      }
-      const rightConn: CanvasConnection = {
-        source: newNode.id,
-        sourcePort: firstOut,
-        target: edge.target,
-        targetPort: edge.targetPort
-      }
       const nextNodes = [...baseNodes, newNode]
       const leftEdge: CanvasEdge = {
         id: generateEdgeId(leftConn),
@@ -596,12 +640,96 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       return newNode
     },
 
+    appendConnectedNode(sourceNodeId, sourcePortId, nodeInput, appendOptions) {
+      const sourceNode = nodes.find((n) => n.id === sourceNodeId)
+      if (!sourceNode || sourceNode.variant === 'note') return null
+      const sourcePortDef = findPort(sourceNode.outputs, sourcePortId)
+      if (!sourcePortDef) return null
+
+      const measuredSizes = appendOptions?.measuredSizes
+      const sourceRect = getNodeRect(sourceNode, measuredSizes)
+      const def = registry?.get(nodeInput.type)
+      const newWidth = nodeInput.width ?? def?.defaultWidth ?? DEFAULT_NODE_WIDTH
+      const newHeight = nodeInput.height ?? def?.defaultHeight ?? DEFAULT_NODE_HEIGHT
+
+      // Count existing outgoing connections from this source port to stagger sibling branches cleanly.
+      const existingOutCount = edges.filter(
+        (e) => e.source === sourceNodeId && e.sourcePort === sourcePortId
+      ).length
+      const side = sourcePortDef.side ?? 'right'
+      const horizontalGap = 88
+      const verticalGap = 76
+      const verticalStep = Math.max(newHeight + 32, 152)
+      const horizontalStep = Math.max(newWidth + 32, 260)
+      const computedPos: CanvasPoint =
+        nodeInput.position ??
+        (side === 'bottom'
+          ? {
+              x: Math.round(sourceRect.x + existingOutCount * horizontalStep),
+              y: Math.round(sourceRect.y + sourceRect.height + verticalGap)
+            }
+          : side === 'top'
+            ? {
+                x: Math.round(sourceRect.x + existingOutCount * horizontalStep),
+                y: Math.round(sourceRect.y - newHeight - verticalGap)
+              }
+            : side === 'left'
+              ? {
+                  x: Math.round(sourceRect.x - newWidth - horizontalGap),
+                  y: Math.round(sourceRect.y + existingOutCount * verticalStep)
+                }
+              : {
+                  x: Math.round(sourceRect.x + sourceRect.width + horizontalGap),
+                  y: Math.round(sourceRect.y + existingOutCount * verticalStep)
+                })
+
+      const newNode = resolveNodeFromInput(
+        {
+          ...nodeInput,
+          position: computedPos
+        },
+        appendOptions?.snapToGrid
+      )
+
+      const targetPort = pickCompatiblePort(newNode.inputs, sourcePortDef.dataType)
+      if (!targetPort) {
+        return null
+      }
+
+      const conn: CanvasConnection = {
+        source: sourceNodeId,
+        sourcePort: sourcePortId,
+        target: newNode.id,
+        targetPort: targetPort.id
+      }
+      const nextNodes = [...nodes, newNode]
+      if (!validateCanvasConnection(conn, nextNodes, edges, options.canConnect)) {
+        return null
+      }
+
+      flushOpenTransaction()
+      pushHistory(captureEntry())
+      const newEdge: CanvasEdge = {
+        id: generateEdgeId(conn),
+        ...conn,
+        status: 'idle',
+        deletable: true
+      }
+      nodes = nextNodes
+      edges = [...edges, newEdge]
+      selectedNodeIds = [newNode.id]
+      selectedEdgeIds = []
+      emit()
+      return newNode
+    },
+
     duplicateSelection(offset = { x: 36, y: 36 }) {
       if (selectedNodeIds.length === 0) return []
       const selectedSet = new Set(selectedNodeIds)
       const sourceNodes = nodes.filter((n) => selectedSet.has(n.id))
       if (sourceNodes.length === 0) return []
 
+      flushOpenTransaction()
       pushHistory(captureEntry())
       const idMap = new Map<string, string>()
       const createdNodes: CanvasNode[] = []
@@ -668,6 +796,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (nextNodes.length === nodes.length && nextEdges.length === edges.length) {
         return
       }
+      flushOpenTransaction()
       pushHistory(captureEntry())
       nodes = nextNodes
       edges = nextEdges
@@ -822,10 +951,12 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 
     autoLayout(layoutOptions?: CanvasLayoutOptions) {
       if (nodes.length === 0) return
-      const positions = computeAutoLayoutPositions(nodes, edges, layoutOptions)
+      const layoutableNodes = nodes.filter((node) => node.variant !== 'note')
+      if (layoutableNodes.length === 0) return
+      const positions = computeAutoLayoutPositions(layoutableNodes, edges, layoutOptions)
       let changed = false
       const nextNodes = nodes.map((node) => {
-        if (node.locked) return node
+        if (node.locked || node.variant === 'note') return node
         const nextPos = positions[node.id]
         if (!nextPos) return node
         if (nextPos.x === node.position.x && nextPos.y === node.position.y) return node
@@ -833,6 +964,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return { ...node, position: nextPos }
       })
       if (!changed) return
+      flushOpenTransaction()
       pushHistory(captureEntry())
       nodes = nextNodes
       emit()
@@ -895,6 +1027,8 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const serializedNodes: CanvasSerializedNode[] = nodes.map((node) => ({
         id: node.id,
         type: node.type,
+        variant: node.variant,
+        noteColor: node.noteColor,
         title: node.title,
         subtitle: node.subtitle,
         position: { x: node.position.x, y: node.position.y },
@@ -909,6 +1043,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         durationMs: node.durationMs,
         inputs: node.inputs?.map((p) => ({ ...p })),
         outputs: node.outputs?.map((p) => ({ ...p })),
+        outputsSchema: node.outputsSchema?.map((s) => ({ ...s })),
         data: node.data
       }))
       return {
@@ -930,16 +1065,20 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       }
       nodes = state.nodes.map((item) => {
         const def = registry?.get(item.type)
+        const variant = item.variant ?? def?.variant ?? 'default'
+        const isNote = variant === 'note'
         return {
           id: item.id,
           type: item.type,
+          variant,
+          noteColor: item.noteColor ?? def?.noteColor ?? (isNote ? 'amber' : undefined),
           title: item.title,
           subtitle: item.subtitle ?? def?.category,
           position: { x: item.position.x, y: item.position.y },
           width: item.width ?? def?.defaultWidth,
           height: item.height ?? def?.defaultHeight,
-          resizable: def?.resizable,
-          collapsible: def?.collapsible ?? true,
+          resizable: def?.resizable ?? (isNote ? true : undefined),
+          collapsible: def?.collapsible ?? !isNote,
           collapsed: item.collapsed ?? false,
           locked: item.locked ?? false,
           tone: item.tone ?? def?.tone ?? 'neutral',
@@ -948,8 +1087,15 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
           status: item.status ?? 'idle',
           statusText: item.statusText,
           durationMs: item.durationMs,
-          inputs: (item.inputs ?? def?.inputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
-          outputs: (item.outputs ?? def?.outputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
+          inputs: isNote
+            ? []
+            : (item.inputs ?? def?.inputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
+          outputs: isNote
+            ? []
+            : (item.outputs ?? def?.outputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
+          outputsSchema: (item.outputsSchema ?? def?.outputsSchema)?.map(
+            (s: WorkflowNodeOutputSchema) => ({ ...s })
+          ),
           data: item.data
         }
       })
@@ -1003,7 +1149,8 @@ function cloneNode(node: CanvasNode): CanvasNode {
     ...node,
     position: { x: node.position.x, y: node.position.y },
     inputs: node.inputs?.map((p) => ({ ...p })),
-    outputs: node.outputs?.map((p) => ({ ...p }))
+    outputs: node.outputs?.map((p) => ({ ...p })),
+    outputsSchema: node.outputsSchema?.map((s) => ({ ...s }))
   }
 }
 

@@ -1,5 +1,6 @@
 // Public types, slots, labels, and controller/registry contracts for @jeryfan/kumi/canvas (L2 editors domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { WorkflowNodeOutputSchema } from './workflowTypes.js'
 
 export type CanvasPoint = {
   readonly x: number
@@ -31,6 +32,8 @@ export type CanvasPortSide = 'left' | 'right' | 'top' | 'bottom'
 export type CanvasNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
 export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'skipped'
 export type CanvasEdgeStatus = 'idle' | 'active' | 'running' | 'success' | 'error'
+export type CanvasNodeVariant = 'default' | 'note'
+export type CanvasNoteColor = 'amber' | 'sky' | 'sage' | 'rose' | 'violet' | 'slate'
 
 export interface CanvasPortDefinition {
   readonly id: string
@@ -49,6 +52,8 @@ export interface CanvasNodeDataMap {
 export interface CanvasNode<TData = unknown, TType extends string = string> {
   readonly id: string
   readonly type: TType
+  readonly variant?: CanvasNodeVariant
+  readonly noteColor?: CanvasNoteColor
   readonly title: string
   readonly subtitle?: string
   readonly position: CanvasPoint
@@ -68,6 +73,7 @@ export interface CanvasNode<TData = unknown, TType extends string = string> {
   readonly durationMs?: number
   readonly inputs?: readonly CanvasPortDefinition[]
   readonly outputs?: readonly CanvasPortDefinition[]
+  readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly data: TData
 }
 
@@ -92,6 +98,8 @@ export interface CanvasConnection {
 
 export interface CanvasNodeCatalogItem<TData = unknown, TType extends string = string> {
   readonly type: TType
+  readonly variant?: CanvasNodeVariant
+  readonly noteColor?: CanvasNoteColor
   readonly label: string
   readonly description?: string
   readonly category?: string
@@ -104,6 +112,7 @@ export interface CanvasNodeCatalogItem<TData = unknown, TType extends string = s
   readonly collapsible?: boolean
   readonly inputs?: readonly CanvasPortDefinition[]
   readonly outputs?: readonly CanvasPortDefinition[]
+  readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly createData?: () => TData
 }
 
@@ -117,6 +126,8 @@ export interface CanvasNodeRenderContext<TData = unknown, TType extends string =
 }
 
 export interface CanvasNodePatch<TData = unknown> {
+  readonly variant?: CanvasNodeVariant
+  readonly noteColor?: CanvasNoteColor
   readonly title?: string
   readonly subtitle?: string
   readonly position?: CanvasPoint
@@ -132,6 +143,7 @@ export interface CanvasNodePatch<TData = unknown> {
   readonly durationMs?: number
   readonly inputs?: readonly CanvasPortDefinition[]
   readonly outputs?: readonly CanvasPortDefinition[]
+  readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly data?: TData
 }
 
@@ -195,6 +207,8 @@ export interface CanvasMenuCustomization {
 export interface CanvasSerializedNode {
   readonly id: string
   readonly type: string
+  readonly variant?: CanvasNodeVariant
+  readonly noteColor?: CanvasNoteColor
   readonly title: string
   readonly subtitle?: string
   readonly position: CanvasPoint
@@ -209,6 +223,7 @@ export interface CanvasSerializedNode {
   readonly durationMs?: number
   readonly inputs?: readonly CanvasPortDefinition[]
   readonly outputs?: readonly CanvasPortDefinition[]
+  readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly data: unknown
 }
 
@@ -266,6 +281,8 @@ export interface CanvasControllerOptions {
 export interface CanvasAddNodeInput<TData = unknown, TType extends string = string> {
   readonly id?: string
   readonly type: TType
+  readonly variant?: CanvasNodeVariant
+  readonly noteColor?: CanvasNoteColor
   readonly title?: string
   readonly subtitle?: string
   readonly position: CanvasPoint
@@ -285,6 +302,7 @@ export interface CanvasAddNodeInput<TData = unknown, TType extends string = stri
   readonly durationMs?: number
   readonly inputs?: readonly CanvasPortDefinition[]
   readonly outputs?: readonly CanvasPortDefinition[]
+  readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly data?: TData
 }
 
@@ -330,7 +348,19 @@ export interface CanvasController {
   readonly insertNodeOnEdge: (
     edgeId: string,
     nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
-    options?: { readonly measuredSizes?: Readonly<Record<string, CanvasSize>> }
+    options?: {
+      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly snapToGrid?: boolean
+    }
+  ) => CanvasNode | null
+  readonly appendConnectedNode: (
+    sourceNodeId: string,
+    sourcePortId: string,
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    options?: {
+      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly snapToGrid?: boolean
+    }
   ) => CanvasNode | null
   readonly duplicateSelection: (offset?: CanvasPoint) => readonly CanvasNode[]
   readonly deleteSelection: () => void
@@ -377,6 +407,13 @@ export interface CanvasLabels {
   readonly selectMode: string
   readonly handMode: string
   readonly addNode: string
+  readonly addStickyNote: string
+  readonly stickyNotePlaceholder: string
+  readonly searchNodes: string
+  readonly findNode: string
+  readonly connectNextNode: string
+  readonly runNode: string
+  readonly noteColor: string
   readonly autoLayout: string
   readonly snapToGrid: string
   readonly undo: string
@@ -410,6 +447,13 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   selectMode: 'Select (V)',
   handMode: 'Hand / Pan (H)',
   addNode: 'Add node',
+  addStickyNote: 'Sticky Note',
+  stickyNotePlaceholder: 'Write a workflow note…',
+  searchNodes: 'Search nodes…',
+  findNode: 'Jump to node',
+  connectNextNode: 'Add next node',
+  runNode: 'Run this step',
+  noteColor: 'Note color',
   autoLayout: 'Auto layout',
   snapToGrid: 'Snap to grid',
   undo: 'Undo',
@@ -438,6 +482,11 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   emptyDescription: 'Add a node from the toolbar below to start building.'
 }
 
+export interface CanvasNodeIssueSummary {
+  readonly errors: number
+  readonly warnings: number
+}
+
 export interface CanvasBaseProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children' | 'contextMenu' | 'onSelect'
@@ -446,6 +495,11 @@ export interface CanvasBaseProps extends Omit<
   readonly nodeCatalog?: readonly CanvasNodeCatalogItem[]
   readonly renderNode?: (context: CanvasNodeRenderContext) => ReactNode
   readonly renderNodeHeaderActions?: (node: CanvasNode) => ReactNode
+  readonly renderNodeFloatingToolbar?: (node: CanvasNode) => ReactNode
+  readonly onRunNode?: (node: CanvasNode) => void
+  readonly enableNotes?: boolean
+  readonly highlightedNodeIds?: readonly string[]
+  readonly issueCountByNodeId?: Readonly<Record<string, CanvasNodeIssueSummary>>
   readonly interactionMode?: CanvasInteractionMode
   readonly defaultInteractionMode?: CanvasInteractionMode
   readonly onInteractionModeChange?: (mode: CanvasInteractionMode) => void
