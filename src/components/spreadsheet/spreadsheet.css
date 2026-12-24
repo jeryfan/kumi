@@ -329,12 +329,12 @@
     content: '';
     position: absolute;
     inset: 0;
-    background-color: rgb(250 204 21 / 32%);
+    background-color: color-mix(in srgb, var(--kumi-warning) 24%, transparent);
     pointer-events: none;
   }
 
   .kumi-spreadsheet-cell[data-find-active] {
-    box-shadow: inset 0 0 0 1.5px rgb(249 115 22);
+    box-shadow: inset 0 0 0 1.5px var(--kumi-warning);
     z-index: 3;
   }
 
@@ -342,7 +342,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background-color: rgb(249 115 22 / 42%);
+    background-color: color-mix(in srgb, var(--kumi-warning) 38%, transparent);
     pointer-events: none;
   }
 

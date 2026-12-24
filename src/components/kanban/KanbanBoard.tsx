@@ -7,9 +7,11 @@ import {
   ArrowRightLeft,
   ArrowUp,
   Calendar,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  MessageSquare,
   Plus,
   Search,
   SignalHigh,
@@ -107,6 +109,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     onCardClick,
     renderCard,
     renderCardFooter,
+    renderColumnHeaderActions,
     getCardMenuItems,
     toolbar = true,
     searchable = true,
@@ -284,7 +287,10 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
   useLayoutEffect(() => {
     if (composerColumnId && composerInputRef.current) {
       composerInputRef.current.focus()
-      composerFormRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      composerFormRef.current?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest'
+      })
     }
   }, [composerColumnId])
 
@@ -1106,6 +1112,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
                 </div>
 
                 <div className={cx(!unstyled && 'kumi-kanban-column-actions') || undefined}>
+                  {renderColumnHeaderActions ? renderColumnHeaderActions(column) : null}
                   {canCreate ? (
                     <button
                       ref={(node) => {
@@ -1350,7 +1357,11 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
                               </div>
                             ) : null}
 
-                            {card.assignee || card.dueDate || renderCardFooter ? (
+                            {card.assignee ||
+                            card.dueDate ||
+                            (card.subtasks && card.subtasks.total > 0) ||
+                            (card.commentCount !== undefined && card.commentCount > 0) ||
+                            renderCardFooter ? (
                               <div
                                 className={cx(!unstyled && 'kumi-kanban-card-footer') || undefined}
                               >
@@ -1386,14 +1397,63 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
                                   {renderCardFooter ? renderCardFooter(card) : null}
                                 </div>
 
-                                {card.dueDate ? (
-                                  <span
-                                    className={cx(!unstyled && 'kumi-kanban-due') || undefined}
-                                    data-overdue={card.overdue ? 'true' : undefined}
+                                {(card.subtasks && card.subtasks.total > 0) ||
+                                (card.commentCount !== undefined && card.commentCount > 0) ||
+                                card.dueDate ? (
+                                  <div
+                                    className={
+                                      cx(!unstyled && 'kumi-kanban-card-footer-end') || undefined
+                                    }
                                   >
-                                    <Calendar size={11} aria-hidden="true" />
-                                    <span>{card.dueDate}</span>
-                                  </span>
+                                    {card.subtasks && card.subtasks.total > 0 ? (
+                                      <span
+                                        data-slot="card-subtasks"
+                                        data-complete={
+                                          card.subtasks.completed >= card.subtasks.total
+                                            ? 'true'
+                                            : undefined
+                                        }
+                                        title={labels.subtasksProgress(
+                                          card.subtasks.completed,
+                                          card.subtasks.total
+                                        )}
+                                        aria-label={labels.subtasksProgress(
+                                          card.subtasks.completed,
+                                          card.subtasks.total
+                                        )}
+                                        className={
+                                          cx(!unstyled && 'kumi-kanban-meta-pill') || undefined
+                                        }
+                                      >
+                                        <CheckSquare size={11} aria-hidden="true" />
+                                        <span>
+                                          {card.subtasks.completed}/{card.subtasks.total}
+                                        </span>
+                                      </span>
+                                    ) : null}
+                                    {card.commentCount !== undefined && card.commentCount > 0 ? (
+                                      <span
+                                        data-slot="card-comments"
+                                        title={labels.commentsCount(card.commentCount)}
+                                        aria-label={labels.commentsCount(card.commentCount)}
+                                        className={
+                                          cx(!unstyled && 'kumi-kanban-meta-pill') || undefined
+                                        }
+                                      >
+                                        <MessageSquare size={11} aria-hidden="true" />
+                                        <span>{card.commentCount}</span>
+                                      </span>
+                                    ) : null}
+                                    {card.dueDate ? (
+                                      <span
+                                        className={cx(!unstyled && 'kumi-kanban-due') || undefined}
+                                        data-overdue={card.overdue ? 'true' : undefined}
+                                      >
+                                        <Calendar size={11} aria-hidden="true" />
+                                        <span>{card.dueDate}</span>
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 ) : null}
                               </div>
                             ) : null}

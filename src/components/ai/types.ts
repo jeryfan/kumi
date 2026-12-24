@@ -131,6 +131,16 @@ export interface PromptMentionItem {
   readonly insertText?: string
 }
 
+export interface PromptModelOption {
+  readonly value: string
+  readonly label: string
+  readonly description?: string
+  readonly badge?: string
+  readonly icon?: ReactNode
+  readonly group?: string
+  readonly disabled?: boolean
+}
+
 export type ReasoningBlockSlot = 'root' | 'trigger' | 'title' | 'body'
 export type ToolCallCardSlot =
   | 'root'
@@ -146,6 +156,7 @@ export type PromptComposerSlot =
   | 'attachments'
   | 'textarea'
   | 'footer'
+  | 'modelSelector'
   | 'submitButton'
 export type AgentThreadSlot =
   | 'root'
@@ -204,6 +215,7 @@ export interface AiLabels {
   readonly noSuggestions: string
   readonly removeAttachment: (name: string) => string
   readonly dropFilesHint: string
+  readonly modelSelector: string
   readonly send: string
   readonly stop: string
   readonly emptyTitle: string
@@ -254,6 +266,7 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   noSuggestions: 'No matching suggestions',
   removeAttachment: (name) => `Remove ${name}`,
   dropFilesHint: 'Drop files to attach',
+  modelSelector: 'Select model',
   send: 'Send message',
   stop: 'Stop generating',
   emptyTitle: 'Start a conversation',
@@ -338,6 +351,11 @@ export interface PromptComposerProps extends Omit<
   readonly onSelectSlashCommand?: (command: PromptSlashCommand) => void
   readonly mentions?: readonly PromptMentionItem[]
   readonly onSelectMention?: (mention: PromptMentionItem) => void
+  readonly modelOptions?: readonly PromptModelOption[]
+  readonly modelValue?: string
+  readonly defaultModelValue?: string
+  readonly onModelChange?: (value: string) => void
+  readonly modelLabel?: string
   readonly accept?: string
   readonly multiple?: boolean
   readonly leadingSlot?: ReactNode
@@ -353,6 +371,7 @@ export interface PromptComposerProps extends Omit<
       | 'noSuggestions'
       | 'removeAttachment'
       | 'dropFilesHint'
+      | 'modelSelector'
       | 'send'
       | 'stop'
     >
@@ -366,6 +385,7 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly messages: readonly AgentMessage[]
   readonly groupToolCalls?: boolean
   readonly renderMarkdown?: (markdown: string, message: AgentMessage) => ReactNode
+  readonly highlightCode?: (code: string, lang: string) => string
   readonly renderToolPayload?: (
     payload: unknown,
     section: 'input' | 'output',

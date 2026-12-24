@@ -1,6 +1,7 @@
-// VS Code / Figma-caliber virtualized WAI-ARIA TreeView with indent guides, ancestor-preserving filter, inline rename, async children, and context menu.
+// VS Code / Figma-caliber virtualized WAI-ARIA TreeView with indent guides, ancestor-preserving filter, inline rename/create, drag-and-drop, async children, and context menu.
 import { ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react'
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -8,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode
@@ -22,16 +24,20 @@ import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   collectAllBranchIds,
+  computeTreeDropPosition,
   computeTreeVirtualRange,
   findTypeaheadIndex,
   flattenVisibleTree,
+  isDescendantOrSelf,
   splitHighlightSegments,
   type FlatTreeRow
 } from './treeUtils.js'
 import {
   DEFAULT_TREE_VIEW_LABELS,
   type TreeContextMenuItem,
+  type TreeDropPosition,
   type TreeNodeData,
+  type TreeStartCreateOptions,
   type TreeViewLabels,
   type TreeViewProps
 } from './types.js'
@@ -39,6 +45,8 @@ import {
 const EMPTY_STRINGS: readonly string[] = []
 const DEFAULT_OVERSCAN = 10
 const TYPEAHEAD_RESET_MS = 500
+const DRAG_AUTO_EXPAND_MS = 550
+const DRAG_DATA_MIME = 'application/x-kumi-tree-node'
 const BASE_ITEM_PAD = 8
 const CHEVRON_CENTER_OFFSET = 7.5
 const INTERACTIVE_ITEM_SELECTOR =
@@ -55,6 +63,17 @@ interface RenamingState {
   readonly nodeId: string
   readonly initialLabel: string
   readonly draft: string
+}
+
+interface CreatingState {
+  readonly parentId: string | null
+  readonly draft: string
+  readonly placeholder: string
+}
+
+interface DropTargetState {
+  readonly targetId: string
+  readonly position: TreeDropPosition
 }
 
 function mapContextItems(items: readonly TreeContextMenuItem[]): readonly AdapterMenuItem[] {
@@ -97,8 +116,13 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     onSearchQueryChange,
     onActivate,
     onRename,
+    onCreate,
+    allowDrag = false,
+    canDrop,
+    onMoveNode,
     onLoadChildren,
     renderActions,
+    renderEmpty,
     getContextMenuItems,
     indentGuides = true,
     indentSize = 16,
@@ -579,7 +603,11 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       renameSettledRef.current = false
       isComposingRef.current = false
       renamingNodeIdRef.current = node.id
-      setRenaming({ nodeId: node.id, initialLabel: node.label, draft: node.label })
+      setRenaming({
+        nodeId: node.id,
+        initialLabel: node.label,
+        draft: node.label
+      })
     },
     [onRename]
   )
@@ -617,6 +645,229 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     [onRename, rowIndexById, focusNodeByIndex]
   )
 
+  // Inline create state (single-settlement guard + IME safety)
+  const [creating, setCreating] = useState<CreatingState | null>(null)
+  const creatingActiveRef = useRef(false)
+  const createSettledRef = useRef(false)
+  const createComposingRef = useRef(false)
+  const createInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (creating) {
+      createInputRef.current?.focus()
+      createInputRef.current?.select()
+    }
+  }, [creating?.parentId])
+
+  const startCreate = useCallback(
+    (options?: TreeStartCreateOptions) => {
+      if (!onCreate) return
+      const targetParentId = options?.parentId ?? null
+      if (targetParentId !== null) {
+        const parentIdx = rowIndexById.get(targetParentId)
+        const parentRow = parentIdx !== undefined ? flatRows[parentIdx] : undefined
+        if (parentRow && parentRow.isBranch && !parentRow.isExpanded) {
+          expandBranch(parentRow.node)
+        }
+      }
+      createSettledRef.current = false
+      createComposingRef.current = false
+      creatingActiveRef.current = true
+      setCreating({
+        parentId: targetParentId,
+        draft: options?.defaultLabel ?? '',
+        placeholder: options?.placeholder ?? labels.createPlaceholder
+      })
+    },
+    [onCreate, rowIndexById, flatRows, expandBranch, labels.createPlaceholder]
+  )
+
+  const cancelCreate = useCallback(
+    (restoreParentId?: string | null) => {
+      createSettledRef.current = true
+      createComposingRef.current = false
+      creatingActiveRef.current = false
+      setCreating(null)
+      if (restoreParentId) {
+        const idx = rowIndexById.get(restoreParentId)
+        if (idx !== undefined) focusNodeByIndex(idx)
+      }
+    },
+    [rowIndexById, focusNodeByIndex]
+  )
+
+  const commitCreate = useCallback(
+    (parentId: string | null, draft: string, restoreFocus: boolean) => {
+      if (createSettledRef.current) return
+      createSettledRef.current = true
+      createComposingRef.current = false
+      creatingActiveRef.current = false
+      setCreating(null)
+      const trimmed = draft.trim()
+      if (trimmed.length > 0) {
+        onCreate?.(parentId, trimmed)
+      }
+      if (restoreFocus && parentId) {
+        const idx = rowIndexById.get(parentId)
+        if (idx !== undefined) focusNodeByIndex(idx)
+      }
+    },
+    [onCreate, rowIndexById, focusNodeByIndex]
+  )
+
+  // Drag-and-drop state (circular-ancestor guard + auto-expand collapsed folders on hover)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const draggingIdRef = useRef<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null)
+  const dragHoverExpandRef = useRef<{
+    nodeId: string | null
+    timer: number | null
+  }>({
+    nodeId: null,
+    timer: null
+  })
+
+  const clearDragHoverTimer = useCallback(() => {
+    if (dragHoverExpandRef.current.timer !== null) {
+      window.clearTimeout(dragHoverExpandRef.current.timer)
+      dragHoverExpandRef.current.timer = null
+    }
+    dragHoverExpandRef.current.nodeId = null
+  }, [])
+
+  const clearDragState = useCallback(() => {
+    clearDragHoverTimer()
+    draggingIdRef.current = null
+    setDraggingId(null)
+    setDropTarget(null)
+  }, [clearDragHoverTimer])
+
+  useEffect(() => () => clearDragHoverTimer(), [clearDragHoverTimer])
+
+  const isValidDrop = useCallback(
+    (sourceId: string, targetRow: FlatTreeRow<TData>, position: TreeDropPosition): boolean => {
+      if (!sourceId || targetRow.node.disabled) return false
+      if (isDescendantOrSelf(nodes, sourceId, targetRow.id)) return false
+      const acceptsInside = targetRow.isBranch || Array.isArray(targetRow.node.children)
+      if (position === 'inside' && !acceptsInside) return false
+      if (canDrop && !canDrop(sourceId, targetRow.id, position)) return false
+      return true
+    },
+    [nodes, canDrop]
+  )
+
+  const handleRowDragStart = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>, row: FlatTreeRow<TData>) => {
+      if (!allowDrag || row.node.disabled || renaming?.nodeId === row.id) {
+        event.preventDefault()
+        return
+      }
+      const target = event.target instanceof Element ? event.target : null
+      if (target && target !== event.currentTarget && target.closest(INTERACTIVE_ITEM_SELECTOR)) {
+        event.preventDefault()
+        return
+      }
+      draggingIdRef.current = row.id
+      setDraggingId(row.id)
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData(DRAG_DATA_MIME, row.id)
+        event.dataTransfer.setData('text/plain', row.id)
+      }
+    },
+    [allowDrag, renaming?.nodeId]
+  )
+
+  const handleRowDragOver = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>, row: FlatTreeRow<TData>) => {
+      if (!allowDrag) return
+      const sourceId =
+        draggingIdRef.current ??
+        event.dataTransfer?.getData(DRAG_DATA_MIME) ??
+        event.dataTransfer?.getData('text/plain') ??
+        ''
+      if (!sourceId) return
+
+      const rect = event.currentTarget.getBoundingClientRect()
+      const acceptsInside = row.isBranch || Array.isArray(row.node.children)
+      const position = computeTreeDropPosition(event.clientY - rect.top, rect.height, acceptsInside)
+
+      if (!isValidDrop(sourceId, row, position)) {
+        clearDragHoverTimer()
+        setDropTarget((prev) => (prev?.targetId === row.id ? null : prev))
+        return
+      }
+
+      event.preventDefault()
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'move'
+      }
+      setDropTarget((prev) =>
+        prev?.targetId === row.id && prev.position === position
+          ? prev
+          : { targetId: row.id, position }
+      )
+
+      if (position === 'inside' && row.isBranch && !row.isExpanded) {
+        if (dragHoverExpandRef.current.nodeId !== row.id) {
+          clearDragHoverTimer()
+          dragHoverExpandRef.current.nodeId = row.id
+          dragHoverExpandRef.current.timer = window.setTimeout(() => {
+            dragHoverExpandRef.current.timer = null
+            dragHoverExpandRef.current.nodeId = null
+            expandBranch(row.node)
+          }, DRAG_AUTO_EXPAND_MS)
+        }
+      } else if (dragHoverExpandRef.current.nodeId === row.id) {
+        clearDragHoverTimer()
+      }
+    },
+    [allowDrag, isValidDrop, clearDragHoverTimer, expandBranch]
+  )
+
+  const handleRowDragLeave = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>, row: FlatTreeRow<TData>) => {
+      if (!allowDrag) return
+      if (
+        event.relatedTarget instanceof Node &&
+        event.currentTarget.contains(event.relatedTarget)
+      ) {
+        return
+      }
+      if (dragHoverExpandRef.current.nodeId === row.id) {
+        clearDragHoverTimer()
+      }
+      setDropTarget((prev) => (prev?.targetId === row.id ? null : prev))
+    },
+    [allowDrag, clearDragHoverTimer]
+  )
+
+  const handleRowDrop = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>, row: FlatTreeRow<TData>) => {
+      if (!allowDrag) return
+      const sourceId =
+        draggingIdRef.current ||
+        event.dataTransfer?.getData(DRAG_DATA_MIME) ||
+        event.dataTransfer?.getData('text/plain') ||
+        ''
+      const rect = event.currentTarget.getBoundingClientRect()
+      const acceptsInside = row.isBranch || Array.isArray(row.node.children)
+      const position =
+        dropTarget?.targetId === row.id
+          ? dropTarget.position
+          : computeTreeDropPosition(event.clientY - rect.top, rect.height, acceptsInside)
+
+      event.preventDefault()
+      event.stopPropagation()
+      clearDragState()
+
+      if (sourceId && isValidDrop(sourceId, row, position)) {
+        onMoveNode?.(sourceId, row.id, position)
+      }
+    },
+    [allowDrag, dropTarget, clearDragState, isValidDrop, onMoveNode]
+  )
+
   // Non-modal anchored context menu state (0ms outside-click dismissal, instant A -> B right-click, clean focus return)
   const [contextMenu, setContextMenu] = useState<ContextMenuState<TData> | null>(null)
   const menuSessionCounterRef = useRef(0)
@@ -632,9 +883,19 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
   const openContextMenuForNode = useCallback(
     (node: TreeNodeData<TData>, anchor: AdapterVirtualAnchor | HTMLElement | null) => {
       if (!getContextMenuItems || node.disabled) return
+      const rowIdx = rowIndexById.get(node.id)
+      const row = rowIdx !== undefined ? flatRows[rowIdx] : undefined
       const rawItems = getContextMenuItems(node, {
         startRename: () => {
           startRename(node)
+        },
+        startCreate: (options) => {
+          const defaultParentId =
+            row?.isBranch || Array.isArray(node.children) ? node.id : (row?.parentId ?? null)
+          startCreate({
+            ...options,
+            parentId: options?.parentId !== undefined ? options.parentId : defaultParentId
+          })
         }
       })
       if (rawItems.length === 0) return
@@ -646,7 +907,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         items: mapContextItems(rawItems)
       })
     },
-    [getContextMenuItems, startRename]
+    [getContextMenuItems, rowIndexById, flatRows, startRename, startCreate]
   )
 
   // Printable-character 500ms typeahead buffer
@@ -814,7 +1075,10 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       }
       event.preventDefault()
       if (row.node.disabled) return
-      applySelection(row, { multiToggle: selectionMode === 'multiple', range: event.shiftKey })
+      applySelection(row, {
+        multiToggle: selectionMode === 'multiple',
+        range: event.shiftKey
+      })
       return
     }
     if (event.key === 'F2') {
@@ -881,6 +1145,76 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     }
   }
 
+  const clearSearchAndFocus = useCallback(() => {
+    setSearchQuery('')
+    searchInputRef.current?.focus()
+  }, [setSearchQuery])
+
+  const renderCreateRow = (depth: number): ReactNode => {
+    if (!creating) return null
+    return (
+      <div
+        key="__kumi_tree_create__"
+        data-slot="create-row"
+        style={{
+          height: itemHeight,
+          paddingInlineStart: BASE_ITEM_PAD + depth * safeIndentSize
+        }}
+        className={
+          cx(!unstyled && 'kumi-tree-item kumi-tree-create-row', classNames?.item) || undefined
+        }
+      >
+        <span
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-tree-chevron-spacer') || undefined}
+        />
+        <input
+          ref={createInputRef}
+          type="text"
+          aria-label={labels.createNode}
+          placeholder={creating.placeholder}
+          data-slot="create-input"
+          value={creating.draft}
+          className={
+            cx(!unstyled && 'kumi-tree-create-input', classNames?.createInput) || undefined
+          }
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.stopPropagation()}
+          onChange={(event) =>
+            setCreating((prev) => (prev ? { ...prev, draft: event.target.value } : null))
+          }
+          onCompositionStart={() => {
+            createComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            createComposingRef.current = false
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              createComposingRef.current ||
+              event.keyCode === 229
+            ) {
+              return
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              event.stopPropagation()
+              commitCreate(creating.parentId, creating.draft, true)
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              cancelCreate(creating.parentId)
+            }
+          }}
+          onBlur={() => commitCreate(creating.parentId, creating.draft, false)}
+        />
+      </div>
+    )
+  }
+
   const treeElement = (
     <div
       {...rest}
@@ -932,10 +1266,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
                 className={
                   cx(!unstyled && 'kumi-tree-search-clear', classNames?.searchClear) || undefined
                 }
-                onClick={() => {
-                  setSearchQuery('')
-                  searchInputRef.current?.focus()
-                }}
+                onClick={clearSearchAndFocus}
               >
                 <X size={11.5} aria-hidden="true" />
               </button>
@@ -959,31 +1290,34 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         className={cx(!unstyled && 'kumi-tree-list', classNames?.list) || undefined}
         onScroll={syncScrollMetrics}
       >
-        {flatRows.length === 0 ? (
+        {flatRows.length === 0 && !creating ? (
           <div
             role="status"
             data-slot="empty-state"
             className={cx(!unstyled && 'kumi-tree-empty', classNames?.emptyState) || undefined}
           >
-            {emptyState ?? (
-              <div className={cx(!unstyled && 'kumi-tree-empty-inner') || undefined}>
-                <span className={cx(!unstyled && 'kumi-tree-empty-text') || undefined}>
-                  {isSearching ? labels.noMatchesTitle : labels.emptyTitle}
-                </span>
-                {isSearching ? (
-                  <button
-                    type="button"
-                    className={cx(!unstyled && 'kumi-tree-empty-btn') || undefined}
-                    onClick={() => {
-                      setSearchQuery('')
-                      searchInputRef.current?.focus()
-                    }}
-                  >
-                    {labels.clearSearch}
-                  </button>
-                ) : null}
-              </div>
-            )}
+            {renderEmpty
+              ? renderEmpty({
+                  query: searchQuery,
+                  isSearching,
+                  clearSearch: clearSearchAndFocus
+                })
+              : (emptyState ?? (
+                  <div className={cx(!unstyled && 'kumi-tree-empty-inner') || undefined}>
+                    <span className={cx(!unstyled && 'kumi-tree-empty-text') || undefined}>
+                      {isSearching ? labels.noMatchesTitle : labels.emptyTitle}
+                    </span>
+                    {isSearching ? (
+                      <button
+                        type="button"
+                        className={cx(!unstyled && 'kumi-tree-empty-btn') || undefined}
+                        onClick={clearSearchAndFocus}
+                      >
+                        {labels.clearSearch}
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
           </div>
         ) : (
           <div
@@ -1002,12 +1336,17 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
               />
             ) : null}
 
+            {creating && creating.parentId === null ? renderCreateRow(0) : null}
+
             {visibleSlice.map((row) => {
               const isSelected = selectedSet.has(row.id)
               const isActive = activeId === row.id
               const isRoving = effectiveFocusedId === row.id
               const isLoading = loadingIds.has(row.id)
               const isRenaming = renaming?.nodeId === row.id
+              const isDragging = draggingId === row.id
+              const activeDropPosition =
+                dropTarget?.targetId === row.id ? dropTarget.position : undefined
               const labelId = `${treeInstanceId}-label-${row.index}`
               const displayIcon =
                 row.isBranch && row.isExpanded && row.node.expandedIcon
@@ -1019,255 +1358,288 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
                   : null
 
               return (
-                <div
-                  key={row.id}
-                  ref={(el) => {
-                    if (el) {
-                      itemElementsRef.current.set(row.id, el)
-                    } else {
-                      itemElementsRef.current.delete(row.id)
-                    }
-                  }}
-                  role="treeitem"
-                  tabIndex={isRoving ? 0 : -1}
-                  aria-labelledby={isRenaming ? undefined : labelId}
-                  aria-label={isRenaming ? row.node.label : undefined}
-                  aria-level={row.depth + 1}
-                  aria-setsize={row.setSize}
-                  aria-posinset={row.posInSet}
-                  aria-expanded={row.isBranch ? row.isExpanded : undefined}
-                  aria-selected={selectionMode !== 'none' ? isSelected : undefined}
-                  aria-disabled={row.node.disabled || undefined}
-                  aria-busy={isLoading || undefined}
-                  data-slot="item"
-                  data-tree-item-id={row.id}
-                  data-branch={row.isBranch ? '' : undefined}
-                  data-expanded={row.isExpanded ? '' : undefined}
-                  data-selected={isSelected ? '' : undefined}
-                  data-active={isActive ? '' : undefined}
-                  data-disabled={row.node.disabled ? '' : undefined}
-                  style={{
-                    height: itemHeight,
-                    paddingInlineStart: BASE_ITEM_PAD + row.depth * safeIndentSize
-                  }}
-                  className={cx(!unstyled && 'kumi-tree-item', classNames?.item) || undefined}
-                  onFocus={() => setFocusedId(row.id)}
-                  onMouseDown={(event) => {
-                    const target = event.target instanceof Element ? event.target : null
-                    if (target && target.closest('input, textarea')) return
-                    if (event.shiftKey) event.preventDefault()
-                  }}
-                  onClick={(event) => handleRowClick(event, row)}
-                  onDoubleClick={(event) => {
-                    const target = event.target instanceof Element ? event.target : null
-                    if (target && target.closest(INTERACTIVE_ITEM_SELECTOR)) return
-                    if (row.node.disabled || isRenaming) return
-                    if (!row.isBranch) {
-                      onActivate?.(row.node)
-                    }
-                  }}
-                  onContextMenu={(event) => {
-                    if (!getContextMenuItems || row.node.disabled) return
-                    const target = event.target instanceof Element ? event.target : null
-                    if (target && target.closest('input, textarea')) return
-                    event.preventDefault()
-                    setFocusedId(row.id)
-                    if (!selectedSet.has(row.id)) {
-                      applySelection(row, { multiToggle: false, range: false })
-                    }
-                    const x = event.clientX
-                    const y = event.clientY
-                    openContextMenuForNode(row.node, {
-                      getBoundingClientRect: () => {
-                        if (typeof DOMRect === 'function') {
-                          return new DOMRect(x, y, 0, 0)
-                        }
-                        const rectLike = {
-                          x,
-                          y,
-                          width: 0,
-                          height: 0,
-                          top: y,
-                          right: x,
-                          bottom: y,
-                          left: x,
-                          toJSON: () => ({})
-                        }
-                        // Why: Fallback rect object for minimal test DOM runtimes lacking global DOMRect.
-                        return rectLike as DOMRect
+                <Fragment key={row.id}>
+                  <div
+                    ref={(el) => {
+                      if (el) {
+                        itemElementsRef.current.set(row.id, el)
+                      } else {
+                        itemElementsRef.current.delete(row.id)
                       }
-                    })
-                  }}
-                  onKeyDown={(event) => handleItemKeyDown(event, row)}
-                >
-                  {/* Vertical Indent Guide Rails */}
-                  {indentGuides && row.depth > 0
-                    ? row.ancestorIds.map((ancestorId, guideDepth) => (
-                        <span
-                          key={`${row.id}-guide-${guideDepth}`}
-                          aria-hidden="true"
-                          data-slot="indent-guide"
-                          data-active={activeAncestorSet.has(ancestorId) ? '' : undefined}
-                          style={{
-                            insetInlineStart:
-                              BASE_ITEM_PAD + guideDepth * safeIndentSize + CHEVRON_CENTER_OFFSET
-                          }}
-                          className={
-                            cx(!unstyled && 'kumi-tree-indent-guide', classNames?.indentGuide) ||
-                            undefined
+                    }}
+                    role="treeitem"
+                    tabIndex={isRoving ? 0 : -1}
+                    draggable={allowDrag && !row.node.disabled && !isRenaming}
+                    aria-labelledby={isRenaming ? undefined : labelId}
+                    aria-label={isRenaming ? row.node.label : undefined}
+                    aria-level={row.depth + 1}
+                    aria-setsize={row.setSize}
+                    aria-posinset={row.posInSet}
+                    aria-expanded={row.isBranch ? row.isExpanded : undefined}
+                    aria-selected={selectionMode !== 'none' ? isSelected : undefined}
+                    aria-disabled={row.node.disabled || undefined}
+                    aria-busy={isLoading || undefined}
+                    data-slot="item"
+                    data-tree-item-id={row.id}
+                    data-branch={row.isBranch ? '' : undefined}
+                    data-expanded={row.isExpanded ? '' : undefined}
+                    data-selected={isSelected ? '' : undefined}
+                    data-active={isActive ? '' : undefined}
+                    data-disabled={row.node.disabled ? '' : undefined}
+                    data-dragging={isDragging ? '' : undefined}
+                    data-drop-position={activeDropPosition}
+                    style={{
+                      height: itemHeight,
+                      paddingInlineStart: BASE_ITEM_PAD + row.depth * safeIndentSize
+                    }}
+                    className={cx(!unstyled && 'kumi-tree-item', classNames?.item) || undefined}
+                    onFocus={() => setFocusedId(row.id)}
+                    onMouseDown={(event) => {
+                      const target = event.target instanceof Element ? event.target : null
+                      if (target && target.closest('input, textarea')) return
+                      if (event.shiftKey) event.preventDefault()
+                    }}
+                    onClick={(event) => handleRowClick(event, row)}
+                    onDoubleClick={(event) => {
+                      const target = event.target instanceof Element ? event.target : null
+                      if (target && target.closest(INTERACTIVE_ITEM_SELECTOR)) return
+                      if (row.node.disabled || isRenaming) return
+                      if (!row.isBranch) {
+                        onActivate?.(row.node)
+                      }
+                    }}
+                    onDragStart={allowDrag ? (event) => handleRowDragStart(event, row) : undefined}
+                    onDragOver={allowDrag ? (event) => handleRowDragOver(event, row) : undefined}
+                    onDragLeave={allowDrag ? (event) => handleRowDragLeave(event, row) : undefined}
+                    onDrop={allowDrag ? (event) => handleRowDrop(event, row) : undefined}
+                    onDragEnd={allowDrag ? clearDragState : undefined}
+                    onContextMenu={(event) => {
+                      if (!getContextMenuItems || row.node.disabled) return
+                      const target = event.target instanceof Element ? event.target : null
+                      if (target && target.closest('input, textarea')) return
+                      event.preventDefault()
+                      setFocusedId(row.id)
+                      if (!selectedSet.has(row.id)) {
+                        applySelection(row, {
+                          multiToggle: false,
+                          range: false
+                        })
+                      }
+                      const x = event.clientX
+                      const y = event.clientY
+                      openContextMenuForNode(row.node, {
+                        getBoundingClientRect: () => {
+                          if (typeof DOMRect === 'function') {
+                            return new DOMRect(x, y, 0, 0)
                           }
-                        />
-                      ))
-                    : null}
-
-                  {/* Pointer-only Chevron Toggle (keyboard expand/collapse lives on role="treeitem" to avoid nested-interactive) */}
-                  {row.isBranch ? (
-                    <span
-                      aria-hidden="true"
-                      data-slot="chevron"
-                      title={
-                        row.isExpanded
-                          ? labels.collapseNode(row.node.label)
-                          : labels.expandNode(row.node.label)
-                      }
-                      className={
-                        cx(!unstyled && 'kumi-tree-chevron', classNames?.chevron) || undefined
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        if (row.node.disabled) return
-                        toggleBranch(row)
-                      }}
-                    >
-                      {isLoading ? (
-                        <Loader2
-                          size={12}
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-tree-spinner') || undefined}
-                        />
-                      ) : row.isExpanded ? (
-                        <ChevronDown size={12.5} aria-hidden="true" />
-                      ) : (
-                        <ChevronRight
-                          size={12.5}
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-tree-chevron-collapsed') || undefined}
-                        />
-                      )}
-                    </span>
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className={cx(!unstyled && 'kumi-tree-chevron-spacer') || undefined}
-                    />
-                  )}
-
-                  {/* Optional Node Icon */}
-                  {displayIcon ? (
-                    <span
-                      aria-hidden="true"
-                      data-slot="icon"
-                      className={cx(!unstyled && 'kumi-tree-icon', classNames?.icon) || undefined}
-                    >
-                      {displayIcon}
-                    </span>
-                  ) : null}
-
-                  {/* Label or Inline Rename Input */}
-                  {isRenaming && renaming ? (
-                    <input
-                      ref={renameInputRef}
-                      type="text"
-                      aria-label={labels.renameNode(row.node.label)}
-                      data-slot="rename-input"
-                      value={renaming.draft}
-                      className={
-                        cx(!unstyled && 'kumi-tree-rename-input', classNames?.renameInput) ||
-                        undefined
-                      }
-                      onMouseDown={(event) => event.stopPropagation()}
-                      onClick={(event) => event.stopPropagation()}
-                      onDoubleClick={(event) => event.stopPropagation()}
-                      onContextMenu={(event) => event.stopPropagation()}
-                      onChange={(event) =>
-                        setRenaming((prev) =>
-                          prev ? { ...prev, draft: event.target.value } : null
-                        )
-                      }
-                      onCompositionStart={() => {
-                        isComposingRef.current = true
-                      }}
-                      onCompositionEnd={() => {
-                        isComposingRef.current = false
-                      }}
-                      onKeyDown={(event) => {
-                        if (
-                          event.nativeEvent.isComposing ||
-                          isComposingRef.current ||
-                          event.keyCode === 229
-                        ) {
-                          return
+                          const rectLike = {
+                            x,
+                            y,
+                            width: 0,
+                            height: 0,
+                            top: y,
+                            right: x,
+                            bottom: y,
+                            left: x,
+                            toJSON: () => ({})
+                          }
+                          // Why: Fallback rect object for minimal test DOM runtimes lacking global DOMRect.
+                          return rectLike as DOMRect
                         }
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          commitRename(row.node, renaming.initialLabel, renaming.draft, true)
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          cancelRename(row.id)
+                      })
+                    }}
+                    onKeyDown={(event) => handleItemKeyDown(event, row)}
+                  >
+                    {/* Drag-and-drop insertion line indicator for before / after positions */}
+                    {activeDropPosition === 'before' || activeDropPosition === 'after' ? (
+                      <span
+                        aria-hidden="true"
+                        data-slot="drop-indicator"
+                        data-drop-position={activeDropPosition}
+                        style={{
+                          insetInlineStart: BASE_ITEM_PAD + row.depth * safeIndentSize
+                        }}
+                        className={
+                          cx(!unstyled && 'kumi-tree-drop-line', classNames?.dropIndicator) ||
+                          undefined
                         }
-                      }}
-                      onBlur={() =>
-                        commitRename(row.node, renaming.initialLabel, renaming.draft, false)
-                      }
-                    />
-                  ) : (
-                    <span
-                      id={labelId}
-                      data-slot="label"
-                      className={cx(!unstyled && 'kumi-tree-label', classNames?.label) || undefined}
-                    >
-                      {labelSegments
-                        ? labelSegments.map((seg, segIdx) =>
-                            seg.matched ? (
-                              <mark
-                                key={segIdx}
-                                className={cx(!unstyled && 'kumi-tree-mark') || undefined}
-                              >
-                                {seg.text}
-                              </mark>
-                            ) : (
-                              <span key={segIdx}>{seg.text}</span>
-                            )
+                      />
+                    ) : null}
+
+                    {/* Vertical Indent Guide Rails */}
+                    {indentGuides && row.depth > 0
+                      ? row.ancestorIds.map((ancestorId, guideDepth) => (
+                          <span
+                            key={`${row.id}-guide-${guideDepth}`}
+                            aria-hidden="true"
+                            data-slot="indent-guide"
+                            data-active={activeAncestorSet.has(ancestorId) ? '' : undefined}
+                            style={{
+                              insetInlineStart:
+                                BASE_ITEM_PAD + guideDepth * safeIndentSize + CHEVRON_CENTER_OFFSET
+                            }}
+                            className={
+                              cx(!unstyled && 'kumi-tree-indent-guide', classNames?.indentGuide) ||
+                              undefined
+                            }
+                          />
+                        ))
+                      : null}
+
+                    {/* Pointer-only Chevron Toggle (keyboard expand/collapse lives on role="treeitem" to avoid nested-interactive) */}
+                    {row.isBranch ? (
+                      <span
+                        aria-hidden="true"
+                        data-slot="chevron"
+                        title={
+                          row.isExpanded
+                            ? labels.collapseNode(row.node.label)
+                            : labels.expandNode(row.node.label)
+                        }
+                        className={
+                          cx(!unstyled && 'kumi-tree-chevron', classNames?.chevron) || undefined
+                        }
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          if (row.node.disabled) return
+                          toggleBranch(row)
+                        }}
+                      >
+                        {isLoading ? (
+                          <Loader2
+                            size={12}
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-tree-spinner') || undefined}
+                          />
+                        ) : row.isExpanded ? (
+                          <ChevronDown size={12.5} aria-hidden="true" />
+                        ) : (
+                          <ChevronRight
+                            size={12.5}
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-tree-chevron-collapsed') || undefined}
+                          />
+                        )}
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-tree-chevron-spacer') || undefined}
+                      />
+                    )}
+
+                    {/* Optional Node Icon */}
+                    {displayIcon ? (
+                      <span
+                        aria-hidden="true"
+                        data-slot="icon"
+                        className={cx(!unstyled && 'kumi-tree-icon', classNames?.icon) || undefined}
+                      >
+                        {displayIcon}
+                      </span>
+                    ) : null}
+
+                    {/* Label or Inline Rename Input */}
+                    {isRenaming && renaming ? (
+                      <input
+                        ref={renameInputRef}
+                        type="text"
+                        aria-label={labels.renameNode(row.node.label)}
+                        data-slot="rename-input"
+                        value={renaming.draft}
+                        className={
+                          cx(!unstyled && 'kumi-tree-rename-input', classNames?.renameInput) ||
+                          undefined
+                        }
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                        onContextMenu={(event) => event.stopPropagation()}
+                        onChange={(event) =>
+                          setRenaming((prev) =>
+                            prev ? { ...prev, draft: event.target.value } : null
                           )
-                        : row.node.label}
-                    </span>
-                  )}
+                        }
+                        onCompositionStart={() => {
+                          isComposingRef.current = true
+                        }}
+                        onCompositionEnd={() => {
+                          isComposingRef.current = false
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.nativeEvent.isComposing ||
+                            isComposingRef.current ||
+                            event.keyCode === 229
+                          ) {
+                            return
+                          }
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            commitRename(row.node, renaming.initialLabel, renaming.draft, true)
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            cancelRename(row.id)
+                          }
+                        }}
+                        onBlur={() =>
+                          commitRename(row.node, renaming.initialLabel, renaming.draft, false)
+                        }
+                      />
+                    ) : (
+                      <span
+                        id={labelId}
+                        data-slot="label"
+                        className={
+                          cx(!unstyled && 'kumi-tree-label', classNames?.label) || undefined
+                        }
+                      >
+                        {labelSegments
+                          ? labelSegments.map((seg, segIdx) =>
+                              seg.matched ? (
+                                <mark
+                                  key={segIdx}
+                                  className={cx(!unstyled && 'kumi-tree-mark') || undefined}
+                                >
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={segIdx}>{seg.text}</span>
+                              )
+                            )
+                          : row.node.label}
+                      </span>
+                    )}
 
-                  {/* Optional Trailing Badge */}
-                  {row.node.badge !== undefined && !isRenaming ? (
-                    <span
-                      aria-hidden="true"
-                      data-slot="badge"
-                      className={cx(!unstyled && 'kumi-tree-badge', classNames?.badge) || undefined}
-                    >
-                      {row.node.badge}
-                    </span>
-                  ) : null}
+                    {/* Optional Trailing Badge */}
+                    {row.node.badge !== undefined && !isRenaming ? (
+                      <span
+                        aria-hidden="true"
+                        data-slot="badge"
+                        className={
+                          cx(!unstyled && 'kumi-tree-badge', classNames?.badge) || undefined
+                        }
+                      >
+                        {row.node.badge}
+                      </span>
+                    ) : null}
 
-                  {/* Optional Hover / Focus-Within Quick Actions */}
-                  {renderActions && !isRenaming ? (
-                    <div
-                      data-slot="actions"
-                      className={
-                        cx(!unstyled && 'kumi-tree-actions', classNames?.actions) || undefined
-                      }
-                    >
-                      {renderActions(row.node)}
-                    </div>
-                  ) : null}
-                </div>
+                    {/* Optional Hover / Focus-Within Quick Actions */}
+                    {renderActions && !isRenaming ? (
+                      <div
+                        data-slot="actions"
+                        className={
+                          cx(!unstyled && 'kumi-tree-actions', classNames?.actions) || undefined
+                        }
+                      >
+                        {renderActions(row.node)}
+                      </div>
+                    ) : null}
+                  </div>
+                  {creating && creating.parentId === row.id ? renderCreateRow(row.depth + 1) : null}
+                </Fragment>
               )
             })}
 
@@ -1297,7 +1669,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
           items={contextMenu.items}
           anchor={contextMenu.anchor}
           finalFocus={() => {
-            if (renamingNodeIdRef.current !== null) return false
+            if (renamingNodeIdRef.current !== null || creatingActiveRef.current) return false
             const targetEl = itemElementsRef.current.get(contextMenu.node.id)
             return targetEl && targetEl.isConnected ? targetEl : false
           }}

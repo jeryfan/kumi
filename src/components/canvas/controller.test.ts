@@ -359,5 +359,131 @@ describe('createCanvasController', () => {
 
     const smoothstep = computeEdgeGeometry(source, target, 'smoothstep')
     expect(smoothstep.midY).toBeLessThan(source.y - 60)
+
+    // Downward-offset backward loop curves cleanly underneath instead of cutting across nodes.
+    const lowTarget = { x: 100, y: 184, side: 'left' as const }
+    const underBezier = computeEdgeGeometry(source, lowTarget, 'bezier')
+    expect(underBezier.midY).toBeGreaterThan(lowTarget.y + 60)
+
+    // Widely separated vertical rows glide through the middle corridor between rows.
+    const farTarget = { x: 100, y: 344, side: 'left' as const }
+    const midBezier = computeEdgeGeometry(source, farTarget, 'bezier')
+    expect(midBezier.midY).toBe((source.y + farTarget.y) / 2)
+  })
+
+  it('supports sub-graph container nodes: atomic move, auto-grow, reparenting, recursive autoLayout, cascade/detach removal, and serialization', () => {
+    const controller = createCanvasController({
+      initialNodes: [
+        {
+          id: 'start',
+          type: 'trigger',
+          title: 'Start',
+          position: { x: 20, y: 100 },
+          inputs: [],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'iter',
+          type: 'iteration',
+          variant: 'container',
+          title: 'Iteration',
+          position: { x: 340, y: 60 },
+          width: 460,
+          height: 260,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          scopedVariables: [
+            { name: 'item', type: 'string' },
+            { name: 'index', type: 'number' }
+          ],
+          data: {}
+        },
+        {
+          id: 'child-a',
+          type: 'llm',
+          parentId: 'iter',
+          title: 'Step A',
+          position: { x: 380, y: 130 },
+          width: 200,
+          height: 100,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'child-b',
+          type: 'code',
+          parentId: 'iter',
+          title: 'Step B',
+          position: { x: 640, y: 130 },
+          width: 200,
+          height: 100,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        }
+      ],
+      initialEdges: [
+        { id: 'e-in', source: 'start', sourcePort: 'out', target: 'iter', targetPort: 'in' },
+        { id: 'e-sub', source: 'child-a', sourcePort: 'out', target: 'child-b', targetPort: 'in' }
+      ]
+    })
+
+    // Moving the container atomically translates all unlocked descendants by the same delta.
+    controller.moveNodes({ iter: { x: 440, y: 110 } })
+    let snap = controller.getSnapshot()
+    expect(snap.nodes.find((n) => n.id === 'child-a')?.position).toEqual({ x: 480, y: 180 })
+    expect(snap.nodes.find((n) => n.id === 'child-b')?.position).toEqual({ x: 740, y: 180 })
+
+    // Dragging a child past the container's right/bottom border smoothly auto-grows the container.
+    controller.moveNodes({ 'child-b': { x: 1020, y: 420 } })
+    snap = controller.getSnapshot()
+    const grownIter = snap.nodes.find((n) => n.id === 'iter')
+    expect((grownIter?.width ?? 0) + (grownIter?.position.x ?? 0)).toBeGreaterThanOrEqual(
+      1020 + 200 + 24
+    )
+    expect((grownIter?.height ?? 0) + (grownIter?.position.y ?? 0)).toBeGreaterThanOrEqual(
+      420 + 100 + 24
+    )
+
+    // Reparenting detaches and reattaches cleanly, rejecting self/cyclic parents.
+    controller.reparentNode('child-b', null)
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'child-b')?.parentId).toBeUndefined()
+    controller.reparentNode('iter', 'iter')
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'iter')?.parentId).toBeUndefined()
+    controller.reparentNode('child-b', 'iter')
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'child-b')?.parentId).toBe('iter')
+
+    // Recursive autoLayout lays out children inside the container and wraps container dimensions cleanly.
+    controller.autoLayout({ direction: 'LR' })
+    snap = controller.getSnapshot()
+    const laidIter = snap.nodes.find((n) => n.id === 'iter')
+    const laidA = snap.nodes.find((n) => n.id === 'child-a')
+    const laidB = snap.nodes.find((n) => n.id === 'child-b')
+    expect(laidA && laidB && laidA.position.x < laidB.position.x).toBe(true)
+    expect(laidIter && laidA && laidA.position.x >= laidIter.position.x + 24).toBe(true)
+    expect(
+      laidIter && laidB && laidB.position.x + 200 <= laidIter.position.x + (laidIter.width ?? 0)
+    ).toBe(true)
+
+    // Serialize & deserialize preserves parentId & scopedVariables cleanly.
+    const serialized = controller.serialize()
+    const restored = createCanvasController()
+    restored.deserialize(serialized)
+    expect(restored.getSnapshot().nodes.find((n) => n.id === 'child-a')?.parentId).toBe('iter')
+    expect(restored.getSnapshot().nodes.find((n) => n.id === 'iter')?.scopedVariables).toHaveLength(
+      2
+    )
+
+    // Deleting a container with cascadeChildren: false detaches children with zero dangling parentId.
+    controller.removeNodes(['iter'], { cascadeChildren: false })
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'iter')).toBeUndefined()
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'child-a')?.parentId).toBeUndefined()
+
+    // Undo restores container + children, then default cascade delete removes container and unlocked children.
+    expect(controller.undo()).toBe(true)
+    controller.removeNodes(['iter'])
+    expect(controller.getSnapshot().nodes.map((n) => n.id)).toEqual(['start'])
   })
 })

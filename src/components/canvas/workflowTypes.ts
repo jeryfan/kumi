@@ -15,6 +15,8 @@ export type WorkflowVariableScope = 'sys' | 'env' | 'conversation' | 'node'
 
 export interface WorkflowNodeOutputSchema {
   readonly name: string
+  /** Optional explicit canonical variable key (defaults to `${nodeId}.${name}`). */
+  readonly key?: string
   readonly label?: string
   readonly type: WorkflowVariableValueType
   readonly description?: string
@@ -78,6 +80,7 @@ export interface ValidateWorkflowGraphOptions {
   readonly terminalNodeTypes?: readonly string[]
   readonly globalVariables?: readonly WorkflowVariableDefinition[]
   readonly getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+  readonly getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
   readonly extractVariableRefs?: (node: CanvasNode) => readonly string[]
   readonly rules?: readonly WorkflowValidationRule[]
   readonly detectCycles?: boolean
@@ -90,13 +93,16 @@ export interface ResolveUpstreamVariablesOptions {
   readonly edges: readonly CanvasEdge[]
   readonly globalVariables?: readonly WorkflowVariableDefinition[]
   readonly getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+  readonly getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
   readonly runtimeValues?: Readonly<Record<string, unknown>>
   readonly overriddenKeys?: ReadonlySet<string>
 }
 
 export type WorkflowRunMode = 'workflow' | 'single-step'
 export type WorkflowRunStatus = 'idle' | 'running' | 'success' | 'error' | 'aborted'
-export type WorkflowRunTab = 'input' | 'result' | 'detail'
+export type WorkflowRunTab = 'input' | 'result' | 'detail' | 'tracing'
+export type WorkflowPanelAppearance = 'docked' | 'floating'
+export type WorkflowTraceStepFilter = 'all' | 'failed' | 'running' | 'success'
 
 export interface WorkflowRunInputOption {
   readonly value: string
@@ -121,7 +127,9 @@ export interface WorkflowRunStep {
   readonly nodeType?: string
   readonly icon?: ReactNode
   readonly status: CanvasNodeStatus
+  readonly startOffsetMs?: number
   readonly durationMs?: number
+  readonly parentStepId?: string
   readonly tokens?: number
   readonly inputs?: unknown
   readonly processData?: unknown
@@ -246,6 +254,8 @@ export type WorkflowRunPanelSlot =
   | 'form'
   | 'metrics'
   | 'result'
+  | 'detail'
+  | 'traceFilters'
   | 'stepList'
   | 'stepCard'
   | 'empty'
@@ -257,6 +267,7 @@ export interface WorkflowRunPanelLabels {
   readonly tabInput: string
   readonly tabResult: string
   readonly tabDetail: string
+  readonly tabTracing: string
   readonly startRun: string
   readonly runStep: string
   readonly stopRun: string
@@ -270,6 +281,19 @@ export interface WorkflowRunPanelLabels {
   readonly metricDuration: string
   readonly metricTokens: string
   readonly metricSteps: string
+  readonly detailRunId: string
+  readonly detailStatus: string
+  readonly detailStartedAt: string
+  readonly detailDuration: string
+  readonly detailTotalTokens: string
+  readonly detailStepCounts: string
+  readonly detailSummary: string
+  readonly filterAll: string
+  readonly filterFailed: string
+  readonly filterRunning: string
+  readonly filterSuccess: string
+  readonly rerunFromStep: string
+  readonly noMatchingSteps: string
   readonly sectionInput: string
   readonly sectionProcess: string
   readonly sectionOutput: string
@@ -294,7 +318,8 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   singleStepTitle: 'Last Run',
   tabInput: 'Input',
   tabResult: 'Result',
-  tabDetail: 'Trace',
+  tabDetail: 'Detail',
+  tabTracing: 'Tracing',
   startRun: 'Start Run',
   runStep: 'Run Step',
   stopRun: 'Stop',
@@ -308,6 +333,19 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   metricDuration: 'Duration',
   metricTokens: 'Tokens',
   metricSteps: 'Steps',
+  detailRunId: 'Run ID',
+  detailStatus: 'Status',
+  detailStartedAt: 'Started',
+  detailDuration: 'Duration',
+  detailTotalTokens: 'Total Tokens',
+  detailStepCounts: 'Steps',
+  detailSummary: 'Final Output',
+  filterAll: 'All',
+  filterFailed: 'Failed',
+  filterRunning: 'Running',
+  filterSuccess: 'Success',
+  rerunFromStep: 'Re-run from step',
+  noMatchingSteps: 'No steps match this filter.',
   sectionInput: 'Input',
   sectionProcess: 'Process',
   sectionOutput: 'Output',
@@ -328,6 +366,7 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
 
 export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   readonly mode?: WorkflowRunMode
+  readonly appearance?: WorkflowPanelAppearance
   readonly targetNode?: {
     readonly id: string
     readonly title: string
@@ -345,6 +384,8 @@ export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElemen
   readonly onStop?: () => void
   readonly onClearRun?: () => void
   readonly onFocusNode?: (nodeId: string) => void
+  readonly onRerunFromStep?: (step: WorkflowRunStep) => void
+  readonly renderTrace?: (run: WorkflowRunRecord) => ReactNode
   readonly renderPayload?: (
     payload: unknown,
     meta: { readonly section: 'input' | 'process' | 'output'; readonly step?: WorkflowRunStep }

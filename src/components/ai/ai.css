@@ -1916,6 +1916,15 @@
     border-radius: 8px;
   }
 
+  .kumi-ai-composer-model-select {
+    width: auto;
+    max-width: 220px;
+    min-height: 26px;
+    border-radius: 8px;
+    border-color: var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
   .kumi-ai-composer-submit {
     display: inline-flex;
     align-items: center;

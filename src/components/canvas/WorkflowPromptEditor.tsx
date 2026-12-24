@@ -1,8 +1,11 @@
 'use client'
-// High-order LLM Model Picker (with parameter studio popover) and structured Prompt Message Editor (with inline variable chips and fullscreen modal) for @jeryfan/kumi/canvas.
+// High-order searchable LLM Model Picker (with capability badges & full parameter studio) and structured Prompt Message Editor (powered by inline {{var}} pill WorkflowTemplateEditor) for @jeryfan/kumi/canvas.
 import {
+  ArrowDown,
+  ArrowUp,
   Braces,
   Check,
+  ChevronDown,
   Copy,
   Maximize2,
   Plus,
@@ -12,21 +15,39 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref
+} from 'react'
 import { ModalOverlayAdapter } from '../../adapters/ModalOverlay.js'
 import { PopoverAdapter } from '../../adapters/Popover.js'
 import { SelectAdapter } from '../../adapters/Select.js'
+import { SwitchAdapter } from '../../adapters/Switch.js'
 import { TooltipAdapter } from '../../adapters/Tooltip.js'
+import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
-import { extractTemplateVariables } from './workflowEngine.js'
 import { WorkflowParameterSlider } from './WorkflowNodeDrawer.js'
+import {
+  WorkflowTemplateEditor,
+  type WorkflowTemplateEditorHandle
+} from './WorkflowTemplateEditor.js'
 import type { WorkflowVariableGroup } from './workflowTypes.js'
+
+export type WorkflowModelCapability = 'vision' | 'tools' | 'json' | 'reasoning'
 
 export interface WorkflowModelOption {
   readonly id: string
   readonly label: string
   readonly provider: string
   readonly contextWindow?: string
+  readonly maxOutputTokens?: number
+  readonly capabilities?: readonly WorkflowModelCapability[]
   readonly badge?: string
   readonly icon?: ReactNode
 }
@@ -38,17 +59,89 @@ export interface WorkflowModelParameters {
   readonly temperatureEnabled?: boolean
   readonly topPEnabled?: boolean
   readonly maxTokensEnabled?: boolean
+  readonly presencePenalty?: number
+  readonly presencePenaltyEnabled?: boolean
+  readonly frequencyPenalty?: number
+  readonly frequencyPenaltyEnabled?: boolean
+  readonly stopSequences?: readonly string[]
+  readonly stopSequencesEnabled?: boolean
 }
 
-export interface WorkflowModelPickerProps {
+export type WorkflowModelPickerSlot =
+  | 'root'
+  | 'trigger'
+  | 'dropdown'
+  | 'paramsTrigger'
+  | 'paramsPopover'
+
+export interface WorkflowModelPickerLabels {
+  readonly selectModel: string
+  readonly searchModels: string
+  readonly noMatchingModels: string
+  readonly modelParameters: string
+  readonly configureParameters: string
+  readonly presetCreative: string
+  readonly presetBalanced: string
+  readonly presetPrecise: string
+  readonly temperature: string
+  readonly temperatureHint: string
+  readonly topP: string
+  readonly topPHint: string
+  readonly maxTokens: string
+  readonly maxTokensHint: string
+  readonly presencePenalty: string
+  readonly presencePenaltyHint: string
+  readonly frequencyPenalty: string
+  readonly frequencyPenaltyHint: string
+  readonly stopSequences: string
+  readonly stopSequencesPlaceholder: string
+  readonly capabilityVision: string
+  readonly capabilityTools: string
+  readonly capabilityJson: string
+  readonly capabilityReasoning: string
+}
+
+export const DEFAULT_WORKFLOW_MODEL_PICKER_LABELS: WorkflowModelPickerLabels = {
+  selectModel: 'Select model',
+  searchModels: 'Search models or providers…',
+  noMatchingModels: 'No matching models.',
+  modelParameters: 'Model Parameters',
+  configureParameters: 'Configure model parameters',
+  presetCreative: 'Creative',
+  presetBalanced: 'Balanced',
+  presetPrecise: 'Precise',
+  temperature: 'Temperature',
+  temperatureHint: 'Controls randomness: lower values produce deterministic responses.',
+  topP: 'Top P',
+  topPHint: 'Nucleus sampling probability cutoff.',
+  maxTokens: 'Max Tokens',
+  maxTokensHint: 'Upper limit on generated response tokens.',
+  presencePenalty: 'Presence Penalty',
+  presencePenaltyHint: 'Encourages introducing new topics by penalizing repeated tokens.',
+  frequencyPenalty: 'Frequency Penalty',
+  frequencyPenaltyHint: 'Reduces verbatim repetition proportional to token frequency.',
+  stopSequences: 'Stop Sequences',
+  stopSequencesPlaceholder: 'Type sequence and press Enter…',
+  capabilityVision: 'Vision',
+  capabilityTools: 'Tools',
+  capabilityJson: 'JSON',
+  capabilityReasoning: 'Reasoning'
+}
+
+export interface WorkflowModelPickerProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'onChange'
+> {
   readonly modelId: string
   readonly models: readonly WorkflowModelOption[]
   readonly onModelChange: (modelId: string) => void
   readonly parameters?: WorkflowModelParameters
   readonly onParametersChange?: (next: WorkflowModelParameters) => void
   readonly disabled?: boolean
+  readonly labels?: Partial<WorkflowModelPickerLabels>
   readonly unstyled?: boolean
-  readonly className?: string
+  readonly classNames?: Partial<Record<WorkflowModelPickerSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
 }
 
 export type WorkflowPromptRole = 'system' | 'user' | 'assistant'
@@ -59,14 +152,57 @@ export interface WorkflowPromptMessage {
   readonly text: string
 }
 
-export interface WorkflowPromptEditorProps {
+export type WorkflowPromptEditorSlot = 'root' | 'card' | 'cardHeader' | 'editor' | 'addButton'
+
+export interface WorkflowPromptEditorLabels {
+  readonly messageRole: string
+  readonly addMessage: string
+  readonly copyPrompt: string
+  readonly copied: string
+  readonly expandEditor: string
+  readonly deleteMessage: string
+  readonly moveUp: string
+  readonly moveDown: string
+  readonly modalTitle: string
+  readonly closeModal: string
+  readonly insertVariable: string
+  readonly searchVariables: string
+  readonly noMatchingVariables: string
+  readonly promptPlaceholder: string
+  readonly tokenEstimate: (count: number) => string
+}
+
+export const DEFAULT_WORKFLOW_PROMPT_EDITOR_LABELS: WorkflowPromptEditorLabels = {
+  messageRole: 'Message role',
+  addMessage: 'Add message',
+  copyPrompt: 'Copy prompt',
+  copied: 'Copied',
+  expandEditor: 'Expand editor',
+  deleteMessage: 'Delete message',
+  moveUp: 'Move message up',
+  moveDown: 'Move message down',
+  modalTitle: 'Prompt Editor',
+  closeModal: 'Close prompt editor',
+  insertVariable: 'Insert variable',
+  searchVariables: 'Insert variable…',
+  noMatchingVariables: 'No matching variables.',
+  promptPlaceholder: 'Write your prompt. Type / or { to insert variables…',
+  tokenEstimate: (count) => `~${count} tok`
+}
+
+export interface WorkflowPromptEditorProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'onChange'
+> {
   readonly messages: readonly WorkflowPromptMessage[]
   readonly onChange: (messages: readonly WorkflowPromptMessage[]) => void
   readonly variableGroups: readonly WorkflowVariableGroup[]
   readonly maxMessages?: number
   readonly disabled?: boolean
+  readonly labels?: Partial<WorkflowPromptEditorLabels>
   readonly unstyled?: boolean
-  readonly className?: string
+  readonly classNames?: Partial<Record<WorkflowPromptEditorSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
 }
 
 const ROLE_OPTIONS = [
@@ -76,9 +212,9 @@ const ROLE_OPTIONS = [
 ] as const
 
 const PARAMETER_PRESETS = [
-  { id: 'creative', label: 'Creative', temperature: 0.85, topP: 0.95 },
-  { id: 'balanced', label: 'Balanced', temperature: 0.4, topP: 0.85 },
-  { id: 'precise', label: 'Precise', temperature: 0.1, topP: 0.7 }
+  { id: 'creative', temperature: 0.85, topP: 0.95 },
+  { id: 'balanced', temperature: 0.4, topP: 0.85 },
+  { id: 'precise', temperature: 0.1, topP: 0.7 }
 ] as const
 
 export function WorkflowModelPicker({
@@ -88,33 +224,349 @@ export function WorkflowModelPicker({
   parameters,
   onParametersChange,
   disabled = false,
+  labels: customLabels,
   unstyled = false,
-  className
+  classNames,
+  className,
+  dir: dirProp,
+  ref,
+  ...rest
 }: WorkflowModelPickerProps): ReactNode {
-  const selectOptions = useMemo(
-    () =>
-      models.map((m) => ({
-        value: m.id,
-        label: m.label,
-        description: m.provider,
-        badge: m.contextWindow ?? m.badge,
-        icon: m.icon ?? <Sparkles size={13} />,
-        group: m.provider
-      })),
-    [models]
+  const { dir, density } = useKumi()
+  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const idPrefix = useId()
+  const labels = useMemo(
+    () => ({ ...DEFAULT_WORKFLOW_MODEL_PICKER_LABELS, ...customLabels }),
+    [customLabels]
   )
 
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [stopDraft, setStopDraft] = useState('')
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+
+  const selectedModel = useMemo(
+    () => models.find((m) => m.id === modelId) ?? models[0] ?? null,
+    [models, modelId]
+  )
+
+  const filteredModels = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return models
+    return models.filter((m) => {
+      const caps = (m.capabilities ?? []).join(' ')
+      const hay = `${m.label} ${m.provider} ${m.id} ${m.contextWindow ?? ''} ${caps}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [models, searchQuery])
+
+  const groupedModels = useMemo(() => {
+    const groups: Array<{
+      readonly provider: string
+      readonly items: Array<{ readonly model: WorkflowModelOption; readonly flatIndex: number }>
+    }> = []
+    const indexByProvider = new Map<string, number>()
+    filteredModels.forEach((model, flatIndex) => {
+      const key = model.provider || 'Other'
+      let idx = indexByProvider.get(key)
+      if (idx === undefined) {
+        idx = groups.length
+        indexByProvider.set(key, idx)
+        groups.push({ provider: key, items: [] })
+      }
+      groups[idx]?.items.push({ model, flatIndex })
+    })
+    return groups
+  }, [filteredModels])
+
+  const clampedIndex =
+    filteredModels.length > 0 ? Math.min(activeIndex, filteredModels.length - 1) : -1
+
+  const capabilityLabel = (cap: WorkflowModelCapability): string => {
+    switch (cap) {
+      case 'vision':
+        return labels.capabilityVision
+      case 'tools':
+        return labels.capabilityTools
+      case 'json':
+        return labels.capabilityJson
+      case 'reasoning':
+        return labels.capabilityReasoning
+    }
+  }
+
+  // Always emit complete explicit *Enabled flags so host state persists toggles cleanly.
+  const emitParameters = (patch: Partial<WorkflowModelParameters>): void => {
+    if (!parameters || !onParametersChange) return
+    onParametersChange({
+      temperature: parameters.temperature,
+      topP: parameters.topP,
+      maxTokens: parameters.maxTokens,
+      temperatureEnabled: parameters.temperatureEnabled ?? true,
+      topPEnabled: parameters.topPEnabled ?? true,
+      maxTokensEnabled: parameters.maxTokensEnabled ?? true,
+      presencePenalty: parameters.presencePenalty ?? 0,
+      presencePenaltyEnabled: parameters.presencePenaltyEnabled ?? false,
+      frequencyPenalty: parameters.frequencyPenalty ?? 0,
+      frequencyPenaltyEnabled: parameters.frequencyPenaltyEnabled ?? false,
+      stopSequences: parameters.stopSequences ?? [],
+      stopSequencesEnabled: parameters.stopSequencesEnabled ?? false,
+      ...patch
+    })
+  }
+
+  const maxTokenUpperBound = Math.max(8192, selectedModel?.maxOutputTokens ?? 16384)
+
+  const paramSummary = useMemo(() => {
+    if (!parameters) return null
+    if (parameters.temperatureEnabled !== false) {
+      return `T=${Number(parameters.temperature.toFixed(2))}`
+    }
+    if (parameters.topPEnabled !== false) {
+      return `P=${Number(parameters.topP.toFixed(2))}`
+    }
+    if (parameters.maxTokensEnabled !== false) {
+      return `${parameters.maxTokens}`
+    }
+    return 'Off'
+  }, [parameters])
+
+  const addStopSequence = (): void => {
+    const trimmed = stopDraft.trim()
+    if (!trimmed || !parameters) return
+    const existing = parameters.stopSequences ?? []
+    if (!existing.includes(trimmed)) {
+      emitParameters({
+        stopSequences: [...existing, trimmed],
+        stopSequencesEnabled: true
+      })
+    }
+    setStopDraft('')
+  }
+
+  const removeStopSequence = (seq: string): void => {
+    if (!parameters) return
+    emitParameters({
+      stopSequences: (parameters.stopSequences ?? []).filter((s) => s !== seq)
+    })
+  }
+
   return (
-    <div className={cx(!unstyled && 'kumi-wf-model-picker', className) || undefined}>
+    <div
+      {...rest}
+      ref={ref}
+      dir={resolvedDir}
+      data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={unstyled ? undefined : density}
+      data-slot="root"
+      className={cx(!unstyled && 'kumi-wf-model-picker', classNames?.root, className) || undefined}
+    >
       <div className={cx(!unstyled && 'kumi-wf-model-select-wrap') || undefined}>
-        <SelectAdapter
-          value={modelId}
-          options={selectOptions}
-          onValueChange={onModelChange}
-          disabled={disabled}
-          ariaLabel="Select model"
+        <PopoverAdapter
+          open={dropdownOpen}
+          onOpenChange={(next) => {
+            setDropdownOpen(next)
+            if (!next) {
+              setSearchQuery('')
+              setActiveIndex(0)
+            }
+          }}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          initialFocus={searchInputRef}
           unstyled={unstyled}
-        />
+          ariaLabel={labels.selectModel}
+          popupClassName={
+            cx(!unstyled && 'kumi-wf-model-dropdown', classNames?.dropdown) || undefined
+          }
+          trigger={
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={labels.selectModel}
+              data-slot="trigger"
+              className={cx(!unstyled && 'kumi-wf-model-trigger', classNames?.trigger) || undefined}
+            >
+              <span className={cx(!unstyled && 'kumi-wf-model-trigger-main') || undefined}>
+                <span
+                  className={cx(!unstyled && 'kumi-wf-model-trigger-icon') || undefined}
+                  aria-hidden="true"
+                >
+                  {selectedModel?.icon ?? <Sparkles size={13} />}
+                </span>
+                <span className={cx(!unstyled && 'kumi-wf-model-trigger-label') || undefined}>
+                  {selectedModel ? selectedModel.label : modelId || labels.selectModel}
+                </span>
+                {selectedModel?.capabilities && selectedModel.capabilities.length > 0 ? (
+                  <span className={cx(!unstyled && 'kumi-wf-model-caps') || undefined}>
+                    {selectedModel.capabilities.slice(0, 2).map((cap) => (
+                      <span
+                        key={cap}
+                        data-capability={cap}
+                        className={cx(!unstyled && 'kumi-wf-model-cap-badge') || undefined}
+                      >
+                        {capabilityLabel(cap)}
+                      </span>
+                    ))}
+                  </span>
+                ) : selectedModel?.contextWindow || selectedModel?.badge ? (
+                  <span className={cx(!unstyled && 'kumi-wf-model-context') || undefined}>
+                    {selectedModel.contextWindow ?? selectedModel.badge}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDown
+                size={12.5}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-wf-var-chevron') || undefined}
+              />
+            </button>
+          }
+        >
+          <div className={cx(!unstyled && 'kumi-wf-var-search-row') || undefined}>
+            <Search
+              size={12.5}
+              aria-hidden="true"
+              className={cx(!unstyled && 'kumi-wf-var-search-icon') || undefined}
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              role="combobox"
+              aria-expanded={dropdownOpen}
+              aria-controls={`${idPrefix}-models`}
+              aria-label={labels.searchModels}
+              value={searchQuery}
+              placeholder={labels.searchModels}
+              onChange={(event) => {
+                setSearchQuery(event.target.value)
+                setActiveIndex(0)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (filteredModels.length > 0) {
+                    setActiveIndex((prev) => (prev + 1) % filteredModels.length)
+                  }
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (filteredModels.length > 0) {
+                    setActiveIndex(
+                      (prev) => (prev - 1 + filteredModels.length) % filteredModels.length
+                    )
+                  }
+                } else if (event.key === 'Enter' && clampedIndex >= 0) {
+                  const chosen = filteredModels[clampedIndex]
+                  if (chosen) {
+                    event.preventDefault()
+                    onModelChange(chosen.id)
+                    setDropdownOpen(false)
+                    setSearchQuery('')
+                    setActiveIndex(0)
+                  }
+                } else if (event.key === 'Escape') {
+                  setDropdownOpen(false)
+                }
+              }}
+              className={cx(!unstyled && 'kumi-wf-var-search-input') || undefined}
+            />
+          </div>
+
+          <div
+            id={`${idPrefix}-models`}
+            role="listbox"
+            aria-label={labels.selectModel}
+            className={cx(!unstyled && 'kumi-wf-model-list') || undefined}
+          >
+            {groupedModels.length === 0 ? (
+              <div className={cx(!unstyled && 'kumi-wf-var-empty') || undefined}>
+                {labels.noMatchingModels}
+              </div>
+            ) : (
+              groupedModels.map((group) => (
+                <div
+                  key={group.provider}
+                  className={cx(!unstyled && 'kumi-wf-var-group') || undefined}
+                >
+                  <div className={cx(!unstyled && 'kumi-wf-var-group-title') || undefined}>
+                    <span>{group.provider}</span>
+                  </div>
+                  {group.items.map(({ model, flatIndex }) => {
+                    const isSelected = model.id === modelId
+                    const isActive = flatIndex === clampedIndex
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        data-selected={isSelected ? '' : undefined}
+                        data-active={isActive ? '' : undefined}
+                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onClick={() => {
+                          onModelChange(model.id)
+                          setDropdownOpen(false)
+                          setSearchQuery('')
+                          setActiveIndex(0)
+                        }}
+                        className={cx(!unstyled && 'kumi-wf-model-option') || undefined}
+                      >
+                        <span
+                          className={cx(!unstyled && 'kumi-wf-model-option-icon') || undefined}
+                          aria-hidden="true"
+                        >
+                          {model.icon ?? <Sparkles size={12.5} />}
+                        </span>
+                        <span className={cx(!unstyled && 'kumi-wf-model-option-main') || undefined}>
+                          <span
+                            className={cx(!unstyled && 'kumi-wf-model-option-top') || undefined}
+                          >
+                            <span
+                              className={cx(!unstyled && 'kumi-wf-model-option-label') || undefined}
+                            >
+                              {model.label}
+                            </span>
+                            {model.contextWindow || model.badge ? (
+                              <span
+                                className={cx(!unstyled && 'kumi-wf-model-context') || undefined}
+                              >
+                                {model.contextWindow ?? model.badge}
+                              </span>
+                            ) : null}
+                          </span>
+                          {model.capabilities && model.capabilities.length > 0 ? (
+                            <span className={cx(!unstyled && 'kumi-wf-model-caps') || undefined}>
+                              {model.capabilities.map((cap) => (
+                                <span
+                                  key={cap}
+                                  data-capability={cap}
+                                  className={
+                                    cx(!unstyled && 'kumi-wf-model-cap-badge') || undefined
+                                  }
+                                >
+                                  {capabilityLabel(cap)}
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                        </span>
+                        {isSelected ? (
+                          <Check
+                            size={12.5}
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-wf-model-option-check') || undefined}
+                          />
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </PopoverAdapter>
       </div>
 
       {parameters && onParametersChange ? (
@@ -123,27 +575,44 @@ export function WorkflowModelPicker({
           align="end"
           sideOffset={6}
           unstyled={unstyled}
-          ariaLabel="Model parameters"
-          popupClassName={cx(!unstyled && 'kumi-wf-model-params-popover') || undefined}
+          ariaLabel={labels.modelParameters}
+          popupClassName={
+            cx(!unstyled && 'kumi-wf-model-params-popover', classNames?.paramsPopover) || undefined
+          }
           trigger={
             <button
               type="button"
               disabled={disabled}
-              aria-label="Configure model parameters"
-              title="Model parameters"
-              className={cx(!unstyled && 'kumi-wf-model-params-btn') || undefined}
+              data-slot="params-trigger"
+              aria-label={labels.configureParameters}
+              title={labels.modelParameters}
+              className={
+                cx(!unstyled && 'kumi-wf-model-params-btn', classNames?.paramsTrigger) || undefined
+              }
             >
-              <SlidersHorizontal size={13.5} aria-hidden="true" />
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              {paramSummary ? (
+                <span className={cx(!unstyled && 'kumi-wf-model-param-summary') || undefined}>
+                  {paramSummary}
+                </span>
+              ) : null}
             </button>
           }
         >
           <div className={cx(!unstyled && 'kumi-wf-model-params-head') || undefined}>
             <span className={cx(!unstyled && 'kumi-wf-section-title') || undefined}>
-              Model Parameters
+              {labels.modelParameters}
             </span>
             <div className={cx(!unstyled && 'kumi-wf-model-presets') || undefined}>
               {PARAMETER_PRESETS.map((preset) => {
+                const presetLabel =
+                  preset.id === 'creative'
+                    ? labels.presetCreative
+                    : preset.id === 'balanced'
+                      ? labels.presetBalanced
+                      : labels.presetPrecise
                 const isMatch =
+                  parameters.temperatureEnabled !== false &&
                   Math.abs(parameters.temperature - preset.temperature) < 0.05 &&
                   Math.abs(parameters.topP - preset.topP) < 0.05
                 return (
@@ -152,8 +621,7 @@ export function WorkflowModelPicker({
                     type="button"
                     data-active={isMatch ? '' : undefined}
                     onClick={() =>
-                      onParametersChange({
-                        ...parameters,
+                      emitParameters({
                         temperature: preset.temperature,
                         topP: preset.topP,
                         temperatureEnabled: true,
@@ -162,7 +630,7 @@ export function WorkflowModelPicker({
                     }
                     className={cx(!unstyled && 'kumi-wf-model-preset-pill') || undefined}
                   >
-                    {preset.label}
+                    {presetLabel}
                   </button>
                 )
               })}
@@ -171,52 +639,136 @@ export function WorkflowModelPicker({
 
           <div className={cx(!unstyled && 'kumi-wf-model-params-list') || undefined}>
             <WorkflowParameterSlider
-              label="Temperature"
-              hint="Controls randomness: lower values produce deterministic responses."
+              label={labels.temperature}
+              hint={labels.temperatureHint}
               value={parameters.temperature}
               min={0}
-              max={1}
+              max={2}
               step={0.05}
               formatValue={(v) => v.toFixed(2)}
               enabled={parameters.temperatureEnabled ?? true}
-              onEnabledChange={(enabled) =>
-                onParametersChange({ ...parameters, temperatureEnabled: enabled })
-              }
-              onChange={(temperature) => onParametersChange({ ...parameters, temperature })}
+              onEnabledChange={(temperatureEnabled) => emitParameters({ temperatureEnabled })}
+              onChange={(temperature) => emitParameters({ temperature })}
               unstyled={unstyled}
             />
 
             <WorkflowParameterSlider
-              label="Top P"
-              hint="Nucleus sampling probability cutoff."
+              label={labels.topP}
+              hint={labels.topPHint}
               value={parameters.topP}
               min={0}
               max={1}
               step={0.05}
               formatValue={(v) => v.toFixed(2)}
               enabled={parameters.topPEnabled ?? true}
-              onEnabledChange={(enabled) =>
-                onParametersChange({ ...parameters, topPEnabled: enabled })
-              }
-              onChange={(topP) => onParametersChange({ ...parameters, topP })}
+              onEnabledChange={(topPEnabled) => emitParameters({ topPEnabled })}
+              onChange={(topP) => emitParameters({ topP })}
               unstyled={unstyled}
             />
 
             <WorkflowParameterSlider
-              label="Max Tokens"
-              hint="Upper limit on generated response tokens."
+              label={labels.maxTokens}
+              hint={labels.maxTokensHint}
               value={parameters.maxTokens}
               min={128}
-              max={8192}
+              max={maxTokenUpperBound}
               step={128}
               formatValue={(v) => `${v}`}
               enabled={parameters.maxTokensEnabled ?? true}
-              onEnabledChange={(enabled) =>
-                onParametersChange({ ...parameters, maxTokensEnabled: enabled })
-              }
-              onChange={(maxTokens) => onParametersChange({ ...parameters, maxTokens })}
+              onEnabledChange={(maxTokensEnabled) => emitParameters({ maxTokensEnabled })}
+              onChange={(maxTokens) => emitParameters({ maxTokens })}
               unstyled={unstyled}
             />
+
+            <WorkflowParameterSlider
+              label={labels.presencePenalty}
+              hint={labels.presencePenaltyHint}
+              value={parameters.presencePenalty ?? 0}
+              min={-2}
+              max={2}
+              step={0.1}
+              formatValue={(v) => v.toFixed(1)}
+              enabled={parameters.presencePenaltyEnabled ?? false}
+              onEnabledChange={(presencePenaltyEnabled) =>
+                emitParameters({ presencePenaltyEnabled })
+              }
+              onChange={(presencePenalty) => emitParameters({ presencePenalty })}
+              unstyled={unstyled}
+            />
+
+            <WorkflowParameterSlider
+              label={labels.frequencyPenalty}
+              hint={labels.frequencyPenaltyHint}
+              value={parameters.frequencyPenalty ?? 0}
+              min={-2}
+              max={2}
+              step={0.1}
+              formatValue={(v) => v.toFixed(1)}
+              enabled={parameters.frequencyPenaltyEnabled ?? false}
+              onEnabledChange={(frequencyPenaltyEnabled) =>
+                emitParameters({ frequencyPenaltyEnabled })
+              }
+              onChange={(frequencyPenalty) => emitParameters({ frequencyPenalty })}
+              unstyled={unstyled}
+            />
+
+            {/* Stop Sequences */}
+            <div
+              data-disabled={parameters.stopSequencesEnabled ? undefined : ''}
+              className={cx(!unstyled && 'kumi-wf-model-stop-wrap') || undefined}
+            >
+              <div className={cx(!unstyled && 'kumi-wf-param-slider-head') || undefined}>
+                <div className={cx(!unstyled && 'kumi-wf-param-slider-title') || undefined}>
+                  <SwitchAdapter
+                    checked={Boolean(parameters.stopSequencesEnabled)}
+                    onCheckedChange={(stopSequencesEnabled) =>
+                      emitParameters({ stopSequencesEnabled })
+                    }
+                    disabled={disabled}
+                    ariaLabel={`Enable ${labels.stopSequences}`}
+                    size="sm"
+                    unstyled={unstyled}
+                  />
+                  <span className={cx(!unstyled && 'kumi-wf-param-slider-label') || undefined}>
+                    {labels.stopSequences}
+                  </span>
+                </div>
+              </div>
+              <div className={cx(!unstyled && 'kumi-wf-model-stop-box') || undefined}>
+                {(parameters.stopSequences ?? []).map((seq) => (
+                  <span
+                    key={seq}
+                    className={cx(!unstyled && 'kumi-wf-model-stop-chip') || undefined}
+                  >
+                    <code>{seq}</code>
+                    <button
+                      type="button"
+                      aria-label={`Remove stop sequence ${seq}`}
+                      onClick={() => removeStopSequence(seq)}
+                      className={cx(!unstyled && 'kumi-wf-model-stop-chip-rm') || undefined}
+                    >
+                      <X size={10} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={stopDraft}
+                  disabled={disabled || !parameters.stopSequencesEnabled}
+                  placeholder={labels.stopSequencesPlaceholder}
+                  aria-label={labels.stopSequences}
+                  onChange={(event) => setStopDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ',') {
+                      event.preventDefault()
+                      addStopSequence()
+                    }
+                  }}
+                  onBlur={addStopSequence}
+                  className={cx(!unstyled && 'kumi-wf-model-stop-input') || undefined}
+                />
+              </div>
+            </div>
           </div>
         </PopoverAdapter>
       ) : null}
@@ -230,12 +782,25 @@ export function WorkflowPromptEditor({
   variableGroups,
   maxMessages = 12,
   disabled = false,
+  labels: customLabels,
   unstyled = false,
-  className
+  classNames,
+  className,
+  dir: dirProp,
+  ref,
+  ...rest
 }: WorkflowPromptEditorProps): ReactNode {
+  const { dir, density } = useKumi()
+  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const labels = useMemo(
+    () => ({ ...DEFAULT_WORKFLOW_PROMPT_EDITOR_LABELS, ...customLabels }),
+    [customLabels]
+  )
+
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const modalEditorRef = useRef<WorkflowTemplateEditorHandle | null>(null)
 
   useEffect(
     () => () => {
@@ -259,6 +824,18 @@ export function WorkflowPromptEditor({
     if (messages.length <= 1) return
     onChange(messages.filter((m) => m.id !== id))
     if (expandedId === id) setExpandedId(null)
+  }
+
+  const moveMessage = (index: number, delta: -1 | 1) => {
+    const nextIdx = index + delta
+    if (nextIdx < 0 || nextIdx >= messages.length) return
+    const copy = [...messages]
+    const current = copy[index]
+    const target = copy[nextIdx]
+    if (!current || !target) return
+    copy[index] = target
+    copy[nextIdx] = current
+    onChange(copy)
   }
 
   const addMessage = () => {
@@ -290,18 +867,32 @@ export function WorkflowPromptEditor({
   }
 
   return (
-    <div className={cx(!unstyled && 'kumi-wf-prompt-stack', className) || undefined}>
-      {messages.map((msg) => (
+    <div
+      {...rest}
+      ref={ref}
+      dir={resolvedDir}
+      data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={unstyled ? undefined : density}
+      data-slot="root"
+      className={cx(!unstyled && 'kumi-wf-prompt-stack', classNames?.root, className) || undefined}
+    >
+      {messages.map((msg, idx) => (
         <PromptMessageCard
           key={msg.id}
           message={msg}
           variableGroups={variableGroups}
           canDelete={messages.length > 1 && !disabled}
+          canMoveUp={idx > 0 && !disabled}
+          canMoveDown={idx < messages.length - 1 && !disabled}
           copied={copiedId === msg.id}
           disabled={disabled}
+          labels={labels}
           unstyled={unstyled}
+          classNames={classNames}
           onRoleChange={(role) => updateMessage(msg.id, { role })}
           onTextChange={(text) => updateMessage(msg.id, { text })}
+          onMoveUp={() => moveMessage(idx, -1)}
+          onMoveDown={() => moveMessage(idx, 1)}
           onCopy={() => handleCopy(msg)}
           onExpand={() => setExpandedId(msg.id)}
           onDelete={() => removeMessage(msg.id)}
@@ -311,11 +902,12 @@ export function WorkflowPromptEditor({
       {!disabled && messages.length < maxMessages ? (
         <button
           type="button"
+          data-slot="add-button"
           onClick={addMessage}
-          className={cx(!unstyled && 'kumi-wf-prompt-add-btn') || undefined}
+          className={cx(!unstyled && 'kumi-wf-prompt-add-btn', classNames?.addButton) || undefined}
         >
           <Plus size={12.5} aria-hidden="true" />
-          <span>Add message</span>
+          <span>{labels.addMessage}</span>
         </button>
       ) : null}
 
@@ -325,7 +917,7 @@ export function WorkflowPromptEditor({
           if (!open) setExpandedId(null)
         }}
         unstyled={unstyled}
-        title="Edit prompt message"
+        title={labels.modalTitle}
         popupClassName={cx(!unstyled && 'kumi-wf-prompt-modal') || undefined}
       >
         {expandedMessage ? (
@@ -338,32 +930,45 @@ export function WorkflowPromptEditor({
                 {expandedMessage.role.toUpperCase()}
               </span>
               <span className={cx(!unstyled && 'kumi-wf-prompt-modal-title') || undefined}>
-                Prompt Editor
+                {labels.modalTitle}
               </span>
-              <PromptVariablePopover
-                variableGroups={variableGroups}
-                unstyled={unstyled}
-                onInsert={(key) =>
-                  updateMessage(expandedMessage.id, {
-                    text: `${expandedMessage.text}{{${key}}}`
-                  })
-                }
-              />
+              {!disabled ? (
+                <PromptVariablePopover
+                  variableGroups={variableGroups}
+                  labels={labels}
+                  unstyled={unstyled}
+                  onInsert={(key) => {
+                    if (modalEditorRef.current) {
+                      modalEditorRef.current.insertVariable(key)
+                    } else {
+                      updateMessage(expandedMessage.id, {
+                        text: `${expandedMessage.text}{{${key}}}`
+                      })
+                    }
+                  }}
+                />
+              ) : null}
               <button
                 type="button"
-                aria-label="Close prompt editor"
+                aria-label={labels.closeModal}
                 onClick={() => setExpandedId(null)}
                 className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
               >
                 <X size={14} aria-hidden="true" />
               </button>
             </div>
-            <textarea
+            <WorkflowTemplateEditor
+              editorRef={modalEditorRef}
               value={expandedMessage.text}
+              variableGroups={variableGroups}
               rows={14}
-              placeholder="Write your prompt here. Use {x} to insert upstream variables…"
-              onChange={(event) => updateMessage(expandedMessage.id, { text: event.target.value })}
-              className={cx(!unstyled && 'kumi-wf-prompt-modal-textarea') || undefined}
+              disabled={disabled}
+              showVariableButton={false}
+              placeholder={labels.promptPlaceholder}
+              ariaLabel={labels.modalTitle}
+              onChange={(text) => updateMessage(expandedMessage.id, { text })}
+              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-wf-prompt-modal-editor') || undefined}
             />
           </>
         ) : null}
@@ -376,11 +981,17 @@ interface PromptMessageCardProps {
   readonly message: WorkflowPromptMessage
   readonly variableGroups: readonly WorkflowVariableGroup[]
   readonly canDelete: boolean
+  readonly canMoveUp: boolean
+  readonly canMoveDown: boolean
   readonly copied: boolean
   readonly disabled: boolean
+  readonly labels: WorkflowPromptEditorLabels
   readonly unstyled: boolean
+  readonly classNames?: Partial<Record<WorkflowPromptEditorSlot, string>>
   readonly onRoleChange: (role: WorkflowPromptRole) => void
   readonly onTextChange: (text: string) => void
+  readonly onMoveUp: () => void
+  readonly onMoveDown: () => void
   readonly onCopy: () => void
   readonly onExpand: () => void
   readonly onDelete: () => void
@@ -390,47 +1001,41 @@ function PromptMessageCard({
   message,
   variableGroups,
   canDelete,
+  canMoveUp,
+  canMoveDown,
   copied,
   disabled,
+  labels,
   unstyled,
+  classNames,
   onRoleChange,
   onTextChange,
+  onMoveUp,
+  onMoveDown,
   onCopy,
   onExpand,
   onDelete
 }: PromptMessageCardProps): ReactNode {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const referencedVars = useMemo(() => extractTemplateVariables(message.text), [message.text])
+  const editorHandleRef = useRef<WorkflowTemplateEditorHandle | null>(null)
   const tokenEstimate = Math.max(0, Math.ceil(message.text.trim().length / 4))
 
-  const insertVariableAtCursor = (key: string) => {
-    const token = `{{${key}}}`
-    const el = textareaRef.current
-    if (!el) {
-      onTextChange(`${message.text}${token}`)
-      return
-    }
-    const start = el.selectionStart ?? message.text.length
-    const end = el.selectionEnd ?? start
-    const next = `${message.text.slice(0, start)}${token}${message.text.slice(end)}`
-    onTextChange(next)
-    window.requestAnimationFrame(() => {
-      el.focus()
-      const cursor = start + token.length
-      el.setSelectionRange(cursor, cursor)
-    })
-  }
-
   return (
-    <div data-role={message.role} className={cx(!unstyled && 'kumi-wf-prompt-card') || undefined}>
-      <div className={cx(!unstyled && 'kumi-wf-prompt-card-head') || undefined}>
+    <div
+      data-slot="card"
+      data-role={message.role}
+      className={cx(!unstyled && 'kumi-wf-prompt-card', classNames?.card) || undefined}
+    >
+      <div
+        data-slot="card-header"
+        className={cx(!unstyled && 'kumi-wf-prompt-card-head', classNames?.cardHeader) || undefined}
+      >
         <div className={cx(!unstyled && 'kumi-wf-prompt-role-select') || undefined}>
           <SelectAdapter
             value={message.role}
             options={ROLE_OPTIONS}
             size="sm"
             disabled={disabled}
-            ariaLabel="Message role"
+            ariaLabel={labels.messageRole}
             unstyled={unstyled}
             onValueChange={(nextRole) => {
               if (nextRole === 'system' || nextRole === 'user' || nextRole === 'assistant') {
@@ -441,22 +1046,49 @@ function PromptMessageCard({
         </div>
 
         <span className={cx(!unstyled && 'kumi-wf-prompt-token-count') || undefined}>
-          ~{tokenEstimate} tok
+          {labels.tokenEstimate(tokenEstimate)}
         </span>
 
         <div className={cx(!unstyled && 'kumi-wf-prompt-card-tools') || undefined}>
           {!disabled ? (
             <PromptVariablePopover
               variableGroups={variableGroups}
+              labels={labels}
               unstyled={unstyled}
-              onInsert={insertVariableAtCursor}
+              onInsert={(key) => editorHandleRef.current?.insertVariable(key)}
             />
           ) : null}
 
-          <TooltipAdapter label={copied ? 'Copied' : 'Copy prompt'} unstyled={unstyled}>
+          {canMoveUp ? (
+            <TooltipAdapter label={labels.moveUp} unstyled={unstyled}>
+              <button
+                type="button"
+                aria-label={labels.moveUp}
+                onClick={onMoveUp}
+                className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
+              >
+                <ArrowUp size={12} aria-hidden="true" />
+              </button>
+            </TooltipAdapter>
+          ) : null}
+
+          {canMoveDown ? (
+            <TooltipAdapter label={labels.moveDown} unstyled={unstyled}>
+              <button
+                type="button"
+                aria-label={labels.moveDown}
+                onClick={onMoveDown}
+                className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
+              >
+                <ArrowDown size={12} aria-hidden="true" />
+              </button>
+            </TooltipAdapter>
+          ) : null}
+
+          <TooltipAdapter label={copied ? labels.copied : labels.copyPrompt} unstyled={unstyled}>
             <button
               type="button"
-              aria-label={copied ? 'Copied' : 'Copy prompt'}
+              aria-label={copied ? labels.copied : labels.copyPrompt}
               onClick={onCopy}
               className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
             >
@@ -468,10 +1100,10 @@ function PromptMessageCard({
             </button>
           </TooltipAdapter>
 
-          <TooltipAdapter label="Expand editor" unstyled={unstyled}>
+          <TooltipAdapter label={labels.expandEditor} unstyled={unstyled}>
             <button
               type="button"
-              aria-label="Expand editor"
+              aria-label={labels.expandEditor}
               onClick={onExpand}
               className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
             >
@@ -480,10 +1112,10 @@ function PromptMessageCard({
           </TooltipAdapter>
 
           {canDelete ? (
-            <TooltipAdapter label="Delete message" unstyled={unstyled}>
+            <TooltipAdapter label={labels.deleteMessage} unstyled={unstyled}>
               <button
                 type="button"
-                aria-label="Delete message"
+                aria-label={labels.deleteMessage}
                 onClick={onDelete}
                 data-danger=""
                 className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
@@ -495,38 +1127,33 @@ function PromptMessageCard({
         </div>
       </div>
 
-      <textarea
-        ref={textareaRef}
+      <WorkflowTemplateEditor
+        editorRef={editorHandleRef}
         value={message.text}
+        variableGroups={variableGroups}
         disabled={disabled}
         rows={message.role === 'system' ? 4 : 3}
-        placeholder="Write your prompt here. Click {x} to insert variables…"
-        onChange={(event) => onTextChange(event.target.value)}
-        className={cx(!unstyled && 'kumi-wf-prompt-textarea') || undefined}
+        showVariableButton={false}
+        placeholder={labels.promptPlaceholder}
+        ariaLabel={`${message.role} prompt`}
+        onChange={onTextChange}
+        unstyled={unstyled}
+        className={cx(!unstyled && 'kumi-wf-prompt-inline-editor', classNames?.editor) || undefined}
       />
-
-      {referencedVars.length > 0 ? (
-        <div className={cx(!unstyled && 'kumi-wf-prompt-var-strip') || undefined}>
-          {referencedVars.map((varKey) => (
-            <span key={varKey} className={cx(!unstyled && 'kumi-wf-prompt-var-pill') || undefined}>
-              <Braces size={10} aria-hidden="true" />
-              <span>{varKey}</span>
-            </span>
-          ))}
-        </div>
-      ) : null}
     </div>
   )
 }
 
 interface PromptVariablePopoverProps {
   readonly variableGroups: readonly WorkflowVariableGroup[]
+  readonly labels: WorkflowPromptEditorLabels
   readonly unstyled: boolean
   readonly onInsert: (key: string) => void
 }
 
 function PromptVariablePopover({
   variableGroups,
+  labels,
   unstyled,
   onInsert
 }: PromptVariablePopoverProps): ReactNode {
@@ -541,7 +1168,10 @@ function PromptVariablePopover({
       .map((g) => ({
         ...g,
         variables: g.variables.filter(
-          (v) => v.key.toLowerCase().includes(q) || v.name.toLowerCase().includes(q)
+          (v) =>
+            v.key.toLowerCase().includes(q) ||
+            v.name.toLowerCase().includes(q) ||
+            (v.nodeTitle ?? g.title).toLowerCase().includes(q)
         )
       }))
       .filter((g) => g.variables.length > 0)
@@ -559,13 +1189,13 @@ function PromptVariablePopover({
       sideOffset={4}
       initialFocus={inputRef}
       unstyled={unstyled}
-      ariaLabel="Insert variable"
+      ariaLabel={labels.insertVariable}
       popupClassName={cx(!unstyled && 'kumi-wf-var-popover') || undefined}
       trigger={
         <button
           type="button"
-          aria-label="Insert variable"
-          title="Insert variable"
+          aria-label={labels.insertVariable}
+          title={labels.insertVariable}
           className={cx(!unstyled && 'kumi-wf-prompt-tool-btn') || undefined}
         >
           <Braces size={12} aria-hidden="true" />
@@ -582,8 +1212,8 @@ function PromptVariablePopover({
           ref={inputRef}
           type="text"
           value={query}
-          placeholder="Insert variable…"
-          aria-label="Filter variables"
+          placeholder={labels.searchVariables}
+          aria-label={labels.searchVariables}
           onChange={(event) => setQuery(event.target.value)}
           className={cx(!unstyled && 'kumi-wf-var-search-input') || undefined}
         />
@@ -591,7 +1221,7 @@ function PromptVariablePopover({
       <div className={cx(!unstyled && 'kumi-wf-var-list') || undefined}>
         {filtered.length === 0 ? (
           <div className={cx(!unstyled && 'kumi-wf-var-empty') || undefined}>
-            No matching variables.
+            {labels.noMatchingVariables}
           </div>
         ) : (
           filtered.map((group) => (

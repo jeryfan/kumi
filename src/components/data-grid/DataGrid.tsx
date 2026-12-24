@@ -28,7 +28,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { DirectionAdapter, IconButtonAdapter, PopoverAdapter } from '../../adapters/index.js'
+import {
+  DirectionAdapter,
+  IconButtonAdapter,
+  PopoverAdapter,
+  SelectAdapter
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
@@ -145,6 +150,7 @@ export function DataGrid<TRow>({
   searchQuery: controlledSearch,
   defaultSearchQuery = '',
   onSearchQueryChange,
+  filterRow,
   columnWidths: controlledWidths,
   defaultColumnWidths = EMPTY_WIDTHS,
   onColumnWidthsChange,
@@ -301,8 +307,8 @@ export function DataGrid<TRow>({
   )
 
   const filteredEntries = useMemo(
-    () => filterIndexedRows(rawEntries, columns, searchQuery),
-    [rawEntries, columns, searchQuery]
+    () => filterIndexedRows(rawEntries, columns, searchQuery, filterRow),
+    [rawEntries, columns, searchQuery, filterRow]
   )
 
   const processedEntries = useMemo(
@@ -428,7 +434,10 @@ export function DataGrid<TRow>({
   // Compute exact ARIA row counts & offsets accounting for expanded detail rows.
   const { totalAriaRowCount, expandedBeforeVisibleStart } = useMemo(() => {
     if (!hasExpandColumn || expandedSet.size === 0) {
-      return { totalAriaRowCount: processedEntries.length + 1, expandedBeforeVisibleStart: 0 }
+      return {
+        totalAriaRowCount: processedEntries.length + 1,
+        expandedBeforeVisibleStart: 0
+      }
     }
     let totalExpanded = 0
     let beforeStart = 0
@@ -684,12 +693,29 @@ export function DataGrid<TRow>({
   const editSettledRef = useRef(false)
   const isComposingRef = useRef(false)
   const editInputRef = useRef<HTMLInputElement | null>(null)
+  const editSelectWrapRef = useRef<HTMLDivElement | null>(null)
+
+  const editingColumn = useMemo(
+    () => (editingCell ? columns.find((col) => col.id === editingCell.columnId) : undefined),
+    [editingCell, columns]
+  )
+  const isSelectEditing =
+    editingColumn?.editKind === 'select' &&
+    Boolean(editingColumn.editOptions && editingColumn.editOptions.length > 0)
 
   useEffect(() => {
-    if (editingCell) {
-      editInputRef.current?.focus()
-      editInputRef.current?.select()
+    if (!editingCell) return
+    if (editInputRef.current) {
+      editInputRef.current.focus()
+      if (editInputRef.current.type !== 'number') {
+        editInputRef.current.select()
+      }
+      return
     }
+    const trigger = editSelectWrapRef.current?.querySelector<HTMLElement>(
+      'button, [role="combobox"]'
+    )
+    trigger?.focus()
   }, [editingCell?.rowId, editingCell?.columnId])
 
   // Clear edit state if the edited row disappears from processedEntries (e.g., external update or filter).
@@ -709,7 +735,12 @@ export function DataGrid<TRow>({
       const initial = column.editValue
         ? column.editValue(row)
         : formatCellText(getCellRawValue(row, column))
-      setEditingCell({ rowId, columnId: column.id, initialDraft: initial, draft: initial })
+      setEditingCell({
+        rowId,
+        columnId: column.id,
+        initialDraft: initial,
+        draft: initial
+      })
     },
     [onCellCommit]
   )
@@ -718,6 +749,20 @@ export function DataGrid<TRow>({
     editSettledRef.current = true
     setEditingCell(null)
   }, [])
+
+  // Dismiss inline select editing cleanly when clicking outside both the cell editor and its portaled listbox popup.
+  useEffect(() => {
+    if (!editingCell || !isSelectEditing || typeof document === 'undefined') return
+    const handleOutsidePointerDown = (event: PointerEvent): void => {
+      const target = event.target instanceof Element ? event.target : null
+      if (!target) return
+      if (editSelectWrapRef.current?.contains(target)) return
+      if (target.closest('.kumi-select-popup, [role="listbox"], [role="option"]')) return
+      cancelCellEdit()
+    }
+    document.addEventListener('pointerdown', handleOutsidePointerDown, true)
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown, true)
+  }, [editingCell, isSelectEditing, cancelCellEdit])
 
   const commitCellEdit = useCallback(
     (row: TRow, columnId: string, initialDraft: string, draft: string) => {
@@ -736,9 +781,10 @@ export function DataGrid<TRow>({
     readonly rowIndex: number
     readonly colIndex: number
   }>({ rowIndex: 0, colIndex: 0 })
-  const pendingFocusRef = useRef<{ readonly rowIndex: number; readonly colIndex: number } | null>(
-    null
-  )
+  const pendingFocusRef = useRef<{
+    readonly rowIndex: number
+    readonly colIndex: number
+  } | null>(null)
 
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current
@@ -1386,10 +1432,12 @@ export function DataGrid<TRow>({
                   {emptyState ?? (
                     <div className={cx(!unstyled && 'kumi-grid-empty-inner') || undefined}>
                       <p className={cx(!unstyled && 'kumi-grid-empty-title') || undefined}>
-                        {searchQuery.trim().length > 0 ? labels.noMatchesTitle : labels.emptyTitle}
+                        {searchQuery.trim().length > 0 || (Boolean(filterRow) && rows.length > 0)
+                          ? labels.noMatchesTitle
+                          : labels.emptyTitle}
                       </p>
                       <p className={cx(!unstyled && 'kumi-grid-empty-desc') || undefined}>
-                        {searchQuery.trim().length > 0
+                        {searchQuery.trim().length > 0 || (Boolean(filterRow) && rows.length > 0)
                           ? labels.noMatchesDescription
                           : labels.emptyDescription}
                       </p>
@@ -1454,7 +1502,10 @@ export function DataGrid<TRow>({
                             data-scrolled-edge={
                               showLeadingShadow && !hasExpandColumn ? '' : undefined
                             }
-                            style={{ width: SELECTION_COLUMN_WIDTH, insetInlineStart: 0 }}
+                            style={{
+                              width: SELECTION_COLUMN_WIDTH,
+                              insetInlineStart: 0
+                            }}
                             className={
                               cx(
                                 !unstyled && 'kumi-grid-cell',
@@ -1596,69 +1647,120 @@ export function DataGrid<TRow>({
                               }
                             >
                               {isEditing && editingCell ? (
-                                <input
-                                  ref={editInputRef}
-                                  type="text"
-                                  aria-label={labels.editCell(getColumnHeaderText(column))}
-                                  value={editingCell.draft}
-                                  className={cx(!unstyled && 'kumi-grid-edit-input') || undefined}
-                                  onClick={(event) => event.stopPropagation()}
-                                  onDoubleClick={(event) => event.stopPropagation()}
-                                  onChange={(event) =>
-                                    setEditingCell((prev) =>
-                                      prev ? { ...prev, draft: event.target.value } : null
-                                    )
-                                  }
-                                  onCompositionStart={() => {
-                                    isComposingRef.current = true
-                                  }}
-                                  onCompositionEnd={() => {
-                                    isComposingRef.current = false
-                                  }}
-                                  onKeyDown={(event) => {
-                                    if (
-                                      event.nativeEvent.isComposing ||
-                                      isComposingRef.current ||
-                                      event.keyCode === 229
-                                    ) {
-                                      return
+                                column.editKind === 'select' &&
+                                column.editOptions &&
+                                column.editOptions.length > 0 ? (
+                                  <div
+                                    ref={editSelectWrapRef}
+                                    data-slot="cell-editor"
+                                    data-edit-kind="select"
+                                    className={
+                                      cx(!unstyled && 'kumi-grid-edit-select-wrap') || undefined
                                     }
-                                    if (event.key === 'Enter') {
-                                      event.preventDefault()
-                                      event.stopPropagation()
+                                    onClick={(event) => event.stopPropagation()}
+                                    onDoubleClick={(event) => event.stopPropagation()}
+                                    onKeyDown={(event) => {
+                                      if (event.key === 'Escape') {
+                                        event.preventDefault()
+                                        event.stopPropagation()
+                                        cancelCellEdit()
+                                        focusGridCell(rowIndex, colIdx)
+                                      }
+                                    }}
+                                  >
+                                    <SelectAdapter
+                                      value={editingCell.draft}
+                                      options={column.editOptions}
+                                      ariaLabel={labels.editCell(getColumnHeaderText(column))}
+                                      size="sm"
+                                      unstyled={unstyled}
+                                      className={
+                                        cx(!unstyled && 'kumi-grid-edit-select') || undefined
+                                      }
+                                      onValueChange={(nextValue) => {
+                                        commitCellEdit(
+                                          row,
+                                          column.id,
+                                          editingCell.initialDraft,
+                                          nextValue
+                                        )
+                                        focusGridCell(rowIndex, colIdx)
+                                      }}
+                                    />
+                                  </div>
+                                ) : (
+                                  <input
+                                    ref={editInputRef}
+                                    type={column.editKind === 'number' ? 'number' : 'text'}
+                                    inputMode={column.editKind === 'number' ? 'decimal' : undefined}
+                                    data-slot="cell-editor"
+                                    data-edit-kind={column.editKind ?? 'text'}
+                                    aria-label={labels.editCell(getColumnHeaderText(column))}
+                                    value={editingCell.draft}
+                                    className={cx(!unstyled && 'kumi-grid-edit-input') || undefined}
+                                    onClick={(event) => event.stopPropagation()}
+                                    onDoubleClick={(event) => event.stopPropagation()}
+                                    onChange={(event) =>
+                                      setEditingCell((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              draft: event.target.value
+                                            }
+                                          : null
+                                      )
+                                    }
+                                    onCompositionStart={() => {
+                                      isComposingRef.current = true
+                                    }}
+                                    onCompositionEnd={() => {
+                                      isComposingRef.current = false
+                                    }}
+                                    onKeyDown={(event) => {
+                                      if (
+                                        event.nativeEvent.isComposing ||
+                                        isComposingRef.current ||
+                                        event.keyCode === 229
+                                      ) {
+                                        return
+                                      }
+                                      if (event.key === 'Enter') {
+                                        event.preventDefault()
+                                        event.stopPropagation()
+                                        commitCellEdit(
+                                          row,
+                                          column.id,
+                                          editingCell.initialDraft,
+                                          editingCell.draft
+                                        )
+                                        focusGridCell(rowIndex, colIdx)
+                                      } else if (event.key === 'Escape') {
+                                        event.preventDefault()
+                                        event.stopPropagation()
+                                        cancelCellEdit()
+                                        focusGridCell(rowIndex, colIdx)
+                                      } else if (event.key === 'Tab') {
+                                        event.preventDefault()
+                                        event.stopPropagation()
+                                        commitCellEdit(
+                                          row,
+                                          column.id,
+                                          editingCell.initialDraft,
+                                          editingCell.draft
+                                        )
+                                        focusGridCell(rowIndex, colIdx + (event.shiftKey ? -1 : 1))
+                                      }
+                                    }}
+                                    onBlur={() =>
                                       commitCellEdit(
                                         row,
                                         column.id,
                                         editingCell.initialDraft,
                                         editingCell.draft
                                       )
-                                      focusGridCell(rowIndex, colIdx)
-                                    } else if (event.key === 'Escape') {
-                                      event.preventDefault()
-                                      event.stopPropagation()
-                                      cancelCellEdit()
-                                      focusGridCell(rowIndex, colIdx)
-                                    } else if (event.key === 'Tab') {
-                                      event.preventDefault()
-                                      event.stopPropagation()
-                                      commitCellEdit(
-                                        row,
-                                        column.id,
-                                        editingCell.initialDraft,
-                                        editingCell.draft
-                                      )
-                                      focusGridCell(rowIndex, colIdx + (event.shiftKey ? -1 : 1))
                                     }
-                                  }}
-                                  onBlur={() =>
-                                    commitCellEdit(
-                                      row,
-                                      column.id,
-                                      editingCell.initialDraft,
-                                      editingCell.draft
-                                    )
-                                  }
-                                />
+                                  />
+                                )
                               ) : column.cell ? (
                                 column.cell({
                                   row,

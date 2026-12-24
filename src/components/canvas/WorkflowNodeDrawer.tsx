@@ -1,7 +1,19 @@
 'use client'
 // High-order workflow node configuration drawer shell, collapsible sections, upstream variable selector, and workflow parameter controls for @jeryfan/kumi/canvas.
-import { Braces, ChevronDown, ChevronRight, HelpCircle, Play, Search, X } from 'lucide-react'
 import {
+  Braces,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Ellipsis,
+  HelpCircle,
+  Play,
+  Search,
+  X
+} from 'lucide-react'
+import {
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -11,6 +23,7 @@ import {
   type ReactNode,
   type Ref
 } from 'react'
+import { DropdownMenuAdapter } from '../../adapters/DropdownMenu.js'
 import { PopoverAdapter } from '../../adapters/Popover.js'
 import { SelectAdapter } from '../../adapters/Select.js'
 import { SliderAdapter } from '../../adapters/Slider.js'
@@ -18,8 +31,10 @@ import { SwitchAdapter } from '../../adapters/Switch.js'
 import { TooltipAdapter } from '../../adapters/Tooltip.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
+import type { CanvasMenuItem } from './types.js'
 import type {
   WorkflowNodeOutputSchema,
+  WorkflowPanelAppearance,
   WorkflowVariableDefinition,
   WorkflowVariableGroup,
   WorkflowVariableScope
@@ -45,8 +60,11 @@ export interface WorkflowNodeDrawerLabels {
   readonly titlePlaceholder: string
   readonly descriptionPlaceholder: string
   readonly runStep: string
+  readonly nodeActions: string
   readonly close: string
   readonly outputsHeading: string
+  readonly copyOutputRef: string
+  readonly copied: string
 }
 
 export const DEFAULT_WORKFLOW_NODE_DRAWER_LABELS: WorkflowNodeDrawerLabels = {
@@ -54,11 +72,16 @@ export const DEFAULT_WORKFLOW_NODE_DRAWER_LABELS: WorkflowNodeDrawerLabels = {
   titlePlaceholder: 'Node title',
   descriptionPlaceholder: 'Add description…',
   runStep: 'Run this step',
+  nodeActions: 'Node actions',
   close: 'Close panel',
-  outputsHeading: 'Output Variables'
+  outputsHeading: 'Output Variables',
+  copyOutputRef: 'Copy variable reference',
+  copied: 'Copied'
 }
 
 export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  readonly nodeId?: string
+  readonly appearance?: WorkflowPanelAppearance
   readonly title: string
   readonly onTitleChange?: (nextTitle: string) => void
   readonly description?: string
@@ -67,6 +90,7 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly accentColor?: string
   readonly onRunStep?: () => void
   readonly headerActions?: ReactNode
+  readonly headerMenuItems?: readonly CanvasMenuItem[]
   readonly onClose?: () => void
   readonly tabs?: readonly WorkflowNodeDrawerTab[]
   readonly activeTab?: string
@@ -184,6 +208,8 @@ const SCOPE_LABELS: Record<WorkflowVariableScope, string> = {
 }
 
 export function WorkflowNodeDrawer({
+  nodeId,
+  appearance = 'docked',
   title,
   onTitleChange,
   description = '',
@@ -192,6 +218,7 @@ export function WorkflowNodeDrawer({
   accentColor,
   onRunStep,
   headerActions,
+  headerMenuItems,
   onClose,
   tabs,
   activeTab,
@@ -214,6 +241,36 @@ export function WorkflowNodeDrawer({
     [customLabels]
   )
 
+  const [copiedOutputName, setCopiedOutputName] = useState<string | null>(null)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    },
+    []
+  )
+
+  const handleCopyOutputRef = (out: WorkflowNodeOutputSchema) => {
+    const refKey = out.key ?? (nodeId ? `${nodeId}.${out.name}` : out.name)
+    const token = `{{${refKey}}}`
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(token).catch(() => {
+        // Why: Clipboard permission may be unavailable in non-secure origins or jsdom.
+      })
+    }
+    setCopiedOutputName(out.name)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null
+      setCopiedOutputName(null)
+    }, 1500)
+  }
+
   const iconStyle: CSSProperties | undefined = accentColor
     ? { backgroundColor: accentColor }
     : undefined
@@ -227,6 +284,7 @@ export function WorkflowNodeDrawer({
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density === 'compact' ? 'compact' : undefined}
+      data-appearance={appearance}
       data-slot="root"
       className={cx(!unstyled && 'kumi-wf-drawer', classNames?.root, className) || undefined}
     >
@@ -278,6 +336,25 @@ export function WorkflowNodeDrawer({
                   <Play size={13} fill="currentColor" aria-hidden="true" />
                 </button>
               </TooltipAdapter>
+            ) : null}
+            {headerMenuItems && headerMenuItems.length > 0 ? (
+              <DropdownMenuAdapter
+                items={headerMenuItems}
+                side="bottom"
+                align="end"
+                unstyled={unstyled}
+                ariaLabel={labels.nodeActions}
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={labels.nodeActions}
+                    title={labels.nodeActions}
+                    className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
+                  >
+                    <Ellipsis size={14} aria-hidden="true" />
+                  </button>
+                }
+              />
             ) : null}
             {headerActions}
             {onClose ? (
@@ -358,23 +435,52 @@ export function WorkflowNodeDrawer({
               {labels.outputsHeading}
             </div>
             <div className={cx(!unstyled && 'kumi-wf-output-list') || undefined}>
-              {outputs.map((out) => (
-                <div key={out.name} className={cx(!unstyled && 'kumi-wf-output-item') || undefined}>
-                  <div className={cx(!unstyled && 'kumi-wf-output-head') || undefined}>
-                    <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
-                      {out.name}
-                    </code>
-                    <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
-                      {out.type}
-                    </span>
+              {outputs.map((out) => {
+                const refKey = out.key ?? (nodeId ? `${nodeId}.${out.name}` : out.name)
+                const refToken = `{{${refKey}}}`
+                const isCopied = copiedOutputName === out.name
+                return (
+                  <div
+                    key={out.name}
+                    className={cx(!unstyled && 'kumi-wf-output-item') || undefined}
+                  >
+                    <div className={cx(!unstyled && 'kumi-wf-output-head') || undefined}>
+                      <TooltipAdapter
+                        label={isCopied ? labels.copied : `${labels.copyOutputRef}: ${refToken}`}
+                        unstyled={unstyled}
+                      >
+                        <button
+                          type="button"
+                          data-copied={isCopied ? '' : undefined}
+                          aria-label={
+                            isCopied ? labels.copied : `${labels.copyOutputRef} ${refToken}`
+                          }
+                          onClick={() => handleCopyOutputRef(out)}
+                          className={cx(!unstyled && 'kumi-wf-output-copy-chip') || undefined}
+                        >
+                          <Braces size={10.5} aria-hidden="true" />
+                          <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
+                            {refToken}
+                          </code>
+                          {isCopied ? (
+                            <Check size={10.5} aria-hidden="true" />
+                          ) : (
+                            <Copy size={10.5} aria-hidden="true" />
+                          )}
+                        </button>
+                      </TooltipAdapter>
+                      <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
+                        {out.type}
+                      </span>
+                    </div>
+                    {out.description ? (
+                      <p className={cx(!unstyled && 'kumi-wf-output-desc') || undefined}>
+                        {out.description}
+                      </p>
+                    ) : null}
                   </div>
-                  {out.description ? (
-                    <p className={cx(!unstyled && 'kumi-wf-output-desc') || undefined}>
-                      {out.description}
-                    </p>
-                  ) : null}
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         ) : null}

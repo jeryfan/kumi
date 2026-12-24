@@ -394,4 +394,196 @@ describe('<Canvas />', () => {
     expect(viewport.hasAttribute('data-wiring')).toBe(false)
     expect(container.querySelector('.kumi-canvas-draft-wire')).toBeNull()
   })
+
+  it('supports Cmd/Ctrl+C and Cmd/Ctrl+V clipboard copy/paste preserving edges and atomic undo', () => {
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES
+    })
+    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+
+    fireEvent.keyDown(root, { key: 'a', ctrlKey: true })
+    fireEvent.keyDown(root, { key: 'c', ctrlKey: true })
+    fireEvent.keyDown(root, { key: 'v', ctrlKey: true })
+
+    expect(controller.getSnapshot().nodes).toHaveLength(4)
+    expect(controller.getSnapshot().edges).toHaveLength(2)
+
+    // Single undo reverts all pasted nodes and edges cleanly.
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true })
+    expect(controller.getSnapshot().nodes).toHaveLength(2)
+    expect(controller.getSnapshot().edges).toHaveLength(1)
+  })
+
+  it('snaps zoom buttons and +/- keyboard shortcuts to clean preset stops', () => {
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: DEMO_EDGES,
+      initialViewport: { x: 0, y: 0, zoom: 1 }
+    })
+    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+
+    fireEvent.keyDown(root, { key: '+' })
+    expect(controller.getSnapshot().viewport.zoom).toBe(1.25)
+
+    fireEvent.keyDown(root, { key: '+' })
+    expect(controller.getSnapshot().viewport.zoom).toBe(1.5)
+
+    fireEvent.keyDown(root, { key: '-' })
+    expect(controller.getSnapshot().viewport.zoom).toBe(1.25)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(controller.getSnapshot().viewport.zoom).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(controller.getSnapshot().viewport.zoom).toBe(0.75)
+  })
+
+  it('opens anchored node picker or invokes onDropConnectNew when dropping a wire on empty canvas pane', () => {
+    const onDropConnectNew = vi.fn()
+    const controller = createCanvasController({
+      initialNodes: DEMO_NODES,
+      initialEdges: []
+    })
+    const { container, rerender } = render(
+      <Canvas
+        controller={controller}
+        fitViewOnMount={false}
+        onDropConnectNew={onDropConnectNew}
+        nodeCatalog={[
+          {
+            type: 'llm',
+            label: 'LLM Step',
+            category: 'AI',
+            inputs: [{ id: 'in' }],
+            outputs: [{ id: 'out' }]
+          }
+        ]}
+      />
+    )
+
+    const outPort = container.querySelector('[data-port-key="n1:output:out"]') as HTMLElement
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+
+    // 1. With onDropConnectNew callback provided: fires callback with source metadata and drop coordinates.
+    fireEvent.pointerDown(outPort, { button: 0, pointerId: 11, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 11,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 280,
+      clientY: 220
+    })
+    fireEvent.pointerUp(viewport, { button: 0, pointerId: 11, clientX: 280, clientY: 220 })
+    expect(onDropConnectNew).toHaveBeenCalledTimes(1)
+    expect(onDropConnectNew.mock.calls[0]?.[0]).toMatchObject({
+      fromNodeId: 'n1',
+      fromPortId: 'out',
+      fromKind: 'output'
+    })
+
+    // 2. Without onDropConnectNew: opens anchored wire-drop-picker and connects newly chosen node.
+    rerender(
+      <Canvas
+        controller={controller}
+        fitViewOnMount={false}
+        nodeCatalog={[
+          {
+            type: 'llm',
+            label: 'LLM Step',
+            category: 'AI',
+            inputs: [{ id: 'in' }],
+            outputs: [{ id: 'out' }]
+          }
+        ]}
+      />
+    )
+    fireEvent.pointerDown(outPort, { button: 0, pointerId: 12, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 12,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 300,
+      clientY: 240
+    })
+    fireEvent.pointerUp(viewport, { button: 0, pointerId: 12, clientX: 300, clientY: 240 })
+
+    const option = screen.getByRole('option', { name: /LLM Step/i })
+    fireEvent.click(option)
+    expect(controller.getSnapshot().nodes).toHaveLength(3)
+    expect(controller.getSnapshot().edges).toHaveLength(1)
+    expect(controller.getSnapshot().edges[0]?.source).toBe('n1')
+  })
+
+  it('renders sub-graph container frames with child count, add-child button, and fail-branch warning arrow markers', () => {
+    const onAddChildNode = vi.fn()
+    const nodesWithContainer: readonly CanvasNode[] = [
+      {
+        id: 'iter-1',
+        type: 'iteration',
+        variant: 'container',
+        title: 'Batch Iteration',
+        position: { x: 40, y: 40 },
+        width: 520,
+        height: 300,
+        inputs: [{ id: 'in' }],
+        outputs: [{ id: 'out' }, { id: 'fail-branch', label: 'Fail' }],
+        data: {}
+      },
+      {
+        id: 'child-1',
+        type: 'llm',
+        parentId: 'iter-1',
+        title: 'Inner LLM',
+        position: { x: 80, y: 120 },
+        inputs: [{ id: 'in' }],
+        outputs: [{ id: 'out' }],
+        data: {}
+      },
+      {
+        id: 'fallback-1',
+        type: 'output',
+        title: 'Fallback Handler',
+        position: { x: 640, y: 200 },
+        inputs: [{ id: 'in' }],
+        outputs: [],
+        data: {}
+      }
+    ]
+    const edgesWithFail: readonly CanvasEdge[] = [
+      {
+        id: 'e-fail',
+        source: 'iter-1',
+        sourcePort: 'fail-branch',
+        target: 'fallback-1',
+        targetPort: 'in'
+      }
+    ]
+
+    const { container } = render(
+      <Canvas
+        defaultNodes={nodesWithContainer}
+        defaultEdges={edgesWithFail}
+        onAddChildNode={onAddChildNode}
+        fitViewOnMount={false}
+      />
+    )
+
+    // Container renders before its children in DOM order with child count badge.
+    const renderedNodes = Array.from(container.querySelectorAll('[data-slot="node"]'))
+    expect(renderedNodes[0]?.getAttribute('data-variant')).toBe('container')
+    expect(renderedNodes[0]?.getAttribute('data-node-id')).toBe('iter-1')
+    expect(screen.getByText('1 node')).toBeTruthy()
+
+    // Clicking the internal + button invokes onAddChildNode with the container node.
+    fireEvent.click(screen.getByRole('button', { name: 'Add child node: Batch Iteration' }))
+    expect(onAddChildNode).toHaveBeenCalledTimes(1)
+    expect(onAddChildNode.mock.calls[0]?.[0]?.id).toBe('iter-1')
+
+    // Fail-branch edge references the warning SVG arrow marker instead of idle grey.
+    const edgePath = container.querySelector('[data-slot="edge-path"]')
+    expect(edgePath?.getAttribute('marker-end')).toContain('arrow-warning')
+  })
 })

@@ -16,11 +16,14 @@
     --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 12.5%, var(--_kumi-json-bg));
     --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 28%, var(--_kumi-json-bg));
     --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 44%, var(--_kumi-json-bg));
-    --_kumi-json-key: #6d28d9;
-    --_kumi-json-string: #166534;
-    --_kumi-json-number: #1d4ed8;
-    --_kumi-json-boolean: #92400e;
-    --_kumi-json-null: #475569;
+    --_kumi-json-key: var(
+      --kumi-json-key,
+      color-mix(in srgb, var(--kumi-info) 56%, var(--kumi-danger))
+    );
+    --_kumi-json-string: var(--kumi-json-string, var(--kumi-success));
+    --_kumi-json-number: var(--kumi-json-number, var(--kumi-info));
+    --_kumi-json-boolean: var(--kumi-json-boolean, var(--kumi-warning));
+    --_kumi-json-null: var(--kumi-json-null, var(--kumi-fg-muted));
     --_kumi-json-indent: 16px;
     --_kumi-json-row-py: 3px;
 
@@ -39,6 +42,7 @@
     line-height: 1.45;
   }
 
+  /* 4-tier light/dark cascade supporting nested theme scopes */
   [data-theme='dark'] .kumi-json,
   .dark .kumi-json,
   .kumi-json[data-theme='dark'],
@@ -52,15 +56,33 @@
     --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 17%, var(--_kumi-json-bg));
     --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, var(--_kumi-json-bg));
     --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 38%, var(--_kumi-json-bg));
-    --_kumi-json-key: #c4b5fd;
-    --_kumi-json-string: #86efac;
-    --_kumi-json-number: #93c5fd;
-    --_kumi-json-boolean: #fcd34d;
-    --_kumi-json-null: #94a3b8;
+    --_kumi-json-key: var(
+      --kumi-json-key,
+      color-mix(
+        in srgb,
+        color-mix(in srgb, var(--kumi-info) 56%, var(--kumi-danger)) 82%,
+        var(--kumi-fg)
+      )
+    );
+    --_kumi-json-string: var(
+      --kumi-json-string,
+      color-mix(in srgb, var(--kumi-success) 84%, var(--kumi-fg))
+    );
+    --_kumi-json-number: var(
+      --kumi-json-number,
+      color-mix(in srgb, var(--kumi-info) 86%, var(--kumi-fg))
+    );
+    --_kumi-json-boolean: var(
+      --kumi-json-boolean,
+      color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg))
+    );
+    --_kumi-json-null: var(--kumi-json-null, var(--kumi-fg-muted));
   }
 
-  [data-theme='light'] .kumi-json,
-  .kumi-json[data-theme='light'] {
+  [data-theme='dark'] [data-theme='light'] .kumi-json,
+  .dark [data-theme='light'] .kumi-json,
+  [data-theme='dark'] .kumi-json[data-theme='light'],
+  .dark .kumi-json[data-theme='light'] {
     --_kumi-json-bg: var(--kumi-surface);
     --_kumi-json-toolbar-bg: var(--kumi-surface-subtle);
     --_kumi-json-pill-active-bg: var(--kumi-surface);
@@ -70,11 +92,14 @@
     --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 12.5%, var(--_kumi-json-bg));
     --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 28%, var(--_kumi-json-bg));
     --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 44%, var(--_kumi-json-bg));
-    --_kumi-json-key: #6d28d9;
-    --_kumi-json-string: #166534;
-    --_kumi-json-number: #1d4ed8;
-    --_kumi-json-boolean: #92400e;
-    --_kumi-json-null: #475569;
+    --_kumi-json-key: var(
+      --kumi-json-key,
+      color-mix(in srgb, var(--kumi-info) 56%, var(--kumi-danger))
+    );
+    --_kumi-json-string: var(--kumi-json-string, var(--kumi-success));
+    --_kumi-json-number: var(--kumi-json-number, var(--kumi-info));
+    --_kumi-json-boolean: var(--kumi-json-boolean, var(--kumi-warning));
+    --_kumi-json-null: var(--kumi-json-null, var(--kumi-fg-muted));
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-json,
@@ -90,11 +115,27 @@
     --_kumi-json-row-active-match: color-mix(in srgb, var(--kumi-ring) 17%, var(--_kumi-json-bg));
     --_kumi-json-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, var(--_kumi-json-bg));
     --_kumi-json-mark-active-bg: color-mix(in srgb, var(--kumi-warning) 38%, var(--_kumi-json-bg));
-    --_kumi-json-key: #c4b5fd;
-    --_kumi-json-string: #86efac;
-    --_kumi-json-number: #93c5fd;
-    --_kumi-json-boolean: #fcd34d;
-    --_kumi-json-null: #94a3b8;
+    --_kumi-json-key: var(
+      --kumi-json-key,
+      color-mix(
+        in srgb,
+        color-mix(in srgb, var(--kumi-info) 56%, var(--kumi-danger)) 82%,
+        var(--kumi-fg)
+      )
+    );
+    --_kumi-json-string: var(
+      --kumi-json-string,
+      color-mix(in srgb, var(--kumi-success) 84%, var(--kumi-fg))
+    );
+    --_kumi-json-number: var(
+      --kumi-json-number,
+      color-mix(in srgb, var(--kumi-info) 86%, var(--kumi-fg))
+    );
+    --_kumi-json-boolean: var(
+      --kumi-json-boolean,
+      color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg))
+    );
+    --_kumi-json-null: var(--kumi-json-null, var(--kumi-fg-muted));
   }
 
   .kumi-json[data-kumi-density='compact'] {

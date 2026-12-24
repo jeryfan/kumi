@@ -547,16 +547,16 @@
   }
 
   .kumi-slides-highlight {
-    background-color: rgb(250 204 21 / 42%);
+    background-color: color-mix(in srgb, var(--kumi-warning) 34%, transparent);
     color: inherit;
     border-radius: 2px;
     padding: 0 1px;
   }
 
   .kumi-slides-highlight[data-active] {
-    background-color: rgb(249 115 22 / 72%);
-    color: #181a1f;
-    outline: 1.5px solid rgb(249 115 22);
+    background-color: color-mix(in srgb, var(--kumi-warning) 82%, transparent);
+    color: var(--kumi-accent-fg);
+    outline: 1.5px solid var(--kumi-warning);
   }
 
   /* Full-viewport distraction-free presentation overlay (matching codex PptxPresentationOverlay) */

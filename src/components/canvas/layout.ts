@@ -1,14 +1,225 @@
-// Zero-dependency Sugiyama-inspired layered DAG auto-layout for @jeryfan/kumi/canvas (handles cycles & disconnected subgraphs safely).
-import { getNodeSize } from './geometry.js'
-import type { CanvasEdge, CanvasLayoutOptions, CanvasNode, CanvasPoint } from './types.js'
+// Zero-dependency recursive Sugiyama-inspired layered DAG auto-layout for @jeryfan/kumi/canvas (supports containers, cycles, and disconnected subgraphs).
+import { CONTAINER_HEADER_HEIGHT, CONTAINER_PADDING, getNodeSize } from './geometry.js'
+import type {
+  CanvasEdge,
+  CanvasLayoutOptions,
+  CanvasNode,
+  CanvasPoint,
+  CanvasSize
+} from './types.js'
 
 const DEFAULT_NODE_GAP_X = 96
 const DEFAULT_NODE_GAP_Y = 48
+const MIN_CONTAINER_WIDTH = 320
+const MIN_CONTAINER_HEIGHT = 200
+
+export interface CanvasAutoLayoutResult {
+  readonly positions: Record<string, CanvasPoint>
+  readonly sizes: Record<string, CanvasSize>
+}
+
+export function computeAutoLayout(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  options: CanvasLayoutOptions = {}
+): CanvasAutoLayoutResult {
+  if (nodes.length === 0) return { positions: {}, sizes: {} }
+
+  const direction = options.direction ?? 'LR'
+  const gapX = options.nodeGapX ?? DEFAULT_NODE_GAP_X
+  const gapY = options.nodeGapY ?? DEFAULT_NODE_GAP_Y
+  const startX = options.startX ?? 64
+  const startY = options.startY ?? 64
+
+  const nodeMap = new Map<string, CanvasNode>()
+  for (const node of nodes) {
+    nodeMap.set(node.id, node)
+  }
+
+  // Resolve valid parent links safely (ignore missing parents, non-containers, and cyclic chains).
+  const resolvedParent = new Map<string, string>()
+  const childrenByParent = new Map<string, CanvasNode[]>()
+  for (const node of nodes) {
+    if (!node.parentId) continue
+    const parent = nodeMap.get(node.parentId)
+    if (!parent || parent.variant !== 'container' || parent.id === node.id) continue
+    if (createsParentCycle(node.id, parent.id, nodeMap)) continue
+    resolvedParent.set(node.id, parent.id)
+    const bucket = childrenByParent.get(parent.id) ?? []
+    bucket.push(node)
+    childrenByParent.set(parent.id, bucket)
+  }
+
+  const effectiveSizes: Record<string, CanvasSize> = { ...options.measuredSizes }
+  const computedSizes: Record<string, CanvasSize> = {}
+  const relativeChildPositions = new Map<string, Record<string, CanvasPoint>>()
+
+  // Bottom-up recursive container layout so parent graphs size around laid-out containers accurately.
+  const laidOutContainers = new Set<string>()
+  const layoutContainerChildren = (container: CanvasNode): void => {
+    if (laidOutContainers.has(container.id)) return
+    laidOutContainers.add(container.id)
+
+    const children = childrenByParent.get(container.id) ?? []
+    if (children.length === 0) return
+
+    for (const child of children) {
+      if (child.variant === 'container') {
+        layoutContainerChildren(child)
+      }
+    }
+
+    const childGapX = Math.max(48, Math.round(gapX * 0.72))
+    const childGapY = Math.max(32, Math.round(gapY * 0.75))
+    const childResult = layoutFlatGraph(
+      children,
+      projectGroupEdges(children, edges, resolvedParent),
+      {
+        direction,
+        nodeGapX: childGapX,
+        nodeGapY: childGapY,
+        startX: 0,
+        startY: 0,
+        measuredSizes: effectiveSizes
+      }
+    )
+
+    let maxRight = 0
+    let maxBottom = 0
+    for (const child of children) {
+      const pos = childResult[child.id] ?? { x: 0, y: 0 }
+      const size = getNodeSize(child, effectiveSizes)
+      maxRight = Math.max(maxRight, pos.x + size.width)
+      maxBottom = Math.max(maxBottom, pos.y + size.height)
+    }
+
+    const nextSize: CanvasSize = {
+      width: Math.max(
+        container.minWidth ?? MIN_CONTAINER_WIDTH,
+        Math.round(maxRight + CONTAINER_PADDING * 2)
+      ),
+      height: Math.max(
+        container.minHeight ?? MIN_CONTAINER_HEIGHT,
+        Math.round(maxBottom + CONTAINER_HEADER_HEIGHT + CONTAINER_PADDING * 2)
+      )
+    }
+    computedSizes[container.id] = nextSize
+    effectiveSizes[container.id] = nextSize
+    relativeChildPositions.set(container.id, childResult)
+  }
+
+  const topLevelNodes = nodes.filter((node) => !resolvedParent.has(node.id))
+  for (const node of topLevelNodes) {
+    if (node.variant === 'container') {
+      layoutContainerChildren(node)
+    }
+  }
+
+  const topPositions = layoutFlatGraph(
+    topLevelNodes,
+    projectGroupEdges(topLevelNodes, edges, resolvedParent),
+    {
+      direction,
+      nodeGapX: gapX,
+      nodeGapY: gapY,
+      startX,
+      startY,
+      measuredSizes: effectiveSizes
+    }
+  )
+
+  const positions: Record<string, CanvasPoint> = { ...topPositions }
+
+  // Top-down placement of container descendants into absolute world coordinates.
+  const placeDescendants = (containerId: string, origin: CanvasPoint): void => {
+    const relMap = relativeChildPositions.get(containerId)
+    const children = childrenByParent.get(containerId) ?? []
+    if (!relMap || children.length === 0) return
+
+    const contentOriginX = origin.x + CONTAINER_PADDING
+    const contentOriginY = origin.y + CONTAINER_HEADER_HEIGHT + CONTAINER_PADDING
+
+    for (const child of children) {
+      const rel = relMap[child.id] ?? { x: 0, y: 0 }
+      const worldPos: CanvasPoint = {
+        x: Math.round(contentOriginX + rel.x),
+        y: Math.round(contentOriginY + rel.y)
+      }
+      positions[child.id] = worldPos
+      if (child.variant === 'container') {
+        placeDescendants(child.id, worldPos)
+      }
+    }
+  }
+
+  for (const node of topLevelNodes) {
+    if (node.variant === 'container') {
+      const origin = positions[node.id] ?? node.position
+      placeDescendants(node.id, origin)
+    }
+  }
+
+  return { positions, sizes: computedSizes }
+}
 
 export function computeAutoLayoutPositions(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
   options: CanvasLayoutOptions = {}
+): Record<string, CanvasPoint> {
+  return computeAutoLayout(nodes, edges, options).positions
+}
+
+function createsParentCycle(
+  nodeId: string,
+  candidateParentId: string,
+  nodeMap: ReadonlyMap<string, CanvasNode>
+): boolean {
+  const seen = new Set<string>([nodeId])
+  let cursor: string | undefined = candidateParentId
+  while (cursor) {
+    if (seen.has(cursor)) return true
+    seen.add(cursor)
+    cursor = nodeMap.get(cursor)?.parentId
+  }
+  return false
+}
+
+function projectGroupEdges(
+  groupNodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  resolvedParent: ReadonlyMap<string, string>
+): readonly CanvasEdge[] {
+  const memberIds = new Set(groupNodes.map((n) => n.id))
+  const liftToGroupMember = (id: string): string | null => {
+    let cursor: string | undefined = id
+    const seen = new Set<string>()
+    while (cursor && !seen.has(cursor)) {
+      if (memberIds.has(cursor)) return cursor
+      seen.add(cursor)
+      cursor = resolvedParent.get(cursor)
+    }
+    return null
+  }
+
+  const projected: CanvasEdge[] = []
+  const seenPairs = new Set<string>()
+  for (const edge of edges) {
+    const src = liftToGroupMember(edge.source)
+    const tgt = liftToGroupMember(edge.target)
+    if (!src || !tgt || src === tgt) continue
+    const key = `${src}->${tgt}`
+    if (seenPairs.has(key)) continue
+    seenPairs.add(key)
+    projected.push({ ...edge, source: src, target: tgt })
+  }
+  return projected
+}
+
+function layoutFlatGraph(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  options: CanvasLayoutOptions
 ): Record<string, CanvasPoint> {
   if (nodes.length === 0) return {}
 

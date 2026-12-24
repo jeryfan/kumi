@@ -13,6 +13,10 @@ import type {
 
 export const DEFAULT_NODE_WIDTH = 248
 export const DEFAULT_NODE_HEIGHT = 128
+export const DEFAULT_CONTAINER_WIDTH = 520
+export const DEFAULT_CONTAINER_HEIGHT = 320
+export const CONTAINER_HEADER_HEIGHT = 44
+export const CONTAINER_PADDING = 24
 export const COLLAPSED_NODE_HEIGHT = 48
 export const DEFAULT_MIN_ZOOM = 0.2
 export const DEFAULT_MAX_ZOOM = 2.5
@@ -87,10 +91,13 @@ export function getNodeSize(
   measuredSizes?: Readonly<Record<string, CanvasSize>>
 ): CanvasSize {
   const measured = measuredSizes?.[node.id]
-  const width = node.width ?? measured?.width ?? DEFAULT_NODE_WIDTH
+  const fallbackWidth = node.variant === 'container' ? DEFAULT_CONTAINER_WIDTH : DEFAULT_NODE_WIDTH
+  const fallbackHeight =
+    node.variant === 'container' ? DEFAULT_CONTAINER_HEIGHT : DEFAULT_NODE_HEIGHT
+  const width = node.width ?? measured?.width ?? fallbackWidth
   const height = node.collapsed
     ? Math.min(measured?.height ?? COLLAPSED_NODE_HEIGHT, 64)
-    : (node.height ?? measured?.height ?? DEFAULT_NODE_HEIGHT)
+    : (node.height ?? measured?.height ?? fallbackHeight)
   return { width, height }
 }
 
@@ -255,18 +262,41 @@ export function computeEdgeGeometry(
   const isBackwardHorizontal =
     (sourcePoint.side === 'right' && targetPoint.side === 'left' && dx < 0) ||
     (sourcePoint.side === 'left' && targetPoint.side === 'right' && dx > 0)
-  const curvature = isBackwardHorizontal
-    ? clamp(Math.max(Math.abs(dx) * 0.35, 72), 72, 175)
-    : clamp(Math.max(Math.abs(dx) * 0.45, straightDist * 0.3), 36, 175)
-  const backwardLift =
-    isBackwardHorizontal && Math.abs(dy) < 48 ? clamp(104 + Math.abs(dx) * 0.14, 104, 180) : 0
 
+  if (isBackwardHorizontal) {
+    // Route loop-back horizontal edges smoothly around/underneath nodes via two C1-continuous cubic segments.
+    const outDir = sourcePoint.side === 'right' ? 1 : -1
+    const inDir = targetPoint.side === 'left' ? -1 : 1
+    const stub = clamp(44 + Math.abs(dx) * 0.05, 44, 72)
+    const midX = (sourcePoint.x + targetPoint.x) / 2
+    const clearance = clamp(96 + Math.abs(dx) * 0.08, 96, 168)
+    const midY =
+      Math.abs(dy) >= 120
+        ? (sourcePoint.y + targetPoint.y) / 2
+        : dy > 32
+          ? Math.max(sourcePoint.y, targetPoint.y) + clearance
+          : Math.min(sourcePoint.y, targetPoint.y) - clearance
+
+    const c1x = sourcePoint.x + outDir * stub
+    const c1y = sourcePoint.y
+    const c2x = sourcePoint.x + outDir * stub
+    const c2y = midY
+    const c3x = targetPoint.x + inDir * stub
+    const c3y = midY
+    const c4x = targetPoint.x + inDir * stub
+    const c4y = targetPoint.y
+
+    const path = `M ${formatCoord(sourcePoint.x)} ${formatCoord(sourcePoint.y)} C ${formatCoord(c1x)} ${formatCoord(c1y)}, ${formatCoord(c2x)} ${formatCoord(c2y)}, ${formatCoord(midX)} ${formatCoord(midY)} C ${formatCoord(c3x)} ${formatCoord(c3y)}, ${formatCoord(c4x)} ${formatCoord(c4y)}, ${formatCoord(targetPoint.x)} ${formatCoord(targetPoint.y)}`
+    return { path, midX, midY, sourcePoint, targetPoint }
+  }
+
+  const curvature = clamp(Math.max(Math.abs(dx) * 0.45, straightDist * 0.3), 36, 175)
   const c1Vec = getControlVector(sourcePoint.side, curvature)
   const c2Vec = getControlVector(targetPoint.side, curvature)
   const c1x = sourcePoint.x + c1Vec.x
-  const c1y = sourcePoint.y + c1Vec.y - backwardLift
+  const c1y = sourcePoint.y + c1Vec.y
   const c2x = targetPoint.x + c2Vec.x
-  const c2y = targetPoint.y + c2Vec.y - backwardLift
+  const c2y = targetPoint.y + c2Vec.y
 
   // Cubic Bezier midpoint at t = 0.5: 0.125*P0 + 0.375*P1 + 0.375*P2 + 0.125*P3
   const midX = 0.125 * sourcePoint.x + 0.375 * c1x + 0.375 * c2x + 0.125 * targetPoint.x
@@ -305,7 +335,12 @@ function computeSmoothStepEdge(source: PortPosition, target: PortPosition): Edge
         waypoints = [p0, { x: midX, y: p0.y }, { x: midX, y: p5.y }, p5]
       }
     } else {
-      const routeY = Math.abs(dy) < 48 ? Math.min(p1.y, p4.y) - 84 : (p1.y + p4.y) / 2
+      const routeY =
+        Math.abs(dy) >= 120
+          ? (p1.y + p4.y) / 2
+          : dy > 32
+            ? Math.max(p1.y, p4.y) + 96
+            : Math.min(p1.y, p4.y) - 96
       waypoints = [p0, p1, { x: p1.x, y: routeY }, { x: p4.x, y: routeY }, p4, p5]
     }
   } else {

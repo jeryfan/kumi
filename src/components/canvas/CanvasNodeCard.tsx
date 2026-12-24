@@ -1,4 +1,4 @@
-// Workflow-grade interactive node card with floating quick-actions, port + picker, sticky note mode, and issue badges.
+// Workflow-grade interactive node card with floating quick-actions, port + picker, sticky note mode, sub-graph container frames, and issue badges.
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   Ellipsis,
+  Layers,
   Loader2,
   MinusCircle,
   Play,
@@ -34,7 +35,12 @@ import {
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import { CanvasNodePicker } from './CanvasNodePicker.js'
-import { DEFAULT_NODE_WIDTH, resolvePortSide } from './geometry.js'
+import {
+  DEFAULT_CONTAINER_HEIGHT,
+  DEFAULT_CONTAINER_WIDTH,
+  DEFAULT_NODE_WIDTH,
+  resolvePortSide
+} from './geometry.js'
 import type {
   CanvasCollaborator,
   CanvasLabels,
@@ -59,6 +65,7 @@ export interface CanvasNodeCardProps {
   readonly selected: boolean
   readonly dragging: boolean
   readonly highlighted: boolean
+  readonly childCount?: number
   readonly issueSummary?: CanvasNodeIssueSummary
   readonly activeCollaborators?: readonly CanvasCollaborator[]
   readonly readOnly: boolean
@@ -68,6 +75,7 @@ export interface CanvasNodeCardProps {
   readonly connectCatalog: readonly CanvasNodeCatalogItem[]
   readonly prependCatalog: readonly CanvasNodeCatalogItem[]
   readonly changeCatalog: readonly CanvasNodeCatalogItem[]
+  readonly childCatalog?: readonly CanvasNodeCatalogItem[]
   readonly outgoingCountByPort?: Readonly<Record<string, number>>
   readonly incomingCountByPort?: Readonly<Record<string, number>>
   readonly activeWireFrom: {
@@ -91,6 +99,8 @@ export interface CanvasNodeCardProps {
   readonly onSelectNode: (node: CanvasNode, additive: boolean) => void
   readonly onDoubleClickNode?: (node: CanvasNode) => void
   readonly onRunNode?: (node: CanvasNode) => void
+  readonly onAddChildNode?: (containerNode: CanvasNode) => void
+  readonly onAddCatalogChildNode?: (containerNode: CanvasNode, item: CanvasNodeCatalogItem) => void
   readonly onAppendConnectedNode?: (
     sourceNodeId: string,
     sourcePortId: string,
@@ -125,6 +135,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   selected,
   dragging,
   highlighted,
+  childCount = 0,
   issueSummary,
   activeCollaborators,
   readOnly,
@@ -134,6 +145,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   connectCatalog,
   prependCatalog,
   changeCatalog,
+  childCatalog = [],
   outgoingCountByPort,
   incomingCountByPort,
   activeWireFrom,
@@ -153,6 +165,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   onSelectNode,
   onDoubleClickNode,
   onRunNode,
+  onAddChildNode,
+  onAddCatalogChildNode,
   onAppendConnectedNode,
   onPrependConnectedNode,
   onChangeNodeType,
@@ -167,7 +181,9 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   const cardRef = useRef<HTMLDivElement | null>(null)
   const [openPortPickerId, setOpenPortPickerId] = useState<string | null>(null)
   const [changePickerOpen, setChangePickerOpen] = useState(false)
+  const [childPickerOpen, setChildPickerOpen] = useState(false)
   const isNote = node.variant === 'note'
+  const isContainer = node.variant === 'container'
   const collapsed = !isNote && Boolean(node.collapsed)
   const inputs = useMemo(() => (isNote ? [] : (node.inputs ?? [])), [isNote, node.inputs])
   const outputs = useMemo(() => (isNote ? [] : (node.outputs ?? [])), [isNote, node.outputs])
@@ -206,13 +222,14 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   )
 
   const hasLabeledOrMultiSidePorts = useMemo(() => {
+    if (isContainer) return false
     if (leftPorts.length > 1 || rightPorts.length > 1) return true
     if (!portLabels) return false
     return (
       leftPorts.some(({ port }) => Boolean(port.label) && !port.hideLabel) ||
       rightPorts.some(({ port }) => Boolean(port.label) && !port.hideLabel)
     )
-  }, [leftPorts, rightPorts, portLabels])
+  }, [isContainer, leftPorts, rightPorts, portLabels])
 
   const measureGeometry = useCallback(() => {
     const el = cardRef.current
@@ -221,11 +238,34 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     const height = el.offsetHeight
     if (width <= 0 || height <= 0) return
 
-    const offsets: Record<string, CanvasPoint> = {}
-    const portButtons = el.querySelectorAll<HTMLElement>('[data-port-key]')
     const cardRect = el.getBoundingClientRect()
     const scaleX = cardRect.width > 0 ? width / cardRect.width : 1
     const scaleY = cardRect.height > 0 ? height / cardRect.height : 1
+
+    // Align inline branch port anchors flush to the card edge regardless of custom inner row padding.
+    if (cardRect.width > 0) {
+      const inlineAnchors = el.querySelectorAll<HTMLElement>('.kumi-canvas-inline-port-anchor')
+      inlineAnchors.forEach((anchor) => {
+        const parentEl = anchor.parentElement
+        if (!parentEl) return
+        const parentRect = parentEl.getBoundingClientRect()
+        if (parentRect.width <= 0) return
+        const side = anchor.dataset.side
+        const inset =
+          side === 'left'
+            ? (parentRect.left - cardRect.left) * scaleX
+            : (cardRect.right - parentRect.right) * scaleX
+        if (Number.isFinite(inset)) {
+          const nextValue = `${Math.round(inset * 10) / 10}px`
+          if (anchor.style.getPropertyValue('--_kumi-inline-port-inset') !== nextValue) {
+            anchor.style.setProperty('--_kumi-inline-port-inset', nextValue)
+          }
+        }
+      })
+    }
+
+    const offsets: Record<string, CanvasPoint> = {}
+    const portButtons = el.querySelectorAll<HTMLElement>('[data-port-key]')
 
     portButtons.forEach((btn) => {
       const key = btn.dataset.portKey
@@ -551,8 +591,12 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
 
   const cardStyle: CSSProperties = {
     transform: `translate3d(${node.position.x}px, ${node.position.y}px, 0)`,
-    width: node.width ?? (isNote ? 236 : DEFAULT_NODE_WIDTH),
-    minHeight: collapsed ? undefined : (node.height ?? (isNote ? 132 : undefined)),
+    width:
+      node.width ?? (isNote ? 236 : isContainer ? DEFAULT_CONTAINER_WIDTH : DEFAULT_NODE_WIDTH),
+    height: isContainer && !collapsed ? (node.height ?? DEFAULT_CONTAINER_HEIGHT) : undefined,
+    minHeight: collapsed
+      ? undefined
+      : (node.height ?? (isNote ? 132 : isContainer ? DEFAULT_CONTAINER_HEIGHT : undefined)),
     ...accentStyle
   }
 
@@ -561,6 +605,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   const hasWarnings = (issueSummary?.warnings ?? 0) > 0
   const canChangeType =
     !isNote &&
+    !isContainer &&
     !readOnly &&
     !node.locked &&
     Boolean(onChangeNodeType) &&
@@ -584,21 +629,92 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       .filter((p) => resolvePortSide(p, 'output') === 'bottom')
       .map((p) => ({ port: p, kind: 'output' as const }))
   ]
-  const showSideHeaderPorts = collapsed || !hasLabeledOrMultiSidePorts
+  const showSideHeaderPorts = collapsed || isContainer || !hasLabeledOrMultiSidePorts
 
   const noteText = isNote ? readNoteText(node.data) : ''
+
+  const canAddChildFromContainer =
+    isContainer &&
+    !readOnly &&
+    (Boolean(onAddChildNode) || (childCatalog.length > 0 && Boolean(onAddCatalogChildNode)))
+
+  const renderAddChildControl = (compact = false): ReactNode => {
+    if (!canAddChildFromContainer) return null
+    if (onAddChildNode) {
+      return (
+        <button
+          type="button"
+          data-no-drag=""
+          data-action="add-child"
+          aria-label={`${labels.addChildNode}: ${node.title}`}
+          title={labels.addChildNode}
+          onClick={(event) => {
+            event.stopPropagation()
+            onAddChildNode(node)
+          }}
+          className={
+            cx(
+              !unstyled &&
+                (compact ? 'kumi-canvas-container-add-btn' : 'kumi-canvas-container-empty-btn')
+            ) || undefined
+          }
+        >
+          <Plus size={compact ? 12.5 : 13.5} strokeWidth={2.3} aria-hidden="true" />
+          {!compact ? <span>{labels.addChildNode}</span> : null}
+        </button>
+      )
+    }
+    return (
+      <CanvasNodePicker
+        catalog={childCatalog}
+        open={childPickerOpen}
+        onOpenChange={setChildPickerOpen}
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        title={labels.addChildNode}
+        searchPlaceholder={labels.searchNodes}
+        unstyled={unstyled}
+        ariaLabel={`${labels.addChildNode}: ${node.title}`}
+        onSelectNode={(item) => {
+          setChildPickerOpen(false)
+          onAddCatalogChildNode?.(node, item)
+        }}
+        trigger={
+          <button
+            type="button"
+            data-no-drag=""
+            data-action="add-child"
+            aria-label={`${labels.addChildNode}: ${node.title}`}
+            title={labels.addChildNode}
+            onPointerDown={(event) => event.stopPropagation()}
+            className={
+              cx(
+                !unstyled &&
+                  (compact ? 'kumi-canvas-container-add-btn' : 'kumi-canvas-container-empty-btn')
+              ) || undefined
+            }
+          >
+            <Plus size={compact ? 12.5 : 13.5} strokeWidth={2.3} aria-hidden="true" />
+            {!compact ? <span>{labels.addChildNode}</span> : null}
+          </button>
+        }
+      />
+    )
+  }
 
   const cardElement = (
     <div
       ref={cardRef}
       role="group"
-      aria-roledescription={isNote ? 'sticky note' : 'node'}
+      aria-roledescription={isNote ? 'sticky note' : isContainer ? 'container' : 'node'}
       tabIndex={0}
       aria-label={node.title}
       data-slot="node"
       data-node-id={node.id}
       data-node-type={node.type}
-      data-variant={isNote ? 'note' : 'default'}
+      data-variant={isNote ? 'note' : isContainer ? 'container' : 'default'}
+      data-parent-id={node.parentId}
       data-note-color={isNote ? (node.noteColor ?? 'amber') : undefined}
       data-tone={node.tone ?? 'neutral'}
       data-icon-style={nodeIconStyle}
@@ -609,7 +725,9 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       data-dragging={dragging ? '' : undefined}
       data-collapsed={collapsed ? '' : undefined}
       data-locked={node.locked ? '' : undefined}
-      data-port-picker-open={openPortPickerId || changePickerOpen ? '' : undefined}
+      data-port-picker-open={
+        openPortPickerId || changePickerOpen || childPickerOpen ? '' : undefined
+      }
       style={cardStyle}
       className={cx(!unstyled && 'kumi-canvas-node', classNames?.node) || undefined}
       onPointerDown={(event) => {
@@ -859,6 +977,157 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
             )}
           </div>
         </>
+      ) : isContainer ? (
+        <>
+          {/* Sub-Graph Container Frame Header (Iteration / Loop / Group) */}
+          <div
+            data-slot="node-header"
+            className={
+              cx(
+                !unstyled && 'kumi-canvas-node-header',
+                !unstyled && 'kumi-canvas-container-header',
+                classNames?.nodeHeader
+              ) || undefined
+            }
+          >
+            {leftPorts.length > 0 ? (
+              <div
+                className={cx(!unstyled && 'kumi-canvas-port-anchor') || undefined}
+                data-side="left"
+                data-multi={leftPorts.length > 1 ? '' : undefined}
+              >
+                {leftPorts.map(({ port, kind }) => renderPortButton(port, kind))}
+              </div>
+            ) : null}
+
+            <span
+              className={cx(!unstyled && 'kumi-canvas-node-icon') || undefined}
+              aria-hidden="true"
+            >
+              {node.icon ?? <Layers size={14} />}
+            </span>
+
+            <div className={cx(!unstyled && 'kumi-canvas-node-heading') || undefined}>
+              <div className={cx(!unstyled && 'kumi-canvas-container-title-row') || undefined}>
+                <span className={cx(!unstyled && 'kumi-canvas-node-title') || undefined}>
+                  {node.title}
+                </span>
+                <span
+                  data-slot="container-count"
+                  className={cx(!unstyled && 'kumi-canvas-container-count') || undefined}
+                >
+                  {labels.childCount(childCount)}
+                </span>
+              </div>
+              {node.subtitle || statusBadge || hasErrors || hasWarnings ? (
+                <div className={cx(!unstyled && 'kumi-canvas-node-meta-row') || undefined}>
+                  {node.subtitle ? (
+                    <span className={cx(!unstyled && 'kumi-canvas-node-subtitle') || undefined}>
+                      {node.subtitle}
+                    </span>
+                  ) : null}
+                  {statusBadge}
+                  {hasErrors || hasWarnings ? (
+                    <span
+                      role="status"
+                      data-severity={hasErrors ? 'error' : 'warning'}
+                      aria-label={
+                        hasErrors
+                          ? `${issueSummary?.errors ?? 0} error(s)`
+                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                      }
+                      title={
+                        hasErrors
+                          ? `${issueSummary?.errors ?? 0} error(s)`
+                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                      }
+                      className={cx(!unstyled && 'kumi-canvas-node-issue-pill') || undefined}
+                    >
+                      {hasErrors ? (
+                        <AlertCircle size={10.5} aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle size={10.5} aria-hidden="true" />
+                      )}
+                      <span>{(issueSummary?.errors ?? 0) + (issueSummary?.warnings ?? 0)}</span>
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <div
+              className={cx(!unstyled && 'kumi-canvas-node-header-end') || undefined}
+              data-no-drag=""
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {renderAddChildControl(true)}
+              {renderHeaderActions ? renderHeaderActions(node) : null}
+              {node.collapsible !== false ? (
+                <IconButtonAdapter
+                  label={collapsed ? labels.expandNode : labels.collapseNode}
+                  icon={collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                  unstyled={unstyled}
+                  className={cx(!unstyled && 'kumi-canvas-node-icon-btn') || undefined}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onToggleCollapse(node.id)
+                  }}
+                />
+              ) : null}
+              {menuItems.length > 0 ? (
+                <DropdownMenuAdapter
+                  items={menuItems}
+                  side="bottom"
+                  align="end"
+                  unstyled={unstyled}
+                  ariaLabel={labels.nodeActions}
+                  trigger={
+                    <IconButtonAdapter
+                      label={labels.nodeActions}
+                      icon={<Ellipsis size={13} />}
+                      showTooltip={false}
+                      unstyled={unstyled}
+                      className={cx(!unstyled && 'kumi-canvas-node-icon-btn') || undefined}
+                    />
+                  }
+                />
+              ) : null}
+            </div>
+
+            {rightPorts.length > 0 ? (
+              <div
+                className={cx(!unstyled && 'kumi-canvas-port-anchor') || undefined}
+                data-side="right"
+                data-multi={rightPorts.length > 1 ? '' : undefined}
+              >
+                {rightPorts.map(({ port, kind }) => renderPortButton(port, kind))}
+              </div>
+            ) : null}
+          </div>
+
+          {!collapsed ? (
+            <div
+              data-slot="node-body"
+              className={
+                cx(!unstyled && 'kumi-canvas-container-body', classNames?.nodeBody) || undefined
+              }
+            >
+              {renderBody ? (
+                <div className={cx(!unstyled && 'kumi-canvas-container-meta') || undefined}>
+                  {renderBody(renderContext)}
+                </div>
+              ) : null}
+              <div className={cx(!unstyled && 'kumi-canvas-container-stage') || undefined}>
+                {childCount === 0 ? (
+                  <div className={cx(!unstyled && 'kumi-canvas-container-empty') || undefined}>
+                    <span>{labels.containerEmptyHint}</span>
+                    {renderAddChildControl(false)}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : (
         <>
           {/* Standard Workflow Node Header */}
@@ -1065,7 +1334,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       ) : null}
 
       {/* Optional bottom-right resize handle */}
-      {(node.resizable || isNote) && !collapsed && !readOnly && !node.locked ? (
+      {(node.resizable || isNote || isContainer) && !collapsed && !readOnly && !node.locked ? (
         <div
           role="presentation"
           data-no-drag=""

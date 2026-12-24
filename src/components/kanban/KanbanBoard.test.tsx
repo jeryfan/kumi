@@ -284,7 +284,9 @@ describe('KanbanBoard', () => {
       />
     )
 
-    const collapseBtn = screen.getByRole('button', { name: 'Collapse Backlog' })
+    const collapseBtn = screen.getByRole('button', {
+      name: 'Collapse Backlog'
+    })
     collapseBtn.focus()
     fireEvent.click(collapseBtn)
     expect(onCollapsedChange).toHaveBeenCalledWith(['backlog'])
@@ -302,7 +304,9 @@ describe('KanbanBoard', () => {
   it('supports controlled cards + onCardsChange parity for create and delete, and focuses created/sibling cards', () => {
     render(<ControlledHarness />)
 
-    const addHeaderBtn = screen.getByRole('button', { name: 'Add card to Done' })
+    const addHeaderBtn = screen.getByRole('button', {
+      name: 'Add card to Done'
+    })
     fireEvent.click(addHeaderBtn)
 
     const input = screen.getByPlaceholderText('Card title…')
@@ -368,7 +372,9 @@ describe('KanbanBoard', () => {
     const reviewSection = document.querySelector('section[data-column-id="review"]')
     expect(reviewSection?.getAttribute('data-wip')).toBe('at-limit')
 
-    const searchInput = screen.getByRole('searchbox', { name: 'Filter cards…' })
+    const searchInput = screen.getByRole('searchbox', {
+      name: 'Filter cards…'
+    })
     fireEvent.change(searchInput, { target: { value: 'DataGrid' } })
 
     expect(screen.getByText('Ship virtualized DataGrid')).toBeTruthy()
@@ -437,5 +443,52 @@ describe('KanbanBoard', () => {
     )
     expect(region.getAttribute('data-kumi-density')).toBe('comfortable')
     expect(region.classList.contains('kumi-kanban')).toBe(true)
+  })
+
+  it('renders subtasks progress and commentCount meta pills on cards and custom renderColumnHeaderActions', () => {
+    const onColumnAction = vi.fn()
+    const { container } = render(
+      <KanbanBoard
+        columns={COLUMNS}
+        defaultCards={[
+          {
+            id: 'k1',
+            columnId: 'backlog',
+            title: 'Ship work studio metadata',
+            subtasks: { completed: 2, total: 5 },
+            commentCount: 4
+          },
+          {
+            id: 'k2',
+            columnId: 'progress',
+            title: 'Done checklist card',
+            subtasks: { completed: 3, total: 3 },
+            commentCount: 0
+          }
+        ]}
+        renderColumnHeaderActions={(column) => (
+          <button type="button" onClick={() => onColumnAction(column.id)}>
+            Sort {column.title}
+          </button>
+        )}
+      />
+    )
+
+    const subtasksPills = container.querySelectorAll('[data-slot="card-subtasks"]')
+    expect(subtasksPills).toHaveLength(2)
+    expect(subtasksPills[0]?.textContent).toContain('2/5')
+    expect(subtasksPills[0]?.getAttribute('data-complete')).toBeNull()
+    expect(subtasksPills[0]?.getAttribute('aria-label')).toBe('2 of 5 subtasks completed')
+
+    expect(subtasksPills[1]?.textContent).toContain('3/3')
+    expect(subtasksPills[1]?.getAttribute('data-complete')).toBe('true')
+
+    const commentsPills = container.querySelectorAll('[data-slot="card-comments"]')
+    expect(commentsPills).toHaveLength(1)
+    expect(commentsPills[0]?.textContent).toContain('4')
+    expect(commentsPills[0]?.getAttribute('aria-label')).toBe('4 comments')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort Backlog' }))
+    expect(onColumnAction).toHaveBeenCalledWith('backlog')
   })
 })

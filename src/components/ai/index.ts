@@ -25,6 +25,7 @@ export type {
   PromptComposerProps,
   PromptComposerSlot,
   PromptMentionItem,
+  PromptModelOption,
   PromptSlashCommand,
   ReasoningBlockProps,
   ReasoningBlockSlot,

@@ -28,8 +28,16 @@ const SAMPLE_SECTIONS: readonly InspectorSection[] = [
         kind: 'select',
         defaultValue: 'claude-sonnet-4',
         options: [
-          { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', description: 'Balanced' },
-          { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', description: 'Reasoning' },
+          {
+            value: 'claude-sonnet-4',
+            label: 'Claude Sonnet 4',
+            description: 'Balanced'
+          },
+          {
+            value: 'gemini-2.5-pro',
+            label: 'Gemini 2.5 Pro',
+            description: 'Reasoning'
+          },
           { value: 'gpt-4.1', label: 'GPT-4.1' }
         ]
       },
@@ -169,7 +177,11 @@ describe('PropertyInspector', () => {
 
     expect(handleChange).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Router Node' }),
-      expect.objectContaining({ key: 'title', value: 'Router Node', source: 'edit' })
+      expect.objectContaining({
+        key: 'title',
+        value: 'Router Node',
+        source: 'edit'
+      })
     )
     expect(screen.getByText('1 modified')).toBeTruthy()
 
@@ -212,7 +224,9 @@ describe('PropertyInspector', () => {
 
     expect(screen.queryByLabelText('Timeout')).toBeNull()
 
-    const searchInput = screen.getByRole('searchbox', { name: 'Filter properties' })
+    const searchInput = screen.getByRole('searchbox', {
+      name: 'Filter properties'
+    })
     fireEvent.change(searchInput, { target: { value: 'timeout' } })
 
     expect(screen.getByLabelText('Timeout')).toBeTruthy()
@@ -321,7 +335,9 @@ describe('PropertyInspector', () => {
 
     // Tags comma paste splitting + dedupe + remove
     const tagsInput = screen.getByLabelText('Input fields')
-    fireEvent.change(tagsInput, { target: { value: 'session_id, trace_id, locale,' } })
+    fireEvent.change(tagsInput, {
+      target: { value: 'session_id, trace_id, locale,' }
+    })
     expect(screen.getByText('session_id')).toBeTruthy()
     expect(screen.getByText('trace_id')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Remove locale' }))
@@ -407,8 +423,18 @@ describe('PropertyInspector', () => {
             kind: 'variable',
             defaultValue: '',
             variables: [
-              { key: 'start.query', name: 'query', group: 'Start', valueType: 'string' },
-              { key: 'kb.score', name: 'score', group: 'Knowledge', valueType: 'number' }
+              {
+                key: 'start.query',
+                name: 'query',
+                group: 'Start',
+                valueType: 'string'
+              },
+              {
+                key: 'kb.score',
+                name: 'score',
+                group: 'Knowledge',
+                valueType: 'number'
+              }
             ]
           },
           {
@@ -416,7 +442,14 @@ describe('PropertyInspector', () => {
             label: 'Prompt template',
             kind: 'template',
             defaultValue: 'Check {{unknown.key}}',
-            variables: [{ key: 'start.query', name: 'query', group: 'Start', valueType: 'string' }]
+            variables: [
+              {
+                key: 'start.query',
+                name: 'query',
+                group: 'Start',
+                valueType: 'string'
+              }
+            ]
           }
         ]
       }
@@ -450,7 +483,9 @@ describe('PropertyInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Insert variable' }))
     fireEvent.click(screen.getByRole('option', { name: /query/i }))
     expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ prompt: expect.stringContaining('{{start.query}}') }),
+      expect.objectContaining({
+        prompt: expect.stringContaining('{{start.query}}')
+      }),
       expect.objectContaining({ key: 'prompt' })
     )
   })
@@ -494,5 +529,55 @@ describe('PropertyInspector', () => {
     const unresolvedChip = unresolvedEls.find((el) => el.tagName === 'SPAN')
     expect(unresolvedChip?.textContent).toContain('deleted.field')
     expect(unresolvedChip?.hasAttribute('data-unresolved')).toBe(true)
+  })
+
+  it('supports custom labels.templateSlashHint and Tab/Shift+Tab indentation on kind="code" textareas', () => {
+    const onChange = vi.fn()
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'dev',
+            title: 'Developer',
+            fields: [
+              {
+                key: 'prompt',
+                label: 'Prompt',
+                kind: 'template',
+                defaultValue: '',
+                variables: [{ key: 'input.text', name: 'text', group: 'Start' }]
+              },
+              {
+                key: 'script',
+                label: 'Script',
+                kind: 'code',
+                defaultValue: 'line1\nline2'
+              }
+            ]
+          }
+        ]}
+        labels={{ templateSlashHint: 'Press / for vars' }}
+        onChange={onChange}
+      />
+    )
+
+    expect(screen.getByText('Press / for vars')).toBeTruthy()
+    expect(screen.queryByText('Type /')).toBeNull()
+
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for selectionStart/selectionEnd assertions.
+    const codeArea = screen.getByLabelText('Script') as HTMLTextAreaElement
+    codeArea.setSelectionRange(0, 0)
+    fireEvent.keyDown(codeArea, { key: 'Tab' })
+    expect(codeArea.value).toBe('  line1\nline2')
+    expect(codeArea.selectionStart).toBe(2)
+
+    // Multi-line selection indent & Shift+Tab outdent
+    codeArea.setSelectionRange(0, codeArea.value.length)
+    fireEvent.keyDown(codeArea, { key: 'Tab' })
+    expect(codeArea.value).toBe('    line1\n  line2')
+
+    codeArea.setSelectionRange(0, codeArea.value.length)
+    fireEvent.keyDown(codeArea, { key: 'Tab', shiftKey: true })
+    expect(codeArea.value).toBe('  line1\nline2')
   })
 })

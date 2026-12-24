@@ -38,7 +38,9 @@ describe('MarkdownViewer', () => {
     expect(h2?.textContent).toBe('Checklist')
 
     // Collapsed left-edge tick strip opens the floating Outline rail without shifting content.
-    const railTrigger = screen.getByRole('button', { name: 'Show navigation sidebar: Outline' })
+    const railTrigger = screen.getByRole('button', {
+      name: 'Show navigation sidebar: Outline'
+    })
     expect(railTrigger.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(railTrigger)
 
@@ -140,8 +142,9 @@ describe('MarkdownViewer', () => {
     // Outline rail is off by default for Markdown unless showOutline is opted in.
     expect(container.querySelector('[data-slot="rail"]')).toBeNull()
     expect(container.querySelector('[data-slot="rail-trigger"]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show Markdown source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show source' }))
     expect(screen.getByText(/# Hello World/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show rendered' })).toBeTruthy()
   })
 
   it('omits the rail slot when Markdown contains no headings even with showOutline enabled', () => {
@@ -196,7 +199,11 @@ describe('MarkdownViewer', () => {
       )
 
       expect(container.querySelector('[data-slot="markdown-source"]')).not.toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Show navigation sidebar: Outline'
+        })
+      )
       fireEvent.click(screen.getByRole('button', { name: 'Deep Section' }))
 
       expect(container.querySelector('[data-slot="markdown-viewer"]')).not.toBeNull()
@@ -285,24 +292,30 @@ describe('MarkdownViewer', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
-    const qaHeadingBtn = screen.getByRole('button', { name: 'Q&A \u2014 Overview' })
+    const qaHeadingBtn = screen.getByRole('button', {
+      name: 'Q&A \u2014 Overview'
+    })
     expect(qaHeadingBtn).toBeTruthy()
     fireEvent.click(qaHeadingBtn)
     expect(qaHeadingBtn.getAttribute('aria-current')).toBe('location')
 
     // Find "Q&A" in rendered mode: matches heading + body = 2 actual DOM marks, never desynced by &amp;.
     fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
-    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Q&A' } })
+    fireEvent.change(screen.getByPlaceholderText('Find...'), {
+      target: { value: 'Q&A' }
+    })
     expect(screen.getByText('1 / 2')).toBeTruthy()
     expect(container.querySelectorAll('mark[data-kumi-find]')).toHaveLength(2)
 
     // Find "Alpha" must highlight rendered HTML without mutating React-managed custom block text nodes.
-    fireEvent.change(screen.getByPlaceholderText('Find...'), { target: { value: 'Alpha' } })
+    fireEvent.change(screen.getByPlaceholderText('Find...'), {
+      target: { value: 'Alpha' }
+    })
     expect(screen.getByText('1 / 1')).toBeTruthy()
     expect(screen.getByTestId('custom-blk').querySelector('mark')).toBeNull()
 
     // Switch to Source mode -> declarative React marks highlight both occurrences cleanly.
-    fireEvent.click(screen.getByRole('button', { name: 'Show Markdown source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show source' }))
     expect(screen.getByText('1 / 2')).toBeTruthy()
     expect(container.querySelectorAll('mark[data-kumi-find]')).toHaveLength(2)
 
@@ -311,5 +324,21 @@ describe('MarkdownViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show navigation sidebar: Outline' }))
     const secondHeadingBtn = screen.getByRole('button', { name: 'Second Doc' })
     expect(secondHeadingBtn.getAttribute('aria-current')).toBeNull()
+  })
+
+  it('supports custom labels overrides for showSource and showRendered toolbar actions', () => {
+    render(
+      <MarkdownViewer
+        source={{ kind: 'text', text: '# Custom Labels\n\nBody.' }}
+        name="custom.md"
+        labels={{ showSource: 'View raw', showRendered: 'View preview' }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'View raw' }))
+    expect(screen.getByRole('button', { name: 'View preview' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View preview' }))
+    expect(screen.getByRole('button', { name: 'View raw' })).toBeTruthy()
   })
 })

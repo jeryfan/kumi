@@ -14,7 +14,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
+import { IconButtonAdapter, SelectAdapter, TooltipAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -60,6 +60,11 @@ export function PromptComposer({
   onSelectSlashCommand,
   mentions = EMPTY_MENTIONS,
   onSelectMention,
+  modelOptions,
+  modelValue,
+  defaultModelValue,
+  onModelChange,
+  modelLabel,
   accept,
   multiple = true,
   leadingSlot,
@@ -80,6 +85,9 @@ export function PromptComposer({
   const listboxId = useId()
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue)
+  const [uncontrolledModel, setUncontrolledModel] = useState(
+    () => defaultModelValue ?? modelOptions?.[0]?.value ?? ''
+  )
   const [dropActive, setDropActive] = useState(false)
   const [trigger, setTrigger] = useState<ActiveSuggestionTrigger | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -91,6 +99,18 @@ export function PromptComposer({
   const focusFrameRef = useRef<number | null>(null)
 
   const value = controlledValue !== undefined ? controlledValue : uncontrolledValue
+  const resolvedModelValue =
+    modelValue !== undefined ? modelValue : uncontrolledModel || (modelOptions?.[0]?.value ?? '')
+
+  const handleModelChange = useCallback(
+    (next: string) => {
+      if (modelValue === undefined) {
+        setUncontrolledModel(next)
+      }
+      onModelChange?.(next)
+    },
+    [modelValue, onModelChange]
+  )
 
   useEffect(
     () => () => {
@@ -305,7 +325,13 @@ export function PromptComposer({
       const endIndex = startIndex + 1
 
       setValue(nextVal)
-      setTrigger({ kind, startIndex, endIndex, query: '', insertedLeadingSpace: needsSpace })
+      setTrigger({
+        kind,
+        startIndex,
+        endIndex,
+        query: '',
+        insertedLeadingSpace: needsSpace
+      })
       setActiveIndex(0)
       focusTextareaAt(endIndex)
     },
@@ -731,6 +757,26 @@ export function PromptComposer({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => openTriggerMenuFromButton('mention')}
             />
+          ) : null}
+          {modelOptions && modelOptions.length > 0 ? (
+            <div data-slot="composer-model-selector">
+              <SelectAdapter
+                value={resolvedModelValue}
+                options={modelOptions}
+                onValueChange={handleModelChange}
+                placeholder={modelLabel ?? labels.modelSelector}
+                ariaLabel={modelLabel ?? labels.modelSelector}
+                disabled={disabled}
+                size="sm"
+                side="top"
+                align="start"
+                unstyled={unstyled}
+                className={
+                  cx(!unstyled && 'kumi-ai-composer-model-select', classNames?.modelSelector) ||
+                  undefined
+                }
+              />
+            </div>
           ) : null}
           {leadingSlot}
         </div>

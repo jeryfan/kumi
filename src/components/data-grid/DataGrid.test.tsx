@@ -1,5 +1,5 @@
 // Unit and interaction tests for @jeryfan/kumi/data-grid covering virtualization, sorting, resizing, pinning, selection, inline editing, and ARIA/a11y.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -23,9 +23,27 @@ interface ServiceRow {
 
 const SAMPLE_ROWS: readonly ServiceRow[] = [
   { id: 'r1', name: 'auth-api', owner: 'Maya', latency: 42, status: 'Healthy' },
-  { id: 'r2', name: 'billing-core', owner: 'Kenji', latency: 185, status: 'Degraded' },
-  { id: 'r3', name: 'search-index', owner: 'Elena', latency: 18, status: 'Healthy' },
-  { id: 'r4', name: 'vector-ingest', owner: 'Devon', latency: 410, status: 'Incident' }
+  {
+    id: 'r2',
+    name: 'billing-core',
+    owner: 'Kenji',
+    latency: 185,
+    status: 'Degraded'
+  },
+  {
+    id: 'r3',
+    name: 'search-index',
+    owner: 'Elena',
+    latency: 18,
+    status: 'Healthy'
+  },
+  {
+    id: 'r4',
+    name: 'vector-ingest',
+    owner: 'Devon',
+    latency: 410,
+    status: 'Incident'
+  }
 ]
 
 const SAMPLE_COLUMNS: readonly DataGridColumn<ServiceRow>[] = [
@@ -37,9 +55,27 @@ const SAMPLE_COLUMNS: readonly DataGridColumn<ServiceRow>[] = [
     pinned: 'left',
     hideable: false
   },
-  { id: 'owner', header: 'Owner', accessorKey: 'owner', width: 140, editable: true },
-  { id: 'latency', header: 'p99 (ms)', accessorKey: 'latency', width: 110, numeric: true },
-  { id: 'status', header: 'Status', accessorKey: 'status', width: 120, pinned: 'right' }
+  {
+    id: 'owner',
+    header: 'Owner',
+    accessorKey: 'owner',
+    width: 140,
+    editable: true
+  },
+  {
+    id: 'latency',
+    header: 'p99 (ms)',
+    accessorKey: 'latency',
+    width: 110,
+    numeric: true
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    accessorKey: 'status',
+    width: 120,
+    pinned: 'right'
+  }
 ]
 
 afterEach(cleanup)
@@ -49,7 +85,13 @@ describe('DataGrid pure helpers', () => {
     const rows: readonly ServiceRow[] = [
       { id: 'a', name: 'a', owner: 'x', latency: null, status: 'Healthy' },
       { id: 'b', name: 'b', owner: 'x', latency: 50, status: 'Healthy' },
-      { id: 'c', name: 'c', owner: 'x', latency: Number.NaN, status: 'Healthy' },
+      {
+        id: 'c',
+        name: 'c',
+        owner: 'x',
+        latency: Number.NaN,
+        status: 'Healthy'
+      },
       { id: 'd', name: 'd', owner: 'x', latency: 10, status: 'Healthy' }
     ]
     const asc = sortGridRows(rows, SAMPLE_COLUMNS, [{ columnId: 'latency', direction: 'asc' }])
@@ -77,7 +119,10 @@ describe('DataGrid pure helpers', () => {
   })
 
   it('builds variable-height row offsets with expanded rows and clamps scrollTop on shrink', () => {
-    const entries = Array.from({ length: 100 }, (_, i) => ({ row: i, id: `row-${i}` }))
+    const entries = Array.from({ length: 100 }, (_, i) => ({
+      row: i,
+      id: `row-${i}`
+    }))
     const expandedSet = new Set(['row-2', 'row-10'])
     const expandedHeights = new Map([['row-2', 90]])
     const offsets = buildRowOffsets(entries, 40, expandedSet, expandedHeights)
@@ -107,7 +152,10 @@ describe('DataGrid component', () => {
 
     render(<DataGrid rows={manyRows} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
     const grid = screen.getByRole('grid')
-    Object.defineProperty(grid, 'clientHeight', { value: 400, configurable: true })
+    Object.defineProperty(grid, 'clientHeight', {
+      value: 400,
+      configurable: true
+    })
 
     // Scroll deep to row ~800
     grid.scrollTop = 32000
@@ -124,7 +172,9 @@ describe('DataGrid component', () => {
   it('supports single-column and Shift+Click multi-column sorting', () => {
     render(<DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
 
-    const latencyHeader = screen.getByRole('button', { name: 'Sort by p99 (ms)' })
+    const latencyHeader = screen.getByRole('button', {
+      name: 'Sort by p99 (ms)'
+    })
     fireEvent.click(latencyHeader)
 
     const rowsAsc = screen.getAllByRole('row').slice(1)
@@ -165,7 +215,9 @@ describe('DataGrid component', () => {
     fireEvent.click(row3Cb, { shiftKey: true })
     expect(onSelect).toHaveBeenLastCalledWith(['r1', 'r2', 'r3'])
 
-    const selectAll = screen.getByRole('checkbox', { name: 'Select all visible rows' })
+    const selectAll = screen.getByRole('checkbox', {
+      name: 'Select all visible rows'
+    })
     expect(selectAll.getAttribute('aria-checked')).toBe('mixed')
 
     fireEvent.click(selectAll)
@@ -266,7 +318,9 @@ describe('DataGrid component', () => {
     const grid = screen.getByRole('grid')
     expect(grid.getAttribute('aria-rowcount')).toBe('5')
 
-    const expandButtons = screen.getAllByRole('button', { name: 'Expand row details' })
+    const expandButtons = screen.getAllByRole('button', {
+      name: 'Expand row details'
+    })
     const firstExpand = expandButtons[0]
     expect(firstExpand).toBeDefined()
     if (firstExpand) fireEvent.click(firstExpand)
@@ -314,7 +368,9 @@ describe('DataGrid component', () => {
       />
     )
 
-    const ownerResizer = screen.getByRole('separator', { name: 'Resize Owner column' })
+    const ownerResizer = screen.getByRole('separator', {
+      name: 'Resize Owner column'
+    })
     expect(ownerResizer.getAttribute('aria-valuenow')).toBe('140')
 
     // Keyboard resize: ArrowRight widens by 16px, Shift+ArrowLeft narrows by 48px
@@ -326,13 +382,20 @@ describe('DataGrid component', () => {
     expect(onWidths).toHaveBeenLastCalledWith({})
 
     // Right-pinned column places handle on leading edge and inverts delta
-    const statusResizer = screen.getByRole('separator', { name: 'Resize Status column' })
+    const statusResizer = screen.getByRole('separator', {
+      name: 'Resize Status column'
+    })
     expect(statusResizer.getAttribute('data-pin-side')).toBe('right')
     fireEvent.keyDown(statusResizer, { key: 'ArrowLeft' })
     expect(onWidths).toHaveBeenLastCalledWith({ status: 136 })
 
     // Pointer resize + Escape cancel restores initial widths
-    fireEvent.pointerDown(ownerResizer, { pointerId: 1, isPrimary: true, button: 0, clientX: 200 })
+    fireEvent.pointerDown(ownerResizer, {
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+      clientX: 200
+    })
     fireEvent.pointerMove(ownerResizer, {
       pointerId: 1,
       pointerType: 'mouse',
@@ -405,5 +468,98 @@ describe('DataGrid component', () => {
       </KumiProvider>
     )
     expect(gridRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+  })
+
+  it('filters rows via filterRow predicate alongside searchQuery and supports typed number and select inline editors', async () => {
+    const onCellCommit = vi.fn()
+    const editableColumns: readonly DataGridColumn<ServiceRow>[] = [
+      { id: 'name', header: 'Service', accessorKey: 'name', width: 160 },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorKey: 'status',
+        width: 140,
+        editable: true,
+        editKind: 'select',
+        editOptions: [
+          { value: 'Healthy', label: 'Healthy' },
+          { value: 'Degraded', label: 'Degraded' },
+          { value: 'Incident', label: 'Incident' }
+        ]
+      },
+      {
+        id: 'latency',
+        header: 'Latency',
+        accessorKey: 'latency',
+        numeric: true,
+        width: 120,
+        editable: true,
+        editKind: 'number'
+      }
+    ]
+
+    const { rerender } = render(
+      <KumiProvider>
+        <DataGrid
+          rows={SAMPLE_ROWS}
+          columns={editableColumns}
+          getRowId={(r) => r.id}
+          filterRow={(row) => row.status !== 'Incident'}
+          onCellCommit={onCellCommit}
+        />
+      </KumiProvider>
+    )
+
+    // filterRow excludes 'Incident' rows cleanly while keeping Healthy + Degraded visible
+    expect(screen.getByText('auth-api')).toBeTruthy()
+    expect(screen.getByText('billing-core')).toBeTruthy()
+    expect(screen.queryByText('vector-ingest')).toBeNull()
+
+    // Inline number editor
+    const latencyCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-column-id="latency"]'
+    )
+    expect(latencyCell).not.toBeNull()
+    if (latencyCell) {
+      fireEvent.doubleClick(latencyCell)
+    }
+    const numberInput = screen.getByLabelText('Edit Latency')
+    expect(numberInput.getAttribute('type')).toBe('number')
+    fireEvent.change(numberInput, { target: { value: '55' } })
+    fireEvent.keyDown(numberInput, { key: 'Enter' })
+    expect(onCellCommit).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'latency', '55')
+
+    // Inline select editor via SelectAdapter
+    const statusCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-column-id="status"]'
+    )
+    expect(statusCell).not.toBeNull()
+    if (statusCell) {
+      fireEvent.doubleClick(statusCell)
+    }
+    const selectTrigger = screen.getByRole('combobox', { name: 'Edit Status' })
+    fireEvent.click(selectTrigger)
+    const degradedOption = await screen.findByRole('option', {
+      name: 'Degraded'
+    })
+    fireEvent.pointerDown(degradedOption)
+    fireEvent.pointerUp(degradedOption)
+    fireEvent.click(degradedOption)
+    await waitFor(() => {
+      expect(onCellCommit).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'status', 'Degraded')
+    })
+
+    // When filterRow matches zero rows, empty state shows No matching rows
+    rerender(
+      <KumiProvider>
+        <DataGrid
+          rows={SAMPLE_ROWS}
+          columns={editableColumns}
+          getRowId={(r) => r.id}
+          filterRow={() => false}
+        />
+      </KumiProvider>
+    )
+    expect(screen.getByText('No matching rows')).toBeTruthy()
   })
 })

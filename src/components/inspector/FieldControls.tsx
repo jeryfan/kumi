@@ -4,6 +4,7 @@ import { AlertCircle, Braces, ChevronDown, Plus, Search, X } from 'lucide-react'
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -135,6 +136,61 @@ function TextControl({
   )
 }
 
+const CODE_INDENT = '  '
+
+function applyCodeTabIndent(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  outdent: boolean
+): {
+  readonly nextValue: string
+  readonly nextStart: number
+  readonly nextEnd: number
+} | null {
+  const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1
+  if (!outdent && selectionStart === selectionEnd) {
+    const nextValue = `${value.slice(0, selectionStart)}${CODE_INDENT}${value.slice(selectionEnd)}`
+    const nextCaret = selectionStart + CODE_INDENT.length
+    return { nextValue, nextStart: nextCaret, nextEnd: nextCaret }
+  }
+
+  const block = value.slice(lineStart, selectionEnd)
+  const lines = block.split('\n')
+
+  if (!outdent) {
+    const indented = lines.map((line) => `${CODE_INDENT}${line}`).join('\n')
+    const nextValue = `${value.slice(0, lineStart)}${indented}${value.slice(selectionEnd)}`
+    return {
+      nextValue,
+      nextStart: selectionStart + CODE_INDENT.length,
+      nextEnd: selectionEnd + lines.length * CODE_INDENT.length
+    }
+  }
+
+  let firstRemoved = 0
+  let totalRemoved = 0
+  const outdentedLines = lines.map((line, index) => {
+    let removed = 0
+    if (line.startsWith(CODE_INDENT)) {
+      removed = CODE_INDENT.length
+    } else if (line.startsWith('\t') || line.startsWith(' ')) {
+      removed = 1
+    }
+    if (index === 0) firstRemoved = removed
+    totalRemoved += removed
+    return removed > 0 ? line.slice(removed) : line
+  })
+  if (totalRemoved === 0) return null
+
+  const nextValue = `${value.slice(0, lineStart)}${outdentedLines.join('\n')}${value.slice(selectionEnd)}`
+  return {
+    nextValue,
+    nextStart: Math.max(lineStart, selectionStart - firstRemoved),
+    nextEnd: Math.max(lineStart, selectionEnd - totalRemoved)
+  }
+}
+
 function TextareaControl({
   controlId,
   describedBy,
@@ -150,8 +206,41 @@ function TextareaControl({
   onBlur
 }: FieldControlProps & { readonly isCode: boolean }): ReactNode {
   const textValue = typeof value === 'string' ? value : value === undefined ? '' : String(value)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const pendingSelectionRef = useRef<{
+    readonly start: number
+    readonly end: number
+  } | null>(null)
+
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current
+    const el = textareaRef.current
+    if (!pending || !el) return
+    pendingSelectionRef.current = null
+    el.setSelectionRange(pending.start, pending.end)
+  }, [textValue])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (!isCode || disabled || readOnly) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return
+
+    event.preventDefault()
+    const el = event.currentTarget
+    const start = el.selectionStart ?? textValue.length
+    const end = el.selectionEnd ?? start
+    const result = applyCodeTabIndent(textValue, start, end, event.shiftKey)
+    if (!result) return
+    pendingSelectionRef.current = {
+      start: result.nextStart,
+      end: result.nextEnd
+    }
+    onChange(result.nextValue)
+  }
+
   return (
     <textarea
+      ref={textareaRef}
       id={controlId}
       rows={field.rows ?? (isCode ? 4 : 3)}
       value={textValue}
@@ -163,6 +252,7 @@ function TextareaControl({
       aria-describedby={describedBy}
       onFocus={onFocus}
       onBlur={onBlur}
+      onKeyDown={isCode ? handleKeyDown : undefined}
       onChange={(event) => onChange(event.target.value)}
       className={
         cx(!unstyled && 'kumi-inspector-textarea', !unstyled && isCode && 'kumi-inspector-code') ||
@@ -918,7 +1008,10 @@ function VariablePickerPopover({
   const grouped = useMemo(() => {
     const map = new Map<
       string,
-      Array<{ readonly option: InspectorVariableOption; readonly flatIndex: number }>
+      Array<{
+        readonly option: InspectorVariableOption
+        readonly flatIndex: number
+      }>
     >()
     filtered.forEach((option, flatIndex) => {
       const groupName = option.group ?? 'Variables'
@@ -1290,7 +1383,7 @@ function TemplateControl({
             }
           />
           <span className={cx(!unstyled && 'kumi-inspector-template-hint') || undefined}>
-            Type /
+            {labels.templateSlashHint}
           </span>
         </div>
       ) : null}

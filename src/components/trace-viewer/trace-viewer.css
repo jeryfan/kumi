@@ -7,10 +7,22 @@
   }
 
   .kumi-trace {
-    --_kumi-trace-llm: #6d28d9;
-    --_kumi-trace-http: #0369a1;
-    --_kumi-trace-db: #0f766e;
-    --_kumi-trace-bar-fg: #ffffff;
+    --_kumi-trace-llm: var(
+      --kumi-trace-llm,
+      color-mix(in srgb, var(--kumi-info) 54%, var(--kumi-danger))
+    );
+    --_kumi-trace-tool: var(--kumi-trace-tool, var(--kumi-info));
+    --_kumi-trace-retrieval: var(--kumi-trace-retrieval, var(--kumi-success));
+    --_kumi-trace-guardrail: var(--kumi-trace-guardrail, var(--kumi-warning));
+    --_kumi-trace-http: var(
+      --kumi-trace-http,
+      color-mix(in srgb, var(--kumi-info) 70%, var(--kumi-ring))
+    );
+    --_kumi-trace-db: var(
+      --kumi-trace-db,
+      color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
+    );
+    --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -29,30 +41,74 @@
   .dark .kumi-trace,
   .kumi-trace[data-theme='dark'],
   .kumi-trace.dark {
-    --_kumi-trace-llm: #a78bfa;
-    --_kumi-trace-http: #38bdf8;
-    --_kumi-trace-db: #2dd4bf;
-    --_kumi-trace-bar-fg: #0b1120;
+    --_kumi-trace-llm: var(
+      --kumi-trace-llm,
+      color-mix(
+        in srgb,
+        color-mix(in srgb, var(--kumi-info) 54%, var(--kumi-danger)) 82%,
+        var(--kumi-fg)
+      )
+    );
+    --_kumi-trace-tool: var(--kumi-trace-tool, var(--kumi-info));
+    --_kumi-trace-retrieval: var(--kumi-trace-retrieval, var(--kumi-success));
+    --_kumi-trace-guardrail: var(--kumi-trace-guardrail, var(--kumi-warning));
+    --_kumi-trace-http: var(
+      --kumi-trace-http,
+      color-mix(in srgb, var(--kumi-info) 68%, var(--kumi-ring))
+    );
+    --_kumi-trace-db: var(
+      --kumi-trace-db,
+      color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
+    );
+    --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
   }
 
   [data-theme='dark'] [data-theme='light'] .kumi-trace,
   .dark [data-theme='light'] .kumi-trace,
   [data-theme='dark'] .kumi-trace[data-theme='light'],
   .dark .kumi-trace[data-theme='light'] {
-    --_kumi-trace-llm: #6d28d9;
-    --_kumi-trace-http: #0369a1;
-    --_kumi-trace-db: #0f766e;
-    --_kumi-trace-bar-fg: #ffffff;
+    --_kumi-trace-llm: var(
+      --kumi-trace-llm,
+      color-mix(in srgb, var(--kumi-info) 54%, var(--kumi-danger))
+    );
+    --_kumi-trace-tool: var(--kumi-trace-tool, var(--kumi-info));
+    --_kumi-trace-retrieval: var(--kumi-trace-retrieval, var(--kumi-success));
+    --_kumi-trace-guardrail: var(--kumi-trace-guardrail, var(--kumi-warning));
+    --_kumi-trace-http: var(
+      --kumi-trace-http,
+      color-mix(in srgb, var(--kumi-info) 70%, var(--kumi-ring))
+    );
+    --_kumi-trace-db: var(
+      --kumi-trace-db,
+      color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
+    );
+    --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-trace,
   [data-theme='light'] .dark .kumi-trace,
   [data-theme='light'] .kumi-trace[data-theme='dark'],
   [data-theme='light'] .kumi-trace.dark {
-    --_kumi-trace-llm: #a78bfa;
-    --_kumi-trace-http: #38bdf8;
-    --_kumi-trace-db: #2dd4bf;
-    --_kumi-trace-bar-fg: #0b1120;
+    --_kumi-trace-llm: var(
+      --kumi-trace-llm,
+      color-mix(
+        in srgb,
+        color-mix(in srgb, var(--kumi-info) 54%, var(--kumi-danger)) 82%,
+        var(--kumi-fg)
+      )
+    );
+    --_kumi-trace-tool: var(--kumi-trace-tool, var(--kumi-info));
+    --_kumi-trace-retrieval: var(--kumi-trace-retrieval, var(--kumi-success));
+    --_kumi-trace-guardrail: var(--kumi-trace-guardrail, var(--kumi-warning));
+    --_kumi-trace-http: var(
+      --kumi-trace-http,
+      color-mix(in srgb, var(--kumi-info) 68%, var(--kumi-ring))
+    );
+    --_kumi-trace-db: var(
+      --kumi-trace-db,
+      color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
+    );
+    --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
   }
 
   /* Toolbar */
@@ -352,15 +408,15 @@
   }
 
   .kumi-trace-minimap-bar[data-kind='tool'] {
-    background-color: var(--kumi-info);
+    background-color: var(--_kumi-trace-tool);
   }
 
   .kumi-trace-minimap-bar[data-kind='retrieval'] {
-    background-color: var(--kumi-success);
+    background-color: var(--_kumi-trace-retrieval);
   }
 
   .kumi-trace-minimap-bar[data-kind='guardrail'] {
-    background-color: var(--kumi-warning);
+    background-color: var(--_kumi-trace-guardrail);
   }
 
   .kumi-trace-minimap-bar[data-kind='http'] {
@@ -609,15 +665,15 @@
   }
 
   .kumi-trace-kind-dot[data-kind='tool'] {
-    background-color: var(--kumi-info);
+    background-color: var(--_kumi-trace-tool);
   }
 
   .kumi-trace-kind-dot[data-kind='retrieval'] {
-    background-color: var(--kumi-success);
+    background-color: var(--_kumi-trace-retrieval);
   }
 
   .kumi-trace-kind-dot[data-kind='guardrail'] {
-    background-color: var(--kumi-warning);
+    background-color: var(--_kumi-trace-guardrail);
   }
 
   .kumi-trace-kind-dot[data-kind='http'] {
@@ -713,15 +769,15 @@
   }
 
   .kumi-trace-bar[data-kind='tool'] {
-    background-color: var(--kumi-info);
+    background-color: var(--_kumi-trace-tool);
   }
 
   .kumi-trace-bar[data-kind='retrieval'] {
-    background-color: var(--kumi-success);
+    background-color: var(--_kumi-trace-retrieval);
   }
 
   .kumi-trace-bar[data-kind='guardrail'] {
-    background-color: var(--kumi-warning);
+    background-color: var(--_kumi-trace-guardrail);
   }
 
   .kumi-trace-bar[data-kind='http'] {
@@ -861,15 +917,23 @@
   }
 
   .kumi-trace-kind-badge[data-kind='tool'] {
-    border-color: color-mix(in srgb, var(--kumi-info) 45%, var(--kumi-border));
+    border-color: color-mix(in srgb, var(--_kumi-trace-tool) 45%, var(--kumi-border));
   }
 
   .kumi-trace-kind-badge[data-kind='retrieval'] {
-    border-color: color-mix(in srgb, var(--kumi-success) 45%, var(--kumi-border));
+    border-color: color-mix(in srgb, var(--_kumi-trace-retrieval) 45%, var(--kumi-border));
   }
 
   .kumi-trace-kind-badge[data-kind='guardrail'] {
-    border-color: color-mix(in srgb, var(--kumi-warning) 45%, var(--kumi-border));
+    border-color: color-mix(in srgb, var(--_kumi-trace-guardrail) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-kind-badge[data-kind='http'] {
+    border-color: color-mix(in srgb, var(--_kumi-trace-http) 45%, var(--kumi-border));
+  }
+
+  .kumi-trace-kind-badge[data-kind='db'] {
+    border-color: color-mix(in srgb, var(--_kumi-trace-db) 45%, var(--kumi-border));
   }
 
   .kumi-trace-detail-name {

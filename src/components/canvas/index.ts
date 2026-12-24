@@ -6,13 +6,17 @@ export {
   pickCollaboratorColor
 } from './collaboration.js'
 export { createCanvasController, validateCanvasConnection } from './controller.js'
-export { computeAutoLayoutPositions } from './layout.js'
+export { computeAutoLayout, computeAutoLayoutPositions } from './layout.js'
 export { createCanvasRegistry } from './registry.js'
 export { DEFAULT_CANVAS_LABELS } from './types.js'
 export { VariableInspector } from './VariableInspector.js'
 export { WorkflowChecklist } from './WorkflowChecklist.js'
 export {
   DEFAULT_CONDITION_OPERATORS,
+  DEFAULT_WORKFLOW_CONDITION_BUILDER_LABELS,
+  DEFAULT_WORKFLOW_KEY_VALUE_EDITOR_LABELS,
+  getOperatorsForVariableType,
+  normalizeConditionOperator,
   WorkflowConditionBuilder,
   WorkflowKeyValueEditor
 } from './WorkflowConditionBuilder.js'
@@ -35,8 +39,17 @@ export {
   WorkflowToggleRow,
   WorkflowVariableSelect
 } from './WorkflowNodeDrawer.js'
-export { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
+export {
+  DEFAULT_WORKFLOW_MODEL_PICKER_LABELS,
+  DEFAULT_WORKFLOW_PROMPT_EDITOR_LABELS,
+  WorkflowModelPicker,
+  WorkflowPromptEditor
+} from './WorkflowPromptEditor.js'
 export { WorkflowRunPanel } from './WorkflowRunPanel.js'
+export {
+  DEFAULT_WORKFLOW_TEMPLATE_EDITOR_LABELS,
+  WorkflowTemplateEditor
+} from './WorkflowTemplateEditor.js'
 export {
   DEFAULT_VARIABLE_INSPECTOR_LABELS,
   DEFAULT_WORKFLOW_CHECKLIST_LABELS,
@@ -52,6 +65,7 @@ export type {
   CanvasSyncPresencePayload,
   CanvasSyncTransport
 } from './collaboration.js'
+export type { CanvasAutoLayoutResult } from './layout.js'
 export type {
   CanvasAddNodeInput,
   CanvasBaseProps,
@@ -62,6 +76,7 @@ export type {
   CanvasControllerDrivenProps,
   CanvasControllerOptions,
   CanvasControlsLayout,
+  CanvasDropConnectContext,
   CanvasEdge,
   CanvasEdgeStatus,
   CanvasEdgeStyle,
@@ -103,10 +118,14 @@ export type {
 } from './types.js'
 export type {
   WorkflowConditionBranch,
+  WorkflowConditionBuilderLabels,
   WorkflowConditionBuilderProps,
+  WorkflowConditionBuilderSlot,
   WorkflowConditionItem,
   WorkflowConditionOperatorOption,
+  WorkflowKeyValueEditorLabels,
   WorkflowKeyValueEditorProps,
+  WorkflowKeyValueEditorSlot,
   WorkflowKeyValueEntry
 } from './WorkflowConditionBuilder.js'
 export type {
@@ -123,13 +142,24 @@ export type {
   WorkflowVariableSelectProps
 } from './WorkflowNodeDrawer.js'
 export type {
+  WorkflowModelCapability,
   WorkflowModelOption,
   WorkflowModelParameters,
+  WorkflowModelPickerLabels,
   WorkflowModelPickerProps,
+  WorkflowModelPickerSlot,
+  WorkflowPromptEditorLabels,
   WorkflowPromptEditorProps,
+  WorkflowPromptEditorSlot,
   WorkflowPromptMessage,
   WorkflowPromptRole
 } from './WorkflowPromptEditor.js'
+export type {
+  WorkflowTemplateEditorHandle,
+  WorkflowTemplateEditorLabels,
+  WorkflowTemplateEditorProps,
+  WorkflowTemplateEditorSlot
+} from './WorkflowTemplateEditor.js'
 export type {
   ResolveUpstreamVariablesOptions,
   ValidateWorkflowGraphOptions,
@@ -145,6 +175,7 @@ export type {
   WorkflowEnvValueType,
   WorkflowEnvVariable,
   WorkflowNodeOutputSchema,
+  WorkflowPanelAppearance,
   WorkflowRunInputField,
   WorkflowRunInputOption,
   WorkflowRunMode,
@@ -155,6 +186,7 @@ export type {
   WorkflowRunStatus,
   WorkflowRunStep,
   WorkflowRunTab,
+  WorkflowTraceStepFilter,
   WorkflowValidationIssue,
   WorkflowValidationRule,
   WorkflowValidationRuleContext,

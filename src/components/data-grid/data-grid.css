@@ -678,6 +678,23 @@
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 20%, transparent);
   }
 
+  .kumi-grid-edit-select-wrap {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: calc(100% - 4px);
+    min-width: 0;
+  }
+
+  .kumi-grid-edit-select {
+    width: 100%;
+    min-height: 24px;
+    height: 100%;
+    border-color: var(--kumi-ring);
+    border-radius: 4px;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 20%, transparent);
+  }
+
   /* System Columns: Checkbox & Expand Chevron */
   .kumi-grid-sys-cell {
     justify-content: center;

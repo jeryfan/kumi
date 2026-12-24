@@ -6,6 +6,15 @@ export type DataGridAlign = 'start' | 'center' | 'end'
 export type DataGridPinSide = 'left' | 'right' | false
 export type DataGridSelectionMode = 'none' | 'single' | 'multiple'
 export type DataGridDensity = 'comfortable' | 'compact'
+export type DataGridEditKind = 'text' | 'number' | 'select'
+
+export interface DataGridEditOption {
+  readonly value: string
+  readonly label: string
+  readonly description?: string
+  readonly badge?: string
+  readonly disabled?: boolean
+}
 
 export interface DataGridSortItem {
   readonly columnId: string
@@ -40,6 +49,8 @@ export interface DataGridColumn<TRow> {
   readonly pinned?: DataGridPinSide
   readonly hideable?: boolean
   readonly editable?: boolean
+  readonly editKind?: DataGridEditKind
+  readonly editOptions?: readonly DataGridEditOption[]
   readonly editValue?: (row: TRow) => string
   readonly formatFilterValue?: (row: TRow) => string
   readonly numeric?: boolean
@@ -130,6 +141,8 @@ export interface DataGridProps<TRow> extends Omit<
   readonly searchQuery?: string
   readonly defaultSearchQuery?: string
   readonly onSearchQueryChange?: (query: string) => void
+  /** Optional host filter predicate evaluated alongside searchQuery. */
+  readonly filterRow?: (row: TRow) => boolean
   readonly columnWidths?: Readonly<Record<string, number>>
   readonly defaultColumnWidths?: Readonly<Record<string, number>>
   readonly onColumnWidthsChange?: (widths: Readonly<Record<string, number>>) => void

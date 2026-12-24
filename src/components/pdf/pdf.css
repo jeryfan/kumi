@@ -73,14 +73,14 @@
   }
 
   .kumi-pdf-text-layer mark {
-    background-color: rgb(250 204 21 / 42%);
+    background-color: color-mix(in srgb, var(--kumi-warning) 36%, transparent);
     color: transparent;
     border-radius: 2px;
   }
 
   .kumi-pdf-text-layer mark[data-active] {
-    background-color: rgb(249 115 22 / 58%);
-    box-shadow: 0 0 0 1.5px rgb(249 115 22 / 85%);
+    background-color: color-mix(in srgb, var(--kumi-warning) 56%, transparent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--kumi-warning) 85%, transparent);
   }
 
   .kumi-pdf-rail {

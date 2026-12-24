@@ -6,6 +6,8 @@ export type {
   DataGridCellContext,
   DataGridColumn,
   DataGridDensity,
+  DataGridEditKind,
+  DataGridEditOption,
   DataGridLabels,
   DataGridPinSide,
   DataGridProps,

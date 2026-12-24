@@ -4,6 +4,7 @@ import {
   useCallback,
   useMemo,
   useRef,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
@@ -51,6 +52,16 @@ export const CanvasMinimap = memo(function CanvasMinimap({
   const dragSceneBoundsRef = useRef<CanvasRect | null>(null)
 
   const selectedSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds])
+
+  const orderedNodes = useMemo(
+    () =>
+      nodes.toSorted((a, b) => {
+        const aScore = a.variant === 'container' ? 0 : 1
+        const bScore = b.variant === 'container' ? 0 : 1
+        return aScore - bScore
+      }),
+    [nodes]
+  )
 
   const viewWorldRect = useMemo<CanvasRect>(() => {
     const safeZoom = Math.max(0.05, viewport.zoom)
@@ -179,6 +190,35 @@ export const CanvasMinimap = memo(function CanvasMinimap({
         onPointerCancel={releaseDrag}
         onLostPointerCapture={releaseDrag}
       >
+        {/* Minimap container frames (behind edges and cards) */}
+        {orderedNodes.map((node) => {
+          if (node.variant !== 'container') return null
+          const rect = nodeRectMap.get(node.id)
+          if (!rect) return null
+          const isSelected = selectedSet.has(node.id)
+          let nodeStyle: CSSProperties | undefined
+          if (node.accentColor) {
+            // Why: Custom CSS variable threads host node accentColor cleanly into minimap SVG fill/stroke.
+            nodeStyle = { '--_kumi-minimap-accent': node.accentColor } as CSSProperties
+          }
+          return (
+            <rect
+              key={node.id}
+              x={rect.x}
+              y={rect.y}
+              width={rect.width}
+              height={rect.height}
+              rx={20}
+              style={nodeStyle}
+              data-variant="container"
+              data-selected={isSelected ? '' : undefined}
+              data-status={node.status ?? 'idle'}
+              data-tone={node.tone ?? 'neutral'}
+              className={cx(!unstyled && 'kumi-canvas-minimap-node') || undefined}
+            />
+          )
+        })}
+
         {/* Minimap edges */}
         {edges.map((edge) => {
           const s = nodeRectMap.get(edge.source)
@@ -187,33 +227,57 @@ export const CanvasMinimap = memo(function CanvasMinimap({
           return (
             <line
               key={edge.id}
-              x1={s.x + s.width / 2}
+              x1={s.x + s.width}
               y1={s.y + s.height / 2}
-              x2={t.x + t.width / 2}
+              x2={t.x}
               y2={t.y + t.height / 2}
               className={cx(!unstyled && 'kumi-canvas-minimap-edge') || undefined}
             />
           )
         })}
 
-        {/* Minimap nodes */}
-        {nodes.map((node) => {
+        {/* Minimap nodes with colored accents */}
+        {orderedNodes.map((node) => {
+          if (node.variant === 'container') return null
           const rect = nodeRectMap.get(node.id)
           if (!rect) return null
           const isSelected = selectedSet.has(node.id)
+          const hasAccent = Boolean(node.accentColor)
+          let nodeStyle: CSSProperties | undefined
+          if (node.accentColor) {
+            // Why: Custom CSS variable threads host node accentColor cleanly into minimap SVG fill/stroke.
+            nodeStyle = { '--_kumi-minimap-accent': node.accentColor } as CSSProperties
+          }
+          const accentBarWidth = Math.min(28, Math.max(14, rect.width * 0.14))
           return (
-            <rect
-              key={node.id}
-              x={rect.x}
-              y={rect.y}
-              width={rect.width}
-              height={rect.height}
-              rx={16}
-              data-selected={isSelected ? '' : undefined}
-              data-status={node.status ?? 'idle'}
-              data-tone={node.tone ?? 'neutral'}
-              className={cx(!unstyled && 'kumi-canvas-minimap-node') || undefined}
-            />
+            <g key={node.id} style={nodeStyle}>
+              <rect
+                x={rect.x}
+                y={rect.y}
+                width={rect.width}
+                height={rect.height}
+                rx={16}
+                data-variant={node.variant ?? 'default'}
+                data-has-accent={hasAccent ? '' : undefined}
+                data-selected={isSelected ? '' : undefined}
+                data-status={node.status ?? 'idle'}
+                data-tone={node.tone ?? 'neutral'}
+                className={cx(!unstyled && 'kumi-canvas-minimap-node') || undefined}
+              />
+              {node.variant !== 'note' ? (
+                <rect
+                  x={rect.x + 12}
+                  y={rect.y + 16}
+                  width={accentBarWidth}
+                  height={Math.max(18, rect.height - 32)}
+                  rx={6}
+                  data-has-accent={hasAccent ? '' : undefined}
+                  data-tone={node.tone ?? 'neutral'}
+                  data-status={node.status ?? 'idle'}
+                  className={cx(!unstyled && 'kumi-canvas-minimap-node-accent') || undefined}
+                />
+              ) : null}
+            </g>
           )
         })}
 

@@ -35,7 +35,8 @@ export const DEFAULT_INSPECTOR_LABELS: InspectorLabels = {
   searchVariables: 'Search variables…',
   noVariables: 'No upstream variables available.',
   clearVariable: 'Clear variable',
-  unresolvedVariable: 'Unresolved variable'
+  unresolvedVariable: 'Unresolved variable',
+  templateSlashHint: 'Type /'
 }
 
 export const DEFAULT_COLOR_SWATCHES: readonly string[] = [
@@ -195,7 +196,11 @@ export function getStepDecimals(step: number): number {
 
 export function clampInspectorNumber(
   raw: number,
-  options: { readonly min?: number; readonly max?: number; readonly step?: number }
+  options: {
+    readonly min?: number
+    readonly max?: number
+    readonly step?: number
+  }
 ): number {
   let next = Number.isFinite(raw) ? raw : 0
   if (options.min !== undefined && Number.isFinite(options.min)) {

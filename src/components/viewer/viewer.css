@@ -24,6 +24,7 @@
 
   .kumi-viewer {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -341,7 +342,7 @@
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
-    z-index: 22;
+    z-index: calc(var(--kumi-z-panel) - 1);
     width: 28px;
     display: flex;
     align-items: center;
@@ -412,7 +413,7 @@
     position: absolute;
     inset-block: 8px;
     inset-inline-start: 8px;
-    z-index: 24;
+    z-index: var(--kumi-z-panel);
     width: var(--kumi-viewer-rail-width, 166px);
     max-width: calc(100% - 20px);
     border: 1px solid var(--kumi-border-strong);
@@ -1255,7 +1256,7 @@
 
   .kumi-find-mark[data-active] {
     background-color: var(--kumi-warning);
-    color: #111317;
+    color: var(--kumi-accent-fg);
   }
 
   .kumi-image-viewer {

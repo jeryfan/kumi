@@ -28,6 +28,11 @@ export interface KanbanColumnData {
   readonly description?: string
 }
 
+export interface KanbanSubtasks {
+  readonly completed: number
+  readonly total: number
+}
+
 export interface KanbanCardData<TData = unknown> {
   readonly id: string
   readonly columnId: string
@@ -40,6 +45,8 @@ export interface KanbanCardData<TData = unknown> {
   readonly assignee?: string
   readonly dueDate?: string
   readonly overdue?: boolean
+  readonly subtasks?: KanbanSubtasks
+  readonly commentCount?: number
   readonly disabled?: boolean
   readonly data?: TData
 }
@@ -130,6 +137,8 @@ export interface KanbanLabels {
   readonly moveUp: string
   readonly moveDown: string
   readonly deleteCard: string
+  readonly subtasksProgress: (completed: number, total: number) => string
+  readonly commentsCount: (count: number) => string
   readonly priorityLabels: Readonly<Record<KanbanPriority, string>>
   readonly movedAnnouncement: (
     cardTitle: string,
@@ -164,6 +173,8 @@ export const DEFAULT_KANBAN_LABELS: KanbanLabels = {
   moveUp: 'Move up',
   moveDown: 'Move down',
   deleteCard: 'Delete card',
+  subtasksProgress: (completed, total) => `${completed} of ${total} subtasks completed`,
+  commentsCount: (count) => `${count} ${count === 1 ? 'comment' : 'comments'}`,
   priorityLabels: {
     urgent: 'Urgent',
     high: 'High',
@@ -203,6 +214,7 @@ export interface KanbanBoardProps<TData = unknown> extends Omit<
   readonly onCardClick?: (card: KanbanCardData<TData>) => void
   readonly renderCard?: (card: KanbanCardData<TData>, context: KanbanCardRenderContext) => ReactNode
   readonly renderCardFooter?: (card: KanbanCardData<TData>) => ReactNode
+  readonly renderColumnHeaderActions?: (column: KanbanColumnData) => ReactNode
   readonly getCardMenuItems?: (card: KanbanCardData<TData>) => readonly KanbanMenuItem[]
   /** Show top toolbar containing search and custom start/end slots. Defaults to true. */
   readonly toolbar?: boolean

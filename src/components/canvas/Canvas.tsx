@@ -13,17 +13,20 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { ContextMenuAdapter, type AdapterMenuItem } from '../../adapters/index.js'
+import { ContextMenuAdapter, PortalAdapter, type AdapterMenuItem } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, mergeRefs } from '../../utils/index.js'
 import { CanvasControls } from './CanvasControls.js'
 import { CanvasEdges, type DraftWireState } from './CanvasEdges.js'
 import { CanvasMinimap } from './CanvasMinimap.js'
 import { CanvasNodeCard } from './CanvasNodeCard.js'
+import { CanvasNodePickerPanel } from './CanvasNodePicker.js'
 import { createCanvasController, validateCanvasConnection } from './controller.js'
 import {
   computeAlignmentSnap,
   computeFitViewport,
+  CONTAINER_HEADER_HEIGHT,
+  CONTAINER_PADDING,
   DEFAULT_GRID_SIZE,
   DEFAULT_MAX_ZOOM,
   DEFAULT_MIN_ZOOM,
@@ -64,7 +67,21 @@ const EMPTY_NODES: readonly CanvasNode[] = []
 const EMPTY_EDGES: readonly CanvasEdge[] = []
 const WHEEL_LINE_PX = 16
 const WHEEL_PAGE_PX = 240
-const ZOOM_STEP = 0.15
+const ZOOM_STOPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const
+
+interface WireDropPickerState {
+  readonly fromNodeId: string
+  readonly fromPortId: string
+  readonly fromKind: 'input' | 'output'
+  readonly worldPoint: CanvasPoint
+  readonly clientPoint: CanvasPoint
+}
+
+interface ClipboardSnapshot {
+  readonly nodes: readonly CanvasNode[]
+  readonly edges: readonly CanvasEdge[]
+  pasteCount: number
+}
 
 type ActiveGesture =
   | {
@@ -110,6 +127,8 @@ type ActiveGesture =
       readonly fromNodeId: string
       readonly fromPortId: string
       readonly fromKind: 'input' | 'output'
+      readonly startClientX: number
+      readonly startClientY: number
     }
 
 export function Canvas(props: CanvasProps): ReactNode {
@@ -121,6 +140,8 @@ export function Canvas(props: CanvasProps): ReactNode {
     renderNodeHeaderActions,
     renderNodeFloatingToolbar,
     onRunNode,
+    onAddChildNode,
+    onDropConnectNew,
     onChangeNodeType,
     enableNotes = true,
     highlightedNodeIds,
@@ -454,9 +475,32 @@ export function Canvas(props: CanvasProps): ReactNode {
     readonly portId: string
     readonly kind: 'input' | 'output'
   } | null>(null)
+  const [wireDropPicker, setWireDropPicker] = useState<WireDropPickerState | null>(null)
+  const wireDropPickerRef = useRef<HTMLDivElement | null>(null)
+  const clipboardRef = useRef<ClipboardSnapshot | null>(null)
   const contextWorldPointRef = useRef<CanvasPoint>({ x: 160, y: 120 })
   const arrowNudgeTimerRef = useRef<number | null>(null)
   const arrowNudgeActiveRef = useRef(false)
+
+  useEffect(() => {
+    if (!wireDropPicker) return
+    const handleDocPointerDown = (event: PointerEvent): void => {
+      const target = event.target instanceof Node ? event.target : null
+      if (target && wireDropPickerRef.current?.contains(target)) return
+      setWireDropPicker(null)
+    }
+    const handleDocKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setWireDropPicker(null)
+      }
+    }
+    document.addEventListener('pointerdown', handleDocPointerDown, true)
+    document.addEventListener('keydown', handleDocKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handleDocPointerDown, true)
+      document.removeEventListener('keydown', handleDocKeyDown)
+    }
+  }, [wireDropPicker])
 
   const updateDraftWire = useCallback((next: DraftWireState | null) => {
     draftWireRef.current = next
@@ -985,11 +1029,16 @@ export function Canvas(props: CanvasProps): ReactNode {
         return
       }
 
-      const nextSelected = activeController.getSnapshot().selectedNodeIds
-      const dragIds = nextSelected.includes(node.id) ? nextSelected : [node.id]
+      const liveSnap = activeController.getSnapshot()
+      const nextSelected = liveSnap.selectedNodeIds
+      const baseDragIds = nextSelected.includes(node.id) ? nextSelected : [node.id]
+      const expandedDragIds = new Set<string>(baseDragIds)
+      for (const descId of collectCanvasDescendants(liveSnap.nodes, baseDragIds)) {
+        expandedDragIds.add(descId)
+      }
       const startPositions: Record<string, CanvasPoint> = {}
-      for (const n of activeController.getSnapshot().nodes) {
-        if (dragIds.includes(n.id) && !n.locked) {
+      for (const n of liveSnap.nodes) {
+        if (expandedDragIds.has(n.id) && !n.locked) {
           startPositions[n.id] = { x: n.position.x, y: n.position.y }
         }
       }
@@ -1044,6 +1093,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     ) => {
       if (event.button !== 0 || readOnly || gestureRef.current !== null) return
       flushArrowNudge()
+      setWireDropPicker(null)
       event.preventDefault()
       const originPos = getPortWorldPosition(
         node,
@@ -1062,7 +1112,9 @@ export function Canvas(props: CanvasProps): ReactNode {
         pointerId: event.pointerId,
         fromNodeId: node.id,
         fromPortId: port.id,
-        fromKind: kind
+        fromKind: kind,
+        startClientX: event.clientX,
+        startClientY: event.clientY
       }
       setWireOrigin({ nodeId: node.id, portId: port.id, kind })
       updateDraftWire({
@@ -1285,20 +1337,21 @@ export function Canvas(props: CanvasProps): ReactNode {
       activeController.commitTransaction()
     } else if (g.kind === 'wire') {
       let target = draftWireRef.current?.snappedTarget ?? null
-      if (!target) {
-        const viewportEl = viewportRef.current
-        if (viewportEl) {
-          const rect = viewportEl.getBoundingClientRect()
-          const cursorWorld = screenToWorld(
-            { x: event.clientX, y: event.clientY },
-            rect,
-            snapshotRef.current.viewport
-          )
+      const viewportEl = viewportRef.current
+      let dropWorldPoint: CanvasPoint | null = null
+      if (viewportEl) {
+        const rect = viewportEl.getBoundingClientRect()
+        dropWorldPoint = screenToWorld(
+          { x: event.clientX, y: event.clientY },
+          rect,
+          snapshotRef.current.viewport
+        )
+        if (!target) {
           const freshSnapped = findSnappedWireTarget(
             g.fromNodeId,
             g.fromPortId,
             g.fromKind,
-            cursorWorld
+            dropWorldPoint
           )
           if (freshSnapped) {
             target = { nodeId: freshSnapped.nodeId, portId: freshSnapped.portId }
@@ -1329,6 +1382,35 @@ export function Canvas(props: CanvasProps): ReactNode {
           const created = activeController.connect(connection)
           if (created) {
             onConnectCallback?.(connection)
+          }
+        }
+      } else if (dropWorldPoint) {
+        const dragDist = Math.hypot(event.clientX - g.startClientX, event.clientY - g.startClientY)
+        if (dragDist >= 8) {
+          if (onDropConnectNew) {
+            onDropConnectNew({
+              fromNodeId: g.fromNodeId,
+              fromPortId: g.fromPortId,
+              fromKind: g.fromKind,
+              worldPoint: {
+                x: Math.round(dropWorldPoint.x),
+                y: Math.round(dropWorldPoint.y)
+              }
+            })
+          } else if (!readOnly && catalog.length > 0) {
+            setWireDropPicker({
+              fromNodeId: g.fromNodeId,
+              fromPortId: g.fromPortId,
+              fromKind: g.fromKind,
+              worldPoint: {
+                x: Math.round(dropWorldPoint.x),
+                y: Math.round(dropWorldPoint.y)
+              },
+              clientPoint: {
+                x: event.clientX,
+                y: event.clientY
+              }
+            })
           }
         }
       }
@@ -1386,6 +1468,11 @@ export function Canvas(props: CanvasProps): ReactNode {
 
     if (event.key === 'Escape') {
       flushArrowNudge()
+      if (wireDropPicker !== null) {
+        event.preventDefault()
+        setWireDropPicker(null)
+        return
+      }
       if (gestureRef.current !== null) {
         event.preventDefault()
         cancelActiveGesture(true)
@@ -1418,12 +1505,12 @@ export function Canvas(props: CanvasProps): ReactNode {
 
     if (event.key === '+' || event.key === '=') {
       event.preventDefault()
-      handleZoomAtCenter(snapshotRef.current.viewport.zoom + ZOOM_STEP)
+      handleZoomAtCenter(stepZoomStop(snapshotRef.current.viewport.zoom, 1, minZoom, maxZoom))
       return
     }
     if (event.key === '-') {
       event.preventDefault()
-      handleZoomAtCenter(snapshotRef.current.viewport.zoom - ZOOM_STEP)
+      handleZoomAtCenter(stepZoomStop(snapshotRef.current.viewport.zoom, -1, minZoom, maxZoom))
       return
     }
 
@@ -1433,7 +1520,103 @@ export function Canvas(props: CanvasProps): ReactNode {
       return
     }
 
+    if (mod && key === 'c') {
+      const liveSnap = activeController.getSnapshot()
+      if (liveSnap.selectedNodeIds.length > 0) {
+        event.preventDefault()
+        const copySet = new Set<string>(liveSnap.selectedNodeIds)
+        for (const descId of collectCanvasDescendants(liveSnap.nodes, liveSnap.selectedNodeIds)) {
+          copySet.add(descId)
+        }
+        const copiedNodes = liveSnap.nodes.filter((n) => copySet.has(n.id))
+        const copiedEdges = liveSnap.edges.filter(
+          (e) => copySet.has(e.source) && copySet.has(e.target)
+        )
+        clipboardRef.current = {
+          nodes: copiedNodes,
+          edges: copiedEdges,
+          pasteCount: 0
+        }
+      }
+      return
+    }
+
     if (readOnly) return
+
+    if (mod && key === 'v') {
+      const clip = clipboardRef.current
+      if (clip && clip.nodes.length > 0) {
+        event.preventDefault()
+        flushArrowNudge()
+        clip.pasteCount += 1
+        const offsetX = 36 * clip.pasteCount
+        const offsetY = 36 * clip.pasteCount
+        // Order parents before children so newly created container IDs resolve before child addNode calls.
+        const sortedClipNodes = sortNodesByContainerDepth(clip.nodes)
+        const idMap = new Map<string, string>()
+        const pastedIds: string[] = []
+        activeController.beginTransaction()
+        for (const orig of sortedClipNodes) {
+          const mappedParent = orig.parentId
+            ? (idMap.get(orig.parentId) ?? orig.parentId)
+            : undefined
+          const created = activeController.addNode({
+            type: orig.type,
+            variant: orig.variant,
+            parentId: mappedParent,
+            noteColor: orig.noteColor,
+            title: orig.title,
+            subtitle: orig.subtitle,
+            description: orig.description,
+            position: {
+              x: orig.position.x + offsetX,
+              y: orig.position.y + offsetY
+            },
+            width: orig.width,
+            height: orig.height,
+            minWidth: orig.minWidth,
+            minHeight: orig.minHeight,
+            resizable: orig.resizable,
+            collapsible: orig.collapsible,
+            collapsed: orig.collapsed,
+            locked: false,
+            tone: orig.tone,
+            accentColor: orig.accentColor,
+            icon: orig.icon,
+            inputs: orig.inputs,
+            outputs: orig.outputs,
+            outputsSchema: orig.outputsSchema,
+            scopedVariables: orig.scopedVariables,
+            data: cloneClipboardData(orig.data)
+          })
+          idMap.set(orig.id, created.id)
+          pastedIds.push(created.id)
+        }
+        for (const edge of clip.edges) {
+          const nextSource = idMap.get(edge.source)
+          const nextTarget = idMap.get(edge.target)
+          if (nextSource && nextTarget) {
+            activeController.connect(
+              {
+                source: nextSource,
+                sourcePort: edge.sourcePort,
+                target: nextTarget,
+                targetPort: edge.targetPort
+              },
+              {
+                label: edge.label,
+                animated: edge.animated
+              }
+            )
+          }
+        }
+        if (pastedIds.length > 0) {
+          activeController.selectNodes(pastedIds, 'replace')
+        }
+        activeController.commitTransaction()
+      }
+      return
+    }
 
     if (mod && key === 'z') {
       event.preventDefault()
@@ -1532,9 +1715,14 @@ export function Canvas(props: CanvasProps): ReactNode {
         y: Math.round((size.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
       }
       const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
+      const parentContainer =
+        worldPosition && item.variant !== 'container' && item.variant !== 'note'
+          ? findContainerAtWorldPoint(snap.nodes, worldPosition, measuredSizesRef.current)
+          : null
       activeController.addNode({
         type: item.type,
         variant: item.variant,
+        parentId: parentContainer?.id,
         noteColor: item.noteColor,
         title: item.label,
         subtitle: item.category,
@@ -1549,6 +1737,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         inputs: item.inputs,
         outputs: item.outputs,
         outputsSchema: item.outputsSchema,
+        scopedVariables: item.scopedVariables,
         data: item.createData ? item.createData() : {}
       })
       queueMicrotask(() => {
@@ -1886,12 +2075,121 @@ export function Canvas(props: CanvasProps): ReactNode {
   }, [activeController, flushArrowNudge])
 
   const handleZoomIn = useCallback(() => {
-    handleZoomAtCenter(snapshotRef.current.viewport.zoom + ZOOM_STEP)
-  }, [handleZoomAtCenter])
+    handleZoomAtCenter(stepZoomStop(snapshotRef.current.viewport.zoom, 1, minZoom, maxZoom))
+  }, [handleZoomAtCenter, minZoom, maxZoom])
 
   const handleZoomOut = useCallback(() => {
-    handleZoomAtCenter(snapshotRef.current.viewport.zoom - ZOOM_STEP)
-  }, [handleZoomAtCenter])
+    handleZoomAtCenter(stepZoomStop(snapshotRef.current.viewport.zoom, -1, minZoom, maxZoom))
+  }, [handleZoomAtCenter, minZoom, maxZoom])
+
+  const handleAddCatalogChildNode = useCallback(
+    (containerNode: CanvasNode, item: CanvasNodeCatalogItem) => {
+      if (readOnly) return
+      flushArrowNudge()
+      const existingChildren = snapshotRef.current.nodes.filter(
+        (n) => n.parentId === containerNode.id
+      )
+      const col = existingChildren.length % 2
+      const row = Math.floor(existingChildren.length / 2)
+      const targetPos: CanvasPoint = {
+        x: Math.round(containerNode.position.x + CONTAINER_PADDING + col * 268),
+        y: Math.round(
+          containerNode.position.y + CONTAINER_HEADER_HEIGHT + CONTAINER_PADDING + row * 144
+        )
+      }
+      const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
+      activeController.addNode({
+        type: item.type,
+        variant: item.variant,
+        parentId: containerNode.id,
+        noteColor: item.noteColor,
+        title: item.label,
+        subtitle: item.category,
+        position: pos,
+        width: item.defaultWidth,
+        height: item.defaultHeight,
+        resizable: item.resizable,
+        collapsible: item.collapsible,
+        tone: item.tone,
+        accentColor: item.accentColor,
+        icon: item.icon,
+        inputs: item.inputs,
+        outputs: item.outputs,
+        outputsSchema: item.outputsSchema,
+        scopedVariables: item.scopedVariables,
+        data: item.createData ? item.createData() : {}
+      })
+    },
+    [readOnly, flushArrowNudge, snapToGrid, gridSize, activeController]
+  )
+
+  const handleSelectWireDropNode = useCallback(
+    (item: CanvasNodeCatalogItem) => {
+      if (!wireDropPicker || readOnly) return
+      flushArrowNudge()
+      const { fromNodeId, fromPortId, fromKind, worldPoint } = wireDropPicker
+      const w = item.defaultWidth ?? DEFAULT_NODE_WIDTH
+      const targetPos: CanvasPoint =
+        fromKind === 'output'
+          ? { x: Math.round(worldPoint.x), y: Math.round(worldPoint.y - 24) }
+          : { x: Math.round(worldPoint.x - w), y: Math.round(worldPoint.y - 24) }
+      const snap = snapshotRef.current
+      const containerAtDrop = findContainerAtWorldPoint(
+        snap.nodes,
+        worldPoint,
+        measuredSizesRef.current
+      )
+      const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
+      const nodeInput = {
+        type: item.type,
+        variant: item.variant,
+        parentId: containerAtDrop?.id,
+        noteColor: item.noteColor,
+        title: item.label,
+        subtitle: item.category,
+        position: targetPos,
+        width: item.defaultWidth,
+        height: item.defaultHeight,
+        resizable: item.resizable,
+        collapsible: item.collapsible,
+        tone: item.tone,
+        accentColor: item.accentColor,
+        icon: item.icon,
+        inputs: item.inputs,
+        outputs: item.outputs,
+        outputsSchema: item.outputsSchema,
+        scopedVariables: item.scopedVariables,
+        data: item.createData ? item.createData() : {}
+      }
+      const created =
+        fromKind === 'output'
+          ? activeController.appendConnectedNode(fromNodeId, fromPortId, nodeInput, {
+              measuredSizes: measuredSizesRef.current,
+              snapToGrid
+            })
+          : activeController.prependConnectedNode(fromNodeId, fromPortId, nodeInput, {
+              measuredSizes: measuredSizesRef.current,
+              snapToGrid
+            })
+      if (created && onConnectCallback) {
+        for (const edge of activeController.getSnapshot().edges) {
+          if (!beforeIds.has(edge.id)) {
+            onConnectCallback({
+              source: edge.source,
+              sourcePort: edge.sourcePort,
+              target: edge.target,
+              targetPort: edge.targetPort
+            })
+          }
+        }
+      }
+      setWireDropPicker(null)
+      queueMicrotask(() => {
+        rootRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [wireDropPicker, readOnly, flushArrowNudge, activeController, snapToGrid, onConnectCallback]
+  )
 
   const getCanvasContextMenuItems = useCallback((): readonly AdapterMenuItem[] => {
     const worldPt = contextWorldPointRef.current
@@ -1980,7 +2278,46 @@ export function Canvas(props: CanvasProps): ReactNode {
     [catalog]
   )
 
-  const changeCatalog = useMemo(() => catalog.filter((item) => item.variant !== 'note'), [catalog])
+  const changeCatalog = useMemo(
+    () => catalog.filter((item) => item.variant !== 'note' && item.variant !== 'container'),
+    [catalog]
+  )
+
+  const childCatalog = useMemo(
+    () => catalog.filter((item) => item.variant !== 'note' && item.variant !== 'container'),
+    [catalog]
+  )
+
+  const wireDropCatalog = useMemo(() => {
+    if (!wireDropPicker) return []
+    const originNode = snapshot.nodes.find((n) => n.id === wireDropPicker.fromNodeId)
+    const originPort =
+      wireDropPicker.fromKind === 'output'
+        ? originNode?.outputs?.find((p) => p.id === wireDropPicker.fromPortId)
+        : originNode?.inputs?.find((p) => p.id === wireDropPicker.fromPortId)
+    const base = wireDropPicker.fromKind === 'output' ? connectableCatalog : prependCatalog
+    const expectedType = originPort?.dataType
+    if (!expectedType || expectedType === 'any') return base
+    return base.filter((item) => {
+      const targetPorts = wireDropPicker.fromKind === 'output' ? item.inputs : item.outputs
+      if (!targetPorts || targetPorts.length === 0) return true
+      return targetPorts.some(
+        (p) => !p.dataType || p.dataType === 'any' || p.dataType === expectedType
+      )
+    })
+  }, [wireDropPicker, snapshot.nodes, connectableCatalog, prependCatalog])
+
+  const orderedNodes = useMemo(() => sortNodesByContainerDepth(snapshot.nodes), [snapshot.nodes])
+
+  const childCountByContainerId = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const node of snapshot.nodes) {
+      if (node.parentId) {
+        counts[node.parentId] = (counts[node.parentId] ?? 0) + 1
+      }
+    }
+    return counts
+  }, [snapshot.nodes])
 
   const outgoingCountByPortByNode = useMemo(() => {
     const counts: Record<string, Record<string, number>> = {}
@@ -2061,6 +2398,19 @@ export function Canvas(props: CanvasProps): ReactNode {
     }),
     [snapshot.viewport.x, snapshot.viewport.y, snapshot.viewport.zoom]
   )
+
+  const wireDropStyle = useMemo<CSSProperties | undefined>(() => {
+    if (!wireDropPicker) return undefined
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+    const left = Math.round(clamp(wireDropPicker.clientPoint.x, 12, Math.max(12, vw - 284)))
+    const top = Math.round(clamp(wireDropPicker.clientPoint.y, 12, Math.max(12, vh - 340)))
+    return {
+      position: 'fixed',
+      left,
+      top
+    }
+  }, [wireDropPicker])
 
   const viewportStage = (
     <div
@@ -2162,14 +2512,14 @@ export function Canvas(props: CanvasProps): ReactNode {
           onInsertNodeOnEdge={handleInsertNodeOnEdge}
         />
 
-        {/* Node Cards Layer */}
+        {/* Node Cards Layer (containers rendered behind child/regular cards) */}
         <div
           data-slot="nodes-layer"
           className={
             cx(!unstyled && 'kumi-canvas-nodes-layer', classNames?.nodesLayer) || undefined
           }
         >
-          {snapshot.nodes.map((node) => {
+          {orderedNodes.map((node) => {
             const def = registry?.get(node.type)
             const bodyRenderer = def?.render ?? renderNode
             return (
@@ -2179,6 +2529,7 @@ export function Canvas(props: CanvasProps): ReactNode {
                 selected={selectedNodeSet.has(node.id)}
                 dragging={draggingNodeIds.has(node.id)}
                 highlighted={highlightedNodeSet.has(node.id)}
+                childCount={childCountByContainerId[node.id] ?? 0}
                 issueSummary={issueCountByNodeId?.[node.id]}
                 activeCollaborators={collaboratorsByNodeId[node.id]}
                 readOnly={readOnly}
@@ -2188,6 +2539,7 @@ export function Canvas(props: CanvasProps): ReactNode {
                 connectCatalog={connectableCatalog}
                 prependCatalog={prependCatalog}
                 changeCatalog={changeCatalog}
+                childCatalog={childCatalog}
                 outgoingCountByPort={outgoingCountByPortByNode[node.id]}
                 incomingCountByPort={incomingCountByPortByNode[node.id]}
                 activeWireFrom={wireOrigin}
@@ -2207,6 +2559,8 @@ export function Canvas(props: CanvasProps): ReactNode {
                 onSelectNode={handleSelectNode}
                 onDoubleClickNode={onNodeDoubleClick}
                 onRunNode={onRunNode}
+                onAddChildNode={onAddChildNode}
+                onAddCatalogChildNode={handleAddCatalogChildNode}
                 onAppendConnectedNode={handleAppendConnectedNode}
                 onPrependConnectedNode={handlePrependConnectedNode}
                 onChangeNodeType={handleChangeNodeType}
@@ -2252,7 +2606,7 @@ export function Canvas(props: CanvasProps): ReactNode {
                     <path
                       d="M1.2 1.2L13.5 7.4L7.7 9.2L5.6 15.3L1.2 1.2Z"
                       fill="currentColor"
-                      stroke="white"
+                      stroke="var(--kumi-surface)"
                       strokeWidth="1.2"
                       strokeLinejoin="round"
                     />
@@ -2427,8 +2781,166 @@ export function Canvas(props: CanvasProps): ReactNode {
 
       {/* Floating Bottom-Right Interactive Minimap (dock layout only; rail stacks it above bottom-left zoom) */}
       {controlsLayout === 'dock' ? minimapElement : null}
+
+      {/* Wire Drop-on-Pane Anchored Node Picker */}
+      {wireDropPicker && wireDropCatalog.length > 0 ? (
+        <PortalAdapter unstyled={unstyled}>
+          <div
+            ref={wireDropPickerRef}
+            data-slot="wire-drop-picker"
+            style={wireDropStyle}
+            className={
+              cx(
+                !unstyled && 'kumi-popover-popup',
+                !unstyled && 'kumi-canvas-node-picker',
+                !unstyled && 'kumi-canvas-wire-drop-picker'
+              ) || undefined
+            }
+          >
+            <CanvasNodePickerPanel
+              catalog={wireDropCatalog}
+              open
+              title={
+                wireDropPicker.fromKind === 'output'
+                  ? labels.connectNextNode
+                  : labels.connectPrevNode
+              }
+              searchPlaceholder={labels.searchNodes}
+              emptyText={labels.noMatchingNodes}
+              onSelectNode={handleSelectWireDropNode}
+              onRequestClose={() => setWireDropPicker(null)}
+              unstyled={unstyled}
+              ariaLabel={
+                wireDropPicker.fromKind === 'output'
+                  ? labels.connectNextNode
+                  : labels.connectPrevNode
+              }
+            />
+          </div>
+        </PortalAdapter>
+      ) : null}
     </div>
   )
+}
+
+function stepZoomStop(
+  current: number,
+  direction: 1 | -1,
+  minZoom: number,
+  maxZoom: number
+): number {
+  const epsilon = 0.015
+  const stops: number[] = []
+  if (minZoom < ZOOM_STOPS[0] - epsilon) stops.push(minZoom)
+  for (const s of ZOOM_STOPS) {
+    if (s >= minZoom - 0.001 && s <= maxZoom + 0.001) {
+      stops.push(s)
+    }
+  }
+  const lastStop = stops[stops.length - 1]
+  if (lastStop === undefined || maxZoom > lastStop + epsilon) {
+    stops.push(maxZoom)
+  }
+  if (direction > 0) {
+    for (const s of stops) {
+      if (s > current + epsilon) return s
+    }
+    return maxZoom
+  }
+  for (let i = stops.length - 1; i >= 0; i -= 1) {
+    const s = stops[i]
+    if (s !== undefined && s < current - epsilon) return s
+  }
+  return minZoom
+}
+
+function collectCanvasDescendants(
+  nodes: readonly CanvasNode[],
+  rootIds: readonly string[]
+): ReadonlySet<string> {
+  const childrenByParent = new Map<string, string[]>()
+  for (const node of nodes) {
+    if (!node.parentId) continue
+    const list = childrenByParent.get(node.parentId) ?? []
+    list.push(node.id)
+    childrenByParent.set(node.parentId, list)
+  }
+  const visited = new Set<string>(rootIds)
+  const descendants = new Set<string>()
+  const queue: string[] = [...rootIds]
+  while (queue.length > 0) {
+    const curr = queue.shift()
+    if (!curr) continue
+    for (const childId of childrenByParent.get(curr) ?? []) {
+      if (visited.has(childId)) continue
+      visited.add(childId)
+      descendants.add(childId)
+      queue.push(childId)
+    }
+  }
+  return descendants
+}
+
+function sortNodesByContainerDepth(nodes: readonly CanvasNode[]): readonly CanvasNode[] {
+  const byId = new Map<string, CanvasNode>()
+  for (const n of nodes) byId.set(n.id, n)
+
+  const depthOf = (node: CanvasNode): number => {
+    let depth = 0
+    const seen = new Set<string>([node.id])
+    let cursor = node.parentId
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor)
+      depth += 1
+      cursor = byId.get(cursor)?.parentId
+    }
+    return depth
+  }
+
+  return nodes.toSorted((a, b) => {
+    const aContainer = a.variant === 'container' ? 0 : 1
+    const bContainer = b.variant === 'container' ? 0 : 1
+    if (aContainer !== bContainer) return aContainer - bContainer
+    return depthOf(a) - depthOf(b)
+  })
+}
+
+function findContainerAtWorldPoint(
+  nodes: readonly CanvasNode[],
+  worldPoint: CanvasPoint,
+  measuredSizes: Readonly<Record<string, CanvasSize>>
+): CanvasNode | null {
+  const containers = sortNodesByContainerDepth(
+    nodes.filter((n) => n.variant === 'container' && !n.collapsed)
+  )
+  // Iterate from deepest container outward so nested containers take precedence.
+  for (let i = containers.length - 1; i >= 0; i -= 1) {
+    const candidate = containers[i]
+    if (!candidate) continue
+    const rect = getNodeRect(candidate, measuredSizes)
+    if (
+      worldPoint.x >= rect.x &&
+      worldPoint.x <= rect.x + rect.width &&
+      worldPoint.y >= rect.y &&
+      worldPoint.y <= rect.y + rect.height
+    ) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function cloneClipboardData(data: unknown): unknown {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(data)
+    } catch {
+      // Why: Node data may include non-cloneable host references; fall back to shallow clone cleanly.
+    }
+  }
+  if (Array.isArray(data)) return [...data]
+  if (typeof data === 'object' && data !== null) return { ...data }
+  return data
 }
 
 function getOppositePortSide(side: CanvasPortSide): CanvasPortSide {

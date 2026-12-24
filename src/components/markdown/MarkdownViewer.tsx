@@ -23,6 +23,7 @@ import {
   useViewerToolbarActions,
   ViewerOutlineRail,
   ViewerRailPortal,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerOutlineItem,
   type ViewerPlugin,
@@ -36,6 +37,16 @@ export interface MarkdownCodeBlockContext {
   readonly lang: string
 }
 
+export interface MarkdownViewerLabels {
+  readonly showSource: string
+  readonly showRendered: string
+}
+
+export const DEFAULT_MARKDOWN_VIEWER_LABELS: MarkdownViewerLabels = {
+  showSource: 'Show source',
+  showRendered: 'Show rendered'
+}
+
 export interface MarkdownViewerOptions {
   /** Optional syntax highlighter returning HTML for fenced code blocks (always sanitized before mount). */
   readonly highlightCode?: (code: string, lang: string) => string
@@ -47,9 +58,14 @@ export interface MarkdownViewerOptions {
   readonly showOutline?: boolean
   /** Default display mode: rendered Markdown or raw source (defaults to 'rendered'). */
   readonly defaultViewMode?: 'rendered' | 'source'
+  /** Optional label overrides for Markdown-specific toolbar actions. */
+  readonly labels?: Partial<MarkdownViewerLabels>
 }
 
-export interface MarkdownViewerProps extends StandaloneViewerProps, MarkdownViewerOptions {}
+export interface MarkdownViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<MarkdownViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & MarkdownViewerLabels>
+}
 
 export interface MarkdownDocumentProps {
   readonly context: ViewerRenderContext
@@ -91,6 +107,7 @@ export function MarkdownViewer({
   renderCodeBlock,
   showOutline = false,
   defaultViewMode = 'rendered',
+  labels,
   ...viewerProps
 }: MarkdownViewerProps): ReactNode {
   const resource = useMemo<ViewerResource>(
@@ -104,15 +121,27 @@ export function MarkdownViewer({
     [name, size, source]
   )
 
+  const markdownLabels = useMemo<Partial<MarkdownViewerLabels> | undefined>(
+    () =>
+      labels?.showSource !== undefined || labels?.showRendered !== undefined
+        ? {
+            showSource: labels.showSource,
+            showRendered: labels.showRendered
+          }
+        : undefined,
+    [labels?.showRendered, labels?.showSource]
+  )
+
   const options = useMemo<MarkdownViewerOptions>(
     () => ({
       highlightCode,
       renderMath,
       renderCodeBlock,
       showOutline,
-      defaultViewMode
+      defaultViewMode,
+      labels: markdownLabels
     }),
-    [defaultViewMode, highlightCode, renderCodeBlock, renderMath, showOutline]
+    [defaultViewMode, highlightCode, markdownLabels, renderCodeBlock, renderMath, showOutline]
   )
 
   const registry = useMemo(() => {
@@ -132,7 +161,7 @@ export function MarkdownViewer({
 
   return (
     <MarkdownStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
     </MarkdownStandaloneOptionsContext.Provider>
   )
 }
@@ -143,6 +172,9 @@ export function MarkdownViewer({
 export function MarkdownDocument({ context, options }: MarkdownDocumentProps): ReactNode {
   const { resolvedSource, findQuery, findCaseSensitive, unstyled } = context
   const showOutline = options?.showOutline ?? false
+  const showSourceLabel = options?.labels?.showSource ?? DEFAULT_MARKDOWN_VIEWER_LABELS.showSource
+  const showRenderedLabel =
+    options?.labels?.showRendered ?? DEFAULT_MARKDOWN_VIEWER_LABELS.showRendered
 
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
     options?.defaultViewMode ?? 'rendered'
@@ -203,7 +235,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     () => [
       {
         id: 'markdown-toggle-source',
-        label: viewMode === 'source' ? 'Show rendered Markdown' : 'Show Markdown source',
+        label: viewMode === 'source' ? showRenderedLabel : showSourceLabel,
         icon: viewMode === 'source' ? <Eye size={15} /> : <Code size={15} />,
         active: viewMode === 'source',
         onSelect: () => {
@@ -211,7 +243,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
         }
       }
     ],
-    [viewMode]
+    [showRenderedLabel, showSourceLabel, viewMode]
   )
   useViewerToolbarActions(toolbarActions)
 
@@ -530,7 +562,11 @@ function compileMarkdownDocument(
     const withFootnotes = replaceFootnoteRefs(rendered, footnotes, footnoteRefCounts, unstyled)
     const safeHtml = sanitizeMarkdownHtml(withFootnotes)
     if (safeHtml.length > 0) {
-      segments.push({ kind: 'html', key: `md-html-${segmentIndex}`, html: safeHtml })
+      segments.push({
+        kind: 'html',
+        key: `md-html-${segmentIndex}`,
+        html: safeHtml
+      })
     }
     buffer = []
   }
@@ -541,10 +577,17 @@ function compileMarkdownDocument(
     if (token.type === 'code' && options.renderCodeBlock) {
       const codeToken = token as Tokens.Code // Why: Narrowed by token.type === 'code' discriminator from marked lexer.
       const lang = (codeToken.lang ?? '').trim().split(/\s+/)[0] ?? ''
-      const customNode = options.renderCodeBlock({ code: codeToken.text, lang })
+      const customNode = options.renderCodeBlock({
+        code: codeToken.text,
+        lang
+      })
       if (customNode !== null && customNode !== undefined) {
         flushBuffer(i)
-        segments.push({ kind: 'custom', key: `md-custom-${i}`, node: customNode })
+        segments.push({
+          kind: 'custom',
+          key: `md-custom-${i}`,
+          node: customNode
+        })
         continue
       }
     }
@@ -712,7 +755,11 @@ function renderFootnotesSection(
 }
 
 function buildOutlineTree(
-  headings: ReadonlyArray<{ readonly id: string; readonly label: string; readonly level: number }>
+  headings: ReadonlyArray<{
+    readonly id: string
+    readonly label: string
+    readonly level: number
+  }>
 ): readonly ViewerOutlineItem[] {
   interface MutableOutlineNode {
     readonly id: string

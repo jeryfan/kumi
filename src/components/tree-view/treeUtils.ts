@@ -183,7 +183,10 @@ export function splitHighlightSegments(label: string, query: string): readonly H
     if (hit > cursor) {
       segments.push({ text: label.slice(cursor, hit), matched: false })
     }
-    segments.push({ text: label.slice(hit, hit + lowerQuery.length), matched: true })
+    segments.push({
+      text: label.slice(hit, hit + lowerQuery.length),
+      matched: true
+    })
     cursor = hit + lowerQuery.length
     hit = lowerLabel.indexOf(lowerQuery, cursor)
   }
@@ -226,7 +229,13 @@ export function computeTreeVirtualRange(
   const safeHeight = Math.max(18, itemHeight)
   const totalHeight = Math.max(0, totalRows) * safeHeight
   if (totalRows <= 0) {
-    return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalHeight: 0 }
+    return {
+      startIndex: 0,
+      endIndex: 0,
+      topSpacer: 0,
+      bottomSpacer: 0,
+      totalHeight: 0
+    }
   }
   if (!virtualize) {
     return {
@@ -261,4 +270,52 @@ export function computeTreeVirtualRange(
     bottomSpacer: Math.max(0, (totalRows - endIndex) * safeHeight),
     totalHeight
   }
+}
+
+export function isDescendantOrSelf<TData>(
+  nodes: readonly TreeNodeData<TData>[],
+  ancestorId: string,
+  candidateId: string
+): boolean {
+  if (ancestorId === candidateId) return true
+  const findNode = (list: readonly TreeNodeData<TData>[]): TreeNodeData<TData> | null => {
+    for (const node of list) {
+      if (node.id === ancestorId) return node
+      if (node.children && node.children.length > 0) {
+        const hit = findNode(node.children)
+        if (hit) return hit
+      }
+    }
+    return null
+  }
+  const ancestor = findNode(nodes)
+  if (!ancestor || !ancestor.children || ancestor.children.length === 0) return false
+
+  const containsId = (list: readonly TreeNodeData<TData>[]): boolean => {
+    for (const child of list) {
+      if (child.id === candidateId) return true
+      if (child.children && child.children.length > 0 && containsId(child.children)) {
+        return true
+      }
+    }
+    return false
+  }
+  return containsId(ancestor.children)
+}
+
+export function computeTreeDropPosition(
+  offsetY: number,
+  height: number,
+  acceptsInside: boolean
+): 'before' | 'inside' | 'after' {
+  if (!Number.isFinite(offsetY) || !Number.isFinite(height) || height <= 0) {
+    return acceptsInside ? 'inside' : 'after'
+  }
+  const ratio = offsetY / height
+  if (acceptsInside) {
+    if (ratio < 0.25) return 'before'
+    if (ratio > 0.75) return 'after'
+    return 'inside'
+  }
+  return ratio < 0.5 ? 'before' : 'after'
 }

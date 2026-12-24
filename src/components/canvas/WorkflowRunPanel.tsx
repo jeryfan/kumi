@@ -1,5 +1,5 @@
 'use client'
-// WorkflowRunPanel supporting Full Workflow Test Run, Single-Step Node Run, Last Run inspection, and Run History switching.
+// WorkflowRunPanel supporting Full Workflow Test Run, Single-Step Run, 4-Tab Inspection (Input | Result | Detail | Tracing Gantt Waterfall), Floating Appearance, and Run History switching.
 import {
   AlertCircle,
   Check,
@@ -25,13 +25,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
 import { SelectAdapter } from '../../adapters/Select.js'
 import { SwitchAdapter } from '../../adapters/Switch.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { clamp, cx } from '../../utils/index.js'
 import type { CanvasNodeStatus } from './types.js'
 import {
   DEFAULT_WORKFLOW_RUN_PANEL_LABELS,
@@ -39,13 +40,22 @@ import {
   type WorkflowRunPanelProps,
   type WorkflowRunStatus,
   type WorkflowRunStep,
-  type WorkflowRunTab
+  type WorkflowRunTab,
+  type WorkflowTraceStepFilter
 } from './workflowTypes.js'
 
-const RUN_TABS: readonly WorkflowRunTab[] = ['input', 'result', 'detail']
+const RUN_TABS: readonly WorkflowRunTab[] = ['input', 'result', 'detail', 'tracing']
+
+interface TraceStepRow {
+  readonly step: WorkflowRunStep
+  readonly depth: number
+  readonly startOffsetMs: number
+  readonly durationMs: number
+}
 
 export function WorkflowRunPanel({
   mode = 'workflow',
+  appearance = 'docked',
   targetNode,
   inputFields = [],
   inputValues: controlledInputs,
@@ -59,6 +69,8 @@ export function WorkflowRunPanel({
   onStop,
   onClearRun,
   onFocusNode,
+  onRerunFromStep,
+  renderTrace,
   renderPayload,
   history,
   onSelectHistoryRun,
@@ -91,6 +103,7 @@ export function WorkflowRunPanel({
   const [uncontrolledTab, setUncontrolledTab] = useState<WorkflowRunTab>(
     defaultActiveTab ?? (run && run.status !== 'idle' ? 'result' : 'input')
   )
+  const [traceFilter, setTraceFilter] = useState<WorkflowTraceStepFilter>('all')
   const [expandedStepsByRun, setExpandedStepsByRun] = useState<{
     readonly runId: string | null
     readonly map: Readonly<Record<string, boolean>>
@@ -100,7 +113,8 @@ export function WorkflowRunPanel({
   const tabRefs = useRef<Record<WorkflowRunTab, HTMLButtonElement | null>>({
     input: null,
     result: null,
-    detail: null
+    detail: null,
+    tracing: null
   })
 
   useEffect(
@@ -157,7 +171,7 @@ export function WorkflowRunPanel({
     [controlledTab, onActiveTabChange]
   )
 
-  // Auto-switch to Result or Trace when a new run begins or finishes (uncontrolled tab).
+  // Auto-switch to Tracing or Result when a new run begins or finishes (uncontrolled tab).
   const prevRunRef = useRef<{
     readonly id: string | null
     readonly status: WorkflowRunStatus | null
@@ -172,7 +186,7 @@ export function WorkflowRunPanel({
     prevRunRef.current = { id: nextId, status: nextStatus }
     if (controlledTab !== undefined) return
     if (nextId !== prev.id && nextStatus === 'running') {
-      const targetTab: WorkflowRunTab = mode === 'single-step' ? 'result' : 'detail'
+      const targetTab: WorkflowRunTab = mode === 'single-step' ? 'result' : 'tracing'
       setUncontrolledTab(targetTab)
       onActiveTabChange?.(targetTab)
     } else if (
@@ -310,6 +324,49 @@ export function WorkflowRunPanel({
     [resolvedDir, setActiveTab]
   )
 
+  const traceRows = useMemo<readonly TraceStepRow[]>(
+    () => (run ? buildOrderedTraceRows(run.steps) : []),
+    [run]
+  )
+
+  const totalTraceTimelineMs = useMemo(() => {
+    let maxEnd = run?.durationMs ?? 0
+    for (const row of traceRows) {
+      maxEnd = Math.max(maxEnd, row.startOffsetMs + row.durationMs)
+    }
+    return Math.max(1, maxEnd)
+  }, [run?.durationMs, traceRows])
+
+  const stepCounts = useMemo(() => {
+    let success = 0
+    let error = 0
+    let running = 0
+    let skipped = 0
+    for (const step of run?.steps ?? []) {
+      if (step.status === 'success') success += 1
+      else if (step.status === 'error') error += 1
+      else if (step.status === 'running') running += 1
+      else if (step.status === 'skipped') skipped += 1
+    }
+    return {
+      total: run?.steps.length ?? 0,
+      success,
+      error,
+      running,
+      skipped
+    }
+  }, [run?.steps])
+
+  const filteredTraceRows = useMemo(() => {
+    if (traceFilter === 'all') return traceRows
+    return traceRows.filter(({ step }) => {
+      if (traceFilter === 'failed') return step.status === 'error'
+      if (traceFilter === 'running') return step.status === 'running'
+      if (traceFilter === 'success') return step.status === 'success'
+      return true
+    })
+  }, [traceRows, traceFilter])
+
   const isRunning = run?.status === 'running'
   const hasCompletedRun = Boolean(run && run.status !== 'idle')
   const runStatus: WorkflowRunStatus = run?.status ?? 'idle'
@@ -368,6 +425,7 @@ export function WorkflowRunPanel({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-mode={mode}
+      data-appearance={appearance}
       data-status={runStatus}
       data-slot="root"
       className={cx(!unstyled && 'kumi-wf-run', classNames?.root, className) || undefined}
@@ -510,7 +568,7 @@ export function WorkflowRunPanel({
         </div>
       ) : null}
 
-      {/* Segmented Tab Strip: Input | Result | Trace */}
+      {/* 4-Tab Segmented Strip: Input | Result | Detail | Tracing */}
       <div
         role="tablist"
         aria-label={labels.region}
@@ -521,12 +579,13 @@ export function WorkflowRunPanel({
           [
             { id: 'input', label: labels.tabInput },
             { id: 'result', label: labels.tabResult },
+            { id: 'detail', label: labels.tabDetail },
             {
-              id: 'detail',
+              id: 'tracing',
               label:
                 run && run.steps.length > 0
-                  ? `${labels.tabDetail} (${run.steps.length})`
-                  : labels.tabDetail
+                  ? `${labels.tabTracing} (${run.steps.length})`
+                  : labels.tabTracing
             }
           ] as const
         ).map((tab, idx) => {
@@ -664,7 +723,7 @@ export function WorkflowRunPanel({
                     ) : (
                       <input
                         id={fieldId}
-                        type={fieldType === 'number' ? 'text' : 'text'}
+                        type="text"
                         inputMode={fieldType === 'number' ? 'decimal' : undefined}
                         placeholder={field.placeholder}
                         value={
@@ -808,13 +867,150 @@ export function WorkflowRunPanel({
               <span>{labels.noRunYet}</span>
             </div>
           )
+        ) : activeTab === 'detail' ? (
+          run ? (
+            <div
+              data-slot="detail"
+              className={cx(!unstyled && 'kumi-wf-run-detail', classNames?.detail) || undefined}
+            >
+              <dl className={cx(!unstyled && 'kumi-wf-run-meta-grid') || undefined}>
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailStatus}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    <span
+                      data-status={run.status}
+                      className={cx(!unstyled && 'kumi-wf-run-status-pill') || undefined}
+                    >
+                      {resolveStatusLabel(run.status, labels)}
+                    </span>
+                  </dd>
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailRunId}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    <code className={cx(!unstyled && 'kumi-wf-run-id-code') || undefined}>
+                      {run.id}
+                    </code>
+                    <button
+                      type="button"
+                      aria-label={copiedId === 'run-id' ? labels.copied : labels.copy}
+                      onClick={() => handleCopy('run-id', run.id)}
+                      className={cx(!unstyled && 'kumi-wf-run-copy-btn') || undefined}
+                    >
+                      {copiedId === 'run-id' ? (
+                        <Check size={11} aria-hidden="true" />
+                      ) : (
+                        <Copy size={11} aria-hidden="true" />
+                      )}
+                    </button>
+                  </dd>
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailStartedAt}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    {run.startedAt ?? '—'}
+                  </dd>
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailDuration}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    {formatDurationMs(run.durationMs)}
+                  </dd>
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailTotalTokens}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    {run.totalTokens !== undefined ? run.totalTokens.toLocaleString('en-US') : '—'}
+                  </dd>
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-run-meta-row') || undefined}>
+                  <dt className={cx(!unstyled && 'kumi-wf-run-meta-key') || undefined}>
+                    {labels.detailStepCounts}
+                  </dt>
+                  <dd className={cx(!unstyled && 'kumi-wf-run-meta-val') || undefined}>
+                    <span className={cx(!unstyled && 'kumi-wf-run-step-counts') || undefined}>
+                      <span>{stepCounts.total}</span>
+                      {stepCounts.success > 0 ? (
+                        <span
+                          data-status="success"
+                          className={cx(!unstyled && 'kumi-wf-run-count-chip') || undefined}
+                        >
+                          {stepCounts.success} {labels.filterSuccess.toLowerCase()}
+                        </span>
+                      ) : null}
+                      {stepCounts.error > 0 ? (
+                        <span
+                          data-status="error"
+                          className={cx(!unstyled && 'kumi-wf-run-count-chip') || undefined}
+                        >
+                          {stepCounts.error} {labels.filterFailed.toLowerCase()}
+                        </span>
+                      ) : null}
+                      {stepCounts.running > 0 ? (
+                        <span
+                          data-status="running"
+                          className={cx(!unstyled && 'kumi-wf-run-count-chip') || undefined}
+                        >
+                          {stepCounts.running} {labels.filterRunning.toLowerCase()}
+                        </span>
+                      ) : null}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+
+              {run.error ? (
+                <div
+                  role="alert"
+                  className={cx(!unstyled && 'kumi-wf-run-error-banner') || undefined}
+                >
+                  <AlertCircle size={13.5} aria-hidden="true" />
+                  <span>{run.error}</span>
+                </div>
+              ) : null}
+
+              {renderStructuredBlock('detail-summary', labels.detailSummary, 'output', run.outputs)}
+            </div>
+          ) : (
+            <div
+              data-slot="empty"
+              className={cx(!unstyled && 'kumi-wf-run-empty', classNames?.empty) || undefined}
+            >
+              <Clock size={16} aria-hidden="true" />
+              <span>{labels.noRunYet}</span>
+            </div>
+          )
         ) : (
-          /* Detail / Step-by-step Trace Tab */
+          /* Tracing Tab: Custom renderTrace slot OR Proportional Gantt Waterfall + Nested Step Tree */
           <div
             data-slot="step-list"
             className={cx(!unstyled && 'kumi-wf-run-steps', classNames?.stepList) || undefined}
           >
-            {!run || run.steps.length === 0 ? (
+            {!run ? (
+              <div
+                data-slot="empty"
+                className={cx(!unstyled && 'kumi-wf-run-empty', classNames?.empty) || undefined}
+              >
+                <span>{labels.noStepsYet}</span>
+              </div>
+            ) : renderTrace ? (
+              renderTrace(run)
+            ) : run.steps.length === 0 ? (
               <div
                 data-slot="empty"
                 className={cx(!unstyled && 'kumi-wf-run-empty', classNames?.empty) || undefined}
@@ -822,128 +1018,279 @@ export function WorkflowRunPanel({
                 <span>{labels.noStepsYet}</span>
               </div>
             ) : (
-              run.steps.map((step, idx) => {
-                const isExpanded = expandedMap[step.id] ?? idx === run.steps.length - 1
-                return (
-                  <div
-                    key={step.id}
-                    data-slot="step-card"
-                    data-status={step.status}
-                    data-open={isExpanded ? '' : undefined}
-                    className={
-                      cx(!unstyled && 'kumi-wf-run-step', classNames?.stepCard) || undefined
-                    }
-                  >
-                    <div className={cx(!unstyled && 'kumi-wf-run-step-head') || undefined}>
+              <>
+                <div
+                  role="group"
+                  aria-label={labels.tabTracing}
+                  data-slot="trace-filters"
+                  className={
+                    cx(!unstyled && 'kumi-wf-run-trace-filters', classNames?.traceFilters) ||
+                    undefined
+                  }
+                >
+                  {(
+                    [
+                      { id: 'all', label: labels.filterAll, count: stepCounts.total },
+                      { id: 'failed', label: labels.filterFailed, count: stepCounts.error },
+                      { id: 'running', label: labels.filterRunning, count: stepCounts.running },
+                      { id: 'success', label: labels.filterSuccess, count: stepCounts.success }
+                    ] as const
+                  ).map((item) => {
+                    const active = traceFilter === item.id
+                    return (
                       <button
+                        key={item.id}
                         type="button"
-                        aria-expanded={isExpanded}
-                        className={cx(!unstyled && 'kumi-wf-run-step-trigger') || undefined}
-                        onClick={() =>
-                          setExpandedStepsByRun({
-                            runId: run.id,
-                            map: { ...expandedMap, [step.id]: !isExpanded }
-                          })
-                        }
+                        aria-pressed={active}
+                        data-active={active ? '' : undefined}
+                        data-filter={item.id}
+                        onClick={() => setTraceFilter(item.id)}
+                        className={cx(!unstyled && 'kumi-wf-run-trace-filter-btn') || undefined}
                       >
+                        <span>{item.label}</span>
                         <span
-                          className={cx(!unstyled && 'kumi-wf-run-step-chevron') || undefined}
-                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-wf-run-trace-filter-count') || undefined}
                         >
-                          {isExpanded ? (
-                            <ChevronDown size={12.5} />
-                          ) : (
-                            <ChevronRight
-                              size={12.5}
-                              className={
-                                cx(!unstyled && 'kumi-wf-run-chevron-collapsed') || undefined
-                              }
-                            />
-                          )}
-                        </span>
-                        <span
-                          data-status={step.status}
-                          className={cx(!unstyled && 'kumi-wf-run-step-status') || undefined}
-                          aria-hidden="true"
-                        >
-                          {renderStepStatusIcon(step.status, unstyled)}
-                        </span>
-                        {step.icon ? (
-                          <span
-                            className={cx(!unstyled && 'kumi-wf-run-step-icon') || undefined}
-                            aria-hidden="true"
-                          >
-                            {step.icon}
-                          </span>
-                        ) : null}
-                        <span className={cx(!unstyled && 'kumi-wf-run-step-title') || undefined}>
-                          {step.title}
-                        </span>
-                        <span className={cx(!unstyled && 'kumi-wf-run-step-meta') || undefined}>
-                          {step.tokens !== undefined ? labels.tokensUnit(step.tokens) : null}
-                          {step.tokens !== undefined && step.durationMs !== undefined
-                            ? ' · '
-                            : null}
-                          {step.durationMs !== undefined ? formatDurationMs(step.durationMs) : null}
+                          {item.count}
                         </span>
                       </button>
+                    )
+                  })}
+                </div>
 
-                      {onFocusNode ? (
-                        <button
-                          type="button"
-                          aria-label={`${labels.focusNode}: ${step.title}`}
-                          title={labels.focusNode}
-                          className={cx(!unstyled && 'kumi-wf-run-locate-btn') || undefined}
-                          onClick={() => onFocusNode(step.nodeId)}
-                        >
-                          <Crosshair size={11.5} aria-hidden="true" />
-                        </button>
-                      ) : null}
-                    </div>
-
-                    {isExpanded ? (
-                      <div className={cx(!unstyled && 'kumi-wf-run-step-body') || undefined}>
-                        {step.error ? (
-                          <div
-                            role="alert"
-                            className={cx(!unstyled && 'kumi-wf-run-error-banner') || undefined}
+                {filteredTraceRows.length === 0 ? (
+                  <div
+                    data-slot="empty"
+                    className={cx(!unstyled && 'kumi-wf-run-empty', classNames?.empty) || undefined}
+                  >
+                    <span>{labels.noMatchingSteps}</span>
+                  </div>
+                ) : (
+                  filteredTraceRows.map((row, idx) => {
+                    const { step, depth, startOffsetMs, durationMs } = row
+                    const isExpanded = expandedMap[step.id] ?? idx === filteredTraceRows.length - 1
+                    const leftPct = clamp((startOffsetMs / totalTraceTimelineMs) * 100, 0, 96)
+                    const widthPct = clamp(
+                      (durationMs / totalTraceTimelineMs) * 100,
+                      durationMs > 0 ? 3 : 2,
+                      100 - leftPct
+                    )
+                    let stepStyle: CSSProperties | undefined
+                    if (depth > 0) {
+                      // Why: Custom CSS variable passes container nesting depth cleanly for step tree indentation.
+                      stepStyle = { '--_kumi-step-depth': depth } as CSSProperties
+                    }
+                    return (
+                      <div
+                        key={step.id}
+                        data-slot="step-card"
+                        data-status={step.status}
+                        data-depth={depth}
+                        data-open={isExpanded ? '' : undefined}
+                        style={stepStyle}
+                        className={
+                          cx(!unstyled && 'kumi-wf-run-step', classNames?.stepCard) || undefined
+                        }
+                      >
+                        <div className={cx(!unstyled && 'kumi-wf-run-step-head') || undefined}>
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            className={cx(!unstyled && 'kumi-wf-run-step-trigger') || undefined}
+                            onClick={() =>
+                              setExpandedStepsByRun({
+                                runId: run.id,
+                                map: { ...expandedMap, [step.id]: !isExpanded }
+                              })
+                            }
                           >
-                            <AlertCircle size={13} aria-hidden="true" />
-                            <span>{step.error}</span>
+                            <span
+                              className={cx(!unstyled && 'kumi-wf-run-step-chevron') || undefined}
+                              aria-hidden="true"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown size={12.5} />
+                              ) : (
+                                <ChevronRight
+                                  size={12.5}
+                                  className={
+                                    cx(!unstyled && 'kumi-wf-run-chevron-collapsed') || undefined
+                                  }
+                                />
+                              )}
+                            </span>
+                            <span
+                              data-status={step.status}
+                              className={cx(!unstyled && 'kumi-wf-run-step-status') || undefined}
+                              aria-hidden="true"
+                            >
+                              {renderStepStatusIcon(step.status, unstyled)}
+                            </span>
+                            {step.icon ? (
+                              <span
+                                className={cx(!unstyled && 'kumi-wf-run-step-icon') || undefined}
+                                aria-hidden="true"
+                              >
+                                {step.icon}
+                              </span>
+                            ) : null}
+                            <span
+                              className={cx(!unstyled && 'kumi-wf-run-step-title') || undefined}
+                            >
+                              {step.title}
+                            </span>
+                            <span className={cx(!unstyled && 'kumi-wf-run-step-meta') || undefined}>
+                              {step.tokens !== undefined ? labels.tokensUnit(step.tokens) : null}
+                              {step.tokens !== undefined && step.durationMs !== undefined
+                                ? ' · '
+                                : null}
+                              {step.durationMs !== undefined
+                                ? formatDurationMs(step.durationMs)
+                                : null}
+                            </span>
+                          </button>
+
+                          {onRerunFromStep ? (
+                            <button
+                              type="button"
+                              aria-label={`${labels.rerunFromStep}: ${step.title}`}
+                              title={labels.rerunFromStep}
+                              className={cx(!unstyled && 'kumi-wf-run-locate-btn') || undefined}
+                              onClick={() => onRerunFromStep(step)}
+                            >
+                              <RotateCcw size={11.5} aria-hidden="true" />
+                            </button>
+                          ) : null}
+
+                          {onFocusNode ? (
+                            <button
+                              type="button"
+                              aria-label={`${labels.focusNode}: ${step.title}`}
+                              title={labels.focusNode}
+                              className={cx(!unstyled && 'kumi-wf-run-locate-btn') || undefined}
+                              onClick={() => onFocusNode(step.nodeId)}
+                            >
+                              <Crosshair size={11.5} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {/* Proportional Gantt Latency Waterfall Bar */}
+                        <div
+                          data-slot="waterfall"
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-wf-run-waterfall-track') || undefined}
+                        >
+                          <div
+                            data-status={step.status}
+                            style={{
+                              insetInlineStart: `${leftPct.toFixed(2)}%`,
+                              width: `${widthPct.toFixed(2)}%`
+                            }}
+                            className={cx(!unstyled && 'kumi-wf-run-waterfall-bar') || undefined}
+                          />
+                        </div>
+
+                        {isExpanded ? (
+                          <div className={cx(!unstyled && 'kumi-wf-run-step-body') || undefined}>
+                            {step.error ? (
+                              <div
+                                role="alert"
+                                className={cx(!unstyled && 'kumi-wf-run-error-banner') || undefined}
+                              >
+                                <AlertCircle size={13} aria-hidden="true" />
+                                <span>{step.error}</span>
+                              </div>
+                            ) : null}
+                            {renderStructuredBlock(
+                              `${step.id}:in`,
+                              labels.sectionInput,
+                              'input',
+                              step.inputs,
+                              step
+                            )}
+                            {renderStructuredBlock(
+                              `${step.id}:proc`,
+                              labels.sectionProcess,
+                              'process',
+                              step.processData,
+                              step
+                            )}
+                            {renderStructuredBlock(
+                              `${step.id}:out`,
+                              labels.sectionOutput,
+                              'output',
+                              step.outputs,
+                              step
+                            )}
                           </div>
                         ) : null}
-                        {renderStructuredBlock(
-                          `${step.id}:in`,
-                          labels.sectionInput,
-                          'input',
-                          step.inputs,
-                          step
-                        )}
-                        {renderStructuredBlock(
-                          `${step.id}:proc`,
-                          labels.sectionProcess,
-                          'process',
-                          step.processData,
-                          step
-                        )}
-                        {renderStructuredBlock(
-                          `${step.id}:out`,
-                          labels.sectionOutput,
-                          'output',
-                          step.outputs,
-                          step
-                        )}
                       </div>
-                    ) : null}
-                  </div>
-                )
-              })
+                    )
+                  })
+                )}
+              </>
             )}
           </div>
         )}
       </div>
     </div>
   )
+}
+
+function buildOrderedTraceRows(steps: readonly WorkflowRunStep[]): readonly TraceStepRow[] {
+  if (steps.length === 0) return []
+  const byId = new Map<string, WorkflowRunStep>()
+  for (const step of steps) byId.set(step.id, step)
+
+  const childrenByParent = new Map<string, WorkflowRunStep[]>()
+  const roots: WorkflowRunStep[] = []
+  for (const step of steps) {
+    if (step.parentStepId && byId.has(step.parentStepId) && step.parentStepId !== step.id) {
+      const bucket = childrenByParent.get(step.parentStepId) ?? []
+      bucket.push(step)
+      childrenByParent.set(step.parentStepId, bucket)
+    } else {
+      roots.push(step)
+    }
+  }
+
+  const ordered: Array<{ readonly step: WorkflowRunStep; readonly depth: number }> = []
+  const visited = new Set<string>()
+  const visit = (step: WorkflowRunStep, depth: number): void => {
+    if (visited.has(step.id)) return
+    visited.add(step.id)
+    ordered.push({ step, depth })
+    for (const child of childrenByParent.get(step.id) ?? []) {
+      visit(child, depth + 1)
+    }
+  }
+
+  for (const root of roots) visit(root, 0)
+  for (const step of steps) {
+    if (!visited.has(step.id)) visit(step, 0)
+  }
+
+  // Compute fallback sequential offsets when startOffsetMs is omitted.
+  const rows: TraceStepRow[] = []
+  let cursorMs = 0
+  for (const { step, depth } of ordered) {
+    const dur = Math.max(0, step.durationMs ?? 0)
+    const offset =
+      step.startOffsetMs !== undefined && Number.isFinite(step.startOffsetMs)
+        ? Math.max(0, step.startOffsetMs)
+        : cursorMs
+    rows.push({
+      step,
+      depth,
+      startOffsetMs: offset,
+      durationMs: dur
+    })
+    if (depth === 0) {
+      cursorMs = Math.max(cursorMs, offset + dur)
+    }
+  }
+  return rows
 }
 
 function buildResolvedInputs(

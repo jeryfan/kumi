@@ -7,8 +7,11 @@ export type {
   TreeContextMenuItem,
   TreeContextMenuSeparator,
   TreeDensity,
+  TreeDropPosition,
+  TreeEmptyRenderContext,
   TreeNodeData,
   TreeSelectionMode,
+  TreeStartCreateOptions,
   TreeViewLabels,
   TreeViewProps,
   TreeViewSlot

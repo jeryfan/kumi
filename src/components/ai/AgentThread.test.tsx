@@ -1,5 +1,13 @@
 // Unit tests for @jeryfan/kumi/ai (AgentThread, ReasoningBlock, ToolCallCard, PromptComposer).
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
@@ -201,7 +209,9 @@ describe('@jeryfan/kumi/ai', () => {
 
     // Streaming mode swaps Send for Stop button and respects disabled
     rerender(<PromptComposer streaming disabled onStop={onStop} />)
-    const disabledStop = screen.getByRole('button', { name: 'Stop generating' })
+    const disabledStop = screen.getByRole('button', {
+      name: 'Stop generating'
+    })
     expect(disabledStop.hasAttribute('disabled')).toBe(true)
 
     rerender(<PromptComposer streaming onStop={onStop} />)
@@ -253,7 +263,9 @@ describe('@jeryfan/kumi/ai', () => {
     }
 
     // Clipboard file paste without text/plain attaches files and prevents default
-    const screenshot = new File(['png-bytes'], 'screenshot.png', { type: 'image/png' })
+    const screenshot = new File(['png-bytes'], 'screenshot.png', {
+      type: 'image/png'
+    })
     const pasteEvent = createEvent.paste(textarea)
     Object.defineProperty(pasteEvent, 'clipboardData', {
       value: {
@@ -267,7 +279,10 @@ describe('@jeryfan/kumi/ai', () => {
     expect(onAttachFiles).toHaveBeenCalledWith([screenshot])
 
     // Auto-resize toggles overflowY between hidden and auto based on maxHeight
-    Object.defineProperty(textarea, 'scrollHeight', { value: 64, configurable: true })
+    Object.defineProperty(textarea, 'scrollHeight', {
+      value: 64,
+      configurable: true
+    })
     rerender(
       <PromptComposer
         value="Short text"
@@ -279,7 +294,10 @@ describe('@jeryfan/kumi/ai', () => {
     // Why: Narrow HTMLElement to HTMLTextAreaElement for style inspection.
     expect((textarea as HTMLTextAreaElement).style.overflowY).toBe('hidden')
 
-    Object.defineProperty(textarea, 'scrollHeight', { value: 260, configurable: true })
+    Object.defineProperty(textarea, 'scrollHeight', {
+      value: 260,
+      configurable: true
+    })
     rerender(
       <PromptComposer
         value={'Long text\n'.repeat(20)}
@@ -412,8 +430,14 @@ describe('@jeryfan/kumi/ai', () => {
     const viewport = container.querySelector('[data-slot="thread-viewport"]')
     expect(viewport).not.toBeNull()
     if (viewport) {
-      Object.defineProperty(viewport, 'scrollHeight', { value: 1200, configurable: true })
-      Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true })
+      Object.defineProperty(viewport, 'scrollHeight', {
+        value: 1200,
+        configurable: true
+      })
+      Object.defineProperty(viewport, 'clientHeight', {
+        value: 400,
+        configurable: true
+      })
       Object.defineProperty(viewport, 'scrollTop', {
         value: 100,
         writable: true,
@@ -486,8 +510,14 @@ describe('@jeryfan/kumi/ai', () => {
     expect(viewport).not.toBeNull()
     if (viewport) {
       let currentScrollTop = 100
-      Object.defineProperty(viewport, 'scrollHeight', { value: 1400, configurable: true })
-      Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true })
+      Object.defineProperty(viewport, 'scrollHeight', {
+        value: 1400,
+        configurable: true
+      })
+      Object.defineProperty(viewport, 'clientHeight', {
+        value: 400,
+        configurable: true
+      })
       Object.defineProperty(viewport, 'scrollTop', {
         get: () => currentScrollTop,
         set: (v: number) => {
@@ -570,7 +600,11 @@ describe('@jeryfan/kumi/ai', () => {
           },
           {
             type: 'artifact',
-            artifact: { id: 'doc-1', title: 'Architecture Notes.md', subtitle: 'Markdown' }
+            artifact: {
+              id: 'doc-1',
+              title: 'Architecture Notes.md',
+              subtitle: 'Markdown'
+            }
           }
         ]
       }
@@ -593,7 +627,9 @@ describe('@jeryfan/kumi/ai', () => {
     expect(screen.getByText('check_boundaries')).toBeTruthy()
     expect(screen.getByText('export const ok = true')).toBeTruthy()
 
-    const artifactBtn = screen.getByRole('button', { name: 'Open artifact: Architecture Notes.md' })
+    const artifactBtn = screen.getByRole('button', {
+      name: 'Open artifact: Architecture Notes.md'
+    })
     expect(artifactBtn.hasAttribute('data-active')).toBe(true)
     fireEvent.click(artifactBtn)
     expect(onOpenArtifact).toHaveBeenCalledWith({
@@ -617,7 +653,9 @@ describe('@jeryfan/kumi/ai', () => {
     // When onOpenArtifact is omitted, artifact card renders as non-interactive div
     rerender(<AgentThread messages={messages} />)
     expect(
-      screen.queryByRole('button', { name: 'Open artifact: Architecture Notes.md' })
+      screen.queryByRole('button', {
+        name: 'Open artifact: Architecture Notes.md'
+      })
     ).toBeNull()
     expect(
       container.querySelector('[data-slot="artifact-card"]')?.getAttribute('data-interactive')
@@ -731,7 +769,13 @@ describe('@jeryfan/kumi/ai', () => {
       role: 'assistant',
       status: 'complete',
       parts: [
-        { type: 'tool-call', id: 'tc-1', name: 'plan_release', status: 'success', durationMs: 25 },
+        {
+          type: 'tool-call',
+          id: 'tc-1',
+          name: 'plan_release',
+          status: 'success',
+          durationMs: 25
+        },
         {
           type: 'tool-call',
           id: 'tc-2',
@@ -841,7 +885,10 @@ describe('@jeryfan/kumi/ai', () => {
 
     // Citations: artifact fallback, safe https link, unsafe javascript: blocked as non-interactive span
     fireEvent.click(screen.getByRole('button', { name: /Architecture\.md/i }))
-    expect(onOpenArtifact).toHaveBeenCalledWith({ id: 'doc-arch', title: 'Architecture.md' })
+    expect(onOpenArtifact).toHaveBeenCalledWith({
+      id: 'doc-arch',
+      title: 'Architecture.md'
+    })
 
     const extLink = screen.getByRole('link', { name: /External Spec/i })
     expect(extLink.getAttribute('href')).toBe('https://example.com/spec')
@@ -893,7 +940,14 @@ describe('@jeryfan/kumi/ai', () => {
 
     rerender(
       <AgentThread
-        messages={[{ id: 'a-live', role: 'assistant', status: 'streaming', content: 'Working' }]}
+        messages={[
+          {
+            id: 'a-live',
+            role: 'assistant',
+            status: 'streaming',
+            content: 'Working'
+          }
+        ]}
         followUpPrompts={[{ id: 'fu-1', label: 'Run preflight', prompt: '/deploy' }]}
         onSelectFollowUp={onSelectFollowUp}
       />
@@ -910,13 +964,33 @@ describe('@jeryfan/kumi/ai', () => {
       <PromptComposer
         onSubmit={onSubmit}
         slashCommands={[
-          { id: 'c1', command: 'review', label: 'Review', description: 'Audit architecture' },
-          { id: 'c2', command: 'deploy', label: 'Deploy', description: 'Run preflight' }
+          {
+            id: 'c1',
+            command: 'review',
+            label: 'Review',
+            description: 'Audit architecture'
+          },
+          {
+            id: 'c2',
+            command: 'deploy',
+            label: 'Deploy',
+            description: 'Run preflight'
+          }
         ]}
         onSelectSlashCommand={onSelectSlashCommand}
         mentions={[
-          { id: 'm1', label: 'layoutEngine.ts', kind: 'TypeScript', subtitle: 'src/layout.ts' },
-          { id: 'm2', label: 'system-flow.mmd', kind: 'Mermaid', subtitle: 'docs/flow.mmd' }
+          {
+            id: 'm1',
+            label: 'layoutEngine.ts',
+            kind: 'TypeScript',
+            subtitle: 'src/layout.ts'
+          },
+          {
+            id: 'm2',
+            label: 'system-flow.mmd',
+            kind: 'Mermaid',
+            subtitle: 'docs/flow.mmd'
+          }
         ]}
         onSelectMention={onSelectMention}
         attachments={[
@@ -992,7 +1066,9 @@ describe('@jeryfan/kumi/ai', () => {
     expect((textarea as HTMLTextAreaElement).value).toBe('/deploy @layoutEngine.ts ')
 
     // Non-matching query renders role="status" empty feedback outside any role="listbox"
-    fireEvent.change(textarea, { target: { value: '/zzz-none', selectionStart: 9 } })
+    fireEvent.change(textarea, {
+      target: { value: '/zzz-none', selectionStart: 9 }
+    })
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('No matching suggestions')
 
@@ -1011,7 +1087,13 @@ describe('@jeryfan/kumi/ai', () => {
       status: 'complete',
       parts: [
         { type: 'tool-call', id: 't1', name: 'plan', status: 'running' },
-        { type: 'tool-call', id: 't2', name: 'deploy', status: 'pending', input: { env: 'prod' } }
+        {
+          type: 'tool-call',
+          id: 't2',
+          name: 'deploy',
+          status: 'pending',
+          input: { env: 'prod' }
+        }
       ]
     }
 
@@ -1024,7 +1106,9 @@ describe('@jeryfan/kumi/ai', () => {
     )
 
     // User manually collapses running group
-    const groupTrigger = screen.getByRole('button', { name: /Running 1 tool/i })
+    const groupTrigger = screen.getByRole('button', {
+      name: /Running 1 tool/i
+    })
     expect(groupTrigger.getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(groupTrigger)
     expect(groupTrigger.getAttribute('aria-expanded')).toBe('false')
@@ -1083,5 +1167,94 @@ describe('@jeryfan/kumi/ai', () => {
     expect(srEl?.getAttribute('style')).toContain('position: absolute')
     expect(screen.queryByRole('link', { name: /Hostless/i })).toBeNull()
     expect(container.querySelector('[data-slot="thread-root"]')).not.toBeNull()
+  })
+
+  it('supports sanitized highlightCode rendering in AgentThread fenced code blocks and falls back safely on error', () => {
+    const highlightCode = vi.fn(
+      (code: string, lang: string) =>
+        `<span class="tok-lang-${lang}" data-tok="kw">${code}</span><script>alert(1)</script><img src="x" onerror="alert(2)">`
+    )
+
+    const { container, rerender } = render(
+      <AgentThread
+        highlightCode={highlightCode}
+        messages={[
+          {
+            id: 'hl-1',
+            role: 'assistant',
+            status: 'complete',
+            content: 'Here is code:\n\n```ts\nconst answer = 42\n```'
+          }
+        ]}
+      />
+    )
+
+    expect(highlightCode).toHaveBeenCalledWith('const answer = 42', 'ts')
+    const highlightedSpan = container.querySelector('code[data-highlighted] span.tok-lang-ts')
+    expect(highlightedSpan?.textContent).toBe('const answer = 42')
+    expect(highlightedSpan?.getAttribute('data-tok')).toBe('kw')
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.innerHTML.toLowerCase()).not.toContain('onerror')
+
+    // Faulty highlighter falls back gracefully to plain code text
+    rerender(
+      <AgentThread
+        highlightCode={() => {
+          throw new Error('highlighter boom')
+        }}
+        messages={[
+          {
+            id: 'hl-2',
+            role: 'assistant',
+            status: 'complete',
+            content: '```py\nprint("ok")\n```'
+          }
+        ]}
+      />
+    )
+    expect(container.querySelector('pre code')?.textContent).toContain('print("ok")')
+  })
+
+  it('renders native structured model selector in PromptComposer via SelectAdapter', async () => {
+    const onModelChange = vi.fn()
+    render(
+      <KumiProvider>
+        <PromptComposer
+          modelLabel="Assistant model"
+          modelValue="gemini-2.5-pro"
+          onModelChange={onModelChange}
+          modelOptions={[
+            {
+              value: 'gemini-2.5-pro',
+              label: 'Gemini 2.5 Pro',
+              badge: 'Pro',
+              group: 'Google'
+            },
+            {
+              value: 'gemini-2.5-flash',
+              label: 'Gemini 2.5 Flash',
+              badge: 'Fast',
+              group: 'Google'
+            }
+          ]}
+        />
+      </KumiProvider>
+    )
+
+    const trigger = screen.getByRole('combobox', { name: 'Assistant model' })
+    expect(trigger.textContent).toContain('Gemini 2.5 Pro')
+    expect(trigger.textContent).toContain('Pro')
+
+    fireEvent.click(trigger)
+    const flashOption = await screen.findByRole('option', {
+      name: /Gemini 2\.5 Flash/i
+    })
+    fireEvent.pointerDown(flashOption)
+    fireEvent.pointerUp(flashOption)
+    fireEvent.click(flashOption)
+    await waitFor(() => {
+      expect(onModelChange).toHaveBeenCalledWith('gemini-2.5-flash')
+    })
   })
 })

@@ -13,7 +13,12 @@ import { createCanvasRegistry } from './registry.js'
 import type { CanvasCollaborator, CanvasEdge, CanvasNode, CanvasNodeCatalogItem } from './types.js'
 import { VariableInspector } from './VariableInspector.js'
 import { WorkflowChecklist } from './WorkflowChecklist.js'
-import { WorkflowConditionBuilder, WorkflowKeyValueEditor } from './WorkflowConditionBuilder.js'
+import {
+  getOperatorsForVariableType,
+  normalizeConditionOperator,
+  WorkflowConditionBuilder,
+  WorkflowKeyValueEditor
+} from './WorkflowConditionBuilder.js'
 import {
   detectWorkflowCycles,
   extractTemplateVariables,
@@ -30,6 +35,7 @@ import {
 } from './WorkflowNodeDrawer.js'
 import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
+import { WorkflowTemplateEditor } from './WorkflowTemplateEditor.js'
 import type {
   WorkflowEnvVariable,
   WorkflowRunRecord,
@@ -397,7 +403,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(screen.getByText('420ms')).toBeTruthy()
     expect(screen.getByText('184')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('tab', { name: /Trace/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Detail' }))
+    expect(screen.getByText('run-1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Tracing/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Locate node on canvas: LLM' }))
     expect(onFocusNode).toHaveBeenCalledWith('n-llm')
   })
@@ -1116,6 +1125,381 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     if (!firstClear) throw new Error('Expected Clear variable button')
     fireEvent.click(firstClear)
     expect(onVarChange).toHaveBeenCalledWith('')
+  })
+
+  it('WorkflowTemplateEditor renders scope-colored valid & invalid pills, triggers / and { autocomplete, and deletes {{var}} atomically on Backspace', () => {
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'scope:sys',
+        title: 'System',
+        scope: 'sys',
+        variables: [{ key: 'sys.query', name: 'query', scope: 'sys', type: 'string' }]
+      },
+      {
+        id: 'node:n-start',
+        title: 'Start',
+        scope: 'node',
+        nodeId: 'n-start',
+        variables: [{ key: 'n-start.user', name: 'user', scope: 'node', type: 'string' }]
+      }
+    ]
+    const refObj: { current: HTMLDivElement | null } = { current: null }
+
+    function TemplateHarness() {
+      const [val, setVal] = useState('Hello {{sys.query}} and {{missing.key}}')
+      return (
+        <WorkflowTemplateEditor
+          ref={refObj}
+          value={val}
+          onChange={setVal}
+          variableGroups={groups}
+          ariaLabel="Prompt template"
+        />
+      )
+    }
+
+    const { container } = render(<TemplateHarness />)
+    expect(refObj.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    const pills = container.querySelectorAll('[data-slot="pill"]')
+    expect(pills).toHaveLength(2)
+    expect(pills[0]?.getAttribute('data-scope')).toBe('sys')
+    expect(pills[0]?.hasAttribute('data-valid')).toBe(true)
+    expect(pills[1]?.hasAttribute('data-invalid')).toBe(true)
+    expect(container.querySelector('[data-slot="unresolved"]')?.textContent).toContain(
+      '{{missing.key}}'
+    )
+
+    const textarea = screen.getByRole('textbox', { name: 'Prompt template' }) as HTMLTextAreaElement
+
+    // Typing `/` opens caret-anchored grouped variable autocomplete; ArrowDown + Enter inserts {{n-start.user}}.
+    fireEvent.change(textarea, {
+      target: { value: 'Hi /', selectionStart: 4, selectionEnd: 4 }
+    })
+    const listbox = screen.getByRole('listbox', { name: 'Insert variable' })
+    expect(listbox).toBeTruthy()
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(textarea.value).toBe('Hi {{n-start.user}}')
+
+    // Typing `{` opens autocomplete as well and inserts replacing `{`.
+    fireEvent.change(textarea, {
+      target: { value: 'Q: {sys', selectionStart: 7, selectionEnd: 7 }
+    })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(textarea.value).toBe('Q: {{sys.query}}')
+
+    // Atomic Backspace immediately after `}}` deletes the entire `{{sys.query}}` token in 1 keystroke.
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    fireEvent.keyDown(textarea, { key: 'Backspace' })
+    expect(textarea.value).toBe('Q: ')
+  })
+
+  it('WorkflowModelPicker searches provider-grouped models, renders capability badges & summary chip, and persists explicit parameter toggles', () => {
+    const onModelChange = vi.fn()
+    const onParamsChange = vi.fn()
+    const { container } = render(
+      <WorkflowModelPicker
+        modelId="claude-sonnet-4"
+        models={[
+          {
+            id: 'claude-sonnet-4',
+            label: 'Claude Sonnet 4',
+            provider: 'Anthropic',
+            contextWindow: '200K',
+            capabilities: ['vision', 'tools', 'reasoning']
+          },
+          {
+            id: 'gpt-4.1',
+            label: 'GPT-4.1',
+            provider: 'OpenAI',
+            contextWindow: '1M',
+            capabilities: ['vision', 'json']
+          }
+        ]}
+        onModelChange={onModelChange}
+        parameters={{
+          temperature: 0.35,
+          topP: 0.9,
+          maxTokens: 2048,
+          temperatureEnabled: true,
+          topPEnabled: true,
+          maxTokensEnabled: true
+        }}
+        onParametersChange={onParamsChange}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-scope')).toBe(
+      true
+    )
+    expect(screen.getByText('T=0.35')).toBeTruthy()
+    expect(screen.getByText('Vision')).toBeTruthy()
+
+    // Searchable dropdown filters by provider and picks GPT-4.1.
+    fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
+    const search = screen.getByRole('combobox', { name: 'Search models or providers…' })
+    fireEvent.change(search, { target: { value: 'OpenAI' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(onModelChange).toHaveBeenCalledWith('gpt-4.1')
+
+    // Toggling parameter preset emits complete explicit *Enabled flags.
+    fireEvent.click(screen.getByRole('button', { name: 'Configure model parameters' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Precise' }))
+    expect(onParamsChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        temperature: 0.1,
+        temperatureEnabled: true,
+        topPEnabled: true,
+        maxTokensEnabled: true,
+        presencePenaltyEnabled: false,
+        frequencyPenaltyEnabled: false,
+        stopSequencesEnabled: false
+      })
+    )
+  })
+
+  it('WorkflowConditionBuilder filters operators by variable type, toggles constant/variable RHS, and reorders ELIF branches', () => {
+    expect(normalizeConditionOperator('equals')).toBe('is')
+    expect(normalizeConditionOperator('is_empty')).toBe('empty')
+    const numOps = getOperatorsForVariableType('number').map((o) => o.value)
+    expect(numOps).toContain('gte')
+    expect(numOps).not.toContain('starts-with')
+    const strOps = getOperatorsForVariableType('string').map((o) => o.value)
+    expect(strOps).toContain('starts-with')
+    expect(strOps).not.toContain('gte')
+
+    const onBranchesChange = vi.fn()
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'node:s',
+        title: 'Start',
+        scope: 'node',
+        nodeId: 's',
+        variables: [
+          { key: 's.score', name: 'score', scope: 'node', type: 'number' },
+          { key: 's.limit', name: 'limit', scope: 'node', type: 'number' }
+        ]
+      }
+    ]
+
+    const { container } = render(
+      <WorkflowConditionBuilder
+        branches={[
+          {
+            id: 'b-if',
+            logicalOperator: 'and',
+            conditions: [{ id: 'c1', variable: 's.score', operator: 'gte', value: '0.8' }]
+          },
+          {
+            id: 'b-elif-1',
+            logicalOperator: 'and',
+            conditions: [{ id: 'c2', variable: 's.score', operator: 'lt', value: '0.5' }]
+          },
+          {
+            id: 'b-elif-2',
+            logicalOperator: 'and',
+            conditions: [{ id: 'c3', variable: 's.score', operator: 'is', value: '0' }]
+          }
+        ]}
+        variableGroups={groups}
+        onChange={onBranchesChange}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-scope')).toBe(
+      true
+    )
+
+    // Switch first condition RHS from constant to variable mode.
+    const modeButtons = screen.getAllByRole('button', { name: 'Compare against variable' })
+    const firstModeBtn = modeButtons[0]
+    if (!firstModeBtn) throw new Error('Expected variable mode toggle button')
+    fireEvent.click(firstModeBtn)
+    expect(onBranchesChange.mock.calls[0]?.[0]?.[0]?.conditions?.[0]?.valueMode).toBe('variable')
+
+    // Move ELIF 2 up -> swaps b-elif-1 and b-elif-2 while keeping IF at index 0.
+    fireEvent.click(screen.getByRole('button', { name: 'Move ELIF 2 branch up' }))
+    const reordered = onBranchesChange.mock.calls[1]?.[0]
+    expect(reordered?.map((b: { id: string }) => b.id)).toEqual(['b-if', 'b-elif-2', 'b-elif-1'])
+  })
+
+  it('WorkflowNodeDrawer supports floating appearance, headerMenuItems, and click-to-copy output chips; WorkflowRunPanel supports 4 tabs, Gantt waterfall, filters, rerun, and renderTrace', () => {
+    const onRerunFromStep = vi.fn()
+    const { container: drawerContainer } = render(
+      <WorkflowNodeDrawer
+        nodeId="n-llm"
+        appearance="floating"
+        title="Synthesizer"
+        headerMenuItems={[{ id: 'dup', label: 'Duplicate', onSelect: vi.fn() }]}
+        outputs={[{ name: 'answer', type: 'string', description: 'Final reply' }]}
+      >
+        <div>Body</div>
+      </WorkflowNodeDrawer>
+    )
+
+    expect(drawerContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Node actions' })).toBeTruthy()
+    const copyChip = screen.getByRole('button', { name: /\{\{n-llm\.answer\}\}/i })
+    fireEvent.click(copyChip)
+    expect(copyChip.hasAttribute('data-copied')).toBe(true)
+
+    const traceRun: WorkflowRunRecord = {
+      id: 'run-42',
+      mode: 'workflow',
+      status: 'error',
+      startedAt: '2026-12-24 08:00:00',
+      durationMs: 1000,
+      totalTokens: 320,
+      outputs: { partial: true },
+      error: 'Tool timeout',
+      steps: [
+        {
+          id: 'step-iter',
+          nodeId: 'iter-1',
+          title: 'Iteration',
+          status: 'success',
+          startOffsetMs: 0,
+          durationMs: 600
+        },
+        {
+          id: 'step-child',
+          parentStepId: 'step-iter',
+          nodeId: 'child-1',
+          title: 'Inner LLM',
+          status: 'error',
+          startOffsetMs: 100,
+          durationMs: 450,
+          error: 'Timeout'
+        }
+      ]
+    }
+
+    const { container: runContainer, rerender } = render(
+      <WorkflowRunPanel
+        appearance="floating"
+        run={traceRun}
+        defaultActiveTab="detail"
+        onRerunFromStep={onRerunFromStep}
+      />
+    )
+    expect(runContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
+    expect(screen.getByText('run-42')).toBeTruthy()
+
+    // Tracing tab renders Gantt waterfall bars, nested parentStepId indentation, filter pills, and rerun callback.
+    fireEvent.click(screen.getByRole('tab', { name: /Tracing/i }))
+    expect(runContainer.querySelectorAll('[data-slot="waterfall"]')).toHaveLength(2)
+    expect(runContainer.querySelector('[data-depth="1"]')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Failed/i }))
+    expect(runContainer.querySelectorAll('[data-slot="step-card"]')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run from step: Inner LLM' }))
+    expect(onRerunFromStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'step-child' }))
+
+    // Custom renderTrace slot overrides default trace view cleanly.
+    rerender(
+      <WorkflowRunPanel
+        run={traceRun}
+        activeTab="tracing"
+        renderTrace={(r) => <div data-testid="custom-trace">Custom trace for {r.id}</div>}
+      />
+    )
+    expect(screen.getByTestId('custom-trace').textContent).toContain('run-42')
+  })
+
+  it('workflowEngine exposes container-scoped variables only to descendants and validates sub-graphs cleanly', () => {
+    const nodesWithContainer: readonly CanvasNode[] = [
+      {
+        id: 'n-start',
+        type: 'trigger',
+        title: 'Start',
+        position: { x: 0, y: 0 },
+        inputs: [],
+        outputs: [{ id: 'out' }],
+        outputsSchema: [{ name: 'items', type: 'array' }],
+        data: {}
+      },
+      {
+        id: 'iter-1',
+        type: 'iteration',
+        variant: 'container',
+        title: 'Iterator',
+        position: { x: 260, y: 0 },
+        inputs: [{ id: 'in' }],
+        outputs: [{ id: 'out' }],
+        outputsSchema: [{ name: 'results', type: 'array' }],
+        scopedVariables: [
+          { name: 'item', type: 'string' },
+          { name: 'index', type: 'number' }
+        ],
+        data: {}
+      },
+      {
+        id: 'inner-llm',
+        type: 'llm',
+        parentId: 'iter-1',
+        title: 'Inner LLM',
+        position: { x: 300, y: 80 },
+        inputs: [{ id: 'in' }],
+        outputs: [{ id: 'out' }],
+        data: { prompt: 'Item {{iter-1.item}} (#{{iter-1.index}}) from {{n-start.items}}' }
+      },
+      {
+        id: 'n-end',
+        type: 'output',
+        title: 'End',
+        position: { x: 860, y: 0 },
+        inputs: [{ id: 'in' }],
+        outputs: [],
+        data: { result: '{{iter-1.results}}' }
+      }
+    ]
+    const edgesWithContainer: readonly CanvasEdge[] = [
+      { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'iter-1', targetPort: 'in' },
+      { id: 'e2', source: 'iter-1', sourcePort: 'out', target: 'n-end', targetPort: 'in' }
+    ]
+
+    // Descendant inside container sees Start upstream outputs AND container scopedVariables.
+    const innerVars = resolveUpstreamVariables({
+      nodeId: 'inner-llm',
+      nodes: nodesWithContainer,
+      edges: edgesWithContainer
+    }).flatMap((g) => g.variables.map((v) => v.key))
+    expect(innerVars).toContain('n-start.items')
+    expect(innerVars).toContain('iter-1.item')
+    expect(innerVars).toContain('iter-1.index')
+
+    // Downstream node outside container sees iter-1.results, NOT container-internal iter-1.item.
+    const outerVars = resolveUpstreamVariables({
+      nodeId: 'n-end',
+      nodes: nodesWithContainer,
+      edges: edgesWithContainer
+    }).flatMap((g) => g.variables.map((v) => v.key))
+    expect(outerVars).toContain('iter-1.results')
+    expect(outerVars).not.toContain('iter-1.item')
+
+    // Valid sub-graph passes validation with zero false errors/warnings.
+    expect(
+      validateWorkflowGraph({
+        nodes: nodesWithContainer,
+        edges: edgesWithContainer,
+        entryNodeTypes: ['trigger'],
+        terminalNodeTypes: ['output']
+      })
+    ).toHaveLength(0)
+
+    // Referencing container-internal scopedVariable from outside container flags an error.
+    const invalidOuterNodes = nodesWithContainer.map((n) =>
+      n.id === 'n-end' ? { ...n, data: { result: '{{iter-1.item}}' } } : n
+    )
+    const issues = validateWorkflowGraph({
+      nodes: invalidOuterNodes,
+      edges: edgesWithContainer,
+      entryNodeTypes: ['trigger'],
+      terminalNodeTypes: ['output']
+    })
+    expect(issues.some((i) => i.severity === 'error' && i.nodeId === 'n-end')).toBe(true)
   })
 })
 

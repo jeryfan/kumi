@@ -752,6 +752,34 @@
     text-overflow: ellipsis;
   }
 
+  .kumi-kanban-card-footer-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .kumi-kanban-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--kumi-fg) 5.5%, transparent);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .kumi-kanban-meta-pill[data-complete='true'] {
+    background-color: color-mix(in srgb, var(--kumi-success) 13%, transparent);
+    color: var(--kumi-success);
+  }
+
   .kumi-kanban-due {
     display: inline-flex;
     align-items: center;

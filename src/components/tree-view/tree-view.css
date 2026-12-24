@@ -14,7 +14,7 @@
     --_kumi-tree-item-selected-hover: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
     --_kumi-tree-item-active: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
     --_kumi-tree-item-active-hover: color-mix(in srgb, var(--kumi-ring) 21%, transparent);
-    --_kumi-tree-mark-bg: color-mix(in srgb, #f59e0b 26%, transparent);
+    --_kumi-tree-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, transparent);
 
     display: flex;
     flex-direction: column;
@@ -50,7 +50,7 @@
     --_kumi-tree-item-selected-hover: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
     --_kumi-tree-item-active: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
     --_kumi-tree-item-active-hover: color-mix(in srgb, var(--kumi-ring) 21%, transparent);
-    --_kumi-tree-mark-bg: color-mix(in srgb, #f59e0b 26%, transparent);
+    --_kumi-tree-mark-bg: color-mix(in srgb, var(--kumi-warning) 26%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-tree,
@@ -312,7 +312,8 @@
     font-weight: 600;
   }
 
-  .kumi-tree-rename-input {
+  .kumi-tree-rename-input,
+  .kumi-tree-create-input {
     flex: 1 1 auto;
     min-width: 0;
     height: calc(100% - 4px);
@@ -326,6 +327,49 @@
     font: inherit;
     outline: none;
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 18%, transparent);
+  }
+
+  .kumi-tree-create-row {
+    cursor: default;
+  }
+
+  .kumi-tree-item[data-dragging] {
+    opacity: 0.45;
+  }
+
+  .kumi-tree-item[data-drop-position='inside'] {
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--kumi-ring);
+  }
+
+  .kumi-tree-drop-line {
+    position: absolute;
+    inset-inline-end: 4px;
+    height: 2px;
+    border-radius: 999px;
+    background-color: var(--kumi-ring);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .kumi-tree-drop-line::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -3px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: var(--kumi-ring);
+    transform: translateY(-50%);
+  }
+
+  .kumi-tree-drop-line[data-drop-position='before'] {
+    top: -1px;
+  }
+
+  .kumi-tree-drop-line[data-drop-position='after'] {
+    bottom: -1px;
   }
 
   .kumi-tree-badge {

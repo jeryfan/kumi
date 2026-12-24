@@ -139,6 +139,7 @@ export interface InspectorLabels {
   readonly noVariables: string
   readonly clearVariable: string
   readonly unresolvedVariable: string
+  readonly templateSlashHint: string
 }
 
 export type InspectorSlot =

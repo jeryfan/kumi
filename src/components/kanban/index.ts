@@ -23,6 +23,7 @@ export {
   type KanbanMenuSubmenuItem,
   type KanbanPriority,
   type KanbanSlot,
+  type KanbanSubtasks,
   type KanbanTag,
   type KanbanWipStatus
 } from './types.js'

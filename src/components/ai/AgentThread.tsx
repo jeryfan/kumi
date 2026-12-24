@@ -47,7 +47,13 @@ import {
   type AiLabels,
   type ToolCallStatus
 } from './types.js'
-import { formatDurationMs, sanitizeExternalUrl, sanitizePreviewUrl } from './urlSafety.js'
+import {
+  formatDurationMs,
+  parseHighlightedCodeHtml,
+  sanitizeExternalUrl,
+  sanitizePreviewUrl,
+  type SafeHighlightNode
+} from './urlSafety.js'
 
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
@@ -66,7 +72,11 @@ const SR_ONLY_STYLE: CSSProperties = {
 }
 
 type GroupedPartItem =
-  | { readonly kind: 'single'; readonly part: AgentMessagePart; readonly index: number }
+  | {
+      readonly kind: 'single'
+      readonly part: AgentMessagePart
+      readonly index: number
+    }
   | {
       readonly kind: 'tool-group'
       readonly tools: readonly AgentToolCallPart[]
@@ -77,6 +87,7 @@ export function AgentThread({
   messages,
   groupToolCalls = true,
   renderMarkdown,
+  highlightCode,
   renderToolPayload,
   renderMessageActions,
   onCopyMessage,
@@ -244,7 +255,9 @@ export function AgentThread({
       clearProgrammaticScroll()
     }
     viewportEl.addEventListener('wheel', handleWheel, { passive: true })
-    viewportEl.addEventListener('touchstart', handleTouchStart, { passive: true })
+    viewportEl.addEventListener('touchstart', handleTouchStart, {
+      passive: true
+    })
     viewportEl.addEventListener('scrollend', handleScrollEnd)
     return () => {
       viewportEl.removeEventListener('wheel', handleWheel)
@@ -342,7 +355,10 @@ export function AgentThread({
 
   useEffect(() => {
     const prev = prevAssistantRef.current
-    prevAssistantRef.current = { id: latestAssistantId, status: latestAssistantStatus }
+    prevAssistantRef.current = {
+      id: latestAssistantId,
+      status: latestAssistantStatus
+    }
 
     if (latestAssistantId === null) {
       setLiveAnnouncement('')
@@ -819,6 +835,7 @@ export function AgentThread({
                               ) : (
                                 <FallbackFormattedText
                                   text={part.text}
+                                  highlightCode={highlightCode}
                                   copyLabel={labels.copy}
                                   copiedLabel={labels.copied}
                                   wrapLabel={labels.wrapLines}
@@ -1542,8 +1559,46 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
   return blocks
 }
 
+function renderSafeHighlightNodes(
+  nodes: readonly SafeHighlightNode[],
+  keyPrefix: string
+): ReactNode {
+  return nodes.map((node, idx) => {
+    const key = `${keyPrefix}-${idx}`
+    if (node.type === 'text') {
+      return <Fragment key={key}>{node.text}</Fragment>
+    }
+    if (node.tag === 'br') {
+      return <br key={key} />
+    }
+    const Tag = node.tag
+    return (
+      <Tag key={key} className={node.className} {...node.dataAttrs}>
+        {renderSafeHighlightNodes(node.children, key)}
+      </Tag>
+    )
+  })
+}
+
+function buildHighlightedNodes(
+  code: string,
+  lang: string | undefined,
+  highlightCode: ((code: string, lang: string) => string) | undefined
+): readonly SafeHighlightNode[] | null {
+  if (!highlightCode) return null
+  try {
+    const html = highlightCode(code, lang ?? '')
+    if (typeof html !== 'string' || html.length === 0) return null
+    return parseHighlightedCodeHtml(html)
+  } catch {
+    // Why: Faulty host highlighters must never break thread rendering; fall back to plain escaped text.
+    return null
+  }
+}
+
 function FallbackFormattedText({
   text,
+  highlightCode,
   copyLabel,
   copiedLabel,
   wrapLabel,
@@ -1552,6 +1607,7 @@ function FallbackFormattedText({
   unstyled
 }: {
   readonly text: string
+  readonly highlightCode?: (code: string, lang: string) => string
   readonly copyLabel: string
   readonly copiedLabel: string
   readonly wrapLabel: string
@@ -1620,6 +1676,7 @@ function FallbackFormattedText({
         if (segment.kind === 'code') {
           const isCopied = copiedIdx === segIdx
           const isWrapped = Boolean(wrappedMap[segIdx])
+          const highlighted = buildHighlightedNodes(segment.text, segment.lang, highlightCode)
           return (
             <div
               key={`code-${segIdx}`}
@@ -1637,7 +1694,12 @@ function FallbackFormattedText({
                     title={isWrapped ? unwrapLabel : wrapLabel}
                     data-active={isWrapped ? '' : undefined}
                     className={cx(!unstyled && 'kumi-ai-inline-copy') || undefined}
-                    onClick={() => setWrappedMap((prev) => ({ ...prev, [segIdx]: !prev[segIdx] }))}
+                    onClick={() =>
+                      setWrappedMap((prev) => ({
+                        ...prev,
+                        [segIdx]: !prev[segIdx]
+                      }))
+                    }
                   >
                     <WrapText size={11.5} aria-hidden="true" />
                   </button>
@@ -1660,8 +1722,10 @@ function FallbackFormattedText({
                 data-wrap={isWrapped ? '' : undefined}
                 className={cx(!unstyled && 'kumi-ai-code-block') || undefined}
               >
-                <code>
-                  {segment.text}
+                <code data-highlighted={highlighted ? '' : undefined}>
+                  {highlighted
+                    ? renderSafeHighlightNodes(highlighted, `hl-${segIdx}`)
+                    : segment.text}
                   {isLastSegment ? caretNode : null}
                 </code>
               </pre>

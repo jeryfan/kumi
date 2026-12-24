@@ -58,35 +58,56 @@
     height: 0;
   }
 
-  [data-theme='dark'],
-  .dark {
-    --_kumi-tooltip-bg: #252830;
-    --_kumi-tooltip-border: rgba(255, 255, 255, 0.11);
-  }
-
-  [data-theme='light'] {
-    --_kumi-tooltip-bg: #18191d;
-    --_kumi-tooltip-border: rgba(255, 255, 255, 0.08);
-  }
-
   .kumi-tooltip-positioner {
     z-index: var(--kumi-z-tooltip);
   }
 
   .kumi-tooltip {
+    --_kumi-tooltip-bg: color-mix(in srgb, var(--kumi-fg) 92%, var(--kumi-surface));
+    --_kumi-tooltip-fg: var(--kumi-surface);
+    --_kumi-tooltip-border: color-mix(in srgb, var(--kumi-surface) 12%, transparent);
+
     max-width: min(280px, calc(100vw - 16px));
     padding: 4px 8px;
-    border: 1px solid var(--_kumi-tooltip-border, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--_kumi-tooltip-border);
     border-radius: var(--kumi-radius-sm);
-    background-color: var(--_kumi-tooltip-bg, #18191d);
-    color: #f4f4f6;
+    background-color: var(--_kumi-tooltip-bg);
+    color: var(--_kumi-tooltip-fg);
     font-family: var(--kumi-font-sans);
     font-size: 11.5px;
     font-weight: 500;
     line-height: 1.3;
     letter-spacing: -0.005em;
-    box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.28);
+    box-shadow: var(--kumi-shadow-md);
     pointer-events: none;
+  }
+
+  /* 4-tier light/dark cascade supporting nested light-in-dark and dark-in-light tooltip scopes */
+  [data-theme='dark'] .kumi-tooltip,
+  .dark .kumi-tooltip,
+  .kumi-tooltip[data-theme='dark'],
+  .kumi-tooltip.dark {
+    --_kumi-tooltip-bg: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface-subtle));
+    --_kumi-tooltip-fg: var(--kumi-fg);
+    --_kumi-tooltip-border: var(--kumi-border-strong);
+  }
+
+  [data-theme='dark'] [data-theme='light'] .kumi-tooltip,
+  .dark [data-theme='light'] .kumi-tooltip,
+  [data-theme='dark'] .kumi-tooltip[data-theme='light'],
+  .dark .kumi-tooltip[data-theme='light'] {
+    --_kumi-tooltip-bg: color-mix(in srgb, var(--kumi-fg) 92%, var(--kumi-surface));
+    --_kumi-tooltip-fg: var(--kumi-surface);
+    --_kumi-tooltip-border: color-mix(in srgb, var(--kumi-surface) 12%, transparent);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-tooltip,
+  [data-theme='light'] .dark .kumi-tooltip,
+  [data-theme='light'] .kumi-tooltip[data-theme='dark'],
+  [data-theme='light'] .kumi-tooltip.dark {
+    --_kumi-tooltip-bg: color-mix(in srgb, var(--kumi-fg) 8%, var(--kumi-surface-subtle));
+    --_kumi-tooltip-fg: var(--kumi-fg);
+    --_kumi-tooltip-border: var(--kumi-border-strong);
   }
 
   .kumi-icon-btn {

@@ -139,6 +139,7 @@ export function resolveUpstreamVariables({
   edges,
   globalVariables = [],
   getNodeOutputs,
+  getContainerScopedVariables,
   runtimeValues,
   overriddenKeys
 }: ResolveUpstreamVariablesOptions): readonly WorkflowVariableGroup[] {
@@ -169,15 +170,36 @@ export function resolveUpstreamVariables({
     nodeMap.set(node.id, node)
   }
 
-  const upstreamIds = getUpstreamNodeIds(nodeId, edges)
-  for (const upstreamId of upstreamIds) {
+  // Collect ancestor containers (outermost -> innermost) so descendants inherit outer upstream nodes
+  // AND gain exclusive access to container-scoped variables (item, index, loop.*).
+  const ancestorContainers = getAncestorContainers(nodeId, nodeMap)
+  const ancestorContainerIds = new Set(ancestorContainers.map((c) => c.id))
+
+  const upstreamOrdered: string[] = []
+  const seenUpstream = new Set<string>()
+  for (const container of ancestorContainers) {
+    for (const id of getUpstreamNodeIds(container.id, edges)) {
+      if (!seenUpstream.has(id) && id !== nodeId && !ancestorContainerIds.has(id)) {
+        seenUpstream.add(id)
+        upstreamOrdered.push(id)
+      }
+    }
+  }
+  for (const id of getUpstreamNodeIds(nodeId, edges)) {
+    if (!seenUpstream.has(id) && !ancestorContainerIds.has(id)) {
+      seenUpstream.add(id)
+      upstreamOrdered.push(id)
+    }
+  }
+
+  for (const upstreamId of upstreamOrdered) {
     const upstreamNode = nodeMap.get(upstreamId)
     if (!upstreamNode || upstreamNode.variant === 'note') continue
     const schema = resolveNodeOutputSchema(upstreamNode, getNodeOutputs)
     if (schema.length === 0) continue
 
     const variables: WorkflowVariableDefinition[] = schema.map((out) => {
-      const key = `${upstreamNode.id}.${out.name}`
+      const key = out.key ?? `${upstreamNode.id}.${out.name}`
       return hydrateVariableValue(
         {
           key,
@@ -202,6 +224,45 @@ export function resolveUpstreamVariables({
       nodeId: upstreamNode.id,
       nodeStatus: upstreamNode.status,
       icon: upstreamNode.icon,
+      variables
+    })
+  }
+
+  // Expose container-scoped variables (e.g. item, index, loop.*) ONLY to descendants of each container.
+  for (const container of ancestorContainers) {
+    const scopedSchema = resolveContainerScopedSchema(
+      container,
+      getContainerScopedVariables,
+      getNodeOutputs
+    )
+    if (scopedSchema.length === 0) continue
+
+    const variables: WorkflowVariableDefinition[] = scopedSchema.map((out) => {
+      const key = out.key ?? `${container.id}.${out.name}`
+      return hydrateVariableValue(
+        {
+          key,
+          name: out.name,
+          label: out.label ?? out.name,
+          type: out.type,
+          scope: 'node',
+          nodeId: container.id,
+          nodeTitle: container.title,
+          nodeIcon: container.icon,
+          description: out.description
+        },
+        runtimeValues,
+        overriddenKeys
+      )
+    })
+
+    groups.push({
+      id: `container:${container.id}`,
+      title: container.title,
+      scope: 'node',
+      nodeId: container.id,
+      nodeStatus: container.status,
+      icon: container.icon,
       variables
     })
   }
@@ -269,6 +330,7 @@ export function validateWorkflowGraph({
   terminalNodeTypes,
   globalVariables = [],
   getNodeOutputs,
+  getContainerScopedVariables,
   extractVariableRefs,
   rules = [],
   detectCycles = true,
@@ -277,13 +339,21 @@ export function validateWorkflowGraph({
   const issues: WorkflowValidationIssue[] = []
   const executableNodes = nodes.filter((node) => node.variant !== 'note')
   const nodeMap = new Map<string, CanvasNode>()
+  const childrenByContainer = new Map<string, CanvasNode[]>()
   for (const node of executableNodes) {
     nodeMap.set(node.id, node)
+  }
+  for (const node of executableNodes) {
+    if (node.parentId && nodeMap.get(node.parentId)?.variant === 'container') {
+      const list = childrenByContainer.get(node.parentId) ?? []
+      list.push(node)
+      childrenByContainer.set(node.parentId, list)
+    }
   }
 
   const entryNodes =
     entryNodeTypes && entryNodeTypes.length > 0
-      ? executableNodes.filter((n) => entryNodeTypes.includes(n.type))
+      ? executableNodes.filter((n) => !n.parentId && entryNodeTypes.includes(n.type))
       : []
 
   // 1. Entry & terminal presence checks (when declared by host).
@@ -321,7 +391,7 @@ export function validateWorkflowGraph({
     outgoingAdj.set(edge.source, list)
   }
 
-  // Compute nodes reachable from entry nodes when entry types are declared.
+  // Compute nodes reachable from entry nodes; entering a container activates its internal sub-graph.
   const reachableFromEntry = new Set<string>()
   if (entryNodes.length > 0) {
     const bfs: string[] = entryNodes.map((n) => n.id)
@@ -329,6 +399,15 @@ export function validateWorkflowGraph({
     while (bfs.length > 0) {
       const curr = bfs.shift()
       if (!curr) continue
+      const currNode = nodeMap.get(curr)
+      if (currNode?.variant === 'container') {
+        for (const child of childrenByContainer.get(curr) ?? []) {
+          if (!reachableFromEntry.has(child.id)) {
+            reachableFromEntry.add(child.id)
+            bfs.push(child.id)
+          }
+        }
+      }
       for (const next of outgoingAdj.get(curr) ?? []) {
         if (!reachableFromEntry.has(next)) {
           reachableFromEntry.add(next)
@@ -342,12 +421,15 @@ export function validateWorkflowGraph({
     for (const node of executableNodes) {
       const inCount = incomingCount.get(node.id) ?? 0
       const outCount = outgoingCount.get(node.id) ?? 0
+      const isChildOfContainer = Boolean(
+        node.parentId && nodeMap.get(node.parentId)?.variant === 'container'
+      )
       const isEntry = Boolean(entryNodeTypes?.includes(node.type))
       const isTerminal = Boolean(terminalNodeTypes?.includes(node.type))
-      const expectsInput = (node.inputs?.length ?? 0) > 0 && !isEntry
-      const expectsOutput = (node.outputs?.length ?? 0) > 0 && !isTerminal
+      const expectsInput = (node.inputs?.length ?? 0) > 0 && !isEntry && !isChildOfContainer
+      const expectsOutput = (node.outputs?.length ?? 0) > 0 && !isTerminal && !isChildOfContainer
 
-      if (inCount === 0 && outCount === 0) {
+      if (inCount === 0 && outCount === 0 && !isChildOfContainer) {
         issues.push({
           id: `kumi-wf:isolated:${node.id}`,
           severity: 'warning',
@@ -412,7 +494,16 @@ export function validateWorkflowGraph({
   const knownVariableKeys = new Set<string>(globalVariables.map((v) => v.key))
   for (const node of executableNodes) {
     for (const output of resolveNodeOutputSchema(node, getNodeOutputs)) {
-      knownVariableKeys.add(`${node.id}.${output.name}`)
+      knownVariableKeys.add(output.key ?? `${node.id}.${output.name}`)
+    }
+    if (node.variant === 'container') {
+      for (const scoped of resolveContainerScopedSchema(
+        node,
+        getContainerScopedVariables,
+        getNodeOutputs
+      )) {
+        knownVariableKeys.add(scoped.key ?? `${node.id}.${scoped.name}`)
+      }
     }
   }
 
@@ -423,7 +514,8 @@ export function validateWorkflowGraph({
       nodes: executableNodes,
       edges,
       globalVariables,
-      getNodeOutputs
+      getNodeOutputs,
+      getContainerScopedVariables
     })
     const flattened = upstreamGroups.flatMap((g) => g.variables)
     upstreamByNode.set(node.id, flattened)
@@ -473,6 +565,66 @@ export function validateWorkflowGraph({
     if (a.severity === b.severity) return 0
     return a.severity === 'error' ? -1 : 1
   })
+}
+
+function getAncestorContainers(
+  nodeId: string,
+  nodeMap: ReadonlyMap<string, CanvasNode>
+): readonly CanvasNode[] {
+  const chain: CanvasNode[] = []
+  const visited = new Set<string>([nodeId])
+  let current = nodeMap.get(nodeId)
+  while (current?.parentId) {
+    if (visited.has(current.parentId)) break
+    visited.add(current.parentId)
+    const parent = nodeMap.get(current.parentId)
+    if (!parent || parent.variant !== 'container') break
+    chain.push(parent)
+    current = parent
+  }
+  return chain.toReversed()
+}
+
+function resolveContainerScopedSchema(
+  container: CanvasNode,
+  getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[],
+  getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+): readonly WorkflowNodeOutputSchema[] {
+  if (getContainerScopedVariables) {
+    return getContainerScopedVariables(container)
+  }
+  if (container.scopedVariables && container.scopedVariables.length > 0) {
+    return container.scopedVariables
+  }
+  const fromData = readScopedVariablesFromData(container.data)
+  if (fromData.length > 0) {
+    return fromData
+  }
+  return resolveNodeOutputSchema(container, getNodeOutputs)
+}
+
+function readScopedVariablesFromData(data: unknown): readonly WorkflowNodeOutputSchema[] {
+  if (typeof data !== 'object' || data === null || !('scopedVariables' in data)) return []
+  const raw = data.scopedVariables
+  if (!Array.isArray(raw)) return []
+  const result: WorkflowNodeOutputSchema[] = []
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue
+    if (!('name' in item) || typeof item.name !== 'string' || !item.name.trim()) continue
+    const rawType = 'type' in item && typeof item.type === 'string' ? item.type : 'any'
+    const rawKey = 'key' in item && typeof item.key === 'string' ? item.key : undefined
+    const rawLabel = 'label' in item && typeof item.label === 'string' ? item.label : undefined
+    const rawDesc =
+      'description' in item && typeof item.description === 'string' ? item.description : undefined
+    result.push({
+      name: item.name,
+      key: rawKey,
+      label: rawLabel,
+      type: normalizePortDataType(rawType),
+      description: rawDesc
+    })
+  }
+  return result
 }
 
 function hydrateVariableValue(
@@ -531,7 +683,22 @@ function collectTemplateRefsFromUnknown(
 
   const visit = (current: unknown): void => {
     if (typeof current === 'string') {
+      const localBindings = new Set<string>()
+      for (const match of current.matchAll(
+        /\{%-?\s*for\s+([A-Za-z_][\w]*(?:\s*,\s*[A-Za-z_][\w]*)*)\s+in\b/g
+      )) {
+        for (const rawName of (match[1] ?? '').split(',')) {
+          const name = rawName.trim()
+          if (name) localBindings.add(name)
+        }
+      }
+      for (const match of current.matchAll(/\{%-?\s*set\s+([A-Za-z_][\w]*)\s*=/g)) {
+        const name = match[1]?.trim()
+        if (name) localBindings.add(name)
+      }
       for (const key of extractTemplateVariables(current)) {
+        const rootKey = key.split('.')[0] ?? key
+        if (localBindings.has(key) || localBindings.has(rootKey)) continue
         if (!unique.has(key)) {
           unique.add(key)
           refs.push(key)

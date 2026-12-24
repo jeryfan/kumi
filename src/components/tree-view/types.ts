@@ -3,6 +3,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react'
 
 export type TreeSelectionMode = 'none' | 'single' | 'multiple'
 export type TreeDensity = 'comfortable' | 'compact'
+export type TreeDropPosition = 'before' | 'inside' | 'after'
 
 export interface TreeNodeData<TData = unknown> {
   readonly id: string
@@ -34,8 +35,21 @@ export interface TreeContextMenuSeparator {
 
 export type TreeContextMenuItem = TreeContextMenuActionItem | TreeContextMenuSeparator
 
+export interface TreeStartCreateOptions {
+  readonly parentId?: string | null
+  readonly defaultLabel?: string
+  readonly placeholder?: string
+}
+
 export interface TreeContextMenuHelpers {
   readonly startRename: () => void
+  readonly startCreate: (options?: TreeStartCreateOptions) => void
+}
+
+export interface TreeEmptyRenderContext {
+  readonly query: string
+  readonly isSearching: boolean
+  readonly clearSearch: () => void
 }
 
 export type TreeViewSlot =
@@ -50,6 +64,8 @@ export type TreeViewSlot =
   | 'icon'
   | 'label'
   | 'renameInput'
+  | 'createInput'
+  | 'dropIndicator'
   | 'badge'
   | 'actions'
   | 'emptyState'
@@ -63,6 +79,8 @@ export interface TreeViewLabels {
   readonly expandNode: (label: string) => string
   readonly collapseNode: (label: string) => string
   readonly renameNode: (label: string) => string
+  readonly createNode: string
+  readonly createPlaceholder: string
   readonly loadingChildren: string
   readonly emptyTitle: string
   readonly noMatchesTitle: string
@@ -76,6 +94,8 @@ export const DEFAULT_TREE_VIEW_LABELS: TreeViewLabels = {
   expandNode: (label) => `Expand ${label}`,
   collapseNode: (label) => `Collapse ${label}`,
   renameNode: (label) => `Rename ${label}`,
+  createNode: 'Create item',
+  createPlaceholder: 'New item…',
   loadingChildren: 'Loading…',
   emptyTitle: 'No items',
   noMatchesTitle: 'No matching items'
@@ -101,8 +121,13 @@ export interface TreeViewProps<TData = unknown> extends Omit<
   readonly onSearchQueryChange?: (query: string) => void
   readonly onActivate?: (node: TreeNodeData<TData>) => void
   readonly onRename?: (node: TreeNodeData<TData>, nextLabel: string) => void
+  readonly onCreate?: (parentId: string | null, label: string) => void
+  readonly allowDrag?: boolean
+  readonly canDrop?: (sourceId: string, targetId: string, position: TreeDropPosition) => boolean
+  readonly onMoveNode?: (sourceId: string, targetId: string, position: TreeDropPosition) => void
   readonly onLoadChildren?: (node: TreeNodeData<TData>) => Promise<void> | void
   readonly renderActions?: (node: TreeNodeData<TData>) => ReactNode
+  readonly renderEmpty?: (context: TreeEmptyRenderContext) => ReactNode
   readonly getContextMenuItems?: (
     node: TreeNodeData<TData>,
     helpers: TreeContextMenuHelpers

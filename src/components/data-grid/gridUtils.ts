@@ -8,7 +8,10 @@ export const SELECTION_COLUMN_WIDTH = 40
 export const EXPAND_COLUMN_WIDTH = 34
 export const DEFAULT_EXPANDED_ROW_HEIGHT = 64
 
-const GRID_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+const GRID_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base'
+})
 
 export interface IndexedGridRow<TRow> {
   readonly row: TRow
@@ -59,27 +62,35 @@ export function getColumnHeaderText<TRow>(column: DataGridColumn<TRow>): string 
 export function filterGridRows<TRow>(
   rows: readonly TRow[],
   columns: readonly DataGridColumn<TRow>[],
-  query: string
+  query: string,
+  filterRow?: (row: TRow) => boolean
 ): readonly TRow[] {
   const normalized = query.trim().toLowerCase()
-  if (normalized.length === 0) return rows
-  const tokens = normalized.split(/\s+/).filter((t) => t.length > 0)
-  if (tokens.length === 0) return rows
+  const tokens = normalized.length > 0 ? normalized.split(/\s+/).filter((t) => t.length > 0) : []
+  if (!filterRow && tokens.length === 0) return rows
 
-  return rows.filter((row) => matchesRowSearch(row, columns, tokens))
+  return rows.filter(
+    (row) =>
+      (!filterRow || filterRow(row)) &&
+      (tokens.length === 0 || matchesRowSearch(row, columns, tokens))
+  )
 }
 
 export function filterIndexedRows<TRow>(
   entries: readonly IndexedGridRow<TRow>[],
   columns: readonly DataGridColumn<TRow>[],
-  query: string
+  query: string,
+  filterRow?: (row: TRow) => boolean
 ): readonly IndexedGridRow<TRow>[] {
   const normalized = query.trim().toLowerCase()
-  if (normalized.length === 0) return entries
-  const tokens = normalized.split(/\s+/).filter((t) => t.length > 0)
-  if (tokens.length === 0) return entries
+  const tokens = normalized.length > 0 ? normalized.split(/\s+/).filter((t) => t.length > 0) : []
+  if (!filterRow && tokens.length === 0) return entries
 
-  return entries.filter((entry) => matchesRowSearch(entry.row, columns, tokens))
+  return entries.filter(
+    (entry) =>
+      (!filterRow || filterRow(entry.row)) &&
+      (tokens.length === 0 || matchesRowSearch(entry.row, columns, tokens))
+  )
 }
 
 function matchesRowSearch<TRow>(
@@ -377,7 +388,13 @@ export function computeVariableVirtualRange(
   const totalRows = Math.max(0, offsets.length - 1)
   const totalHeight = offsets[totalRows] ?? 0
   if (totalRows <= 0) {
-    return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalHeight: 0 }
+    return {
+      startIndex: 0,
+      endIndex: 0,
+      topSpacer: 0,
+      bottomSpacer: 0,
+      totalHeight: 0
+    }
   }
 
   if (viewportHeight <= 0) {
@@ -426,7 +443,13 @@ export function computeVirtualRange(
   const safeRowHeight = Math.max(20, rowHeight)
   const totalHeight = Math.max(0, totalRows) * safeRowHeight
   if (totalRows <= 0) {
-    return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalHeight: 0 }
+    return {
+      startIndex: 0,
+      endIndex: 0,
+      topSpacer: 0,
+      bottomSpacer: 0,
+      totalHeight: 0
+    }
   }
   if (viewportHeight <= 0) {
     const endIndex = Math.min(totalRows, fallbackVisibleCount)

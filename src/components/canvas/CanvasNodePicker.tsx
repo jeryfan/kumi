@@ -1,5 +1,5 @@
 'use client'
-// Searchable, categorized Node Picker popover reused across operator rail, bottom dock, edge midpoints, and node ports.
+// Searchable, categorized Node Picker popover and reusable panel shared across operator rail, dock, edge midpoints, node ports, containers, and wire drop-on-pane.
 import { Search, StickyNote, X } from 'lucide-react'
 import {
   useCallback,
@@ -36,6 +36,22 @@ export interface CanvasNodePickerProps {
   readonly ariaLabel: string
 }
 
+export interface CanvasNodePickerPanelProps {
+  readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly open: boolean
+  readonly title?: string
+  readonly searchPlaceholder?: string
+  readonly emptyText?: string
+  readonly showNoteAction?: boolean
+  readonly noteActionLabel?: string
+  readonly noteActionDescription?: string
+  readonly onSelectNode: (item: CanvasNodeCatalogItem) => void
+  readonly onAddNote?: () => void
+  readonly onRequestClose: () => void
+  readonly unstyled: boolean
+  readonly ariaLabel: string
+}
+
 interface PickerEntry {
   readonly key: string
   readonly category: string
@@ -65,13 +81,7 @@ export function CanvasNodePicker({
   unstyled,
   ariaLabel
 }: CanvasNodePickerProps): ReactNode {
-  const idPrefix = useId()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-
   const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
 
   const setOpen = useCallback(
@@ -80,13 +90,61 @@ export function CanvasNodePicker({
         setUncontrolledOpen(next)
       }
       onOpenChange?.(next)
-      if (!next) {
-        setQuery('')
-        setActiveIndex(0)
-      }
     },
     [controlledOpen, onOpenChange]
   )
+
+  return (
+    <PopoverAdapter
+      trigger={trigger}
+      open={open}
+      onOpenChange={setOpen}
+      side={side}
+      align={align}
+      sideOffset={sideOffset}
+      unstyled={unstyled}
+      ariaLabel={ariaLabel}
+      popupClassName={cx(!unstyled && 'kumi-canvas-node-picker') || undefined}
+    >
+      <CanvasNodePickerPanel
+        catalog={catalog}
+        open={open}
+        title={title}
+        searchPlaceholder={searchPlaceholder}
+        emptyText={emptyText}
+        showNoteAction={showNoteAction}
+        noteActionLabel={noteActionLabel}
+        noteActionDescription={noteActionDescription}
+        onSelectNode={onSelectNode}
+        onAddNote={onAddNote}
+        onRequestClose={() => setOpen(false)}
+        unstyled={unstyled}
+        ariaLabel={ariaLabel}
+      />
+    </PopoverAdapter>
+  )
+}
+
+export function CanvasNodePickerPanel({
+  catalog,
+  open,
+  title,
+  searchPlaceholder = 'Search nodes…',
+  emptyText = 'No matching nodes.',
+  showNoteAction = false,
+  noteActionLabel = 'Sticky Note',
+  noteActionDescription = 'Add a freeform annotation card',
+  onSelectNode,
+  onAddNote,
+  onRequestClose,
+  unstyled,
+  ariaLabel
+}: CanvasNodePickerPanelProps): ReactNode {
+  const idPrefix = useId()
+  const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (!open) {
@@ -119,7 +177,7 @@ export function CanvasNodePicker({
         tone: item.tone ?? 'neutral',
         onChoose: () => {
           onSelectNode(item)
-          setOpen(false)
+          onRequestClose()
         }
       })
     }
@@ -136,7 +194,7 @@ export function CanvasNodePicker({
           tone: 'warning',
           onChoose: () => {
             onAddNote()
-            setOpen(false)
+            onRequestClose()
           }
         })
       }
@@ -151,7 +209,7 @@ export function CanvasNodePicker({
     noteActionDescription,
     onSelectNode,
     onAddNote,
-    setOpen
+    onRequestClose
   ])
 
   const groupedEntries = useMemo(() => {
@@ -205,140 +263,122 @@ export function CanvasNodePicker({
       if (query) {
         setQuery('')
       } else {
-        setOpen(false)
+        onRequestClose()
       }
     }
   }
 
   return (
-    <PopoverAdapter
-      trigger={trigger}
-      open={open}
-      onOpenChange={setOpen}
-      side={side}
-      align={align}
-      sideOffset={sideOffset}
-      unstyled={unstyled}
-      ariaLabel={ariaLabel}
-      popupClassName={cx(!unstyled && 'kumi-canvas-node-picker') || undefined}
+    <div
+      className={cx(!unstyled && 'kumi-canvas-node-picker-inner') || undefined}
+      onPointerDown={(event) => event.stopPropagation()}
     >
-      <div
-        className={cx(!unstyled && 'kumi-canvas-node-picker-inner') || undefined}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        {title ? (
-          <div className={cx(!unstyled && 'kumi-canvas-node-picker-title') || undefined}>
-            {title}
-          </div>
-        ) : null}
+      {title ? (
+        <div className={cx(!unstyled && 'kumi-canvas-node-picker-title') || undefined}>{title}</div>
+      ) : null}
 
-        <div className={cx(!unstyled && 'kumi-canvas-node-picker-search') || undefined}>
-          <Search
-            size={13}
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-canvas-node-picker-search-icon') || undefined}
-          />
-          <input
-            ref={inputRef}
-            type="text"
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={listId}
-            aria-activedescendant={activeOptionId}
-            aria-autocomplete="list"
-            value={query}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            className={cx(!unstyled && 'kumi-canvas-node-picker-input') || undefined}
-            onChange={(event) => {
-              setQuery(event.target.value)
+      <div className={cx(!unstyled && 'kumi-canvas-node-picker-search') || undefined}>
+        <Search
+          size={13}
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-canvas-node-picker-search-icon') || undefined}
+        />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={activeOptionId}
+          aria-autocomplete="list"
+          value={query}
+          placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
+          className={cx(!unstyled && 'kumi-canvas-node-picker-input') || undefined}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setActiveIndex(0)
+          }}
+          onKeyDown={handleKeyDown}
+        />
+        {query ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            className={cx(!unstyled && 'kumi-canvas-node-picker-clear') || undefined}
+            onClick={() => {
+              setQuery('')
               setActiveIndex(0)
+              inputRef.current?.focus()
             }}
-            onKeyDown={handleKeyDown}
-          />
-          {query ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              className={cx(!unstyled && 'kumi-canvas-node-picker-clear') || undefined}
-              onClick={() => {
-                setQuery('')
-                setActiveIndex(0)
-                inputRef.current?.focus()
-              }}
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-
-        <div
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={cx(!unstyled && 'kumi-canvas-node-picker-list') || undefined}
-        >
-          {groupedEntries.length === 0 ? (
-            <div className={cx(!unstyled && 'kumi-canvas-node-picker-empty') || undefined}>
-              {emptyText}
-            </div>
-          ) : (
-            groupedEntries.map(([category, groupItems]) => (
-              <div
-                key={category}
-                className={cx(!unstyled && 'kumi-canvas-node-picker-group') || undefined}
-              >
-                <div
-                  className={cx(!unstyled && 'kumi-canvas-node-picker-group-label') || undefined}
-                >
-                  {category}
-                </div>
-                {groupItems.map(({ entry, flatIndex }) => {
-                  const isActive = flatIndex === clampedIndex
-                  return (
-                    <button
-                      key={entry.key}
-                      id={`${idPrefix}-opt-${flatIndex}`}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      data-active={isActive ? '' : undefined}
-                      data-tone={entry.tone}
-                      className={cx(!unstyled && 'kumi-canvas-node-picker-item') || undefined}
-                      onMouseEnter={() => setActiveIndex(flatIndex)}
-                      onClick={entry.onChoose}
-                    >
-                      <span
-                        className={cx(!unstyled && 'kumi-canvas-node-picker-icon') || undefined}
-                        aria-hidden="true"
-                      >
-                        {entry.icon}
-                      </span>
-                      <span
-                        className={cx(!unstyled && 'kumi-canvas-node-picker-text') || undefined}
-                      >
-                        <span
-                          className={cx(!unstyled && 'kumi-canvas-node-picker-label') || undefined}
-                        >
-                          {entry.label}
-                        </span>
-                        {entry.description ? (
-                          <span
-                            className={cx(!unstyled && 'kumi-canvas-node-picker-desc') || undefined}
-                          >
-                            {entry.description}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            ))
-          )}
-        </div>
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
-    </PopoverAdapter>
+
+      <div
+        ref={listRef}
+        id={listId}
+        role="listbox"
+        aria-label={ariaLabel}
+        className={cx(!unstyled && 'kumi-canvas-node-picker-list') || undefined}
+      >
+        {groupedEntries.length === 0 ? (
+          <div className={cx(!unstyled && 'kumi-canvas-node-picker-empty') || undefined}>
+            {emptyText}
+          </div>
+        ) : (
+          groupedEntries.map(([category, groupItems]) => (
+            <div
+              key={category}
+              className={cx(!unstyled && 'kumi-canvas-node-picker-group') || undefined}
+            >
+              <div className={cx(!unstyled && 'kumi-canvas-node-picker-group-label') || undefined}>
+                {category}
+              </div>
+              {groupItems.map(({ entry, flatIndex }) => {
+                const isActive = flatIndex === clampedIndex
+                return (
+                  <button
+                    key={entry.key}
+                    id={`${idPrefix}-opt-${flatIndex}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    data-active={isActive ? '' : undefined}
+                    data-tone={entry.tone}
+                    className={cx(!unstyled && 'kumi-canvas-node-picker-item') || undefined}
+                    onMouseEnter={() => setActiveIndex(flatIndex)}
+                    onClick={entry.onChoose}
+                  >
+                    <span
+                      className={cx(!unstyled && 'kumi-canvas-node-picker-icon') || undefined}
+                      aria-hidden="true"
+                    >
+                      {entry.icon}
+                    </span>
+                    <span className={cx(!unstyled && 'kumi-canvas-node-picker-text') || undefined}>
+                      <span
+                        className={cx(!unstyled && 'kumi-canvas-node-picker-label') || undefined}
+                      >
+                        {entry.label}
+                      </span>
+                      {entry.description ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-canvas-node-picker-desc') || undefined}
+                        >
+                          {entry.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
   )
 }

@@ -194,25 +194,27 @@ export const CanvasEdges = memo(function CanvasEdges({
         aria-hidden="true"
       >
         <defs>
-          {(['idle', 'hover', 'selected', 'active', 'success', 'error'] as const).map((variant) => (
-            <marker
-              key={variant}
-              id={`${markerPrefix}-arrow-${variant}`}
-              viewBox="0 0 16 10"
-              refX="15.5"
-              refY="5"
-              markerWidth="12"
-              markerHeight="7.5"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 0.5 1.5 L 8.5 5 L 0.5 8.5 z"
-                className={cx(!unstyled && 'kumi-canvas-edge-arrow') || undefined}
-                data-variant={variant}
-              />
-            </marker>
-          ))}
+          {(['idle', 'hover', 'selected', 'active', 'success', 'warning', 'error'] as const).map(
+            (variant) => (
+              <marker
+                key={variant}
+                id={`${markerPrefix}-arrow-${variant}`}
+                viewBox="0 0 16 10"
+                refX="15.5"
+                refY="5"
+                markerWidth="12"
+                markerHeight="7.5"
+                orient="auto"
+                markerUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M 0.5 1.5 L 8.5 5 L 0.5 8.5 z"
+                  className={cx(!unstyled && 'kumi-canvas-edge-arrow') || undefined}
+                  data-variant={variant}
+                />
+              </marker>
+            )
+          )}
         </defs>
 
         {computedEdges.map(({ edge, geometry, selected, hovered }) => {
@@ -226,9 +228,11 @@ export const CanvasEdges = memo(function CanvasEdges({
                 ? 'success'
                 : isRunning || edge.status === 'active'
                   ? 'active'
-                  : hovered
-                    ? 'hover'
-                    : 'idle'
+                  : isFailBranch
+                    ? 'warning'
+                    : hovered
+                      ? 'hover'
+                      : 'idle'
 
           return (
             <g

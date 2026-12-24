@@ -48,6 +48,29 @@ const SAMPLE_TREE: readonly TreeNodeData[] = [
   }
 ]
 
+function mockDomRect(top: number, height: number): DOMRect {
+  return {
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 200,
+    width: 200,
+    x: 0,
+    y: top,
+    toJSON: () => ({})
+  } as DOMRect // Why: Synthetic jsdom geometry for drop-zone ratio assertions.
+}
+
+function dispatchDragEvent(target: Element, type: 'dragover' | 'drop', clientY: number): void {
+  const evt = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientY
+  })
+  fireEvent(target, evt)
+}
+
 afterEach(cleanup)
 
 describe('TreeView pure helpers', () => {
@@ -116,7 +139,9 @@ describe('TreeView component', () => {
     srcItem.focus()
     fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
     expect(srcItem.getAttribute('aria-expanded')).toBe('true')
-    const engineItem = screen.getByRole('treeitem', { name: 'layoutEngine.ts' })
+    const engineItem = screen.getByRole('treeitem', {
+      name: 'layoutEngine.ts'
+    })
     fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(engineItem)
 
@@ -144,7 +169,9 @@ describe('TreeView component', () => {
     // End jumps to README.md; PageUp returns toward top; typeahead jumps to docs
     fireEvent.keyDown(srcItem, { key: 'End' })
     expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'README.md' }))
-    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'README.md' }), { key: 'd' })
+    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'README.md' }), {
+      key: 'd'
+    })
     expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'docs' }))
   })
 
@@ -349,5 +376,114 @@ describe('TreeView component', () => {
       </KumiProvider>
     )
     expect(treeRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+  })
+
+  it('supports drag-and-drop with before/inside/after indicators and enforces circular-ancestor guard', () => {
+    const onMoveNode = vi.fn()
+    const { container } = render(
+      <TreeView nodes={SAMPLE_TREE} defaultExpandAll allowDrag onMoveNode={onMoveNode} />
+    )
+
+    const readme = screen.getByRole('treeitem', { name: 'README.md' })
+    const srcFolder = screen.getByRole('treeitem', { name: 'src' })
+    const layoutFile = screen.getByRole('treeitem', {
+      name: 'layoutEngine.ts'
+    })
+    const lockedFolder = screen.getByRole('treeitem', { name: 'locked' })
+
+    expect(readme.getAttribute('draggable')).toBe('true')
+    expect(lockedFolder.getAttribute('draggable')).toBe('false')
+
+    vi.spyOn(srcFolder, 'getBoundingClientRect').mockReturnValue(mockDomRect(0, 28))
+    vi.spyOn(layoutFile, 'getBoundingClientRect').mockReturnValue(mockDomRect(28, 28))
+
+    // Drop README.md inside src (middle 50% of branch row)
+    fireEvent.dragStart(readme)
+    expect(readme.hasAttribute('data-dragging')).toBe(true)
+    dispatchDragEvent(srcFolder, 'dragover', 14)
+    expect(srcFolder.getAttribute('data-drop-position')).toBe('inside')
+    dispatchDragEvent(srcFolder, 'drop', 14)
+    expect(onMoveNode).toHaveBeenLastCalledWith('readme', 'src', 'inside')
+    expect(srcFolder.getAttribute('data-drop-position')).toBeNull()
+
+    // Drop README.md before layoutEngine.ts (top half of leaf row) renders drop-indicator line
+    fireEvent.dragStart(readme)
+    dispatchDragEvent(layoutFile, 'dragover', 32)
+    expect(layoutFile.getAttribute('data-drop-position')).toBe('before')
+    expect(
+      container.querySelector('[data-slot="drop-indicator"][data-drop-position="before"]')
+    ).not.toBeNull()
+    dispatchDragEvent(layoutFile, 'drop', 32)
+    expect(onMoveNode).toHaveBeenLastCalledWith('readme', 'src/engine', 'before')
+
+    // Drop README.md after layoutEngine.ts (bottom half of leaf row)
+    fireEvent.dragStart(readme)
+    dispatchDragEvent(layoutFile, 'dragover', 50)
+    expect(layoutFile.getAttribute('data-drop-position')).toBe('after')
+    dispatchDragEvent(layoutFile, 'drop', 50)
+    expect(onMoveNode).toHaveBeenLastCalledWith('readme', 'src/engine', 'after')
+
+    // Circular-ancestor guard: folder src cannot drop onto itself or its descendant layoutEngine.ts
+    onMoveNode.mockClear()
+    fireEvent.dragStart(srcFolder)
+    dispatchDragEvent(srcFolder, 'dragover', 14)
+    expect(srcFolder.getAttribute('data-drop-position')).toBeNull()
+    dispatchDragEvent(srcFolder, 'drop', 14)
+
+    fireEvent.dragStart(srcFolder)
+    dispatchDragEvent(layoutFile, 'dragover', 32)
+    expect(layoutFile.getAttribute('data-drop-position')).toBeNull()
+    dispatchDragEvent(layoutFile, 'drop', 32)
+
+    expect(onMoveNode).not.toHaveBeenCalled()
+  })
+
+  it('supports inline creation via context menu startCreate helper and custom renderEmpty', async () => {
+    const onCreate = vi.fn()
+    render(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        searchable
+        onCreate={onCreate}
+        getContextMenuItems={(node, { startCreate }) => [
+          {
+            id: `new-${node.id}`,
+            label: 'New file',
+            onSelect: () => startCreate()
+          }
+        ]}
+        renderEmpty={({ query, isSearching, clearSearch }) => (
+          <div>
+            <span>{isSearching ? `Empty for ${query}` : 'No files'}</span>
+            <button type="button" onClick={clearSearch}>
+              Reset tree filter
+            </button>
+          </div>
+        )}
+      />
+    )
+
+    // Right-click collapsed src folder -> New file auto-expands src and focuses inline create input
+    const srcFolder = screen.getByRole('treeitem', { name: 'src' })
+    fireEvent.contextMenu(srcFolder, { clientX: 60, clientY: 60 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New file' }))
+
+    await waitFor(() => {
+      const createInput = screen.getByLabelText('Create item')
+      expect(document.activeElement).toBe(createInput)
+    })
+
+    const createInput = screen.getByLabelText('Create item')
+    fireEvent.change(createInput, { target: { value: 'index.ts' } })
+    fireEvent.keyDown(createInput, { key: 'Enter' })
+    expect(onCreate).toHaveBeenCalledTimes(1)
+    expect(onCreate).toHaveBeenCalledWith('src', 'index.ts')
+
+    // renderEmpty receives query, isSearching, and clearSearch helper
+    const searchInput = screen.getByLabelText('Filter tree items')
+    fireEvent.change(searchInput, { target: { value: 'nonexistent' } })
+    expect(screen.getByText('Empty for nonexistent')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset tree filter' }))
+    expect(screen.getByRole('treeitem', { name: 'README.md' })).toBeTruthy()
   })
 })
