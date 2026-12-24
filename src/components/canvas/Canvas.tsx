@@ -39,6 +39,7 @@ import {
   normalizeRect,
   PORT_MAGNET_RADIUS,
   rectsIntersect,
+  resolveViewportSafeArea,
   screenToWorld,
   snapPointToGrid,
   type SnapGuideLine
@@ -108,6 +109,7 @@ type ActiveGesture =
       readonly startClientX: number
       readonly startClientY: number
       readonly moved: boolean
+      readonly shiftDetached: boolean
       readonly nodeIds: readonly string[]
       readonly startPositions: Readonly<Record<string, CanvasPoint>>
       readonly narrowToNodeId: string | null
@@ -173,6 +175,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     maxZoom = DEFAULT_MAX_ZOOM,
     readOnly = false,
     fitViewOnMount = true,
+    viewportPadding,
     contextMenu: contextMenuEnabled = true,
     getCanvasMenuItems,
     getNodeMenuItems,
@@ -465,6 +468,8 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const gestureRef = useRef<ActiveGesture | null>(null)
   const [draggingNodeIds, setDraggingNodeIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [dropTargetContainerId, setDropTargetContainerId] = useState<string | null>(null)
+  const dropTargetContainerIdRef = useRef<string | null>(null)
   const [isPanning, setIsPanning] = useState(false)
   const [marqueeRect, setMarqueeRect] = useState<CanvasRect | null>(null)
   const [activeSnapGuides, setActiveSnapGuides] = useState<readonly SnapGuideLine[]>([])
@@ -481,6 +486,14 @@ export function Canvas(props: CanvasProps): ReactNode {
   const contextWorldPointRef = useRef<CanvasPoint>({ x: 160, y: 120 })
   const arrowNudgeTimerRef = useRef<number | null>(null)
   const arrowNudgeActiveRef = useRef(false)
+  const userAdjustedViewportRef = useRef(false)
+  const lastAutoFitViewportRef = useRef<CanvasViewport | null>(null)
+
+  const updateDropTargetContainer = useCallback((nextId: string | null) => {
+    if (dropTargetContainerIdRef.current === nextId) return
+    dropTargetContainerIdRef.current = nextId
+    setDropTargetContainerId(nextId)
+  }, [])
 
   useEffect(() => {
     if (!wireDropPicker) return
@@ -528,6 +541,15 @@ export function Canvas(props: CanvasProps): ReactNode {
   measuredSizesRef.current = measuredSizes
   const measuredPortOffsetsRef = useRef(measuredPortOffsets)
   measuredPortOffsetsRef.current = measuredPortOffsets
+  const viewportPaddingRef = useRef(viewportPadding)
+  viewportPaddingRef.current = viewportPadding
+
+  const hiddenByCollapsedAncestor = useMemo(
+    () => collectHiddenByCollapsedAncestor(snapshot.nodes),
+    [snapshot.nodes]
+  )
+  const hiddenByCollapsedAncestorRef = useRef(hiddenByCollapsedAncestor)
+  hiddenByCollapsedAncestorRef.current = hiddenByCollapsedAncestor
 
   const catalog = useMemo<readonly CanvasNodeCatalogItem[]>(() => {
     if (nodeCatalog) return nodeCatalog
@@ -555,6 +577,7 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   // Optional initial fitView once container has real dimensions and nodes are present.
   const didInitialFitRef = useRef(false)
+  const didPostMeasureFitRef = useRef(false)
   useEffect(() => {
     if (
       didInitialFitRef.current ||
@@ -567,15 +590,18 @@ export function Canvas(props: CanvasProps): ReactNode {
     if (containerSize.width <= 0 || containerSize.height <= 0) return
     if (snapshot.nodes.length === 0) return
     didInitialFitRef.current = true
-    const bounds = getNodesBoundingRect(snapshotRef.current.nodes, measuredSizesRef.current)
+    const hidden = hiddenByCollapsedAncestorRef.current
+    const visible = snapshotRef.current.nodes.filter((n) => !hidden.has(n.id))
+    const bounds = getNodesBoundingRect(visible, measuredSizesRef.current)
     if (bounds) {
-      activeController.setViewport(
-        computeFitViewport(bounds, containerSize, {
-          padding: 64,
-          minZoom,
-          maxZoom: Math.min(maxZoom, 1.08)
-        })
-      )
+      const nextViewport = computeFitViewport(bounds, containerSize, {
+        padding: 64,
+        viewportPadding: viewportPaddingRef.current,
+        minZoom,
+        maxZoom: Math.min(maxZoom, 1.08)
+      })
+      lastAutoFitViewportRef.current = nextViewport
+      activeController.setViewport(nextViewport)
     }
   }, [
     fitViewOnMount,
@@ -583,6 +609,57 @@ export function Canvas(props: CanvasProps): ReactNode {
     declarativeDefaultViewport,
     containerSize,
     snapshot.nodes.length,
+    activeController,
+    minZoom,
+    maxZoom
+  ])
+
+  // Re-run initial fitView once right after first real card measurements commit (never overriding user pan/zoom).
+  useEffect(() => {
+    if (
+      !fitViewOnMount ||
+      !didInitialFitRef.current ||
+      didPostMeasureFitRef.current ||
+      userAdjustedViewportRef.current ||
+      declarativeViewport !== undefined ||
+      declarativeDefaultViewport !== undefined
+    ) {
+      return
+    }
+    if (containerSize.width <= 0 || containerSize.height <= 0) return
+    if (Object.keys(measuredSizes).length === 0) return
+    const lastAuto = lastAutoFitViewportRef.current
+    const currVp = snapshotRef.current.viewport
+    if (
+      lastAuto &&
+      (Math.abs(currVp.x - lastAuto.x) > 0.5 ||
+        Math.abs(currVp.y - lastAuto.y) > 0.5 ||
+        Math.abs(currVp.zoom - lastAuto.zoom) > 0.001)
+    ) {
+      userAdjustedViewportRef.current = true
+      didPostMeasureFitRef.current = true
+      return
+    }
+    const hidden = hiddenByCollapsedAncestorRef.current
+    const visible = snapshotRef.current.nodes.filter((n) => !hidden.has(n.id))
+    const bounds = getNodesBoundingRect(visible, measuredSizes)
+    didPostMeasureFitRef.current = true
+    if (bounds) {
+      const nextViewport = computeFitViewport(bounds, containerSize, {
+        padding: 64,
+        viewportPadding: viewportPaddingRef.current,
+        minZoom,
+        maxZoom: Math.min(maxZoom, 1.08)
+      })
+      lastAutoFitViewportRef.current = nextViewport
+      activeController.setViewport(nextViewport)
+    }
+  }, [
+    fitViewOnMount,
+    declarativeViewport,
+    declarativeDefaultViewport,
+    containerSize,
+    measuredSizes,
     activeController,
     minZoom,
     maxZoom
@@ -669,9 +746,12 @@ export function Canvas(props: CanvasProps): ReactNode {
   )
 
   const handleFitView = useCallback(() => {
+    userAdjustedViewportRef.current = true
     const size = containerSizeRef.current
     if (size.width <= 0 || size.height <= 0) return
-    const bounds = getNodesBoundingRect(snapshotRef.current.nodes, measuredSizesRef.current)
+    const hidden = hiddenByCollapsedAncestorRef.current
+    const visible = snapshotRef.current.nodes.filter((n) => !hidden.has(n.id))
+    const bounds = getNodesBoundingRect(visible, measuredSizesRef.current)
     if (!bounds) {
       activeController.setViewport({ x: 0, y: 0, zoom: 1 })
       return
@@ -679,6 +759,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     activeController.setViewport(
       computeFitViewport(bounds, size, {
         padding: 64,
+        viewportPadding: viewportPaddingRef.current,
         minZoom,
         maxZoom: Math.min(maxZoom, 1.15)
       })
@@ -695,14 +776,15 @@ export function Canvas(props: CanvasProps): ReactNode {
     // Fit nicely after re-laying out nodes.
     const size = containerSizeRef.current
     if (size.width > 0 && size.height > 0) {
-      const bounds = getNodesBoundingRect(
-        activeController.getSnapshot().nodes,
-        measuredSizesRef.current
-      )
+      const latestNodes = activeController.getSnapshot().nodes
+      const hidden = collectHiddenByCollapsedAncestor(latestNodes)
+      const visible = latestNodes.filter((n) => !hidden.has(n.id))
+      const bounds = getNodesBoundingRect(visible, measuredSizesRef.current)
       if (bounds) {
         activeController.setViewport(
           computeFitViewport(bounds, size, {
             padding: 64,
+            viewportPadding: viewportPaddingRef.current,
             minZoom,
             maxZoom: Math.min(maxZoom, 1.08)
           })
@@ -713,10 +795,12 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const handleZoomAtCenter = useCallback(
     (nextZoom: number) => {
+      userAdjustedViewportRef.current = true
       const size = containerSizeRef.current
+      const safe = resolveViewportSafeArea(size, viewportPaddingRef.current)
       activeController.zoomTo(nextZoom, {
-        x: size.width / 2,
-        y: size.height / 2
+        x: safe.x + safe.width / 2,
+        y: safe.y + safe.height / 2
       })
     },
     [activeController]
@@ -724,11 +808,13 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const handlePanToWorldCenter = useCallback(
     (worldX: number, worldY: number) => {
+      userAdjustedViewportRef.current = true
       const size = containerSizeRef.current
+      const safe = resolveViewportSafeArea(size, viewportPaddingRef.current)
       const zoom = snapshotRef.current.viewport.zoom
       activeController.setViewport({
-        x: size.width / 2 - worldX * zoom,
-        y: size.height / 2 - worldY * zoom,
+        x: safe.x + safe.width / 2 - worldX * zoom,
+        y: safe.y + safe.height / 2 - worldY * zoom,
         zoom
       })
     },
@@ -747,6 +833,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         return
       }
       event.preventDefault()
+      userAdjustedViewportRef.current = true
 
       const unitScale =
         event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? WHEEL_PAGE_PX : 1
@@ -873,6 +960,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       gestureRef.current = null
       setIsPanning(false)
       setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
+      updateDropTargetContainer(null)
       setMarqueeRect(null)
       setActiveSnapGuides([])
       updateDraftWire(null)
@@ -881,7 +969,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         activeController.cancelTransaction()
       }
     },
-    [activeController, updateDraftWire]
+    [activeController, updateDraftWire, updateDropTargetContainer]
   )
 
   // Global window blur + Space release guard so gestures or Space pan never freeze.
@@ -942,6 +1030,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     // Middle mouse or Hand mode / Space-hold -> Pan viewport.
     if (event.button === 1 || (event.button === 0 && effectiveMode === 'hand')) {
       event.preventDefault()
+      userAdjustedViewportRef.current = true
       gestureRef.current = {
         kind: 'pan',
         pointerId: event.pointerId,
@@ -992,6 +1081,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       // In Hand mode, dragging pans naturally; releasing without movement still selects & clicks the node.
       if (effectiveMode === 'hand') {
         event.preventDefault()
+        userAdjustedViewportRef.current = true
         gestureRef.current = {
           kind: 'pan',
           pointerId: event.pointerId,
@@ -1055,6 +1145,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         startClientX: event.clientX,
         startClientY: event.clientY,
         moved: false,
+        shiftDetached: event.shiftKey,
         nodeIds: movableIds,
         startPositions,
         narrowToNodeId,
@@ -1178,8 +1269,13 @@ export function Canvas(props: CanvasProps): ReactNode {
       gestureRef.current = { ...g, currentWorld, moved }
       if (box.width > 3 || box.height > 3) {
         setMarqueeRect(box)
+        const hidden = hiddenByCollapsedAncestorRef.current
         const hits = snap.nodes
-          .filter((node) => rectsIntersect(box, getNodeRect(node, measuredSizesRef.current)))
+          .filter(
+            (node) =>
+              !hidden.has(node.id) &&
+              rectsIntersect(box, getNodeRect(node, measuredSizesRef.current))
+          )
           .map((node) => node.id)
         const nextIds = g.additive ? Array.from(new Set([...g.initialSelection, ...hits])) : hits
         activeController.selectNodes(nextIds, 'replace')
@@ -1196,10 +1292,14 @@ export function Canvas(props: CanvasProps): ReactNode {
       ) {
         return
       }
+      const shiftHeld = event.shiftKey
+      const nextShiftDetached = g.shiftDetached || shiftHeld
       if (!g.moved) {
-        gestureRef.current = { ...g, moved: true }
+        gestureRef.current = { ...g, moved: true, shiftDetached: nextShiftDetached }
         activeController.beginTransaction()
         setDraggingNodeIds(new Set(g.nodeIds))
+      } else if (nextShiftDetached !== g.shiftDetached) {
+        gestureRef.current = { ...g, shiftDetached: nextShiftDetached }
       }
 
       let dx = rawDx
@@ -1217,9 +1317,11 @@ export function Canvas(props: CanvasProps): ReactNode {
         dy = snappedFirst.y - firstStart.y
       } else if (snapGuides) {
         const movingSet = new Set(g.nodeIds)
+        const hidden = hiddenByCollapsedAncestorRef.current
         const movingRects: CanvasRect[] = []
         const otherRects: CanvasRect[] = []
         for (const node of snap.nodes) {
+          if (hidden.has(node.id)) continue
           if (movingSet.has(node.id)) {
             const startPos = g.startPositions[node.id] ?? node.position
             const sz = getNodeSize(node, measuredSizesRef.current)
@@ -1252,7 +1354,21 @@ export function Canvas(props: CanvasProps): ReactNode {
           y: Math.round((startPos.y + dy) * 10) / 10
         }
       }
-      activeController.moveNodes(nextPositions, { recordHistory: false })
+      activeController.moveNodes(nextPositions, {
+        recordHistory: false,
+        expandContainers: !shiftHeld
+      })
+
+      // Detect whether non-container dragged node(s) hover an expanded target container for drag-to-reparent.
+      const liveNodes = activeController.getSnapshot().nodes
+      const targetContainer = findDragReparentContainer(
+        liveNodes,
+        g.nodeIds,
+        g.clickedNodeId,
+        measuredSizesRef.current,
+        hiddenByCollapsedAncestorRef.current
+      )
+      updateDropTargetContainer(targetContainer?.id ?? null)
       return
     }
 
@@ -1323,6 +1439,43 @@ export function Canvas(props: CanvasProps): ReactNode {
       }
     } else if (g.kind === 'drag-nodes') {
       if (g.moved) {
+        const liveNodes = activeController.getSnapshot().nodes
+        const hidden = hiddenByCollapsedAncestorRef.current
+        const movingSet = new Set(g.nodeIds)
+        const detachByShift = event.shiftKey || g.shiftDetached
+        const eligibleNodes = getReparentableDraggedNodes(liveNodes, movingSet)
+        const excludedIds = new Set<string>(movingSet)
+        for (const descId of collectCanvasDescendants(liveNodes, g.nodeIds)) {
+          excludedIds.add(descId)
+        }
+        const candidateContainers = liveNodes.filter(
+          (n) =>
+            n.variant === 'container' && !n.collapsed && !excludedIds.has(n.id) && !hidden.has(n.id)
+        )
+
+        for (const dragged of eligibleNodes) {
+          const rect = getNodeRect(dragged, measuredSizesRef.current)
+          const center: CanvasPoint = {
+            x: rect.x + rect.width / 2,
+            y: rect.y + rect.height / 2
+          }
+          const targetContainer = findContainerAtWorldPoint(
+            candidateContainers,
+            center,
+            measuredSizesRef.current
+          )
+          if (targetContainer && targetContainer.id !== dragged.parentId) {
+            activeController.reparentNode(dragged.id, targetContainer.id)
+          } else if (dragged.parentId && detachByShift) {
+            const currentParent = liveNodes.find((n) => n.id === dragged.parentId)
+            const outsideParent =
+              !currentParent ||
+              !isPointInRect(center, getNodeRect(currentParent, measuredSizesRef.current))
+            if (outsideParent) {
+              activeController.reparentNode(dragged.id, undefined)
+            }
+          }
+        }
         activeController.commitTransaction()
       } else {
         if (g.narrowToNodeId) {
@@ -1419,6 +1572,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     gestureRef.current = null
     setIsPanning(false)
     setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
+    updateDropTargetContainer(null)
     setMarqueeRect(null)
     setActiveSnapGuides([])
     updateDraftWire(null)
@@ -1708,16 +1862,22 @@ export function Canvas(props: CanvasProps): ReactNode {
       flushArrowNudge()
       const snap = snapshotRef.current
       const size = containerSizeRef.current
+      const safe = resolveViewportSafeArea(size, viewportPaddingRef.current)
       const w = item.defaultWidth ?? DEFAULT_NODE_WIDTH
       const h = item.defaultHeight ?? DEFAULT_NODE_HEIGHT
       const targetPos: CanvasPoint = worldPosition ?? {
-        x: Math.round((size.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
-        y: Math.round((size.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
+        x: Math.round((safe.x + safe.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
+        y: Math.round((safe.y + safe.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
       }
       const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
+      const hidden = hiddenByCollapsedAncestorRef.current
       const parentContainer =
         worldPosition && item.variant !== 'container' && item.variant !== 'note'
-          ? findContainerAtWorldPoint(snap.nodes, worldPosition, measuredSizesRef.current)
+          ? findContainerAtWorldPoint(
+              snap.nodes.filter((n) => !hidden.has(n.id)),
+              worldPosition,
+              measuredSizesRef.current
+            )
           : null
       activeController.addNode({
         type: item.type,
@@ -1753,11 +1913,12 @@ export function Canvas(props: CanvasProps): ReactNode {
       flushArrowNudge()
       const snap = snapshotRef.current
       const size = containerSizeRef.current
+      const safe = resolveViewportSafeArea(size, viewportPaddingRef.current)
       const w = 236
       const h = 136
       const targetPos: CanvasPoint = worldPosition ?? {
-        x: Math.round((size.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
-        y: Math.round((size.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
+        x: Math.round((safe.x + safe.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
+        y: Math.round((safe.y + safe.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
       }
       const pos = snapToGrid ? snapPointToGrid(targetPos, gridSize) : targetPos
       activeController.addNode({
@@ -1961,12 +2122,31 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const handleFocusNodeById = useCallback(
     (nodeId: string) => {
+      userAdjustedViewportRef.current = true
       const size = containerSizeRef.current
+      const currentNodes = activeController.getSnapshot().nodes
+      const target = currentNodes.find((n) => n.id === nodeId)
+      if (target && hiddenByCollapsedAncestorRef.current.has(nodeId)) {
+        const byId = new Map<string, CanvasNode>()
+        for (const n of currentNodes) byId.set(n.id, n)
+        let cursor = target.parentId
+        const seen = new Set<string>([nodeId])
+        while (cursor && !seen.has(cursor)) {
+          seen.add(cursor)
+          const ancestor = byId.get(cursor)
+          if (ancestor?.variant === 'container' && ancestor.collapsed) {
+            activeController.toggleNodeCollapse(ancestor.id, false)
+          }
+          cursor = ancestor?.parentId
+        }
+      }
       activeController.selectNodes([nodeId], 'replace')
       if (size.width > 0 && size.height > 0) {
-        activeController.focusNode(nodeId, size)
+        activeController.focusNode(nodeId, size, {
+          viewportPadding: viewportPaddingRef.current,
+          measuredSizes: measuredSizesRef.current
+        })
       }
-      const target = snapshotRef.current.nodes.find((n) => n.id === nodeId)
       if (target) {
         onNodeClick?.(target)
       }
@@ -2032,6 +2212,14 @@ export function Canvas(props: CanvasProps): ReactNode {
     (id: string) => {
       flushArrowNudge()
       activeController.toggleNodeCollapse(id)
+    },
+    [activeController, flushArrowNudge]
+  )
+
+  const handleDetachNode = useCallback(
+    (id: string) => {
+      flushArrowNudge()
+      activeController.reparentNode(id, undefined)
     },
     [activeController, flushArrowNudge]
   )
@@ -2134,8 +2322,9 @@ export function Canvas(props: CanvasProps): ReactNode {
           ? { x: Math.round(worldPoint.x), y: Math.round(worldPoint.y - 24) }
           : { x: Math.round(worldPoint.x - w), y: Math.round(worldPoint.y - 24) }
       const snap = snapshotRef.current
+      const hidden = hiddenByCollapsedAncestorRef.current
       const containerAtDrop = findContainerAtWorldPoint(
-        snap.nodes,
+        snap.nodes.filter((n) => !hidden.has(n.id)),
         worldPoint,
         measuredSizesRef.current
       )
@@ -2309,6 +2498,29 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const orderedNodes = useMemo(() => sortNodesByContainerDepth(snapshot.nodes), [snapshot.nodes])
 
+  const visibleOrderedNodes = useMemo(
+    () => orderedNodes.filter((n) => !hiddenByCollapsedAncestor.has(n.id)),
+    [orderedNodes, hiddenByCollapsedAncestor]
+  )
+
+  const visibleContainerNodes = useMemo(
+    () => visibleOrderedNodes.filter((n) => n.variant === 'container'),
+    [visibleOrderedNodes]
+  )
+
+  const visibleRegularNodes = useMemo(
+    () => visibleOrderedNodes.filter((n) => n.variant !== 'container'),
+    [visibleOrderedNodes]
+  )
+
+  const visibleEdges = useMemo(
+    () =>
+      snapshot.edges.filter(
+        (e) => !hiddenByCollapsedAncestor.has(e.source) && !hiddenByCollapsedAncestor.has(e.target)
+      ),
+    [snapshot.edges, hiddenByCollapsedAncestor]
+  )
+
   const childCountByContainerId = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const node of snapshot.nodes) {
@@ -2412,6 +2624,64 @@ export function Canvas(props: CanvasProps): ReactNode {
     }
   }, [wireDropPicker])
 
+  const renderNodeCard = (node: CanvasNode): ReactNode => {
+    const def = registry?.get(node.type)
+    const bodyRenderer = def?.render ?? renderNode
+    return (
+      <CanvasNodeCard
+        key={node.id}
+        node={node}
+        selected={selectedNodeSet.has(node.id)}
+        dragging={draggingNodeIds.has(node.id)}
+        highlighted={highlightedNodeSet.has(node.id)}
+        dropTarget={node.variant === 'container' && dropTargetContainerId === node.id}
+        childCount={childCountByContainerId[node.id] ?? 0}
+        issueSummary={issueCountByNodeId?.[node.id]}
+        activeCollaborators={collaboratorsByNodeId[node.id]}
+        readOnly={readOnly}
+        contextMenuEnabled={contextMenuEnabled}
+        portLabels={portLabels}
+        nodeIconStyle={nodeIconStyle}
+        connectCatalog={connectableCatalog}
+        prependCatalog={prependCatalog}
+        changeCatalog={changeCatalog}
+        childCatalog={childCatalog}
+        outgoingCountByPort={outgoingCountByPortByNode[node.id]}
+        incomingCountByPort={incomingCountByPortByNode[node.id]}
+        activeWireFrom={wireOrigin}
+        snappedPortKey={snappedPortKey}
+        compatiblePortKeys={compatiblePortKeys}
+        renderBody={bodyRenderer}
+        renderHeaderActions={renderNodeHeaderActions}
+        renderFloatingToolbar={renderNodeFloatingToolbar}
+        getNodeMenuItems={getNodeMenuItems}
+        labels={labels}
+        unstyled={unstyled}
+        classNames={classNames}
+        onUpdateData={handleUpdateNodeData}
+        onUpdateNode={handleUpdateNode}
+        onBeginTransaction={handleBeginNoteTransaction}
+        onCommitTransaction={handleCommitNoteTransaction}
+        onSelectNode={handleSelectNode}
+        onDoubleClickNode={onNodeDoubleClick}
+        onRunNode={onRunNode}
+        onAddChildNode={onAddChildNode}
+        onAddCatalogChildNode={handleAddCatalogChildNode}
+        onAppendConnectedNode={handleAppendConnectedNode}
+        onPrependConnectedNode={handlePrependConnectedNode}
+        onChangeNodeType={handleChangeNodeType}
+        onStartNodeDrag={handleStartNodeDrag}
+        onStartNodeResize={handleStartNodeResize}
+        onStartPortWire={handleStartPortWire}
+        onToggleCollapse={handleToggleNodeCollapse}
+        onDetachNode={handleDetachNode}
+        onDuplicateNode={handleDuplicateNode}
+        onDeleteNode={handleDeleteNode}
+        onMeasureNode={handleMeasureNode}
+      />
+    )
+  }
+
   const viewportStage = (
     <div
       ref={viewportRef}
@@ -2493,10 +2763,21 @@ export function Canvas(props: CanvasProps): ReactNode {
           </svg>
         ) : null}
 
-        {/* Edges & Midpoint Controls */}
+        {/* Layer 0: Sub-Graph Container Frames (strictly beneath edges & child cards) */}
+        <div
+          data-slot="containers-layer"
+          className={
+            cx(!unstyled && 'kumi-canvas-containers-layer', classNames?.containersLayer) ||
+            undefined
+          }
+        >
+          {visibleContainerNodes.map(renderNodeCard)}
+        </div>
+
+        {/* Layer 1 (edges-svg) & Layer 3 (edge-overlays): Edges & Midpoint Controls */}
         <CanvasEdges
-          nodes={snapshot.nodes}
-          edges={snapshot.edges}
+          nodes={visibleOrderedNodes}
+          edges={visibleEdges}
           selectedEdgeIds={snapshot.selectedEdgeIds}
           edgeStyle={edgeStyle}
           measuredSizes={measuredSizes}
@@ -2512,68 +2793,14 @@ export function Canvas(props: CanvasProps): ReactNode {
           onInsertNodeOnEdge={handleInsertNodeOnEdge}
         />
 
-        {/* Node Cards Layer (containers rendered behind child/regular cards) */}
+        {/* Layer 2: Regular Nodes, Child Nodes & Sticky Notes */}
         <div
           data-slot="nodes-layer"
           className={
             cx(!unstyled && 'kumi-canvas-nodes-layer', classNames?.nodesLayer) || undefined
           }
         >
-          {orderedNodes.map((node) => {
-            const def = registry?.get(node.type)
-            const bodyRenderer = def?.render ?? renderNode
-            return (
-              <CanvasNodeCard
-                key={node.id}
-                node={node}
-                selected={selectedNodeSet.has(node.id)}
-                dragging={draggingNodeIds.has(node.id)}
-                highlighted={highlightedNodeSet.has(node.id)}
-                childCount={childCountByContainerId[node.id] ?? 0}
-                issueSummary={issueCountByNodeId?.[node.id]}
-                activeCollaborators={collaboratorsByNodeId[node.id]}
-                readOnly={readOnly}
-                contextMenuEnabled={contextMenuEnabled}
-                portLabels={portLabels}
-                nodeIconStyle={nodeIconStyle}
-                connectCatalog={connectableCatalog}
-                prependCatalog={prependCatalog}
-                changeCatalog={changeCatalog}
-                childCatalog={childCatalog}
-                outgoingCountByPort={outgoingCountByPortByNode[node.id]}
-                incomingCountByPort={incomingCountByPortByNode[node.id]}
-                activeWireFrom={wireOrigin}
-                snappedPortKey={snappedPortKey}
-                compatiblePortKeys={compatiblePortKeys}
-                renderBody={bodyRenderer}
-                renderHeaderActions={renderNodeHeaderActions}
-                renderFloatingToolbar={renderNodeFloatingToolbar}
-                getNodeMenuItems={getNodeMenuItems}
-                labels={labels}
-                unstyled={unstyled}
-                classNames={classNames}
-                onUpdateData={handleUpdateNodeData}
-                onUpdateNode={handleUpdateNode}
-                onBeginTransaction={handleBeginNoteTransaction}
-                onCommitTransaction={handleCommitNoteTransaction}
-                onSelectNode={handleSelectNode}
-                onDoubleClickNode={onNodeDoubleClick}
-                onRunNode={onRunNode}
-                onAddChildNode={onAddChildNode}
-                onAddCatalogChildNode={handleAddCatalogChildNode}
-                onAppendConnectedNode={handleAppendConnectedNode}
-                onPrependConnectedNode={handlePrependConnectedNode}
-                onChangeNodeType={handleChangeNodeType}
-                onStartNodeDrag={handleStartNodeDrag}
-                onStartNodeResize={handleStartNodeResize}
-                onStartPortWire={handleStartPortWire}
-                onToggleCollapse={handleToggleNodeCollapse}
-                onDuplicateNode={handleDuplicateNode}
-                onDeleteNode={handleDeleteNode}
-                onMeasureNode={handleMeasureNode}
-              />
-            )
-          })}
+          {visibleRegularNodes.map(renderNodeCard)}
         </div>
 
         {/* Live Collaborator Cursors Layer */}
@@ -2658,8 +2885,8 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const minimapElement = showMinimap ? (
     <CanvasMinimap
-      nodes={snapshot.nodes}
-      edges={snapshot.edges}
+      nodes={visibleOrderedNodes}
+      edges={visibleEdges}
       selectedNodeIds={snapshot.selectedNodeIds}
       viewport={snapshot.viewport}
       containerSize={containerSize}
@@ -2905,6 +3132,84 @@ function sortNodesByContainerDepth(nodes: readonly CanvasNode[]): readonly Canva
   })
 }
 
+function collectHiddenByCollapsedAncestor(nodes: readonly CanvasNode[]): ReadonlySet<string> {
+  const collapsedIds = nodes
+    .filter((n) => n.variant === 'container' && Boolean(n.collapsed))
+    .map((n) => n.id)
+  if (collapsedIds.length === 0) return new Set()
+  return collectCanvasDescendants(nodes, collapsedIds)
+}
+
+function getReparentableDraggedNodes(
+  nodes: readonly CanvasNode[],
+  movingSet: ReadonlySet<string>
+): readonly CanvasNode[] {
+  const byId = new Map<string, CanvasNode>()
+  for (const n of nodes) byId.set(n.id, n)
+
+  const hasMovingAncestor = (node: CanvasNode): boolean => {
+    const seen = new Set<string>([node.id])
+    let cursor = node.parentId
+    while (cursor && !seen.has(cursor)) {
+      if (movingSet.has(cursor)) return true
+      seen.add(cursor)
+      cursor = byId.get(cursor)?.parentId
+    }
+    return false
+  }
+
+  return nodes.filter(
+    (n) =>
+      movingSet.has(n.id) &&
+      !n.locked &&
+      n.variant !== 'container' &&
+      n.variant !== 'note' &&
+      !hasMovingAncestor(n)
+  )
+}
+
+function findDragReparentContainer(
+  nodes: readonly CanvasNode[],
+  movingIds: readonly string[],
+  clickedNodeId: string,
+  measuredSizes: Readonly<Record<string, CanvasSize>>,
+  hiddenIds: ReadonlySet<string>
+): CanvasNode | null {
+  const movingSet = new Set(movingIds)
+  const eligible = getReparentableDraggedNodes(nodes, movingSet)
+  if (eligible.length === 0) return null
+  const primary = eligible.find((n) => n.id === clickedNodeId) ?? eligible[0]
+  if (!primary) return null
+
+  const excludedIds = new Set<string>(movingSet)
+  for (const descId of collectCanvasDescendants(nodes, movingIds)) {
+    excludedIds.add(descId)
+  }
+  const candidateContainers = nodes.filter(
+    (n) =>
+      n.variant === 'container' && !n.collapsed && !excludedIds.has(n.id) && !hiddenIds.has(n.id)
+  )
+  if (candidateContainers.length === 0) return null
+
+  const rect = getNodeRect(primary, measuredSizes)
+  const center: CanvasPoint = {
+    x: rect.x + rect.width / 2,
+    y: rect.y + rect.height / 2
+  }
+  const hit = findContainerAtWorldPoint(candidateContainers, center, measuredSizes)
+  if (!hit || hit.id === primary.parentId) return null
+  return hit
+}
+
+function isPointInRect(point: CanvasPoint, rect: CanvasRect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.height
+  )
+}
+
 function findContainerAtWorldPoint(
   nodes: readonly CanvasNode[],
   worldPoint: CanvasPoint,
@@ -2918,12 +3223,7 @@ function findContainerAtWorldPoint(
     const candidate = containers[i]
     if (!candidate) continue
     const rect = getNodeRect(candidate, measuredSizes)
-    if (
-      worldPoint.x >= rect.x &&
-      worldPoint.x <= rect.x + rect.width &&
-      worldPoint.y >= rect.y &&
-      worldPoint.y <= rect.y + rect.height
-    ) {
+    if (isPointInRect(worldPoint, rect)) {
       return candidate
     }
   }

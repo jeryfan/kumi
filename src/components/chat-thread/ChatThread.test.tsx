@@ -430,4 +430,81 @@ describe('ChatComposer component', () => {
     expect(composerRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
     expect(composerRef.current?.className).toBe('headless-comp')
   })
+
+  it('uses --_kumi-avatar-color on custom avatar colors, ignores emails in inline mentions, and supports 12-hour AM/PM grouping', () => {
+    const { container } = render(
+      <ChatThread
+        messages={[
+          {
+            id: 'c-1',
+            author: { id: 'u-1', name: 'Maya Lin', avatarColor: '#7c3aed' },
+            body: '@kenji please email user@beacon.io about foo#123 in #ops',
+            createdAt: '11:58 AM',
+            replyCount: 1,
+            replyAuthors: [{ id: 'u-2', name: 'Kenji Sato', avatarColor: '#0284c7' }]
+          },
+          {
+            id: 'c-2',
+            author: { id: 'u-1', name: 'Maya Lin', avatarColor: '#7c3aed' },
+            body: 'Follow-up across noon boundary',
+            createdAt: '12:01 PM'
+          },
+          {
+            id: 'c-3',
+            author: { id: 'u-1', name: 'Maya Lin', avatarColor: '#7c3aed' },
+            body: 'Much later in the day',
+            createdAt: '12:01 AM'
+          }
+        ]}
+      />
+    )
+
+    // Custom avatar color uses CSS custom prop + data-custom-color instead of raw backgroundColor
+    const mainAvatar = container.querySelector<HTMLElement>('[data-slot="chat-thread-avatar"]')
+    expect(mainAvatar?.hasAttribute('data-custom-color')).toBe(true)
+    expect(mainAvatar?.style.getPropertyValue('--_kumi-avatar-color')).toBe('#7c3aed')
+    expect(mainAvatar?.style.backgroundColor).toBe('')
+
+    const miniAvatar = container.querySelector<HTMLElement>('.kumi-chat-mini-avatar')
+    expect(miniAvatar?.hasAttribute('data-custom-color')).toBe(true)
+    expect(miniAvatar?.style.getPropertyValue('--_kumi-avatar-color')).toBe('#0284c7')
+    expect(miniAvatar?.style.backgroundColor).toBe('')
+
+    // Only boundary-separated @kenji and #ops highlight; user@beacon.io and foo#123 stay plain text
+    const mentions = Array.from(container.querySelectorAll('[data-token="mention"]')).map(
+      (el) => el.textContent
+    )
+    const channels = Array.from(container.querySelectorAll('[data-token="channel"]')).map(
+      (el) => el.textContent
+    )
+    expect(mentions).toEqual(['@kenji'])
+    expect(channels).toEqual(['#ops'])
+
+    // 11:58 AM -> 12:01 PM (3 min) groups; 12:01 PM -> 12:01 AM (12h) starts a fresh group
+    expect(container.querySelector('[data-message-id="c-2"]')?.hasAttribute('data-grouped')).toBe(
+      true
+    )
+    expect(container.querySelector('[data-message-id="c-3"]')?.hasAttribute('data-grouped')).toBe(
+      false
+    )
+  })
+
+  it('portals ChatComposer autocomplete suggestions outside overflow-hidden ancestors via PortalAdapter', () => {
+    const { container } = render(
+      <div style={{ overflow: 'hidden', height: 80 }}>
+        <ChatComposer mentions={SAMPLE_MENTIONS} channels={SAMPLE_CHANNELS} />
+      </div>
+    )
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '@ma', selectionStart: 3 } })
+
+    const popup = document.querySelector<HTMLElement>('[data-slot="chat-composer-suggestions"]')
+    expect(popup).not.toBeNull()
+    // Portaled outside the overflow:hidden wrapper so drawer clipping cannot slice suggestions
+    expect(container.contains(popup)).toBe(false)
+    expect(screen.getByRole('option', { name: /@Maya Zhou/i }).hasAttribute('data-active')).toBe(
+      true
+    )
+  })
 })

@@ -4,6 +4,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react'
 export type TreeSelectionMode = 'none' | 'single' | 'multiple'
 export type TreeDensity = 'comfortable' | 'compact'
 export type TreeDropPosition = 'before' | 'inside' | 'after'
+export type TreeExpandOnClick = 'row' | 'chevron'
 
 export interface TreeNodeData<TData = unknown> {
   readonly id: string
@@ -110,6 +111,7 @@ export interface TreeViewProps<TData = unknown> extends Omit<
   readonly defaultExpandedIds?: readonly string[]
   readonly defaultExpandAll?: boolean
   readonly onExpandedIdsChange?: (ids: readonly string[]) => void
+  readonly expandOnClick?: TreeExpandOnClick
   readonly selectionMode?: TreeSelectionMode
   readonly selectedIds?: readonly string[]
   readonly defaultSelectedIds?: readonly string[]
@@ -123,6 +125,7 @@ export interface TreeViewProps<TData = unknown> extends Omit<
   readonly onRename?: (node: TreeNodeData<TData>, nextLabel: string) => void
   readonly onCreate?: (parentId: string | null, label: string) => void
   readonly allowDrag?: boolean
+  readonly allowDropInsideLeaf?: boolean
   readonly canDrop?: (sourceId: string, targetId: string, position: TreeDropPosition) => boolean
   readonly onMoveNode?: (sourceId: string, targetId: string, position: TreeDropPosition) => void
   readonly onLoadChildren?: (node: TreeNodeData<TData>) => Promise<void> | void

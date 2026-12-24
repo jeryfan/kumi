@@ -14,7 +14,8 @@ import {
   Play,
   Plus,
   StickyNote,
-  Trash2
+  Trash2,
+  Unlink
 } from 'lucide-react'
 import {
   memo,
@@ -65,6 +66,7 @@ export interface CanvasNodeCardProps {
   readonly selected: boolean
   readonly dragging: boolean
   readonly highlighted: boolean
+  readonly dropTarget?: boolean
   readonly childCount?: number
   readonly issueSummary?: CanvasNodeIssueSummary
   readonly activeCollaborators?: readonly CanvasCollaborator[]
@@ -121,6 +123,7 @@ export interface CanvasNodeCardProps {
     kind: 'input' | 'output'
   ) => void
   readonly onToggleCollapse: (id: string) => void
+  readonly onDetachNode?: (id: string) => void
   readonly onDuplicateNode: (id: string) => void
   readonly onDeleteNode: (id: string) => void
   readonly onMeasureNode: (
@@ -135,6 +138,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   selected,
   dragging,
   highlighted,
+  dropTarget = false,
   childCount = 0,
   issueSummary,
   activeCollaborators,
@@ -174,6 +178,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   onStartNodeResize,
   onStartPortWire,
   onToggleCollapse,
+  onDetachNode,
   onDuplicateNode,
   onDeleteNode,
   onMeasureNode
@@ -538,6 +543,14 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         onSelect: () => onToggleCollapse(node.id)
       })
     }
+    if (!readOnly && node.parentId && !node.locked && onDetachNode) {
+      defaults.push({
+        id: 'kumi:detach',
+        label: labels.detachFromContainer,
+        icon: <Unlink size={14} />,
+        onSelect: () => onDetachNode(node.id)
+      })
+    }
     if (!readOnly) {
       defaults.push({
         id: 'kumi:duplicate',
@@ -579,6 +592,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     onRunNode,
     getNodeMenuItems,
     onToggleCollapse,
+    onDetachNode,
     onDuplicateNode,
     onDeleteNode
   ])
@@ -721,6 +735,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       data-status={node.status ?? 'idle'}
       data-selected={selected ? '' : undefined}
       data-highlighted={highlighted ? '' : undefined}
+      data-drop-target={dropTarget ? 'true' : undefined}
       data-has-errors={hasErrors ? '' : undefined}
       data-dragging={dragging ? '' : undefined}
       data-collapsed={collapsed ? '' : undefined}
@@ -1014,9 +1029,16 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                 </span>
                 <span
                   data-slot="container-count"
+                  data-collapsed={collapsed ? '' : undefined}
+                  title={
+                    collapsed && childCount > 0
+                      ? `${labels.childCount(childCount)} (collapsed)`
+                      : undefined
+                  }
                   className={cx(!unstyled && 'kumi-canvas-container-count') || undefined}
                 >
-                  {labels.childCount(childCount)}
+                  {collapsed && childCount > 0 ? <Layers size={10} aria-hidden="true" /> : null}
+                  <span>{labels.childCount(childCount)}</span>
                 </span>
               </div>
               {node.subtitle || statusBadge || hasErrors || hasWarnings ? (
@@ -1123,7 +1145,18 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                     <span>{labels.containerEmptyHint}</span>
                     {renderAddChildControl(false)}
                   </div>
-                ) : null}
+                ) : (
+                  <span
+                    data-slot="container-subflow-cue"
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-canvas-container-subflow-cue') || undefined}
+                  >
+                    <span
+                      className={cx(!unstyled && 'kumi-canvas-container-subflow-dot') || undefined}
+                    />
+                    <span>Sub-flow</span>
+                  </span>
+                )}
               </div>
             </div>
           ) : null}

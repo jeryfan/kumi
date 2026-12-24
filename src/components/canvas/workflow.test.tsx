@@ -1501,6 +1501,211 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     })
     expect(issues.some((i) => i.severity === 'error' && i.nodeId === 'n-end')).toBe(true)
   })
+
+  it('supports WorkflowTemplateEditor summary chips, brace dimming, popover flip above caret, and WorkflowVariableSelect keyboard navigation', () => {
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'scope:sys',
+        title: 'System',
+        scope: 'sys',
+        variables: [{ key: 'sys.query', name: 'query', scope: 'sys', type: 'string' }]
+      },
+      {
+        id: 'scope:env',
+        title: 'Environment',
+        scope: 'env',
+        variables: [{ key: 'env.floor', name: 'floor', scope: 'env', type: 'number', value: 0.7 }]
+      }
+    ]
+
+    function SummaryHarness() {
+      const [val, setVal] = useState('Prompt {{sys.query}} with {{env.floor}}')
+      return (
+        <WorkflowTemplateEditor
+          value={val}
+          onChange={setVal}
+          variableGroups={groups}
+          showVariableButton={false}
+          ariaLabel="Summary template"
+        />
+      )
+    }
+
+    const { container, unmount } = render(<SummaryHarness />)
+    // No trigger button -> no data-has-trigger dead right padding.
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-has-trigger')).toBe(
+      false
+    )
+    // Inline backdrop pills dim braces while keeping exact text parity.
+    expect(container.querySelectorAll('.kumi-wf-tpl-brace')).toHaveLength(4)
+    expect(container.querySelector('[data-slot="pill"]')?.textContent).toBe('{{sys.query}}')
+    // Referenced variables summary chip bar renders human-readable chips and removes tokens cleanly.
+    const chips = container.querySelectorAll('[data-slot="summary-chip"]')
+    expect(chips).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove variable: env.floor' }))
+    expect(container.querySelectorAll('[data-slot="summary-chip"]')).toHaveLength(1)
+
+    // Popover flips above caret when textarea sits near viewport bottom.
+    const ta = screen.getByRole('textbox', { name: 'Summary template' }) as HTMLTextAreaElement
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    vi.spyOn(ta, 'getBoundingClientRect').mockReturnValue({
+      x: 500,
+      y: 820,
+      top: 820,
+      bottom: 880,
+      left: 500,
+      right: 840,
+      width: 340,
+      height: 60,
+      toJSON: () => ({})
+    })
+    fireEvent.change(ta, { target: { value: 'Hi /', selectionStart: 4, selectionEnd: 4 } })
+    const popup = screen.getByRole('listbox', { name: 'Insert variable' })
+    const topPx = Number.parseFloat(popup.style.top)
+    expect(topPx).toBeLessThan(820)
+    expect(topPx + 296).toBeLessThanOrEqual(900)
+    Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true })
+    unmount()
+
+    // WorkflowVariableSelect supports ArrowDown/End/Home/Enter + aria-activedescendant.
+    const onVarChange = vi.fn()
+    render(<WorkflowVariableSelect value="" groups={groups} onChange={onVarChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Select variable' }))
+    const combo = screen.getByRole('combobox', { name: 'Search variables…' })
+    expect(combo.getAttribute('aria-activedescendant')).toBeTruthy()
+    fireEvent.keyDown(combo, { key: 'End' })
+    fireEvent.keyDown(combo, { key: 'Enter' })
+    expect(onVarChange).toHaveBeenCalledWith('env.floor')
+  })
+
+  it('deduplicates WorkflowRunPanel Start Run on Input tab, prioritizes failed step expansion with Iteration #N pills, and supports single-branch & full-width RHS WorkflowConditionBuilder', () => {
+    const onRun = vi.fn()
+    const runWithFailedAndIter: WorkflowRunRecord = {
+      id: 'run-99',
+      mode: 'workflow',
+      status: 'error',
+      durationMs: 900,
+      steps: [
+        {
+          id: 's-iter',
+          nodeId: 'iter-1',
+          title: 'Batch',
+          status: 'success',
+          startOffsetMs: 0,
+          durationMs: 600
+        },
+        {
+          id: 's-fail',
+          parentStepId: 's-iter',
+          iterationIndex: 1,
+          nodeId: 'llm-1',
+          title: 'Inner LLM',
+          status: 'error',
+          startOffsetMs: 120,
+          durationMs: 280,
+          error: 'Bad response'
+        },
+        {
+          id: 's-skip',
+          nodeId: 'end-1',
+          title: 'Reply',
+          status: 'skipped',
+          startOffsetMs: 600,
+          durationMs: 10
+        }
+      ]
+    }
+
+    const { container, rerender } = render(
+      <WorkflowRunPanel
+        mode="workflow"
+        inputFields={[{ name: 'q', label: 'Query' }]}
+        onRun={onRun}
+      />
+    )
+    // Exactly one Start Run button on Input tab when idle (no duplicate header button).
+    expect(screen.getAllByRole('button', { name: 'Start Run' })).toHaveLength(1)
+
+    rerender(
+      <WorkflowRunPanel
+        mode="workflow"
+        run={runWithFailedAndIter}
+        activeTab="tracing"
+        onRun={onRun}
+      />
+    )
+    // Header Re-run button appears on non-Input tabs.
+    expect(screen.getByRole('button', { name: 'Re-run' })).toBeTruthy()
+    // Iteration #2 pill renders for 0-based iterationIndex: 1.
+    expect(screen.getByText('Iteration #2')).toBeTruthy()
+    // Failed step auto-expands first instead of the trailing skipped step.
+    const stepCards = container.querySelectorAll('[data-slot="step-card"]')
+    expect(stepCards[1]?.hasAttribute('data-open')).toBe(true)
+    expect(stepCards[2]?.hasAttribute('data-open')).toBe(false)
+
+    // WorkflowConditionBuilder: allowMultipleBranches={false} hides Add ELIF and ELSE card; variable RHS renders dedicated row.
+    const { container: condContainer } = render(
+      <WorkflowConditionBuilder
+        allowMultipleBranches={false}
+        branches={[
+          {
+            id: 'b-break',
+            logicalOperator: 'and',
+            conditions: [
+              {
+                id: 'c1',
+                variable: 'sys.query',
+                operator: 'is',
+                value: 'env.floor',
+                valueMode: 'variable'
+              }
+            ]
+          }
+        ]}
+        variableGroups={[
+          {
+            id: 'scope:env',
+            title: 'Environment',
+            scope: 'env',
+            variables: [{ key: 'env.floor', name: 'floor', scope: 'env', type: 'number' }]
+          }
+        ]}
+        onChange={vi.fn()}
+      />
+    )
+    expect(condContainer.querySelector('[data-slot="add-elif"]')).toBeNull()
+    expect(condContainer.querySelector('[data-slot="else-card"]')).toBeNull()
+    expect(condContainer.querySelector('[data-slot="condition-rhs-row"]')).not.toBeNull()
+  })
+
+  it('triggers / variable autocomplete immediately after a closing }} pill without a space', () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowTemplateEditor
+        value="{{start.query}}"
+        onChange={onChange}
+        variableGroups={[
+          {
+            id: 'node:start',
+            title: 'Start',
+            scope: 'node',
+            variables: [{ key: 'start.query', name: 'query', scope: 'node', type: 'string' }]
+          }
+        ]}
+      />
+    )
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement // Why: Narrow textbox element to set selection range in jsdom.
+    const nextValue = '{{start.query}}/'
+    fireEvent.change(textarea, {
+      target: {
+        value: nextValue,
+        selectionStart: nextValue.length,
+        selectionEnd: nextValue.length
+      }
+    })
+    expect(screen.getByRole('listbox')).toBeTruthy()
+  })
 })
 
 function ControlledNumberHost() {

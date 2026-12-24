@@ -16,7 +16,7 @@
       0 4px 12px -2px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
-    --_kumi-kb-col-width: 284px;
+    --_kumi-kb-col-width: 256px;
     --_kumi-kb-card-pad: 11px 12px;
     --_kumi-kb-card-gap: 8px;
 
@@ -78,7 +78,7 @@
   }
 
   .kumi-kanban[data-kumi-density='compact'] {
-    --_kumi-kb-col-width: 260px;
+    --_kumi-kb-col-width: 232px;
     --_kumi-kb-card-pad: 8px 10px;
     --_kumi-kb-card-gap: 6px;
     font-size: 12px;
@@ -189,8 +189,8 @@
     flex: 1 1 auto;
     min-height: 0;
     align-items: stretch;
-    gap: 12px;
-    padding: 14px 16px 16px;
+    gap: 10px;
+    padding: 12px 14px;
     overflow-x: auto;
     overflow-y: hidden;
   }
@@ -236,8 +236,8 @@
   .kumi-kanban-column {
     display: flex;
     flex-direction: column;
-    flex: 1 0 var(--_kumi-kb-col-width);
-    min-width: 248px;
+    flex: 1 1 var(--kumi-kanban-col-width, var(--_kumi-kb-col-width));
+    min-width: var(--kumi-kanban-col-min-width, 216px);
     max-width: 360px;
     max-height: 100%;
     border: 1px solid var(--kumi-border);
@@ -708,9 +708,11 @@
 
   .kumi-kanban-card-footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    column-gap: 8px;
+    row-gap: 5px;
     margin-top: 2px;
     padding-top: 6px;
     border-top: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
@@ -720,7 +722,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    flex: 1 1 88px;
     min-width: 0;
+  }
+
+  .kumi-kanban-card-footer-start:empty {
+    display: none;
   }
 
   .kumi-kanban-assignee {
@@ -754,9 +761,12 @@
 
   .kumi-kanban-card-footer-end {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 
   .kumi-kanban-meta-pill {

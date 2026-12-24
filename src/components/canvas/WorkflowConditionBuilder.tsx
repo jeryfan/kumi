@@ -93,6 +93,8 @@ export interface WorkflowConditionBuilderProps extends Omit<
   readonly onChange: (branches: readonly WorkflowConditionBranch[]) => void
   readonly variableGroups: readonly WorkflowVariableGroup[]
   readonly operators?: readonly WorkflowConditionOperatorOption[]
+  readonly allowMultipleBranches?: boolean
+  readonly showElse?: boolean
   readonly disabled?: boolean
   readonly labels?: Partial<WorkflowConditionBuilderLabels>
   readonly unstyled?: boolean
@@ -253,6 +255,8 @@ export function WorkflowConditionBuilder({
   onChange,
   variableGroups,
   operators = DEFAULT_CONDITION_OPERATORS,
+  allowMultipleBranches = true,
+  showElse,
   disabled = false,
   labels: customLabels,
   unstyled = false,
@@ -268,6 +272,8 @@ export function WorkflowConditionBuilder({
     () => ({ ...DEFAULT_WORKFLOW_CONDITION_BUILDER_LABELS, ...customLabels }),
     [customLabels]
   )
+  const effectiveShowElse = showElse ?? allowMultipleBranches
+  const visibleBranches = allowMultipleBranches ? branches : branches.slice(0, 1)
 
   const variableByKey = useMemo(() => {
     const map = new Map<string, WorkflowVariableDefinition>()
@@ -315,6 +321,7 @@ export function WorkflowConditionBuilder({
   }
 
   const addElifBranch = () => {
+    if (!allowMultipleBranches) return
     const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
     onChange([
       ...branches,
@@ -344,12 +351,12 @@ export function WorkflowConditionBuilder({
       data-slot="root"
       className={cx(!unstyled && 'kumi-wf-cond-builder', classNames?.root, className) || undefined}
     >
-      {branches.map((branch, branchIdx) => {
+      {visibleBranches.map((branch, branchIdx) => {
         const isPrimary = branchIdx === 0
         const branchLabel = isPrimary ? labels.branchIf : labels.branchElif(branchIdx)
         const hasMultiple = branch.conditions.length > 1
         const canMoveUp = !isPrimary && branchIdx > 1 && !disabled
-        const canMoveDown = !isPrimary && branchIdx < branches.length - 1 && !disabled
+        const canMoveDown = !isPrimary && branchIdx < visibleBranches.length - 1 && !disabled
 
         return (
           <div
@@ -493,7 +500,10 @@ export function WorkflowConditionBuilder({
                         ) : null}
                       </div>
 
-                      <div className={cx(!unstyled && 'kumi-wf-cond-row-bottom') || undefined}>
+                      <div
+                        data-value-mode={isUnary ? undefined : valueMode}
+                        className={cx(!unstyled && 'kumi-wf-cond-row-bottom') || undefined}
+                      >
                         <div className={cx(!unstyled && 'kumi-wf-cond-op-wrap') || undefined}>
                           <SelectAdapter
                             value={cond.operator}
@@ -557,24 +567,7 @@ export function WorkflowConditionBuilder({
                               </button>
                             </TooltipAdapter>
 
-                            {valueMode === 'variable' ? (
-                              <WorkflowVariableSelect
-                                value={cond.value}
-                                groups={variableGroups}
-                                disabled={disabled}
-                                placeholder={labels.selectRhsVariable}
-                                ariaLabel={labels.conditionValue}
-                                unstyled={unstyled}
-                                onChange={(val) =>
-                                  updateBranch(branch.id, (b) => ({
-                                    ...b,
-                                    conditions: b.conditions.map((c) =>
-                                      c.id === cond.id ? { ...c, value: val } : c
-                                    )
-                                  }))
-                                }
-                              />
-                            ) : (
+                            {valueMode !== 'variable' ? (
                               <input
                                 type="text"
                                 value={cond.value}
@@ -591,10 +584,34 @@ export function WorkflowConditionBuilder({
                                 }
                                 className={cx(!unstyled && 'kumi-wf-cond-val-input') || undefined}
                               />
-                            )}
+                            ) : null}
                           </>
                         ) : null}
                       </div>
+
+                      {!isUnary && valueMode === 'variable' ? (
+                        <div
+                          data-slot="condition-rhs-row"
+                          className={cx(!unstyled && 'kumi-wf-cond-row-rhs') || undefined}
+                        >
+                          <WorkflowVariableSelect
+                            value={cond.value}
+                            groups={variableGroups}
+                            disabled={disabled}
+                            placeholder={labels.selectRhsVariable}
+                            ariaLabel={labels.conditionValue}
+                            unstyled={unstyled}
+                            onChange={(val) =>
+                              updateBranch(branch.id, (b) => ({
+                                ...b,
+                                conditions: b.conditions.map((c) =>
+                                  c.id === cond.id ? { ...c, value: val } : c
+                                )
+                              }))
+                            }
+                          />
+                        </div>
+                      ) : null}
                     </div>
                   )
                 })}
@@ -629,7 +646,7 @@ export function WorkflowConditionBuilder({
         )
       })}
 
-      {!disabled ? (
+      {!disabled && allowMultipleBranches ? (
         <button
           type="button"
           data-slot="add-elif"
@@ -643,17 +660,19 @@ export function WorkflowConditionBuilder({
         </button>
       ) : null}
 
-      <div
-        data-slot="else-card"
-        className={cx(!unstyled && 'kumi-wf-cond-else-card', classNames?.elseCard) || undefined}
-      >
-        <span className={cx(!unstyled && 'kumi-wf-cond-else-badge') || undefined}>
-          {labels.branchElse}
-        </span>
-        <span className={cx(!unstyled && 'kumi-wf-cond-else-desc') || undefined}>
-          {labels.branchElseDescription}
-        </span>
-      </div>
+      {effectiveShowElse ? (
+        <div
+          data-slot="else-card"
+          className={cx(!unstyled && 'kumi-wf-cond-else-card', classNames?.elseCard) || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-wf-cond-else-badge') || undefined}>
+            {labels.branchElse}
+          </span>
+          <span className={cx(!unstyled && 'kumi-wf-cond-else-desc') || undefined}>
+            {labels.branchElseDescription}
+          </span>
+        </div>
+      ) : null}
     </div>
   )
 }

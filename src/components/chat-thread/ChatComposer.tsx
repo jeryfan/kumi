@@ -8,12 +8,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ChangeEvent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
+import { IconButtonAdapter, PortalAdapter, TooltipAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -27,6 +28,9 @@ const EMPTY_CANDIDATES: readonly ChatMentionCandidate[] = []
 const EMPTY_ATTACHMENTS: readonly ChatMessageAttachment[] = []
 const DEFAULT_CHANNEL_MAX_HEIGHT = 160
 const DEFAULT_COMMENTS_MAX_HEIGHT = 120
+const SUGGESTIONS_GAP = 6
+const SUGGESTIONS_VIEWPORT_MARGIN = 8
+const SUGGESTIONS_MAX_HEIGHT = 220
 
 interface ActiveAutocompleteTrigger {
   readonly kind: 'mention' | 'channel'
@@ -34,6 +38,15 @@ interface ActiveAutocompleteTrigger {
   readonly endIndex: number
   readonly query: string
   readonly insertedLeadingSpace?: boolean
+}
+
+interface SuggestionsAnchorRect {
+  readonly left: number
+  readonly width: number
+  readonly maxHeight: number
+  readonly placement: 'top' | 'bottom'
+  readonly top?: number
+  readonly bottom?: number
 }
 
 export function ChatComposer({
@@ -78,12 +91,27 @@ export function ChatComposer({
   const [dropActive, setDropActive] = useState(false)
   const [trigger, setTrigger] = useState<ActiveAutocompleteTrigger | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [anchorRect, setAnchorRect] = useState<SuggestionsAnchorRect | null>(null)
 
+  const rootElRef = useRef<HTMLDivElement | null>(null)
+  const suggestionsRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const isComposingRef = useRef(false)
   const focusFrameRef = useRef<number | null>(null)
+
+  const setRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootElRef.current = node
+      if (typeof ref === 'function') {
+        ref(node)
+      } else if (ref && 'current' in ref) {
+        ref.current = node
+      }
+    },
+    [ref]
+  )
 
   const value = controlledValue !== undefined ? controlledValue : uncontrolledValue
 
@@ -446,10 +474,83 @@ export function ChatComposer({
     placeholder ??
     (variant === 'comments' ? labels.commentsPlaceholder : labels.composerPlaceholder)
 
+  const updateSuggestionsAnchor = useCallback(() => {
+    const el = rootElRef.current
+    if (!el || typeof window === 'undefined') return
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth || 1024
+    const vh = window.innerHeight || 768
+    const width =
+      rect.width > 0
+        ? Math.min(rect.width, Math.max(180, vw - SUGGESTIONS_VIEWPORT_MARGIN * 2))
+        : 260
+    const left = Math.max(
+      SUGGESTIONS_VIEWPORT_MARGIN,
+      Math.min(rect.left, vw - width - SUGGESTIONS_VIEWPORT_MARGIN)
+    )
+    const spaceAbove = Math.max(0, rect.top - SUGGESTIONS_GAP - SUGGESTIONS_VIEWPORT_MARGIN)
+    const spaceBelow = Math.max(0, vh - rect.bottom - SUGGESTIONS_GAP - SUGGESTIONS_VIEWPORT_MARGIN)
+    const placeBelow = spaceAbove < 120 && spaceBelow > spaceAbove
+
+    if (placeBelow) {
+      setAnchorRect({
+        left,
+        width,
+        placement: 'bottom',
+        top: rect.bottom + SUGGESTIONS_GAP,
+        maxHeight: Math.min(SUGGESTIONS_MAX_HEIGHT, Math.max(100, spaceBelow))
+      })
+    } else {
+      setAnchorRect({
+        left,
+        width,
+        placement: 'top',
+        bottom: Math.max(SUGGESTIONS_VIEWPORT_MARGIN, vh - rect.top + SUGGESTIONS_GAP),
+        maxHeight: Math.min(
+          SUGGESTIONS_MAX_HEIGHT,
+          Math.max(100, spaceAbove || SUGGESTIONS_MAX_HEIGHT)
+        )
+      })
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!suggestionsOpen) {
+      setAnchorRect(null)
+      return
+    }
+    updateSuggestionsAnchor()
+    const onViewportChange = (): void => updateSuggestionsAnchor()
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    const el = rootElRef.current
+    const observer =
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onViewportChange) : null
+    if (el && observer) {
+      observer.observe(el)
+    }
+    return () => {
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+      observer?.disconnect()
+    }
+  }, [suggestionsOpen, value, candidates.length, updateSuggestionsAnchor])
+
+  const suggestionsStyle: CSSProperties | undefined = anchorRect
+    ? {
+        left: anchorRect.left,
+        width: anchorRect.width,
+        maxHeight: anchorRect.maxHeight,
+        ...(anchorRect.placement === 'bottom'
+          ? { top: anchorRect.top }
+          : { bottom: anchorRect.bottom })
+      }
+    : undefined
+
   return (
     <div
       {...rest}
-      ref={ref}
+      ref={setRootRef}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
@@ -463,9 +564,11 @@ export function ChatComposer({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onBlur={(event) => {
+        const related = event.relatedTarget instanceof Node ? event.relatedTarget : null
         if (
           suggestionsOpen &&
-          (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget))
+          (!related ||
+            (!event.currentTarget.contains(related) && !suggestionsRef.current?.contains(related)))
         ) {
           setTrigger(null)
         }
@@ -473,89 +576,100 @@ export function ChatComposer({
       }}
     >
       {suggestionsOpen ? (
-        <div
-          data-slot="chat-composer-suggestions"
-          data-kind={validTrigger?.kind}
-          className={
-            cx(!unstyled && 'kumi-chat-composer-suggestions', classNames?.suggestions) || undefined
-          }
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <div className={cx(!unstyled && 'kumi-chat-suggestions-head') || undefined}>
-            <span>
-              {validTrigger?.kind === 'channel' ? labels.channelsHeading : labels.mentionsHeading}
-            </span>
-            <kbd className={cx(!unstyled && 'kumi-chat-suggestions-kbd') || undefined}>Esc</kbd>
-          </div>
-          {candidates.length === 0 ? (
-            <div
-              role="status"
-              className={cx(!unstyled && 'kumi-chat-suggestions-empty') || undefined}
-            >
-              {labels.noSuggestions}
+        <PortalAdapter unstyled={unstyled}>
+          <div
+            ref={suggestionsRef}
+            dir={resolvedDir}
+            data-slot="chat-composer-suggestions"
+            data-kind={validTrigger?.kind}
+            data-placement={anchorRect?.placement ?? 'top'}
+            style={suggestionsStyle}
+            className={
+              cx(!unstyled && 'kumi-chat-composer-suggestions', classNames?.suggestions) ||
+              undefined
+            }
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <div className={cx(!unstyled && 'kumi-chat-suggestions-head') || undefined}>
+              <span>
+                {validTrigger?.kind === 'channel' ? labels.channelsHeading : labels.mentionsHeading}
+              </span>
+              <kbd className={cx(!unstyled && 'kumi-chat-suggestions-kbd') || undefined}>Esc</kbd>
             </div>
-          ) : (
-            <div
-              ref={listRef}
-              id={listboxId}
-              role="listbox"
-              aria-label={
-                validTrigger?.kind === 'channel' ? labels.channelsHeading : labels.mentionsHeading
-              }
-              className={cx(!unstyled && 'kumi-chat-suggestions-list') || undefined}
-            >
-              {candidates.map((candidate, idx) => {
-                const isActive = idx === clampedActiveIndex
-                return (
-                  <button
-                    key={candidate.id}
-                    id={`${listboxId}-opt-${idx}`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={isActive}
-                    data-active={isActive ? '' : undefined}
-                    className={cx(!unstyled && 'kumi-chat-suggestion-item') || undefined}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => applyCandidate(candidate)}
-                  >
-                    <span
-                      className={cx(!unstyled && 'kumi-chat-suggestion-icon') || undefined}
-                      aria-hidden="true"
+            {candidates.length === 0 ? (
+              <div
+                role="status"
+                className={cx(!unstyled && 'kumi-chat-suggestions-empty') || undefined}
+              >
+                {labels.noSuggestions}
+              </div>
+            ) : (
+              <div
+                ref={listRef}
+                id={listboxId}
+                role="listbox"
+                aria-label={
+                  validTrigger?.kind === 'channel' ? labels.channelsHeading : labels.mentionsHeading
+                }
+                className={cx(!unstyled && 'kumi-chat-suggestions-list') || undefined}
+              >
+                {candidates.map((candidate, idx) => {
+                  const isActive = idx === clampedActiveIndex
+                  return (
+                    <button
+                      key={candidate.id}
+                      id={`${listboxId}-opt-${idx}`}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={isActive}
+                      data-active={isActive ? '' : undefined}
+                      className={cx(!unstyled && 'kumi-chat-suggestion-item') || undefined}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => applyCandidate(candidate)}
                     >
-                      {candidate.icon ??
-                        (validTrigger?.kind === 'channel' ? (
-                          <Hash size={13} />
-                        ) : candidate.initials ? (
-                          <span
-                            className={
-                              cx(!unstyled && 'kumi-chat-suggestion-initials') || undefined
-                            }
-                          >
-                            {candidate.initials.slice(0, 2)}
-                          </span>
-                        ) : (
-                          <AtSign size={13} />
-                        ))}
-                    </span>
-                    <span className={cx(!unstyled && 'kumi-chat-suggestion-main') || undefined}>
-                      <span className={cx(!unstyled && 'kumi-chat-suggestion-label') || undefined}>
-                        {validTrigger?.kind === 'channel'
-                          ? `#${candidate.label}`
-                          : `@${candidate.label}`}
+                      <span
+                        className={cx(!unstyled && 'kumi-chat-suggestion-icon') || undefined}
+                        aria-hidden="true"
+                      >
+                        {candidate.icon ??
+                          (validTrigger?.kind === 'channel' ? (
+                            <Hash size={13} />
+                          ) : candidate.initials ? (
+                            <span
+                              className={
+                                cx(!unstyled && 'kumi-chat-suggestion-initials') || undefined
+                              }
+                            >
+                              {candidate.initials.slice(0, 2)}
+                            </span>
+                          ) : (
+                            <AtSign size={13} />
+                          ))}
                       </span>
-                      {candidate.subtitle ? (
-                        <span className={cx(!unstyled && 'kumi-chat-suggestion-sub') || undefined}>
-                          {candidate.subtitle}
+                      <span className={cx(!unstyled && 'kumi-chat-suggestion-main') || undefined}>
+                        <span
+                          className={cx(!unstyled && 'kumi-chat-suggestion-label') || undefined}
+                        >
+                          {validTrigger?.kind === 'channel'
+                            ? `#${candidate.label}`
+                            : `@${candidate.label}`}
                         </span>
-                      ) : null}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
+                        {candidate.subtitle ? (
+                          <span
+                            className={cx(!unstyled && 'kumi-chat-suggestion-sub') || undefined}
+                          >
+                            {candidate.subtitle}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </PortalAdapter>
       ) : null}
 
       {pendingAttachments.length > 0 ? (

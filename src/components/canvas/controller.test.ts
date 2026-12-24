@@ -486,4 +486,68 @@ describe('createCanvasController', () => {
     controller.removeNodes(['iter'])
     expect(controller.getSnapshot().nodes.map((n) => n.id)).toEqual(['start'])
   })
+
+  it('frames fitView and focusNode inside unobstructed viewportPadding safe area and honors expandContainers: false', () => {
+    const controller = createCanvasController({
+      initialNodes: [
+        {
+          id: 'c1',
+          type: 'iteration',
+          variant: 'container',
+          title: 'Loop',
+          position: { x: 100, y: 100 },
+          width: 400,
+          height: 240,
+          data: {}
+        },
+        {
+          id: 'child',
+          type: 'llm',
+          parentId: 'c1',
+          title: 'Inner',
+          position: { x: 140, y: 160 },
+          width: 200,
+          height: 100,
+          data: {}
+        }
+      ]
+    })
+
+    // focusNode centers node in the unobstructed [60, 1200 - 420] = [60, 780] safe area (centerX = 420).
+    controller.focusNode(
+      'child',
+      { width: 1200, height: 800 },
+      {
+        zoom: 1,
+        viewportPadding: { left: 60, right: 420, top: 40, bottom: 40 }
+      }
+    )
+    let vp = controller.getSnapshot().viewport
+    // child world centerX = 140 + 100 = 240; screen centerX = 240 * 1 + vp.x = 420 => vp.x = 180.
+    expect(vp.x).toBe(180)
+    expect(vp.y).toBe(190)
+
+    // Object-form overload works identically.
+    controller.focusNode('child', {
+      containerSize: { width: 1200, height: 800 },
+      zoom: 1,
+      viewportPadding: { right: 400 }
+    })
+    vp = controller.getSnapshot().viewport
+    expect(vp.x).toBe(400 - 240)
+
+    // fitView shifts content left so right edge stays clear of 420px right drawer.
+    controller.fitView(
+      { width: 1200, height: 800 },
+      { padding: 40, viewportPadding: { left: 60, right: 420 } }
+    )
+    vp = controller.getSnapshot().viewport
+    const rightEdgeOnScreen = (100 + 400) * vp.zoom + vp.x
+    expect(rightEdgeOnScreen).toBeLessThanOrEqual(1200 - 420)
+
+    // moveNodes with expandContainers: false lets Shift-detach move child outside without stretching parent.
+    controller.moveNodes({ child: { x: 900, y: 500 } }, { expandContainers: false })
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'c1')?.width).toBe(400)
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'c1')?.height).toBe(240)
+  })
 })

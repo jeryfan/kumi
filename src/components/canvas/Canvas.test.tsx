@@ -586,4 +586,143 @@ describe('<Canvas />', () => {
     const edgePath = container.querySelector('[data-slot="edge-path"]')
     expect(edgePath?.getAttribute('marker-end')).toContain('arrow-warning')
   })
+
+  it('splits containers-layer beneath edges-layer and nodes-layer, hides collapsed container descendants & edges, and supports drag-to-reparent and Shift-drag detach', () => {
+    const controller = createCanvasController({
+      initialNodes: [
+        {
+          id: 'iter-1',
+          type: 'iteration',
+          variant: 'container',
+          title: 'Batch Loop',
+          position: { x: 300, y: 80 },
+          width: 460,
+          height: 280,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'child-a',
+          type: 'llm',
+          parentId: 'iter-1',
+          title: 'Inner A',
+          position: { x: 340, y: 150 },
+          width: 180,
+          height: 90,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'child-b',
+          type: 'code',
+          parentId: 'iter-1',
+          title: 'Inner B',
+          position: { x: 540, y: 150 },
+          width: 180,
+          height: 90,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'free-node',
+          type: 'llm',
+          title: 'Free Node',
+          position: { x: 40, y: 150 },
+          width: 180,
+          height: 90,
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        }
+      ],
+      initialEdges: [
+        { id: 'e-in', source: 'free-node', sourcePort: 'out', target: 'iter-1', targetPort: 'in' },
+        { id: 'e-sub', source: 'child-a', sourcePort: 'out', target: 'child-b', targetPort: 'in' }
+      ],
+      initialViewport: { x: 0, y: 0, zoom: 1 }
+    })
+
+    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const world = container.querySelector('[data-slot="world"]') as HTMLElement
+    const worldChildren = Array.from(world.children).map((el) => el.getAttribute('data-slot'))
+    const containersIdx = worldChildren.indexOf('containers-layer')
+    const edgesIdx = worldChildren.indexOf('edges-layer')
+    const nodesIdx = worldChildren.indexOf('nodes-layer')
+    expect(containersIdx).toBeGreaterThanOrEqual(0)
+    expect(edgesIdx).toBeGreaterThan(containersIdx)
+    expect(nodesIdx).toBeGreaterThan(edgesIdx)
+
+    // Container renders inside containers-layer; child & free nodes render inside nodes-layer.
+    expect(
+      container.querySelector('[data-slot="containers-layer"] [data-node-id="iter-1"]')
+    ).not.toBeNull()
+    expect(
+      container.querySelector('[data-slot="nodes-layer"] [data-node-id="child-a"]')
+    ).not.toBeNull()
+    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(2)
+
+    // Collapsing container hides all descendants and their edges while keeping child-count summary pill visible.
+    act(() => {
+      controller.toggleNodeCollapse('iter-1', true)
+    })
+    expect(container.querySelector('[data-node-id="child-a"]')).toBeNull()
+    expect(container.querySelector('[data-node-id="child-b"]')).toBeNull()
+    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(1)
+    const countPill = container.querySelector('[data-slot="container-count"]')
+    expect(countPill?.hasAttribute('data-collapsed')).toBe(true)
+    expect(countPill?.textContent).toContain('2 nodes')
+
+    // Expanding container restores children and internal edge cleanly.
+    act(() => {
+      controller.toggleNodeCollapse('iter-1', false)
+    })
+    expect(container.querySelector('[data-node-id="child-a"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(2)
+
+    // Dragging free-node into expanded iter-1 marks drop-target="true" and reparents atomically on pointerUp.
+    const freeNodeEl = container.querySelector('[data-node-id="free-node"]') as HTMLElement
+    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+    fireEvent.pointerDown(freeNodeEl, { button: 0, pointerId: 21, clientX: 100, clientY: 180 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 21,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 460,
+      clientY: 220
+    })
+    const containerEl = container.querySelector('[data-node-id="iter-1"]') as HTMLElement
+    expect(containerEl.getAttribute('data-drop-target')).toBe('true')
+    fireEvent.pointerUp(viewport, { button: 0, pointerId: 21, clientX: 460, clientY: 220 })
+    expect(containerEl.hasAttribute('data-drop-target')).toBe(false)
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'free-node')?.parentId).toBe(
+      'iter-1'
+    )
+
+    // Shift-dragging a child outside its parent container bounds detaches without stretching parent.
+    const widthBeforeDetach = controller.getSnapshot().nodes.find((n) => n.id === 'iter-1')?.width
+    const childBEl = container.querySelector('[data-node-id="child-b"]') as HTMLElement
+    fireEvent.pointerDown(childBEl, { button: 0, pointerId: 22, clientX: 600, clientY: 180 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 22,
+      pointerType: 'mouse',
+      buttons: 1,
+      shiftKey: true,
+      clientX: 1200,
+      clientY: 600
+    })
+    fireEvent.pointerUp(viewport, {
+      button: 0,
+      pointerId: 22,
+      shiftKey: true,
+      clientX: 1200,
+      clientY: 600
+    })
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'child-b')?.parentId).toBeUndefined()
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'iter-1')?.width).toBe(
+      widthBeforeDetach
+    )
+  })
 })

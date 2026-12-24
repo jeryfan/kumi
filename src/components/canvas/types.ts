@@ -272,11 +272,27 @@ export interface CanvasLayoutOptions {
   readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
 }
 
+export interface CanvasViewportPadding {
+  readonly top?: number
+  readonly right?: number
+  readonly bottom?: number
+  readonly left?: number
+}
+
 export interface CanvasFitViewOptions {
   readonly padding?: number
+  readonly viewportPadding?: CanvasViewportPadding
   readonly minZoom?: number
   readonly maxZoom?: number
   readonly nodeIds?: readonly string[]
+  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+}
+
+export interface CanvasFocusNodeOptions {
+  readonly zoom?: number
+  readonly viewportPadding?: CanvasViewportPadding
+  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+  readonly containerSize?: CanvasSize
 }
 
 export interface CanvasControllerOptions {
@@ -355,14 +371,14 @@ export interface CanvasController {
     options?: { readonly statusText?: string; readonly durationMs?: number }
   ) => void
   readonly toggleNodeCollapse: (id: string, collapsed?: boolean) => void
-  readonly reparentNode: (nodeId: string, parentId: string | null) => void
+  readonly reparentNode: (nodeId: string, parentId: string | null | undefined) => void
   readonly removeNodes: (
     ids: readonly string[],
     options?: { readonly cascadeChildren?: boolean }
   ) => void
   readonly moveNodes: (
     positions: Readonly<Record<string, CanvasPoint>>,
-    options?: { readonly recordHistory?: boolean }
+    options?: { readonly recordHistory?: boolean; readonly expandContainers?: boolean }
   ) => void
   readonly resizeNode: (
     id: string,
@@ -418,7 +434,10 @@ export interface CanvasController {
   readonly panBy: (deltaX: number, deltaY: number) => void
   readonly zoomTo: (zoom: number, anchor?: CanvasPoint) => void
   readonly fitView: (containerSize: CanvasSize, options?: CanvasFitViewOptions) => void
-  readonly focusNode: (id: string, containerSize: CanvasSize, zoom?: number) => void
+  readonly focusNode: {
+    (id: string, containerSize: CanvasSize, zoomOrOptions?: number | CanvasFocusNodeOptions): void
+    (id: string, options: CanvasFocusNodeOptions & { readonly containerSize: CanvasSize }): void
+  }
   readonly autoLayout: (options?: CanvasLayoutOptions) => void
   readonly beginTransaction: () => void
   readonly commitTransaction: () => void
@@ -434,6 +453,7 @@ export type CanvasSlot =
   | 'viewport'
   | 'grid'
   | 'world'
+  | 'containersLayer'
   | 'edgesLayer'
   | 'edgePath'
   | 'edgeControls'
@@ -457,6 +477,7 @@ export interface CanvasLabels {
   readonly stickyNotePlaceholder: string
   readonly addChildNode: string
   readonly containerEmptyHint: string
+  readonly detachFromContainer: string
   readonly childCount: (count: number) => string
   readonly searchNodes: string
   readonly findNode: string
@@ -506,6 +527,7 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   stickyNotePlaceholder: 'Write a workflow note…',
   addChildNode: 'Add child node',
   containerEmptyHint: 'Add nodes inside this container',
+  detachFromContainer: 'Detach from container',
   childCount: (count) => `${count} ${count === 1 ? 'node' : 'nodes'}`,
   searchNodes: 'Search nodes…',
   findNode: 'Jump to node',
@@ -606,6 +628,7 @@ export interface CanvasBaseProps extends Omit<
   readonly maxZoom?: number
   readonly readOnly?: boolean
   readonly fitViewOnMount?: boolean
+  readonly viewportPadding?: CanvasViewportPadding
   readonly contextMenu?: boolean
   readonly getCanvasMenuItems?: (worldPoint: CanvasPoint) => CanvasMenuCustomization | undefined
   readonly getNodeMenuItems?: (node: CanvasNode) => CanvasMenuCustomization | undefined

@@ -83,6 +83,7 @@
   }
 
   .kumi-markdown-prose code {
+    margin-inline: 0;
     padding: 0.14em 0.38em;
     border-radius: 4px;
     background-color: var(--kumi-surface-hover);
@@ -140,17 +141,34 @@
   .kumi-markdown-prose ul,
   .kumi-markdown-prose ol {
     margin: 0 0 1em;
-    padding-inline-start: 1.5em;
+    padding-inline-start: 1.4em;
+  }
+
+  .kumi-markdown-prose ul {
+    list-style-type: disc;
+  }
+
+  .kumi-markdown-prose ol {
+    list-style-type: decimal;
+  }
+
+  .kumi-markdown-prose ul ul {
+    list-style-type: circle;
+  }
+
+  .kumi-markdown-prose ul ul ul {
+    list-style-type: square;
   }
 
   .kumi-markdown-prose ul:has(> li > input[type='checkbox']),
   .kumi-markdown-prose ul.contains-task-list {
     padding-inline-start: 0.25em;
+    list-style-type: none;
   }
 
   .kumi-markdown-prose li:has(> input[type='checkbox']),
   .kumi-markdown-prose li.task-list-item {
-    list-style: none;
+    list-style-type: none;
   }
 
   .kumi-markdown-prose li > input[type='checkbox'] {

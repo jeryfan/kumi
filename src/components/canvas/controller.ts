@@ -13,6 +13,7 @@ import {
   DEFAULT_NODE_WIDTH,
   getNodeRect,
   getNodesBoundingRect,
+  resolveViewportSafeArea,
   snapPointToGrid,
   zoomViewportAtPoint
 } from './geometry.js'
@@ -24,6 +25,7 @@ import type {
   CanvasControllerOptions,
   CanvasEdge,
   CanvasFitViewOptions,
+  CanvasFocusNodeOptions,
   CanvasLayoutOptions,
   CanvasNode,
   CanvasPoint,
@@ -467,7 +469,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         pushHistory(captureEntry())
       }
       nodes =
-        movedChildIds.length > 0
+        movedChildIds.length > 0 && moveOptions?.expandContainers !== false
           ? expandContainersForChildren(movedNodes, movedChildIds)
           : movedNodes
       emit()
@@ -1206,11 +1208,12 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 
     fitView(containerSize: CanvasSize, fitOptions?: CanvasFitViewOptions) {
       if (containerSize.width <= 0 || containerSize.height <= 0) return
+      const hiddenDescendants = collectCollapsedContainerDescendants(nodes)
       const targetNodes =
         fitOptions?.nodeIds && fitOptions.nodeIds.length > 0
           ? nodes.filter((n) => fitOptions.nodeIds?.includes(n.id))
-          : nodes
-      const bounds = getNodesBoundingRect(targetNodes)
+          : nodes.filter((n) => !hiddenDescendants.has(n.id))
+      const bounds = getNodesBoundingRect(targetNodes, fitOptions?.measuredSizes)
       if (!bounds) {
         viewport = { x: 0, y: 0, zoom: 1 }
         emit()
@@ -1218,20 +1221,35 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       }
       viewport = computeFitViewport(bounds, containerSize, {
         padding: fitOptions?.padding ?? 60,
+        viewportPadding: fitOptions?.viewportPadding,
         minZoom: fitOptions?.minZoom ?? minZoom,
         maxZoom: fitOptions?.maxZoom ?? Math.min(maxZoom, 1.15)
       })
       emit()
     },
 
-    focusNode(id: string, containerSize: CanvasSize, targetZoom?: number) {
+    focusNode(
+      id: string,
+      sizeOrOptions: CanvasSize | (CanvasFocusNodeOptions & { readonly containerSize: CanvasSize }),
+      zoomOrOptions?: number | CanvasFocusNodeOptions
+    ) {
       const node = nodes.find((n) => n.id === id)
+      const containerSize: CanvasSize =
+        'containerSize' in sizeOrOptions ? sizeOrOptions.containerSize : sizeOrOptions
+      const focusOptions: CanvasFocusNodeOptions | undefined =
+        'containerSize' in sizeOrOptions
+          ? sizeOrOptions
+          : typeof zoomOrOptions === 'object'
+            ? zoomOrOptions
+            : undefined
+      const targetZoom = typeof zoomOrOptions === 'number' ? zoomOrOptions : focusOptions?.zoom
       if (!node || containerSize.width <= 0 || containerSize.height <= 0) return
-      const rect = getNodeRect(node)
+      const rect = getNodeRect(node, focusOptions?.measuredSizes)
       const zoom = clamp(targetZoom ?? viewport.zoom, minZoom, maxZoom)
+      const safe = resolveViewportSafeArea(containerSize, focusOptions?.viewportPadding)
       viewport = {
-        x: containerSize.width / 2 - (rect.x + rect.width / 2) * zoom,
-        y: containerSize.height / 2 - (rect.y + rect.height / 2) * zoom,
+        x: safe.x + safe.width / 2 - (rect.x + rect.width / 2) * zoom,
+        y: safe.y + safe.height / 2 - (rect.y + rect.height / 2) * zoom,
         zoom
       }
       selectedNodeIds = [id]
@@ -1528,6 +1546,14 @@ function collectDescendantIds(
     }
   }
   return descendants
+}
+
+function collectCollapsedContainerDescendants(nodes: readonly CanvasNode[]): ReadonlySet<string> {
+  const collapsedIds = nodes
+    .filter((n) => n.variant === 'container' && Boolean(n.collapsed))
+    .map((n) => n.id)
+  if (collapsedIds.length === 0) return new Set()
+  return collectDescendantIds(nodes, collapsedIds)
 }
 
 function expandContainersForChildren(

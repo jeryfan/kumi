@@ -491,4 +491,39 @@ describe('KanbanBoard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sort Backlog' }))
     expect(onColumnAction).toHaveBeenCalledWith('backlog')
   })
+
+  it('renders 5-column boards and preserves assignee and metadata containers on crowded card footers', () => {
+    const fiveColumns: readonly KanbanColumnData[] = [
+      ...COLUMNS,
+      { id: 'archived', title: 'Archived', color: '#94a3b8' }
+    ]
+    const { container } = render(
+      <KanbanBoard
+        columns={fiveColumns}
+        density="compact"
+        defaultCards={[
+          {
+            id: 'crowded-1',
+            columnId: 'progress',
+            identifier: 'ENG-201',
+            title: 'Prevent assignee truncation on crowded cards',
+            priority: 'urgent',
+            assignee: 'Kenji Sato',
+            subtasks: { completed: 2, total: 3 },
+            commentCount: 2,
+            dueDate: 'Dec 27',
+            tags: [{ id: 'pts', label: '5pt' }]
+          }
+        ]}
+      />
+    )
+
+    expect(container.querySelectorAll('section.kumi-kanban-column')).toHaveLength(5)
+    const footerStart = container.querySelector('.kumi-kanban-card-footer-start')
+    const footerEnd = container.querySelector('.kumi-kanban-card-footer-end')
+    expect(footerStart?.textContent).toContain('Kenji Sato')
+    expect(footerEnd?.textContent).toContain('2/3')
+    expect(footerEnd?.textContent).toContain('2')
+    expect(footerEnd?.textContent).toContain('Dec 27')
+  })
 })

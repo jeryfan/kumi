@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,7 +24,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
-  type SyntheticEvent
+  type SyntheticEvent,
+  type WheelEvent
 } from 'react'
 import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
@@ -61,6 +63,15 @@ interface CaretState {
 interface PendingSelection {
   readonly start: number
   readonly end: number
+  readonly preserveScroll?: {
+    readonly top: number
+    readonly left: number
+  }
+}
+
+interface FindFocusRequest {
+  readonly target: 'find' | 'replace'
+  readonly tick: number
 }
 
 interface HighlightSegment {
@@ -130,6 +141,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     unstyled = false,
     classNames,
     labels: labelOverrides,
+    editorRef,
     className,
     style,
     ref,
@@ -169,6 +181,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   // Find & Replace state
   const [findOpen, setFindOpen] = useState(false)
   const [showReplace, setShowReplace] = useState(false)
+  const [findFocusRequest, setFindFocusRequest] = useState<FindFocusRequest | null>(null)
   const [findQuery, setFindQuery] = useState('')
   const [replaceValue, setReplaceValue] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
@@ -196,6 +209,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const isComposingRef = useRef(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
+  const findFocusSeqRef = useRef(0)
+  const handledFindFocusTickRef = useRef(0)
   const lastReportedCursorRef = useRef<{ line: number; column: number }>({ line: 1, column: 1 })
   const diagnosticCycleRef = useRef<Record<CodeEditorDiagnosticSeverity, number>>({
     error: -1,
@@ -283,7 +298,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     [controlledValue, onValueChange, updateCaretState]
   )
 
-  // Synchronously restore programmatic selection after React reconciles the textarea value.
+  // Synchronously restore programmatic selection (and optional preserved scroll) after React reconciles textarea value.
   useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
     const textarea = textareaRef.current
@@ -293,8 +308,42 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     const start = clamp(pending.start, 0, maxLen)
     const end = clamp(pending.end, 0, maxLen)
     textarea.setSelectionRange(start, end)
+    if (pending.preserveScroll) {
+      const maxScrollTop = Math.max(0, textarea.scrollHeight - textarea.clientHeight)
+      const maxScrollLeft = Math.max(0, textarea.scrollWidth - textarea.clientWidth)
+      textarea.scrollTop =
+        maxScrollTop > 0
+          ? clamp(pending.preserveScroll.top, 0, maxScrollTop)
+          : pending.preserveScroll.top
+      textarea.scrollLeft =
+        maxScrollLeft > 0
+          ? clamp(pending.preserveScroll.left, 0, maxScrollLeft)
+          : pending.preserveScroll.left
+    }
     syncScrollPositions(textarea)
   }, [value, selectionTick, syncScrollPositions])
+
+  // Keep highlight mirror and gutter scroll synchronized after value updates or wordWrap layout toggles.
+  useIsomorphicLayoutEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    syncScrollPositions(textarea)
+  }, [value, wordWrap, syncScrollPositions])
+
+  // Re-sync highlight mirror and gutter scroll whenever the editable viewport resizes.
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea || typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      syncScrollPositions(textarea)
+    })
+    observer.observe(textarea)
+    return () => {
+      observer.disconnect()
+    }
+  }, [syncScrollPositions])
 
   // Keep gutter row heights synchronized with wrapped highlight lines when wordWrap is enabled.
   useEffect(() => {
@@ -317,6 +366,9 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
         if (height > 0) hasMeasuredHeight = true
         nextHeights.push(height)
       }
+      if (textareaRef.current) {
+        syncScrollPositions(textareaRef.current)
+      }
       if (!hasMeasuredHeight) {
         setWrappedLineHeights(null)
         return
@@ -336,18 +388,105 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     return () => {
       observer.disconnect()
     }
-  }, [lineNumbers, tokenizedLines, wordWrap])
+  }, [lineNumbers, syncScrollPositions, tokenizedLines, wordWrap])
 
-  const scrollLineIntoView = useCallback(
-    (lineNumber: number): void => {
+  const scrollPositionIntoView = useCallback(
+    (lineNumber: number, column = 1, length = 0): void => {
       const textarea = textareaRef.current
       if (!textarea) return
-      const lineHeight = density === 'compact' ? COMPACT_LINE_HEIGHT_PX : DEFAULT_LINE_HEIGHT_PX
-      const targetTop = Math.max(0, (lineNumber - 1) * lineHeight - textarea.clientHeight / 3)
+      const clampedLine = clamp(Math.floor(lineNumber), 1, lineCount)
+      const fallbackLineHeight =
+        density === 'compact' ? COMPACT_LINE_HEIGHT_PX : DEFAULT_LINE_HEIGHT_PX
+      const computed = typeof window !== 'undefined' ? window.getComputedStyle(textarea) : null
+      const lineHeight = Number.parseFloat(computed?.lineHeight ?? '') || fallbackLineHeight
+      const padLeft =
+        Number.parseFloat(computed?.paddingLeft ?? '') || (density === 'compact' ? 11 : 14)
+      const padRight =
+        Number.parseFloat(computed?.paddingRight ?? '') || (density === 'compact' ? 11 : 14)
+
+      const lineStart = lineOffsets[clampedLine - 1] ?? 0
+      const lineEnd =
+        clampedLine < lineCount
+          ? Math.max(lineStart, (lineOffsets[clampedLine] ?? value.length) - 1)
+          : value.length
+      const prefixEnd = clamp(lineStart + Math.max(0, Math.floor(column) - 1), lineStart, lineEnd)
+      const matchEnd = clamp(prefixEnd + Math.max(0, Math.floor(length)), prefixEnd, lineEnd)
+      const prefix = value.slice(lineStart, prefixEnd)
+      const matchSlice = value.slice(prefixEnd, matchEnd)
+      const columnX = measureTextWidthPx(prefix, textarea, safeTabSize)
+      const matchWidth = measureTextWidthPx(matchSlice, textarea, safeTabSize)
+
+      // 1. Wrap-aware vertical scroll target
+      const highlightEl = highlightRef.current
+      const lineEl = highlightEl?.querySelector<HTMLElement>(`[data-code-line="${clampedLine}"]`)
+      let targetLineTop: number
+      if (highlightEl && lineEl && lineEl.getBoundingClientRect().height > 0) {
+        targetLineTop =
+          lineEl.getBoundingClientRect().top -
+          highlightEl.getBoundingClientRect().top +
+          highlightEl.scrollTop
+      } else if (lineEl && lineEl.offsetHeight > 0 && lineEl.offsetTop > 0) {
+        targetLineTop = lineEl.offsetTop
+      } else if (wordWrap && wrappedLineHeights && wrappedLineHeights.length > 0) {
+        let offsetY = 0
+        for (let i = 0; i < clampedLine - 1; i += 1) {
+          const measured = wrappedLineHeights[i]
+          offsetY += measured && measured > 0 ? measured : lineHeight
+        }
+        targetLineTop = offsetY
+      } else {
+        targetLineTop = (clampedLine - 1) * lineHeight
+      }
+
+      if (wordWrap && columnX > 0) {
+        const contentWidth = textarea.clientWidth - padLeft - padRight
+        if (contentWidth > 0 && lineEl && lineEl.offsetHeight > lineHeight * 1.5) {
+          targetLineTop += Math.floor(columnX / contentWidth) * lineHeight
+        }
+      }
+
+      const targetTop = Math.max(0, Math.round(targetLineTop - textarea.clientHeight / 3))
       textarea.scrollTop = targetTop
+
+      // 2. Horizontal scroll target when unwrapped
+      if (wordWrap) {
+        textarea.scrollLeft = 0
+      } else if (textarea.clientWidth > 0) {
+        const visibleWidth = textarea.clientWidth
+        const margin = Math.min(48, Math.round(visibleWidth * 0.2))
+        const targetLeft = padLeft + columnX
+        const targetRight = targetLeft + matchWidth
+        if (columnX === 0) {
+          textarea.scrollLeft = 0
+        } else if (targetLeft < textarea.scrollLeft + margin) {
+          textarea.scrollLeft = Math.max(0, Math.round(targetLeft - margin))
+        } else if (targetRight > textarea.scrollLeft + visibleWidth - margin) {
+          textarea.scrollLeft = Math.max(0, Math.round(targetLeft - visibleWidth / 3))
+        }
+      } else {
+        const fallbackViewportWidth = 320
+        if (columnX <= fallbackViewportWidth - 48) {
+          textarea.scrollLeft = 0
+        } else {
+          textarea.scrollLeft = Math.max(
+            0,
+            Math.round(padLeft + columnX - fallbackViewportWidth / 3)
+          )
+        }
+      }
+
       syncScrollPositions(textarea)
     },
-    [density, syncScrollPositions]
+    [
+      density,
+      lineCount,
+      lineOffsets,
+      safeTabSize,
+      syncScrollPositions,
+      value,
+      wordWrap,
+      wrappedLineHeights
+    ]
   )
 
   const focusAndSelectRange = useCallback(
@@ -358,42 +497,93 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       textarea.setSelectionRange(start, end)
       const nextCaret = computeCaretState(value, start, end)
       updateCaretState(value, start, end)
-      scrollLineIntoView(nextCaret.line)
+      scrollPositionIntoView(nextCaret.line, nextCaret.column, Math.max(0, end - start))
     },
-    [scrollLineIntoView, updateCaretState, value]
+    [scrollPositionIntoView, updateCaretState, value]
   )
+
+  const revealRange = useCallback(
+    (lineNumber: number, column = 1, length = 0): void => {
+      const clampedLine = clamp(Math.floor(lineNumber), 1, lineCount)
+      const lineStart = lineOffsets[clampedLine - 1] ?? 0
+      const lineEnd =
+        clampedLine < lineCount
+          ? Math.max(lineStart, (lineOffsets[clampedLine] ?? value.length) - 1)
+          : value.length
+      const safeColumn = Math.max(1, Math.floor(column))
+      const start = clamp(lineStart + safeColumn - 1, lineStart, lineEnd)
+      const safeLength = Math.max(0, Math.floor(length))
+      const end = clamp(start + safeLength, start, value.length)
+      focusAndSelectRange(start, end)
+    },
+    [focusAndSelectRange, lineCount, lineOffsets, value.length]
+  )
+
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      focus: () => {
+        textareaRef.current?.focus()
+      },
+      revealRange
+    }),
+    [revealRange]
+  )
+
+  // Focus the requested Find or Replace input reliably after React commits FindReplaceBar mount.
+  useEffect(() => {
+    if (!findOpen || !findFocusRequest) return
+    if (handledFindFocusTickRef.current === findFocusRequest.tick) return
+    const targetEl =
+      findFocusRequest.target === 'replace' && showReplace && !readOnly
+        ? replaceInputRef.current
+        : findInputRef.current
+    if (!targetEl) return
+    handledFindFocusTickRef.current = findFocusRequest.tick
+    const applyFocus = (): void => {
+      targetEl.focus()
+      targetEl.select()
+    }
+    applyFocus()
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function' &&
+      document.activeElement !== targetEl
+    ) {
+      const frame = window.requestAnimationFrame(applyFocus)
+      return () => {
+        window.cancelAnimationFrame(frame)
+      }
+    }
+    return undefined
+  }, [findFocusRequest, findOpen, readOnly, showReplace])
 
   const openFindBar = useCallback(
     (withReplace: boolean): void => {
       if (disabled) return
       const textarea = textareaRef.current
-      let nextQuery = findQuery
       if (textarea) {
         const selected = value.slice(textarea.selectionStart, textarea.selectionEnd)
         if (selected.length > 0 && selected.length <= 120 && !selected.includes('\n')) {
           setFindQuery(selected)
-          nextQuery = selected
           setActiveMatchIndex(0)
         }
       }
       setFindOpen(true)
       const shouldShowReplace = withReplace && !readOnly
       setShowReplace(shouldShowReplace)
-      queueMicrotask(() => {
-        if (shouldShowReplace && nextQuery.length > 0 && replaceInputRef.current) {
-          replaceInputRef.current.focus()
-          replaceInputRef.current.select()
-        } else if (findInputRef.current) {
-          findInputRef.current.focus()
-          findInputRef.current.select()
-        }
+      findFocusSeqRef.current += 1
+      setFindFocusRequest({
+        target: shouldShowReplace ? 'replace' : 'find',
+        tick: findFocusSeqRef.current
       })
     },
-    [disabled, findQuery, readOnly, value]
+    [disabled, readOnly, value]
   )
 
   const closeFindBar = useCallback((): void => {
     setFindOpen(false)
+    setFindFocusRequest(null)
     const activeMatch = findResult.matches[clampedMatchIndex]
     const textarea = textareaRef.current
     if (textarea) {
@@ -414,10 +604,10 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       const match = findResult.matches[normalizedIdx]
       if (match) {
         const pos = computeCaretState(value, match.start, match.end)
-        scrollLineIntoView(pos.line)
+        scrollPositionIntoView(pos.line, pos.column, Math.max(0, match.end - match.start))
       }
     },
-    [findResult.matches, scrollLineIntoView, value]
+    [findResult.matches, scrollPositionIntoView, value]
   )
 
   const handleReplaceCurrent = useCallback((): void => {
@@ -459,7 +649,16 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     if (readOnly || disabled || findResult.matches.length === 0) return
     const nextCode = replaceAllCodeMatches(value, findQuery, replaceValue, caseSensitive, useRegex)
     if (nextCode === value) return
-    commitValue(nextCode, { start: 0, end: 0 })
+    const textarea = textareaRef.current
+    const savedScroll = textarea
+      ? { top: textarea.scrollTop, left: textarea.scrollLeft }
+      : undefined
+    const clampedPos = textarea ? clamp(textarea.selectionStart, 0, nextCode.length) : 0
+    commitValue(nextCode, {
+      start: clampedPos,
+      end: clampedPos,
+      preserveScroll: savedScroll
+    })
     setActiveMatchIndex(0)
   }, [
     caseSensitive,
@@ -540,6 +739,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     }
     onValueChange?.(nextValue)
     updateCaretState(nextValue, target.selectionStart, target.selectionEnd)
+    syncScrollPositions(target)
   }
 
   const handleTextareaSelect = (event: SyntheticEvent<HTMLTextAreaElement>): void => {
@@ -549,6 +749,25 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
   const handleTextareaScroll = (event: SyntheticEvent<HTMLTextAreaElement>): void => {
     syncScrollPositions(event.currentTarget)
+  }
+
+  const handleGutterWheel = (event: WheelEvent<HTMLDivElement>): void => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    let deltaY = event.deltaY
+    let deltaX = event.deltaX
+    if (event.deltaMode === 1) {
+      const lineHeight = density === 'compact' ? COMPACT_LINE_HEIGHT_PX : DEFAULT_LINE_HEIGHT_PX
+      deltaY *= lineHeight
+      deltaX *= lineHeight
+    } else if (event.deltaMode === 2) {
+      deltaY *= textarea.clientHeight || 240
+      deltaX *= textarea.clientWidth || 320
+    }
+    if (deltaY === 0 && deltaX === 0) return
+    textarea.scrollTop += deltaY
+    textarea.scrollLeft += deltaX
+    syncScrollPositions(textarea)
   }
 
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -872,6 +1091,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
             aria-hidden="true"
             data-slot="gutter"
             className={cx(!unstyled && 'kumi-code-gutter', classNames?.gutter) || undefined}
+            onWheel={handleGutterWheel}
           >
             <div className={cx(!unstyled && 'kumi-code-gutter-inner') || undefined}>
               {tokenizedLines.map((_, lineIdx) => {
@@ -1169,6 +1389,46 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     'then' in value &&
     typeof value.then === 'function'
   )
+}
+
+function expandTabs(text: string, tabSize: number): string {
+  if (!text.includes('\t')) return text
+  let out = ''
+  let col = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? ''
+    if (ch === '\t') {
+      const spaces = tabSize - (col % tabSize)
+      out += ' '.repeat(spaces)
+      col += spaces
+    } else {
+      out += ch
+      col += 1
+    }
+  }
+  return out
+}
+
+function measureTextWidthPx(text: string, textarea: HTMLTextAreaElement, tabSize: number): number {
+  if (text.length === 0) return 0
+  const expanded = expandTabs(text, tabSize)
+  const computed = typeof window !== 'undefined' ? window.getComputedStyle(textarea) : null
+  const fontSize = Number.parseFloat(computed?.fontSize ?? '') || 13
+  if (typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        const fontFamily = computed?.fontFamily || 'monospace'
+        ctx.font = `${fontSize}px ${fontFamily}`
+        const measured = ctx.measureText(expanded).width
+        if (measured > 0) return measured
+      }
+    } catch {
+      // Why: jsdom or headless environments without canvas 2D support fall back to monospace character-width estimation.
+    }
+  }
+  return expanded.length * fontSize * 0.6
 }
 
 function computeLineStartOffsets(code: string): readonly number[] {

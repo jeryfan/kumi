@@ -190,6 +190,12 @@
     border-top: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
+  .kumi-content-header > :only-child,
+  .kumi-content-footer > :only-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   /* Body wrapper (anchors scroll shadows, loading overlay, and drop overlay without overlapping header/footer) */
   .kumi-content-body-shell {
     position: relative;

@@ -1,6 +1,6 @@
 'use client'
 // Rich inline {{variable}} pill template editor with caret-anchored / and { variable autocomplete for @jeryfan/kumi/canvas.
-import { AlertCircle, Braces, Search } from 'lucide-react'
+import { AlertCircle, Braces, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -20,6 +20,12 @@ import { PopoverAdapter } from '../../adapters/Popover.js'
 import { PortalAdapter } from '../../adapters/Portal.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
+import {
+  filterWorkflowVariableGroups,
+  flattenWorkflowVariableGroups,
+  WorkflowVariablePickerList,
+  type FlattenedWorkflowVariableOption
+} from './WorkflowVariablePickerList.js'
 import type {
   WorkflowVariableDefinition,
   WorkflowVariableGroup,
@@ -34,6 +40,7 @@ export type WorkflowTemplateEditorSlot =
   | 'pill'
   | 'trigger'
   | 'popover'
+  | 'summary'
   | 'unresolved'
 
 export interface WorkflowTemplateEditorLabels {
@@ -42,6 +49,7 @@ export interface WorkflowTemplateEditorLabels {
   readonly searchVariables: string
   readonly noMatchingVariables: string
   readonly unresolvedPrefix: string
+  readonly removeVariable: string
   readonly scopeSys: string
   readonly scopeEnv: string
   readonly scopeConversation: string
@@ -55,6 +63,7 @@ export const DEFAULT_WORKFLOW_TEMPLATE_EDITOR_LABELS: WorkflowTemplateEditorLabe
   searchVariables: 'Filter variables…',
   noMatchingVariables: 'No matching variables.',
   unresolvedPrefix: 'Unresolved:',
+  removeVariable: 'Remove variable',
   scopeSys: 'SYS',
   scopeEnv: 'ENV',
   scopeConversation: 'CONV',
@@ -83,6 +92,7 @@ export interface WorkflowTemplateEditorProps extends Omit<
   readonly readOnly?: boolean
   readonly invalid?: boolean
   readonly showVariableButton?: boolean
+  readonly showVariableSummary?: boolean
   readonly ariaLabel?: string
   readonly labels?: Partial<WorkflowTemplateEditorLabels>
   readonly unstyled?: boolean
@@ -115,15 +125,17 @@ interface TriggerMatch {
   readonly query: string
 }
 
-interface FlattenedVarOption {
-  readonly group: WorkflowVariableGroup
-  readonly variable: WorkflowVariableDefinition
-  readonly flatIndex: number
+interface ReferencedVariableItem {
+  readonly definition: WorkflowVariableDefinition
+  readonly ownerLabel: string
+  readonly firstStart: number
+  readonly firstEnd: number
 }
 
 const TOKEN_REGEX = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
 const POPUP_ESTIMATED_WIDTH = 276
-const POPUP_ESTIMATED_HEIGHT = 248
+const POPUP_ESTIMATED_HEIGHT = 296
+const POPUP_VIEWPORT_MARGIN = 12
 
 export function WorkflowTemplateEditor({
   value: controlledValue,
@@ -137,6 +149,7 @@ export function WorkflowTemplateEditor({
   readOnly = false,
   invalid = false,
   showVariableButton = true,
+  showVariableSummary,
   ariaLabel,
   labels: customLabels,
   unstyled = false,
@@ -174,8 +187,6 @@ export function WorkflowTemplateEditor({
   })
   const [activeIndex, setActiveIndex] = useState(0)
   const [buttonPopoverOpen, setButtonPopoverOpen] = useState(false)
-  const [buttonQuery, setButtonQuery] = useState('')
-  const [buttonActiveIndex, setButtonActiveIndex] = useState(0)
 
   const emitValue = useCallback(
     (next: string) => {
@@ -187,11 +198,14 @@ export function WorkflowTemplateEditor({
     [controlledValue, onChange]
   )
 
-  const variableMap = useMemo(() => {
-    const map = new Map<string, WorkflowVariableDefinition>()
+  const variableEntryMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { readonly definition: WorkflowVariableDefinition; readonly groupTitle: string }
+    >()
     for (const group of variableGroups) {
       for (const variable of group.variables) {
-        map.set(variable.key, variable)
+        map.set(variable.key, { definition: variable, groupTitle: group.title })
       }
     }
     return map
@@ -203,13 +217,46 @@ export function WorkflowTemplateEditor({
     const missing: string[] = []
     const seen = new Set<string>()
     for (const seg of segments) {
-      if (seg.kind === 'var' && !variableMap.has(seg.key) && !seen.has(seg.key)) {
+      if (seg.kind === 'var' && !variableEntryMap.has(seg.key) && !seen.has(seg.key)) {
         seen.add(seg.key)
         missing.push(seg.key)
       }
     }
     return missing
-  }, [segments, variableMap])
+  }, [segments, variableEntryMap])
+
+  const scopeLabelMap = useMemo<Readonly<Record<WorkflowVariableScope, string>>>(
+    () => ({
+      sys: labels.scopeSys,
+      env: labels.scopeEnv,
+      conversation: labels.scopeConversation,
+      node: labels.scopeNode
+    }),
+    [labels.scopeSys, labels.scopeEnv, labels.scopeConversation, labels.scopeNode]
+  )
+
+  const referencedVariables = useMemo<readonly ReferencedVariableItem[]>(() => {
+    const list: ReferencedVariableItem[] = []
+    const seen = new Set<string>()
+    for (const seg of segments) {
+      if (seg.kind !== 'var' || seen.has(seg.key)) continue
+      const entry = variableEntryMap.get(seg.key)
+      if (!entry) continue
+      seen.add(seg.key)
+      const def = entry.definition
+      const ownerLabel =
+        def.scope === 'node'
+          ? (def.nodeTitle ?? entry.groupTitle ?? def.key.split('.')[0] ?? def.scope)
+          : scopeLabelMap[def.scope]
+      list.push({
+        definition: def,
+        ownerLabel,
+        firstStart: seg.start,
+        firstEnd: seg.end
+      })
+    }
+    return list
+  }, [segments, variableEntryMap, scopeLabelMap])
 
   const syncBackdropScroll = useCallback(() => {
     const ta = textareaRef.current
@@ -222,7 +269,15 @@ export function WorkflowTemplateEditor({
   const updateCaretPosition = useCallback((caretOffset: number) => {
     const ta = textareaRef.current
     if (!ta) return
-    setCaretCoords(measureTextareaCaretViewportPosition(ta, caretOffset))
+    const popRect = popoverRef.current?.getBoundingClientRect()
+    const measuredPopupSize =
+      popRect && popRect.width > 0 && popRect.height > 0
+        ? { width: popRect.width, height: popRect.height }
+        : undefined
+    const next = measureTextareaCaretViewportPosition(ta, caretOffset, measuredPopupSize)
+    setCaretCoords((prev) =>
+      Math.abs(prev.left - next.left) < 1 && Math.abs(prev.top - next.top) < 1 ? prev : next
+    )
   }, [])
 
   const applySelectionAfterFrame = useCallback((cursor: number) => {
@@ -277,6 +332,31 @@ export function WorkflowTemplateEditor({
     [value, emitValue, applySelectionAfterFrame]
   )
 
+  const focusVariableOccurrence = useCallback((start: number, end: number) => {
+    const ta = textareaRef.current
+    if (!ta) return
+    ta.focus()
+    try {
+      ta.setSelectionRange(start, end)
+    } catch {
+      // Why: Detached or disabled textareas in jsdom may reject setSelectionRange.
+    }
+    lastSelectionRef.current = { start, end }
+  }, [])
+
+  const removeVariableReferences = useCallback(
+    (key: string) => {
+      if (disabled || readOnly) return
+      const next = segments
+        .filter((seg) => !(seg.kind === 'var' && seg.key === key))
+        .map((seg) => (seg.kind === 'text' ? seg.text : seg.raw))
+        .join('')
+      emitValue(next)
+      textareaRef.current?.focus()
+    },
+    [disabled, readOnly, segments, emitValue]
+  )
+
   useImperativeHandle(
     editorRef,
     () => ({
@@ -288,31 +368,19 @@ export function WorkflowTemplateEditor({
   )
 
   const filteredTriggerGroups = useMemo(
-    () => filterVariableGroups(variableGroups, triggerMatch?.query ?? ''),
+    () => filterWorkflowVariableGroups(variableGroups, triggerMatch?.query ?? ''),
     [variableGroups, triggerMatch?.query]
   )
 
   const flatTriggerOptions = useMemo(
-    () => flattenVariableGroups(filteredTriggerGroups),
+    () => flattenWorkflowVariableGroups(filteredTriggerGroups),
     [filteredTriggerGroups]
-  )
-
-  const filteredButtonGroups = useMemo(
-    () => filterVariableGroups(variableGroups, buttonQuery),
-    [variableGroups, buttonQuery]
-  )
-
-  const flatButtonOptions = useMemo(
-    () => flattenVariableGroups(filteredButtonGroups),
-    [filteredButtonGroups]
   )
 
   const clampedTriggerIndex =
     flatTriggerOptions.length > 0 ? Math.min(activeIndex, flatTriggerOptions.length - 1) : -1
-  const clampedButtonIndex =
-    flatButtonOptions.length > 0 ? Math.min(buttonActiveIndex, flatButtonOptions.length - 1) : -1
 
-  // Close caret-anchored autocomplete on outside pointer click.
+  // Close caret-anchored autocomplete on outside pointer click and keep viewport flip aligned on scroll/resize.
   useEffect(() => {
     if (!triggerMatch) return
     const handlePointerDown = (event: PointerEvent): void => {
@@ -324,17 +392,23 @@ export function WorkflowTemplateEditor({
       setTriggerMatch(null)
     }
     const handleResizeOrScroll = (): void => {
-      if (triggerMatch) {
-        updateCaretPosition(triggerMatch.caret)
-      }
+      updateCaretPosition(triggerMatch.caret)
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
     window.addEventListener('resize', handleResizeOrScroll)
+    window.addEventListener('scroll', handleResizeOrScroll, true)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true)
       window.removeEventListener('resize', handleResizeOrScroll)
+      window.removeEventListener('scroll', handleResizeOrScroll, true)
     }
   }, [triggerMatch, updateCaretPosition])
+
+  // Re-measure actual rendered popover height/width so flipping above the caret is pixel-accurate.
+  useLayoutEffect(() => {
+    if (!triggerMatch) return
+    updateCaretPosition(triggerMatch.caret)
+  }, [triggerMatch, flatTriggerOptions.length, updateCaretPosition])
 
   useLayoutEffect(() => {
     if (!triggerMatch) return
@@ -514,6 +588,8 @@ export function WorkflowTemplateEditor({
   }
 
   const hasInvalid = invalid || unresolvedKeys.length > 0
+  const hasVariableButton = showVariableButton && !disabled && !readOnly
+  const effectiveShowSummary = showVariableSummary ?? multiline
   const effectivePlaceholder = placeholder ?? labels.placeholder
   const listboxId = `${idPrefix}-ac-listbox`
   const activeDescendantId =
@@ -521,18 +597,7 @@ export function WorkflowTemplateEditor({
       ? `${idPrefix}-ac-opt-${clampedTriggerIndex}`
       : undefined
 
-  const renderScopeLabel = (scope: WorkflowVariableScope): string => {
-    switch (scope) {
-      case 'sys':
-        return labels.scopeSys
-      case 'env':
-        return labels.scopeEnv
-      case 'conversation':
-        return labels.scopeConversation
-      case 'node':
-        return labels.scopeNode
-    }
-  }
+  const renderScopeLabel = (scope: WorkflowVariableScope): string => scopeLabelMap[scope]
 
   const autocompleteStyle: CSSProperties = {
     position: 'fixed',
@@ -549,6 +614,7 @@ export function WorkflowTemplateEditor({
       data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
       data-multiline={multiline ? '' : undefined}
+      data-has-trigger={hasVariableButton ? '' : undefined}
       data-invalid={hasInvalid ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
       data-readonly={readOnly ? '' : undefined}
@@ -575,8 +641,13 @@ export function WorkflowTemplateEditor({
                 if (seg.kind === 'text') {
                   return <span key={`t-${seg.start}`}>{seg.text}</span>
                 }
-                const def = variableMap.get(seg.key)
+                const def = variableEntryMap.get(seg.key)?.definition
                 const isValid = Boolean(def)
+                const keyIdx = seg.raw.indexOf(seg.key)
+                const openPart = keyIdx >= 0 ? seg.raw.slice(0, keyIdx) : '{{'
+                const bodyPart =
+                  keyIdx >= 0 ? seg.raw.slice(keyIdx, keyIdx + seg.key.length) : seg.key
+                const closePart = keyIdx >= 0 ? seg.raw.slice(keyIdx + seg.key.length) : '}}'
                 return (
                   <mark
                     key={`v-${seg.start}-${seg.key}`}
@@ -587,7 +658,13 @@ export function WorkflowTemplateEditor({
                     data-invalid={isValid ? undefined : ''}
                     className={cx(!unstyled && 'kumi-wf-tpl-pill', classNames?.pill) || undefined}
                   >
-                    {seg.raw}
+                    <span className={cx(!unstyled && 'kumi-wf-tpl-brace') || undefined}>
+                      {openPart}
+                    </span>
+                    <span>{bodyPart}</span>
+                    <span className={cx(!unstyled && 'kumi-wf-tpl-brace') || undefined}>
+                      {closePart}
+                    </span>
                   </mark>
                 )
               })}
@@ -626,17 +703,11 @@ export function WorkflowTemplateEditor({
           onScroll={syncBackdropScroll}
         />
 
-        {showVariableButton && !disabled && !readOnly ? (
+        {hasVariableButton ? (
           <div className={cx(!unstyled && 'kumi-wf-tpl-trigger-wrap') || undefined}>
             <PopoverAdapter
               open={buttonPopoverOpen}
-              onOpenChange={(next) => {
-                setButtonPopoverOpen(next)
-                if (!next) {
-                  setButtonQuery('')
-                  setButtonActiveIndex(0)
-                }
-              }}
+              onOpenChange={setButtonPopoverOpen}
               side="bottom"
               align="end"
               sideOffset={4}
@@ -660,78 +731,83 @@ export function WorkflowTemplateEditor({
                 </button>
               }
             >
-              <div className={cx(!unstyled && 'kumi-wf-var-search-row') || undefined}>
-                <Search
-                  size={12}
-                  aria-hidden="true"
-                  className={cx(!unstyled && 'kumi-wf-var-search-icon') || undefined}
-                />
-                <input
-                  ref={popoverSearchRef}
-                  type="text"
-                  value={buttonQuery}
-                  placeholder={labels.searchVariables}
-                  aria-label={labels.searchVariables}
-                  onChange={(event) => {
-                    setButtonQuery(event.target.value)
-                    setButtonActiveIndex(0)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'ArrowDown') {
-                      event.preventDefault()
-                      if (flatButtonOptions.length > 0) {
-                        setButtonActiveIndex((prev) => (prev + 1) % flatButtonOptions.length)
-                      }
-                    } else if (event.key === 'ArrowUp') {
-                      event.preventDefault()
-                      if (flatButtonOptions.length > 0) {
-                        setButtonActiveIndex(
-                          (prev) => (prev - 1 + flatButtonOptions.length) % flatButtonOptions.length
-                        )
-                      }
-                    } else if (event.key === 'Enter' && clampedButtonIndex >= 0) {
-                      const chosen = flatButtonOptions[clampedButtonIndex]
-                      if (chosen) {
-                        event.preventDefault()
-                        insertVariableKey(chosen.variable.key)
-                        setButtonPopoverOpen(false)
-                        setButtonQuery('')
-                        setButtonActiveIndex(0)
-                      }
-                    } else if (event.key === 'Escape') {
-                      setButtonPopoverOpen(false)
-                    }
-                  }}
-                  className={cx(!unstyled && 'kumi-wf-var-search-input') || undefined}
-                />
-              </div>
-              <div className={cx(!unstyled && 'kumi-wf-var-list') || undefined}>
-                {filteredButtonGroups.length === 0 ? (
-                  <div className={cx(!unstyled && 'kumi-wf-var-empty') || undefined}>
-                    {labels.noMatchingVariables}
-                  </div>
-                ) : (
-                  renderVariableOptionGroups(
-                    filteredButtonGroups,
-                    flatButtonOptions,
-                    clampedButtonIndex,
-                    `${idPrefix}-btn-opt`,
-                    renderScopeLabel,
-                    unstyled,
-                    setButtonActiveIndex,
-                    (variableKey) => {
-                      insertVariableKey(variableKey)
-                      setButtonPopoverOpen(false)
-                      setButtonQuery('')
-                      setButtonActiveIndex(0)
-                    }
-                  )
-                )}
-              </div>
+              <WorkflowVariablePickerList
+                groups={variableGroups}
+                open={buttonPopoverOpen}
+                searchPlaceholder={labels.searchVariables}
+                emptyMessage={labels.noMatchingVariables}
+                ariaLabel={labels.insertVariable}
+                scopeLabels={scopeLabelMap}
+                searchInputRef={popoverSearchRef}
+                unstyled={unstyled}
+                onSelect={(variableKey) => {
+                  insertVariableKey(variableKey)
+                  setButtonPopoverOpen(false)
+                }}
+                onRequestClose={() => setButtonPopoverOpen(false)}
+              />
             </PopoverAdapter>
           </div>
         ) : null}
       </div>
+
+      {/* Referenced Variables Compact Chip Bar (human-readable Node Title / field summary) */}
+      {effectiveShowSummary && referencedVariables.length > 0 ? (
+        <div
+          data-slot="summary"
+          className={cx(!unstyled && 'kumi-wf-tpl-summary', classNames?.summary) || undefined}
+        >
+          {referencedVariables.map((item) => {
+            const { definition: def, ownerLabel, firstStart, firstEnd } = item
+            const typeTag = def.secret ? 'secret' : def.type
+            const previewVal =
+              def.value !== undefined && !def.secret
+                ? ` = ${formatVariablePreviewValue(def.value)}`
+                : ''
+            const tooltipText = `{{${def.key}}} · ${typeTag}${previewVal}`
+            return (
+              <span
+                key={def.key}
+                data-slot="summary-chip"
+                data-scope={def.scope}
+                data-var-key={def.key}
+                title={tooltipText}
+                className={cx(!unstyled && 'kumi-wf-tpl-summary-chip') || undefined}
+              >
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => focusVariableOccurrence(firstStart, firstEnd)}
+                  className={cx(!unstyled && 'kumi-wf-tpl-summary-chip-btn') || undefined}
+                >
+                  <Braces
+                    size={10}
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-wf-tpl-summary-icon') || undefined}
+                  />
+                  <span className={cx(!unstyled && 'kumi-wf-tpl-summary-owner') || undefined}>
+                    {ownerLabel}
+                  </span>
+                  <span className={cx(!unstyled && 'kumi-wf-tpl-summary-sep') || undefined}>/</span>
+                  <span className={cx(!unstyled && 'kumi-wf-tpl-summary-name') || undefined}>
+                    {def.name}
+                  </span>
+                </button>
+                {!disabled && !readOnly ? (
+                  <button
+                    type="button"
+                    aria-label={`${labels.removeVariable}: ${def.key}`}
+                    onClick={() => removeVariableReferences(def.key)}
+                    className={cx(!unstyled && 'kumi-wf-tpl-summary-rm') || undefined}
+                  >
+                    <X size={10} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </span>
+            )
+          })}
+        </div>
+      ) : null}
 
       {/* Unresolved Variable Warning Footer */}
       {unresolvedKeys.length > 0 ? (
@@ -810,7 +886,7 @@ export function WorkflowTemplateEditor({
 
 function renderVariableOptionGroups(
   groups: readonly WorkflowVariableGroup[],
-  flatOptions: readonly FlattenedVarOption[],
+  flatOptions: readonly FlattenedWorkflowVariableOption[],
   activeIndex: number,
   optIdPrefix: string,
   renderScopeLabel: (scope: WorkflowVariableScope) => string,
@@ -872,6 +948,20 @@ function renderVariableOptionGroups(
       })}
     </div>
   ))
+}
+
+function formatVariablePreviewValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.length > 48 ? `"${value.slice(0, 48)}…"` : `"${value}"`
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  try {
+    const json = JSON.stringify(value)
+    return json.length > 48 ? `${json.slice(0, 48)}…` : json
+  } catch {
+    // Why: Non-serializable host values degrade safely to String(value) in hover tooltip.
+    return String(value)
+  }
 }
 
 function parseTemplateSegments(text: string): readonly TemplateSegment[] {
@@ -944,8 +1034,8 @@ function detectVariableTrigger(text: string, caret: number): TriggerMatch | null
     }
   }
 
-  // Match `/` trigger at start or after delimiter (excluding `//` URL schemes).
-  const slashMatch = /(?:^|[\s([,:=?"'&>])(\/([a-zA-Z0-9_.-]*))$/.exec(before)
+  // Match `/` trigger at start or after delimiter (including `}` right after a `{{var}}` pill, excluding `//` URL schemes).
+  const slashMatch = /(?:^|[\s([,:=?"'&>}])(\/([a-zA-Z0-9_.-]*))$/.exec(before)
   if (slashMatch) {
     const slashToken = slashMatch[1] ?? '/'
     const query = slashMatch[2] ?? ''
@@ -964,54 +1054,27 @@ function detectVariableTrigger(text: string, caret: number): TriggerMatch | null
   return null
 }
 
-function filterVariableGroups(
-  groups: readonly WorkflowVariableGroup[],
-  rawQuery: string
-): readonly WorkflowVariableGroup[] {
-  const q = rawQuery.trim().toLowerCase()
-  if (!q) return groups.filter((g) => g.variables.length > 0)
-  return groups
-    .map((group) => ({
-      ...group,
-      variables: group.variables.filter(
-        (v) =>
-          v.key.toLowerCase().includes(q) ||
-          v.name.toLowerCase().includes(q) ||
-          (v.nodeTitle ?? group.title).toLowerCase().includes(q) ||
-          v.scope.toLowerCase().includes(q) ||
-          v.type.toLowerCase().includes(q)
-      )
-    }))
-    .filter((group) => group.variables.length > 0)
-}
-
-function flattenVariableGroups(
-  groups: readonly WorkflowVariableGroup[]
-): readonly FlattenedVarOption[] {
-  const flat: FlattenedVarOption[] = []
-  let idx = 0
-  for (const group of groups) {
-    for (const variable of group.variables) {
-      flat.push({ group, variable, flatIndex: idx })
-      idx += 1
-    }
-  }
-  return flat
-}
-
 function measureTextareaCaretViewportPosition(
   textarea: HTMLTextAreaElement,
-  caretOffset: number
+  caretOffset: number,
+  popupSize?: { readonly width: number; readonly height: number }
 ): { readonly left: number; readonly top: number } {
   const rect = textarea.getBoundingClientRect()
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768
+  const popupW = popupSize?.width ?? POPUP_ESTIMATED_WIDTH
+  const popupH = popupSize?.height ?? POPUP_ESTIMATED_HEIGHT
+  const maxLeft = Math.max(POPUP_VIEWPORT_MARGIN, vw - popupW - POPUP_VIEWPORT_MARGIN)
+  const maxTop = Math.max(POPUP_VIEWPORT_MARGIN, vh - popupH - POPUP_VIEWPORT_MARGIN)
 
   // Fallback safely in headless/jsdom environments without computed layout boxes.
   if (rect.width <= 0 || rect.height <= 0 || typeof document === 'undefined') {
+    const rawBottom = rect.bottom || 36
+    const fitsBelow = rawBottom + 4 + popupH <= vh - POPUP_VIEWPORT_MARGIN
+    const rawTop = fitsBelow ? rawBottom + 4 : (rect.top || rawBottom) - popupH - 4
     return {
-      left: Math.max(8, Math.min(rect.left || 12, vw - POPUP_ESTIMATED_WIDTH - 8)),
-      top: Math.max(8, Math.min((rect.bottom || 36) + 4, vh - POPUP_ESTIMATED_HEIGHT - 8))
+      left: Math.round(Math.max(POPUP_VIEWPORT_MARGIN, Math.min(rect.left || 12, maxLeft))),
+      top: Math.round(Math.max(POPUP_VIEWPORT_MARGIN, Math.min(rawTop, maxTop)))
     }
   }
 
@@ -1064,14 +1127,13 @@ function measureTextareaCaretViewportPosition(
   document.body.removeChild(mirror)
 
   const rawLeft = rect.left + markerLeft - textarea.scrollLeft
-  const rawTopBelow = rect.top + markerTop - textarea.scrollTop + lineH + 4
-  const fitsBelow = rawTopBelow + POPUP_ESTIMATED_HEIGHT <= vh - 8
-  const rawTop = fitsBelow
-    ? rawTopBelow
-    : Math.max(8, rect.top + markerTop - textarea.scrollTop - POPUP_ESTIMATED_HEIGHT - 4)
+  const caretTop = rect.top + markerTop - textarea.scrollTop
+  const caretBottom = caretTop + lineH
+  const fitsBelow = caretBottom + popupH <= vh - POPUP_VIEWPORT_MARGIN
+  const rawTop = fitsBelow ? caretBottom + 4 : caretTop - popupH - 4
 
   return {
-    left: Math.round(Math.max(8, Math.min(rawLeft, vw - POPUP_ESTIMATED_WIDTH - 8))),
-    top: Math.round(Math.max(8, Math.min(rawTop, vh - 40)))
+    left: Math.round(Math.max(POPUP_VIEWPORT_MARGIN, Math.min(rawLeft, maxLeft))),
+    top: Math.round(Math.max(POPUP_VIEWPORT_MARGIN, Math.min(rawTop, maxTop)))
   }
 }

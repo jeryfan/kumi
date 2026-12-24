@@ -1,8 +1,19 @@
 // Pure zero-peer GFM Markdown parser, heading extractor, CJK-aware stats, URL sanitizer, and XSS-safe React renderer.
-import { AlertTriangle, Check, Flame, Info, Lightbulb, MessageSquareWarning } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Flame,
+  Info,
+  Lightbulb,
+  MessageSquareWarning
+} from 'lucide-react'
 import {
   createElement,
   Fragment,
+  useEffect,
+  useRef,
+  useState,
   type AnchorHTMLAttributes,
   type CSSProperties,
   type MouseEvent,
@@ -264,7 +275,9 @@ export function renderMarkdownBlocks(
       options.labels?.calloutImportant ?? DEFAULT_MARKDOWN_EDITOR_LABELS.calloutImportant,
     calloutWarning: options.labels?.calloutWarning ?? DEFAULT_MARKDOWN_EDITOR_LABELS.calloutWarning,
     calloutCaution: options.labels?.calloutCaution ?? DEFAULT_MARKDOWN_EDITOR_LABELS.calloutCaution,
-    emptyPreview: options.labels?.emptyPreview ?? DEFAULT_MARKDOWN_EDITOR_LABELS.emptyPreview
+    emptyPreview: options.labels?.emptyPreview ?? DEFAULT_MARKDOWN_EDITOR_LABELS.emptyPreview,
+    copyCode: options.labels?.copyCode ?? DEFAULT_MARKDOWN_EDITOR_LABELS.copyCode,
+    copiedCode: options.labels?.copiedCode ?? DEFAULT_MARKDOWN_EDITOR_LABELS.copiedCode
   }
 
   if (markdown.trim().length === 0) {
@@ -461,8 +474,91 @@ function renderSourceLines(
   return nodes
 }
 
+interface CodeBlockCopyButtonProps {
+  readonly code: string
+  readonly copyLabel: string
+  readonly copiedLabel: string
+  readonly unstyled: boolean
+}
+
+function CodeBlockCopyButton({
+  code,
+  copyLabel,
+  copiedLabel,
+  unstyled
+}: CodeBlockCopyButtonProps): ReactNode {
+  const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
+  const finishCopied = (): void => {
+    if (!mountedRef.current) return
+    setCopied(true)
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+    }
+    timerRef.current = setTimeout(() => {
+      if (mountedRef.current) {
+        setCopied(false)
+      }
+    }, 1800)
+  }
+
+  const handleCopy = (): void => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(code)
+        .then(finishCopied)
+        .catch(() => {
+          // Why: Clipboard API may reject in sandboxed/headless environments without permissions; avoid unhandled rejections.
+        })
+      return
+    }
+    finishCopied()
+  }
+
+  return createElement(
+    'button',
+    {
+      type: 'button',
+      'aria-label': copied ? copiedLabel : copyLabel,
+      'data-copied': copied ? 'true' : undefined,
+      className: cx(!unstyled && 'kumi-md-codeblock-copy') || undefined,
+      onClick: handleCopy
+    },
+    createElement(copied ? Check : Copy, { size: 12, 'aria-hidden': true }),
+    createElement('span', null, copied ? copiedLabel : copyLabel)
+  )
+}
+
 function renderCodeBlock(code: string, lang: string, key: string, ctx: RenderContext): ReactNode {
   const cleanLang = lang.trim().split(/\s+/)[0] ?? ''
+
+  if (ctx.options.renderCodeBlock) {
+    const customNode = ctx.options.renderCodeBlock({ code, language: cleanLang })
+    if (customNode !== null && customNode !== undefined && customNode !== false) {
+      return createElement(
+        'div',
+        {
+          key,
+          className: cx(!ctx.unstyled && 'kumi-md-custom-codeblock') || undefined,
+          'data-lang': cleanLang || undefined
+        },
+        customNode
+      )
+    }
+  }
+
   let codeContent: ReactNode = code
 
   if (ctx.options.highlightCode) {
@@ -484,17 +580,23 @@ function renderCodeBlock(code: string, lang: string, key: string, ctx: RenderCon
       className: cx(!ctx.unstyled && 'kumi-md-codeblock') || undefined,
       'data-lang': cleanLang || undefined
     },
-    cleanLang
-      ? createElement(
-          'div',
-          { className: cx(!ctx.unstyled && 'kumi-md-codeblock-header') || undefined },
-          createElement(
+    createElement(
+      'div',
+      { className: cx(!ctx.unstyled && 'kumi-md-codeblock-header') || undefined },
+      cleanLang
+        ? createElement(
             'span',
             { className: cx(!ctx.unstyled && 'kumi-md-codeblock-lang') || undefined },
             cleanLang
           )
-        )
-      : null,
+        : null,
+      createElement(CodeBlockCopyButton, {
+        code,
+        copyLabel: ctx.labels.copyCode,
+        copiedLabel: ctx.labels.copiedCode,
+        unstyled: ctx.unstyled
+      })
+    ),
     createElement(
       'pre',
       { className: cx(!ctx.unstyled && 'kumi-md-pre') || undefined },

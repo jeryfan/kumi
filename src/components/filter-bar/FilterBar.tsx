@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -181,9 +182,23 @@ export function FilterBar({
 
   const handleAddRule = useCallback(
     (rule: FilterRule) => {
+      const facet = facetsById.get(rule.facetId)
+      if (facet?.kind === 'select' || facet?.kind === 'boolean') {
+        const existingIdx = rules.findIndex((existing) => existing.facetId === rule.facetId)
+        if (existingIdx >= 0) {
+          setRules(
+            rules.map((existing, idx) =>
+              idx === existingIdx
+                ? { ...existing, operator: rule.operator, values: rule.values }
+                : existing
+            )
+          )
+          return
+        }
+      }
       setRules([...rules, rule])
     },
-    [rules, setRules]
+    [facetsById, rules, setRules]
   )
 
   const handleUpdateRule = useCallback(
@@ -421,6 +436,7 @@ export function FilterBar({
           {facets.length > 0 ? (
             <AddFilterPopover
               facets={facets}
+              rules={rules}
               labels={labels}
               unstyled={unstyled}
               classNames={classNames}
@@ -729,7 +745,9 @@ function FilterRuleChip({
                   style={{ backgroundColor: formattedSummary.color }}
                 />
               ) : null}
-              <span>{formattedSummary.text}</span>
+              <span className={cx(!unstyled && 'kumi-filter-chip-value-text') || undefined}>
+                {formattedSummary.text}
+              </span>
             </span>
           </button>
         }
@@ -824,6 +842,7 @@ function FilterRuleChip({
 
 interface AddFilterPopoverProps {
   readonly facets: readonly FilterFacet[]
+  readonly rules: readonly FilterRule[]
   readonly labels: FilterBarLabels
   readonly unstyled: boolean
   readonly classNames?: Partial<Record<FilterBarSlot, string>>
@@ -835,6 +854,7 @@ interface AddFilterPopoverProps {
 
 function AddFilterPopover({
   facets,
+  rules,
   labels,
   unstyled,
   classNames,
@@ -843,8 +863,12 @@ function AddFilterPopover({
   onUpdateRule,
   onRemoveRule
 }: AddFilterPopoverProps): ReactNode {
+  const facetListId = useId()
+  const facetSearchRef = useRef<HTMLInputElement | null>(null)
+  const facetListRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [facetQuery, setFacetQuery] = useState('')
+  const [activeFacetIndex, setActiveFacetIndex] = useState(0)
   const [selectedFacetId, setSelectedFacetId] = useState<string | null>(null)
   const [operator, setOperator] = useState<FilterOperator>('is')
   const [optionQuery, setOptionQuery] = useState('')
@@ -859,6 +883,7 @@ function AddFilterPopover({
 
   const resetDraftState = useCallback(() => {
     setFacetQuery('')
+    setActiveFacetIndex(0)
     setSelectedFacetId(null)
     setOptionQuery('')
     setDraftValues([])
@@ -874,11 +899,15 @@ function AddFilterPopover({
   }
 
   const handlePickFacet = (facet: FilterFacet): void => {
-    const defaultOp = getFacetOperators(facet)[0] ?? 'is'
+    const existingRule =
+      facet.kind === 'select' || facet.kind === 'boolean'
+        ? (rules.find((r) => r.facetId === facet.id) ?? null)
+        : null
+    const defaultOp = existingRule?.operator ?? getFacetOperators(facet)[0] ?? 'is'
     setSelectedFacetId(facet.id)
     setOperator(defaultOp)
     setOptionQuery('')
-    setDraftValues([])
+    setDraftValues(existingRule ? existingRule.values : [])
     setTextDraft('')
     setLiveRuleId(null)
   }
@@ -893,6 +922,23 @@ function AddFilterPopover({
       return Boolean(facet.options?.some((opt) => opt.label.toLowerCase().includes(q)))
     })
   }, [facets, facetQuery])
+
+  const clampedFacetIndex =
+    filteredFacets.length > 0 ? Math.min(activeFacetIndex, filteredFacets.length - 1) : -1
+  const activeFacetOptionId =
+    clampedFacetIndex >= 0 ? `${facetListId}-opt-${clampedFacetIndex}` : undefined
+
+  useEffect(() => {
+    if (open && !selectedFacet) {
+      facetSearchRef.current?.focus()
+    }
+  }, [open, selectedFacet])
+
+  useEffect(() => {
+    if (!open || selectedFacet || clampedFacetIndex < 0) return
+    const activeEl = facetListRef.current?.querySelector<HTMLElement>('[data-active]')
+    activeEl?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, selectedFacet, clampedFacetIndex])
 
   const filteredOptions = useMemo(() => {
     if (!selectedFacet?.options) return []
@@ -974,6 +1020,30 @@ function AddFilterPopover({
     resetDraftState()
   }
 
+  const handleFacetSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (filteredFacets.length > 0) {
+        setActiveFacetIndex((prev) => (prev + 1) % filteredFacets.length)
+      }
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (filteredFacets.length > 0) {
+        setActiveFacetIndex((prev) => (prev - 1 + filteredFacets.length) % filteredFacets.length)
+      }
+      return
+    }
+    if (event.key === 'Enter') {
+      const picked = clampedFacetIndex >= 0 ? filteredFacets[clampedFacetIndex] : undefined
+      if (picked) {
+        event.preventDefault()
+        handlePickFacet(picked)
+      }
+    }
+  }
+
   const activeOperators = selectedFacet ? getFacetOperators(selectedFacet) : []
 
   return (
@@ -982,6 +1052,7 @@ function AddFilterPopover({
       onOpenChange={handleOpenChange}
       side="bottom"
       align="start"
+      initialFocus={facetSearchRef}
       unstyled={unstyled}
       ariaLabel={labels.filterPopoverLabel}
       popupClassName={cx(!unstyled && 'kumi-filter-popover', classNames?.popover) || undefined}
@@ -1009,7 +1080,13 @@ function AddFilterPopover({
                 className={cx(!unstyled && 'kumi-filter-popover-search-icon') || undefined}
               />
               <input
+                ref={facetSearchRef}
                 type="text"
+                autoFocus
+                role="combobox"
+                aria-expanded={true}
+                aria-controls={facetListId}
+                aria-activedescendant={activeFacetOptionId}
                 value={facetQuery}
                 placeholder={labels.filterSearchPlaceholder}
                 aria-label={labels.filterSearchPlaceholder}
@@ -1018,11 +1095,17 @@ function AddFilterPopover({
                   cx(!unstyled && 'kumi-filter-popover-search', classNames?.popoverSearch) ||
                   undefined
                 }
-                onChange={(event) => setFacetQuery(event.target.value)}
+                onChange={(event) => {
+                  setFacetQuery(event.target.value)
+                  setActiveFacetIndex(0)
+                }}
+                onKeyDown={handleFacetSearchKeyDown}
               />
             </div>
 
             <div
+              ref={facetListRef}
+              id={facetListId}
               role="listbox"
               aria-label={labels.filterPopoverLabel}
               data-slot="filter-bar-popover-list"
@@ -1035,39 +1118,45 @@ function AddFilterPopover({
                   {labels.noMatches}
                 </div>
               ) : (
-                filteredFacets.map((facet) => (
-                  <button
-                    key={facet.id}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    data-slot="filter-bar-popover-item"
-                    className={
-                      cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) ||
-                      undefined
-                    }
-                    onClick={() => handlePickFacet(facet)}
-                  >
-                    {facet.icon ? (
-                      <span
-                        className={cx(!unstyled && 'kumi-filter-popover-item-icon') || undefined}
-                        aria-hidden="true"
-                      >
-                        {facet.icon}
-                      </span>
-                    ) : null}
-                    <span
-                      className={cx(!unstyled && 'kumi-filter-popover-item-label') || undefined}
+                filteredFacets.map((facet, idx) => {
+                  const isActive = idx === clampedFacetIndex
+                  return (
+                    <button
+                      key={facet.id}
+                      id={`${facetListId}-opt-${idx}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      data-active={isActive ? '' : undefined}
+                      data-slot="filter-bar-popover-item"
+                      className={
+                        cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) ||
+                        undefined
+                      }
+                      onMouseEnter={() => setActiveFacetIndex(idx)}
+                      onClick={() => handlePickFacet(facet)}
                     >
-                      {facet.label}
-                    </span>
-                    <ChevronRight
-                      size={13}
-                      aria-hidden="true"
-                      className={cx(!unstyled && 'kumi-filter-popover-chevron') || undefined}
-                    />
-                  </button>
-                ))
+                      {facet.icon ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-filter-popover-item-icon') || undefined}
+                          aria-hidden="true"
+                        >
+                          {facet.icon}
+                        </span>
+                      ) : null}
+                      <span
+                        className={cx(!unstyled && 'kumi-filter-popover-item-label') || undefined}
+                      >
+                        {facet.label}
+                      </span>
+                      <ChevronRight
+                        size={13}
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-filter-popover-chevron') || undefined}
+                      />
+                    </button>
+                  )
+                })
               )}
             </div>
           </>
@@ -1079,11 +1168,15 @@ function AddFilterPopover({
                 aria-label={labels.backToFacets}
                 className={cx(!unstyled && 'kumi-filter-popover-back') || undefined}
                 onClick={() => {
+                  if (liveRuleId) {
+                    onRemoveRule(liveRuleId)
+                  }
                   setSelectedFacetId(null)
                   setOptionQuery('')
                   setDraftValues([])
                   setTextDraft('')
                   setLiveRuleId(null)
+                  setActiveFacetIndex(0)
                 }}
               >
                 <ChevronLeft size={13.5} aria-hidden="true" />
@@ -1167,6 +1260,22 @@ interface FacetValueEditorProps {
   readonly classNames?: Partial<Record<FilterBarSlot, string>>
 }
 
+function findNextEnabledOptionIndex(
+  options: readonly FilterFacetOption[],
+  currentIdx: number,
+  step: 1 | -1
+): number {
+  const len = options.length
+  if (len === 0) return -1
+  for (let offset = 1; offset <= len; offset += 1) {
+    const candidate = (currentIdx + step * offset + len) % len
+    if (!options[candidate]?.disabled) {
+      return candidate
+    }
+  }
+  return -1
+}
+
 function FacetValueEditor({
   facet,
   selectedValues,
@@ -1181,6 +1290,52 @@ function FacetValueEditor({
   unstyled,
   classNames
 }: FacetValueEditorProps): ReactNode {
+  const optionListId = useId()
+  const optionSearchRef = useRef<HTMLInputElement | null>(null)
+  const textInputRef = useRef<HTMLInputElement | null>(null)
+  const optionListRef = useRef<HTMLDivElement | null>(null)
+  const [activeOptionIndex, setActiveOptionIndex] = useState(0)
+
+  const enabledIndices = useMemo(() => {
+    const result: number[] = []
+    for (let i = 0; i < filteredOptions.length; i += 1) {
+      if (!filteredOptions[i]?.disabled) {
+        result.push(i)
+      }
+    }
+    return result
+  }, [filteredOptions])
+
+  const clampedOptionIndex = useMemo(() => {
+    if (enabledIndices.length === 0) return -1
+    if (
+      activeOptionIndex >= 0 &&
+      activeOptionIndex < filteredOptions.length &&
+      !filteredOptions[activeOptionIndex]?.disabled
+    ) {
+      return activeOptionIndex
+    }
+    return enabledIndices[0] ?? -1
+  }, [activeOptionIndex, enabledIndices, filteredOptions])
+
+  useEffect(() => {
+    setActiveOptionIndex(0)
+  }, [facet.id, optionQuery])
+
+  useEffect(() => {
+    if (facet.kind === 'text') {
+      textInputRef.current?.focus()
+    } else if (facet.kind === 'select' || facet.kind === 'multi-select') {
+      optionSearchRef.current?.focus()
+    }
+  }, [facet.id, facet.kind])
+
+  useEffect(() => {
+    if (clampedOptionIndex < 0) return
+    const activeEl = optionListRef.current?.querySelector<HTMLElement>('[data-active]')
+    activeEl?.scrollIntoView?.({ block: 'nearest' })
+  }, [clampedOptionIndex])
+
   if (facet.kind === 'boolean') {
     const booleanOptions: readonly FilterFacetOption[] = [
       { value: 'true', label: facet.trueLabel ?? labels.trueLabel },
@@ -1195,12 +1350,13 @@ function FacetValueEditor({
           cx(!unstyled && 'kumi-filter-popover-list', classNames?.popoverList) || undefined
         }
       >
-        {booleanOptions.map((option) => {
+        {booleanOptions.map((option, idx) => {
           const isSelected = selectedValues.includes(option.value)
           return (
             <button
               key={option.value}
               type="button"
+              autoFocus={idx === 0}
               role="option"
               aria-selected={isSelected}
               data-selected={isSelected ? '' : undefined}
@@ -1231,7 +1387,9 @@ function FacetValueEditor({
     return (
       <div className={cx(!unstyled && 'kumi-filter-text-editor') || undefined}>
         <input
+          ref={textInputRef}
           type="text"
+          autoFocus
           value={textDraft}
           placeholder={facet.placeholder ?? labels.textValuePlaceholder}
           aria-label={facet.label}
@@ -1261,6 +1419,38 @@ function FacetValueEditor({
 
   const isMulti = facet.kind === 'multi-select'
   const showOptionSearch = (facet.options?.length ?? 0) > 0
+  const activeOptionId =
+    clampedOptionIndex >= 0 ? `${optionListId}-opt-${clampedOptionIndex}` : undefined
+
+  const handleOptionSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      const next = findNextEnabledOptionIndex(
+        filteredOptions,
+        clampedOptionIndex < 0 ? -1 : clampedOptionIndex,
+        1
+      )
+      if (next >= 0) setActiveOptionIndex(next)
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      const prev = findNextEnabledOptionIndex(
+        filteredOptions,
+        clampedOptionIndex < 0 ? 0 : clampedOptionIndex,
+        -1
+      )
+      if (prev >= 0) setActiveOptionIndex(prev)
+      return
+    }
+    if (event.key === 'Enter') {
+      const picked = clampedOptionIndex >= 0 ? filteredOptions[clampedOptionIndex] : undefined
+      if (picked && !picked.disabled) {
+        event.preventDefault()
+        onToggleOption(picked.value)
+      }
+    }
+  }
 
   return (
     <>
@@ -1272,7 +1462,13 @@ function FacetValueEditor({
             className={cx(!unstyled && 'kumi-filter-popover-search-icon') || undefined}
           />
           <input
+            ref={optionSearchRef}
             type="text"
+            autoFocus
+            role="combobox"
+            aria-expanded={true}
+            aria-controls={optionListId}
+            aria-activedescendant={activeOptionId}
             value={optionQuery}
             placeholder={facet.placeholder ?? labels.valueSearchPlaceholder}
             aria-label={labels.valueSearchPlaceholder}
@@ -1281,11 +1477,14 @@ function FacetValueEditor({
               cx(!unstyled && 'kumi-filter-popover-search', classNames?.popoverSearch) || undefined
             }
             onChange={(event) => onOptionQueryChange(event.target.value)}
+            onKeyDown={handleOptionSearchKeyDown}
           />
         </div>
       ) : null}
 
       <div
+        ref={optionListRef}
+        id={optionListId}
         role="listbox"
         aria-label={facet.label}
         aria-multiselectable={isMulti || undefined}
@@ -1299,20 +1498,26 @@ function FacetValueEditor({
             {labels.noMatches}
           </div>
         ) : (
-          filteredOptions.map((option) => {
+          filteredOptions.map((option, idx) => {
             const isSelected = selectedValues.includes(option.value)
+            const isActive = idx === clampedOptionIndex
             return (
               <button
                 key={option.value}
+                id={`${optionListId}-opt-${idx}`}
                 type="button"
                 role="option"
                 aria-selected={isSelected}
                 disabled={option.disabled}
                 data-selected={isSelected ? '' : undefined}
+                data-active={isActive ? '' : undefined}
                 data-slot="filter-bar-popover-item"
                 className={
                   cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) || undefined
                 }
+                onMouseEnter={() => {
+                  if (!option.disabled) setActiveOptionIndex(idx)
+                }}
                 onClick={() => onToggleOption(option.value)}
               >
                 {isMulti ? (

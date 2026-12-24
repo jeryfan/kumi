@@ -37,6 +37,7 @@ import {
   WorkflowTemplateEditor,
   type WorkflowTemplateEditorHandle
 } from './WorkflowTemplateEditor.js'
+import { WorkflowVariablePickerList } from './WorkflowVariablePickerList.js'
 import type { WorkflowVariableGroup } from './workflowTypes.js'
 
 export type WorkflowModelCapability = 'vision' | 'tools' | 'json' | 'reasoning'
@@ -1158,32 +1159,12 @@ function PromptVariablePopover({
   onInsert
 }: PromptVariablePopoverProps): ReactNode {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return variableGroups.filter((g) => g.variables.length > 0)
-    return variableGroups
-      .map((g) => ({
-        ...g,
-        variables: g.variables.filter(
-          (v) =>
-            v.key.toLowerCase().includes(q) ||
-            v.name.toLowerCase().includes(q) ||
-            (v.nodeTitle ?? g.title).toLowerCase().includes(q)
-        )
-      }))
-      .filter((g) => g.variables.length > 0)
-  }, [query, variableGroups])
 
   return (
     <PopoverAdapter
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setQuery('')
-      }}
+      onOpenChange={setOpen}
       side="bottom"
       align="end"
       sideOffset={4}
@@ -1202,61 +1183,20 @@ function PromptVariablePopover({
         </button>
       }
     >
-      <div className={cx(!unstyled && 'kumi-wf-var-search-row') || undefined}>
-        <Search
-          size={12}
-          aria-hidden="true"
-          className={cx(!unstyled && 'kumi-wf-var-search-icon') || undefined}
-        />
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          placeholder={labels.searchVariables}
-          aria-label={labels.searchVariables}
-          onChange={(event) => setQuery(event.target.value)}
-          className={cx(!unstyled && 'kumi-wf-var-search-input') || undefined}
-        />
-      </div>
-      <div className={cx(!unstyled && 'kumi-wf-var-list') || undefined}>
-        {filtered.length === 0 ? (
-          <div className={cx(!unstyled && 'kumi-wf-var-empty') || undefined}>
-            {labels.noMatchingVariables}
-          </div>
-        ) : (
-          filtered.map((group) => (
-            <div key={group.id} className={cx(!unstyled && 'kumi-wf-var-group') || undefined}>
-              <div className={cx(!unstyled && 'kumi-wf-var-group-title') || undefined}>
-                <span>{group.title}</span>
-              </div>
-              {group.variables.map((v) => (
-                <button
-                  key={v.key}
-                  type="button"
-                  onClick={() => {
-                    onInsert(v.key)
-                    setOpen(false)
-                    setQuery('')
-                  }}
-                  className={cx(!unstyled && 'kumi-wf-var-option') || undefined}
-                >
-                  <Braces
-                    size={11}
-                    aria-hidden="true"
-                    className={cx(!unstyled && 'kumi-wf-var-option-icon') || undefined}
-                  />
-                  <span className={cx(!unstyled && 'kumi-wf-var-option-name') || undefined}>
-                    {v.name}
-                  </span>
-                  <span className={cx(!unstyled && 'kumi-wf-var-option-type') || undefined}>
-                    {v.type}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ))
-        )}
-      </div>
+      <WorkflowVariablePickerList
+        groups={variableGroups}
+        open={open}
+        searchPlaceholder={labels.searchVariables}
+        emptyMessage={labels.noMatchingVariables}
+        ariaLabel={labels.insertVariable}
+        searchInputRef={inputRef}
+        unstyled={unstyled}
+        onSelect={(key) => {
+          onInsert(key)
+          setOpen(false)
+        }}
+        onRequestClose={() => setOpen(false)}
+      />
     </PopoverAdapter>
   )
 }

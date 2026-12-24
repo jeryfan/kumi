@@ -486,4 +486,83 @@ describe('TreeView component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset tree filter' }))
     expect(screen.getByRole('treeitem', { name: 'README.md' })).toBeTruthy()
   })
+
+  it('activates branch rows without toggling expansion when expandOnClick="chevron" while chevron and Arrow keys still expand/collapse', () => {
+    const onActivate = vi.fn()
+    render(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        defaultExpandAll
+        expandOnClick="chevron"
+        onActivate={onActivate}
+      />
+    )
+
+    const srcBranch = screen.getByRole('treeitem', { name: 'src' })
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('true')
+
+    // Clicking branch row selects and activates WITHOUT collapsing children
+    fireEvent.click(srcBranch)
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('true')
+    expect(srcBranch.getAttribute('aria-selected')).toBe('true')
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(onActivate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'src' }))
+
+    // Pressing Enter on branch row activates WITHOUT collapsing children
+    fireEvent.keyDown(srcBranch, { key: 'Enter' })
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('true')
+    expect(onActivate).toHaveBeenCalledTimes(2)
+
+    // Clicking chevron collapses without calling onActivate
+    const chevron = srcBranch.querySelector('[data-slot="chevron"]')
+    expect(chevron).not.toBeNull()
+    if (chevron) {
+      fireEvent.click(chevron)
+    }
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('false')
+    expect(onActivate).toHaveBeenCalledTimes(2)
+
+    // ArrowRight expands and ArrowLeft collapses as standard
+    fireEvent.keyDown(srcBranch, { key: 'ArrowRight' })
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.keyDown(srcBranch, { key: 'ArrowLeft' })
+    expect(srcBranch.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('allows dropping inside leaf nodes only when allowDropInsideLeaf is enabled', () => {
+    const onMoveNode = vi.fn()
+    const { rerender } = render(
+      <TreeView nodes={SAMPLE_TREE} defaultExpandAll allowDrag onMoveNode={onMoveNode} />
+    )
+
+    const readme = screen.getByRole('treeitem', { name: 'README.md' })
+    const layoutFile = screen.getByRole('treeitem', { name: 'layoutEngine.ts' })
+    vi.spyOn(layoutFile, 'getBoundingClientRect').mockReturnValue(mockDomRect(28, 28))
+
+    // Default allowDropInsideLeaf=false maps middle of leaf row to before/after, never inside
+    fireEvent.dragStart(readme)
+    dispatchDragEvent(layoutFile, 'dragover', 42)
+    expect(layoutFile.getAttribute('data-drop-position')).not.toBe('inside')
+    fireEvent.dragEnd(readme)
+
+    // With allowDropInsideLeaf=true, dragging onto middle of leaf enables 'inside' drop
+    rerender(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        defaultExpandAll
+        allowDrag
+        allowDropInsideLeaf
+        onMoveNode={onMoveNode}
+      />
+    )
+    const readmeNext = screen.getByRole('treeitem', { name: 'README.md' })
+    const leafNext = screen.getByRole('treeitem', { name: 'layoutEngine.ts' })
+    vi.spyOn(leafNext, 'getBoundingClientRect').mockReturnValue(mockDomRect(28, 28))
+
+    fireEvent.dragStart(readmeNext)
+    dispatchDragEvent(leafNext, 'dragover', 42)
+    expect(leafNext.getAttribute('data-drop-position')).toBe('inside')
+    dispatchDragEvent(leafNext, 'drop', 42)
+    expect(onMoveNode).toHaveBeenCalledWith('readme', 'src/engine', 'inside')
+  })
 })

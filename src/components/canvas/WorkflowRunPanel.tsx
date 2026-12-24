@@ -367,6 +367,19 @@ export function WorkflowRunPanel({
     })
   }, [traceRows, traceFilter])
 
+  const defaultExpandedStepId = useMemo<string | null>(() => {
+    if (filteredTraceRows.length === 0) return null
+    const failed = filteredTraceRows.find(({ step }) => step.status === 'error')
+    if (failed) return failed.step.id
+    for (let i = filteredTraceRows.length - 1; i >= 0; i -= 1) {
+      const row = filteredTraceRows[i]
+      if (row && (row.step.status === 'success' || row.step.status === 'skipped')) {
+        return row.step.id
+      }
+    }
+    return filteredTraceRows[filteredTraceRows.length - 1]?.step.id ?? null
+  }, [filteredTraceRows])
+
   const isRunning = run?.status === 'running'
   const hasCompletedRun = Boolean(run && run.status !== 'idle')
   const runStatus: WorkflowRunStatus = run?.status ?? 'idle'
@@ -486,7 +499,7 @@ export function WorkflowRunPanel({
                 <Square size={10.5} fill="currentColor" aria-hidden="true" />
                 <span>{labels.stopRun}</span>
               </button>
-            ) : onRun ? (
+            ) : onRun && (isRunning || activeTab !== 'input') ? (
               <button
                 type="button"
                 disabled={isRunning}
@@ -1066,9 +1079,9 @@ export function WorkflowRunPanel({
                     <span>{labels.noMatchingSteps}</span>
                   </div>
                 ) : (
-                  filteredTraceRows.map((row, idx) => {
+                  filteredTraceRows.map((row) => {
                     const { step, depth, startOffsetMs, durationMs } = row
-                    const isExpanded = expandedMap[step.id] ?? idx === filteredTraceRows.length - 1
+                    const isExpanded = expandedMap[step.id] ?? step.id === defaultExpandedStepId
                     const leftPct = clamp((startOffsetMs / totalTraceTimelineMs) * 100, 0, 96)
                     const widthPct = clamp(
                       (durationMs / totalTraceTimelineMs) * 100,
@@ -1139,6 +1152,16 @@ export function WorkflowRunPanel({
                             >
                               {step.title}
                             </span>
+                            {step.iterationIndex !== undefined ? (
+                              <span
+                                data-slot="step-iteration"
+                                className={
+                                  cx(!unstyled && 'kumi-wf-run-step-iter-pill') || undefined
+                                }
+                              >
+                                {labels.iterationBadge(step.iterationIndex)}
+                              </span>
+                            ) : null}
                             <span className={cx(!unstyled && 'kumi-wf-run-step-meta') || undefined}>
                               {step.tokens !== undefined ? labels.tokensUnit(step.tokens) : null}
                               {step.tokens !== undefined && step.durationMs !== undefined

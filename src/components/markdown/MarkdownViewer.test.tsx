@@ -341,4 +341,26 @@ describe('MarkdownViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View preview' }))
     expect(screen.getByRole('button', { name: 'View raw' })).toBeTruthy()
   })
+
+  it('aligns heading slugs containing hyphens and spaces with markdownRenderer slugifyHeading', () => {
+    const markdown = [
+      '# Phase 1 - Architecture',
+      '',
+      '## Phase 1 - Architecture',
+      '',
+      '### - Edge Cases -',
+      '',
+      '### ---'
+    ].join('\n')
+
+    const { container } = render(
+      <MarkdownViewer source={{ kind: 'text', text: markdown }} name="slugs.md" showOutline />
+    )
+
+    expect(container.querySelector('h1')?.id).toBe('phase-1-architecture')
+    expect(container.querySelector('h2')?.id).toBe('phase-1-architecture-1')
+    const h3s = container.querySelectorAll('h3')
+    expect(h3s[0]?.id).toBe('edge-cases')
+    expect(h3s[1]?.id).toBe('section')
+  })
 })

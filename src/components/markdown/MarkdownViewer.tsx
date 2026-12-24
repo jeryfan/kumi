@@ -797,9 +797,11 @@ function createUniqueSlug(text: string, counts: Map<string, number>): string {
   const base =
     text
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s-]/gu, '')
       .trim()
-      .replace(/\s+/g, '-') || 'section'
+      .replace(/[^\p{L}\p{N}\s-]/gu, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || 'section'
   const count = counts.get(base) ?? 0
   counts.set(base, count + 1)
   return count === 0 ? base : `${base}-${count}`

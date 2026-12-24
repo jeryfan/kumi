@@ -454,4 +454,140 @@ describe('MarkdownEditor interactions', () => {
     expect(textarea.classList.contains('headless-input')).toBe(true)
     expect(textarea.classList.contains('kumi-md-textarea')).toBe(false)
   })
+
+  it('hides formatting buttons in preview/readOnly, respects showOutlineToggle, density prop, and defaults spellCheck to true', () => {
+    const { rerender } = render(
+      <MarkdownEditor defaultValue="# Spec" density="compact" showOutlineToggle={false} />
+    )
+
+    const root = screen.getByRole('region', { name: 'Markdown editor' })
+    expect(root.getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.queryByRole('button', { name: 'Toggle outline' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Bold (Ctrl+B)' })).toBeTruthy()
+    expect(getEditorTextarea().getAttribute('spellcheck')).toBe('true')
+
+    // Preview mode hides formatting buttons while preserving mode switch
+    rerender(
+      <MarkdownEditor
+        defaultValue="# Spec"
+        mode="preview"
+        showOutlineToggle={false}
+        spellCheck={false}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Bold (Ctrl+B)' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'Preview' })).toBeTruthy()
+
+    // Read-only mode hides formatting buttons even in write mode and honors spellCheck={false}
+    rerender(<MarkdownEditor defaultValue="# Spec" mode="write" readOnly spellCheck={false} />)
+    expect(screen.queryByRole('button', { name: 'Bold (Ctrl+B)' })).toBeNull()
+    expect(getEditorTextarea().getAttribute('spellcheck')).toBe('false')
+  })
+
+  it('portals SlashMenu outside overflow-hidden panes, flips above caret near viewport bottom, and dismisses on textarea scroll', () => {
+    const originalInnerHeight = window.innerHeight
+    const originalInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 })
+
+    try {
+      const { container } = render(
+        <div style={{ overflow: 'hidden', height: '200px' }}>
+          <MarkdownEditor defaultValue="" defaultMode="write" />
+        </div>
+      )
+
+      const textarea = getEditorTextarea()
+      vi.spyOn(textarea, 'getBoundingClientRect').mockReturnValue({
+        top: 520,
+        left: 720,
+        right: 780,
+        bottom: 580,
+        width: 60,
+        height: 60,
+        x: 720,
+        y: 520,
+        toJSON: () => ({})
+      })
+
+      fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+      const menu = screen.getByRole('listbox', { name: 'Insert block' })
+      const editorPane = container.querySelector('.kumi-md-editor-pane')
+      expect(editorPane).not.toBeNull()
+      // Portaled outside the overflow:hidden editor pane
+      expect(editorPane?.contains(menu)).toBe(false)
+      // Flipped above caret because space below (600 - ~566 = 34px) < 280px
+      expect(menu.getAttribute('data-placement')).toBe('above')
+      expect(menu.style.bottom).not.toBe('')
+      expect(Number.parseInt(menu.style.left, 10)).toBeLessThanOrEqual(800 - 264 - 8)
+
+      // Scrolling inside the SlashMenu listbox itself keeps it open
+      fireEvent.scroll(menu)
+      expect(screen.getByRole('listbox', { name: 'Insert block' })).toBeTruthy()
+
+      // Scrolling the textarea dismisses SlashMenu cleanly
+      fireEvent.scroll(textarea)
+      expect(screen.queryByRole('listbox', { name: 'Insert block' })).toBeNull()
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: originalInnerHeight
+      })
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('supports custom renderCodeBlock with null fallback and fenced code block Copy button in preview', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+
+    const doc = [
+      '```mermaid',
+      'graph TD; A-->B;',
+      '```',
+      '',
+      '```ts',
+      'export const answer = 42',
+      '```',
+      '',
+      '```',
+      'plain snippet',
+      '```'
+    ].join('\n')
+
+    render(
+      <MarkdownEditor
+        defaultValue={doc}
+        defaultMode="preview"
+        renderCodeBlock={({ code, language }) =>
+          language === 'mermaid' ? (
+            <div data-testid="custom-mermaid">{`DIAGRAM:${code}`}</div>
+          ) : null
+        }
+      />
+    )
+
+    expect(screen.getByTestId('custom-mermaid').textContent).toBe('DIAGRAM:graph TD; A-->B;')
+
+    // Default fenced blocks (both labeled `ts` and unlabeled) expose crisp Copy buttons
+    const copyButtons = screen.getAllByRole('button', { name: 'Copy' })
+    expect(copyButtons).toHaveLength(2)
+
+    const firstCopyBtn = copyButtons[0]
+    if (!firstCopyBtn) throw new Error('Expected copy button for ts code block')
+    fireEvent.click(firstCopyBtn)
+    expect(writeText).toHaveBeenCalledWith('export const answer = 42')
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
+    })
+
+    const secondCopyBtn = copyButtons[1]
+    if (!secondCopyBtn) throw new Error('Expected copy button for plain code block')
+    fireEvent.click(secondCopyBtn)
+    expect(writeText).toHaveBeenCalledWith('plain snippet')
+  })
 })

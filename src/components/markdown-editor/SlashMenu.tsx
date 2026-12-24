@@ -12,7 +12,8 @@ import {
   SquareCode,
   Table2
 } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { PortalAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type { MarkdownSlashCommand } from './types.js'
 
@@ -27,6 +28,9 @@ export interface SlashTriggerMatch {
 export interface SlashMenuPosition {
   readonly top: number
   readonly left: number
+  readonly bottom?: number
+  readonly maxHeight?: number
+  readonly placement?: 'above' | 'below'
 }
 
 export interface SlashMenuProps {
@@ -242,55 +246,72 @@ export function SlashMenu({
 
   if (!open) return null
 
+  const popupStyle: CSSProperties | undefined = unstyled
+    ? undefined
+    : position.placement === 'above' && position.bottom !== undefined
+      ? {
+          bottom: `${position.bottom}px`,
+          left: `${position.left}px`,
+          maxHeight: position.maxHeight !== undefined ? `${position.maxHeight}px` : undefined
+        }
+      : {
+          top: `${position.top}px`,
+          left: `${position.left}px`,
+          maxHeight: position.maxHeight !== undefined ? `${position.maxHeight}px` : undefined
+        }
+
   return (
-    <div
-      ref={listRef}
-      id={listboxId}
-      role="listbox"
-      aria-label={ariaLabel}
-      style={unstyled ? undefined : { top: `${position.top}px`, left: `${position.left}px` }}
-      onMouseDown={(event) => {
-        event.preventDefault()
-      }}
-      className={cx(!unstyled && 'kumi-md-slash-menu', className) || undefined}
-    >
-      {commands.length === 0 ? (
-        <div className={cx(!unstyled && 'kumi-md-slash-empty') || undefined}>{emptyLabel}</div>
-      ) : (
-        commands.map((cmd, index) => {
-          const isActive = index === activeIndex
-          return (
-            <button
-              key={cmd.id}
-              id={`${listboxId}-opt-${index}`}
-              type="button"
-              role="option"
-              aria-selected={isActive}
-              data-active={isActive ? '' : undefined}
-              tabIndex={-1}
-              onMouseEnter={() => onActiveIndexChange(index)}
-              onClick={() => onSelect(cmd)}
-              className={cx(!unstyled && 'kumi-md-slash-item') || undefined}
-            >
-              {cmd.icon ? (
-                <span className={cx(!unstyled && 'kumi-md-slash-icon') || undefined}>
-                  {cmd.icon}
-                </span>
-              ) : null}
-              <span className={cx(!unstyled && 'kumi-md-slash-text') || undefined}>
-                <span className={cx(!unstyled && 'kumi-md-slash-label') || undefined}>
-                  {cmd.label}
-                </span>
-                {cmd.description ? (
-                  <span className={cx(!unstyled && 'kumi-md-slash-desc') || undefined}>
-                    {cmd.description}
+    <PortalAdapter unstyled={unstyled}>
+      <div
+        ref={listRef}
+        id={listboxId}
+        role="listbox"
+        aria-label={ariaLabel}
+        data-placement={position.placement ?? 'below'}
+        style={popupStyle}
+        onMouseDown={(event) => {
+          event.preventDefault()
+        }}
+        className={cx(!unstyled && 'kumi-md-slash-menu', className) || undefined}
+      >
+        {commands.length === 0 ? (
+          <div className={cx(!unstyled && 'kumi-md-slash-empty') || undefined}>{emptyLabel}</div>
+        ) : (
+          commands.map((cmd, index) => {
+            const isActive = index === activeIndex
+            return (
+              <button
+                key={cmd.id}
+                id={`${listboxId}-opt-${index}`}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                data-active={isActive ? '' : undefined}
+                tabIndex={-1}
+                onMouseEnter={() => onActiveIndexChange(index)}
+                onClick={() => onSelect(cmd)}
+                className={cx(!unstyled && 'kumi-md-slash-item') || undefined}
+              >
+                {cmd.icon ? (
+                  <span className={cx(!unstyled && 'kumi-md-slash-icon') || undefined}>
+                    {cmd.icon}
                   </span>
                 ) : null}
-              </span>
-            </button>
-          )
-        })
-      )}
-    </div>
+                <span className={cx(!unstyled && 'kumi-md-slash-text') || undefined}>
+                  <span className={cx(!unstyled && 'kumi-md-slash-label') || undefined}>
+                    {cmd.label}
+                  </span>
+                  {cmd.description ? (
+                    <span className={cx(!unstyled && 'kumi-md-slash-desc') || undefined}>
+                      {cmd.description}
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </PortalAdapter>
   )
 }

@@ -9,6 +9,7 @@ export type {
   TreeDensity,
   TreeDropPosition,
   TreeEmptyRenderContext,
+  TreeExpandOnClick,
   TreeNodeData,
   TreeSelectionMode,
   TreeStartCreateOptions,

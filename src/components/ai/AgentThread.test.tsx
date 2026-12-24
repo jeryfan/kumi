@@ -1257,4 +1257,49 @@ describe('@jeryfan/kumi/ai', () => {
       expect(onModelChange).toHaveBeenCalledWith('gemini-2.5-flash')
     })
   })
+
+  it('renders ATX headings, blockquotes, italic, and sanitized links in FallbackFormattedText and stamps data-empty when empty', () => {
+    const { container, rerender } = render(<AgentThread messages={[]} />)
+
+    const emptyList = container.querySelector('[data-slot="thread-list"]')
+    expect(emptyList?.hasAttribute('data-empty')).toBe(true)
+
+    rerender(
+      <AgentThread
+        messages={[
+          {
+            id: 'md-1',
+            role: 'assistant',
+            status: 'complete',
+            content: [
+              '### Calculation Result',
+              '',
+              '> Note: revenue uses *net* MRR (`2 * 3 * 4`).',
+              '',
+              'See [Beacon Docs](https://beacon.example.com/docs) and [blocked](javascript:alert(1)).'
+            ].join('\n')
+          }
+        ]}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="thread-list"]')?.hasAttribute('data-empty')).toBe(
+      false
+    )
+
+    const h3 = screen.getByRole('heading', { level: 3, name: 'Calculation Result' })
+    expect(h3.className).toContain('kumi-ai-heading')
+    expect(container.textContent).not.toContain('###')
+
+    const quote = container.querySelector('blockquote.kumi-ai-blockquote')
+    expect(quote).not.toBeNull()
+    expect(quote?.querySelector('em')?.textContent).toBe('net')
+    expect(quote?.querySelector('code')?.textContent).toBe('2 * 3 * 4')
+
+    const safeLink = screen.getByRole('link', { name: 'Beacon Docs' })
+    expect(safeLink.getAttribute('href')).toBe('https://beacon.example.com/docs')
+    expect(safeLink.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull()
+    expect(container.textContent).toContain('blocked')
+  })
 })

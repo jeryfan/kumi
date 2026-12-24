@@ -16,6 +16,7 @@ export {
 } from './SlashMenu.js'
 export {
   DEFAULT_MARKDOWN_EDITOR_LABELS,
+  type MarkdownEditorCodeBlockContext,
   type MarkdownEditorLabels,
   type MarkdownEditorMode,
   type MarkdownEditorProps,

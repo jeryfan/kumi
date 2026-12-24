@@ -57,8 +57,11 @@ import {
 
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
+const HEADING_RE = /^\s{0,3}(#{1,4})\s+(.+?)(?:\s+#+\s*)?$/
+const BLOCKQUOTE_RE = /^\s{0,3}>\s?(.*)$/
 const UNORDERED_LIST_RE = /^\s*(?:[-*•])\s+(.+)$/
 const ORDERED_LIST_RE = /^\s*\d+\.\s+(.+)$/
+const HEADING_TAGS = { 1: 'h1', 2: 'h2', 3: 'h3', 4: 'h4' } as const
 const SR_ONLY_STYLE: CSSProperties = {
   position: 'absolute',
   width: 1,
@@ -451,6 +454,7 @@ export function AgentThread({
           aria-live="off"
           aria-busy={hasStreamingMessage || undefined}
           data-slot="thread-list"
+          data-empty={messages.length === 0 ? '' : undefined}
           className={cx(!unstyled && 'kumi-ai-thread-list', classNames?.list) || undefined}
         >
           {messages.length === 0 ? (
@@ -1428,6 +1432,8 @@ interface TextSegment {
 }
 
 type ProseBlock =
+  | { readonly kind: 'heading'; readonly level: 1 | 2 | 3 | 4; readonly text: string }
+  | { readonly kind: 'blockquote'; readonly paragraphs: readonly string[] }
   | { readonly kind: 'paragraph'; readonly text: string }
   | { readonly kind: 'ul'; readonly items: readonly string[] }
   | { readonly kind: 'ol'; readonly items: readonly string[] }
@@ -1500,6 +1506,7 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
   const lines = prose.split('\n')
   const blocks: ProseBlock[] = []
   let paragraphLines: string[] = []
+  let blockquoteLines: string[] = []
   let listKind: 'ul' | 'ol' | null = null
   let listItems: string[] = []
 
@@ -1513,6 +1520,29 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
     }
   }
 
+  const flushBlockquote = (): void => {
+    if (blockquoteLines.length === 0) return
+    const paragraphs: string[] = []
+    let current: string[] = []
+    for (const qLine of blockquoteLines) {
+      if (qLine.trim().length === 0) {
+        if (current.length > 0) {
+          paragraphs.push(current.join('\n').trim())
+          current = []
+        }
+      } else {
+        current.push(qLine)
+      }
+    }
+    if (current.length > 0) {
+      paragraphs.push(current.join('\n').trim())
+    }
+    if (paragraphs.length > 0) {
+      blocks.push({ kind: 'blockquote', paragraphs })
+    }
+    blockquoteLines = []
+  }
+
   const flushList = (): void => {
     if (listKind && listItems.length > 0) {
       blocks.push({ kind: listKind, items: listItems })
@@ -1524,13 +1554,37 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
   for (const line of lines) {
     if (line.trim().length === 0) {
       flushParagraph()
+      flushBlockquote()
       flushList()
+      continue
+    }
+
+    const headingMatch = HEADING_RE.exec(line)
+    if (headingMatch) {
+      flushParagraph()
+      flushBlockquote()
+      flushList()
+      const hashes = headingMatch[1]?.length ?? 1
+      const level = hashes === 1 ? 1 : hashes === 2 ? 2 : hashes === 3 ? 3 : 4
+      const text = (headingMatch[2] ?? '').trim()
+      if (text.length > 0) {
+        blocks.push({ kind: 'heading', level, text })
+      }
+      continue
+    }
+
+    const quoteMatch = BLOCKQUOTE_RE.exec(line)
+    if (quoteMatch) {
+      flushParagraph()
+      flushList()
+      blockquoteLines.push(quoteMatch[1] ?? '')
       continue
     }
 
     const ulMatch = UNORDERED_LIST_RE.exec(line)
     if (ulMatch) {
       flushParagraph()
+      flushBlockquote()
       if (listKind !== 'ul') {
         flushList()
         listKind = 'ul'
@@ -1542,6 +1596,7 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
     const olMatch = ORDERED_LIST_RE.exec(line)
     if (olMatch) {
       flushParagraph()
+      flushBlockquote()
       if (listKind !== 'ol') {
         flushList()
         listKind = 'ol'
@@ -1550,11 +1605,13 @@ function parseProseBlocks(prose: string): readonly ProseBlock[] {
       continue
     }
 
+    flushBlockquote()
     flushList()
     paragraphLines.push(line)
   }
 
   flushParagraph()
+  flushBlockquote()
   flushList()
   return blocks
 }
@@ -1737,13 +1794,49 @@ function FallbackFormattedText({
           <Fragment key={`prose-${segIdx}`}>
             {segment.blocks.map((block, bIdx) => {
               const isLastBlock = isLastSegment && bIdx === segment.blocks.length - 1
+              if (block.kind === 'heading') {
+                const HeadingTag = HEADING_TAGS[block.level]
+                return (
+                  <HeadingTag
+                    key={`h-${bIdx}`}
+                    data-level={block.level}
+                    className={cx(!unstyled && 'kumi-ai-heading') || undefined}
+                  >
+                    {renderInlineFormatting(block.text, unstyled, `h-${segIdx}-${bIdx}`)}
+                    {isLastBlock ? caretNode : null}
+                  </HeadingTag>
+                )
+              }
+
+              if (block.kind === 'blockquote') {
+                return (
+                  <blockquote
+                    key={`bq-${bIdx}`}
+                    className={cx(!unstyled && 'kumi-ai-blockquote') || undefined}
+                  >
+                    {block.paragraphs.map((para, pIdx) => {
+                      const isLastPara = isLastBlock && pIdx === block.paragraphs.length - 1
+                      return (
+                        <p
+                          key={`bqp-${pIdx}`}
+                          className={cx(!unstyled && 'kumi-ai-paragraph') || undefined}
+                        >
+                          {renderInlineFormatting(para, unstyled, `bq-${segIdx}-${bIdx}-${pIdx}`)}
+                          {isLastPara ? caretNode : null}
+                        </p>
+                      )
+                    })}
+                  </blockquote>
+                )
+              }
+
               if (block.kind === 'paragraph') {
                 return (
                   <p
                     key={`p-${bIdx}`}
                     className={cx(!unstyled && 'kumi-ai-paragraph') || undefined}
                   >
-                    {renderInlineFormatting(block.text, unstyled)}
+                    {renderInlineFormatting(block.text, unstyled, `p-${segIdx}-${bIdx}`)}
                     {isLastBlock ? caretNode : null}
                   </p>
                 )
@@ -1756,7 +1849,7 @@ function FallbackFormattedText({
                     const isLastItem = isLastBlock && iIdx === block.items.length - 1
                     return (
                       <li key={`li-${iIdx}`}>
-                        {renderInlineFormatting(item, unstyled)}
+                        {renderInlineFormatting(item, unstyled, `li-${segIdx}-${bIdx}-${iIdx}`)}
                         {isLastItem ? caretNode : null}
                       </li>
                     )
@@ -1771,45 +1864,16 @@ function FallbackFormattedText({
   )
 }
 
-function renderInlineCodeSpans(text: string, unstyled: boolean, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = []
-  let pos = 0
-  let keyIdx = 0
+interface InlineFormatOptions {
+  readonly allowBold: boolean
+  readonly allowItalic: boolean
+  readonly allowLinks: boolean
+}
 
-  while (pos < text.length) {
-    const tickStart = text.indexOf('`', pos)
-    if (tickStart === -1) {
-      nodes.push(text.slice(pos))
-      break
-    }
-    const tickEnd = text.indexOf('`', tickStart + 1)
-    const nl = text.indexOf('\n', tickStart + 1)
-    if (tickEnd === -1 || (nl !== -1 && nl < tickEnd)) {
-      nodes.push(text.slice(pos, tickStart + 1))
-      pos = tickStart + 1
-      continue
-    }
-    if (tickStart > pos) {
-      nodes.push(text.slice(pos, tickStart))
-    }
-    const codeText = text.slice(tickStart + 1, tickEnd)
-    if (codeText.length === 0) {
-      nodes.push('``')
-    } else {
-      nodes.push(
-        <code
-          key={`${keyPrefix}-ic-${keyIdx}`}
-          className={cx(!unstyled && 'kumi-ai-inline-code') || undefined}
-        >
-          {codeText}
-        </code>
-      )
-      keyIdx += 1
-    }
-    pos = tickEnd + 1
-  }
-
-  return nodes
+const DEFAULT_INLINE_OPTIONS: InlineFormatOptions = {
+  allowBold: true,
+  allowItalic: true,
+  allowLinks: true
 }
 
 function findBoldClose(text: string, from: number): number {
@@ -1826,6 +1890,9 @@ function findBoldClose(text: string, from: number): number {
       }
     }
     if (ch === '*' && text[pos + 1] === '*') {
+      if (text[pos + 2] === '*') {
+        return pos + 1
+      }
       return pos
     }
     pos += 1
@@ -1833,39 +1900,147 @@ function findBoldClose(text: string, from: number): number {
   return -1
 }
 
-function renderInlineFormatting(text: string, unstyled: boolean): ReactNode {
+function findItalicClose(text: string, from: number): number {
+  if (from >= text.length) return -1
+  const first = text[from] ?? ''
+  if (first === '*' || first === '\n' || /\s/.test(first)) return -1
+
+  let pos = from
+  while (pos < text.length) {
+    const ch = text[pos]
+    if (ch === '\n') return -1
+    if (ch === '`') {
+      const tickEnd = text.indexOf('`', pos + 1)
+      const nl = text.indexOf('\n', pos + 1)
+      if (tickEnd !== -1 && (nl === -1 || tickEnd < nl)) {
+        pos = tickEnd + 1
+        continue
+      }
+    }
+    if (ch === '*') {
+      if (text[pos + 1] === '*') {
+        const boldClose = findBoldClose(text, pos + 2)
+        if (boldClose !== -1) {
+          pos = boldClose + 2
+          continue
+        }
+        pos += 2
+        continue
+      }
+      const prev = text[pos - 1] ?? ''
+      if (pos > from && !/\s/.test(prev)) {
+        return pos
+      }
+    }
+    pos += 1
+  }
+  return -1
+}
+
+function findLinkToken(
+  text: string,
+  from: number
+): { readonly label: string; readonly rawUrl: string; readonly endIndex: number } | null {
+  if (text[from] !== '[') return null
+  let pos = from + 1
+  let closeBracket = -1
+  while (pos < text.length) {
+    const ch = text[pos]
+    if (ch === '\n' || ch === '[') return null
+    if (ch === '`') {
+      const tickEnd = text.indexOf('`', pos + 1)
+      const nl = text.indexOf('\n', pos + 1)
+      if (tickEnd !== -1 && (nl === -1 || tickEnd < nl)) {
+        pos = tickEnd + 1
+        continue
+      }
+    }
+    if (ch === ']') {
+      closeBracket = pos
+      break
+    }
+    pos += 1
+  }
+  if (closeBracket <= from + 1 || text[closeBracket + 1] !== '(') return null
+
+  const urlStart = closeBracket + 2
+  let urlPos = urlStart
+  let parenDepth = 0
+  while (urlPos < text.length) {
+    const ch = text[urlPos] ?? ''
+    if (ch === '\n' || /\s/.test(ch)) return null
+    if (ch === '(') {
+      parenDepth += 1
+    } else if (ch === ')') {
+      if (parenDepth === 0) {
+        const rawUrl = text.slice(urlStart, urlPos)
+        if (rawUrl.length === 0) return null
+        return {
+          label: text.slice(from + 1, closeBracket),
+          rawUrl,
+          endIndex: urlPos + 1
+        }
+      }
+      parenDepth -= 1
+    }
+    urlPos += 1
+  }
+  return null
+}
+
+function renderInlineFormatting(
+  text: string,
+  unstyled: boolean,
+  keyPrefix = 'in',
+  options: InlineFormatOptions = DEFAULT_INLINE_OPTIONS
+): ReactNode {
   const nodes: ReactNode[] = []
   let pos = 0
   let keyIdx = 0
 
   while (pos < text.length) {
     const nextTick = text.indexOf('`', pos)
-    const nextBold = text.indexOf('**', pos)
+    const nextLink = options.allowLinks ? text.indexOf('[', pos) : -1
+    const nextStar = options.allowBold || options.allowItalic ? text.indexOf('*', pos) : -1
 
-    if (nextTick === -1 && nextBold === -1) {
+    let nextIdx = -1
+    let kind: 'tick' | 'link' | 'star' | null = null
+    if (nextTick !== -1) {
+      nextIdx = nextTick
+      kind = 'tick'
+    }
+    if (nextLink !== -1 && (nextIdx === -1 || nextLink < nextIdx)) {
+      nextIdx = nextLink
+      kind = 'link'
+    }
+    if (nextStar !== -1 && (nextIdx === -1 || nextStar < nextIdx)) {
+      nextIdx = nextStar
+      kind = 'star'
+    }
+
+    if (kind === null || nextIdx === -1) {
       nodes.push(text.slice(pos))
       break
     }
 
-    const useTick = nextTick !== -1 && (nextBold === -1 || nextTick < nextBold)
-    if (useTick) {
-      const tickEnd = text.indexOf('`', nextTick + 1)
-      const nl = text.indexOf('\n', nextTick + 1)
+    if (kind === 'tick') {
+      const tickEnd = text.indexOf('`', nextIdx + 1)
+      const nl = text.indexOf('\n', nextIdx + 1)
       if (tickEnd === -1 || (nl !== -1 && nl < tickEnd)) {
-        nodes.push(text.slice(pos, nextTick + 1))
-        pos = nextTick + 1
+        nodes.push(text.slice(pos, nextIdx + 1))
+        pos = nextIdx + 1
         continue
       }
-      if (nextTick > pos) {
-        nodes.push(text.slice(pos, nextTick))
+      if (nextIdx > pos) {
+        nodes.push(text.slice(pos, nextIdx))
       }
-      const codeText = text.slice(nextTick + 1, tickEnd)
+      const codeText = text.slice(nextIdx + 1, tickEnd)
       if (codeText.length === 0) {
         nodes.push('``')
       } else {
         nodes.push(
           <code
-            key={`ic-${keyIdx}`}
+            key={`${keyPrefix}-ic-${keyIdx}`}
             className={cx(!unstyled && 'kumi-ai-inline-code') || undefined}
           >
             {codeText}
@@ -1874,23 +2049,103 @@ function renderInlineFormatting(text: string, unstyled: boolean): ReactNode {
         keyIdx += 1
       }
       pos = tickEnd + 1
-    } else {
-      const boldEnd = findBoldClose(text, nextBold + 2)
-      if (boldEnd === -1 || boldEnd === nextBold + 2) {
-        nodes.push(text.slice(pos, nextBold + 2))
-        pos = nextBold + 2
+      continue
+    }
+
+    if (kind === 'link') {
+      const link = findLinkToken(text, nextIdx)
+      if (!link) {
+        nodes.push(text.slice(pos, nextIdx + 1))
+        pos = nextIdx + 1
         continue
       }
-      if (nextBold > pos) {
-        nodes.push(text.slice(pos, nextBold))
+      if (nextIdx > pos) {
+        nodes.push(text.slice(pos, nextIdx))
       }
-      const inner = text.slice(nextBold + 2, boldEnd)
+      const safeHref = sanitizeExternalUrl(link.rawUrl)
+      const childKey = `${keyPrefix}-lk-${keyIdx}`
+      const labelNodes = renderInlineFormatting(link.label, unstyled, childKey, {
+        ...options,
+        allowLinks: false
+      })
+      if (safeHref) {
+        nodes.push(
+          <a
+            key={childKey}
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cx(!unstyled && 'kumi-ai-link') || undefined}
+          >
+            {labelNodes}
+          </a>
+        )
+      } else {
+        nodes.push(<Fragment key={childKey}>{labelNodes}</Fragment>)
+      }
+      keyIdx += 1
+      pos = link.endIndex
+      continue
+    }
+
+    // Star token: **bold** or *italic*
+    const isDoubleStar = text[nextIdx + 1] === '*'
+    if (isDoubleStar) {
+      if (!options.allowBold) {
+        nodes.push(text.slice(pos, nextIdx + 2))
+        pos = nextIdx + 2
+        continue
+      }
+      const boldEnd = findBoldClose(text, nextIdx + 2)
+      if (boldEnd === -1 || boldEnd === nextIdx + 2) {
+        nodes.push(text.slice(pos, nextIdx + 2))
+        pos = nextIdx + 2
+        continue
+      }
+      if (nextIdx > pos) {
+        nodes.push(text.slice(pos, nextIdx))
+      }
+      const inner = text.slice(nextIdx + 2, boldEnd)
+      const childKey = `${keyPrefix}-b-${keyIdx}`
       nodes.push(
-        <strong key={`b-${keyIdx}`}>{renderInlineCodeSpans(inner, unstyled, `b-${keyIdx}`)}</strong>
+        <strong key={childKey}>
+          {renderInlineFormatting(inner, unstyled, childKey, {
+            ...options,
+            allowBold: false
+          })}
+        </strong>
       )
       keyIdx += 1
       pos = boldEnd + 2
+      continue
     }
+
+    if (!options.allowItalic) {
+      nodes.push(text.slice(pos, nextIdx + 1))
+      pos = nextIdx + 1
+      continue
+    }
+    const italicEnd = findItalicClose(text, nextIdx + 1)
+    if (italicEnd === -1 || italicEnd === nextIdx + 1) {
+      nodes.push(text.slice(pos, nextIdx + 1))
+      pos = nextIdx + 1
+      continue
+    }
+    if (nextIdx > pos) {
+      nodes.push(text.slice(pos, nextIdx))
+    }
+    const inner = text.slice(nextIdx + 1, italicEnd)
+    const childKey = `${keyPrefix}-em-${keyIdx}`
+    nodes.push(
+      <em key={childKey}>
+        {renderInlineFormatting(inner, unstyled, childKey, {
+          ...options,
+          allowItalic: false
+        })}
+      </em>
+    )
+    keyIdx += 1
+    pos = italicEnd + 1
   }
 
   return nodes

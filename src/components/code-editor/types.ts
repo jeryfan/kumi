@@ -147,6 +147,16 @@ export const DEFAULT_CODE_EDITOR_LABELS: CodeEditorLabels = {
   diagnosticSummary: (line, severity, message) => `Line ${line} (${severity}): ${message}`
 }
 
+export interface CodeEditorHandle {
+  /** Focuses the underlying code textarea. */
+  readonly focus: () => void
+  /**
+   * Moves focus and selection to the 1-based `line` and optional 1-based `column` / character `length`,
+   * scrolling both vertically (wrap-aware) and horizontally so the target range is visible.
+   */
+  readonly revealRange: (line: number, column?: number, length?: number) => void
+}
+
 export interface CodeEditorProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children' | 'onChange' | 'defaultValue'
@@ -207,6 +217,8 @@ export interface CodeEditorProps extends Omit<
   readonly classNames?: Partial<Record<CodeEditorSlot, string>>
   /** Partial label and ARIA text overrides for host i18n. */
   readonly labels?: Partial<CodeEditorLabels>
+  /** Optional imperative handle ref exposing `focus()` and `revealRange(line, column?, length?)`. */
+  readonly editorRef?: Ref<CodeEditorHandle>
   /** Ref forwarded to the root `<div>`. */
   readonly ref?: Ref<HTMLDivElement>
 }

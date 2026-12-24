@@ -81,6 +81,7 @@ export type {
   CanvasEdgeStatus,
   CanvasEdgeStyle,
   CanvasFitViewOptions,
+  CanvasFocusNodeOptions,
   CanvasInteractionMode,
   CanvasLabels,
   CanvasLayoutDirection,
@@ -114,7 +115,8 @@ export type {
   CanvasSize,
   CanvasSlot,
   CanvasSnapshot,
-  CanvasViewport
+  CanvasViewport,
+  CanvasViewportPadding
 } from './types.js'
 export type {
   WorkflowConditionBranch,

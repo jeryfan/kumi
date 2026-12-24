@@ -1,7 +1,13 @@
 // Public TypeScript contracts and default English labels for @jeryfan/kumi/markdown-editor (L2 editors component).
 import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type MarkdownEditorMode = 'write' | 'split' | 'preview'
+
+export interface MarkdownEditorCodeBlockContext {
+  readonly code: string
+  readonly language: string
+}
 
 export interface MarkdownHeadingItem {
   /** Deterministic slug matching the rendered heading element's `id`. */
@@ -66,6 +72,8 @@ export interface MarkdownEditorLabels {
   readonly outlineEmpty: string
   readonly placeholder: string
   readonly emptyPreview: string
+  readonly copyCode: string
+  readonly copiedCode: string
   readonly heading1: string
   readonly heading2: string
   readonly heading3: string
@@ -110,6 +118,8 @@ export const DEFAULT_MARKDOWN_EDITOR_LABELS: MarkdownEditorLabels = {
   outlineEmpty: 'No headings yet',
   placeholder: 'Write in Markdown, or type / for blocks…',
   emptyPreview: 'Nothing to preview yet.',
+  copyCode: 'Copy',
+  copiedCode: 'Copied',
   heading1: 'Heading 1',
   heading2: 'Heading 2',
   heading3: 'Heading 3',
@@ -150,11 +160,15 @@ export type MarkdownRendererLabels = Pick<
   | 'calloutWarning'
   | 'calloutCaution'
   | 'emptyPreview'
+  | 'copyCode'
+  | 'copiedCode'
 >
 
 export interface MarkdownRenderOptions {
   /** Optional syntax highlighter returning HTML for fenced code blocks (sanitized safely into React nodes). */
   readonly highlightCode?: (code: string, lang: string) => string
+  /** Optional custom React renderer for fenced code blocks (e.g. rendering `mermaid` diagrams). Return `null`/`undefined` to fall back to the default code block. */
+  readonly renderCodeBlock?: (ctx: MarkdownEditorCodeBlockContext) => ReactNode
   /** Invoked when a task-list checkbox is toggled in the preview. Receives 0-based line index. */
   readonly onToggleTask?: (lineIndex: number, checked: boolean) => void
   /** Disables interactive task checkbox toggling when true. */
@@ -163,13 +177,13 @@ export interface MarkdownRenderOptions {
   readonly unstyled?: boolean
   /** Optional custom click handler for safe links rendered in preview. */
   readonly onLinkClick?: (href: string, event: MouseEvent<HTMLAnchorElement>) => void
-  /** Optional label overrides for rendered callouts, task aria-labels, and empty preview state. */
+  /** Optional label overrides for rendered callouts, task aria-labels, code copy actions, and empty preview state. */
   readonly labels?: Partial<MarkdownRendererLabels>
 }
 
 export interface MarkdownEditorProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
-  'children' | 'onChange' | 'defaultValue'
+  'children' | 'onChange' | 'defaultValue' | 'spellCheck'
 > {
   /** Controlled Markdown source content. */
   readonly value?: string
@@ -189,6 +203,8 @@ export interface MarkdownEditorProps extends Omit<
   readonly defaultShowOutline?: boolean
   /** Called when the TOC outline sidebar visibility toggles. */
   readonly onShowOutlineChange?: (show: boolean) => void
+  /** Show or hide the toolbar toggle button for the built-in outline sidebar. Defaults to `true`. */
+  readonly showOutlineToggle?: boolean
   /** Show or hide the formatting & mode toolbar. Defaults to `true`. */
   readonly toolbar?: boolean
   /** Show or hide the bottom document statistics bar. Defaults to `true`. */
@@ -201,6 +217,10 @@ export interface MarkdownEditorProps extends Omit<
   readonly readOnly?: boolean
   /** Disables all interactive editor controls. */
   readonly disabled?: boolean
+  /** Enables native browser spell checking in the Markdown textarea. Defaults to `true`. */
+  readonly spellCheck?: boolean
+  /** Optional density override (defaults to `<KumiProvider>` density). */
+  readonly density?: KumiDensity
   /** Called when the user presses `Cmd/Ctrl+S` inside the editor. */
   readonly onSave?: (value: string) => void
   /**
@@ -208,6 +228,8 @@ export interface MarkdownEditorProps extends Omit<
    * When omitted, uses the built-in zero-peer XSS-safe GFM renderer with interactive checklist toggling.
    */
   readonly renderPreview?: (markdown: string) => ReactNode
+  /** Optional custom React renderer for fenced code blocks inside the built-in preview (return `null`/`undefined` to fall back). */
+  readonly renderCodeBlock?: (ctx: MarkdownEditorCodeBlockContext) => ReactNode
   /** Optional syntax highlighter passed to the built-in GFM renderer for fenced code blocks. */
   readonly highlightCode?: (code: string, lang: string) => string
   /** Additional `/` slash block commands merged with built-in commands (matching `id` overrides built-in). */

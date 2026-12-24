@@ -8,14 +8,15 @@ import type {
   CanvasPortSide,
   CanvasRect,
   CanvasSize,
-  CanvasViewport
+  CanvasViewport,
+  CanvasViewportPadding
 } from './types.js'
 
 export const DEFAULT_NODE_WIDTH = 248
 export const DEFAULT_NODE_HEIGHT = 128
 export const DEFAULT_CONTAINER_WIDTH = 520
 export const DEFAULT_CONTAINER_HEIGHT = 320
-export const CONTAINER_HEADER_HEIGHT = 44
+export const CONTAINER_HEADER_HEIGHT = 96
 export const CONTAINER_PADDING = 24
 export const COLLAPSED_NODE_HEIGHT = 48
 export const DEFAULT_MIN_ZOOM = 0.2
@@ -140,24 +141,43 @@ export function getNodesBoundingRect(
   }
 }
 
+export function resolveViewportSafeArea(
+  containerSize: CanvasSize,
+  viewportPadding?: CanvasViewportPadding
+): CanvasRect {
+  const left = Math.max(0, viewportPadding?.left ?? 0)
+  const right = Math.max(0, viewportPadding?.right ?? 0)
+  const top = Math.max(0, viewportPadding?.top ?? 0)
+  const bottom = Math.max(0, viewportPadding?.bottom ?? 0)
+  const width = Math.max(80, containerSize.width - left - right)
+  const height = Math.max(80, containerSize.height - top - bottom)
+  const x =
+    left + right < containerSize.width ? left : Math.max(0, (containerSize.width - width) / 2)
+  const y =
+    top + bottom < containerSize.height ? top : Math.max(0, (containerSize.height - height) / 2)
+  return { x, y, width, height }
+}
+
 export function computeFitViewport(
   bounds: CanvasRect,
   containerSize: CanvasSize,
   options?: {
     readonly padding?: number
+    readonly viewportPadding?: CanvasViewportPadding
     readonly minZoom?: number
     readonly maxZoom?: number
   }
 ): CanvasViewport {
+  const safe = resolveViewportSafeArea(containerSize, options?.viewportPadding)
   const padding = options?.padding ?? 56
   const minZoom = options?.minZoom ?? DEFAULT_MIN_ZOOM
   const maxZoom = options?.maxZoom ?? 1.15
-  const availW = Math.max(80, containerSize.width - padding * 2)
-  const availH = Math.max(80, containerSize.height - padding * 2)
+  const availW = Math.max(80, safe.width - padding * 2)
+  const availH = Math.max(80, safe.height - padding * 2)
   const rawZoom = Math.min(availW / bounds.width, availH / bounds.height)
   const zoom = Math.round(clamp(rawZoom, minZoom, maxZoom) * 1000) / 1000
-  const x = (containerSize.width - bounds.width * zoom) / 2 - bounds.x * zoom
-  const y = (containerSize.height - bounds.height * zoom) / 2 - bounds.y * zoom
+  const x = safe.x + (safe.width - bounds.width * zoom) / 2 - bounds.x * zoom
+  const y = safe.y + (safe.height - bounds.height * zoom) / 2 - bounds.y * zoom
   return { x, y, zoom }
 }
 

@@ -130,6 +130,7 @@ export interface WorkflowRunStep {
   readonly startOffsetMs?: number
   readonly durationMs?: number
   readonly parentStepId?: string
+  readonly iterationIndex?: number
   readonly tokens?: number
   readonly inputs?: unknown
   readonly processData?: unknown
@@ -310,6 +311,7 @@ export interface WorkflowRunPanelLabels {
   readonly runsHistory: (count: number) => string
   readonly clearHistory: string
   readonly tokensUnit: (count: number) => string
+  readonly iterationBadge: (index: number) => string
 }
 
 export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
@@ -361,7 +363,8 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   requiredField: 'Required',
   runsHistory: (count) => `Runs (${count})`,
   clearHistory: 'Clear history',
-  tokensUnit: (count) => `${count} tok`
+  tokensUnit: (count) => `${count} tok`,
+  iterationBadge: (index) => `Iteration #${index + 1}`
 }
 
 export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {

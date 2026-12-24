@@ -1,9 +1,9 @@
 // Unit and interaction tests for @jeryfan/kumi/code-editor (CodeEditor and FindReplaceBar).
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { CodeEditor, type CodeEditorDiagnostic } from './index.js'
+import { CodeEditor, type CodeEditorDiagnostic, type CodeEditorHandle } from './index.js'
 
 afterEach(() => {
   cleanup()
@@ -459,5 +459,189 @@ describe('CodeEditor Find & Replace bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use regular expression' }))
     fireEvent.change(findInput, { target: { value: '^' } })
     expect(screen.getByText('No results')).toBeTruthy()
+  })
+
+  it('reliably focuses Replace input on Ctrl+H both from textarea and from an already-open Find bar, and preserves scroll on Replace All', () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `const item_${i} = 'target'`).join('\n')
+    render(<CodeEditor defaultValue={lines} language="typescript" />)
+    const textarea = getEditorTextarea()
+    const highlight = document.querySelector('[data-slot="highlight"]') as HTMLElement // Why: asserting synced scroll position on highlight mirror.
+    const gutter = document.querySelector('[data-slot="gutter"]') as HTMLElement // Why: asserting synced scroll position on gutter.
+
+    // Case 1: Ctrl+F opens Find and focuses Find input; Ctrl+H inside Find bar mounts and focuses Replace input
+    fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+    const findInput = screen.getByRole('textbox', { name: 'Find…' })
+    expect(document.activeElement).toBe(findInput)
+
+    fireEvent.keyDown(findInput, { key: 'h', ctrlKey: true })
+    const replaceInput = screen.getByRole('textbox', { name: 'Replace…' })
+    expect(document.activeElement).toBe(replaceInput)
+
+    // Scroll down before Replace All
+    textarea.scrollTop = 340
+    textarea.scrollLeft = 48
+    fireEvent.scroll(textarea)
+
+    fireEvent.change(findInput, { target: { value: 'target' } })
+    fireEvent.change(replaceInput, { target: { value: 'updated' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Replace all' }))
+
+    expect(textarea.value).toContain("const item_39 = 'updated'")
+    expect(textarea.scrollTop).toBe(340)
+    expect(textarea.scrollLeft).toBe(48)
+    expect(highlight.scrollTop).toBe(340)
+    expect(gutter.scrollTop).toBe(340)
+
+    // Case 2: Closing and pressing Ctrl+H directly from textarea focuses Replace input after mount
+    fireEvent.keyDown(replaceInput, { key: 'Escape' })
+    fireEvent.keyDown(textarea, { key: 'h', ctrlKey: true })
+    const remountedReplaceInput = screen.getByRole('textbox', { name: 'Replace…' })
+    expect(document.activeElement).toBe(remountedReplaceInput)
+  })
+})
+
+describe('CodeEditor imperative handle, horizontal & wrap-aware reveal, and gutter/scroll sync', () => {
+  it('exposes editorRef focus() and revealRange() with vertical and horizontal scroll sync', () => {
+    const handleRef = createRef<CodeEditorHandle>()
+    const longLine = `${'a'.repeat(110)}needleToken${'b'.repeat(20)}`
+    const doc = ['line 1', 'line 2', 'line 3', longLine, 'line 5'].join('\n')
+
+    render(<CodeEditor editorRef={handleRef} defaultValue={doc} language="plain" />)
+    const textarea = getEditorTextarea()
+    const highlight = document.querySelector('[data-slot="highlight"]') as HTMLElement // Why: inspecting synchronized horizontal/vertical scroll offsets.
+    const gutter = document.querySelector('[data-slot="gutter"]') as HTMLElement // Why: inspecting synchronized gutter scrollTop.
+
+    expect(handleRef.current).not.toBeNull()
+    handleRef.current?.focus()
+    expect(document.activeElement).toBe(textarea)
+
+    // Reveal exact match at line 4, col 111, length 11 ("needleToken")
+    act(() => {
+      handleRef.current?.revealRange(4, 111, 11)
+    })
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('needleToken')
+    expect(screen.getByText('Ln 4, Col 111')).toBeTruthy()
+    expect(textarea.scrollTop).toBeGreaterThan(0)
+    expect(textarea.scrollLeft).toBeGreaterThan(0)
+    expect(highlight.scrollTop).toBe(textarea.scrollTop)
+    expect(highlight.scrollLeft).toBe(textarea.scrollLeft)
+    expect(gutter.scrollTop).toBe(textarea.scrollTop)
+  })
+
+  it('uses wrap-aware vertical offsets when wordWrap is enabled and scrolls horizontally on jumpToMatch', () => {
+    const handleRef = createRef<CodeEditorHandle>()
+    const doc = [
+      'short',
+      'very long wrapped line content',
+      `prefix_${'x'.repeat(100)}_MATCH_END`
+    ].join('\n')
+
+    const { rerender } = render(
+      <CodeEditor editorRef={handleRef} defaultValue={doc} language="plain" wordWrap={false} />
+    )
+    const textarea = getEditorTextarea()
+    const highlight = document.querySelector('[data-slot="highlight"]') as HTMLElement // Why: checking scroll sync after match jump and wrap reveal.
+
+    // Find & jump to far-right match scrolls horizontally
+    fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+    const findInput = screen.getByRole('textbox', { name: 'Find…' })
+    fireEvent.change(findInput, { target: { value: 'MATCH_END' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(textarea.scrollLeft).toBeGreaterThan(0)
+    expect(highlight.scrollLeft).toBe(textarea.scrollLeft)
+
+    // Enable wordWrap and mock wrapped DOM line rect for line 3 at y = 180px from top (scrollTop = 0)
+    textarea.scrollTop = 0
+    highlight.scrollTop = 0
+    rerender(<CodeEditor editorRef={handleRef} defaultValue={doc} language="plain" wordWrap />)
+    const line3El = highlight.querySelector<HTMLElement>('[data-code-line="3"]')
+    expect(line3El).not.toBeNull()
+    vi.spyOn(highlight, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 300,
+      bottom: 200,
+      width: 300,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+    if (line3El) {
+      vi.spyOn(line3El, 'getBoundingClientRect').mockReturnValue({
+        top: 180,
+        left: 0,
+        right: 300,
+        bottom: 240,
+        width: 300,
+        height: 60,
+        x: 0,
+        y: 180,
+        toJSON: () => ({})
+      })
+    }
+
+    act(() => {
+      handleRef.current?.revealRange(3, 1, 6)
+    })
+    expect(textarea.scrollTop).toBe(180)
+    expect(textarea.scrollLeft).toBe(0)
+    expect(highlight.scrollTop).toBe(180)
+  })
+
+  it('forwards gutter wheel events to textarea and re-syncs scroll on change, wordWrap toggle, and ResizeObserver', () => {
+    const resizeCallbacks: Array<() => void> = []
+    class MockResizeObserver {
+      private readonly cb: () => void
+      constructor(cb: () => void) {
+        this.cb = cb
+        resizeCallbacks.push(cb)
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+      trigger(): void {
+        this.cb()
+      }
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    try {
+      render(<CodeEditor defaultValue={'line 1\nline 2\nline 3'} language="plain" />)
+      const textarea = getEditorTextarea()
+      const highlight = document.querySelector('[data-slot="highlight"]') as HTMLElement // Why: asserting synchronized mirror scroll.
+      const gutter = document.querySelector('[data-slot="gutter"]') as HTMLElement // Why: firing wheel events and asserting gutter scroll sync.
+
+      // Wheel over gutter scrolls textarea + mirror + gutter
+      fireEvent.wheel(gutter, { deltaY: 60, deltaMode: 0 })
+      expect(textarea.scrollTop).toBe(60)
+      expect(highlight.scrollTop).toBe(60)
+      expect(gutter.scrollTop).toBe(60)
+
+      // handleTextareaChange re-syncs drifted mirror scroll
+      textarea.scrollTop = 95
+      highlight.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: 'line 1\nline 2\nline 3\nline 4' } })
+      expect(highlight.scrollTop).toBe(95)
+      expect(gutter.scrollTop).toBe(95)
+
+      // ResizeObserver callback re-syncs mirror scroll
+      textarea.scrollTop = 140
+      highlight.scrollTop = 0
+      for (const cb of resizeCallbacks) {
+        cb()
+      }
+      expect(highlight.scrollTop).toBe(140)
+      expect(gutter.scrollTop).toBe(140)
+
+      // Toggling wordWrap re-syncs mirror scroll
+      textarea.scrollTop = 175
+      highlight.scrollTop = 0
+      fireEvent.click(screen.getByRole('button', { name: 'Word wrap' }))
+      expect(highlight.scrollTop).toBe(175)
+      expect(gutter.scrollTop).toBe(175)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -10,6 +10,7 @@ export {
   DEFAULT_CODE_EDITOR_LABELS,
   type CodeEditorDiagnostic,
   type CodeEditorDiagnosticSeverity,
+  type CodeEditorHandle,
   type CodeEditorLabels,
   type CodeEditorProps,
   type CodeEditorSlot,

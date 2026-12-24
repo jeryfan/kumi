@@ -10,7 +10,7 @@ import {
   ReplaceAll,
   X
 } from 'lucide-react'
-import type { KeyboardEvent, ReactNode, RefObject } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { IconButtonAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type { CodeEditorLabels } from './types.js'
@@ -191,6 +191,28 @@ export function FindReplaceBar({
 }: FindReplaceBarProps): ReactNode {
   const canReplace = !readOnly && !disabled
   const hasMatches = matchCount > 0 && !invalidRegex
+  const pendingFocusReplaceRef = useRef(false)
+
+  useEffect(() => {
+    if (!showReplace || !canReplace || !pendingFocusReplaceRef.current) return
+    pendingFocusReplaceRef.current = false
+    const focusReplace = (): void => {
+      replaceInputRef.current?.focus()
+      replaceInputRef.current?.select()
+    }
+    focusReplace()
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function' &&
+      document.activeElement !== replaceInputRef.current
+    ) {
+      const frame = window.requestAnimationFrame(focusReplace)
+      return () => {
+        window.cancelAnimationFrame(frame)
+      }
+    }
+    return undefined
+  }, [canReplace, replaceInputRef, showReplace])
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
@@ -211,7 +233,9 @@ export function FindReplaceBar({
       event.preventDefault()
       event.stopPropagation()
       if (!showReplace) {
+        pendingFocusReplaceRef.current = true
         onToggleShowReplace()
+        return
       }
       replaceInputRef.current?.focus()
       replaceInputRef.current?.select()

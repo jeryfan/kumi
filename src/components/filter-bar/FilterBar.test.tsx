@@ -451,4 +451,50 @@ describe('FilterBar component', () => {
     expect(ref.current?.hasAttribute('data-kumi-scope')).toBe(false)
     expect(ref.current?.className).toBe('headless-root')
   })
+
+  it('supports AddFilterPopover autoFocus + ArrowDown/ArrowUp/Enter keyboard nav, deduplicates single-select rules, cleans up multi-select on Back, and truncates chip value on inner span', () => {
+    const onRulesChange = vi.fn()
+    const { container } = render(
+      <KumiProvider>
+        <FilterBar facets={SAMPLE_FACETS} onRulesChange={onRulesChange} />
+      </KumiProvider>
+    )
+
+    // Open + Filter popover -> search input auto-focuses, ArrowDown/Enter picks facet, ArrowDown/Enter picks value
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    const facetSearch = screen.getByPlaceholderText('Filter by field…')
+    expect(document.activeElement).toBe(facetSearch)
+
+    // Initially Status (index 0) is active; ArrowDown -> Labels (1); ArrowUp -> Status (0); Enter picks Status
+    fireEvent.keyDown(facetSearch, { key: 'ArrowDown' })
+    fireEvent.keyDown(facetSearch, { key: 'ArrowUp' })
+    fireEvent.keyDown(facetSearch, { key: 'Enter' })
+
+    const valueSearch = screen.getByPlaceholderText('Search values…')
+    expect(document.activeElement).toBe(valueSearch)
+    // ArrowDown from Todo (0) -> In Progress (1), Enter selects In Progress
+    fireEvent.keyDown(valueSearch, { key: 'ArrowDown' })
+    fireEvent.keyDown(valueSearch, { key: 'Enter' })
+
+    expect(container.querySelectorAll('[data-slot="filter-bar-chip"]')).toHaveLength(1)
+    const valueTextSpan = container.querySelector('.kumi-filter-chip-value-text')
+    expect(valueTextSpan?.textContent).toBe('In Progress')
+
+    // Adding a second rule on the same single-select facet ('status') updates instead of duplicating
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Status' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Done' }))
+
+    const chipsAfterSecondSelect = container.querySelectorAll('[data-slot="filter-bar-chip"]')
+    expect(chipsAfterSecondSelect).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Edit Status filter' }).textContent).toContain('Done')
+
+    // Picking multi-select, selecting an option, then clicking Back cleans up the uncommitted live rule
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Labels' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Security' }))
+    expect(container.querySelectorAll('[data-slot="filter-bar-chip"]')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to fields' }))
+    expect(container.querySelectorAll('[data-slot="filter-bar-chip"]')).toHaveLength(1)
+  })
 })

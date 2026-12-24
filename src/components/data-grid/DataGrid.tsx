@@ -300,6 +300,17 @@ export function DataGrid<TRow>({
     [visibleColumns, columnWidths, leadingOffset]
   )
 
+  const stretchableColumnIds = useMemo(() => {
+    const unpinned = columnLayouts.filter((layout) => layout.pinSide === false)
+    if (unpinned.length === 0) return new Set<string>()
+    const nonResized = unpinned.filter((layout) => !(layout.column.id in columnWidths))
+    if (nonResized.length > 0) {
+      return new Set(nonResized.map((layout) => layout.column.id))
+    }
+    const lastUnpinned = unpinned[unpinned.length - 1]
+    return lastUnpinned ? new Set([lastUnpinned.column.id]) : new Set<string>()
+  }, [columnLayouts, columnWidths])
+
   // Compute stable row IDs ONCE before filtering & sorting so selection and expansion always match.
   const rawEntries = useMemo(
     () => rows.map((row, idx) => ({ row, id: getRowId(row, idx) })),
@@ -581,12 +592,17 @@ export function DataGrid<TRow>({
     if (!event.isPrimary || event.button !== 0 || resizeSessionRef.current !== null) return
     event.stopPropagation()
     event.preventDefault()
+    const renderedWidth = Math.round(
+      event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0
+    )
+    const startWidth =
+      renderedWidth > 0 ? clamp(renderedWidth, layout.minWidth, layout.maxWidth) : layout.width
     resizeSessionRef.current = {
       pointerId: event.pointerId,
       columnId: layout.column.id,
       pinSide: layout.pinSide,
       startClientX: event.clientX,
-      startWidth: layout.width,
+      startWidth,
       minWidth: layout.minWidth,
       maxWidth: layout.maxWidth,
       initialWidths: columnWidths
@@ -710,6 +726,10 @@ export function DataGrid<TRow>({
       if (editInputRef.current.type !== 'number') {
         editInputRef.current.select()
       }
+      return
+    }
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    if (active instanceof Element && active.closest('.kumi-select-popup, [role="listbox"]')) {
       return
     }
     const trigger = editSelectWrapRef.current?.querySelector<HTMLElement>(
@@ -1266,8 +1286,11 @@ export function DataGrid<TRow>({
                   ((pinSide === 'left' && scrollEdges.scrolledStart) ||
                     (pinSide === 'right' && scrollEdges.scrolledEnd))
 
+                const shouldStretch = stretchableColumnIds.has(column.id)
                 const cellStyle: CSSProperties = {
-                  width,
+                  ...(shouldStretch
+                    ? { flex: `${width} 0 ${width}px`, minWidth: width }
+                    : { width }),
                   ...(pinSide === 'left' ? { insetInlineStart: stickyOffset } : undefined),
                   ...(pinSide === 'right' ? { insetInlineEnd: stickyOffset } : undefined),
                   ...(pinSide === 'right' && isPinnedBoundary
@@ -1590,8 +1613,11 @@ export function DataGrid<TRow>({
                             ((pinSide === 'left' && scrollEdges.scrolledStart) ||
                               (pinSide === 'right' && scrollEdges.scrolledEnd))
 
+                          const shouldStretch = stretchableColumnIds.has(column.id)
                           const cellStyle: CSSProperties = {
-                            width,
+                            ...(shouldStretch
+                              ? { flex: `${width} 0 ${width}px`, minWidth: width }
+                              : { width }),
                             ...(pinSide === 'left'
                               ? { insetInlineStart: stickyOffset }
                               : undefined),
@@ -1669,6 +1695,7 @@ export function DataGrid<TRow>({
                                     }}
                                   >
                                     <SelectAdapter
+                                      defaultOpen
                                       value={editingCell.draft}
                                       options={column.editOptions}
                                       ariaLabel={labels.editCell(getColumnHeaderText(column))}

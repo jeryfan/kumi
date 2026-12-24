@@ -106,6 +106,8 @@
   }
 
   .kumi-ai-thread-viewport {
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -116,10 +118,16 @@
   .kumi-ai-thread-list {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     gap: 20px;
     width: 100%;
     max-width: var(--kumi-ai-max-width);
     margin-inline: auto;
+  }
+
+  .kumi-ai-thread-list[data-empty] {
+    flex: 1 0 auto;
+    justify-content: center;
   }
 
   /* ========================================================================
@@ -324,6 +332,65 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .kumi-ai-heading {
+    margin: 4px 0 0;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-heading:first-child {
+    margin-top: 0;
+  }
+
+  .kumi-ai-heading[data-level='1'] {
+    font-size: 17px;
+  }
+
+  .kumi-ai-heading[data-level='2'] {
+    font-size: 15px;
+  }
+
+  .kumi-ai-heading[data-level='3'] {
+    font-size: 14px;
+  }
+
+  .kumi-ai-heading[data-level='4'] {
+    font-size: 13px;
+  }
+
+  .kumi-ai-blockquote {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 12px;
+    border-inline-start: 2.5px solid
+      color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
+    border-radius: 0 var(--kumi-radius-sm) var(--kumi-radius-sm) 0;
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 65%, transparent);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-link {
+    color: color-mix(in srgb, var(--kumi-info) 85%, var(--kumi-fg));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, var(--kumi-info) 45%, transparent);
+    transition: text-decoration-color 100ms ease;
+  }
+
+  .kumi-ai-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .kumi-ai-link:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+    border-radius: 2px;
   }
 
   .kumi-ai-paragraph {
@@ -1484,9 +1551,10 @@
      ======================================================================== */
   .kumi-ai-empty {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     justify-content: center;
-    min-height: 260px;
+    min-height: 240px;
     padding: 32px 12px;
   }
 

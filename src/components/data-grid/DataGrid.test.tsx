@@ -529,16 +529,16 @@ describe('DataGrid component', () => {
     fireEvent.keyDown(numberInput, { key: 'Enter' })
     expect(onCellCommit).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'latency', '55')
 
-    // Inline select editor via SelectAdapter
+    // Inline select editor via SelectAdapter opens immediately on 1 double-click (defaultOpen)
     const statusCell = document.querySelector<HTMLElement>(
       '[data-row-index="0"][data-column-id="status"]'
     )
     expect(statusCell).not.toBeNull()
+    expect(statusCell?.hasAttribute('data-editable')).toBe(true)
     if (statusCell) {
       fireEvent.doubleClick(statusCell)
     }
-    const selectTrigger = screen.getByRole('combobox', { name: 'Edit Status' })
-    fireEvent.click(selectTrigger)
+    expect(screen.getByRole('combobox', { name: 'Edit Status' })).toBeTruthy()
     const degradedOption = await screen.findByRole('option', {
       name: 'Degraded'
     })
@@ -561,5 +561,26 @@ describe('DataGrid component', () => {
       </KumiProvider>
     )
     expect(screen.getByText('No matching rows')).toBeTruthy()
+  })
+
+  it('applies proportional flex stretch to unpinned columns while keeping pinned columns fixed-width', () => {
+    render(<DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
+
+    const pinnedLeftHeader = document.querySelector<HTMLElement>(
+      '[data-slot="header-cell"][data-column-id="name"]'
+    )
+    const unpinnedHeader = document.querySelector<HTMLElement>(
+      '[data-slot="header-cell"][data-column-id="owner"]'
+    )
+    const pinnedRightHeader = document.querySelector<HTMLElement>(
+      '[data-slot="header-cell"][data-column-id="status"]'
+    )
+
+    expect(pinnedLeftHeader?.style.width).toBe('180px')
+    expect(pinnedLeftHeader?.style.flexGrow).toBe('')
+    expect(unpinnedHeader?.style.flexGrow).toBe('140')
+    expect(unpinnedHeader?.style.flexBasis).toBe('140px')
+    expect(pinnedRightHeader?.style.width).toBe('120px')
+    expect(pinnedRightHeader?.style.flexGrow).toBe('')
   })
 })

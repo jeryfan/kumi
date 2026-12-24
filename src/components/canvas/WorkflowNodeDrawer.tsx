@@ -9,7 +9,6 @@ import {
   Ellipsis,
   HelpCircle,
   Play,
-  Search,
   X
 } from 'lucide-react'
 import {
@@ -31,6 +30,7 @@ import { SwitchAdapter } from '../../adapters/Switch.js'
 import { TooltipAdapter } from '../../adapters/Tooltip.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
+import { WorkflowVariablePickerList } from './WorkflowVariablePickerList.js'
 import type { CanvasMenuItem } from './types.js'
 import type {
   WorkflowNodeOutputSchema,
@@ -243,6 +243,13 @@ export function WorkflowNodeDrawer({
 
   const [copiedOutputName, setCopiedOutputName] = useState<string | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0
+    }
+  }, [nodeId, activeTab])
 
   useEffect(
     () => () => {
@@ -271,9 +278,11 @@ export function WorkflowNodeDrawer({
     }, 1500)
   }
 
-  const iconStyle: CSSProperties | undefined = accentColor
-    ? { backgroundColor: accentColor }
-    : undefined
+  let iconStyle: CSSProperties | undefined
+  if (accentColor) {
+    // Why: Custom CSS variable passes accent color cleanly so dark mode can mix a WCAG AA jewel fill.
+    iconStyle = { '--_kumi-drawer-accent': accentColor } as CSSProperties
+  }
 
   return (
     <div
@@ -421,6 +430,7 @@ export function WorkflowNodeDrawer({
       </div>
 
       <div
+        ref={bodyRef}
         data-slot="body"
         className={cx(!unstyled && 'kumi-wf-drawer-body', classNames?.body) || undefined}
       >
@@ -445,6 +455,12 @@ export function WorkflowNodeDrawer({
                     className={cx(!unstyled && 'kumi-wf-output-item') || undefined}
                   >
                     <div className={cx(!unstyled && 'kumi-wf-output-head') || undefined}>
+                      <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
+                        {out.name}
+                      </code>
+                      <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
+                        {out.type}
+                      </span>
                       <TooltipAdapter
                         label={isCopied ? labels.copied : `${labels.copyOutputRef}: ${refToken}`}
                         unstyled={unstyled}
@@ -456,22 +472,15 @@ export function WorkflowNodeDrawer({
                             isCopied ? labels.copied : `${labels.copyOutputRef} ${refToken}`
                           }
                           onClick={() => handleCopyOutputRef(out)}
-                          className={cx(!unstyled && 'kumi-wf-output-copy-chip') || undefined}
+                          className={cx(!unstyled && 'kumi-wf-output-copy-btn') || undefined}
                         >
-                          <Braces size={10.5} aria-hidden="true" />
-                          <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
-                            {refToken}
-                          </code>
                           {isCopied ? (
-                            <Check size={10.5} aria-hidden="true" />
+                            <Check size={12} aria-hidden="true" />
                           ) : (
-                            <Copy size={10.5} aria-hidden="true" />
+                            <Copy size={12} aria-hidden="true" />
                           )}
                         </button>
                       </TooltipAdapter>
-                      <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
-                        {out.type}
-                      </span>
                     </div>
                     {out.description ? (
                       <p className={cx(!unstyled && 'kumi-wf-output-desc') || undefined}>
@@ -585,7 +594,6 @@ export function WorkflowVariableSelect({
   className
 }: WorkflowVariableSelectProps): ReactNode {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const selectedDef = useMemo<WorkflowVariableDefinition | null>(() => {
@@ -598,23 +606,6 @@ export function WorkflowVariableSelect({
     return null
   }, [groups, value])
 
-  const filteredGroups = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return groups.filter((g) => g.variables.length > 0)
-    return groups
-      .map((group) => ({
-        ...group,
-        variables: group.variables.filter(
-          (v) =>
-            v.key.toLowerCase().includes(q) ||
-            v.name.toLowerCase().includes(q) ||
-            (v.nodeTitle ?? group.title).toLowerCase().includes(q) ||
-            v.type.toLowerCase().includes(q)
-        )
-      }))
-      .filter((group) => group.variables.length > 0)
-  }, [groups, query])
-
   const displayOwner = selectedDef
     ? selectedDef.scope === 'node'
       ? (selectedDef.nodeTitle ?? selectedDef.key.split('.')[0])
@@ -625,10 +616,7 @@ export function WorkflowVariableSelect({
     <div className={cx(!unstyled && 'kumi-wf-var-picker-wrap', className) || undefined}>
       <PopoverAdapter
         open={open}
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen)
-          if (!nextOpen) setQuery('')
-        }}
+        onOpenChange={setOpen}
         side="bottom"
         align="start"
         sideOffset={4}
@@ -682,70 +670,22 @@ export function WorkflowVariableSelect({
           </button>
         }
       >
-        <div className={cx(!unstyled && 'kumi-wf-var-search-row') || undefined}>
-          <Search
-            size={12.5}
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-wf-var-search-icon') || undefined}
-          />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={query}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            onChange={(event) => setQuery(event.target.value)}
-            className={cx(!unstyled && 'kumi-wf-var-search-input') || undefined}
-          />
-        </div>
-
-        <div className={cx(!unstyled && 'kumi-wf-var-list') || undefined}>
-          {filteredGroups.length === 0 ? (
-            <div className={cx(!unstyled && 'kumi-wf-var-empty') || undefined}>{emptyMessage}</div>
-          ) : (
-            filteredGroups.map((group) => (
-              <div key={group.id} className={cx(!unstyled && 'kumi-wf-var-group') || undefined}>
-                <div className={cx(!unstyled && 'kumi-wf-var-group-title') || undefined}>
-                  <span>{group.title}</span>
-                  <span
-                    data-scope={group.scope}
-                    className={cx(!unstyled && 'kumi-wf-var-scope-badge') || undefined}
-                  >
-                    {SCOPE_LABELS[group.scope]}
-                  </span>
-                </div>
-                {group.variables.map((variable) => {
-                  const isSelected = variable.key === value
-                  return (
-                    <button
-                      key={variable.key}
-                      type="button"
-                      data-selected={isSelected ? '' : undefined}
-                      onClick={() => {
-                        onChange(variable.key)
-                        setOpen(false)
-                        setQuery('')
-                      }}
-                      className={cx(!unstyled && 'kumi-wf-var-option') || undefined}
-                    >
-                      <Braces
-                        size={11.5}
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-wf-var-option-icon') || undefined}
-                      />
-                      <span className={cx(!unstyled && 'kumi-wf-var-option-name') || undefined}>
-                        {variable.name}
-                      </span>
-                      <span className={cx(!unstyled && 'kumi-wf-var-option-type') || undefined}>
-                        {variable.secret ? 'secret' : variable.type}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            ))
-          )}
-        </div>
+        <WorkflowVariablePickerList
+          groups={groups}
+          selectedKey={value || undefined}
+          open={open}
+          searchPlaceholder={searchPlaceholder}
+          emptyMessage={emptyMessage}
+          ariaLabel={ariaLabel}
+          scopeLabels={SCOPE_LABELS}
+          searchInputRef={searchInputRef}
+          unstyled={unstyled}
+          onSelect={(variableKey) => {
+            onChange(variableKey)
+            setOpen(false)
+          }}
+          onRequestClose={() => setOpen(false)}
+        />
       </PopoverAdapter>
 
       {clearable && value && !disabled ? (

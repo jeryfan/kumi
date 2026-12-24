@@ -24,6 +24,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
   type ReactNode
@@ -53,8 +54,8 @@ const DEFAULT_GROUP_WINDOW_MS = 5 * 60 * 1000
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
-const SHORT_TIME_RE = /^(\d{1,2}):(\d{2})$/
-const INLINE_TOKEN_RE = /(@[\w.-]+|#[\w.-]+)/g
+const SHORT_TIME_RE = /^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?$/
+const INLINE_TOKEN_RE = /(^|\s)(@[\w.-]+|#[\w.-]+)/g
 
 interface EmojiChoice {
   readonly emoji: string
@@ -640,6 +641,7 @@ export function ChatThread({
                         <div className={cx(!unstyled && 'kumi-chat-gutter') || undefined}>
                           {isGrouped ? (
                             <span
+                              title={timestampText || undefined}
                               className={cx(!unstyled && 'kumi-chat-grouped-time') || undefined}
                             >
                               {timestampText}
@@ -898,14 +900,11 @@ export function ChatThread({
                                   {message.replyAuthors.slice(0, 3).map((replyAuthor) => (
                                     <span
                                       key={replyAuthor.id}
+                                      data-custom-color={replyAuthor.avatarColor ? '' : undefined}
                                       className={
                                         cx(!unstyled && 'kumi-chat-mini-avatar') || undefined
                                       }
-                                      style={
-                                        replyAuthor.avatarColor
-                                          ? { backgroundColor: replyAuthor.avatarColor }
-                                          : undefined
-                                      }
+                                      style={buildAvatarStyle(replyAuthor.avatarColor)}
                                     >
                                       {resolveInitials(replyAuthor)}
                                     </span>
@@ -1107,14 +1106,14 @@ interface AuthorAvatarProps {
 
 function AuthorAvatar({ author, unstyled, className }: AuthorAvatarProps): ReactNode {
   const safeAvatarUrl = sanitizeImageUrl(author.avatarUrl)
+  const hasCustomColor = !safeAvatarUrl && Boolean(author.avatarColor)
   return (
     <span
       data-slot="chat-thread-avatar"
+      data-custom-color={hasCustomColor ? '' : undefined}
       aria-hidden="true"
       className={cx(!unstyled && 'kumi-chat-avatar', className) || undefined}
-      style={
-        !safeAvatarUrl && author.avatarColor ? { backgroundColor: author.avatarColor } : undefined
-      }
+      style={hasCustomColor ? buildAvatarStyle(author.avatarColor) : undefined}
     >
       {safeAvatarUrl ? (
         <img
@@ -1127,6 +1126,12 @@ function AuthorAvatar({ author, unstyled, className }: AuthorAvatarProps): React
       )}
     </span>
   )
+}
+
+function buildAvatarStyle(color: string | undefined): CSSProperties | undefined {
+  if (!color) return undefined
+  // Why: CSS custom properties require casting to CSSProperties under React's strict style type.
+  return { '--_kumi-avatar-color': color } as CSSProperties
 }
 
 interface AttachmentCardProps {
@@ -1287,35 +1292,53 @@ function buildMessageMenuItems({
 }
 
 function renderFormattedBody(body: string, unstyled: boolean): ReactNode {
-  const parts = body.split(INLINE_TOKEN_RE)
-  if (parts.length <= 1) {
-    return body
-  }
-  return parts.map((part, idx) => {
-    if (part.startsWith('@') && part.length > 1) {
-      return (
+  const nodes: ReactNode[] = []
+  let cursor = 0
+  let keyIdx = 0
+
+  for (const match of body.matchAll(INLINE_TOKEN_RE)) {
+    const matchIndex = match.index ?? 0
+    const leading = match[1] ?? ''
+    const token = match[2] ?? ''
+    const tokenStart = matchIndex + leading.length
+
+    if (tokenStart > cursor) {
+      nodes.push(<Fragment key={`t-${keyIdx}`}>{body.slice(cursor, tokenStart)}</Fragment>)
+      keyIdx += 1
+    }
+
+    if (token.startsWith('@') && token.length > 1) {
+      nodes.push(
         <span
-          key={idx}
+          key={`m-${keyIdx}`}
           data-token="mention"
           className={cx(!unstyled && 'kumi-chat-token-mention') || undefined}
         >
-          {part}
+          {token}
         </span>
       )
-    }
-    if (part.startsWith('#') && part.length > 1) {
-      return (
+    } else if (token.startsWith('#') && token.length > 1) {
+      nodes.push(
         <span
-          key={idx}
+          key={`c-${keyIdx}`}
           data-token="channel"
           className={cx(!unstyled && 'kumi-chat-token-channel') || undefined}
         >
-          {part}
+          {token}
         </span>
       )
     }
-    return <Fragment key={idx}>{part}</Fragment>
-  })
+    keyIdx += 1
+    cursor = tokenStart + token.length
+  }
+
+  if (nodes.length === 0) {
+    return body
+  }
+  if (cursor < body.length) {
+    nodes.push(<Fragment key={`t-${keyIdx}`}>{body.slice(cursor)}</Fragment>)
+  }
+  return nodes
 }
 
 function resolveInitials(author: ChatMessageAuthor): string {
@@ -1381,9 +1404,20 @@ function parseShortTimeMinutes(value: string | Date): number | null {
   if (typeof value !== 'string') return null
   const match = value.trim().match(SHORT_TIME_RE)
   if (!match) return null
-  const hours = Number(match[1])
+  let hours = Number(match[1])
   const minutes = Number(match[2])
-  if (Number.isNaN(hours) || Number.isNaN(minutes) || hours > 23 || minutes > 59) return null
+  const meridiem = match[3]?.toLowerCase()
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || minutes > 59) return null
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null
+    if (meridiem === 'am') {
+      hours = hours === 12 ? 0 : hours
+    } else {
+      hours = hours === 12 ? 12 : hours + 12
+    }
+  } else if (hours > 23) {
+    return null
+  }
   return hours * 60 + minutes
 }
 

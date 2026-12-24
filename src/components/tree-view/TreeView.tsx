@@ -105,6 +105,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     defaultExpandedIds,
     defaultExpandAll = false,
     onExpandedIdsChange,
+    expandOnClick = 'row',
     selectionMode = 'single',
     selectedIds: controlledSelectedIds,
     defaultSelectedIds = EMPTY_STRINGS,
@@ -118,6 +119,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     onRename,
     onCreate,
     allowDrag = false,
+    allowDropInsideLeaf = false,
     canDrop,
     onMoveNode,
     onLoadChildren,
@@ -748,12 +750,13 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     (sourceId: string, targetRow: FlatTreeRow<TData>, position: TreeDropPosition): boolean => {
       if (!sourceId || targetRow.node.disabled) return false
       if (isDescendantOrSelf(nodes, sourceId, targetRow.id)) return false
-      const acceptsInside = targetRow.isBranch || Array.isArray(targetRow.node.children)
+      const acceptsInside =
+        allowDropInsideLeaf || targetRow.isBranch || Array.isArray(targetRow.node.children)
       if (position === 'inside' && !acceptsInside) return false
       if (canDrop && !canDrop(sourceId, targetRow.id, position)) return false
       return true
     },
-    [nodes, canDrop]
+    [nodes, allowDropInsideLeaf, canDrop]
   )
 
   const handleRowDragStart = useCallback(
@@ -789,7 +792,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       if (!sourceId) return
 
       const rect = event.currentTarget.getBoundingClientRect()
-      const acceptsInside = row.isBranch || Array.isArray(row.node.children)
+      const acceptsInside = allowDropInsideLeaf || row.isBranch || Array.isArray(row.node.children)
       const position = computeTreeDropPosition(event.clientY - rect.top, rect.height, acceptsInside)
 
       if (!isValidDrop(sourceId, row, position)) {
@@ -822,7 +825,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         clearDragHoverTimer()
       }
     },
-    [allowDrag, isValidDrop, clearDragHoverTimer, expandBranch]
+    [allowDrag, allowDropInsideLeaf, isValidDrop, clearDragHoverTimer, expandBranch]
   )
 
   const handleRowDragLeave = useCallback(
@@ -851,7 +854,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         event.dataTransfer?.getData('text/plain') ||
         ''
       const rect = event.currentTarget.getBoundingClientRect()
-      const acceptsInside = row.isBranch || Array.isArray(row.node.children)
+      const acceptsInside = allowDropInsideLeaf || row.isBranch || Array.isArray(row.node.children)
       const position =
         dropTarget?.targetId === row.id
           ? dropTarget.position
@@ -865,7 +868,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         onMoveNode?.(sourceId, row.id, position)
       }
     },
-    [allowDrag, dropTarget, clearDragState, isValidDrop, onMoveNode]
+    [allowDrag, allowDropInsideLeaf, dropTarget, clearDragState, isValidDrop, onMoveNode]
   )
 
   // Non-modal anchored context menu state (0ms outside-click dismissal, instant A -> B right-click, clean focus return)
@@ -1051,7 +1054,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       event.preventDefault()
       if (row.node.disabled) return
       applySelection(row, { multiToggle: false, range: false })
-      if (row.isBranch) {
+      if (row.isBranch && expandOnClick === 'row') {
         toggleBranch(row)
       }
       onActivate?.(row.node)
@@ -1138,7 +1141,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     })
     // Modifier multi-select clicks select rows without accidentally toggling branches or opening files.
     if (isMultiModifier) return
-    if (row.isBranch) {
+    if (row.isBranch && expandOnClick === 'row') {
       toggleBranch(row)
     } else {
       onActivate?.(row.node)
@@ -1503,6 +1506,9 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
                           event.stopPropagation()
                           if (row.node.disabled) return
                           toggleBranch(row)
+                        }}
+                        onDoubleClick={(event) => {
+                          event.stopPropagation()
                         }}
                       >
                         {isLoading ? (

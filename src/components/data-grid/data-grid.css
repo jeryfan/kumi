@@ -379,6 +379,7 @@
     display: flex;
     flex-direction: column;
     width: 100%;
+    min-width: 100%;
   }
 
   /* Sticky Header */
@@ -386,6 +387,7 @@
     position: sticky;
     top: 0;
     z-index: 4;
+    width: 100%;
     background-color: var(--_kumi-grid-header-bg);
     border-bottom: 1px solid var(--kumi-border);
   }
@@ -393,6 +395,7 @@
   .kumi-grid-header-row {
     display: flex;
     align-items: stretch;
+    width: 100%;
     min-height: 35px;
   }
 
@@ -559,6 +562,7 @@
   .kumi-grid-body {
     display: flex;
     flex-direction: column;
+    width: 100%;
   }
 
   .kumi-grid-spacer {
@@ -570,6 +574,7 @@
     --_kumi-row-bg: var(--_kumi-grid-row-bg);
     display: flex;
     align-items: stretch;
+    width: 100%;
     border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 75%, transparent);
     background-color: var(--_kumi-row-bg);
     transition: background-color 80ms ease;
@@ -643,8 +648,16 @@
     z-index: 3;
   }
 
-  .kumi-grid-cell[data-editable]:hover {
-    background-color: color-mix(in srgb, var(--kumi-ring) 7%, var(--_kumi-row-bg));
+  .kumi-grid-cell[data-editable] {
+    cursor: text;
+    transition:
+      background-color 90ms ease,
+      box-shadow 90ms ease;
+  }
+
+  .kumi-grid-cell[data-editable]:hover:not([data-editing]) {
+    background-color: color-mix(in srgb, var(--kumi-ring) 8%, var(--_kumi-row-bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
   }
 
   .kumi-grid-cell[data-editing] {

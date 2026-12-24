@@ -34,6 +34,7 @@ export interface SelectAdapterProps {
   readonly size?: 'sm' | 'md'
   readonly align?: 'start' | 'center' | 'end'
   readonly side?: 'top' | 'bottom'
+  readonly defaultOpen?: boolean
   readonly container?: AdapterPortalContainer
   readonly unstyled?: boolean
   readonly className?: string
@@ -54,6 +55,7 @@ export function SelectAdapter({
   size = 'md',
   align = 'start',
   side = 'bottom',
+  defaultOpen = false,
   container,
   unstyled = false,
   className,
@@ -122,6 +124,7 @@ export function SelectAdapter({
   return (
     <Select.Root
       value={value}
+      defaultOpen={defaultOpen}
       disabled={disabled}
       readOnly={readOnly}
       modal={false}

@@ -88,14 +88,18 @@ export function MarkdownEditor({
   showOutline: controlledShowOutline,
   defaultShowOutline = false,
   onShowOutlineChange,
+  showOutlineToggle = true,
   toolbar = true,
   statusBar = true,
   syncScroll = true,
   placeholder,
   readOnly = false,
   disabled = false,
+  spellCheck = true,
+  density: densityProp,
   onSave,
   renderPreview,
+  renderCodeBlock,
   highlightCode,
   slashCommands: customSlashCommands,
   enableSlashMenu = true,
@@ -109,7 +113,8 @@ export function MarkdownEditor({
   ref,
   ...rest
 }: MarkdownEditorProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: contextDensity } = useKumi()
+  const density = densityProp ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const slashListboxId = useId()
 
@@ -125,7 +130,11 @@ export function MarkdownEditor({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
   const [slashTrigger, setSlashTrigger] = useState<SlashTriggerMatch | null>(null)
   const [slashActiveIndex, setSlashActiveIndex] = useState(0)
-  const [slashPosition, setSlashPosition] = useState<SlashMenuPosition>({ top: 44, left: 24 })
+  const [slashPosition, setSlashPosition] = useState<SlashMenuPosition>({
+    top: 44,
+    left: 24,
+    placement: 'below'
+  })
 
   const editorPaneRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -142,6 +151,7 @@ export function MarkdownEditor({
 
   const isEditable = !readOnly && !disabled
   const canFormat = isEditable && mode !== 'preview'
+  const showFormattingButtons = !readOnly && mode !== 'preview'
 
   useEffect(
     () => () => {
@@ -480,19 +490,87 @@ export function MarkdownEditor({
   )
 
   const updateSlashPopupPosition = useCallback((el: HTMLTextAreaElement, triggerIndex: number) => {
-    const pane = editorPaneRef.current
     const coords = estimateTextareaCaretPosition(el, triggerIndex)
-    const maxLeft = Math.max(8, (pane?.clientWidth || 420) - SLASH_MENU_WIDTH - 8)
-    const paneHeight = pane?.clientHeight || 360
-    let top = coords.top
-    if (top + SLASH_MENU_MAX_HEIGHT > paneHeight - 8 && coords.lineTop > SLASH_MENU_MAX_HEIGHT) {
-      top = Math.max(8, coords.lineTop - SLASH_MENU_MAX_HEIGHT - 4)
+    const rect = el.getBoundingClientRect()
+    const viewportWidth =
+      typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024
+    const viewportHeight =
+      typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768
+    const edgeMargin = 8
+    const caretGap = 4
+
+    const caretLineTopVp = rect.top + el.clientTop + coords.lineTop
+    const caretBottomVp = rect.top + el.clientTop + coords.top
+    const caretLeftVp = rect.left + el.clientLeft + coords.left
+
+    const menuWidth = Math.min(SLASH_MENU_WIDTH, Math.max(160, viewportWidth - edgeMargin * 2))
+    const maxLeft = Math.max(edgeMargin, viewportWidth - menuWidth - edgeMargin)
+    const left = Math.round(clamp(caretLeftVp, edgeMargin, maxLeft))
+
+    const spaceBelow = viewportHeight - caretBottomVp - edgeMargin
+    const spaceAbove = caretLineTopVp - caretGap - edgeMargin
+    const shouldFlipAbove = spaceBelow < SLASH_MENU_MAX_HEIGHT && spaceAbove > spaceBelow
+
+    if (shouldFlipAbove) {
+      const maxHeight = Math.max(120, Math.min(SLASH_MENU_MAX_HEIGHT, Math.floor(spaceAbove)))
+      const bottom = Math.round(
+        clamp(
+          viewportHeight - (caretLineTopVp - caretGap),
+          edgeMargin,
+          Math.max(edgeMargin, viewportHeight - edgeMargin)
+        )
+      )
+      const top = Math.round(Math.max(edgeMargin, caretLineTopVp - caretGap - maxHeight))
+      setSlashPosition({
+        top,
+        bottom,
+        left,
+        maxHeight,
+        placement: 'above'
+      })
+      return
     }
+
+    const maxHeight = Math.max(
+      120,
+      Math.min(SLASH_MENU_MAX_HEIGHT, Math.floor(Math.max(0, spaceBelow)))
+    )
+    const top = Math.round(
+      clamp(
+        caretBottomVp,
+        edgeMargin,
+        Math.max(edgeMargin, viewportHeight - Math.min(maxHeight, 120) - edgeMargin)
+      )
+    )
     setSlashPosition({
-      top: Math.max(8, Math.round(top)),
-      left: Math.round(clamp(coords.left, 8, maxLeft))
+      top,
+      left,
+      maxHeight,
+      placement: 'below'
     })
   }, [])
+
+  useEffect(() => {
+    if (!slashMenuOpen || typeof window === 'undefined') return
+    const dismissOnResize = (): void => {
+      setSlashTrigger(null)
+    }
+    const dismissOnScroll = (event: Event): void => {
+      const target = event.target
+      const listboxEl =
+        typeof document !== 'undefined' ? document.getElementById(slashListboxId) : null
+      if (listboxEl && target instanceof Node && listboxEl.contains(target)) {
+        return
+      }
+      setSlashTrigger(null)
+    }
+    window.addEventListener('resize', dismissOnResize)
+    window.addEventListener('scroll', dismissOnScroll, true)
+    return () => {
+      window.removeEventListener('resize', dismissOnResize)
+      window.removeEventListener('scroll', dismissOnScroll, true)
+    }
+  }, [slashListboxId, slashMenuOpen])
 
   const handleTextareaChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     const next = event.target.value
@@ -760,6 +838,9 @@ export function MarkdownEditor({
   }, [])
 
   const handleEditorScroll = (): void => {
+    if (slashTrigger) {
+      setSlashTrigger(null)
+    }
     if (!syncScroll || mode !== 'split') return
     if (scrollSyncLockRef.current === 'preview') return
     const editor = textareaRef.current
@@ -817,6 +898,7 @@ export function MarkdownEditor({
     }
     return renderMarkdownBlocks(value, {
       highlightCode,
+      renderCodeBlock,
       onToggleTask: isEditable ? handleToggleTask : undefined,
       readOnly: !isEditable,
       unstyled,
@@ -828,6 +910,7 @@ export function MarkdownEditor({
     renderPreview,
     value,
     highlightCode,
+    renderCodeBlock,
     isEditable,
     handleToggleTask,
     unstyled,
@@ -865,173 +948,183 @@ export function MarkdownEditor({
           aria-label={labels.toolbarLabel}
           className={cx(!unstyled && 'kumi-md-toolbar', classNames?.toolbar) || undefined}
         >
-          <div
-            className={
-              cx(!unstyled && 'kumi-md-toolbar-start', classNames?.toolbarActions) || undefined
-            }
-          >
-            {toolbarStart}
+          {toolbarStart || showFormattingButtons ? (
+            <div
+              className={
+                cx(!unstyled && 'kumi-md-toolbar-start', classNames?.toolbarActions) || undefined
+              }
+            >
+              {toolbarStart}
 
-            <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
-              <IconButtonAdapter
-                label={labels.heading1}
-                icon={<Heading1 size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleHeading(1)}
-              />
-              <IconButtonAdapter
-                label={labels.heading2}
-                icon={<Heading2 size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleHeading(2)}
-              />
-              <IconButtonAdapter
-                label={labels.heading3}
-                icon={<Heading3 size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleHeading(3)}
-              />
+              {showFormattingButtons ? (
+                <>
+                  <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
+                    <IconButtonAdapter
+                      label={labels.heading1}
+                      icon={<Heading1 size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleHeading(1)}
+                    />
+                    <IconButtonAdapter
+                      label={labels.heading2}
+                      icon={<Heading2 size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleHeading(2)}
+                    />
+                    <IconButtonAdapter
+                      label={labels.heading3}
+                      icon={<Heading3 size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleHeading(3)}
+                    />
+                  </div>
+
+                  <span
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
+                  />
+
+                  <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
+                    <IconButtonAdapter
+                      label={labels.bold}
+                      icon={<Bold size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => wrapSelection('**', '**', 'bold text')}
+                    />
+                    <IconButtonAdapter
+                      label={labels.italic}
+                      icon={<Italic size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => wrapSelection('*', '*', 'italic text')}
+                    />
+                    <IconButtonAdapter
+                      label={labels.strikethrough}
+                      icon={<Strikethrough size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => wrapSelection('~~', '~~', 'strikethrough')}
+                    />
+                    <IconButtonAdapter
+                      label={labels.inlineCode}
+                      icon={<Code size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => wrapSelection('`', '`', 'code')}
+                    />
+                  </div>
+
+                  <span
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
+                  />
+
+                  <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
+                    <IconButtonAdapter
+                      label={labels.codeBlock}
+                      icon={<SquareCode size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={insertCodeBlock}
+                    />
+                    <IconButtonAdapter
+                      label={labels.blockquote}
+                      icon={<Quote size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleLinePrefix('> ')}
+                    />
+                    <IconButtonAdapter
+                      label={labels.bulletList}
+                      icon={<List size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleLinePrefix('- ')}
+                    />
+                    <IconButtonAdapter
+                      label={labels.orderedList}
+                      icon={<ListOrdered size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={toggleOrderedList}
+                    />
+                    <IconButtonAdapter
+                      label={labels.checklist}
+                      icon={<ListChecks size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => toggleLinePrefix('- [ ] ')}
+                    />
+                  </div>
+
+                  <span
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
+                  />
+
+                  <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
+                    <IconButtonAdapter
+                      label={labels.link}
+                      icon={<Link2 size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={insertLink}
+                    />
+                    <IconButtonAdapter
+                      label={labels.table}
+                      icon={<Table2 size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() =>
+                        insertBlockSnippet(
+                          '| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |'
+                        )
+                      }
+                    />
+                    <IconButtonAdapter
+                      label={labels.divider}
+                      icon={<Minus size={14} aria-hidden="true" />}
+                      disabled={!canFormat}
+                      unstyled={unstyled}
+                      onMouseDown={preventToolbarMouseDown}
+                      onClick={() => insertBlockSnippet('---')}
+                    />
+                  </div>
+                </>
+              ) : null}
             </div>
-
-            <span
-              aria-hidden="true"
-              className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
-            />
-
-            <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
-              <IconButtonAdapter
-                label={labels.bold}
-                icon={<Bold size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => wrapSelection('**', '**', 'bold text')}
-              />
-              <IconButtonAdapter
-                label={labels.italic}
-                icon={<Italic size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => wrapSelection('*', '*', 'italic text')}
-              />
-              <IconButtonAdapter
-                label={labels.strikethrough}
-                icon={<Strikethrough size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => wrapSelection('~~', '~~', 'strikethrough')}
-              />
-              <IconButtonAdapter
-                label={labels.inlineCode}
-                icon={<Code size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => wrapSelection('`', '`', 'code')}
-              />
-            </div>
-
-            <span
-              aria-hidden="true"
-              className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
-            />
-
-            <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
-              <IconButtonAdapter
-                label={labels.codeBlock}
-                icon={<SquareCode size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={insertCodeBlock}
-              />
-              <IconButtonAdapter
-                label={labels.blockquote}
-                icon={<Quote size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleLinePrefix('> ')}
-              />
-              <IconButtonAdapter
-                label={labels.bulletList}
-                icon={<List size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleLinePrefix('- ')}
-              />
-              <IconButtonAdapter
-                label={labels.orderedList}
-                icon={<ListOrdered size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={toggleOrderedList}
-              />
-              <IconButtonAdapter
-                label={labels.checklist}
-                icon={<ListChecks size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => toggleLinePrefix('- [ ] ')}
-              />
-            </div>
-
-            <span
-              aria-hidden="true"
-              className={cx(!unstyled && 'kumi-md-toolbar-divider') || undefined}
-            />
-
-            <div className={cx(!unstyled && 'kumi-md-toolbar-group') || undefined}>
-              <IconButtonAdapter
-                label={labels.link}
-                icon={<Link2 size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={insertLink}
-              />
-              <IconButtonAdapter
-                label={labels.table}
-                icon={<Table2 size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() =>
-                  insertBlockSnippet('| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |')
-                }
-              />
-              <IconButtonAdapter
-                label={labels.divider}
-                icon={<Minus size={14} aria-hidden="true" />}
-                disabled={!canFormat}
-                unstyled={unstyled}
-                onMouseDown={preventToolbarMouseDown}
-                onClick={() => insertBlockSnippet('---')}
-              />
-            </div>
-          </div>
+          ) : null}
 
           <div className={cx(!unstyled && 'kumi-md-toolbar-end') || undefined}>
-            <IconButtonAdapter
-              label={labels.toggleOutline}
-              icon={<ListTree size={14} aria-hidden="true" />}
-              active={showOutline}
-              aria-pressed={showOutline}
-              disabled={disabled}
-              unstyled={unstyled}
-              onClick={() => setShowOutline(!showOutline)}
-            />
+            {showOutlineToggle ? (
+              <IconButtonAdapter
+                label={labels.toggleOutline}
+                icon={<ListTree size={14} aria-hidden="true" />}
+                active={showOutline}
+                aria-pressed={showOutline}
+                disabled={disabled}
+                unstyled={unstyled}
+                onClick={() => setShowOutline(!showOutline)}
+              />
+            ) : null}
 
             <div
               role="radiogroup"
@@ -1113,7 +1206,7 @@ export function MarkdownEditor({
               }}
               readOnly={readOnly}
               disabled={disabled}
-              spellCheck={false}
+              spellCheck={spellCheck}
               placeholder={placeholder ?? labels.placeholder}
               aria-label={labels.editorInputLabel}
               aria-controls={slashMenuOpen ? slashListboxId : undefined}
