@@ -28,8 +28,18 @@ import {
   Undo2
 } from 'lucide-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react'
+import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
+import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { NoteEditorView } from '../NoteEditorView.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
@@ -156,7 +166,18 @@ function findItemByFileId(
   return null
 }
 
+interface StoredCodeFile {
+  readonly id: string
+  readonly ownerId: string
+  readonly path: string
+  readonly name: string
+  readonly language: string
+  readonly content: string
+  readonly updatedAt: string
+}
+
 export function IdeStudioApp(): ReactNode {
+  const { user } = useWorkspaceAuth()
   const { settings } = useStudioSettings()
   const {
     files,
@@ -178,6 +199,43 @@ export function IdeStudioApp(): ReactNode {
   const [renamedLabels, setRenamedLabels] = useState<Readonly<Record<string, string>>>({})
   const paneCounterRef = useRef(1)
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
+
+  useEffect(() => {
+    if (!user) return
+    return subscribeOwnedCollection<StoredCodeFile>(
+      'code_files',
+      user.uid,
+      (items) => {
+        for (const item of items) {
+          if (filesById.has(item.id) && typeof item.content === 'string') {
+            onSaveNote(item.id, item.content)
+          }
+        }
+      },
+      () => {
+        // Why: subscribeOwnedCollection logs structured errors; local workspace remains interactive.
+      }
+    )
+  }, [filesById, onSaveNote, user])
+
+  const handleSaveCodeFile = useCallback(
+    (fileId: string, content: string) => {
+      onSaveNote(fileId, content)
+      if (!user) return
+      const file = filesById.get(fileId)
+      if (!file) return
+      void writeOwnedDocument('code_files', fileId, user.uid, {
+        path: `${file.folder}/${file.name}`,
+        name: file.name,
+        language: file.extension || 'md',
+        content,
+        updatedAt: new Date().toISOString()
+      }).catch(() => {
+        // Why: writeOwnedDocument logs structured Firestore errors.
+      })
+    },
+    [filesById, onSaveNote, user]
+  )
 
   const [controller, setController] = useState(() =>
     createPanelController<IdePanelMap>({
@@ -327,12 +385,10 @@ export function IdeStudioApp(): ReactNode {
   }, [])
 
   return (
-    <div
-      className={`h-full w-full overflow-hidden ${settings.silkBackdrop ? 'kumi-silk-workbench' : ''}`}
-    >
+    <div className="h-full w-full overflow-hidden">
       <SidebarWorkbench
         surface={settings.workbenchSurface}
-        className="h-full"
+        className={`h-full ${settings.silkBackdrop ? 'kumi-silk-workbench' : ''}`}
         rail={
           <WorkbenchRail
             items={railItems}
@@ -543,7 +599,7 @@ export function IdeStudioApp(): ReactNode {
           </WorkbenchSidebar>
         }
       >
-        <WorkbenchCanvas className="flex flex-col overflow-hidden bg-kumi-surface">
+        <WorkbenchCanvas className="flex flex-col overflow-hidden">
           {/* Sleek IDE Editor Toolbar */}
           <div className="flex h-9 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -640,6 +696,7 @@ export function IdeStudioApp(): ReactNode {
               >
                 <Terminal size={13} />
               </button>
+              <AccountStatusButton />
             </div>
           </div>
 
@@ -703,7 +760,7 @@ export function IdeStudioApp(): ReactNode {
                         draftContent={draft}
                         isStarred={starredIds.has(file.id)}
                         onDraftChange={onDraftChange}
-                        onSave={onSaveNote}
+                        onSave={handleSaveCodeFile}
                         onDirtyChange={() => {}}
                         onToggleStar={onToggleStar}
                         onOpenResource={openExtractedResource}

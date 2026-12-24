@@ -1,20 +1,31 @@
-// Structured right-side Node Configuration & Single-Step Last Run panel opening immediately on node click.
+// Structured right-side Workflow Node Configuration & Single-Step Last Run panel built entirely on @jeryfan/kumi/canvas high-order configuration components (zero native select/checkbox/range).
 import {
+  WorkflowConditionBuilder,
+  WorkflowKeyValueEditor,
+  WorkflowModelPicker,
+  WorkflowNodeDrawer,
+  WorkflowOptionSelect,
+  WorkflowParameterSlider,
+  WorkflowPromptEditor,
   WorkflowRunPanel,
+  WorkflowSection,
+  WorkflowSegmentedControl,
+  WorkflowToggleRow,
+  WorkflowVariableSelect,
   type CanvasNode,
+  type WorkflowModelOption,
+  type WorkflowOptionItem,
   type WorkflowRunInputField,
   type WorkflowRunRecord,
   type WorkflowVariableGroup,
   type WorkflowVariableValueType
 } from '@jeryfan/kumi/canvas'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
-import { Braces, ChevronDown, Play, Plus, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, Code2, Copy, Database, Globe, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { BLOCK_ACCENT_COLORS, getBlockIcon, getWorkflowNodeOutputsSchema } from './nodeRegistry.js'
-import { useDismissibleLayer } from './StudioOverlays.js'
 import {
   AVAILABLE_DATASETS,
-  AVAILABLE_MODELS,
   CONDITION_OPERATORS,
   type AggregatorNodeData,
   type ClassifierNodeData,
@@ -22,11 +33,10 @@ import {
   type ConditionOperator,
   type EndNodeData,
   type HttpNodeData,
-  type IfElseCase,
   type IfElseNodeData,
   type KnowledgeNodeData,
+  type LlmErrorStrategy,
   type LlmNodeData,
-  type LlmPromptMessage,
   type StartFieldType,
   type StartNodeData,
   type TemplateNodeData
@@ -49,14 +59,90 @@ export interface NodeConfigPanelProps {
   readonly onClose: () => void
 }
 
+const STUDIO_MODELS: readonly WorkflowModelOption[] = [
+  { id: 'claude-sonnet-4', label: 'Claude Sonnet 4', provider: 'Anthropic', contextWindow: '200K' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'Google', contextWindow: '1M' },
+  { id: 'gpt-4.1', label: 'GPT-4.1', provider: 'OpenAI', contextWindow: '128K' },
+  { id: 'deepseek-r1', label: 'DeepSeek R1', provider: 'DeepSeek', contextWindow: '128K' }
+]
+
+const START_FIELD_TYPE_OPTIONS: readonly WorkflowOptionItem[] = [
+  { value: 'text', label: 'Short text', badge: 'STR' },
+  { value: 'paragraph', label: 'Paragraph', badge: 'TXT' },
+  { value: 'number', label: 'Number', badge: 'NUM' },
+  { value: 'select', label: 'Select', badge: 'ENUM' },
+  { value: 'boolean', label: 'Boolean', badge: 'BOOL' }
+]
+
+const VALUE_TYPE_OPTIONS: readonly WorkflowOptionItem[] = [
+  { value: 'string', label: 'String' },
+  { value: 'number', label: 'Number' },
+  { value: 'boolean', label: 'Boolean' },
+  { value: 'object', label: 'Object' },
+  { value: 'array', label: 'Array' }
+]
+
+const ERROR_STRATEGY_OPTIONS: readonly WorkflowOptionItem[] = [
+  { value: 'none', label: 'Fail immediately', description: 'Stop execution on unhandled error' },
+  {
+    value: 'default-value',
+    label: 'Return default value',
+    description: 'Fallback to configured payload'
+  },
+  { value: 'fail-branch', label: 'Route fail branch', description: 'Continue along error edge' }
+]
+
+const HTTP_METHOD_OPTIONS: readonly WorkflowOptionItem[] = [
+  { value: 'GET', label: 'GET', badge: 'READ' },
+  { value: 'POST', label: 'POST', badge: 'WRITE' },
+  { value: 'PUT', label: 'PUT', badge: 'UPDATE' },
+  { value: 'PATCH', label: 'PATCH', badge: 'PATCH' },
+  { value: 'DELETE', label: 'DELETE', badge: 'DEL' }
+]
+
+const HTTP_AUTH_OPTIONS: readonly WorkflowOptionItem[] = [
+  { value: 'none', label: 'No authentication' },
+  { value: 'bearer', label: 'Bearer Token', badge: 'AUTH' },
+  { value: 'api-key', label: 'API Key Header', badge: 'KEY' }
+]
+
 function makeUid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
 }
 
 function resolveBlockAccent(nodeType: string): string {
-  const entries = Object.entries(BLOCK_ACCENT_COLORS)
-  const found = entries.find(([key]) => key === nodeType)
+  const found = Object.entries(BLOCK_ACCENT_COLORS).find(([key]) => key === nodeType)
   return found ? found[1] : '#2970FF'
+}
+
+function isConditionOperator(value: string): value is ConditionOperator {
+  return CONDITION_OPERATORS.some((op) => op.value === value)
+}
+
+function isStartFieldType(value: string): value is StartFieldType {
+  return (
+    value === 'text' ||
+    value === 'paragraph' ||
+    value === 'number' ||
+    value === 'select' ||
+    value === 'boolean'
+  )
+}
+
+function isValueType(value: string): value is WorkflowVariableValueType {
+  return (
+    value === 'string' ||
+    value === 'number' ||
+    value === 'boolean' ||
+    value === 'object' ||
+    value === 'array' ||
+    value === 'file' ||
+    value === 'any'
+  )
+}
+
+function isErrorStrategy(value: string): value is LlmErrorStrategy {
+  return value === 'none' || value === 'default-value' || value === 'fail-branch'
 }
 
 function renderJsonPayload(payload: unknown): ReactNode {
@@ -84,360 +170,32 @@ function SelectOptionsInput({
   readonly options: readonly string[]
   readonly onCommit: (next: readonly string[]) => void
 }): ReactNode {
-  const serialized = options.join(', ')
-  const [draft, setDraft] = useState(serialized)
-  const focusedRef = useRef(false)
+  const joined = options.join(', ')
+  const [draft, setDraft] = useState(joined)
 
   useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(serialized)
-    }
-  }, [serialized])
-
-  const commitDraft = (raw: string) => {
-    const parsed = raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    onCommit(parsed)
-    setDraft(parsed.join(', '))
-  }
+    setDraft(joined)
+  }, [joined])
 
   return (
     <input
       type="text"
       value={draft}
-      placeholder="Options (comma-separated)"
-      onFocus={() => {
-        focusedRef.current = true
+      placeholder="en, zh-CN, ja"
+      aria-label="Select choices (comma-separated)"
+      onChange={(event) => {
+        const next = event.target.value
+        setDraft(next)
+        onCommit(
+          next
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
       }}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        focusedRef.current = false
-        commitDraft(draft)
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          commitDraft(draft)
-        }
-      }}
-      className="h-6.5 w-full rounded border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
+      onBlur={() => setDraft(options.join(', '))}
+      className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] focus:border-kumi-ring/65 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
     />
-  )
-}
-
-function ClampedNumberInput({
-  value,
-  min,
-  max,
-  step = 1,
-  fallback,
-  ariaLabel,
-  className,
-  onCommit
-}: {
-  readonly value: number
-  readonly min: number
-  readonly max: number
-  readonly step?: number
-  readonly fallback: number
-  readonly ariaLabel?: string
-  readonly className: string
-  readonly onCommit: (next: number) => void
-}): ReactNode {
-  const [draft, setDraft] = useState(String(value))
-  const focusedRef = useRef(false)
-
-  useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(String(value))
-    }
-  }, [value])
-
-  const commit = (raw: string) => {
-    const parsed = Number(raw.trim())
-    const next = Number.isFinite(parsed)
-      ? Math.min(max, Math.max(min, Math.round(parsed)))
-      : fallback
-    onCommit(next)
-    setDraft(String(next))
-  }
-
-  return (
-    <input
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={draft}
-      aria-label={ariaLabel}
-      onFocus={() => {
-        focusedRef.current = true
-      }}
-      onChange={(e) => {
-        const nextRaw = e.target.value
-        setDraft(nextRaw)
-        const parsed = Number(nextRaw.trim())
-        if (nextRaw.trim() !== '' && Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-          onCommit(Math.round(parsed))
-        }
-      }}
-      onBlur={() => {
-        focusedRef.current = false
-        commit(draft)
-      }}
-      className={className}
-    />
-  )
-}
-
-function VarSelectField({
-  value,
-  groups,
-  placeholder = 'Select variable…',
-  onChange
-}: {
-  readonly value: string
-  readonly groups: readonly WorkflowVariableGroup[]
-  readonly placeholder?: string
-  readonly onChange: (nextKey: string) => void
-}): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  useDismissibleLayer(containerRef, open, () => setOpen(false))
-
-  const allVars = groups.flatMap((g) => g.variables.map((v) => ({ group: g.title, v })))
-  const selected = allVars.find((entry) => entry.v.key === value)
-  const filteredGroups = groups
-    .map((g) => ({
-      ...g,
-      variables: g.variables.filter((v) => {
-        if (!query.trim()) return true
-        const q = query.trim().toLowerCase()
-        return `${g.title} ${v.name} ${v.key} ${v.type}`.toLowerCase().includes(q)
-      })
-    }))
-    .filter((g) => g.variables.length > 0)
-
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex h-7.5 w-full items-center justify-between gap-1.5 rounded-md border border-kumi-border bg-kumi-surface px-2 text-left text-[11.5px] transition-colors hover:border-kumi-border-strong"
-      >
-        {selected ? (
-          <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[11px]">
-            <Braces size={11} className="shrink-0 text-kumi-ring" />
-            <span className="truncate text-kumi-fg-muted">{selected.group} /</span>
-            <span className="truncate font-semibold text-kumi-ring">{selected.v.name}</span>
-          </span>
-        ) : value ? (
-          <span className="truncate font-mono text-[11px] text-kumi-danger">{value}</span>
-        ) : (
-          <span className="truncate text-kumi-fg-muted">{placeholder}</span>
-        )}
-        <ChevronDown size={12} className="shrink-0 text-kumi-fg-muted" />
-      </button>
-
-      {open ? (
-        <div className="absolute left-0 right-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-kumi-border bg-kumi-surface shadow-lg">
-          <div className="border-b border-kumi-border p-1.5">
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search variables…"
-              className="h-6.5 w-full rounded border border-kumi-border bg-kumi-surface-subtle px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
-            />
-          </div>
-          <div className="max-h-48 overflow-y-auto p-1">
-            {value ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange('')
-                  setOpen(false)
-                }}
-                className="mb-1 flex w-full items-center justify-between rounded px-2 py-1 text-[11px] text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
-              >
-                <span>Clear selection</span>
-                <X size={11} />
-              </button>
-            ) : null}
-            {filteredGroups.length === 0 ? (
-              <div className="px-2 py-3 text-center text-[11px] text-kumi-fg-muted">
-                No reachable variables
-              </div>
-            ) : (
-              filteredGroups.map((group) => (
-                <div key={group.id} className="mb-1 last:mb-0">
-                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
-                    {group.title}
-                  </div>
-                  {group.variables.map((v) => (
-                    <button
-                      key={v.key}
-                      type="button"
-                      onClick={() => {
-                        onChange(v.key)
-                        setOpen(false)
-                        setQuery('')
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] transition-colors ${
-                        v.key === value
-                          ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
-                          : 'text-kumi-fg hover:bg-kumi-surface-hover'
-                      }`}
-                    >
-                      <span className="inline-flex min-w-0 items-center gap-1 font-mono">
-                        <Braces size={10.5} className="shrink-0 text-kumi-ring" />
-                        <span className="truncate">{v.name}</span>
-                      </span>
-                      <span className="shrink-0 font-mono text-[9.5px] uppercase text-kumi-fg-muted">
-                        {v.type}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function PromptVariableTextarea({
-  value,
-  rows = 3,
-  placeholder,
-  groups,
-  onChange
-}: {
-  readonly value: string
-  readonly rows?: number
-  readonly placeholder?: string
-  readonly groups: readonly WorkflowVariableGroup[]
-  readonly onChange: (next: string) => void
-}): ReactNode {
-  const ref = useRef<HTMLTextAreaElement | null>(null)
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  useDismissibleLayer(containerRef, pickerOpen, () => setPickerOpen(false))
-
-  const insertVar = (key: string) => {
-    const el = ref.current
-    const token = `{{${key}}}`
-    if (el) {
-      const start = el.selectionStart ?? value.length
-      const end = el.selectionEnd ?? value.length
-      const prevChar = start > 0 ? value[start - 1] : ''
-      const replaceStart = prevChar === '/' || prevChar === '{' ? start - 1 : start
-      const next = `${value.slice(0, replaceStart)}${token}${value.slice(end)}`
-      onChange(next)
-      setPickerOpen(false)
-      window.requestAnimationFrame(() => {
-        el.focus()
-        const pos = replaceStart + token.length
-        el.setSelectionRange(pos, pos)
-      })
-      return
-    }
-    onChange(value ? `${value} ${token}` : token)
-    setPickerOpen(false)
-  }
-
-  return (
-    <div ref={containerRef} className="relative space-y-1">
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          aria-expanded={pickerOpen}
-          onClick={() => setPickerOpen((prev) => !prev)}
-          className="inline-flex h-5.5 items-center gap-1 rounded border border-kumi-border bg-kumi-surface px-1.5 text-[10.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
-        >
-          <Braces size={10.5} className="text-kumi-ring" />
-          <span>Insert var</span>
-        </button>
-        <span className="font-mono text-[10px] text-kumi-fg-muted">
-          Type / or {'{'} · {value.length} chars
-        </span>
-      </div>
-
-      {pickerOpen ? (
-        <div className="absolute left-0 right-0 top-6 z-40 max-h-44 overflow-y-auto rounded-lg border border-kumi-border bg-kumi-surface p-1 shadow-lg">
-          {groups.every((g) => g.variables.length === 0) ? (
-            <div className="p-2 text-center text-[11px] text-kumi-fg-muted">
-              No reachable variables
-            </div>
-          ) : (
-            groups.map((group) =>
-              group.variables.length > 0 ? (
-                <div key={group.id} className="mb-1 last:mb-0">
-                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
-                    {group.title}
-                  </div>
-                  {group.variables.map((v) => (
-                    <button
-                      key={v.key}
-                      type="button"
-                      onClick={() => insertVar(v.key)}
-                      className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[11px] text-kumi-fg hover:bg-kumi-surface-hover"
-                    >
-                      <span className="truncate">{v.name}</span>
-                      <span className="text-[9.5px] uppercase text-kumi-fg-muted">{v.type}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null
-            )
-          )}
-        </div>
-      ) : null}
-
-      <textarea
-        ref={ref}
-        rows={rows}
-        value={value}
-        placeholder={placeholder}
-        spellCheck={false}
-        onChange={(event) => {
-          const next = event.target.value
-          onChange(next)
-          const caret = event.target.selectionStart ?? next.length
-          if (next.length === value.length + 1 && caret > 0) {
-            const ch = next[caret - 1]
-            const before = caret >= 2 ? next[caret - 2] : ''
-            if ((ch === '/' || ch === '{') && (before === '' || /\s/.test(before))) {
-              setPickerOpen(true)
-            }
-          }
-        }}
-        className="w-full rounded-md border border-kumi-border bg-kumi-surface-subtle px-2 py-1.5 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring focus:bg-kumi-surface"
-      />
-    </div>
-  )
-}
-
-function SectionHeading({
-  title,
-  extra
-}: {
-  readonly title: string
-  readonly extra?: ReactNode
-}): ReactNode {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
-        {title}
-      </span>
-      {extra}
-    </div>
   )
 }
 
@@ -457,1485 +215,1037 @@ export function NodeConfigPanel({
   onFocusNode,
   onClose
 }: NodeConfigPanelProps): ReactNode {
-  const accentColor = node.accentColor ?? resolveBlockAccent(node.type)
-  const outputSchemas = getWorkflowNodeOutputsSchema(node)
+  const outputs = getWorkflowNodeOutputsSchema(node)
+  const accentColor = resolveBlockAccent(node.type)
+  const icon = getBlockIcon(node.type)
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-kumi-surface text-kumi-fg">
-      {/* Node Panel Header: Colored Icon + Inline Editable Title + Run + Close */}
-      <div className="flex-shrink-0 border-b border-kumi-border px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <span
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-white shadow-2xs"
-            style={{ backgroundColor: accentColor }}
-            aria-hidden="true"
-          >
-            {getBlockIcon(node.type, 13)}
-          </span>
-          <input
-            type="text"
-            value={node.title}
-            aria-label="Node title"
-            onChange={(event) => onUpdateTitle(event.target.value)}
-            className="min-w-0 flex-1 rounded px-1.5 py-0.5 text-[13px] font-semibold text-kumi-fg outline-none hover:bg-kumi-surface-hover focus:bg-kumi-surface-subtle focus:ring-1 focus:ring-kumi-ring"
-          />
-          <button
-            type="button"
-            aria-label={`Run ${node.title}`}
-            title="Run this step"
-            onClick={() => onRunStep()}
-            className="inline-flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:bg-kumi-ring/10 hover:text-kumi-ring"
-          >
-            <Play size={11.5} fill="currentColor" />
-          </button>
-          <button
-            type="button"
-            aria-label="Close node editor"
-            onClick={onClose}
-            className="inline-flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-          >
-            <X size={13.5} />
-          </button>
-        </div>
-
-        {/* Inline Editable Description */}
-        <input
-          type="text"
-          value={node.description ?? ''}
-          placeholder="Add description…"
-          aria-label="Node description"
-          onChange={(event) => onUpdateDescription(event.target.value)}
-          className="mt-1.5 w-full rounded px-1.5 py-0.5 text-[11.5px] text-kumi-fg-muted placeholder:text-kumi-fg-muted/60 outline-none hover:bg-kumi-surface-hover focus:bg-kumi-surface-subtle focus:text-kumi-fg"
+    <WorkflowNodeDrawer
+      title={node.title}
+      onTitleChange={onUpdateTitle}
+      description={node.description ?? ''}
+      onDescriptionChange={onUpdateDescription}
+      icon={icon}
+      accentColor={accentColor}
+      onRunStep={() => {
+        onActiveTabChange('last-run')
+        onRunStep()
+      }}
+      onClose={onClose}
+      tabs={[
+        { id: 'settings', label: 'Settings' },
+        { id: 'last-run', label: 'Last Run' }
+      ]}
+      activeTab={activeTab}
+      onTabChange={(nextTab) => {
+        if (nextTab === 'settings' || nextTab === 'last-run') {
+          onActiveTabChange(nextTab)
+        }
+      }}
+      outputs={activeTab === 'settings' ? outputs : undefined}
+    >
+      {activeTab === 'last-run' ? (
+        <WorkflowRunPanel
+          key={node.id}
+          mode="single-step"
+          targetNode={{ id: node.id, title: node.title }}
+          inputFields={singleStepInputFields}
+          run={lastRun}
+          onRun={(inputs) => onRunStep(inputs)}
+          onStop={onStopStep}
+          onClearRun={onClearLastRun}
+          onFocusNode={onFocusNode}
+          renderPayload={renderJsonPayload}
+          className="h-full border-0"
         />
-
-        {/* Settings | Last Run Switcher */}
-        <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-kumi-border bg-kumi-surface-subtle p-0.5">
-          {(['settings', 'last-run'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              aria-pressed={activeTab === tab}
-              onClick={() => onActiveTabChange(tab)}
-              className={`inline-flex h-6.5 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors ${
-                activeTab === tab
-                  ? 'bg-kumi-surface font-semibold text-kumi-fg shadow-2xs'
-                  : 'text-kumi-fg-muted hover:text-kumi-fg'
-              }`}
-            >
-              <span>{tab === 'settings' ? 'Settings' : 'Last Run'}</span>
-              {tab === 'last-run' && lastRun ? (
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    lastRun.status === 'success'
-                      ? 'bg-kumi-success'
-                      : lastRun.status === 'error'
-                        ? 'bg-kumi-danger'
-                        : 'bg-kumi-ring'
-                  }`}
-                />
-              ) : null}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {activeTab === 'last-run' ? (
-          <WorkflowRunPanel
-            key={node.id}
-            mode="single-step"
-            targetNode={{ id: node.id, title: node.title, icon: node.icon }}
-            inputFields={singleStepInputFields}
-            run={lastRun}
-            onRun={(inputs) => onRunStep(inputs)}
-            onStop={onStopStep}
-            onClearRun={onClearLastRun}
-            onFocusNode={onFocusNode}
-            renderPayload={renderJsonPayload}
-            className="h-full border-0"
-          />
-        ) : (
-          <div className="space-y-4 p-3">
-            {renderNodeSpecificEditor(node, upstreamGroups, onUpdateData)}
-
-            {/* Output Variables Schema Section */}
-            {outputSchemas.length > 0 ? (
-              <div className="space-y-2 border-t border-kumi-border pt-3">
-                <SectionHeading title="Output Variables" />
-                <div className="space-y-1">
-                  {outputSchemas.map((out) => (
-                    <div
-                      key={out.name}
-                      className="flex items-start justify-between gap-2 rounded-md border border-kumi-border bg-kumi-surface-subtle/60 px-2.5 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[11.5px] font-semibold text-kumi-fg">
-                            {out.name}
-                          </span>
-                          <span className="rounded bg-kumi-surface px-1 py-0.5 font-mono text-[9.5px] uppercase text-kumi-fg-muted">
-                            {out.type}
-                          </span>
-                        </div>
-                        {out.description ? (
-                          <div className="mt-0.5 text-[10.5px] text-kumi-fg-muted">
-                            {out.description}
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </div>
-    </div>
+      ) : (
+        <NodeSettingsBody node={node} upstreamGroups={upstreamGroups} onUpdateData={onUpdateData} />
+      )}
+    </WorkflowNodeDrawer>
   )
 }
 
-function renderNodeSpecificEditor(
-  node: CanvasNode,
-  upstreamGroups: readonly WorkflowVariableGroup[],
-  onUpdateData: (nextData: unknown) => void
-): ReactNode {
+function NodeSettingsBody({
+  node,
+  upstreamGroups,
+  onUpdateData
+}: {
+  readonly node: CanvasNode
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdateData: (nextData: unknown) => void
+}): ReactNode {
   switch (node.type) {
-    case 'start': {
-      // Why: Registry guarantees start nodes hold StartNodeData.
-      const data = node.data as StartNodeData
-      const fields = data.fields ?? []
+    case 'start':
+      // Why: Registry guarantees start nodes store StartNodeData.
+      return <StartSettings data={node.data as StartNodeData} onUpdate={onUpdateData} />
+    case 'knowledge':
+      // Why: Registry guarantees knowledge nodes store KnowledgeNodeData.
       return (
-        <div className="space-y-2.5">
-          <SectionHeading
-            title="Input Fields"
-            extra={
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateData({
-                    ...data,
-                    fields: [
-                      ...fields,
-                      {
-                        id: makeUid('field'),
-                        name: `input_${fields.length + 1}`,
-                        label: `Input ${fields.length + 1}`,
-                        type: 'text' satisfies StartFieldType,
-                        required: false,
-                        defaultValue: ''
-                      }
-                    ]
+        <KnowledgeSettings
+          data={node.data as KnowledgeNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'classifier':
+      // Why: Registry guarantees classifier nodes store ClassifierNodeData.
+      return (
+        <ClassifierSettings
+          data={node.data as ClassifierNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'if-else':
+      // Why: Registry guarantees if-else nodes store IfElseNodeData.
+      return (
+        <IfElseSettings
+          data={node.data as IfElseNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'llm':
+      // Why: Registry guarantees llm nodes store LlmNodeData.
+      return (
+        <LlmSettings
+          data={node.data as LlmNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'code':
+      // Why: Registry guarantees code nodes store CodeNodeData.
+      return (
+        <CodeSettings
+          data={node.data as CodeNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'template':
+      // Why: Registry guarantees template nodes store TemplateNodeData.
+      return (
+        <TemplateSettings
+          data={node.data as TemplateNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'aggregator':
+      // Why: Registry guarantees aggregator nodes store AggregatorNodeData.
+      return (
+        <AggregatorSettings
+          data={node.data as AggregatorNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'http':
+      // Why: Registry guarantees http nodes store HttpNodeData.
+      return (
+        <HttpSettings
+          data={node.data as HttpNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    case 'end':
+      // Why: Registry guarantees end nodes store EndNodeData.
+      return (
+        <EndSettings
+          data={node.data as EndNodeData}
+          upstreamGroups={upstreamGroups}
+          onUpdate={onUpdateData}
+        />
+      )
+    default:
+      return (
+        <p className="text-xs text-kumi-fg-muted">
+          No additional settings required for this node type.
+        </p>
+      )
+  }
+}
+
+function StartSettings({
+  data,
+  onUpdate
+}: {
+  readonly data: StartNodeData
+  readonly onUpdate: (next: StartNodeData) => void
+}): ReactNode {
+  const fields = data.fields ?? []
+
+  const addField = () => {
+    const idx = fields.length + 1
+    onUpdate({
+      fields: [
+        ...fields,
+        {
+          id: makeUid('field'),
+          name: `input_${idx}`,
+          label: `Input ${idx}`,
+          type: 'text',
+          required: false,
+          defaultValue: ''
+        }
+      ]
+    })
+  }
+
+  return (
+    <WorkflowSection
+      title="Input Fields"
+      badge={fields.length}
+      hint="Fields accepted when triggering this workflow."
+      action={
+        <button
+          type="button"
+          onClick={addField}
+          className="inline-flex h-6 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
+        >
+          <Plus size={11.5} aria-hidden="true" />
+          <span>Add field</span>
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-2.5">
+        {fields.map((field) => (
+          <div
+            key={field.id}
+            className="flex flex-col gap-2 rounded-[9px] border border-kumi-border/85 bg-kumi-surface-subtle/45 p-2.5"
+          >
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={field.name}
+                aria-label="Variable key"
+                placeholder="variable_key"
+                onChange={(event) =>
+                  onUpdate({
+                    fields: fields.map((f) =>
+                      f.id === field.id
+                        ? { ...f, name: event.target.value.replace(/[^a-zA-Z0-9_]/g, '_') }
+                        : f
+                    )
                   })
                 }
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover"
-              >
-                <Plus size={11.5} />
-                <span>Add Field</span>
-              </button>
-            }
-          />
-          <div className="space-y-2">
-            {fields.map((field, idx) => (
-              <div
-                key={field.id}
-                className="space-y-2 rounded-lg border border-kumi-border bg-kumi-surface-subtle/70 p-2.5"
-              >
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={field.name}
-                    aria-label={`Field ${idx + 1} variable name`}
-                    placeholder="var_name"
-                    spellCheck={false}
-                    onChange={(e) => {
-                      const next = fields.map((f) =>
-                        f.id === field.id ? { ...f, name: e.target.value.replace(/\s+/g, '_') } : f
-                      )
-                      onUpdateData({ ...data, fields: next })
-                    }}
-                    className="h-7 min-w-0 flex-1 rounded border border-kumi-border bg-kumi-surface px-2 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring"
-                  />
-                  <select
-                    value={field.type}
-                    aria-label={`Field ${idx + 1} type`}
-                    onChange={(e) => {
-                      // Why: Option values are constrained strictly to StartFieldType literals.
-                      const nextType = e.target.value as StartFieldType
-                      const next = fields.map((f) =>
+                className="h-7 min-w-0 flex-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+              />
+              <div className="w-28 flex-shrink-0">
+                <WorkflowOptionSelect
+                  value={field.type}
+                  options={START_FIELD_TYPE_OPTIONS}
+                  size="sm"
+                  ariaLabel="Field type"
+                  onValueChange={(next) => {
+                    if (!isStartFieldType(next)) return
+                    onUpdate({
+                      fields: fields.map((f) =>
                         f.id === field.id
                           ? {
                               ...f,
-                              type: nextType,
+                              type: next,
                               options:
-                                nextType === 'select' && !f.options?.length
-                                  ? ['option_a', 'option_b']
+                                next === 'select'
+                                  ? (f.options ?? ['Option A', 'Option B'])
                                   : f.options
                             }
                           : f
                       )
-                      onUpdateData({ ...data, fields: next })
-                    }}
-                    className="h-7 rounded border border-kumi-border bg-kumi-surface px-1.5 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
-                  >
-                    <option value="text">Text</option>
-                    <option value="paragraph">Paragraph</option>
-                    <option value="number">Number</option>
-                    <option value="select">Select</option>
-                    <option value="boolean">Boolean</option>
-                  </select>
-                  <button
-                    type="button"
-                    aria-label={`Delete field ${field.name}`}
-                    onClick={() =>
-                      onUpdateData({
-                        ...data,
-                        fields: fields.filter((f) => f.id !== field.id)
-                      })
-                    }
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <input
-                    type="text"
-                    value={field.label}
-                    placeholder="Display label"
-                    onChange={(e) => {
-                      const next = fields.map((f) =>
-                        f.id === field.id ? { ...f, label: e.target.value } : f
-                      )
-                      onUpdateData({ ...data, fields: next })
-                    }}
-                    className="h-6.5 min-w-0 flex-1 rounded border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
-                  />
-                  <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-kumi-fg-muted">
-                    <input
-                      type="checkbox"
-                      checked={field.required}
-                      onChange={(e) => {
-                        const next = fields.map((f) =>
-                          f.id === field.id ? { ...f, required: e.target.checked } : f
-                        )
-                        onUpdateData({ ...data, fields: next })
-                      }}
-                    />
-                    <span>Required</span>
-                  </label>
-                </div>
-                {field.type === 'select' ? (
-                  <SelectOptionsInput
-                    options={field.options ?? []}
-                    onCommit={(opts) => {
-                      const next = fields.map((f) =>
-                        f.id === field.id ? { ...f, options: opts } : f
-                      )
-                      onUpdateData({ ...data, fields: next })
-                    }}
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </div>
-      )
-    }
-
-    case 'knowledge': {
-      // Why: Registry guarantees knowledge nodes hold KnowledgeNodeData.
-      const data = node.data as KnowledgeNodeData
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-1.5">
-            <SectionHeading title="Query Variable" />
-            <VarSelectField
-              value={data.queryVariable}
-              groups={upstreamGroups}
-              onChange={(nextKey) => onUpdateData({ ...data, queryVariable: nextKey })}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <SectionHeading title="Knowledge Bases" />
-            <div className="space-y-1">
-              {AVAILABLE_DATASETS.map((ds) => {
-                const active = data.datasets.includes(ds.id)
-                return (
-                  <button
-                    key={ds.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      const next = active
-                        ? data.datasets.filter((id) => id !== ds.id)
-                        : [...data.datasets, ds.id]
-                      onUpdateData({ ...data, datasets: next })
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11.5px] transition-colors ${
-                      active
-                        ? 'border-kumi-success/50 bg-kumi-success/10 text-kumi-fg'
-                        : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
-                  >
-                    <span className="truncate font-medium">{ds.label}</span>
-                    <span className="font-mono text-[10px] opacity-75">{ds.chunks} chunks</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-kumi-fg-muted">
-                Top-K ({data.topK})
-              </span>
-              <input
-                type="range"
-                min={1}
-                max={15}
-                step={1}
-                value={data.topK}
-                onChange={(e) => onUpdateData({ ...data, topK: Number(e.target.value) })}
-                className="w-full"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-kumi-fg-muted">
-                Score ≥ {data.scoreThreshold.toFixed(2)}
-              </span>
-              <input
-                type="range"
-                min={0.3}
-                max={0.98}
-                step={0.02}
-                value={data.scoreThreshold}
-                onChange={(e) => onUpdateData({ ...data, scoreThreshold: Number(e.target.value) })}
-                className="w-full"
-              />
-            </label>
-          </div>
-
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-kumi-border bg-kumi-surface-subtle px-2.5 py-2 text-[11.5px]">
-            <span className="font-medium text-kumi-fg">Enable Rerank Model</span>
-            <input
-              type="checkbox"
-              checked={data.rerankEnabled}
-              onChange={(e) => onUpdateData({ ...data, rerankEnabled: e.target.checked })}
-            />
-          </label>
-        </div>
-      )
-    }
-
-    case 'classifier': {
-      // Why: Registry guarantees classifier nodes hold ClassifierNodeData.
-      const data = node.data as ClassifierNodeData
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-1.5">
-            <SectionHeading title="Input Variable" />
-            <VarSelectField
-              value={data.queryVariable}
-              groups={upstreamGroups}
-              onChange={(nextKey) => onUpdateData({ ...data, queryVariable: nextKey })}
-            />
-          </div>
-
-          <label className="block space-y-1.5">
-            <SectionHeading title="Model" />
-            <select
-              value={data.model}
-              onChange={(e) => onUpdateData({ ...data, model: e.target.value })}
-              className="h-8 w-full rounded-md border border-kumi-border bg-kumi-surface px-2 text-[12px] text-kumi-fg outline-none focus:border-kumi-ring"
-            >
-              {AVAILABLE_MODELS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label} ({m.badge})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="space-y-2">
-            <SectionHeading
-              title="Intent Classes"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      classes: [
-                        ...data.classes,
-                        { id: makeUid('cls'), name: `Class ${data.classes.length + 1}` }
-                      ]
                     })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover"
-                >
-                  <Plus size={11.5} />
-                  <span>Add Class</span>
-                </button>
-              }
-            />
-            {data.classes.map((cls, idx) => (
-              <div key={cls.id} className="flex items-center gap-1.5">
-                <span className="w-12 shrink-0 text-[10.5px] font-semibold text-kumi-fg-muted">
-                  Class {idx + 1}
-                </span>
-                <input
-                  type="text"
-                  value={cls.name}
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      classes: data.classes.map((c) =>
-                        c.id === cls.id ? { ...c, name: e.target.value } : c
-                      )
-                    })
-                  }
-                  className="h-7 min-w-0 flex-1 rounded border border-kumi-border bg-kumi-surface px-2 text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring"
+                  }}
                 />
-                {data.classes.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${cls.name}`}
-                    onClick={() =>
-                      onUpdateData({
-                        ...data,
-                        classes: data.classes.filter((c) => c.id !== cls.id)
-                      })
-                    }
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                ) : null}
               </div>
-            ))}
-          </div>
-        </div>
-      )
-    }
-
-    case 'if-else': {
-      // Why: Registry guarantees if-else nodes hold IfElseNodeData.
-      const data = node.data as IfElseNodeData
-      const cases = data.cases ?? []
-      const updateCases = (nextCases: readonly IfElseCase[]) => {
-        onUpdateData({ ...data, cases: nextCases })
-      }
-      return (
-        <div className="space-y-3">
-          {cases.map((caseItem, caseIdx) => (
-            <div
-              key={caseItem.id}
-              className="space-y-2 rounded-lg border border-kumi-border bg-kumi-surface-subtle/60 p-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-kumi-ring/12 px-1.5 py-0.5 text-[10.5px] font-bold text-kumi-ring">
-                    {caseIdx === 0 ? 'IF' : `ELIF ${caseIdx}`}
-                  </span>
-                  {caseItem.conditions.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateCases(
-                          cases.map((c) =>
-                            c.id === caseItem.id
-                              ? {
-                                  ...c,
-                                  logicalOperator: c.logicalOperator === 'and' ? 'or' : 'and'
-                                }
-                              : c
-                          )
-                        )
-                      }
-                      className="rounded border border-kumi-border bg-kumi-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-kumi-fg hover:border-kumi-ring"
-                    >
-                      {caseItem.logicalOperator}
-                    </button>
-                  ) : null}
-                </div>
-                {caseIdx > 0 ? (
-                  <button
-                    type="button"
-                    aria-label={`Remove ELIF ${caseIdx}`}
-                    onClick={() => updateCases(cases.filter((c) => c.id !== caseItem.id))}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                  >
-                    <Trash2 size={11.5} />
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="space-y-2">
-                {caseItem.conditions.map((cond) => {
-                  const isUnary = cond.operator === 'is_empty' || cond.operator === 'is_not_empty'
-                  return (
-                    <div
-                      key={cond.id}
-                      className="space-y-1.5 rounded-md border border-kumi-border bg-kumi-surface p-2"
-                    >
-                      <div className="flex items-center gap-1">
-                        <div className="min-w-0 flex-1">
-                          <VarSelectField
-                            value={cond.variable}
-                            groups={upstreamGroups}
-                            onChange={(nextVar) =>
-                              updateCases(
-                                cases.map((c) =>
-                                  c.id === caseItem.id
-                                    ? {
-                                        ...c,
-                                        conditions: c.conditions.map((item) =>
-                                          item.id === cond.id
-                                            ? { ...item, variable: nextVar }
-                                            : item
-                                        )
-                                      }
-                                    : c
-                                )
-                              )
-                            }
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          aria-label="Remove condition"
-                          onClick={() =>
-                            updateCases(
-                              cases.map((c) =>
-                                c.id === caseItem.id
-                                  ? {
-                                      ...c,
-                                      conditions: c.conditions.filter((item) => item.id !== cond.id)
-                                    }
-                                  : c
-                              )
-                            )
-                          }
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                        >
-                          <Trash2 size={11.5} />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          value={cond.operator}
-                          aria-label="Condition operator"
-                          onChange={(e) => {
-                            // Why: Option values come strictly from CONDITION_OPERATORS entries.
-                            const nextOp = e.target.value as ConditionOperator
-                            updateCases(
-                              cases.map((c) =>
-                                c.id === caseItem.id
-                                  ? {
-                                      ...c,
-                                      conditions: c.conditions.map((item) =>
-                                        item.id === cond.id ? { ...item, operator: nextOp } : item
-                                      )
-                                    }
-                                  : c
-                              )
-                            )
-                          }}
-                          className="h-7 rounded border border-kumi-border bg-kumi-surface-subtle px-1.5 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
-                        >
-                          {CONDITION_OPERATORS.map((op) => (
-                            <option key={op.value} value={op.value}>
-                              {op.label}
-                            </option>
-                          ))}
-                        </select>
-                        {!isUnary ? (
-                          <input
-                            type="text"
-                            value={cond.value}
-                            placeholder="Expected value or {{env.x}}"
-                            onChange={(e) =>
-                              updateCases(
-                                cases.map((c) =>
-                                  c.id === caseItem.id
-                                    ? {
-                                        ...c,
-                                        conditions: c.conditions.map((item) =>
-                                          item.id === cond.id
-                                            ? { ...item, value: e.target.value }
-                                            : item
-                                        )
-                                      }
-                                    : c
-                                )
-                              )
-                            }
-                            className="h-7 min-w-0 flex-1 rounded border border-kumi-border bg-kumi-surface-subtle px-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring"
-                          />
-                        ) : null}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-
               <button
                 type="button"
-                onClick={() =>
-                  updateCases(
-                    cases.map((c) =>
-                      c.id === caseItem.id
-                        ? {
-                            ...c,
-                            conditions: [
-                              ...c.conditions,
-                              {
-                                id: makeUid('cond'),
-                                variable: '',
-                                operator: 'equals',
-                                value: ''
-                              }
-                            ]
-                          }
-                        : c
-                    )
-                  )
-                }
-                className="inline-flex h-6.5 items-center gap-1 rounded-md border border-dashed border-kumi-border-strong px-2 text-[11px] font-medium text-kumi-fg-muted hover:border-kumi-ring hover:text-kumi-fg"
+                aria-label={`Remove ${field.name}`}
+                onClick={() => onUpdate({ fields: fields.filter((f) => f.id !== field.id) })}
+                className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
               >
-                <Plus size={11} />
-                <span>Add Condition</span>
+                <Trash2 size={12} aria-hidden="true" />
               </button>
             </div>
-          ))}
 
-          <button
-            type="button"
-            onClick={() =>
-              updateCases([
-                ...cases,
-                {
-                  id: makeUid('case-elif'),
-                  logicalOperator: 'and',
-                  conditions: [
-                    {
-                      id: makeUid('cond'),
-                      variable: '',
-                      operator: 'equals',
-                      value: ''
-                    }
-                  ]
-                }
-              ])
-            }
-            className="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-dashed border-kumi-border-strong bg-kumi-surface-subtle text-[11.5px] font-semibold text-kumi-fg transition-colors hover:border-kumi-ring hover:bg-kumi-surface-hover"
-          >
-            <Plus size={12.5} />
-            <span>Add ELIF Branch</span>
-          </button>
-
-          <div className="rounded-lg border border-kumi-border bg-kumi-surface-subtle/40 px-2.5 py-2 text-[11px] text-kumi-fg-muted">
-            <span className="font-bold text-kumi-fg">ELSE</span> — Runs when none of the above IF /
-            ELIF conditions match.
-          </div>
-        </div>
-      )
-    }
-
-    case 'llm': {
-      // Why: Registry guarantees llm nodes hold LlmNodeData.
-      const data = node.data as LlmNodeData
-      const messages = data.messages ?? []
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-2">
-            <SectionHeading title="Model & Parameters" />
-            <select
-              value={data.model}
-              onChange={(e) => onUpdateData({ ...data, model: e.target.value })}
-              className="h-8 w-full rounded-md border border-kumi-border bg-kumi-surface px-2 text-[12px] font-medium text-kumi-fg outline-none focus:border-kumi-ring"
-            >
-              {AVAILABLE_MODELS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label} ({m.badge})
-                </option>
-              ))}
-            </select>
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-kumi-border bg-kumi-surface-subtle/60 p-2">
-              <label className="space-y-0.5">
-                <span className="text-[10px] text-kumi-fg-muted">
-                  Temp {data.temperature.toFixed(1)}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={data.temperature}
-                  onChange={(e) => onUpdateData({ ...data, temperature: Number(e.target.value) })}
-                  className="w-full"
-                />
-              </label>
-              <label className="space-y-0.5">
-                <span className="text-[10px] text-kumi-fg-muted">Top-P {data.topP.toFixed(1)}</span>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1}
-                  step={0.1}
-                  value={data.topP}
-                  onChange={(e) => onUpdateData({ ...data, topP: Number(e.target.value) })}
-                  className="w-full"
-                />
-              </label>
-              <label className="space-y-0.5">
-                <span className="text-[10px] text-kumi-fg-muted">Max Tokens</span>
-                <ClampedNumberInput
-                  min={128}
-                  max={8192}
-                  step={128}
-                  fallback={1024}
-                  value={data.maxTokens}
-                  onCommit={(maxTokens) => onUpdateData({ ...data, maxTokens })}
-                  className="h-6 w-full rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px] text-kumi-fg"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <SectionHeading title="Context Variable" />
-            <VarSelectField
-              value={data.contextVariable}
-              groups={upstreamGroups}
-              placeholder="Optional knowledge context…"
-              onChange={(nextVar) => onUpdateData({ ...data, contextVariable: nextVar })}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <SectionHeading
-              title="Prompt Messages"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      messages: [
-                        ...messages,
-                        { id: makeUid('msg'), role: 'user', text: '' } satisfies LlmPromptMessage
-                      ]
-                    })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover"
-                >
-                  <Plus size={11.5} />
-                  <span>Add Message</span>
-                </button>
-              }
-            />
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className="space-y-1.5 rounded-lg border border-kumi-border bg-kumi-surface-subtle/50 p-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <select
-                    value={msg.role}
-                    aria-label="Prompt message role"
-                    onChange={(e) => {
-                      // Why: Option values are constrained strictly to LlmPromptMessage role literals.
-                      const nextRole = e.target.value as LlmPromptMessage['role']
-                      onUpdateData({
-                        ...data,
-                        messages: messages.map((m) =>
-                          m.id === msg.id ? { ...m, role: nextRole } : m
-                        )
-                      })
-                    }}
-                    className="h-6 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px] font-semibold uppercase text-kumi-fg"
-                  >
-                    <option value="system">SYSTEM</option>
-                    <option value="user">USER</option>
-                    <option value="assistant">ASSISTANT</option>
-                  </select>
-                  {messages.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-label="Remove message"
-                      onClick={() =>
-                        onUpdateData({
-                          ...data,
-                          messages: messages.filter((m) => m.id !== msg.id)
-                        })
-                      }
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                    >
-                      <Trash2 size={11.5} />
-                    </button>
-                  ) : null}
-                </div>
-                <PromptVariableTextarea
-                  value={msg.text}
-                  rows={msg.role === 'system' ? 4 : 2}
-                  placeholder="Write prompt instructions or type / to insert variables…"
-                  groups={upstreamGroups}
-                  onChange={(nextText) =>
-                    onUpdateData({
-                      ...data,
-                      messages: messages.map((m) =>
-                        m.id === msg.id ? { ...m, text: nextText } : m
-                      )
-                    })
-                  }
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-2 border-t border-kumi-border pt-3">
-            <SectionHeading title="Reliability & Error Handling" />
-            <div className="flex items-center justify-between rounded-lg border border-kumi-border bg-kumi-surface-subtle px-2.5 py-1.5 text-[11.5px]">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
-                <input
-                  type="checkbox"
-                  checked={data.retryEnabled}
-                  onChange={(e) => onUpdateData({ ...data, retryEnabled: e.target.checked })}
-                />
-                <span>Retry on failure</span>
-              </label>
-              {data.retryEnabled ? (
-                <ClampedNumberInput
-                  min={1}
-                  max={5}
-                  fallback={1}
-                  value={data.maxRetries}
-                  ariaLabel="Max retries"
-                  onCommit={(maxRetries) => onUpdateData({ ...data, maxRetries })}
-                  className="h-6 w-14 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[11px]"
-                />
-              ) : null}
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  { id: 'none', label: 'None' },
-                  { id: 'default-value', label: 'Default' },
-                  { id: 'fail-branch', label: 'Fail Branch' }
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={data.errorStrategy === opt.id}
-                  onClick={() => onUpdateData({ ...data, errorStrategy: opt.id })}
-                  className={`h-7 rounded-md border text-[11px] font-medium transition-colors ${
-                    data.errorStrategy === opt.id
-                      ? 'border-kumi-warning/60 bg-kumi-warning/12 text-kumi-fg'
-                      : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted hover:text-kumi-fg'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            {data.errorStrategy === 'default-value' ? (
+            <div className="grid grid-cols-[1fr_auto] items-center gap-2">
               <input
                 type="text"
-                value={data.defaultOutputText}
-                placeholder="Fallback text on error…"
-                onChange={(e) => onUpdateData({ ...data, defaultOutputText: e.target.value })}
-                className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface-subtle px-2 text-[11.5px] text-kumi-fg"
+                value={field.label}
+                aria-label="Field label"
+                placeholder="Display label"
+                onChange={(event) =>
+                  onUpdate({
+                    fields: fields.map((f) =>
+                      f.id === field.id ? { ...f, label: event.target.value } : f
+                    )
+                  })
+                }
+                className="h-7 min-w-0 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-xs text-kumi-fg outline-none focus:border-kumi-ring/65"
+              />
+              <WorkflowToggleRow
+                label="Required"
+                size="sm"
+                checked={field.required}
+                onCheckedChange={(required) =>
+                  onUpdate({
+                    fields: fields.map((f) => (f.id === field.id ? { ...f, required } : f))
+                  })
+                }
+                className="border-0 bg-transparent px-1 py-0"
+              />
+            </div>
+
+            {field.type === 'select' ? (
+              <SelectOptionsInput
+                options={field.options ?? []}
+                onCommit={(nextOpts) =>
+                  onUpdate({
+                    fields: fields.map((f) => (f.id === field.id ? { ...f, options: nextOpts } : f))
+                  })
+                }
               />
             ) : null}
           </div>
-        </div>
-      )
-    }
+        ))}
+      </div>
+    </WorkflowSection>
+  )
+}
 
-    case 'code': {
-      // Why: Registry guarantees code nodes hold CodeNodeData.
-      const data = node.data as CodeNodeData
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-2">
-            <SectionHeading
-              title="Input Variables"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      inputs: [
-                        ...data.inputs,
-                        { id: makeUid('cin'), name: `arg${data.inputs.length + 1}`, variable: '' }
-                      ]
-                    })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium hover:bg-kumi-surface-hover"
-                >
-                  <Plus size={11} />
-                  <span>Add</span>
-                </button>
-              }
-            />
-            {data.inputs.map((inp) => (
-              <div key={inp.id} className="grid grid-cols-[90px_1fr_26px] items-center gap-1.5">
-                <input
-                  type="text"
-                  value={inp.name}
-                  placeholder="arg"
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.map((item) =>
-                        item.id === inp.id ? { ...item, name: e.target.value } : item
-                      )
-                    })
-                  }
-                  className="h-7.5 rounded border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px]"
-                />
-                <VarSelectField
-                  value={inp.variable}
-                  groups={upstreamGroups}
-                  onChange={(nextVar) =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.map((item) =>
-                        item.id === inp.id ? { ...item, variable: nextVar } : item
-                      )
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  aria-label="Remove input"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.filter((item) => item.id !== inp.id)
-                    })
-                  }
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-                >
-                  <Trash2 size={11.5} />
-                </button>
-              </div>
-            ))}
-          </div>
+function KnowledgeSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: KnowledgeNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: KnowledgeNodeData) => void
+}): ReactNode {
+  const datasets = data.datasets ?? []
 
-          <div className="space-y-1.5">
-            <SectionHeading
-              title="Transform Code"
-              extra={
-                <select
-                  value={data.language}
-                  onChange={(e) => {
-                    // Why: Option values are constrained strictly to typescript or python.
-                    const language = e.target.value as 'typescript' | 'python'
-                    onUpdateData({ ...data, language })
-                  }}
-                  className="h-6 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px]"
-                >
-                  <option value="typescript">TypeScript</option>
-                  <option value="python">Python 3</option>
-                </select>
-              }
-            />
-            <textarea
-              rows={6}
-              value={data.code}
-              spellCheck={false}
-              onChange={(e) => onUpdateData({ ...data, code: e.target.value })}
-              className="w-full rounded-md border border-kumi-border bg-kumi-surface-subtle p-2 font-mono text-[11px] leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring"
-            />
-          </div>
+  const toggleDataset = (id: string) => {
+    const exists = datasets.includes(id)
+    onUpdate({
+      ...data,
+      datasets: exists ? datasets.filter((d) => d !== id) : [...datasets, id]
+    })
+  }
 
-          <div className="space-y-2">
-            <SectionHeading
-              title="Declared Outputs"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      outputs: [
-                        ...data.outputs,
-                        {
-                          id: makeUid('cout'),
-                          name: `result_${data.outputs.length + 1}`,
-                          type: 'string'
-                        }
-                      ]
-                    })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium hover:bg-kumi-surface-hover"
-                >
-                  <Plus size={11} />
-                  <span>Add</span>
-                </button>
-              }
-            />
-            {data.outputs.map((out) => (
-              <div key={out.id} className="grid grid-cols-[1fr_92px_26px] items-center gap-1.5">
-                <input
-                  type="text"
-                  value={out.name}
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      outputs: data.outputs.map((item) =>
-                        item.id === out.id ? { ...item, name: e.target.value } : item
-                      )
-                    })
-                  }
-                  className="h-7 rounded border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px]"
-                />
-                <select
-                  value={out.type}
-                  onChange={(e) => {
-                    // Why: Option values are constrained strictly to WorkflowVariableValueType literals.
-                    const nextType = e.target.value as WorkflowVariableValueType
-                    onUpdateData({
-                      ...data,
-                      outputs: data.outputs.map((item) =>
-                        item.id === out.id ? { ...item, type: nextType } : item
-                      )
-                    })
-                  }}
-                  className="h-7 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px]"
-                >
-                  <option value="string">string</option>
-                  <option value="number">number</option>
-                  <option value="boolean">boolean</option>
-                  <option value="object">object</option>
-                  <option value="array">array</option>
-                </select>
-                <button
-                  type="button"
-                  aria-label="Remove output"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      outputs: data.outputs.filter((item) => item.id !== out.id)
-                    })
-                  }
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-                >
-                  <Trash2 size={11.5} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )
-    }
+  return (
+    <>
+      <WorkflowSection
+        title="Query Variable"
+        hint="Upstream text variable used for semantic retrieval."
+      >
+        <WorkflowVariableSelect
+          value={data.queryVariable}
+          groups={upstreamGroups}
+          onChange={(queryVariable) => onUpdate({ ...data, queryVariable })}
+        />
+      </WorkflowSection>
 
-    case 'template': {
-      // Why: Registry guarantees template nodes hold TemplateNodeData.
-      const data = node.data as TemplateNodeData
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-2">
-            <SectionHeading
-              title="Template Inputs"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      inputs: [
-                        ...data.inputs,
-                        { id: makeUid('tin'), name: `var_${data.inputs.length + 1}`, variable: '' }
-                      ]
-                    })
-                  }
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium hover:bg-kumi-surface-hover"
-                >
-                  <Plus size={11} />
-                  <span>Add</span>
-                </button>
-              }
-            />
-            {data.inputs.map((inp) => (
-              <div key={inp.id} className="grid grid-cols-[90px_1fr_26px] items-center gap-1.5">
-                <input
-                  type="text"
-                  value={inp.name}
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.map((item) =>
-                        item.id === inp.id ? { ...item, name: e.target.value } : item
-                      )
-                    })
-                  }
-                  className="h-7.5 rounded border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px]"
-                />
-                <VarSelectField
-                  value={inp.variable}
-                  groups={upstreamGroups}
-                  onChange={(nextVar) =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.map((item) =>
-                        item.id === inp.id ? { ...item, variable: nextVar } : item
-                      )
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  aria-label="Remove template input"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      inputs: data.inputs.filter((item) => item.id !== inp.id)
-                    })
-                  }
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-                >
-                  <Trash2 size={11.5} />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-1.5">
-            <SectionHeading title="Template Body" />
-            <PromptVariableTextarea
-              value={data.template}
-              rows={5}
-              placeholder="Write template with {{var}} placeholders…"
-              groups={upstreamGroups}
-              onChange={(nextText) => onUpdateData({ ...data, template: nextText })}
-            />
-          </div>
-        </div>
-      )
-    }
-
-    case 'aggregator': {
-      // Why: Registry guarantees aggregator nodes hold AggregatorNodeData.
-      const data = node.data as AggregatorNodeData
-      return (
-        <div className="space-y-3">
-          <SectionHeading
-            title="Candidate Branch Variables"
-            extra={
+      <WorkflowSection title="Knowledge Bases" badge={datasets.length}>
+        <div className="flex flex-col gap-1.5">
+          {AVAILABLE_DATASETS.map((ds) => {
+            const active = datasets.includes(ds.id)
+            return (
               <button
+                key={ds.id}
                 type="button"
-                onClick={() => onUpdateData({ ...data, variables: [...data.variables, ''] })}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium hover:bg-kumi-surface-hover"
+                aria-pressed={active}
+                onClick={() => toggleDataset(ds.id)}
+                className={`flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-start transition-colors ${
+                  active
+                    ? 'border-kumi-ring/45 bg-kumi-ring/8 text-kumi-fg'
+                    : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                }`}
               >
-                <Plus size={11} />
-                <span>Add Variable</span>
-              </button>
-            }
-          />
-          <p className="m-0 text-[11px] leading-relaxed text-kumi-fg-muted">
-            Select outputs from parallel or conditional branches. At runtime, the first non-empty
-            value becomes <code className="font-mono text-kumi-fg">output</code>.
-          </p>
-          <div className="space-y-1.5">
-            {data.variables.map((varKey, idx) => (
-              <div key={`${varKey || 'slot'}-${idx}`} className="flex items-center gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <VarSelectField
-                    value={varKey}
-                    groups={upstreamGroups}
-                    onChange={(nextVar) =>
-                      onUpdateData({
-                        ...data,
-                        variables: data.variables.map((item, i) => (i === idx ? nextVar : item))
-                      })
-                    }
-                  />
-                </div>
-                <button
-                  type="button"
-                  aria-label="Remove candidate variable"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      variables: data.variables.filter((_, i) => i !== idx)
-                    })
-                  }
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-                >
-                  <Trash2 size={11.5} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )
-    }
-
-    case 'http': {
-      // Why: Registry guarantees http nodes hold HttpNodeData.
-      const data = node.data as HttpNodeData
-      return (
-        <div className="space-y-3.5">
-          <div className="space-y-1.5">
-            <SectionHeading title="Request Endpoint" />
-            <div className="flex items-center gap-1.5">
-              <select
-                value={data.method}
-                aria-label="HTTP method"
-                onChange={(e) => {
-                  // Why: Option values are constrained strictly to HttpNodeData method literals.
-                  const method = e.target.value as HttpNodeData['method']
-                  onUpdateData({ ...data, method })
-                }}
-                className="h-8 rounded-md border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px] font-semibold"
-              >
-                <option value="GET">GET</option>
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="PATCH">PATCH</option>
-                <option value="DELETE">DELETE</option>
-              </select>
-              <input
-                type="text"
-                value={data.url}
-                placeholder="https://api.example.com/v1/…"
-                spellCheck={false}
-                onChange={(e) => onUpdateData({ ...data, url: e.target.value })}
-                className="h-8 min-w-0 flex-1 rounded-md border border-kumi-border bg-kumi-surface-subtle px-2 font-mono text-[11.5px] outline-none focus:border-kumi-ring"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <SectionHeading title="Authorization" />
-            <div className="grid grid-cols-3 gap-1">
-              {(['none', 'bearer', 'api-key'] as const).map((auth) => (
-                <button
-                  key={auth}
-                  type="button"
-                  aria-pressed={data.authType === auth}
-                  onClick={() => onUpdateData({ ...data, authType: auth })}
-                  className={`h-7 rounded-md border text-[11px] font-medium uppercase ${
-                    data.authType === auth
-                      ? 'border-kumi-ring/60 bg-kumi-ring/10 text-kumi-fg'
-                      : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted'
+                <span
+                  className={`inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[6px] ${
+                    active ? 'bg-kumi-ring text-white' : 'bg-kumi-surface-subtle text-kumi-fg-muted'
                   }`}
                 >
-                  {auth}
+                  <Database size={12.5} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-kumi-fg">
+                    {ds.label}
+                  </span>
+                  <span className="block font-mono text-[10px] text-kumi-fg-muted">
+                    {ds.chunks} indexed chunks
+                  </span>
+                </span>
+                {active ? <Check size={13} className="flex-shrink-0 text-kumi-ring" /> : null}
+              </button>
+            )
+          })}
+        </div>
+      </WorkflowSection>
+
+      <WorkflowSection title="Retrieval Settings" collapsible defaultOpen>
+        <WorkflowParameterSlider
+          label="Top K"
+          hint="Maximum matching chunks returned per query."
+          value={data.topK}
+          min={1}
+          max={12}
+          step={1}
+          onChange={(topK) => onUpdate({ ...data, topK })}
+        />
+        <WorkflowParameterSlider
+          label="Score Threshold"
+          hint="Minimum cosine similarity required to include a chunk."
+          value={data.scoreThreshold}
+          min={0.1}
+          max={0.99}
+          step={0.02}
+          formatValue={(v) => v.toFixed(2)}
+          onChange={(scoreThreshold) => onUpdate({ ...data, scoreThreshold })}
+        />
+        <WorkflowToggleRow
+          label="Rerank Model"
+          description="Cross-encoder rescoring for higher top-K precision"
+          checked={data.rerankEnabled}
+          onCheckedChange={(rerankEnabled) => onUpdate({ ...data, rerankEnabled })}
+        />
+      </WorkflowSection>
+    </>
+  )
+}
+
+function ClassifierSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: ClassifierNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: ClassifierNodeData) => void
+}): ReactNode {
+  const classes = data.classes ?? []
+
+  return (
+    <>
+      <WorkflowSection title="Input Variable">
+        <WorkflowVariableSelect
+          value={data.queryVariable}
+          groups={upstreamGroups}
+          onChange={(queryVariable) => onUpdate({ ...data, queryVariable })}
+        />
+      </WorkflowSection>
+
+      <WorkflowSection title="Model">
+        <WorkflowModelPicker
+          modelId={data.model}
+          models={STUDIO_MODELS}
+          onModelChange={(model) => onUpdate({ ...data, model })}
+        />
+      </WorkflowSection>
+
+      <WorkflowSection
+        title="Intent Classes"
+        badge={classes.length}
+        action={
+          <button
+            type="button"
+            onClick={() =>
+              onUpdate({
+                ...data,
+                classes: [
+                  ...classes,
+                  { id: makeUid('class'), name: `Category ${classes.length + 1}` }
+                ]
+              })
+            }
+            className="inline-flex h-6 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
+          >
+            <Plus size={11.5} aria-hidden="true" />
+            <span>Add Class</span>
+          </button>
+        }
+      >
+        <div className="flex flex-col gap-1.5">
+          {classes.map((cls, idx) => (
+            <div key={cls.id} className="flex items-center gap-2">
+              <span className="w-12 flex-shrink-0 font-mono text-[10.5px] font-semibold text-kumi-fg-muted">
+                Class {idx + 1}
+              </span>
+              <input
+                type="text"
+                value={cls.name}
+                aria-label={`Class ${idx + 1} name`}
+                onChange={(event) =>
+                  onUpdate({
+                    ...data,
+                    classes: classes.map((c) =>
+                      c.id === cls.id ? { ...c, name: event.target.value } : c
+                    )
+                  })
+                }
+                className="h-7 min-w-0 flex-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring/65"
+              />
+              {classes.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label={`Delete ${cls.name}`}
+                  onClick={() =>
+                    onUpdate({ ...data, classes: classes.filter((c) => c.id !== cls.id) })
+                  }
+                  className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                >
+                  <Trash2 size={12} aria-hidden="true" />
                 </button>
-              ))}
+              ) : null}
             </div>
+          ))}
+        </div>
+      </WorkflowSection>
+    </>
+  )
+}
+
+function IfElseSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: IfElseNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: IfElseNodeData) => void
+}): ReactNode {
+  return (
+    <WorkflowSection title="Branch Rules" badge={data.cases.length}>
+      <WorkflowConditionBuilder
+        branches={data.cases}
+        operators={CONDITION_OPERATORS}
+        variableGroups={upstreamGroups}
+        onChange={(nextBranches) =>
+          onUpdate({
+            cases: nextBranches.map((branch) => ({
+              id: branch.id,
+              logicalOperator: branch.logicalOperator,
+              conditions: branch.conditions.map((cond) => ({
+                id: cond.id,
+                variable: cond.variable,
+                operator: isConditionOperator(cond.operator) ? cond.operator : 'equals',
+                value: cond.value
+              }))
+            }))
+          })
+        }
+      />
+    </WorkflowSection>
+  )
+}
+
+function LlmSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: LlmNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: LlmNodeData) => void
+}): ReactNode {
+  return (
+    <>
+      <WorkflowSection title="Model">
+        <WorkflowModelPicker
+          modelId={data.model}
+          models={STUDIO_MODELS}
+          onModelChange={(model) => onUpdate({ ...data, model })}
+          parameters={{
+            temperature: data.temperature,
+            topP: data.topP,
+            maxTokens: data.maxTokens
+          }}
+          onParametersChange={(params) =>
+            onUpdate({
+              ...data,
+              temperature: params.temperature,
+              topP: params.topP,
+              maxTokens: params.maxTokens
+            })
+          }
+        />
+      </WorkflowSection>
+
+      <WorkflowSection title="Context" hint="Optional retrieval context injected into the prompt.">
+        <WorkflowVariableSelect
+          value={data.contextVariable}
+          groups={upstreamGroups}
+          placeholder="Attach retrieval context…"
+          onChange={(contextVariable) => onUpdate({ ...data, contextVariable })}
+        />
+      </WorkflowSection>
+
+      <WorkflowSection title="Prompts" badge={data.messages.length}>
+        <WorkflowPromptEditor
+          messages={data.messages}
+          variableGroups={upstreamGroups}
+          onChange={(messages) => onUpdate({ ...data, messages })}
+        />
+      </WorkflowSection>
+
+      <WorkflowSection title="Retry & Fallback" collapsible defaultOpen={false}>
+        <WorkflowToggleRow
+          label="Retry on failure"
+          description="Automatically retry transient provider errors"
+          checked={data.retryEnabled}
+          onCheckedChange={(retryEnabled) => onUpdate({ ...data, retryEnabled })}
+        />
+        {data.retryEnabled ? (
+          <WorkflowParameterSlider
+            label="Max Retries"
+            value={data.maxRetries}
+            min={1}
+            max={5}
+            step={1}
+            onChange={(maxRetries) => onUpdate({ ...data, maxRetries })}
+          />
+        ) : null}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-medium text-kumi-fg-muted">Error Handling</span>
+          <WorkflowOptionSelect
+            value={data.errorStrategy}
+            options={ERROR_STRATEGY_OPTIONS}
+            ariaLabel="Error handling strategy"
+            onValueChange={(next) => {
+              if (isErrorStrategy(next)) {
+                onUpdate({ ...data, errorStrategy: next })
+              }
+            }}
+          />
+        </div>
+        {data.errorStrategy === 'default-value' ? (
+          <textarea
+            value={data.defaultOutputText}
+            rows={2}
+            placeholder="Fallback output text…"
+            onChange={(event) => onUpdate({ ...data, defaultOutputText: event.target.value })}
+            className="w-full rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs text-kumi-fg outline-none focus:border-kumi-ring/65"
+          />
+        ) : null}
+      </WorkflowSection>
+    </>
+  )
+}
+
+function CodeSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: CodeNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: CodeNodeData) => void
+}): ReactNode {
+  const [copied, setCopied] = useState(false)
+
+  return (
+    <>
+      <WorkflowSection title="Input Variables" badge={data.inputs.length}>
+        <WorkflowKeyValueEditor
+          entries={data.inputs.map((inp) => ({ id: inp.id, key: inp.name, value: inp.variable }))}
+          valueMode="variable"
+          variableGroups={upstreamGroups}
+          keyPlaceholder="arg_name"
+          valuePlaceholder="Bind variable…"
+          addLabel="Add input"
+          onChange={(rows) =>
+            onUpdate({
+              ...data,
+              inputs: rows.map((r) => ({ id: r.id, name: r.key, variable: r.value }))
+            })
+          }
+        />
+      </WorkflowSection>
+
+      <WorkflowSection
+        title="Code"
+        action={
+          <div className="flex items-center gap-1.5">
+            <WorkflowSegmentedControl
+              value={data.language}
+              size="sm"
+              ariaLabel="Code language"
+              options={[
+                { value: 'typescript', label: 'TS' },
+                { value: 'python', label: 'Py' }
+              ]}
+              onValueChange={(lang) => {
+                if (lang === 'typescript' || lang === 'python') {
+                  onUpdate({ ...data, language: lang })
+                }
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Copy code"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(data.code)
+                  .then(() => {
+                    setCopied(true)
+                    window.setTimeout(() => setCopied(false), 1400)
+                  })
+                  .catch(() => {
+                    // Why: Clipboard access may be blocked in restricted browser contexts.
+                  })
+              }}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm border border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:text-kumi-fg"
+            >
+              {copied ? <Check size={11.5} /> : <Copy size={11.5} />}
+            </button>
+          </div>
+        }
+      >
+        <div className="overflow-hidden rounded-[9px] border border-kumi-border bg-kumi-surface-subtle/70">
+          <div className="flex items-center gap-1.5 border-b border-kumi-border/75 px-2.5 py-1 text-[10.5px] font-mono text-kumi-fg-muted">
+            <Code2 size={11.5} aria-hidden="true" />
+            <span>{data.language === 'typescript' ? 'main.ts' : 'main.py'}</span>
+          </div>
+          <textarea
+            value={data.code}
+            rows={8}
+            spellCheck={false}
+            aria-label="Transform code"
+            onChange={(event) => onUpdate({ ...data, code: event.target.value })}
+            className="w-full bg-transparent p-2.5 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none"
+          />
+        </div>
+      </WorkflowSection>
+
+      <WorkflowSection title="Output Schema" badge={data.outputs.length}>
+        <WorkflowKeyValueEditor
+          entries={data.outputs.map((o) => ({ id: o.id, key: o.name, value: '', type: o.type }))}
+          typeOptions={VALUE_TYPE_OPTIONS}
+          keyPlaceholder="output_key"
+          addLabel="Add output field"
+          onChange={(rows) =>
+            onUpdate({
+              ...data,
+              outputs: rows.map((r) => ({
+                id: r.id,
+                name: r.key,
+                type: r.type && isValueType(r.type) ? r.type : 'string'
+              }))
+            })
+          }
+        />
+      </WorkflowSection>
+    </>
+  )
+}
+
+function TemplateSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: TemplateNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: TemplateNodeData) => void
+}): ReactNode {
+  return (
+    <>
+      <WorkflowSection title="Input Aliases" badge={data.inputs.length}>
+        <WorkflowKeyValueEditor
+          entries={data.inputs.map((inp) => ({ id: inp.id, key: inp.name, value: inp.variable }))}
+          valueMode="variable"
+          variableGroups={upstreamGroups}
+          keyPlaceholder="alias"
+          valuePlaceholder="Bind variable…"
+          addLabel="Add alias"
+          onChange={(rows) =>
+            onUpdate({
+              ...data,
+              inputs: rows.map((r) => ({ id: r.id, name: r.key, variable: r.value }))
+            })
+          }
+        />
+      </WorkflowSection>
+
+      <WorkflowSection title="Template Body">
+        <textarea
+          value={data.template}
+          rows={7}
+          spellCheck={false}
+          aria-label="Template content"
+          placeholder="Use {{alias}} placeholders…"
+          onChange={(event) => onUpdate({ ...data, template: event.target.value })}
+          className="w-full rounded-[9px] border border-kumi-border bg-kumi-surface p-2.5 font-mono text-[11.5px] leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring/65"
+        />
+      </WorkflowSection>
+    </>
+  )
+}
+
+function AggregatorSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: AggregatorNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: AggregatorNodeData) => void
+}): ReactNode {
+  const vars = data.variables ?? []
+
+  return (
+    <>
+      <WorkflowSection
+        title="Branch Variables"
+        badge={vars.length}
+        hint="Returns the first non-empty value from active upstream branches."
+        action={
+          <button
+            type="button"
+            onClick={() => onUpdate({ ...data, variables: [...vars, ''] })}
+            className="inline-flex h-6 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
+          >
+            <Plus size={11.5} aria-hidden="true" />
+            <span>Add</span>
+          </button>
+        }
+      >
+        <div className="flex flex-col gap-1.5">
+          {vars.map((varKey, idx) => (
+            <div key={`agg-${idx}-${varKey}`} className="flex items-center gap-1.5">
+              <WorkflowVariableSelect
+                value={varKey}
+                groups={upstreamGroups}
+                onChange={(nextKey) =>
+                  onUpdate({
+                    ...data,
+                    variables: vars.map((v, i) => (i === idx ? nextKey : v))
+                  })
+                }
+              />
+              {vars.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label="Remove variable"
+                  onClick={() => onUpdate({ ...data, variables: vars.filter((_, i) => i !== idx) })}
+                  className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                >
+                  <Trash2 size={12} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </WorkflowSection>
+
+      <WorkflowSection title="Output Type">
+        <WorkflowOptionSelect
+          value={data.outputType}
+          options={VALUE_TYPE_OPTIONS}
+          ariaLabel="Aggregated output type"
+          onValueChange={(next) => {
+            if (isValueType(next)) {
+              onUpdate({ ...data, outputType: next })
+            }
+          }}
+        />
+      </WorkflowSection>
+    </>
+  )
+}
+
+function HttpSettings({
+  data,
+  upstreamGroups: _upstreamGroups,
+  onUpdate
+}: {
+  readonly data: HttpNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: HttpNodeData) => void
+}): ReactNode {
+  const [subTab, setSubTab] = useState<'headers' | 'params' | 'body' | 'auth'>('headers')
+
+  return (
+    <>
+      <WorkflowSection title="API Endpoint">
+        <div className="grid grid-cols-[104px_1fr] items-center gap-1.5">
+          <WorkflowOptionSelect
+            value={data.method}
+            options={HTTP_METHOD_OPTIONS}
+            size="sm"
+            ariaLabel="HTTP method"
+            onValueChange={(method) => {
+              if (
+                method === 'GET' ||
+                method === 'POST' ||
+                method === 'PUT' ||
+                method === 'PATCH' ||
+                method === 'DELETE'
+              ) {
+                onUpdate({ ...data, method })
+              }
+            }}
+          />
+          <div className="relative flex items-center">
+            <Globe
+              size={12}
+              aria-hidden="true"
+              className="pointer-events-none absolute start-2 text-kumi-fg-muted"
+            />
+            <input
+              type="text"
+              value={data.url}
+              placeholder="https://api.example.com/v1/..."
+              aria-label="Request URL"
+              onChange={(event) => onUpdate({ ...data, url: event.target.value })}
+              className="h-[26px] w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+            />
+          </div>
+        </div>
+      </WorkflowSection>
+
+      <WorkflowSection title="Request Payload">
+        <WorkflowSegmentedControl
+          value={subTab}
+          size="sm"
+          ariaLabel="HTTP configuration tabs"
+          options={[
+            { value: 'headers', label: `Headers (${data.headers.length})` },
+            { value: 'params', label: `Params (${data.params.length})` },
+            { value: 'body', label: 'Body' },
+            { value: 'auth', label: 'Auth' }
+          ]}
+          onValueChange={(next) => {
+            if (next === 'headers' || next === 'params' || next === 'body' || next === 'auth') {
+              setSubTab(next)
+            }
+          }}
+        />
+
+        {subTab === 'headers' ? (
+          <WorkflowKeyValueEditor
+            entries={data.headers}
+            keyPlaceholder="Header"
+            valuePlaceholder="Value or {{env.key}}"
+            addLabel="Add header"
+            onChange={(headers) =>
+              onUpdate({
+                ...data,
+                headers: headers.map((h) => ({ id: h.id, key: h.key, value: h.value }))
+              })
+            }
+          />
+        ) : subTab === 'params' ? (
+          <WorkflowKeyValueEditor
+            entries={data.params}
+            keyPlaceholder="Param"
+            valuePlaceholder="Value"
+            addLabel="Add query param"
+            onChange={(params) =>
+              onUpdate({
+                ...data,
+                params: params.map((p) => ({ id: p.id, key: p.key, value: p.value }))
+              })
+            }
+          />
+        ) : subTab === 'body' ? (
+          <div className="flex flex-col gap-2">
+            <WorkflowSegmentedControl
+              value={data.bodyType}
+              size="sm"
+              ariaLabel="Body format"
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'json', label: 'JSON' },
+                { value: 'raw', label: 'Raw' }
+              ]}
+              onValueChange={(bodyType) => {
+                if (bodyType === 'none' || bodyType === 'json' || bodyType === 'raw') {
+                  onUpdate({ ...data, bodyType })
+                }
+              }}
+            />
+            {data.bodyType !== 'none' ? (
+              <textarea
+                value={data.body}
+                rows={5}
+                spellCheck={false}
+                placeholder='{"query": "{{node-start.user_query}}"}'
+                onChange={(event) => onUpdate({ ...data, body: event.target.value })}
+                className="w-full rounded-[8px] border border-kumi-border bg-kumi-surface p-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+              />
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <WorkflowOptionSelect
+              value={data.authType}
+              options={HTTP_AUTH_OPTIONS}
+              ariaLabel="Authentication type"
+              onValueChange={(authType) => {
+                if (authType === 'none' || authType === 'bearer' || authType === 'api-key') {
+                  onUpdate({ ...data, authType })
+                }
+              }}
+            />
             {data.authType !== 'none' ? (
               <input
                 type="text"
                 value={data.authValue}
                 placeholder="{{env.webhook_api_key}}"
-                spellCheck={false}
-                onChange={(e) => onUpdateData({ ...data, authValue: e.target.value })}
-                className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface-subtle px-2 font-mono text-[11px]"
+                aria-label="Auth credential reference"
+                onChange={(event) => onUpdate({ ...data, authValue: event.target.value })}
+                className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
               />
             ) : null}
           </div>
+        )}
+      </WorkflowSection>
 
-          <div className="space-y-1.5">
-            <SectionHeading
-              title="Headers"
-              extra={
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      headers: [...data.headers, { id: makeUid('hdr'), key: '', value: '' }]
-                    })
-                  }
-                  className="inline-flex h-5.5 items-center gap-1 rounded border border-kumi-border px-1.5 text-[10.5px]"
-                >
-                  <Plus size={10.5} />
-                  <span>Add</span>
-                </button>
-              }
-            />
-            {data.headers.map((row) => (
-              <div key={row.id} className="grid grid-cols-[1fr_1fr_24px] gap-1">
-                <input
-                  type="text"
-                  value={row.key}
-                  placeholder="Header"
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      headers: data.headers.map((h) =>
-                        h.id === row.id ? { ...h, key: e.target.value } : h
-                      )
-                    })
-                  }
-                  className="h-7 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px]"
-                />
-                <input
-                  type="text"
-                  value={row.value}
-                  placeholder="Value or {{env.x}}"
-                  onChange={(e) =>
-                    onUpdateData({
-                      ...data,
-                      headers: data.headers.map((h) =>
-                        h.id === row.id ? { ...h, value: e.target.value } : h
-                      )
-                    })
-                  }
-                  className="h-7 rounded border border-kumi-border bg-kumi-surface px-1.5 font-mono text-[10.5px]"
-                />
-                <button
-                  type="button"
-                  aria-label="Remove header"
-                  onClick={() =>
-                    onUpdateData({
-                      ...data,
-                      headers: data.headers.filter((h) => h.id !== row.id)
-                    })
-                  }
-                  className="inline-flex h-7 w-6 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-                >
-                  <Trash2 size={11} />
-                </button>
-              </div>
-            ))}
-          </div>
+      <WorkflowSection title="Timeout & Retry" collapsible defaultOpen={false}>
+        <WorkflowParameterSlider
+          label="Timeout"
+          value={data.timeoutMs}
+          min={1000}
+          max={15000}
+          step={500}
+          formatValue={(ms) => `${(ms / 1000).toFixed(1)}s`}
+          onChange={(timeoutMs) => onUpdate({ ...data, timeoutMs })}
+        />
+        <WorkflowToggleRow
+          label="Retry on failure"
+          checked={data.retryEnabled}
+          onCheckedChange={(retryEnabled) => onUpdate({ ...data, retryEnabled })}
+        />
+      </WorkflowSection>
+    </>
+  )
+}
 
-          <div className="space-y-1.5">
-            <SectionHeading title="Body Payload" />
-            <PromptVariableTextarea
-              value={data.body}
-              rows={3}
-              placeholder='{"query":"{{node-start.user_query}}"}'
-              groups={upstreamGroups}
-              onChange={(nextBody) => onUpdateData({ ...data, body: nextBody })}
-            />
-          </div>
-
-          <div className="space-y-2 border-t border-kumi-border pt-3">
-            <SectionHeading title="Error Strategy" />
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  { id: 'none', label: 'None' },
-                  { id: 'default-value', label: 'Default' },
-                  { id: 'fail-branch', label: 'Fail Branch' }
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={data.errorStrategy === opt.id}
-                  onClick={() => onUpdateData({ ...data, errorStrategy: opt.id })}
-                  className={`h-7 rounded-md border text-[11px] font-medium ${
-                    data.errorStrategy === opt.id
-                      ? 'border-kumi-warning/60 bg-kumi-warning/12 text-kumi-fg'
-                      : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )
-    }
-
-    case 'end': {
-      // Why: Registry guarantees end nodes hold EndNodeData.
-      const data = node.data as EndNodeData
-      return (
-        <div className="space-y-2.5">
-          <SectionHeading
-            title="Workflow Output Variables"
-            extra={
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateData({
-                    ...data,
-                    outputs: [
-                      ...data.outputs,
-                      {
-                        id: makeUid('end-out'),
-                        name: `output_${data.outputs.length + 1}`,
-                        variable: ''
-                      }
-                    ]
-                  })
-                }
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium hover:bg-kumi-surface-hover"
-              >
-                <Plus size={11} />
-                <span>Add Output</span>
-              </button>
-            }
-          />
-          {data.outputs.map((out) => (
-            <div key={out.id} className="grid grid-cols-[100px_1fr_26px] items-center gap-1.5">
-              <input
-                type="text"
-                value={out.name}
-                placeholder="output_key"
-                onChange={(e) =>
-                  onUpdateData({
-                    ...data,
-                    outputs: data.outputs.map((item) =>
-                      item.id === out.id ? { ...item, name: e.target.value } : item
-                    )
-                  })
-                }
-                className="h-7.5 rounded border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px]"
-              />
-              <VarSelectField
-                value={out.variable}
-                groups={upstreamGroups}
-                onChange={(nextVar) =>
-                  onUpdateData({
-                    ...data,
-                    outputs: data.outputs.map((item) =>
-                      item.id === out.id ? { ...item, variable: nextVar } : item
-                    )
-                  })
-                }
-              />
-              <button
-                type="button"
-                aria-label={`Remove output ${out.name}`}
-                onClick={() =>
-                  onUpdateData({
-                    ...data,
-                    outputs: data.outputs.filter((item) => item.id !== out.id)
-                  })
-                }
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
-              >
-                <Trash2 size={11.5} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )
-    }
-
-    default:
-      return (
-        <div className="text-[11.5px] text-kumi-fg-muted">
-          No configurable parameters for this node type.
-        </div>
-      )
-  }
+function EndSettings({
+  data,
+  upstreamGroups,
+  onUpdate
+}: {
+  readonly data: EndNodeData
+  readonly upstreamGroups: readonly WorkflowVariableGroup[]
+  readonly onUpdate: (next: EndNodeData) => void
+}): ReactNode {
+  return (
+    <WorkflowSection title="Output Variables" badge={data.outputs.length}>
+      <WorkflowKeyValueEditor
+        entries={data.outputs.map((o) => ({ id: o.id, key: o.name, value: o.variable }))}
+        valueMode="variable"
+        variableGroups={upstreamGroups}
+        keyPlaceholder="output_name"
+        valuePlaceholder="Bind output variable…"
+        addLabel="Add output"
+        onChange={(rows) =>
+          onUpdate({
+            outputs: rows.map((r) => ({ id: r.id, name: r.key, variable: r.value }))
+          })
+        }
+      />
+    </WorkflowSection>
+  )
 }

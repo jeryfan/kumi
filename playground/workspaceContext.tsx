@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react'
+import { WorkspaceAuthProvider } from './AuthProvider.js'
 import { createPopoutTabController, PopoutTabWindow } from './PopoutTabWindow.js'
 import {
   DEFAULT_STUDIO_SETTINGS,
@@ -259,38 +260,40 @@ export function PlaygroundShellRoot({ children }: { readonly children: ReactNode
   )
 
   return (
-    <StudioSettingsProvider value={settingsContextValue}>
-      <PlaygroundWorkspaceContext value={workspaceValue}>
-        <KumiProvider
-          data-theme={resolvedTheme}
-          density={settings.density}
-          dir={settings.dir}
-          style={themeStyle}
-          className={`h-full w-full overflow-hidden ${
-            settings.shadcnBridge ? 'host-shadcn-demo kumi-shadcn-bridge' : ''
-          }`}
-        >
-          {children}
+    <WorkspaceAuthProvider>
+      <StudioSettingsProvider value={settingsContextValue}>
+        <PlaygroundWorkspaceContext value={workspaceValue}>
+          <KumiProvider
+            data-theme={resolvedTheme}
+            density={settings.density}
+            dir={settings.dir}
+            style={themeStyle}
+            className={`h-full w-full overflow-hidden ${
+              settings.shadcnBridge ? 'host-shadcn-demo kumi-shadcn-bridge' : ''
+            }`}
+          >
+            {children}
 
-          <PopoutTabWindow
-            open={popoutOpen}
-            controller={popoutController}
-            files={files}
-            filesById={filesById}
-            noteContents={noteContents}
-            noteDrafts={noteDrafts}
-            starredIds={starredIds}
-            closeButtonVisibility={settings.tabCloseButtonVisibility}
-            contextMenu={settings.tabContextMenu}
-            enableDnd={settings.tabEnableDnd}
-            viewerDefaultRailDocked={settings.viewerDefaultRailDocked}
-            onDraftChange={onDraftChange}
-            onSaveNote={onSaveNote}
-            onToggleStar={onToggleStar}
-            onClose={() => setPopoutOpen(false)}
-          />
-        </KumiProvider>
-      </PlaygroundWorkspaceContext>
-    </StudioSettingsProvider>
+            <PopoutTabWindow
+              open={popoutOpen}
+              controller={popoutController}
+              files={files}
+              filesById={filesById}
+              noteContents={noteContents}
+              noteDrafts={noteDrafts}
+              starredIds={starredIds}
+              closeButtonVisibility={settings.tabCloseButtonVisibility}
+              contextMenu={settings.tabContextMenu}
+              enableDnd={settings.tabEnableDnd}
+              viewerDefaultRailDocked={settings.viewerDefaultRailDocked}
+              onDraftChange={onDraftChange}
+              onSaveNote={onSaveNote}
+              onToggleStar={onToggleStar}
+              onClose={() => setPopoutOpen(false)}
+            />
+          </KumiProvider>
+        </PlaygroundWorkspaceContext>
+      </StudioSettingsProvider>
+    </WorkspaceAuthProvider>
   )
 }

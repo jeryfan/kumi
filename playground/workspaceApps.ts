@@ -1,28 +1,19 @@
-// Pure static metadata for the routed desktop & web workspaces shown in Task View (playground-only).
-export type WorkspaceAppRouteId =
-  | 'ide'
-  | 'dealroom'
-  | 'docs'
-  | 'im'
-  | 'canvas'
-  | 'agent'
-  | 'data'
-  | 'settings'
+// Pure static metadata for the 6 independent product applications launched from Task View (playground-only).
+export type WorkspaceAppRouteId = 'ide' | 'workstudio' | 'canvas' | 'agent' | 'im' | 'docs'
 
 export type WorkspaceRoutePath =
   | '/'
   | '/ide'
-  | '/dealroom'
-  | '/docs'
-  | '/im'
+  | '/workstudio'
   | '/canvas'
   | '/agent'
-  | '/data'
+  | '/im'
+  | '/docs'
   | '/settings'
 
 export interface WorkspaceAppMeta {
   readonly id: WorkspaceAppRouteId
-  readonly to: Exclude<WorkspaceRoutePath, '/'>
+  readonly to: Exclude<WorkspaceRoutePath, '/' | '/settings'>
   readonly name: string
   readonly badge: string
 }
@@ -32,48 +23,36 @@ export const WORKSPACE_APPS: readonly WorkspaceAppMeta[] = [
     id: 'ide',
     to: '/ide',
     name: 'Code Studio',
-    badge: 'kumi-core · main'
+    badge: 'Repository · Editor'
   },
   {
-    id: 'dealroom',
-    to: '/dealroom',
-    name: 'Deal Room',
-    badge: '6 artifacts · Compare'
+    id: 'workstudio',
+    to: '/workstudio',
+    name: 'Work Studio',
+    badge: 'Sprints · Issues'
   },
   {
-    id: 'docs',
-    to: '/docs',
-    name: 'Knowledge Browser',
-    badge: 'Tabs · Sprint Board'
+    id: 'canvas',
+    to: '/canvas',
+    name: 'Workflow Studio',
+    badge: 'Pipelines · Live Sync'
+  },
+  {
+    id: 'agent',
+    to: '/agent',
+    name: 'Personal AI',
+    badge: 'Assistant · Traces'
   },
   {
     id: 'im',
     to: '/im',
     name: 'Team Chat',
-    badge: 'Pop-out reader'
+    badge: 'Channels · Threads'
   },
   {
-    id: 'canvas',
-    to: '/canvas',
-    name: 'Flow Canvas',
-    badge: '6 nodes · Workflow'
-  },
-  {
-    id: 'agent',
-    to: '/agent',
-    name: 'Agent Studio',
-    badge: 'Reasoning · Artifacts'
-  },
-  {
-    id: 'data',
-    to: '/data',
-    name: 'Operations Grid',
-    badge: '1,000 rows · Virtual'
-  },
-  {
-    id: 'settings',
-    to: '/settings',
-    name: 'Appearance',
-    badge: 'Live themes'
+    id: 'docs',
+    to: '/docs',
+    name: 'Team Wiki',
+    badge: 'Knowledge · Docs'
   }
 ] as const

@@ -1,4 +1,4 @@
-// TanStack Router route tree with hash history (GitHub Pages compatible), Zod search validation, and lazy route code-splitting (playground-only).
+// TanStack Router route tree with hash history, Zod search validation, and lazy route code-splitting (playground-only).
 import {
   createHashHistory,
   createRootRoute,
@@ -15,14 +15,8 @@ import { PlaygroundShellRoot } from './workspaceContext.js'
 const LazyIdeStudioApp = lazy(() =>
   import('./apps/IdeStudioApp.js').then((mod) => ({ default: mod.IdeStudioApp }))
 )
-const LazyDealRoomApp = lazy(() =>
-  import('./apps/DealRoomApp.js').then((mod) => ({ default: mod.DealRoomApp }))
-)
-const LazyKnowledgeBrowserApp = lazy(() =>
-  import('./apps/KnowledgeBrowserApp.js').then((mod) => ({ default: mod.KnowledgeBrowserApp }))
-)
-const LazyTeamChatApp = lazy(() =>
-  import('./apps/TeamChatApp.js').then((mod) => ({ default: mod.TeamChatApp }))
+const LazyWorkStudioApp = lazy(() =>
+  import('./apps/WorkStudioApp.js').then((mod) => ({ default: mod.WorkStudioApp }))
 )
 const LazyFlowCanvasApp = lazy(() =>
   import('./apps/FlowCanvasApp.js').then((mod) => ({ default: mod.FlowCanvasApp }))
@@ -30,8 +24,11 @@ const LazyFlowCanvasApp = lazy(() =>
 const LazyAgentStudioApp = lazy(() =>
   import('./apps/AgentStudioApp.js').then((mod) => ({ default: mod.AgentStudioApp }))
 )
-const LazyDataGridApp = lazy(() =>
-  import('./apps/DataGridApp.js').then((mod) => ({ default: mod.DataGridApp }))
+const LazyTeamChatApp = lazy(() =>
+  import('./apps/TeamChatApp.js').then((mod) => ({ default: mod.TeamChatApp }))
+)
+const LazyKnowledgeBrowserApp = lazy(() =>
+  import('./apps/KnowledgeBrowserApp.js').then((mod) => ({ default: mod.KnowledgeBrowserApp }))
 )
 const LazyAppearanceApp = lazy(() =>
   import('./apps/AppearanceApp.js').then((mod) => ({ default: mod.AppearanceApp }))
@@ -49,9 +46,8 @@ export const ideSearchSchema = z.object({
   section: z.enum(['explorer', 'search', 'architecture']).optional().catch(undefined)
 })
 
-export const dealRoomSearchSchema = z.object({
-  mode: z.enum(['single', 'compare']).optional().catch(undefined),
-  file: z.string().optional().catch(undefined)
+export const workStudioSearchSchema = z.object({
+  view: z.enum(['board', 'table']).optional().catch(undefined)
 })
 
 export const docsSearchSchema = z.object({
@@ -89,35 +85,13 @@ export const ideRoute = createRoute({
   )
 })
 
-export const dealRoomRoute = createRoute({
+export const workStudioRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/dealroom',
-  validateSearch: (search: Record<string, unknown>) => dealRoomSearchSchema.parse(search),
+  path: '/workstudio',
+  validateSearch: (search: Record<string, unknown>) => workStudioSearchSchema.parse(search),
   component: () => (
     <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyDealRoomApp />
-    </Suspense>
-  )
-})
-
-export const docsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/docs',
-  validateSearch: (search: Record<string, unknown>) => docsSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyKnowledgeBrowserApp />
-    </Suspense>
-  )
-})
-
-export const teamChatRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/im',
-  validateSearch: (search: Record<string, unknown>) => teamChatSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyTeamChatApp />
+      <LazyWorkStudioApp />
     </Suspense>
   )
 })
@@ -142,12 +116,24 @@ export const agentRoute = createRoute({
   )
 })
 
-export const dataRoute = createRoute({
+export const teamChatRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/data',
+  path: '/im',
+  validateSearch: (search: Record<string, unknown>) => teamChatSearchSchema.parse(search),
   component: () => (
     <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyDataGridApp />
+      <LazyTeamChatApp />
+    </Suspense>
+  )
+})
+
+export const docsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/docs',
+  validateSearch: (search: Record<string, unknown>) => docsSearchSchema.parse(search),
+  component: () => (
+    <Suspense fallback={<RouteSuspenseFallback />}>
+      <LazyKnowledgeBrowserApp />
     </Suspense>
   )
 })
@@ -165,12 +151,11 @@ export const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   taskViewRoute,
   ideRoute,
-  dealRoomRoute,
-  docsRoute,
-  teamChatRoute,
+  workStudioRoute,
   canvasRoute,
   agentRoute,
-  dataRoute,
+  teamChatRoute,
+  docsRoute,
   settingsRoute
 ])
 

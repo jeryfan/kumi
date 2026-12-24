@@ -21,7 +21,6 @@ import {
   FileText,
   GitBranch,
   Home,
-  Kanban,
   Plus,
   Presentation
 } from 'lucide-react'
@@ -34,7 +33,9 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react'
+import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
+import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { NoteEditorView } from '../NoteEditorView.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
@@ -44,24 +45,28 @@ import {
   renderWorkspaceFileIcon,
   type WorkspaceFile
 } from '../workspaceFiles.js'
-import { SprintBoardView } from './SprintBoardView.js'
+
+interface StoredWikiPage {
+  readonly id: string
+  readonly ownerId: string
+  readonly title: string
+  readonly category: string
+  readonly content: string
+  readonly starred?: boolean
+  readonly updatedBy?: string
+  readonly updatedAt: string
+}
 
 interface DocsTabMap {
   home: undefined
-  board: undefined
   doc: { readonly fileId: string; readonly extension?: string; readonly editable?: boolean }
   resource: { readonly resource: ViewerResource }
 }
 
 const DOCS_TAB_REGISTRY = createTabRegistry<DocsTabMap>()
   .register('home', {
-    title: 'Team Home',
+    title: 'Wiki Home',
     icon: () => <Home size={13} className="text-kumi-ring" />,
-    render: () => undefined
-  })
-  .register('board', {
-    title: 'Sprint Board',
-    icon: () => <Kanban size={13} className="text-kumi-ring" />,
     render: () => undefined
   })
   .register('doc', {
@@ -91,6 +96,7 @@ const OKR_CARDS = [
 ] as const
 
 export function KnowledgeBrowserApp(): ReactNode {
+  const { user } = useWorkspaceAuth()
   const { settings } = useStudioSettings()
   const {
     files,
@@ -109,6 +115,69 @@ export function KnowledgeBrowserApp(): ReactNode {
   const resourceCounterRef = useRef(1)
   const initialTabParamRef = useRef(search.tab)
 
+  useEffect(() => {
+    if (!user) return
+    return subscribeOwnedCollection<StoredWikiPage>(
+      'wiki_pages',
+      user.uid,
+      (pages) => {
+        for (const page of pages) {
+          if (filesById.has(page.id) && typeof page.content === 'string') {
+            onSaveNote(page.id, page.content)
+          }
+        }
+      },
+      () => {
+        // Why: subscribeOwnedCollection logs structured errors; local wiki remains usable.
+      }
+    )
+  }, [filesById, onSaveNote, user])
+
+  const handleSaveWikiPage = useCallback(
+    (fileId: string, content: string) => {
+      onSaveNote(fileId, content)
+      if (!user) return
+      const file = filesById.get(fileId)
+      const featured = FEATURED_DOCS.find((entry) => entry.fileId === fileId)
+      void writeOwnedDocument('wiki_pages', fileId, user.uid, {
+        title: file?.name ?? fileId,
+        category: featured?.category ?? 'Knowledge',
+        content,
+        starred: starredIds.has(fileId),
+        updatedBy: user.displayName || 'Workspace Member',
+        updatedAt: new Date().toISOString()
+      }).catch(() => {
+        // Why: writeOwnedDocument logs structured Firestore errors.
+      })
+    },
+    [filesById, onSaveNote, starredIds, user]
+  )
+
+  const handleToggleWikiStar = useCallback(
+    (fileId: string) => {
+      const nextStarred = !starredIds.has(fileId)
+      onToggleStar(fileId)
+      if (!user) return
+      const file = filesById.get(fileId)
+      if (!file) return
+      const featured = FEATURED_DOCS.find((entry) => entry.fileId === fileId)
+      const content =
+        noteContents[fileId] ??
+        (file.resource.source.kind === 'text' ? file.resource.source.text : '')
+      void writeOwnedDocument('wiki_pages', fileId, user.uid, {
+        title: file.name,
+        category: featured?.category ?? 'Knowledge',
+        content,
+        starred: nextStarred,
+        updatedBy: user.displayName || 'Workspace Member',
+        updatedAt: new Date().toISOString()
+      }).catch(() => {
+        // Why: writeOwnedDocument logs structured Firestore errors.
+      })
+    },
+    [filesById, noteContents, onToggleStar, starredIds, user]
+  )
+
   const controller = useMemo(
     () =>
       createTabController<DocsTabMap>({
@@ -118,17 +187,10 @@ export function KnowledgeBrowserApp(): ReactNode {
           {
             id: 'docs-home',
             type: 'home',
-            title: 'Team Home',
+            title: 'Wiki Home',
             pinned: true,
             closable: false,
             icon: <Home size={13} className="text-kumi-ring" />,
-            params: undefined
-          },
-          {
-            id: 'docs-board',
-            type: 'board',
-            title: 'Sprint Board',
-            icon: <Kanban size={13} className="text-kumi-ring" />,
             params: undefined
           },
           {
@@ -171,23 +233,10 @@ export function KnowledgeBrowserApp(): ReactNode {
     controller.getSnapshot
   )
 
-  const openBoardTab = useCallback(() => {
-    controller.open({
-      id: 'docs-board',
-      type: 'board',
-      title: 'Sprint Board',
-      params: undefined
-    })
-  }, [controller])
-
   useEffect(() => {
     const requested = initialTabParamRef.current
     if (!requested) return
     initialTabParamRef.current = undefined
-    if (requested === 'board') {
-      openBoardTab()
-      return
-    }
     const file = filesById.get(requested)
     if (file) {
       controller.open({
@@ -197,17 +246,15 @@ export function KnowledgeBrowserApp(): ReactNode {
         params: { fileId: file.id, extension: file.extension, editable: file.editable }
       })
     }
-  }, [controller, filesById, openBoardTab])
+  }, [controller, filesById])
 
   useEffect(() => {
     const latest = controller.getSnapshot()
     const active = latest.tabs.find((t) => t.id === latest.activeId)
     const nextTabParam =
-      active?.type === 'board'
-        ? 'board'
-        : active?.type === 'doc'
-          ? (active.params as Partial<DocsTabMap['doc']> | undefined)?.fileId // Why: extracting fileId from active tab params to reflect in URL search.
-          : undefined
+      active?.type === 'doc'
+        ? (active.params as Partial<DocsTabMap['doc']> | undefined)?.fileId // Why: extracting fileId from active tab params to reflect in URL search.
+        : undefined
     if (nextTabParam !== search.tab) {
       void navigate({
         search: { tab: nextTabParam },
@@ -226,14 +273,6 @@ export function KnowledgeBrowserApp(): ReactNode {
       })
     },
     [controller]
-  )
-
-  const openFileById = useCallback(
-    (fileId: string) => {
-      const file = filesById.get(fileId)
-      if (file) openDocTab(file)
-    },
-    [filesById, openDocTab]
   )
 
   const openResourceTab = useCallback(
@@ -258,15 +297,9 @@ export function KnowledgeBrowserApp(): ReactNode {
     () => [
       {
         id: 'new-note',
-        label: 'New Blank Note',
+        label: 'New Blank Page',
         icon: <FilePenLine size={13} />,
         onSelect: handleNewBlankNote
-      },
-      {
-        id: 'open-board',
-        label: 'Sprint Board',
-        icon: <Kanban size={13} />,
-        onSelect: openBoardTab
       },
       {
         id: 'open-weekly',
@@ -306,15 +339,11 @@ export function KnowledgeBrowserApp(): ReactNode {
         }
       }
     ],
-    [filesById, handleNewBlankNote, openBoardTab, openDocTab]
+    [filesById, handleNewBlankNote, openDocTab]
   )
 
   const renderTabContent = useCallback(
     (tab: TabItem): ReactNode => {
-      if (tab.type === 'board') {
-        return <SprintBoardView onOpenFileId={openFileById} />
-      }
-
       if (tab.type === 'home') {
         return (
           <div className="h-full overflow-y-auto bg-kumi-surface-subtle/45 px-6 py-8">
@@ -322,25 +351,17 @@ export function KnowledgeBrowserApp(): ReactNode {
               {/* Editorial Hub Hero */}
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <h1 className="text-xl font-semibold tracking-tight text-kumi-fg">
-                  Q2 Product & Engineering Hub
+                  Team Wiki & Knowledge Base
                 </h1>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={openBoardTab}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg shadow-xs transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
-                  >
-                    <Kanban size={13} className="text-kumi-ring" />
-                    <span>Sprint Board</span>
-                  </button>
                   <button
                     type="button"
                     onClick={handleNewBlankNote}
                     className="inline-flex h-8 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3.5 text-xs font-medium text-kumi-accent-fg shadow-xs transition-opacity hover:opacity-90"
                   >
                     <Plus size={13} />
-                    <span>New Note</span>
+                    <span>New Page</span>
                   </button>
                 </div>
               </div>
@@ -485,11 +506,11 @@ export function KnowledgeBrowserApp(): ReactNode {
             draftContent={draft}
             isStarred={starredIds.has(file.id)}
             onDraftChange={onDraftChange}
-            onSave={onSaveNote}
+            onSave={handleSaveWikiPage}
             onDirtyChange={(dirty) => {
               controller.setDirty(tab.id, dirty)
             }}
-            onToggleStar={onToggleStar}
+            onToggleStar={handleToggleWikiStar}
             onOpenResource={openResourceTab}
           />
         )
@@ -512,14 +533,12 @@ export function KnowledgeBrowserApp(): ReactNode {
       files,
       filesById,
       handleNewBlankNote,
+      handleSaveWikiPage,
+      handleToggleWikiStar,
       noteContents,
       noteDrafts,
       onDraftChange,
-      onSaveNote,
-      onToggleStar,
-      openBoardTab,
       openDocTab,
-      openFileById,
       openResourceTab,
       settings.viewerDefaultRailDocked,
       starredIds,
@@ -533,7 +552,7 @@ export function KnowledgeBrowserApp(): ReactNode {
         <TaskViewBackButton compact />
         <span className="hidden items-center gap-1.5 text-xs font-semibold text-kumi-fg sm:inline-flex">
           <FileText size={14} className="text-kumi-ring" />
-          <span>Atlas</span>
+          <span>Team Wiki</span>
         </span>
       </div>
     ),
@@ -556,6 +575,7 @@ export function KnowledgeBrowserApp(): ReactNode {
           <GitBranch size={12} />
           <span>Flow</span>
         </button>
+        <AccountStatusButton />
         <QuickThemeControls />
       </div>
     ),

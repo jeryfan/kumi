@@ -7,20 +7,19 @@ import {
   ArrowUpRight,
   Check,
   Code2,
-  FolderKanban,
   Globe,
+  Kanban,
   MessageSquare,
   Moon,
   Palette,
   Rows3,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Sun,
-  Table2,
   Workflow
 } from 'lucide-react'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { AccountStatusButton } from './AuthProvider.js'
 import { useStudioSettings } from './studioSettings.js'
 import { WORKSPACE_APPS, type WorkspaceAppRouteId } from './workspaceApps.js'
 import { usePlaygroundWorkspace } from './workspaceContext.js'
@@ -80,58 +79,48 @@ function IdeMiniPreview(): ReactNode {
   )
 }
 
-function DealRoomMiniPreview(): ReactNode {
+function WorkStudioMiniPreview(): ReactNode {
+  const columns = [
+    { accent: 'bg-kumi-fg-muted/50', cards: ['bg-kumi-warning/75', 'bg-kumi-info/70'] },
+    { accent: 'bg-kumi-ring', cards: ['bg-kumi-danger/75', 'bg-kumi-ring/80'] },
+    { accent: 'bg-kumi-success/80', cards: ['bg-kumi-success/75'] }
+  ] as const
+
   return (
-    <div className="flex h-full w-full overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
-      {/* Document list */}
-      <div className="flex w-20 flex-col gap-1.5 border-e border-kumi-border bg-kumi-surface-subtle/70 p-2">
-        <span className="h-1.5 w-11 rounded-full bg-kumi-fg-muted/40" />
-        <div className="flex items-center gap-1 rounded-[3px] bg-kumi-ring/15 px-1 py-1">
-          <span className="h-2 w-2 rounded-[2px] bg-kumi-warning/80" />
-          <span className="h-1.5 w-10 rounded-full bg-kumi-fg/55" />
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
+      {/* Board / Table switcher strip */}
+      <div className="flex items-center justify-between gap-1.5 border-b border-kumi-border bg-kumi-surface-subtle/75 px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <span className="h-2.5 w-9 rounded-[3px] bg-kumi-ring/20" />
+          <span className="h-2.5 w-8 rounded-[3px] bg-kumi-fg-muted/15" />
         </div>
-        <div className="flex items-center gap-1 px-1">
-          <span className="h-2 w-2 rounded-[2px] bg-kumi-success/75" />
-          <span className="h-1.5 w-11 rounded-full bg-kumi-fg-muted/35" />
-        </div>
-        <div className="flex items-center gap-1 px-1">
-          <span className="h-2 w-2 rounded-[2px] bg-kumi-danger/70" />
-          <span className="h-1.5 w-9 rounded-full bg-kumi-fg-muted/30" />
-        </div>
-        <div className="flex items-center gap-1 px-1">
-          <span className="h-2 w-2 rounded-[2px] bg-kumi-info/70" />
-          <span className="h-1.5 w-10 rounded-full bg-kumi-fg-muted/25" />
-        </div>
+        <span className="h-2.5 w-10 rounded-full bg-kumi-accent/80" />
       </div>
-      {/* Side-by-side slide + spreadsheet */}
-      <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 bg-kumi-surface-subtle/40 p-2.5">
-        {/* Slide deck preview */}
-        <div className="flex flex-col justify-between rounded-[5px] border border-kumi-border bg-kumi-surface p-2 shadow-2xs">
-          <span className="h-1.5 w-8 rounded-full bg-kumi-warning/75" />
-          <div className="space-y-1">
-            <span className="block h-2 w-4/5 rounded-full bg-kumi-fg/65" />
-            <span className="block h-1.5 w-3/5 rounded-full bg-kumi-fg-muted/35" />
-          </div>
-          <div className="grid grid-cols-2 gap-1">
-            <span className="h-5 rounded-[3px] bg-kumi-ring/15" />
-            <span className="h-5 rounded-[3px] bg-kumi-surface-subtle" />
-          </div>
-        </div>
-        {/* Financial grid preview */}
-        <div className="flex flex-col gap-1 rounded-[5px] border border-kumi-border bg-kumi-surface p-2 shadow-2xs">
-          <div className="grid grid-cols-3 gap-1 border-b border-kumi-border pb-1">
-            <span className="h-1.5 rounded-full bg-kumi-success/60" />
-            <span className="h-1.5 rounded-full bg-kumi-fg-muted/35" />
-            <span className="h-1.5 rounded-full bg-kumi-fg-muted/35" />
-          </div>
-          {[0, 1, 2, 3].map((row) => (
-            <div key={row} className="grid grid-cols-3 gap-1">
-              <span className="h-1.5 rounded-full bg-kumi-fg-muted/25" />
-              <span className="h-1.5 rounded-full bg-kumi-fg-muted/20" />
-              <span className="h-1.5 rounded-full bg-kumi-ring/35" />
+      {/* Three Kanban lanes + slim inspector rail */}
+      <div className="flex min-h-0 flex-1 gap-1.5 bg-kumi-surface-subtle/40 p-2">
+        {columns.map((col, idx) => (
+          <div
+            key={idx}
+            className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-[5px] border border-kumi-border/70 bg-kumi-surface-subtle/60 p-1.5"
+          >
+            <div className="flex items-center gap-1">
+              <span className={`h-1.5 w-1.5 rounded-full ${col.accent}`} />
+              <span className="h-1.5 w-8 rounded-full bg-kumi-fg/50" />
             </div>
-          ))}
-        </div>
+            {col.cards.map((pill, cardIdx) => (
+              <div
+                key={cardIdx}
+                className="space-y-1 rounded-[4px] border border-kumi-border bg-kumi-surface p-1.5 shadow-2xs"
+              >
+                <span className="block h-1.5 w-4/5 rounded-full bg-kumi-fg/55" />
+                <div className="flex items-center justify-between">
+                  <span className={`h-1.5 w-5 rounded-full ${pill}`} />
+                  <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/35" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -238,63 +227,6 @@ function TeamChatMiniPreview(): ReactNode {
             <span className="h-5 rounded-[3px] bg-kumi-surface-subtle" />
             <span className="h-5 rounded-[3px] bg-kumi-ring/15" />
           </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function AppearanceMiniPreview(): ReactNode {
-  const { resolvedTheme } = useStudioSettings()
-  const previewPresets = KUMI_THEME_PRESET_IDS.slice(0, 4).map((id) => getThemePreset(id))
-
-  return (
-    <div className="flex h-full w-full overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
-      {/* Settings sidebar */}
-      <div className="flex w-24 flex-col gap-1.5 border-e border-kumi-border bg-kumi-surface-subtle/65 p-2">
-        <div className="flex items-center gap-1.5 rounded-[4px] bg-kumi-ring/15 px-1.5 py-1">
-          <span className="h-2 w-2 rounded-full bg-kumi-ring" />
-          <span className="h-1.5 w-10 rounded-full bg-kumi-fg/60" />
-        </div>
-        <div className="flex items-center gap-1.5 px-1.5 py-0.5">
-          <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/35" />
-          <span className="h-1.5 w-11 rounded-full bg-kumi-fg-muted/30" />
-        </div>
-        <div className="flex items-center gap-1.5 px-1.5 py-0.5">
-          <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/30" />
-          <span className="h-1.5 w-9 rounded-full bg-kumi-fg-muted/25" />
-        </div>
-      </div>
-      {/* Palette tiles + custom accent bar */}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-2.5">
-        <div className="grid grid-cols-4 gap-1.5">
-          {previewPresets.map((preset) => (
-            <div
-              key={preset.id}
-              className="flex h-11 flex-col justify-between rounded-[5px] border border-kumi-border p-1.5"
-              style={{ backgroundImage: preset.backdrop[resolvedTheme] }}
-            >
-              <div className="flex items-center gap-0.5">
-                {preset.swatches.slice(0, 3).map((hex) => (
-                  <span
-                    key={hex}
-                    className="h-1.5 w-1.5 rounded-full border border-black/10"
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-              <span className="h-3 w-full rounded-[3px] border border-black/10 bg-white/85 dark:bg-black/35" />
-            </div>
-          ))}
-        </div>
-        <div className="mt-auto flex items-center justify-between rounded-[5px] border border-kumi-border bg-kumi-surface-subtle/60 px-2 py-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-full bg-kumi-ring" />
-            <span className="h-1.5 w-16 rounded-full bg-kumi-fg/50" />
-          </div>
-          <span className="inline-flex h-3 w-6 items-center justify-end rounded-full bg-kumi-ring px-0.5">
-            <span className="h-2 w-2 rounded-full bg-white" />
-          </span>
         </div>
       </div>
     </div>
@@ -534,61 +466,12 @@ function AgentStudioMiniPreview(): ReactNode {
   )
 }
 
-function DataGridMiniPreview(): ReactNode {
-  return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
-      {/* Toolbar strip */}
-      <div className="flex items-center justify-between gap-1.5 border-b border-kumi-border bg-kumi-surface-subtle/75 px-2 py-1.5">
-        <div className="flex items-center gap-1">
-          <span className="h-2.5 w-8 rounded-[3px] bg-kumi-surface shadow-2xs" />
-          <span className="h-2.5 w-6 rounded-[3px] bg-kumi-fg-muted/15" />
-          <span className="h-2.5 w-6 rounded-[3px] bg-kumi-fg-muted/15" />
-        </div>
-        <span className="h-2.5 w-14 rounded-[3px] border border-kumi-border bg-kumi-surface" />
-      </div>
-      {/* Column header row */}
-      <div className="grid grid-cols-12 items-center gap-1 border-b border-kumi-border bg-kumi-surface-subtle/45 px-2 py-1">
-        <span className="col-span-4 h-1.5 w-12 rounded-full bg-kumi-fg/55" />
-        <span className="col-span-3 h-1.5 w-8 rounded-full bg-kumi-fg-muted/40" />
-        <span className="col-span-2 ms-auto h-1.5 w-6 rounded-full bg-kumi-ring/70" />
-        <span className="col-span-3 ms-auto h-1.5 w-9 rounded-full bg-kumi-fg-muted/35" />
-      </div>
-      {/* Virtualized rows */}
-      <div className="flex flex-1 flex-col divide-y divide-kumi-border/55">
-        {[
-          { dot: 'bg-kumi-danger', pill: 'bg-kumi-danger/25', selected: true },
-          { dot: 'bg-kumi-warning', pill: 'bg-kumi-warning/25', selected: false },
-          { dot: 'bg-kumi-success', pill: 'bg-kumi-success/25', selected: false },
-          { dot: 'bg-kumi-success', pill: 'bg-kumi-success/25', selected: false }
-        ].map((row, idx) => (
-          <div
-            key={idx}
-            className={`grid flex-1 grid-cols-12 items-center gap-1 px-2 ${
-              row.selected ? 'bg-kumi-ring/10' : idx % 2 === 1 ? 'bg-kumi-surface-subtle/25' : ''
-            }`}
-          >
-            <div className="col-span-4 flex items-center gap-1">
-              <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${row.dot}`} />
-              <span className="h-1.5 w-14 rounded-full bg-kumi-fg/50" />
-            </div>
-            <div className="col-span-3">
-              <span className={`block h-2.5 w-10 rounded-full ${row.pill}`} />
-            </div>
-            <span className="col-span-2 ms-auto h-1.5 w-7 rounded-full bg-kumi-fg-muted/35" />
-            <span className="col-span-3 ms-auto h-1.5 w-10 rounded-full bg-kumi-fg-muted/28" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
   switch (id) {
     case 'ide':
       return <Code2 size={14} className="text-kumi-ring" />
-    case 'dealroom':
-      return <FolderKanban size={14} className="text-kumi-warning" />
+    case 'workstudio':
+      return <Kanban size={14} className="text-kumi-warning" />
     case 'docs':
       return <Globe size={14} className="text-kumi-info" />
     case 'im':
@@ -597,10 +480,6 @@ function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
       return <Workflow size={14} className="text-kumi-ring" />
     case 'agent':
       return <Sparkles size={14} className="text-kumi-ring" />
-    case 'data':
-      return <Table2 size={14} className="text-kumi-info" />
-    case 'settings':
-      return <SlidersHorizontal size={14} className="text-kumi-ring" />
   }
 }
 
@@ -608,8 +487,8 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
   switch (id) {
     case 'ide':
       return <IdeMiniPreview />
-    case 'dealroom':
-      return <DealRoomMiniPreview />
+    case 'workstudio':
+      return <WorkStudioMiniPreview />
     case 'docs':
       return <DocsMiniPreview />
     case 'im':
@@ -618,10 +497,6 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
       return <FlowCanvasMiniPreview />
     case 'agent':
       return <AgentStudioMiniPreview />
-    case 'data':
-      return <DataGridMiniPreview />
-    case 'settings':
-      return <AppearanceMiniPreview />
   }
 }
 
@@ -632,7 +507,7 @@ export function TaskViewLauncher(): ReactNode {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recentCommandIds, setRecentCommandIds] = useState<readonly string[]>(() => [
     'app:canvas',
-    'app:data'
+    'app:workstudio'
   ])
   const fileCount = files.length
   const activePreset = getThemePreset(settings.themePreset)
@@ -643,18 +518,13 @@ export function TaskViewLauncher(): ReactNode {
 
   const getDynamicBadge = useCallback(
     (id: WorkspaceAppRouteId, fallback: string): string => {
-      if (id === 'dealroom') return `${fileCount} artifacts · Compare`
+      if (id === 'docs') return `${fileCount} pages · Wiki`
       if (id === 'im') {
         return popoutTabCount > 0 ? `Pop-out · ${popoutTabCount} tabs` : fallback
       }
-      if (id === 'settings') {
-        return settings.customAccentColor
-          ? `${activePreset.name} · ${settings.customAccentColor}`
-          : activePreset.name
-      }
       return fallback
     },
-    [fileCount, popoutTabCount, settings.customAccentColor, activePreset.name]
+    [fileCount, popoutTabCount]
   )
 
   const commandItems = useMemo<readonly CommandItem[]>(() => {
@@ -919,6 +789,8 @@ export function TaskViewLauncher(): ReactNode {
             <Palette size={12} className="text-kumi-fg-muted" />
           </Link>
 
+          <AccountStatusButton />
+
           <button
             type="button"
             onClick={() =>
@@ -934,12 +806,12 @@ export function TaskViewLauncher(): ReactNode {
       </header>
 
       {/* Win+Tab Window Overview Grid */}
-      <main className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col justify-center px-6 py-8">
+      <main className="mx-auto flex w-full max-w-[1220px] flex-1 flex-col justify-center px-6 py-8">
         <div className="mb-5">
           <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {WORKSPACE_APPS.map((app) => (
             <div key={app.id} className="h-full">
               <Content
@@ -965,7 +837,7 @@ export function TaskViewLauncher(): ReactNode {
                     </span>
                   </div>
 
-                  {/* Live Miniature App Preview (uniform height across all 8 cards) */}
+                  {/* Live Miniature App Preview (uniform height across all 6 cards) */}
                   <div className="h-44 w-full flex-shrink-0 bg-kumi-surface-subtle/45 p-3">
                     {renderMiniPreview(app.id)}
                   </div>

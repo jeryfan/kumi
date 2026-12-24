@@ -285,6 +285,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@zip.js/zip.js": "^2.27.0",
     "docx-preview": "^0.4.1",
+    "firebase": "^13.5.1",
     "jsdom": "^31.3.0",
     "marked": "^18.4.2",
     "mermaid": "^13.0.0",

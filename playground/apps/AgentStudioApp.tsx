@@ -11,6 +11,7 @@ import {
   type PromptMentionItem,
   type PromptSlashCommand
 } from '@jeryfan/kumi/ai'
+import { WorkflowOptionSelect } from '@jeryfan/kumi/canvas'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
 import { Panel, PanelGroup, PanelHandle } from '@jeryfan/kumi/panel-group'
 import { TraceViewer, type TraceSpan } from '@jeryfan/kumi/trace-viewer'
@@ -19,6 +20,8 @@ import { sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
 import {
   Activity,
   Bot,
+  Check,
+  Cloud,
   FileCode2,
   FileSpreadsheet,
   FileText,
@@ -34,12 +37,19 @@ import {
 } from 'lucide-react'
 import { Marked } from 'marked'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
+import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import { createInitialAgentTrace, createTurnTrace } from './agentTraceData.js'
 
 const MODEL_OPTIONS = ['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4.1'] as const
+const MODEL_SELECT_ITEMS = [
+  { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', badge: '200K' },
+  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', badge: '1M' },
+  { value: 'gpt-4.1', label: 'GPT-4.1', badge: '128K' }
+] as const
 const studioMarkdown = new Marked({ gfm: true, breaks: false })
 
 function renderStudioMarkdown(markdown: string): ReactNode {
@@ -338,7 +348,41 @@ function createInitialThreadState(): {
   }
 }
 
+interface SavedAiSession {
+  readonly id: string
+  readonly ownerId: string
+  readonly title: string
+  readonly model: string
+  readonly messages: ReadonlyArray<{
+    readonly id: string
+    readonly role: 'user' | 'assistant'
+    readonly authorLabel?: string
+    readonly timestamp?: string
+    readonly content?: string
+  }>
+  readonly traces?: readonly TraceSpan[]
+  readonly updatedAt: string
+}
+
+function serializeAgentMessages(list: readonly AgentMessage[]): SavedAiSession['messages'] {
+  return list.map((msg) => {
+    const textParts =
+      msg.parts
+        ?.filter((p): p is Extract<typeof p, { type: 'text' }> => p.type === 'text')
+        .map((p) => p.text)
+        .join('\n\n') ?? ''
+    return {
+      id: msg.id,
+      role: msg.role === 'user' ? 'user' : 'assistant',
+      authorLabel: msg.authorLabel,
+      timestamp: msg.timestamp,
+      content: msg.content || textParts
+    }
+  })
+}
+
 export function AgentStudioApp(): ReactNode {
+  const { user } = useWorkspaceAuth()
   const { files, filesById } = usePlaygroundWorkspace()
   const registry = useMemo(() => getPlaygroundViewerRegistry(), [])
 
@@ -359,6 +403,79 @@ export function AgentStudioApp(): ReactNode {
     createInitialAgentTrace('claude-sonnet-4')
   )
   const [selectedTraceSpanId, setSelectedTraceSpanId] = useState<string | null>('span-synth')
+  const [savedSessions, setSavedSessions] = useState<readonly SavedAiSession[]>([])
+  const [activeSessionId, setActiveSessionId] = useState<string>('default-session')
+  const [savingSession, setSavingSession] = useState(false)
+  const [sessionSavedFlash, setSessionSavedFlash] = useState(false)
+
+  useEffect(() => {
+    if (!user) {
+      setSavedSessions([])
+      return
+    }
+    return subscribeOwnedCollection<SavedAiSession>(
+      'ai_sessions',
+      user.uid,
+      (items) => {
+        const sorted = items.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        setSavedSessions(sorted)
+      },
+      () => {
+        // Why: structured error is already logged by subscribeOwnedCollection; keep local session usable.
+      }
+    )
+  }, [user])
+
+  const handleSaveSession = useCallback(async () => {
+    if (!user || savingSession) return
+    setSavingSession(true)
+    try {
+      const firstUser = messages.find((m) => m.role === 'user')
+      const title = (firstUser?.content?.trim() || 'Personal AI Session').slice(0, 120)
+      const docId =
+        activeSessionId === 'default-session' ? `session-${Date.now()}` : activeSessionId
+      await writeOwnedDocument('ai_sessions', docId, user.uid, {
+        title,
+        model,
+        messages: serializeAgentMessages(messages),
+        traces: traceSpans,
+        updatedAt: new Date().toISOString()
+      })
+      setActiveSessionId(docId)
+      setSessionSavedFlash(true)
+      window.setTimeout(() => setSessionSavedFlash(false), 1800)
+    } catch {
+      // Why: writeOwnedDocument logs structured Firestore error; avoid unhandled rejection in click handler.
+    } finally {
+      setSavingSession(false)
+    }
+  }, [activeSessionId, messages, model, savingSession, traceSpans, user])
+
+  const handleSelectSavedSession = useCallback(
+    (sessionId: string) => {
+      const match = savedSessions.find((s) => s.id === sessionId)
+      if (!match) return
+      setActiveSessionId(match.id)
+      const matchedModel = MODEL_OPTIONS.find((opt) => opt === match.model)
+      if (matchedModel) setModel(matchedModel)
+      setMessages(
+        match.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          authorLabel: m.authorLabel,
+          timestamp: m.timestamp,
+          status: 'complete',
+          content: m.content ?? ''
+        }))
+      )
+      setBranchesByMsgId({})
+      if (match.traces && match.traces.length > 0) {
+        setTraceSpans(match.traces)
+        setSelectedTraceSpanId(match.traces[0]?.id ?? null)
+      }
+    },
+    [savedSessions]
+  )
 
   const timersRef = useRef<number[]>([])
   const activeStreamMsgIdRef = useRef<string | null>(null)
@@ -1165,24 +1282,20 @@ export function AgentStudioApp(): ReactNode {
           mentions={workspaceMentions}
           placeholder="Ask anything, type / for commands or @ to mention workspace files…"
           leadingSlot={
-            <label className="inline-flex items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-2 py-1 text-[11px] font-medium text-kumi-fg-muted focus-within:border-kumi-ring focus-within:ring-2 focus-within:ring-kumi-ring/35">
-              <Bot size={12} className="text-kumi-ring" aria-hidden="true" />
-              <select
-                aria-label="Model"
+            <div className="inline-flex items-center gap-1.5">
+              <Bot size={13} className="flex-shrink-0 text-kumi-ring" aria-hidden="true" />
+              <WorkflowOptionSelect
+                ariaLabel="Model"
+                size="sm"
                 value={model}
-                onChange={(event) => {
-                  const next = MODEL_OPTIONS.find((opt) => opt === event.target.value)
-                  if (next) setModel(next)
+                options={MODEL_SELECT_ITEMS}
+                onValueChange={(next) => {
+                  const found = MODEL_OPTIONS.find((opt) => opt === next)
+                  if (found) setModel(found)
                 }}
-                className="bg-kumi-surface-subtle text-[11px] font-medium text-kumi-fg focus:outline-none"
-              >
-                {MODEL_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt} className="bg-kumi-surface text-kumi-fg">
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="min-w-[148px]"
+              />
+            </div>
           }
         />
       }
@@ -1198,14 +1311,49 @@ export function AgentStudioApp(): ReactNode {
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
           <Sparkles size={14} className="text-kumi-ring" aria-hidden="true" />
           <span className="truncate text-[13px] font-semibold tracking-tight text-kumi-fg">
-            Agent Studio
+            Personal AI
           </span>
           <span className="hidden rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium text-kumi-fg-muted sm:inline-flex">
             {model}
           </span>
+          {savedSessions.length > 0 ? (
+            <WorkflowOptionSelect
+              ariaLabel="Saved sessions"
+              size="sm"
+              value={activeSessionId}
+              placeholder="Saved sessions…"
+              options={savedSessions.map((session) => ({
+                value: session.id,
+                label: session.title,
+                badge: session.model
+              }))}
+              onValueChange={handleSelectSavedSession}
+              className="hidden max-w-[200px] lg:inline-flex"
+            />
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1.5">
+          {user ? (
+            <button
+              type="button"
+              disabled={savingSession}
+              onClick={() => {
+                void handleSaveSession()
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg disabled:opacity-50"
+            >
+              {sessionSavedFlash ? (
+                <Check size={13} className="text-kumi-success" aria-hidden="true" />
+              ) : (
+                <Cloud size={13} aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {sessionSavedFlash ? 'Saved' : savingSession ? 'Saving…' : 'Save'}
+              </span>
+            </button>
+          ) : null}
+
           {messages.length === 0 ? (
             <button
               type="button"
@@ -1218,7 +1366,10 @@ export function AgentStudioApp(): ReactNode {
           ) : (
             <button
               type="button"
-              onClick={handleResetThread}
+              onClick={() => {
+                setActiveSessionId('default-session')
+                handleResetThread()
+              }}
               className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
             >
               <Plus size={13} aria-hidden="true" />
@@ -1287,6 +1438,7 @@ export function AgentStudioApp(): ReactNode {
           </button>
 
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
+          <AccountStatusButton />
           <QuickThemeControls />
         </div>
       </header>

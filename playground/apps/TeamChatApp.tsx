@@ -27,6 +27,7 @@ import {
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -34,6 +35,8 @@ import {
   type FormEvent,
   type ReactNode
 } from 'react'
+import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
+import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import { usePlaygroundWorkspace } from '../workspaceContext.js'
@@ -215,7 +218,19 @@ const INITIAL_CHANNELS: readonly ChatChannel[] = [
   }
 ]
 
+interface StoredChatMessage {
+  readonly id: string
+  readonly ownerId: string
+  readonly channelId: string
+  readonly authorName: string
+  readonly authorInitials?: string
+  readonly body: string
+  readonly attachmentId?: string
+  readonly createdAt: string
+}
+
 export function TeamChatApp(): ReactNode {
+  const { user } = useWorkspaceAuth()
   const { settings } = useStudioSettings()
   const { files, filesById, popoutTabCount, onImportFiles, onPopoutFile, onOpenPopoutWindow } =
     usePlaygroundWorkspace()
@@ -234,6 +249,47 @@ export function TeamChatApp(): ReactNode {
   const [noteCardWidth, setNoteCardWidth] = useState(280)
   const [copiedNote, setCopiedNote] = useState(false)
   const attachInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!user) return
+    return subscribeOwnedCollection<StoredChatMessage>(
+      'chat_messages',
+      user.uid,
+      (docs) => {
+        if (docs.length === 0) return
+        const sorted = docs.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
+        setChannels((prev) =>
+          prev.map((ch) => {
+            const incoming = sorted.filter((d) => d.channelId === ch.id)
+            if (incoming.length === 0) return ch
+            const existingIds = new Set(ch.messages.map((m) => m.id))
+            const appended: ChatMessage[] = []
+            for (const doc of incoming) {
+              if (existingIds.has(doc.id)) continue
+              const dt = new Date(doc.createdAt)
+              const time = Number.isNaN(dt.getTime())
+                ? 'Now'
+                : `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+              appended.push({
+                id: doc.id,
+                sender: doc.authorName || 'You',
+                initials: (doc.authorInitials || 'ME').slice(0, 2).toUpperCase(),
+                role: 'Member',
+                time,
+                text: doc.body,
+                isMe: true,
+                attachmentFileId: doc.attachmentId
+              })
+            }
+            return appended.length > 0 ? { ...ch, messages: [...ch.messages, ...appended] } : ch
+          })
+        )
+      },
+      () => {
+        // Why: subscribeOwnedCollection logs structured errors; keep local chat usable.
+      }
+    )
+  }, [user])
 
   const activeChannel = useMemo(
     () => channels.find((c) => c.id === activeChannelId) ?? channels[0],
@@ -295,10 +351,18 @@ export function TeamChatApp(): ReactNode {
       if (!text || !activeChannel) return
       const now = new Date()
       const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      const authorName = user?.displayName || 'You'
+      const authorInitials =
+        authorName
+          .split(/\s+/)
+          .map((p) => p[0] ?? '')
+          .join('')
+          .slice(0, 2)
+          .toUpperCase() || 'ME'
       const nextMsg: ChatMessage = {
         id: `msg-${Date.now()}`,
-        sender: 'You',
-        initials: 'ME',
+        sender: authorName,
+        initials: authorInitials,
         role: 'Member',
         time,
         text,
@@ -310,8 +374,21 @@ export function TeamChatApp(): ReactNode {
         )
       )
       setDraftText('')
+      if (user) {
+        void writeOwnedDocument('chat_messages', nextMsg.id, user.uid, {
+          channelId: activeChannel.id,
+          authorName,
+          authorInitials,
+          body: text,
+          replies: [],
+          reactions: [],
+          createdAt: now.toISOString()
+        }).catch(() => {
+          // Why: writeOwnedDocument logs structured Firestore errors.
+        })
+      }
     },
-    [activeChannel, draftText]
+    [activeChannel, draftText, user]
   )
 
   const handleAttachFile = useCallback(
@@ -324,10 +401,12 @@ export function TeamChatApp(): ReactNode {
 
       const now = new Date()
       const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      const authorName = user?.displayName || 'You'
+      const authorInitials = authorName.slice(0, 2).toUpperCase() || 'ME'
       const newMessages: ChatMessage[] = added.map((file, idx) => ({
         id: `attach-${Date.now()}-${idx}`,
-        sender: 'You',
-        initials: 'ME',
+        sender: authorName,
+        initials: authorInitials,
         role: 'Member',
         time,
         isMe: true,
@@ -341,8 +420,24 @@ export function TeamChatApp(): ReactNode {
           ch.id === activeChannel.id ? { ...ch, messages: [...ch.messages, ...newMessages] } : ch
         )
       )
+      if (user) {
+        for (const msg of newMessages) {
+          void writeOwnedDocument('chat_messages', msg.id, user.uid, {
+            channelId: activeChannel.id,
+            authorName,
+            authorInitials,
+            body: msg.text,
+            ...(msg.attachmentFileId ? { attachmentId: msg.attachmentFileId } : {}),
+            replies: [],
+            reactions: [],
+            createdAt: now.toISOString()
+          }).catch(() => {
+            // Why: writeOwnedDocument logs structured Firestore errors.
+          })
+        }
+      }
     },
-    [activeChannel, onImportFiles]
+    [activeChannel, onImportFiles, user]
   )
 
   const handleCopyGroupNote = useCallback(() => {
@@ -406,9 +501,7 @@ export function TeamChatApp(): ReactNode {
   )
 
   return (
-    <div
-      className={`h-full w-full overflow-hidden ${settings.silkBackdrop ? 'kumi-silk-workbench' : ''}`}
-    >
+    <div className="h-full w-full overflow-hidden">
       <input
         ref={attachInputRef}
         type="file"
@@ -421,7 +514,7 @@ export function TeamChatApp(): ReactNode {
 
       <SidebarWorkbench
         surface={settings.workbenchSurface}
-        className="h-full"
+        className={`h-full ${settings.silkBackdrop ? 'kumi-silk-workbench' : ''}`}
         rail={
           <WorkbenchRail
             items={railItems}
@@ -527,7 +620,7 @@ export function TeamChatApp(): ReactNode {
           </WorkbenchSidebar>
         }
       >
-        <WorkbenchCanvas className="flex flex-col overflow-hidden bg-kumi-surface">
+        <WorkbenchCanvas className="flex flex-col overflow-hidden">
           {/* Chat Top Header */}
           <header className="flex h-12 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-4">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -586,6 +679,7 @@ export function TeamChatApp(): ReactNode {
                   </span>
                 ) : null}
               </button>
+              <AccountStatusButton />
             </div>
           </header>
 

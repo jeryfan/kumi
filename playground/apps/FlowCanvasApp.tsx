@@ -31,6 +31,7 @@ import {
   Braces,
   CheckCircle2,
   ChevronDown,
+  Cloud,
   FileJson,
   History,
   KeyRound,
@@ -48,6 +49,9 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react'
+import { apiRequest, createHybridCollabTransport } from '../apiClient.js'
+import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
+import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import {
   buildGlobalWorkflowVariables,
@@ -244,7 +248,97 @@ export function FlowCanvasApp(): ReactNode {
   const stepTimersRef = useRef<Map<string, number>>(new Map())
   const highlightTimerRef = useRef<number | null>(null)
 
-  // StrictMode-safe real-time multi-tab collaboration sync via BroadcastChannel (zero backend required).
+  type SavedWorkflowRecord = {
+    readonly id: string
+    readonly name: string
+    readonly description?: string
+    readonly nodes?: readonly CanvasNode[]
+    readonly edges?: readonly {
+      readonly id: string
+      readonly source: string
+      readonly sourcePort: string
+      readonly target: string
+      readonly targetPort: string
+    }[]
+    readonly envVars?: readonly WorkflowEnvVariable[]
+    readonly convVars?: readonly WorkflowEnvVariable[]
+    readonly updatedAt?: string
+  }
+
+  const { user, ensureSignedIn } = useWorkspaceAuth()
+  const [savedWorkflows, setSavedWorkflows] = useState<readonly SavedWorkflowRecord[]>([])
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const saveTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!user) {
+      setSavedWorkflows([])
+      return
+    }
+    return subscribeOwnedCollection<SavedWorkflowRecord>(
+      'workflows',
+      user.uid,
+      (docs) => {
+        setSavedWorkflows(docs)
+      },
+      () => {
+        // Why: Structured permission errors are already logged inside handleFirestoreError.
+      }
+    )
+  }, [user])
+
+  useEffect(
+    () => () => {
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+    },
+    []
+  )
+
+  const handleSaveToCloud = useCallback(async () => {
+    const activeUser = user ?? (await ensureSignedIn())
+    if (!activeUser) return
+    setSaveState('saving')
+    const serialized = controller.serialize()
+    const docId = activePresetId.replace(/[^a-zA-Z0-9_-]/g, '-') || 'workflow-main'
+    const firestorePayload = {
+      name: workflowName.trim() || 'Untitled Workflow',
+      description: `${serialized.nodes.length} nodes`,
+      nodes: serialized.nodes,
+      edges: serialized.edges,
+      envVars,
+      convVars,
+      versions,
+      runs: runHistory.slice(0, 10),
+      updatedAt: new Date().toISOString()
+    }
+    try {
+      await writeOwnedDocument('workflows', docId, activeUser.uid, firestorePayload)
+      await apiRequest(`/api/workflows/${encodeURIComponent(docId)}`, {
+        method: 'PUT',
+        body: { id: docId, ...firestorePayload }
+      }).catch(() => {
+        // Why: Direct Firestore write already persisted the workflow if running on a static dev host.
+      })
+      setSaveState('saved')
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = window.setTimeout(() => setSaveState('idle'), 2200)
+    } catch {
+      // Why: writeOwnedDocument logs structured Firestore errors; reset save indicator cleanly.
+      setSaveState('idle')
+    }
+  }, [
+    activePresetId,
+    controller,
+    convVars,
+    ensureSignedIn,
+    envVars,
+    runHistory,
+    user,
+    versions,
+    workflowName
+  ])
+
+  // StrictMode-safe cross-device real-time collaboration via WebSocket + BroadcastChannel.
   const [peerIdentity] = useState(() => createLocalPeerIdentity())
   const collabRef = useRef<CanvasCollaborationHandle | null>(null)
   const [collabSnapshot, setCollabSnapshot] = useState<CanvasCollaborationSnapshot>(() => ({
@@ -264,10 +358,14 @@ export function FlowCanvasApp(): ReactNode {
   const editingNodeIdRef = useRef<string | null>(null)
 
   useEffect(() => {
+    const transport = createHybridCollabTransport('studio-room-v1')
+    const effectiveUser = user?.displayName
+      ? { id: peerIdentity.id, name: user.displayName }
+      : peerIdentity
     const instance = createCanvasCollaboration(controller, {
-      channelName: 'kumi-workflow-studio-sync-v1',
+      transport,
       registry,
-      user: peerIdentity,
+      user: effectiveUser,
       getMeta: () => metaRef.current,
       onRemoteMeta: (rawMeta) => {
         if (typeof rawMeta !== 'object' || rawMeta === null) return
@@ -301,7 +399,7 @@ export function FlowCanvasApp(): ReactNode {
       }
       instance.destroy()
     }
-  }, [controller, registry, peerIdentity])
+  }, [controller, registry, peerIdentity, user?.displayName])
 
   // Sync ENV and Conversation variable definitions into runtime values map (unless explicitly mocked).
   useEffect(() => {
@@ -1031,6 +1129,43 @@ export function FlowCanvasApp(): ReactNode {
             </button>
             {presetMenuOpen ? (
               <div className="absolute start-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-kumi-border bg-kumi-surface p-1.5 shadow-xl">
+                {savedWorkflows.length > 0 ? (
+                  <div className="mb-1.5 border-b border-kumi-border pb-1.5">
+                    <div className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                      Saved Workflows
+                    </div>
+                    {savedWorkflows.map((wf) => (
+                      <button
+                        key={wf.id}
+                        type="button"
+                        onClick={() => {
+                          if (wf.nodes && wf.edges) {
+                            controller.deserialize({
+                              version: 1,
+                              nodes: wf.nodes,
+                              edges: wf.edges,
+                              viewport: controller.getSnapshot().viewport
+                            })
+                          }
+                          setActivePresetId(wf.id)
+                          setWorkflowName(wf.name)
+                          if (wf.envVars) setEnvVars(wf.envVars)
+                          if (wf.convVars) setConvVars(wf.convVars)
+                          setPresetMenuOpen(false)
+                        }}
+                        className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-kumi-surface-hover"
+                      >
+                        <span className="text-[12px] font-semibold text-kumi-fg">{wf.name}</span>
+                        <span className="text-[10px] text-kumi-fg-muted">
+                          {wf.description || `${wf.nodes?.length ?? 0} nodes`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                  Templates
+                </div>
                 {PRESET_SUMMARIES.map((summary) => {
                   const active = summary.id === activePresetId
                   return (
@@ -1157,15 +1292,31 @@ export function FlowCanvasApp(): ReactNode {
             </button>
           </div>
 
-          {/* Publish / Versions & DSL */}
+          {/* Save / Publish / DSL */}
           <div className="inline-flex items-center overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface">
+            <button
+              type="button"
+              disabled={saveState === 'saving'}
+              onClick={() => {
+                void handleSaveToCloud()
+              }}
+              className="inline-flex h-7 items-center gap-1 px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg disabled:opacity-50"
+            >
+              <Cloud
+                size={12}
+                className={saveState === 'saved' ? 'text-kumi-success' : undefined}
+              />
+              <span className="hidden sm:inline">
+                {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}
+              </span>
+            </button>
             <button
               type="button"
               aria-pressed={rightDrawer === 'versions'}
               onClick={() =>
                 setRightDrawer((prev) => (prev === 'versions' ? 'closed' : 'versions'))
               }
-              className={`inline-flex h-7 items-center gap-1 px-2 text-[11px] font-medium transition-colors ${
+              className={`inline-flex h-7 items-center gap-1 border-l border-kumi-border px-2 text-[11px] font-medium transition-colors ${
                 rightDrawer === 'versions'
                   ? 'bg-kumi-ring/12 text-kumi-fg'
                   : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
@@ -1186,6 +1337,7 @@ export function FlowCanvasApp(): ReactNode {
           </div>
 
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
+          <AccountStatusButton compact />
           <QuickThemeControls />
         </div>
       </header>
