@@ -17,12 +17,12 @@
 
 ## 2. CSS 消费模式
 
-- **开箱全量模式**：`@jeryfan/kumi/styles.css` 定位为全量样式合集（聚合 `tokens.css`、`base.css` 及全部 23 个已落地组件默认样式），一行引入即可使用。
+- **开箱全量模式**：`@jeryfan/kumi/styles.css` 定位为全量样式合集（聚合 `tokens.css`、`base.css` 及全部 27 个已落地组件默认样式），一行引入即可使用。
 - **按需粒度模式**：仅使用少数组件或配合 `unstyled` 时，按需引入 `@jeryfan/kumi/tokens.css` + `@jeryfan/kumi/base.css` + 对应 `@jeryfan/kumi/<component>.css`。
 
 | 入口                         | 内容                                                                        | 适用场景                      |
 | :--------------------------- | :-------------------------------------------------------------------------- | :---------------------------- |
-| `@jeryfan/kumi/styles.css`   | `tokens.css` + `base.css` + 全部 23 个组件样式聚合                          | 开箱即用默认主题与样式        |
+| `@jeryfan/kumi/styles.css`   | `tokens.css` + `base.css` + 全部 27 个组件样式聚合                          | 开箱即用默认主题与样式        |
 | `@jeryfan/kumi/tokens.css`   | 仅 `--kumi-*` 变量与作用域 `color-scheme`                                   | 仅需要变量或自定义组合        |
 | `@jeryfan/kumi/base.css`     | `[data-kumi-scope]`、作用域细滚动条、`[data-kumi-portal-host]` 与适配器样式 | 配合按需组件 CSS 使用         |
 | `@jeryfan/kumi/tailwind.css` | Tailwind v4 `@theme inline` + `.kumi-shadcn-bridge`                         | Tailwind v4 或 shadcn/ui 宿主 |

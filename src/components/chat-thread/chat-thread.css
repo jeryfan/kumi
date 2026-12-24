@@ -1,0 +1,1124 @@
+/* Slack / Linear-grade dual-purpose ChatThread and ChatComposer styles inside @layer components.kumi (zero !important, zero global resets). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  :where(
+    .kumi-chat-thread,
+    .kumi-chat-thread *,
+    .kumi-chat-composer,
+    .kumi-chat-composer *,
+    .kumi-chat-emoji-popover,
+    .kumi-chat-emoji-popover *
+  ) {
+    box-sizing: border-box;
+  }
+
+  .kumi-chat-thread {
+    --_kumi-chat-msg-hover: color-mix(in srgb, var(--kumi-fg) 3.5%, transparent);
+    --_kumi-chat-pinned-bg: color-mix(in srgb, var(--kumi-warning) 8%, transparent);
+    --_kumi-chat-highlight-bg: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-chat-reaction-bg: var(--kumi-surface-subtle);
+    --_kumi-chat-reaction-active-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface));
+    --_kumi-chat-token-bg: color-mix(in srgb, var(--kumi-ring) 13%, transparent);
+    --_kumi-chat-avatar-size: 34px;
+    --_kumi-chat-gutter-gap: 10px;
+    --_kumi-chat-msg-px: 16px;
+    --_kumi-chat-msg-py: 7px;
+
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .kumi-chat-thread[data-variant='comments'] {
+    --_kumi-chat-avatar-size: 26px;
+    --_kumi-chat-gutter-gap: 8px;
+    --_kumi-chat-msg-px: 10px;
+    --_kumi-chat-msg-py: 6px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  [data-theme='dark'] .kumi-chat-thread,
+  .dark .kumi-chat-thread,
+  .kumi-chat-thread[data-theme='dark'],
+  .kumi-chat-thread.dark {
+    --_kumi-chat-msg-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
+    --_kumi-chat-pinned-bg: color-mix(in srgb, var(--kumi-warning) 12%, transparent);
+    --_kumi-chat-highlight-bg: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-chat-reaction-active-bg: color-mix(in srgb, var(--kumi-ring) 20%, var(--kumi-surface));
+    --_kumi-chat-token-bg: color-mix(in srgb, var(--kumi-ring) 20%, transparent);
+  }
+
+  [data-theme='light'] .kumi-chat-thread,
+  .kumi-chat-thread[data-theme='light'] {
+    --_kumi-chat-msg-hover: color-mix(in srgb, var(--kumi-fg) 3.5%, transparent);
+    --_kumi-chat-pinned-bg: color-mix(in srgb, var(--kumi-warning) 8%, transparent);
+    --_kumi-chat-highlight-bg: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-chat-reaction-active-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface));
+    --_kumi-chat-token-bg: color-mix(in srgb, var(--kumi-ring) 13%, transparent);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-chat-thread,
+  [data-theme='light'] .dark .kumi-chat-thread,
+  [data-theme='light'] .kumi-chat-thread[data-theme='dark'],
+  [data-theme='light'] .kumi-chat-thread.dark {
+    --_kumi-chat-msg-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
+    --_kumi-chat-pinned-bg: color-mix(in srgb, var(--kumi-warning) 12%, transparent);
+    --_kumi-chat-highlight-bg: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-chat-reaction-active-bg: color-mix(in srgb, var(--kumi-ring) 20%, var(--kumi-surface));
+    --_kumi-chat-token-bg: color-mix(in srgb, var(--kumi-ring) 20%, transparent);
+  }
+
+  .kumi-chat-body-shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .kumi-chat-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .kumi-chat-list {
+    display: flex;
+    flex-direction: column;
+    padding-block: 10px 14px;
+  }
+
+  .kumi-chat-thread[data-variant='comments'] .kumi-chat-list {
+    padding-block: 6px 8px;
+    gap: 2px;
+  }
+
+  /* Empty State */
+  .kumi-chat-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 36px 20px;
+    text-align: center;
+  }
+
+  .kumi-chat-thread[data-variant='comments'] .kumi-chat-empty {
+    padding: 20px 12px;
+  }
+
+  .kumi-chat-empty-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-empty-desc {
+    font-size: 12px;
+    color: var(--kumi-fg-muted);
+  }
+
+  /* Date & Unread Dividers */
+  .kumi-chat-date-divider,
+  .kumi-chat-unread-divider {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 10px var(--_kumi-chat-msg-px);
+  }
+
+  .kumi-chat-date-divider::before,
+  .kumi-chat-unread-divider::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 1px;
+    background-color: var(--kumi-border);
+  }
+
+  .kumi-chat-unread-divider::before {
+    background-color: color-mix(in srgb, var(--kumi-danger) 55%, transparent);
+  }
+
+  .kumi-chat-date-pill {
+    position: relative;
+    padding: 2px 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 999px;
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg-muted);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .kumi-chat-unread-pill {
+    position: relative;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background-color: var(--kumi-danger);
+    color: var(--kumi-accent-fg);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+
+  /* Message Row */
+  .kumi-chat-message {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--_kumi-chat-gutter-gap);
+    padding: var(--_kumi-chat-msg-py) var(--_kumi-chat-msg-px);
+    transition: background-color 90ms ease;
+  }
+
+  .kumi-chat-message[data-grouped] {
+    padding-block: 2.5px;
+  }
+
+  .kumi-chat-message:hover,
+  .kumi-chat-message[data-actions-open] {
+    background-color: var(--_kumi-chat-msg-hover);
+  }
+
+  .kumi-chat-message[data-pinned] {
+    background-color: var(--_kumi-chat-pinned-bg);
+  }
+
+  .kumi-chat-message[data-highlighted] {
+    background-color: var(--_kumi-chat-highlight-bg);
+    box-shadow: inset 2px 0 0 var(--kumi-ring);
+  }
+
+  .kumi-chat-thread[data-variant='comments'] .kumi-chat-message {
+    border-radius: var(--kumi-radius-md);
+    margin-inline: 4px;
+  }
+
+  /* Left Avatar / Grouped Timestamp Gutter */
+  .kumi-chat-gutter {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    width: var(--_kumi-chat-avatar-size);
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+
+  .kumi-chat-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--_kumi-chat-avatar-size);
+    height: var(--_kumi-chat-avatar-size);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-ring) 16%, var(--kumi-surface-subtle));
+    color: var(--kumi-fg);
+    font-size: 11.5px;
+    font-weight: 600;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .kumi-chat-thread[data-variant='comments'] .kumi-chat-avatar {
+    border-radius: 999px;
+    font-size: 10px;
+  }
+
+  .kumi-chat-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .kumi-chat-grouped-time {
+    font-size: 10px;
+    line-height: 1.9;
+    color: var(--kumi-fg-muted);
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transition: opacity 90ms ease;
+    user-select: none;
+  }
+
+  .kumi-chat-message:hover .kumi-chat-grouped-time,
+  .kumi-chat-message:focus-within .kumi-chat-grouped-time,
+  .kumi-chat-message[data-actions-open] .kumi-chat-grouped-time {
+    opacity: 0.85;
+  }
+
+  /* Message Main Column */
+  .kumi-chat-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .kumi-chat-pinned-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--kumi-warning);
+  }
+
+  .kumi-chat-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1.3;
+  }
+
+  .kumi-chat-author-name {
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-author-role {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-chat-author-badge {
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .kumi-chat-timestamp {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-chat-edited,
+  .kumi-chat-edited-inline {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-chat-body {
+    color: var(--kumi-fg);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .kumi-chat-token-mention,
+  .kumi-chat-token-channel {
+    display: inline;
+    padding: 0 4px;
+    border-radius: 4px;
+    background-color: var(--_kumi-chat-token-bg);
+    color: var(--kumi-ring);
+    font-weight: 500;
+  }
+
+  /* Hover Quick-Action Toolbar */
+  .kumi-chat-actions {
+    position: absolute;
+    top: -12px;
+    inset-inline-end: var(--_kumi-chat-msg-px);
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 2px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-sm);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(2px);
+    transition:
+      opacity 90ms ease,
+      transform 90ms ease;
+  }
+
+  .kumi-chat-message:hover .kumi-chat-actions,
+  .kumi-chat-message:focus-within .kumi-chat-actions,
+  .kumi-chat-message[data-actions-open] .kumi-chat-actions {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+
+  .kumi-chat-action-emoji,
+  .kumi-chat-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color 80ms ease,
+      color 80ms ease,
+      transform 80ms ease;
+  }
+
+  .kumi-chat-action-emoji:hover,
+  .kumi-chat-action-btn:hover,
+  .kumi-chat-action-btn[data-popup-open] {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-action-emoji:hover {
+    transform: scale(1.1);
+  }
+
+  .kumi-chat-action-emoji:focus-visible,
+  .kumi-chat-action-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: -1px;
+  }
+
+  /* Emoji Picker Popover */
+  .kumi-popover-popup.kumi-chat-emoji-popover {
+    width: 236px;
+    padding: 6px;
+  }
+
+  .kumi-chat-emoji-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kumi-chat-emoji-search {
+    width: 100%;
+    height: 27px;
+    padding: 0 8px;
+    margin: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .kumi-chat-emoji-search:focus {
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+  }
+
+  .kumi-chat-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 2px;
+  }
+
+  .kumi-chat-emoji-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    font-size: 16px;
+    cursor: pointer;
+    transition:
+      background-color 80ms ease,
+      transform 80ms ease;
+  }
+
+  .kumi-chat-emoji-cell:hover {
+    background-color: var(--kumi-surface-hover);
+    transform: scale(1.12);
+  }
+
+  .kumi-chat-emoji-cell:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: -1px;
+  }
+
+  /* Inline Edit Form */
+  .kumi-chat-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .kumi-chat-edit-textarea {
+    width: 100%;
+    min-height: 54px;
+    padding: 7px 9px;
+    margin: 0;
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 65%, var(--kumi-border));
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    resize: vertical;
+    outline: none;
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+  }
+
+  .kumi-chat-edit-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .kumi-chat-edit-cancel,
+  .kumi-chat-edit-save {
+    height: 26px;
+    padding: 0 10px;
+    margin: 0;
+    border-radius: var(--kumi-radius-sm);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .kumi-chat-edit-cancel {
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-chat-edit-cancel:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-edit-save {
+    border: 1px solid transparent;
+    background-color: var(--kumi-accent);
+    color: var(--kumi-accent-fg);
+  }
+
+  .kumi-chat-edit-save:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  /* Attachment Cards */
+  .kumi-chat-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .kumi-chat-attachment-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 300px;
+    padding: 7px 10px;
+    margin: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: var(--kumi-shadow-sm);
+    transition:
+      border-color 100ms ease,
+      background-color 100ms ease;
+  }
+
+  .kumi-chat-attachment-card:hover {
+    border-color: var(--kumi-border-strong);
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-chat-attachment-card:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-chat-attachment-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-ring);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-attachment-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 1px;
+  }
+
+  .kumi-chat-attachment-name {
+    font-size: 12px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-chat-attachment-meta,
+  .kumi-chat-attachment-preview {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-chat-attachment-open {
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  /* Reaction Pill Strip */
+  .kumi-chat-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .kumi-chat-reaction-pill,
+  .kumi-chat-reaction-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    margin: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: 999px;
+    background-color: var(--_kumi-chat-reaction-bg);
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 11.5px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      border-color 90ms ease,
+      background-color 90ms ease;
+  }
+
+  .kumi-chat-reaction-pill:hover,
+  .kumi-chat-reaction-add:hover {
+    border-color: var(--kumi-border-strong);
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-chat-reaction-pill[data-reacted] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 58%, transparent);
+    background-color: var(--_kumi-chat-reaction-active-bg);
+    color: var(--kumi-ring);
+  }
+
+  .kumi-chat-reaction-count {
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-chat-reaction-add {
+    padding: 0 6px;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-chat-reaction-pill:focus-visible,
+  .kumi-chat-reaction-add:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* Thread Reply Summary Pill */
+  .kumi-chat-thread-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    margin-top: 4px;
+    padding: 3px 8px 3px 5px;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-md);
+    background: transparent;
+    color: var(--kumi-ring);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 90ms ease,
+      background-color 90ms ease;
+  }
+
+  .kumi-chat-thread-pill:hover {
+    border-color: var(--kumi-border);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-chat-thread-pill:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-chat-thread-avatars {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .kumi-chat-mini-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    border: 1.5px solid var(--kumi-surface);
+    background-color: color-mix(in srgb, var(--kumi-ring) 18%, var(--kumi-surface-subtle));
+    color: var(--kumi-fg);
+    font-size: 8.5px;
+    font-weight: 600;
+  }
+
+  .kumi-chat-mini-avatar + .kumi-chat-mini-avatar {
+    margin-inline-start: -5px;
+  }
+
+  .kumi-chat-thread-sep,
+  .kumi-chat-thread-cta,
+  .kumi-chat-thread-chevron {
+    color: var(--kumi-fg-muted);
+    font-weight: 400;
+  }
+
+  /* Jump to Latest Floating Button */
+  .kumi-chat-jump-btn {
+    position: absolute;
+    bottom: 12px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    margin: 0;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: 999px;
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: var(--kumi-shadow-md);
+    cursor: pointer;
+    transition:
+      background-color 90ms ease,
+      transform 90ms ease;
+  }
+
+  .kumi-chat-jump-btn:hover {
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-chat-jump-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  /* Typing Indicator Bar */
+  .kumi-chat-typing-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px var(--_kumi-chat-msg-px);
+    font-size: 11.5px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-typing-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .kumi-chat-typing-dot {
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 999px;
+    background-color: var(--kumi-fg-muted);
+    animation: kumi-chat-typing-pulse 1.2s ease-in-out infinite;
+  }
+
+  .kumi-chat-typing-dot:nth-child(2) {
+    animation-delay: 160ms;
+  }
+
+  .kumi-chat-typing-dot:nth-child(3) {
+    animation-delay: 320ms;
+  }
+
+  @keyframes kumi-chat-typing-pulse {
+    0%,
+    80%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(0);
+    }
+    40% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
+  }
+
+  /* Composer Wrapper & Standalone ChatComposer */
+  .kumi-chat-composer-wrap {
+    padding: 8px 14px 12px;
+    border-top: 1px solid var(--kumi-border);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-thread[data-variant='comments'] .kumi-chat-composer-wrap {
+    padding: 6px 8px 8px;
+  }
+
+  .kumi-chat-composer {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 7px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-lg);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    box-shadow: var(--kumi-shadow-sm);
+    transition:
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-chat-composer[data-variant='comments'] {
+    padding: 6px 8px 5px;
+    border-radius: var(--kumi-radius-md);
+    font-size: 12.5px;
+  }
+
+  .kumi-chat-composer:focus-within {
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+  }
+
+  .kumi-chat-composer[data-disabled] {
+    opacity: 0.56;
+  }
+
+  .kumi-chat-composer-suggestions {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    inset-inline: 0;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    max-height: 220px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-md);
+    overflow: hidden;
+  }
+
+  .kumi-chat-suggestions-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 9px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-chat-suggestions-kbd {
+    padding: 0 4px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 3px;
+    background-color: var(--kumi-surface);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    text-transform: none;
+  }
+
+  .kumi-chat-suggestions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px;
+    overflow-y: auto;
+  }
+
+  .kumi-chat-suggestions-empty {
+    padding: 10px 9px;
+    font-size: 11.5px;
+    color: var(--kumi-fg-muted);
+    text-align: center;
+  }
+
+  .kumi-chat-suggestion-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .kumi-chat-suggestion-item[data-active],
+  .kumi-chat-suggestion-item:hover {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-chat-suggestion-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-suggestion-initials {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-suggestion-main {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .kumi-chat-suggestion-label {
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .kumi-chat-suggestion-sub {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-chat-composer-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .kumi-chat-pending-attachment {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 220px;
+    height: 24px;
+    padding: 0 5px 0 7px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    font-size: 11.5px;
+  }
+
+  .kumi-chat-pending-icon {
+    display: inline-flex;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-pending-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-chat-pending-meta {
+    font-size: 10.5px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-pending-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .kumi-chat-pending-remove:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-chat-composer-textarea {
+    width: 100%;
+    padding: 2px 2px;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg);
+    font: inherit;
+    resize: none;
+    outline: none;
+  }
+
+  .kumi-chat-composer-textarea::placeholder {
+    color: var(--kumi-fg-muted);
+    opacity: 0.85;
+  }
+
+  .kumi-chat-composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .kumi-chat-composer-tools,
+  .kumi-chat-composer-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .kumi-chat-composer-file-input {
+    display: none;
+  }
+
+  .kumi-chat-composer-submit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-accent);
+    color: var(--kumi-accent-fg);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      opacity 90ms ease,
+      transform 90ms ease;
+  }
+
+  .kumi-chat-composer-submit:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  .kumi-chat-composer-submit:disabled {
+    opacity: 0.34;
+    cursor: not-allowed;
+  }
+
+  .kumi-chat-composer-submit:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-chat-composer-drop {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px dashed var(--kumi-ring);
+    border-radius: inherit;
+    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    color: var(--kumi-ring);
+    font-size: 12px;
+    font-weight: 500;
+    pointer-events: none;
+  }
+}

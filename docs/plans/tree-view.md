@@ -12,7 +12,7 @@
 
 ## 1. 定位与核心价值
 
-`TreeView` 是面向 IDE 文件资源管理器、设计工具图层面板（Figma / Coze）、知识库大纲与资产层级导航的高阶 WAI-ARIA 树形组件（零外部可选依赖）：
+`TreeView` 是面向 IDE 文件资源管理器、设计工具图层面板、知识库大纲与资产层级导航的高阶 WAI-ARIA 树形组件（零外部可选依赖）：
 
 - **WAI-ARIA 1.2 完整键盘模型**：`role="tree"` / `role="treeitem"`、`aria-level` / `aria-setsize` / `aria-posinset` / `aria-expanded` / `aria-selected`；支持 `ArrowUp`/`ArrowDown` 漫游、`ArrowRight`（展开或进入首个子节点）、`ArrowLeft`（折叠或跳转父节点，RTL 自动镜像）、`Home`/`End`、`*` 展开同级所有分支、500ms 键入首字母 Typeahead、`Space` 选择与 `F2` 行内重命名。
 - **高性能平铺虚拟化**：将可见树节点线性展平并按视窗切片渲染，支持万级节点 60fps 滚动且自带缩容钳位防白屏。

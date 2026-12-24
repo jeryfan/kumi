@@ -1,0 +1,995 @@
+/* Layered styles for CodeEditor (@jeryfan/kumi/code-editor.css) inside @layer components.kumi (zero !important, zero global resets). */
+@layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
+
+@layer components.kumi {
+  :where(
+    .kumi-code-editor,
+    .kumi-code-editor *,
+    .kumi-code-editor *::before,
+    .kumi-code-editor *::after
+  ) {
+    box-sizing: border-box;
+  }
+
+  /* ========================================================================
+     Tier 1: Default Light Syntax & Surface Tokens (derived from --kumi-*)
+     Also scoped on :where([data-kumi-scope]) so highlightCodeToHtml() works
+     seamlessly inside MarkdownViewer, TextViewer, and AgentThread.
+     ======================================================================== */
+  :where([data-kumi-scope]),
+  .kumi-code-editor {
+    --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 58%, var(--kumi-danger) 42%);
+    --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 88%, var(--kumi-fg) 12%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 84%, var(--kumi-danger) 16%);
+    --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 84%, transparent);
+    --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 74%, var(--kumi-fg-muted));
+    --_kumi-code-punctuation: var(--kumi-fg-muted);
+    --_kumi-code-function: var(--kumi-info);
+    --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-success) 32%);
+    --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 74%, var(--kumi-fg) 26%);
+    --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 62%, var(--kumi-ring) 38%);
+    --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
+    --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 86%, var(--kumi-fg) 14%);
+    --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 66%, var(--kumi-danger) 34%);
+    --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 64%, var(--kumi-info) 36%);
+    --_kumi-code-heading: var(--kumi-info);
+  }
+
+  .kumi-code-editor {
+    --_kumi-code-bg: var(--kumi-code-bg, var(--kumi-surface));
+    --_kumi-code-chrome-bg: var(--kumi-code-chrome-bg, var(--kumi-surface-subtle));
+    --_kumi-code-gutter-bg: var(
+      --kumi-code-gutter-bg,
+      color-mix(in srgb, var(--kumi-surface-subtle) 56%, var(--kumi-surface))
+    );
+    --_kumi-code-active-line: var(
+      --kumi-code-active-line,
+      color-mix(in srgb, var(--kumi-ring) 8%, transparent)
+    );
+    --_kumi-code-selection: var(
+      --kumi-code-selection,
+      color-mix(in srgb, var(--kumi-ring) 22%, transparent)
+    );
+    --_kumi-code-match-bg: var(
+      --kumi-code-match-bg,
+      color-mix(in srgb, var(--kumi-warning) 26%, transparent)
+    );
+    --_kumi-code-match-active-bg: var(
+      --kumi-code-match-active-bg,
+      color-mix(in srgb, var(--kumi-warning) 48%, transparent)
+    );
+    --_kumi-code-font-size: var(--kumi-code-font-size, 13px);
+    --_kumi-code-line-height: var(--kumi-code-line-height, 20px);
+    --_kumi-code-pad-y: 10px;
+    --_kumi-code-pad-x: 14px;
+
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 120px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--_kumi-code-bg);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12.5px;
+    line-height: 1.45;
+    overflow: hidden;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  /* ========================================================================
+     Tier 2: System Dark Preference (when not explicitly pinned to light)
+     ======================================================================== */
+  @media (prefers-color-scheme: dark) {
+    :where([data-kumi-scope]):not([data-theme='light']),
+    .kumi-code-editor:not([data-theme='light']) {
+      --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
+      --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
+      --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
+      --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
+      --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
+      --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
+      --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 72%, var(--kumi-success) 28%);
+      --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
+      --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 74%, var(--kumi-fg) 26%);
+      --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 86%, var(--kumi-fg) 14%);
+      --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg) 12%);
+      --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 76%, var(--kumi-danger) 24%);
+      --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 72%, var(--kumi-info) 28%);
+    }
+  }
+
+  /* ========================================================================
+     Tier 3: Explicit Dark Scope
+     ======================================================================== */
+  [data-theme='dark'] :where([data-kumi-scope]),
+  .dark :where([data-kumi-scope]),
+  :where([data-kumi-scope])[data-theme='dark'],
+  :where([data-kumi-scope]).dark,
+  [data-theme='dark'] .kumi-code-editor,
+  .dark .kumi-code-editor,
+  .kumi-code-editor[data-theme='dark'],
+  .kumi-code-editor.dark {
+    --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
+    --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
+    --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
+    --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
+    --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 72%, var(--kumi-success) 28%);
+    --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
+    --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 74%, var(--kumi-fg) 26%);
+    --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 86%, var(--kumi-fg) 14%);
+    --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg) 12%);
+    --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 76%, var(--kumi-danger) 24%);
+    --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 72%, var(--kumi-info) 28%);
+  }
+
+  [data-theme='dark'] .kumi-code-editor,
+  .dark .kumi-code-editor,
+  .kumi-code-editor[data-theme='dark'],
+  .kumi-code-editor.dark {
+    --_kumi-code-bg: var(--kumi-code-bg, var(--kumi-bg));
+    --_kumi-code-chrome-bg: var(--kumi-code-chrome-bg, var(--kumi-surface));
+    --_kumi-code-gutter-bg: var(
+      --kumi-code-gutter-bg,
+      color-mix(in srgb, var(--kumi-surface) 64%, var(--kumi-bg))
+    );
+    --_kumi-code-active-line: var(
+      --kumi-code-active-line,
+      color-mix(in srgb, var(--kumi-ring) 12%, transparent)
+    );
+    --_kumi-code-selection: var(
+      --kumi-code-selection,
+      color-mix(in srgb, var(--kumi-ring) 28%, transparent)
+    );
+    --_kumi-code-match-bg: var(
+      --kumi-code-match-bg,
+      color-mix(in srgb, var(--kumi-warning) 24%, transparent)
+    );
+    --_kumi-code-match-active-bg: var(
+      --kumi-code-match-active-bg,
+      color-mix(in srgb, var(--kumi-warning) 44%, transparent)
+    );
+  }
+
+  /* ========================================================================
+     Tier 4a: Nested Light Inside Dark (and explicit light override)
+     ======================================================================== */
+  [data-theme='light'] :where([data-kumi-scope]),
+  :where([data-kumi-scope])[data-theme='light'],
+  [data-theme='dark'] [data-theme='light'] :where([data-kumi-scope]),
+  .dark [data-theme='light'] :where([data-kumi-scope]),
+  [data-theme='dark'] :where([data-kumi-scope])[data-theme='light'],
+  .dark :where([data-kumi-scope])[data-theme='light'],
+  [data-theme='light'] .kumi-code-editor,
+  .kumi-code-editor[data-theme='light'],
+  [data-theme='dark'] [data-theme='light'] .kumi-code-editor,
+  .dark [data-theme='light'] .kumi-code-editor,
+  [data-theme='dark'] .kumi-code-editor[data-theme='light'],
+  .dark .kumi-code-editor[data-theme='light'] {
+    --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 58%, var(--kumi-danger) 42%);
+    --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 88%, var(--kumi-fg) 12%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 84%, var(--kumi-danger) 16%);
+    --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 84%, transparent);
+    --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 74%, var(--kumi-fg-muted));
+    --_kumi-code-function: var(--kumi-info);
+    --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-success) 32%);
+    --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 74%, var(--kumi-fg) 26%);
+    --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 62%, var(--kumi-ring) 38%);
+    --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
+    --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 86%, var(--kumi-fg) 14%);
+    --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 66%, var(--kumi-danger) 34%);
+    --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 64%, var(--kumi-info) 36%);
+  }
+
+  [data-theme='light'] .kumi-code-editor,
+  .kumi-code-editor[data-theme='light'],
+  [data-theme='dark'] [data-theme='light'] .kumi-code-editor,
+  .dark [data-theme='light'] .kumi-code-editor,
+  [data-theme='dark'] .kumi-code-editor[data-theme='light'],
+  .dark .kumi-code-editor[data-theme='light'] {
+    --_kumi-code-bg: var(--kumi-code-bg, var(--kumi-surface));
+    --_kumi-code-chrome-bg: var(--kumi-code-chrome-bg, var(--kumi-surface-subtle));
+    --_kumi-code-gutter-bg: var(
+      --kumi-code-gutter-bg,
+      color-mix(in srgb, var(--kumi-surface-subtle) 56%, var(--kumi-surface))
+    );
+    --_kumi-code-active-line: var(
+      --kumi-code-active-line,
+      color-mix(in srgb, var(--kumi-ring) 8%, transparent)
+    );
+    --_kumi-code-selection: var(
+      --kumi-code-selection,
+      color-mix(in srgb, var(--kumi-ring) 22%, transparent)
+    );
+    --_kumi-code-match-bg: var(
+      --kumi-code-match-bg,
+      color-mix(in srgb, var(--kumi-warning) 26%, transparent)
+    );
+    --_kumi-code-match-active-bg: var(
+      --kumi-code-match-active-bg,
+      color-mix(in srgb, var(--kumi-warning) 48%, transparent)
+    );
+  }
+
+  /* ========================================================================
+     Tier 4b: Nested Dark Inside Light
+     ======================================================================== */
+  [data-theme='light'] [data-theme='dark'] :where([data-kumi-scope]),
+  [data-theme='light'] .dark :where([data-kumi-scope]),
+  [data-theme='light'] :where([data-kumi-scope])[data-theme='dark'],
+  [data-theme='light'] :where([data-kumi-scope]).dark,
+  [data-theme='light'] [data-theme='dark'] .kumi-code-editor,
+  [data-theme='light'] .dark .kumi-code-editor,
+  [data-theme='light'] .kumi-code-editor[data-theme='dark'],
+  [data-theme='light'] .kumi-code-editor.dark {
+    --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
+    --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
+    --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
+    --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
+    --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 72%, var(--kumi-success) 28%);
+    --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
+    --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 74%, var(--kumi-fg) 26%);
+    --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 86%, var(--kumi-fg) 14%);
+    --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg) 12%);
+    --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 76%, var(--kumi-danger) 24%);
+    --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 72%, var(--kumi-info) 28%);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-code-editor,
+  [data-theme='light'] .dark .kumi-code-editor,
+  [data-theme='light'] .kumi-code-editor[data-theme='dark'],
+  [data-theme='light'] .kumi-code-editor.dark {
+    --_kumi-code-bg: var(--kumi-code-bg, var(--kumi-bg));
+    --_kumi-code-chrome-bg: var(--kumi-code-chrome-bg, var(--kumi-surface));
+    --_kumi-code-gutter-bg: var(
+      --kumi-code-gutter-bg,
+      color-mix(in srgb, var(--kumi-surface) 64%, var(--kumi-bg))
+    );
+    --_kumi-code-active-line: var(
+      --kumi-code-active-line,
+      color-mix(in srgb, var(--kumi-ring) 12%, transparent)
+    );
+    --_kumi-code-selection: var(
+      --kumi-code-selection,
+      color-mix(in srgb, var(--kumi-ring) 28%, transparent)
+    );
+    --_kumi-code-match-bg: var(
+      --kumi-code-match-bg,
+      color-mix(in srgb, var(--kumi-warning) 24%, transparent)
+    );
+    --_kumi-code-match-active-bg: var(
+      --kumi-code-match-active-bg,
+      color-mix(in srgb, var(--kumi-warning) 44%, transparent)
+    );
+  }
+
+  .kumi-code-editor[data-focused] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 62%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+  }
+
+  .kumi-code-editor[data-disabled] {
+    opacity: 0.62;
+  }
+
+  .kumi-code-editor[data-kumi-density='compact'] {
+    --_kumi-code-font-size: var(--kumi-code-font-size, 12px);
+    --_kumi-code-line-height: var(--kumi-code-line-height, 18px);
+    --_kumi-code-pad-y: 8px;
+    --_kumi-code-pad-x: 11px;
+  }
+
+  /* ========================================================================
+     Toolbar
+     ======================================================================== */
+  .kumi-code-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    min-height: 34px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--_kumi-code-chrome-bg);
+    flex-shrink: 0;
+  }
+
+  .kumi-code-editor[data-kumi-density='compact'] .kumi-code-toolbar {
+    min-height: 30px;
+    padding: 3px 8px;
+  }
+
+  .kumi-code-toolbar-start,
+  .kumi-code-toolbar-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kumi-code-lang-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 999px;
+    background-color: var(--_kumi-code-bg);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .kumi-code-readonly-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 12%, transparent);
+    color: var(--kumi-fg-muted);
+    font-size: 10.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .kumi-code-toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
+  }
+
+  .kumi-code-toolbar-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-code-toolbar-btn[data-copied='true'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-code-toolbar-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .kumi-code-toolbar-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-code-icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .kumi-code-icon-btn[data-active] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 42%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    color: var(--kumi-fg);
+  }
+
+  /* ========================================================================
+     Editor Body: Gutter + Synchronized Pre/Textarea Stage + Find Overlay
+     ======================================================================== */
+  .kumi-code-body {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--_kumi-code-bg);
+  }
+
+  .kumi-code-gutter {
+    flex: 0 0 auto;
+    min-width: calc(var(--_kumi-code-gutter-digits, 2) * 0.68em + 28px);
+    overflow: hidden;
+    border-inline-end: 1px solid var(--kumi-border);
+    background-color: var(--_kumi-code-gutter-bg);
+    color: color-mix(in srgb, var(--kumi-fg-muted) 78%, transparent);
+    font-family: var(--kumi-font-mono);
+    font-size: var(--_kumi-code-font-size);
+    line-height: var(--_kumi-code-line-height);
+    user-select: none;
+  }
+
+  .kumi-code-gutter-inner {
+    padding-block: var(--_kumi-code-pad-y);
+  }
+
+  .kumi-code-gutter-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 4px;
+    min-height: var(--_kumi-code-line-height);
+    padding-inline: 6px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-code-gutter-row[data-active='true'] {
+    background-color: var(--_kumi-code-active-line);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-code-gutter-row[data-diagnostic='error'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 9%, transparent);
+  }
+
+  .kumi-code-gutter-row[data-diagnostic='warning'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 9%, transparent);
+  }
+
+  .kumi-code-gutter-row[data-diagnostic='info'] {
+    background-color: color-mix(in srgb, var(--kumi-info) 9%, transparent);
+  }
+
+  .kumi-code-diag-spacer {
+    width: 12px;
+    height: var(--_kumi-code-line-height);
+    flex-shrink: 0;
+  }
+
+  .kumi-code-diag-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: var(--_kumi-code-line-height);
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-diag-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-code-diag-marker[data-severity='error'] .kumi-code-diag-dot {
+    background-color: var(--kumi-danger);
+  }
+
+  .kumi-code-diag-marker[data-severity='warning'] .kumi-code-diag-dot {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-code-diag-marker[data-severity='info'] .kumi-code-diag-dot {
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-code-line-num {
+    display: inline-block;
+    text-align: end;
+  }
+
+  /* Layered Highlight Mirror + Transparent Textarea */
+  .kumi-code-stage {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .kumi-code-highlight,
+  .kumi-code-textarea {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: var(--_kumi-code-font-size);
+    line-height: var(--_kumi-code-line-height);
+    font-weight: 400;
+    font-style: normal;
+    font-variant-ligatures: none;
+    letter-spacing: 0;
+    tab-size: var(--_kumi-code-tab-size, 2);
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .kumi-code-editor[data-wrap] .kumi-code-highlight,
+  .kumi-code-editor[data-wrap] .kumi-code-textarea {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .kumi-code-highlight {
+    padding: var(--_kumi-code-pad-y) 0;
+    background: transparent;
+    color: var(--kumi-fg);
+    pointer-events: none;
+    user-select: none;
+    scrollbar-color: transparent transparent;
+  }
+
+  .kumi-code-highlight::-webkit-scrollbar-thumb,
+  .kumi-code-highlight::-webkit-scrollbar-track,
+  .kumi-code-highlight::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+
+  .kumi-code-code {
+    display: block;
+    min-width: 100%;
+    width: max-content;
+    font: inherit;
+  }
+
+  .kumi-code-editor[data-wrap] .kumi-code-code {
+    width: 100%;
+  }
+
+  .kumi-code-line {
+    display: block;
+    min-height: var(--_kumi-code-line-height);
+    padding-inline: var(--_kumi-code-pad-x);
+  }
+
+  .kumi-code-line[data-active='true'] {
+    background-color: var(--_kumi-code-active-line);
+  }
+
+  .kumi-code-line[data-diagnostic='error'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 7%, transparent);
+  }
+
+  .kumi-code-line[data-diagnostic='warning'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 7%, transparent);
+  }
+
+  .kumi-code-line[data-diagnostic='info'] {
+    background-color: color-mix(in srgb, var(--kumi-info) 7%, transparent);
+  }
+
+  .kumi-code-textarea {
+    padding: var(--_kumi-code-pad-y) var(--_kumi-code-pad-x);
+    background: transparent;
+    color: transparent;
+    caret-color: var(--kumi-fg);
+    resize: none;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .kumi-code-textarea::selection {
+    background-color: var(--_kumi-code-selection);
+  }
+
+  .kumi-code-textarea::placeholder {
+    color: var(--kumi-fg-muted);
+    opacity: 0.72;
+  }
+
+  /* Find match marks & diagnostic squiggles (zero horizontal padding so metrics stay locked) */
+  .kumi-code-find-match {
+    padding: 0;
+    border-radius: 2px;
+    background-color: var(--_kumi-code-match-bg);
+    color: inherit;
+  }
+
+  .kumi-code-find-match[data-active-match='true'] {
+    background-color: var(--_kumi-code-match-active-bg);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-warning) 62%, transparent);
+  }
+
+  .kumi-code-squiggle-error {
+    text-decoration: underline wavy var(--kumi-danger);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 2px;
+  }
+
+  .kumi-code-squiggle-warning {
+    text-decoration: underline wavy var(--kumi-warning);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 2px;
+  }
+
+  .kumi-code-squiggle-info {
+    text-decoration: underline wavy var(--kumi-info);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 2px;
+  }
+
+  /* ========================================================================
+     Syntax Token Classes (overridable via --kumi-code-* custom properties)
+     ======================================================================== */
+  .kumi-code-tok-keyword {
+    color: var(--kumi-code-keyword, var(--_kumi-code-keyword));
+    font-weight: 500;
+  }
+
+  .kumi-code-tok-string {
+    color: var(--kumi-code-string, var(--_kumi-code-string));
+  }
+
+  .kumi-code-tok-number {
+    color: var(--kumi-code-number, var(--_kumi-code-number));
+  }
+
+  .kumi-code-tok-comment {
+    color: var(--kumi-code-comment, var(--_kumi-code-comment));
+    font-style: italic;
+  }
+
+  .kumi-code-tok-operator {
+    color: var(--kumi-code-operator, var(--_kumi-code-operator));
+  }
+
+  .kumi-code-tok-punctuation {
+    color: var(--kumi-code-punctuation, var(--_kumi-code-punctuation));
+  }
+
+  .kumi-code-tok-function {
+    color: var(--kumi-code-function, var(--_kumi-code-function));
+  }
+
+  .kumi-code-tok-type {
+    color: var(--kumi-code-type, var(--_kumi-code-type));
+  }
+
+  .kumi-code-tok-variable {
+    color: var(--kumi-code-variable, var(--_kumi-code-variable));
+  }
+
+  .kumi-code-tok-property {
+    color: var(--kumi-code-property, var(--_kumi-code-property));
+  }
+
+  .kumi-code-tok-tag {
+    color: var(--kumi-code-tag, var(--_kumi-code-tag));
+  }
+
+  .kumi-code-tok-attribute {
+    color: var(--kumi-code-attribute, var(--_kumi-code-attribute));
+  }
+
+  .kumi-code-tok-boolean {
+    color: var(--kumi-code-boolean, var(--_kumi-code-boolean));
+    font-weight: 500;
+  }
+
+  .kumi-code-tok-regex {
+    color: var(--kumi-code-regex, var(--_kumi-code-regex));
+  }
+
+  .kumi-code-tok-heading {
+    color: var(--kumi-code-heading, var(--_kumi-code-heading));
+    font-weight: 600;
+  }
+
+  /* Keep exact glyph advance width inside interactive mirror so caret never drifts from text. */
+  .kumi-code-highlight .kumi-code-tok-keyword,
+  .kumi-code-highlight .kumi-code-tok-comment,
+  .kumi-code-highlight .kumi-code-tok-boolean,
+  .kumi-code-highlight .kumi-code-tok-heading {
+    font-weight: 400;
+    font-style: normal;
+  }
+
+  /* ========================================================================
+     Floating Inline Find & Replace Bar (z-index strictly below --kumi-z-panel)
+     ======================================================================== */
+  .kumi-code-find-bar {
+    position: absolute;
+    top: 8px;
+    inset-inline-end: 12px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-width: calc(100% - 24px);
+    padding: 6px 8px;
+    border: 1px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-code-find-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .kumi-code-find-spacer {
+    width: 22px;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-find-input-wrap {
+    display: flex;
+    align-items: center;
+    flex: 1 1 170px;
+    min-width: 120px;
+    height: 26px;
+    padding-inline: 7px 3px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-bg);
+    transition:
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-code-find-input-wrap:focus-within {
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+  }
+
+  .kumi-code-find-input-wrap[data-invalid='true'] {
+    border-color: var(--kumi-danger);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-danger) 16%, transparent);
+  }
+
+  .kumi-code-find-input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    outline: none;
+  }
+
+  .kumi-code-find-input::placeholder {
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    opacity: 0.85;
+  }
+
+  .kumi-code-find-toggles,
+  .kumi-code-find-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-find-toggle,
+  .kumi-code-find-btn {
+    width: 22px;
+    height: 22px;
+  }
+
+  .kumi-code-find-toggle[data-active] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 42%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-code-find-count {
+    min-width: 52px;
+    padding-inline: 4px;
+    color: var(--kumi-fg-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .kumi-code-find-count[data-invalid='true'] {
+    color: var(--kumi-danger);
+    font-weight: 500;
+  }
+
+  /* ========================================================================
+     Active Diagnostic Banner
+     ======================================================================== */
+  .kumi-code-diagnostic-banner {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 26px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: color-mix(in srgb, var(--kumi-info) 8%, var(--_kumi-code-chrome-bg));
+    color: var(--kumi-fg);
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-diagnostic-banner[data-severity='error'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 9%, var(--_kumi-code-chrome-bg));
+  }
+
+  .kumi-code-diagnostic-banner[data-severity='warning'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 10%, var(--_kumi-code-chrome-bg));
+  }
+
+  .kumi-code-diagnostic-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--kumi-info);
+  }
+
+  .kumi-code-diagnostic-banner[data-severity='error'] .kumi-code-diagnostic-icon {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-code-diagnostic-banner[data-severity='warning'] .kumi-code-diagnostic-icon {
+    color: var(--kumi-warning);
+  }
+
+  .kumi-code-diagnostic-loc {
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-code-diagnostic-source {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--kumi-fg) 7%, transparent);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-diagnostic-msg {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-code-diagnostic-more {
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  /* ========================================================================
+     Status Bar
+     ======================================================================== */
+  .kumi-code-status-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-height: 26px;
+    padding: 3px 10px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--_kumi-code-chrome-bg);
+    color: var(--kumi-fg-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .kumi-code-status-start,
+  .kumi-code-status-end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .kumi-code-status-item {
+    white-space: nowrap;
+  }
+
+  .kumi-code-status-muted {
+    color: color-mix(in srgb, var(--kumi-fg-muted) 84%, transparent);
+    white-space: nowrap;
+  }
+
+  .kumi-code-status-diag-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 5px;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .kumi-code-status-diag-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-code-status-diag-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-code-status-diag-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-code-status-diag-btn[data-severity='error'] {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-code-status-diag-btn[data-severity='warning'] {
+    color: var(--kumi-warning);
+  }
+
+  .kumi-code-status-diag-btn[data-severity='info'] {
+    color: var(--kumi-info);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-code-editor,
+    .kumi-code-toolbar-btn,
+    .kumi-code-find-input-wrap,
+    .kumi-code-status-diag-btn {
+      transition: none;
+    }
+  }
+}

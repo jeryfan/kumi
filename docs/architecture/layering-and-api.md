@@ -18,7 +18,7 @@
       └── ai               AI 交互表面
 ```
 
-> `src/components/` 已落地 23 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域 6 个（`tab-group`、`panel-group`、`workbench`、`content`、`tree-view`、`command-palette`）、`viewers` 域 12 个（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`、`log-viewer`、`json-viewer`、`trace-viewer`）、`editors` 域 4 个（`canvas`、`data-grid`、`kanban`、`inspector`）与 `ai` 域 1 个（`ai`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
+> `src/components/` 已落地 27 个目录并全部在 `scripts/check-boundaries.mjs` 的 `COMPONENT_DOMAINS` 显式登记：`shell` 域 8 个（`tab-group`、`panel-group`、`workbench`、`content`、`tree-view`、`command-palette`、`filter-bar`、`chat-thread`）、`viewers` 域 12 个（`viewer`、`markdown`、`mermaid`、`notebook`、`pdf`、`docx`、`slides`、`spreadsheet`、`archive`、`log-viewer`、`json-viewer`、`trace-viewer`）、`editors` 域 6 个（`canvas`、`code-editor`、`markdown-editor`、`data-grid`、`kanban`、`inspector`）与 `ai` 域 1 个（`ai`）。新增目录仍须显式登记领域，未登记将触发 `B2-unregistered-component` 报错。
 
 ### 依赖矩阵
 
@@ -46,8 +46,8 @@
   - `tsconfig.worker.json`（`composite: true`，`lib: ["ES2023", "WebWorker"]`，`references: ["./tsconfig.json"]`）：仅编译 `src/components/*/worker.ts`（`tsconfig.test.json` 亦排除 `worker.ts`）。
   - `build`、`tsc` 与 `.githooks/pre-commit` 统一执行 `tsc -b tsconfig.json tsconfig.node.json tsconfig.worker.json`。
 - **共享非客户端模块清单**：`scripts/non-client-modules.mjs` 导出 `NON_CLIENT_MODULES`（涵盖 `themes`、`viewer/sanitize`、`pdf/vite`、`slides/worker`、`spreadsheet/worker` 等），由 `vite.config.ts` 与 `scripts/verify-pack.mjs` 共同消费，确保零 `'use client'` 误注入。
-- **多沙盒发包门禁**：`scripts/verify-pack.mjs` 使用并列临时沙盒（`core/` 与 `opt-N/` 独立拷贝包体，防止符号链接穿透）在 `Node16` / `NodeNext` / `Bundler` 与 `--skipLibCheck false` 下验证全部 20 个零 peer 核心子路径矩阵、全部 optional peer 子路径、Node 沙盒（`pdf/vite`）与 Worker 沙盒（`slides/worker`、`spreadsheet/worker`），并在纯 Node ESM 进程执行 `themes` 与 `viewer/sanitize` 冒烟测试。
-- **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF / Markdown / JSON（`jsonViewerPlugin()`），`TraceViewer` 通过 `renderPayload` 组合 `JsonViewer`，或 `Markdown` 渲染 Mermaid，一律通过可注入协议/插件完成，不做跨领域静态 import。
+- **多沙盒发包门禁**：`scripts/verify-pack.mjs` 使用并列临时沙盒（`core/` 与 `opt-N/` 独立拷贝包体，防止符号链接穿透）在 `Node16` / `NodeNext` / `Bundler` 与 `--skipLibCheck false` 下验证全部 24 个零 peer 核心子路径矩阵、全部 optional peer 子路径、Node 沙盒（`pdf/vite`）与 Worker 沙盒（`slides/worker`、`spreadsheet/worker`），并在纯 Node ESM 进程执行 `themes` 与 `viewer/sanitize` 冒烟测试。
+- **跨领域组合走插件/渲染器注入**：例如 `FileViewer` 挂载 PDF / Markdown / JSON（`jsonViewerPlugin()`），`TraceViewer` 通过 `renderPayload` 组合 `JsonViewer`，`MarkdownEditor` 通过 `renderPreview` 组合 `MarkdownViewer`，`WorkflowRunPanel` 通过 `renderTrace` 组合 `TraceViewer`，或 `AgentThread` 通过 `highlightCode` 组合 `highlightCodeToHtml`，一律通过可注入协议/插件完成，不做跨领域静态 import。
 
 ```text
 src/components/<component>/
@@ -71,8 +71,8 @@ src/components/<component>/
 4. **受控与非受控对称**：统一提供 `value` / `defaultValue` / `onValueChange`（或 `open` / `defaultOpen` / `onOpenChange`）。
 5. **无头与强类型槽位定制**：统一支持 `unstyled?: boolean`、强类型 `classNames?: Partial<Record<Slot, string>>`、`ref` 与 `...rest`；`KumiProviderProps['style']` 使用 `KumiStyle`（`CSSProperties & KumiThemeVariables`），配合 `createThemeVariables()` 零强转传入。
 6. **高阶容器与四大领域契约**：
-   - `shell`：`TabGroup`（`allowCloseLast`、单一 `+` 按钮/菜单与单标签尾操作定制）、`PanelGroup`（`Portal` 保活、五区停靠、`Undo/Redo`）、`Workbench`（`TabbedWorkbench` / `SidebarWorkbench` / `WorkbenchRail` 结构化 `footerItems`）、`Content`（右键菜单、四边拖拽调尺寸、阴影层级、滚动边缘阴影、延时磨砂加载层、最大化与 OS 文件拖入）、`TreeView`（虚拟化 WAI-ARIA 树、typeahead、多选、内联重命名与拖放）与 `CommandPalette`（多页栈式模糊命令面板）。
+   - `shell`：`TabGroup`（`allowCloseLast`、单一 `+` 按钮/菜单与单标签尾操作定制）、`PanelGroup`（`Portal` 保活、五区停靠、`Undo/Redo`）、`Workbench`（`TabbedWorkbench` / `SidebarWorkbench` / `WorkbenchRail` 结构化 `footerItems`）、`Content`（右键菜单、四边拖拽调尺寸、阴影层级、滚动边缘阴影、延时磨砂加载层、最大化与 OS 文件拖入）、`TreeView`（虚拟化 WAI-ARIA 树、typeahead、多选、内联创建/重命名与 HTML5 拖放）、`CommandPalette`（多页栈式模糊命令面板）、`FilterBar`（多维度筛选芯片、排序、预设与视图切换）与 `ChatThread`（频道对话与评论双形态、反应表情、线程回复、置顶、输入态与 `@`/`#` 补全输入器）。
    - `viewers`：`FileViewer`（`toolbar?: boolean | 'default' | 'embedded'`、`renderToolbar` 与 `rail?: boolean` 统一轨道显隐）、`LogViewer`（虚拟化变高日志流、自动跟底与级别/搜索过滤）、`JsonViewer`（独立结构化 JSON 树/源码浏览，并通过同域 `jsonViewerPlugin()` 深度接入 `FileViewer` 嵌入式工具栏）与 `TraceViewer`（层级执行链路瀑布流、关键路径高亮、小地图刷选缩放与 Span 详情抽屉）。
-   - `editors`：`Canvas`（无限缩放平移节点编排画布、`rail`/`dock` 双布局、内联分支端口、小地图、DAG 校验、运行/单步测试抽屉、运行期变量检视、ENV/CONV 变量抽屉、快速加节点面板与跨标签页/自定义传输实时协作同步）、`DataGrid`（虚拟化大表、排序、筛选、列宽拖拽、固定列与内联编辑）、`KanbanBoard`（看板列拖拽、WIP 阈值、筛选与受控增删改）与 `PropertyInspector`（Schema 驱动属性检视器、14 类控件含 `variable`/`template` 上游变量与模板插值、折叠分组、脏值重置、数字拖拽 scrub 与事务回调）。
-   - `ai`：`AgentThread`、`ReasoningBlock`、`ToolCallCard` 与 `PromptComposer`（流式智能体对话、连续工具折叠时间线、人工审批门控、自定义载荷渲染、行内编辑重发、多版本分支切换、引用芯片、追问建议与 `/`·`@` Combobox 输入器）。
+   - `editors`：`Canvas`（无限缩放平移节点编排画布、`container` 子图容器、`WorkflowTemplateEditor` 行内变量芯片与 `/`·`{` 补全、浮层抽屉、四标签执行追踪瀑布流、小地图、DAG 校验、ENV/CONV 变量抽屉与跨标签页/自定义传输实时协作同步）、`CodeEditor`（零依赖多语言语法高亮编辑器、行号/诊断槽位、查找替换与纯函数 `tokenizeCode` / `highlightCodeToHtml`）、`MarkdownEditor`（零依赖 Write/Split/Preview 编辑器、工具栏、`/` 块命令菜单、大纲目录与可注入 `renderPreview`）、`DataGrid`（虚拟化大表、排序、筛选、`filterRow`、列宽拖拽、固定列与类型化行内编辑）、`KanbanBoard`（看板列拖拽、WIP 阈值、子任务/评论徽标、筛选与受控增删改）与 `PropertyInspector`（Schema 驱动属性检视器、14 类控件含 `variable`/`template` 上游变量与模板插值、折叠分组、脏值重置、数字拖拽 scrub 与事务回调）。
+   - `ai`：`AgentThread`、`ReasoningBlock`、`ToolCallCard` 与 `PromptComposer`（流式智能体对话、语法高亮钩子、连续工具折叠时间线、人工审批门控、自定义载荷渲染、行内编辑重发、多版本分支切换、引用芯片、追问建议、内建模型选择器与 `/`·`@` Combobox 输入器）。
 7. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。

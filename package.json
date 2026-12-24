@@ -92,6 +92,16 @@
       "import": "./dist/components/command-palette/index.js"
     },
     "./command-palette.css": "./src/components/command-palette/command-palette.css",
+    "./filter-bar": {
+      "types": "./dist/components/filter-bar/index.d.ts",
+      "import": "./dist/components/filter-bar/index.js"
+    },
+    "./filter-bar.css": "./src/components/filter-bar/filter-bar.css",
+    "./chat-thread": {
+      "types": "./dist/components/chat-thread/index.d.ts",
+      "import": "./dist/components/chat-thread/index.js"
+    },
+    "./chat-thread.css": "./src/components/chat-thread/chat-thread.css",
     "./viewer": {
       "types": "./dist/components/viewer/index.d.ts",
       "import": "./dist/components/viewer/index.js"
@@ -173,6 +183,16 @@
       "import": "./dist/components/canvas/index.js"
     },
     "./canvas.css": "./src/components/canvas/canvas.css",
+    "./code-editor": {
+      "types": "./dist/components/code-editor/index.d.ts",
+      "import": "./dist/components/code-editor/index.js"
+    },
+    "./code-editor.css": "./src/components/code-editor/code-editor.css",
+    "./markdown-editor": {
+      "types": "./dist/components/markdown-editor/index.d.ts",
+      "import": "./dist/components/markdown-editor/index.js"
+    },
+    "./markdown-editor.css": "./src/components/markdown-editor/markdown-editor.css",
     "./data-grid": {
       "types": "./dist/components/data-grid/index.d.ts",
       "import": "./dist/components/data-grid/index.js"
