@@ -95,9 +95,9 @@ export function ReasoningBlock({
     <div
       {...rest}
       ref={ref}
-      dir={rest.dir ?? dir}
+      dir={rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={density}
+      data-kumi-density={unstyled ? undefined : density}
       data-slot="reasoning-root"
       data-status={status}
       data-open={isOpen ? '' : undefined}

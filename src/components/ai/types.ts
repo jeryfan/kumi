@@ -4,7 +4,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react'
 export type AgentRole = 'user' | 'assistant' | 'system'
 export type AgentMessageStatus = 'complete' | 'streaming' | 'error' | 'aborted'
 export type ReasoningStatus = 'streaming' | 'complete'
-export type ToolCallStatus = 'pending' | 'running' | 'success' | 'error'
+export type ToolCallStatus = 'pending' | 'awaiting-approval' | 'running' | 'success' | 'error'
 
 export interface AgentAttachment {
   readonly id: string
@@ -21,6 +21,22 @@ export interface AgentArtifactRef {
   readonly subtitle?: string
   readonly icon?: ReactNode
   readonly meta?: Readonly<Record<string, unknown>>
+}
+
+export interface AgentCitation {
+  readonly id: string
+  readonly label: string
+  readonly title?: string
+  readonly excerpt?: string
+  readonly artifact?: AgentArtifactRef
+  readonly href?: string
+}
+
+export interface AgentMessageMeta {
+  readonly model?: string
+  readonly tokens?: number
+  readonly durationMs?: number
+  readonly cost?: string
 }
 
 export interface AgentTextPart {
@@ -48,6 +64,7 @@ export interface AgentToolCallPart {
   readonly input?: unknown
   readonly output?: unknown
   readonly error?: string
+  readonly approvalNote?: string
   readonly icon?: ReactNode
   readonly artifact?: AgentArtifactRef
 }
@@ -74,6 +91,10 @@ export interface AgentMessage {
   readonly authorLabel?: string
   readonly timestamp?: string
   readonly attachments?: readonly AgentAttachment[]
+  readonly citations?: readonly AgentCitation[]
+  readonly meta?: AgentMessageMeta
+  readonly branchIndex?: number
+  readonly branchCount?: number
   readonly avatar?: ReactNode
 }
 
@@ -85,16 +106,59 @@ export interface AgentStarterPrompt {
   readonly icon?: ReactNode
 }
 
+export interface AgentFollowUpPrompt {
+  readonly id: string
+  readonly label: string
+  readonly prompt: string
+  readonly icon?: ReactNode
+}
+
+export interface PromptSlashCommand {
+  readonly id: string
+  readonly command: string
+  readonly label: string
+  readonly description?: string
+  readonly icon?: ReactNode
+  readonly insertText?: string
+}
+
+export interface PromptMentionItem {
+  readonly id: string
+  readonly label: string
+  readonly subtitle?: string
+  readonly kind?: string
+  readonly icon?: ReactNode
+  readonly insertText?: string
+}
+
 export type ReasoningBlockSlot = 'root' | 'trigger' | 'title' | 'body'
-export type ToolCallCardSlot = 'root' | 'header' | 'title' | 'status' | 'body' | 'section'
-export type PromptComposerSlot = 'root' | 'attachments' | 'textarea' | 'footer' | 'submitButton'
+export type ToolCallCardSlot =
+  | 'root'
+  | 'header'
+  | 'title'
+  | 'status'
+  | 'approval'
+  | 'body'
+  | 'section'
+export type PromptComposerSlot =
+  | 'root'
+  | 'suggestions'
+  | 'attachments'
+  | 'textarea'
+  | 'footer'
+  | 'submitButton'
 export type AgentThreadSlot =
   | 'root'
   | 'viewport'
   | 'list'
   | 'message'
   | 'bubble'
+  | 'toolGroup'
+  | 'citations'
+  | 'meta'
   | 'actions'
+  | 'branchSwitcher'
+  | 'followUps'
   | 'artifactCard'
   | 'scrollToBottom'
   | 'composerDock'
@@ -106,20 +170,38 @@ export interface AiLabels {
   readonly thoughtFor: (duration: string) => string
   readonly thoughtComplete: string
   readonly toolPending: string
+  readonly toolAwaitingApproval: string
   readonly toolRunning: string
   readonly toolSuccess: string
   readonly toolError: string
   readonly toolInput: string
   readonly toolOutput: string
+  readonly approve: string
+  readonly reject: string
+  readonly toolGroupSummary: (count: number) => string
+  readonly toolGroupRunning: (count: number) => string
+  readonly toolGroupAwaiting: (count: number) => string
   readonly copy: string
   readonly copied: string
+  readonly wrapLines: string
+  readonly unwrapLines: string
+  readonly edit: string
+  readonly saveAndResend: string
+  readonly cancel: string
+  readonly previousVersion: string
+  readonly nextVersion: string
   readonly regenerate: string
   readonly retry: string
   readonly openArtifact: string
+  readonly citations: string
+  readonly followUps: string
   readonly jumpToLatest: string
   readonly composerLabel: string
   readonly composerPlaceholder: string
   readonly attachFiles: string
+  readonly slashCommands: string
+  readonly mentions: string
+  readonly noSuggestions: string
   readonly removeAttachment: (name: string) => string
   readonly dropFilesHint: string
   readonly send: string
@@ -138,20 +220,38 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   thoughtFor: (duration) => `Thought for ${duration}`,
   thoughtComplete: 'Reasoning',
   toolPending: 'Pending',
+  toolAwaitingApproval: 'Awaiting approval',
   toolRunning: 'Running',
   toolSuccess: 'Completed',
   toolError: 'Failed',
   toolInput: 'Input',
   toolOutput: 'Output',
+  approve: 'Approve',
+  reject: 'Reject',
+  toolGroupSummary: (count) => `Used ${count} tools`,
+  toolGroupRunning: (count) => `Running ${count} tools`,
+  toolGroupAwaiting: (count) => `${count} awaiting approval`,
   copy: 'Copy',
   copied: 'Copied',
+  wrapLines: 'Wrap lines',
+  unwrapLines: 'No wrap',
+  edit: 'Edit',
+  saveAndResend: 'Save & Resend',
+  cancel: 'Cancel',
+  previousVersion: 'Previous version',
+  nextVersion: 'Next version',
   regenerate: 'Regenerate',
   retry: 'Retry',
   openArtifact: 'Open artifact',
+  citations: 'Sources',
+  followUps: 'Suggested follow-ups',
   jumpToLatest: 'Jump to latest',
   composerLabel: 'Message input',
   composerPlaceholder: 'Ask anything…',
   attachFiles: 'Attach files',
+  slashCommands: 'Slash commands',
+  mentions: 'Mention context',
+  noSuggestions: 'No matching suggestions',
   removeAttachment: (name) => `Remove ${name}`,
   dropFilesHint: 'Drop files to attach',
   send: 'Send message',
@@ -186,6 +286,10 @@ export interface ToolCallCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 
   readonly input?: unknown
   readonly output?: unknown
   readonly error?: string
+  readonly approvalNote?: string
+  readonly onApprove?: () => void
+  readonly onReject?: () => void
+  readonly renderPayload?: (payload: unknown, section: 'input' | 'output') => ReactNode
   readonly icon?: ReactNode
   readonly artifact?: AgentArtifactRef
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
@@ -196,11 +300,14 @@ export interface ToolCallCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 
     Pick<
       AiLabels,
       | 'toolPending'
+      | 'toolAwaitingApproval'
       | 'toolRunning'
       | 'toolSuccess'
       | 'toolError'
       | 'toolInput'
       | 'toolOutput'
+      | 'approve'
+      | 'reject'
       | 'copy'
       | 'copied'
       | 'openArtifact'
@@ -227,6 +334,10 @@ export interface PromptComposerProps extends Omit<
   readonly attachments?: readonly AgentAttachment[]
   readonly onAttachFiles?: (files: readonly File[]) => void
   readonly onRemoveAttachment?: (attachmentId: string) => void
+  readonly slashCommands?: readonly PromptSlashCommand[]
+  readonly onSelectSlashCommand?: (command: PromptSlashCommand) => void
+  readonly mentions?: readonly PromptMentionItem[]
+  readonly onSelectMention?: (mention: PromptMentionItem) => void
   readonly accept?: string
   readonly multiple?: boolean
   readonly leadingSlot?: ReactNode
@@ -237,6 +348,9 @@ export interface PromptComposerProps extends Omit<
       | 'composerLabel'
       | 'composerPlaceholder'
       | 'attachFiles'
+      | 'slashCommands'
+      | 'mentions'
+      | 'noSuggestions'
       | 'removeAttachment'
       | 'dropFilesHint'
       | 'send'
@@ -250,15 +364,28 @@ export interface PromptComposerProps extends Omit<
 
 export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   readonly messages: readonly AgentMessage[]
+  readonly groupToolCalls?: boolean
   readonly renderMarkdown?: (markdown: string, message: AgentMessage) => ReactNode
+  readonly renderToolPayload?: (
+    payload: unknown,
+    section: 'input' | 'output',
+    toolCall: AgentToolCallPart
+  ) => ReactNode
   readonly renderMessageActions?: (message: AgentMessage) => ReactNode
   readonly onCopyMessage?: (message: AgentMessage, plainText: string) => void
+  readonly onEditMessage?: (message: AgentMessage, nextContent: string) => void
+  readonly onSwitchBranch?: (message: AgentMessage, nextIndex: number) => void
   readonly onRegenerateMessage?: (message: AgentMessage) => void
   readonly onRetryMessage?: (message: AgentMessage) => void
+  readonly onApproveToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
+  readonly onRejectToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
+  readonly onClickCitation?: (citation: AgentCitation, message: AgentMessage) => void
   readonly activeArtifactId?: string
   readonly starterPrompts?: readonly AgentStarterPrompt[]
   readonly onSelectStarterPrompt?: (prompt: AgentStarterPrompt) => void
+  readonly followUpPrompts?: readonly AgentFollowUpPrompt[]
+  readonly onSelectFollowUp?: (prompt: AgentFollowUpPrompt) => void
   readonly composer?: ReactNode
   readonly emptyState?: ReactNode
   readonly labels?: Partial<AiLabels>

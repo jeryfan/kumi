@@ -639,4 +639,449 @@ describe('@jeryfan/kumi/ai', () => {
     expect(refObj.current?.classList.contains('custom-thread')).toBe(true)
     expect(refObj.current?.classList.contains('kumi-ai-thread')).toBe(false)
   })
+
+  it('renders ToolCallCard awaiting-approval bar with Approve/Reject callbacks and custom renderPayload slot', () => {
+    const onApprove = vi.fn()
+    const onReject = vi.fn()
+    const renderPayload = vi.fn((payload: unknown, section: 'input' | 'output') => (
+      <div data-testid={`custom-${section}`}>{JSON.stringify(payload)}</div>
+    ))
+
+    render(
+      <ToolCallCard
+        name="run_release_preflight"
+        summary="check + verify:pack"
+        status="awaiting-approval"
+        approvalNote="Execute workspace verification scripts?"
+        onApprove={onApprove}
+        onReject={onReject}
+        input={{ dryRun: true }}
+        output={{ ok: true }}
+        renderPayload={renderPayload}
+      />
+    )
+
+    // Defaults open when awaiting-approval and renders approval note + Approve/Reject controls
+    expect(screen.getByText('Execute workspace verification scripts?')).toBeTruthy()
+    expect(screen.getByTestId('custom-input').textContent).toBe('{"dryRun":true}')
+    expect(screen.getByTestId('custom-output').textContent).toBe('{"ok":true}')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(onApprove).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(onReject).toHaveBeenCalledTimes(1)
+  })
+
+  it('groups consecutive tool calls into collapsible ToolCallGroup, auto-expands on awaiting-approval, and respects groupToolCalls=false', () => {
+    const onApproveToolCall = vi.fn()
+    const onRejectToolCall = vi.fn()
+
+    const completedMsg: AgentMessage = {
+      id: 'm-group',
+      role: 'assistant',
+      status: 'complete',
+      parts: [
+        {
+          type: 'tool-call',
+          id: 'tc-a',
+          name: 'search_workspace',
+          status: 'success',
+          durationMs: 40,
+          input: { q: 'portal' }
+        },
+        {
+          type: 'tool-call',
+          id: 'tc-b',
+          name: 'verify_boundaries',
+          status: 'success',
+          durationMs: 60,
+          output: { violations: 0 }
+        }
+      ]
+    }
+
+    const { container, rerender } = render(
+      <AgentThread
+        messages={[completedMsg]}
+        onApproveToolCall={onApproveToolCall}
+        onRejectToolCall={onRejectToolCall}
+      />
+    )
+
+    // Consecutive completed tools collapse into a single summary trigger showing total duration
+    const groupTrigger = screen.getByRole('button', { name: /Used 2 tools/i })
+    expect(groupTrigger.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('100ms')).toBeTruthy()
+    expect(container.querySelectorAll('[data-slot="tool-root"]').length).toBe(0)
+
+    // Expanding reveals both individual ToolCallCards
+    fireEvent.click(groupTrigger)
+    expect(groupTrigger.getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelectorAll('[data-slot="tool-root"]').length).toBe(2)
+
+    // groupToolCalls={false} disables grouping
+    rerender(<AgentThread messages={[completedMsg]} groupToolCalls={false} />)
+    expect(container.querySelector('[data-slot="tool-group"]')).toBeNull()
+    expect(container.querySelectorAll('[data-slot="tool-root"]').length).toBe(2)
+
+    // Awaiting approval inside a tool group auto-expands and forwards Approve/Reject
+    const gatedMsg: AgentMessage = {
+      id: 'm-gated',
+      role: 'assistant',
+      status: 'complete',
+      parts: [
+        { type: 'tool-call', id: 'tc-1', name: 'plan_release', status: 'success', durationMs: 25 },
+        {
+          type: 'tool-call',
+          id: 'tc-2',
+          name: 'publish_tarball',
+          status: 'awaiting-approval',
+          approvalNote: 'Publish package?'
+        }
+      ]
+    }
+    rerender(
+      <AgentThread
+        messages={[gatedMsg]}
+        onApproveToolCall={onApproveToolCall}
+        onRejectToolCall={onRejectToolCall}
+      />
+    )
+    expect(screen.getByText('Publish package?')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(onApproveToolCall).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(onRejectToolCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports inline user message edit/resend, multi-version branch switching, citations, metadata, follow-ups, and code wrap toggle', () => {
+    const onEditMessage = vi.fn()
+    const onSwitchBranch = vi.fn()
+    const onClickCitation = vi.fn()
+    const onOpenArtifact = vi.fn()
+    const onSelectFollowUp = vi.fn()
+
+    const messages: readonly AgentMessage[] = [
+      {
+        id: 'u-edit',
+        role: 'user',
+        timestamp: '10:02',
+        content: 'Original prompt'
+      },
+      {
+        id: 'a-rich',
+        role: 'assistant',
+        status: 'complete',
+        branchIndex: 0,
+        branchCount: 2,
+        meta: {
+          model: 'claude-sonnet-4',
+          tokens: 1250,
+          durationMs: 1800,
+          cost: '$0.004'
+        },
+        citations: [
+          {
+            id: 'c-art',
+            label: 'Architecture.md',
+            artifact: { id: 'doc-arch', title: 'Architecture.md' }
+          },
+          {
+            id: 'c-ext',
+            label: 'External Spec',
+            href: 'https://example.com/spec'
+          },
+          {
+            id: 'c-bad',
+            label: 'Blocked Link',
+            href: 'javascript:alert(1)'
+          }
+        ],
+        parts: [
+          {
+            type: 'text',
+            text: 'Summary:\n\n```ts\nconst veryLongLine = "hello world"\n```'
+          }
+        ]
+      }
+    ]
+
+    const { container, rerender } = render(
+      <AgentThread
+        messages={messages}
+        onEditMessage={onEditMessage}
+        onSwitchBranch={onSwitchBranch}
+        onOpenArtifact={onOpenArtifact}
+        followUpPrompts={[{ id: 'fu-1', label: 'Run preflight', prompt: '/deploy' }]}
+        onSelectFollowUp={onSelectFollowUp}
+      />
+    )
+
+    // Inline user edit: open, cancel via Esc, reopen, save via Save & Resend
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const editBox = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.keyDown(editBox, { key: 'Escape' })
+    expect(screen.queryByRole('textbox', { name: 'Edit' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const editBox2 = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.change(editBox2, { target: { value: '  Updated prompt  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Resend' }))
+    expect(onEditMessage).toHaveBeenCalledWith(messages[0], 'Updated prompt')
+
+    // Branch switcher: 1 / 2 with Previous disabled and Next firing onSwitchBranch(msg, 1)
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    const prevBtn = screen.getByRole('button', { name: 'Previous version' })
+    const nextBtn = screen.getByRole('button', { name: 'Next version' })
+    expect(prevBtn.hasAttribute('disabled')).toBe(true)
+    expect(nextBtn.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(nextBtn)
+    expect(onSwitchBranch).toHaveBeenCalledWith(messages[1], 1)
+
+    // Citations: artifact fallback, safe https link, unsafe javascript: blocked as non-interactive span
+    fireEvent.click(screen.getByRole('button', { name: /Architecture\.md/i }))
+    expect(onOpenArtifact).toHaveBeenCalledWith({ id: 'doc-arch', title: 'Architecture.md' })
+
+    const extLink = screen.getByRole('link', { name: /External Spec/i })
+    expect(extLink.getAttribute('href')).toBe('https://example.com/spec')
+    expect(extLink.getAttribute('rel')).toBe('noopener noreferrer')
+
+    const blocked = screen.getByText('Blocked Link').closest('[data-interactive]')
+    expect(blocked?.getAttribute('data-interactive')).toBe('false')
+
+    // Custom onClickCitation takes precedence
+    rerender(
+      <AgentThread
+        messages={messages}
+        onClickCitation={onClickCitation}
+        onOpenArtifact={onOpenArtifact}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Architecture\.md/i }))
+    expect(onClickCitation).toHaveBeenCalledTimes(1)
+
+    // Metadata footer displays model, tokens, duration, cost
+    expect(screen.getByText('claude-sonnet-4')).toBeTruthy()
+    expect(screen.getByText('1,250 tok')).toBeTruthy()
+    expect(screen.getByText('1.8s')).toBeTruthy()
+    expect(screen.getByText('$0.004')).toBeTruthy()
+
+    // Code block wrap toggle keeps constant aria-label and updates aria-pressed + data-wrap
+    const wrapBtn = screen.getByRole('button', { name: 'Wrap lines' })
+    expect(wrapBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(container.querySelector('pre')?.hasAttribute('data-wrap')).toBe(false)
+    fireEvent.click(wrapBtn)
+    expect(container.querySelector('pre')?.hasAttribute('data-wrap')).toBe(true)
+    expect(wrapBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(wrapBtn.getAttribute('title')).toBe('No wrap')
+
+    // Follow-up suggestion chips render when idle and hide while streaming
+    rerender(
+      <AgentThread
+        messages={messages}
+        followUpPrompts={[{ id: 'fu-1', label: 'Run preflight', prompt: '/deploy' }]}
+        onSelectFollowUp={onSelectFollowUp}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Run preflight' }))
+    expect(onSelectFollowUp).toHaveBeenCalledWith({
+      id: 'fu-1',
+      label: 'Run preflight',
+      prompt: '/deploy'
+    })
+
+    rerender(
+      <AgentThread
+        messages={[{ id: 'a-live', role: 'assistant', status: 'streaming', content: 'Working' }]}
+        followUpPrompts={[{ id: 'fu-1', label: 'Run preflight', prompt: '/deploy' }]}
+        onSelectFollowUp={onSelectFollowUp}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Run preflight' })).toBeNull()
+  })
+
+  it('supports / slash commands, @ mentions WAI-ARIA combobox, clean toolbar swapping/toggling, and hardened preview URL sanitization in PromptComposer', () => {
+    const onSelectSlashCommand = vi.fn()
+    const onSelectMention = vi.fn()
+    const onSubmit = vi.fn()
+
+    const { container } = render(
+      <PromptComposer
+        onSubmit={onSubmit}
+        slashCommands={[
+          { id: 'c1', command: 'review', label: 'Review', description: 'Audit architecture' },
+          { id: 'c2', command: 'deploy', label: 'Deploy', description: 'Run preflight' }
+        ]}
+        onSelectSlashCommand={onSelectSlashCommand}
+        mentions={[
+          { id: 'm1', label: 'layoutEngine.ts', kind: 'TypeScript', subtitle: 'src/layout.ts' },
+          { id: 'm2', label: 'system-flow.mmd', kind: 'Mermaid', subtitle: 'docs/flow.mmd' }
+        ]}
+        onSelectMention={onSelectMention}
+        attachments={[
+          {
+            id: 'img-safe',
+            name: 'shot.png',
+            previewUrl: 'data:image/png;base64,iVBORw0KGgo='
+          },
+          {
+            id: 'img-svg-blocked',
+            name: 'icon.svg',
+            previewUrl: 'data:image/svg+xml,<svg onload=alert(1)/>'
+          },
+          {
+            id: 'img-proto-rel-blocked',
+            name: 'track.png',
+            previewUrl: '//attacker.example/pixel.png'
+          },
+          {
+            id: 'img-backslash-blocked',
+            name: 'bs.png',
+            previewUrl: '/\\attacker.example/x.png'
+          },
+          {
+            id: 'img-unsafe',
+            name: 'xss.svg',
+            previewUrl: 'javascript:alert(1)'
+          }
+        ]}
+      />
+    )
+
+    // Only safe raster data:image/png renders <img>; svg, protocol-relative, backslash, and javascript: are stripped
+    const thumbs = container.querySelectorAll('img.kumi-ai-attachment-thumb')
+    expect(thumbs.length).toBe(1)
+    expect(thumbs[0]?.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=')
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    expect(textarea.getAttribute('aria-haspopup')).toBe('listbox')
+
+    // Typing / opens slash command listbox; ArrowDown + Enter selects second command without submitting
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    expect(screen.getByRole('listbox', { name: 'Slash commands' })).toBeTruthy()
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(onSelectSlashCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'deploy' })
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value assertion.
+    expect((textarea as HTMLTextAreaElement).value).toBe('/deploy ')
+
+    // Clicking toolbar / then @ swaps prefix cleanly in-place without stacking "/ @"
+    fireEvent.click(screen.getByRole('button', { name: 'Slash commands' }))
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value assertion.
+    expect((textarea as HTMLTextAreaElement).value).toBe('/deploy /')
+    fireEvent.click(screen.getByRole('button', { name: 'Mention context' }))
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value assertion.
+    expect((textarea as HTMLTextAreaElement).value).toBe('/deploy @')
+    expect(screen.getByRole('listbox', { name: 'Mention context' })).toBeTruthy()
+
+    // Clicking @ a second time toggles off and removes the empty @ prefix cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Mention context' }))
+    expect(screen.queryByRole('listbox')).toBeNull()
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value assertion.
+    expect((textarea as HTMLTextAreaElement).value).toBe('/deploy ')
+
+    // Opening @ again and selecting an option inserts the mention cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Mention context' }))
+    fireEvent.click(screen.getByRole('option', { name: /layoutEngine\.ts/i }))
+    expect(onSelectMention).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1' }))
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value assertion.
+    expect((textarea as HTMLTextAreaElement).value).toBe('/deploy @layoutEngine.ts ')
+
+    // Non-matching query renders role="status" empty feedback outside any role="listbox"
+    fireEvent.change(textarea, { target: { value: '/zzz-none', selectionStart: 9 } })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('No matching suggestions')
+
+    // Escape closes popover cleanly
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('auto-reopens collapsed ToolCallGroup and ToolCallCard when a tool transitions to awaiting-approval, rejects empty payloads, and preserves inline edit focus across message updates', () => {
+    const onApproveToolCall = vi.fn()
+    const onEditMessage = vi.fn()
+
+    const initialGroupMsg: AgentMessage = {
+      id: 'm-dyn',
+      role: 'assistant',
+      status: 'complete',
+      parts: [
+        { type: 'tool-call', id: 't1', name: 'plan', status: 'running' },
+        { type: 'tool-call', id: 't2', name: 'deploy', status: 'pending', input: { env: 'prod' } }
+      ]
+    }
+
+    const { rerender, container } = render(
+      <AgentThread
+        messages={[{ id: 'u-1', role: 'user', content: 'Deploy release' }, initialGroupMsg]}
+        onApproveToolCall={onApproveToolCall}
+        onEditMessage={onEditMessage}
+      />
+    )
+
+    // User manually collapses running group
+    const groupTrigger = screen.getByRole('button', { name: /Running 1 tool/i })
+    expect(groupTrigger.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(groupTrigger)
+    expect(groupTrigger.getAttribute('aria-expanded')).toBe('false')
+
+    // Tool t2 dynamically enters awaiting-approval -> group MUST reopen and ToolCallCard MUST open details
+    rerender(
+      <AgentThread
+        messages={[
+          { id: 'u-1', role: 'user', content: 'Deploy release' },
+          {
+            ...initialGroupMsg,
+            parts: [
+              { type: 'tool-call', id: 't1', name: 'plan', status: 'success' },
+              {
+                type: 'tool-call',
+                id: 't2',
+                name: 'deploy',
+                status: 'awaiting-approval',
+                approvalNote: 'Approve production deploy?',
+                input: { env: 'prod' }
+              }
+            ]
+          }
+        ]}
+        onApproveToolCall={onApproveToolCall}
+        onEditMessage={onEditMessage}
+      />
+    )
+
+    expect(screen.getByText('Approve production deploy?')).toBeTruthy()
+    expect(screen.getByText(/"env": "prod"/)).toBeTruthy()
+
+    // Empty-string input on ToolCallCard without custom renderPayload must render static header (no disabled button)
+    const { container: toolContainer } = render(
+      <ToolCallCard name="noop" status="success" input="" />
+    )
+    expect(toolContainer.querySelector('button.kumi-ai-tool-trigger')).toBeNull()
+    expect(toolContainer.querySelector('[data-static]')).not.toBeNull()
+
+    // Hostless https:// citation href is blocked cleanly; unstyled live region stays visually hidden
+    const { container: unstyledContainer } = render(
+      <AgentThread
+        unstyled
+        messages={[
+          {
+            id: 'a-cit',
+            role: 'assistant',
+            status: 'complete',
+            content: 'Done',
+            citations: [{ id: 'bad-hostless', label: 'Hostless', href: 'https://' }]
+          }
+        ]}
+      />
+    )
+    const srEl = unstyledContainer.querySelector('[role="status"][aria-live="polite"]')
+    expect(srEl?.getAttribute('style')).toContain('position: absolute')
+    expect(screen.queryByRole('link', { name: /Hostless/i })).toBeNull()
+    expect(container.querySelector('[data-slot="thread-root"]')).not.toBeNull()
+  })
 })
