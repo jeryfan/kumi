@@ -26,6 +26,9 @@ export interface CanvasNodePickerProps {
   readonly sideOffset?: number
   readonly title?: string
   readonly searchPlaceholder?: string
+  readonly clearSearchLabel?: string
+  readonly defaultCategoryLabel?: string
+  readonly noteCategoryLabel?: string
   readonly emptyText?: string
   readonly showNoteAction?: boolean
   readonly noteActionLabel?: string
@@ -41,6 +44,9 @@ export interface CanvasNodePickerPanelProps {
   readonly open: boolean
   readonly title?: string
   readonly searchPlaceholder?: string
+  readonly clearSearchLabel?: string
+  readonly defaultCategoryLabel?: string
+  readonly noteCategoryLabel?: string
   readonly emptyText?: string
   readonly showNoteAction?: boolean
   readonly noteActionLabel?: string
@@ -72,6 +78,9 @@ export function CanvasNodePicker({
   sideOffset = 8,
   title,
   searchPlaceholder = 'Search nodes…',
+  clearSearchLabel = 'Clear search',
+  defaultCategoryLabel = 'Nodes',
+  noteCategoryLabel = 'Annotation',
   emptyText = 'No matching nodes.',
   showNoteAction = false,
   noteActionLabel = 'Sticky Note',
@@ -111,6 +120,9 @@ export function CanvasNodePicker({
         open={open}
         title={title}
         searchPlaceholder={searchPlaceholder}
+        clearSearchLabel={clearSearchLabel}
+        defaultCategoryLabel={defaultCategoryLabel}
+        noteCategoryLabel={noteCategoryLabel}
         emptyText={emptyText}
         showNoteAction={showNoteAction}
         noteActionLabel={noteActionLabel}
@@ -130,6 +142,9 @@ export function CanvasNodePickerPanel({
   open,
   title,
   searchPlaceholder = 'Search nodes…',
+  clearSearchLabel = 'Clear search',
+  defaultCategoryLabel = 'Nodes',
+  noteCategoryLabel = 'Annotation',
   emptyText = 'No matching nodes.',
   showNoteAction = false,
   noteActionLabel = 'Sticky Note',
@@ -163,7 +178,7 @@ export function CanvasNodePickerPanel({
     const list: PickerEntry[] = []
 
     for (const item of catalog) {
-      const cat = item.category ?? 'Nodes'
+      const cat = item.category ?? defaultCategoryLabel
       if (trimmed) {
         const hay = `${item.label} ${item.type} ${cat} ${item.description ?? ''}`.toLowerCase()
         if (!hay.includes(trimmed)) continue
@@ -183,11 +198,12 @@ export function CanvasNodePickerPanel({
     }
 
     if (showNoteAction && onAddNote) {
-      const noteHay = `${noteActionLabel} ${noteActionDescription} note annotation`.toLowerCase()
+      const noteHay =
+        `${noteActionLabel} ${noteActionDescription} ${noteCategoryLabel} note annotation`.toLowerCase()
       if (!trimmed || noteHay.includes(trimmed)) {
         list.push({
           key: 'special:note',
-          category: 'Annotation',
+          category: noteCategoryLabel,
           label: noteActionLabel,
           description: noteActionDescription,
           icon: <StickyNote size={14} aria-hidden="true" />,
@@ -204,6 +220,8 @@ export function CanvasNodePickerPanel({
   }, [
     catalog,
     query,
+    defaultCategoryLabel,
+    noteCategoryLabel,
     showNoteAction,
     noteActionLabel,
     noteActionDescription,
@@ -304,7 +322,7 @@ export function CanvasNodePickerPanel({
         {query ? (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={clearSearchLabel}
             className={cx(!unstyled && 'kumi-canvas-node-picker-clear') || undefined}
             onClick={() => {
               setQuery('')

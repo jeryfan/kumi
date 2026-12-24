@@ -44,7 +44,7 @@ describe('CodeEditor rendering, scope, and provider contracts', () => {
   })
 
   it('respects KumiProvider density/dir, unstyled mode, slot classNames, and label overrides', () => {
-    render(
+    const { rerender } = render(
       <KumiProvider density="compact" dir="rtl">
         <CodeEditor
           defaultValue="hello"
@@ -66,7 +66,7 @@ describe('CodeEditor rendering, scope, and provider contracts', () => {
 
     const region = screen.getByRole('region', { name: 'Editor de codigo' })
     expect(region.hasAttribute('data-kumi-scope')).toBe(false)
-    expect(region.getAttribute('data-kumi-density')).toBe('compact')
+    expect(region.hasAttribute('data-kumi-density')).toBe(false)
     expect(region.getAttribute('dir')).toBe('rtl')
     expect(region.className).toBe('custom-root')
     expect(region.querySelector('[data-slot="toolbar"]')?.className).toBe('custom-toolbar')
@@ -74,6 +74,15 @@ describe('CodeEditor rendering, scope, and provider contracts', () => {
     expect(region.querySelector('[data-slot="status-bar"]')?.className).toBe('custom-status')
     expect(screen.getByRole('button', { name: 'Copiar' })).toBeTruthy()
     expect(screen.getByText('Espacios: 2')).toBeTruthy()
+
+    rerender(
+      <KumiProvider density="compact" dir="rtl">
+        <CodeEditor defaultValue="hello" data-testid="styled-compact" />
+      </KumiProvider>
+    )
+    const styled = screen.getByTestId('styled-compact')
+    expect(styled.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(styled.getAttribute('data-kumi-density')).toBe('compact')
   })
 
   it('supports optional toolbar, statusBar, lineNumbers, minHeight/maxHeight, and custom toolbar slots', () => {
@@ -643,5 +652,256 @@ describe('CodeEditor imperative handle, horizontal & wrap-aware reveal, and gutt
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('CodeEditor audit hardening (clipboard, async format, multi-line diagnostics, a11y, RTL, Find clearance)', () => {
+  it('never fakes copied feedback when navigator.clipboard is missing or writeText rejects', async () => {
+    const originalClipboard = navigator.clipboard
+    try {
+      // Case 1: Clipboard API missing
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined
+      })
+      const first = render(<CodeEditor defaultValue="const a = 1" language="ts" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+      first.unmount()
+
+      // Case 2: Clipboard writeText rejects
+      const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'))
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText }
+      })
+      render(<CodeEditor defaultValue="const b = 2" language="ts" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+      expect(writeText).toHaveBeenCalledWith('const b = 2')
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard
+      })
+    }
+  })
+
+  it('catches async and sync onFormat errors cleanly and discards stale async format results after newer edits', async () => {
+    const onFormatError = vi.fn()
+    let resolveSlowFormat: ((value: string) => void) | undefined
+    const slowFormat = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveSlowFormat = resolve
+        })
+    )
+
+    const { rerender } = render(
+      <CodeEditor
+        defaultValue="const a = 1"
+        language="ts"
+        onFormat={slowFormat}
+        onFormatError={onFormatError}
+      />
+    )
+
+    const formatBtn = screen.getByRole('button', { name: 'Format' }) as HTMLButtonElement // Why: checking disabled state during async format.
+    fireEvent.click(formatBtn)
+    expect(formatBtn.disabled).toBe(true)
+
+    // User types newer edit while slow formatter is in-flight
+    const textarea = getEditorTextarea()
+    fireEvent.change(textarea, { target: { value: 'const a = 1\nconst newer = 2' } })
+    expect(textarea.value).toBe('const a = 1\nconst newer = 2')
+
+    // Slow formatter finishes with stale output -> MUST NOT overwrite newer user keystrokes
+    await act(async () => {
+      resolveSlowFormat?.('const a = 1; // stale formatted')
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      expect(formatBtn.disabled).toBe(false)
+    })
+    expect(textarea.value).toBe('const a = 1\nconst newer = 2')
+    expect(onFormatError).not.toHaveBeenCalled()
+
+    // Async rejection is caught cleanly without unhandled rejection and resets formatting state
+    const formatFailure = new Error('Formatter crashed')
+    const rejectingFormat = vi.fn(() => Promise.reject(formatFailure))
+    rerender(
+      <CodeEditor
+        defaultValue="const a = 1"
+        language="ts"
+        onFormat={rejectingFormat}
+        onFormatError={onFormatError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Format' }))
+    await waitFor(() => {
+      expect(onFormatError).toHaveBeenCalledWith(formatFailure)
+    })
+    expect((screen.getByRole('button', { name: 'Format' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+
+    // Sync throw is also caught cleanly
+    const syncError = new Error('Sync parse fail')
+    rerender(
+      <CodeEditor
+        defaultValue="const a = 1"
+        language="ts"
+        onFormat={() => {
+          throw syncError
+        }}
+        onFormatError={onFormatError}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Format' }))
+    expect(onFormatError).toHaveBeenCalledWith(syncError)
+  })
+
+  it('highlights all lines [line..endLine] for multi-line diagnostics, exposes gutter button outside aria-hidden, and localizes diagnosticLocation', () => {
+    const diagnostics: readonly CodeEditorDiagnostic[] = [
+      {
+        line: 1,
+        column: 10,
+        endLine: 3,
+        endColumn: 11,
+        severity: 'error',
+        message: 'Unclosed block',
+        source: 'TS1005'
+      }
+    ]
+    const doc = ['function broken() {', '  const x = 1', '  return x', 'const ok = 2'].join('\n')
+
+    render(
+      <CodeEditor
+        defaultValue={doc}
+        language="typescript"
+        diagnostics={diagnostics}
+        labels={{
+          diagnosticLocation: (line, col, endLine) =>
+            endLine && endLine > line ? `L${line}:${col ?? 1}..L${endLine}` : `L${line}:${col ?? 1}`
+        }}
+      />
+    )
+
+    // Counted once in status bar
+    expect(screen.getByRole('button', { name: '1 error' })).toBeTruthy()
+
+    // Status bar does NOT use role="status" (avoids keystroke live-region spam)
+    const statusBar = document.querySelector('[data-slot="status-bar"]')
+    expect(statusBar?.getAttribute('role')).not.toBe('status')
+
+    // All lines 1..3 highlighted with data-diagnostic="error" and squiggles; line 4 unaffected
+    for (const ln of [1, 2, 3]) {
+      const codeLine = document.querySelector(`[data-code-line="${ln}"]`)
+      expect(codeLine?.getAttribute('data-diagnostic')).toBe('error')
+      expect(codeLine?.querySelector('.kumi-code-squiggle-error')).toBeTruthy()
+    }
+    const line4 = document.querySelector('[data-code-line="4"]')
+    expect(line4?.getAttribute('data-diagnostic')).toBeNull()
+    expect(line4?.querySelector('.kumi-code-squiggle-error')).toBeNull()
+
+    // Gutter rows 1..3 also reflect data-diagnostic="error"
+    const gutterRows = document.querySelectorAll('.kumi-code-gutter-row')
+    expect(gutterRows[0]?.getAttribute('data-diagnostic')).toBe('error')
+    expect(gutterRows[1]?.getAttribute('data-diagnostic')).toBe('error')
+    expect(gutterRows[2]?.getAttribute('data-diagnostic')).toBe('error')
+    expect(gutterRows[3]?.getAttribute('data-diagnostic')).toBeNull()
+
+    // Gutter diagnostic button is NOT nested inside aria-hidden="true"
+    const diagBtn = screen.getByRole('button', { name: 'Line 1 (error): Unclosed block' })
+    expect(diagBtn.closest('[aria-hidden="true"]')).toBeNull()
+
+    // Custom diagnosticLocation label is rendered in banner, including when caret sits on line 2
+    const banner = document.querySelector('[data-slot="diagnostic-banner"]')
+    expect(banner?.textContent).toContain('L1:10..L3')
+    const textarea = getEditorTextarea()
+    textarea.setSelectionRange(24, 24)
+    fireEvent.select(textarea)
+    expect(document.querySelector('[data-slot="diagnostic-banner"]')?.textContent).toContain(
+      'Unclosed block'
+    )
+  })
+
+  it('pins code editing and highlight stage to dir="ltr" inside RTL chrome and adds RTL chevron mirror class', () => {
+    render(
+      <KumiProvider dir="rtl">
+        <CodeEditor defaultValue="const x = 100_000" language="ts" data-testid="rtl-editor" />
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('rtl-editor')
+    const stage = root.querySelector('[data-slot="editor"]')
+    const highlight = root.querySelector('[data-slot="highlight"]')
+    const textarea = getEditorTextarea()
+
+    expect(root.getAttribute('dir')).toBe('rtl')
+    expect(stage?.getAttribute('dir')).toBe('ltr')
+    expect(highlight?.getAttribute('dir')).toBe('ltr')
+    expect(textarea.getAttribute('dir')).toBe('ltr')
+
+    // Open Find bar -> collapsed Replace chevron carries RTL mirror class
+    fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+    const toggleReplaceBtn = screen.getByRole('button', { name: 'Toggle replace' })
+    expect(toggleReplaceBtn.querySelector('.kumi-code-find-chevron-collapsed')).toBeTruthy()
+  })
+
+  it('disables Find input and all Find-row controls when disabled={true} and reserves top clearance when Find bar is open', () => {
+    const { rerender } = render(<CodeEditor defaultValue={'alpha beta\nalpha gamma'} />)
+    const textarea = getEditorTextarea()
+    const body = document.querySelector('[data-slot="body"]') as HTMLElement // Why: inspecting data-find-open and custom property style.
+
+    expect(body.getAttribute('data-find-open')).toBeNull()
+
+    // Open Find bar
+    fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+    expect(body.getAttribute('data-find-open')).toBe('find')
+
+    const findInput = screen.getByRole('textbox', { name: 'Find…' }) as HTMLInputElement // Why: checking disabled state on find input.
+    fireEvent.change(findInput, { target: { value: 'alpha' } })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+
+    // Expand Replace row -> body reflects replace clearance mode
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle replace' }))
+    expect(body.getAttribute('data-find-open')).toBe('replace')
+
+    // Toggle disabled={true} while Find bar is open -> find input and ALL find-row buttons become disabled
+    rerender(<CodeEditor defaultValue={'alpha beta\nalpha gamma'} disabled />)
+    expect((screen.getByRole('textbox', { name: 'Find…' }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Match case' }) as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    expect(
+      (screen.getByRole('button', { name: 'Use regular expression' }) as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(
+      (screen.getByRole('button', { name: 'Previous match' }) as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect((screen.getByRole('button', { name: 'Next match' }) as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    expect(
+      (screen.getByRole('button', { name: 'Close find bar' }) as HTMLButtonElement).disabled
+    ).toBe(true)
+
+    // Escape should NOT close Find bar while disabled
+    fireEvent.keyDown(findInput, { key: 'Escape' })
+    expect(screen.getByRole('region', { name: 'Find & Replace' })).toBeTruthy()
+
+    // Re-enable and close -> clearance attribute removed
+    rerender(<CodeEditor defaultValue={'alpha beta\nalpha gamma'} disabled={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close find bar' }))
+    expect(body.getAttribute('data-find-open')).toBeNull()
   })
 })

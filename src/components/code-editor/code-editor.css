@@ -20,7 +20,7 @@
   .kumi-code-editor {
     --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 58%, var(--kumi-danger) 42%);
     --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 88%, var(--kumi-fg) 12%);
-    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 84%, var(--kumi-danger) 16%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 68%, var(--kumi-danger) 32%);
     --_kumi-code-comment: var(--kumi-fg-muted);
     --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 74%, var(--kumi-fg-muted));
     --_kumi-code-punctuation: var(--kumi-fg-muted);
@@ -84,29 +84,7 @@
   }
 
   /* ========================================================================
-     Tier 2: System Dark Preference (when not explicitly pinned to light)
-     ======================================================================== */
-  @media (prefers-color-scheme: dark) {
-    :where([data-kumi-scope]):not([data-theme='light']),
-    .kumi-code-editor:not([data-theme='light']) {
-      --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
-      --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
-      --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
-      --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
-      --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
-      --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
-      --_kumi-code-type: color-mix(in srgb, var(--kumi-ring) 72%, var(--kumi-success) 28%);
-      --_kumi-code-variable: color-mix(in srgb, var(--kumi-danger) 82%, var(--kumi-fg) 18%);
-      --_kumi-code-property: color-mix(in srgb, var(--kumi-info) 74%, var(--kumi-fg) 26%);
-      --_kumi-code-tag: color-mix(in srgb, var(--kumi-danger) 86%, var(--kumi-fg) 14%);
-      --_kumi-code-attribute: color-mix(in srgb, var(--kumi-warning) 88%, var(--kumi-fg) 12%);
-      --_kumi-code-boolean: color-mix(in srgb, var(--kumi-warning) 76%, var(--kumi-danger) 24%);
-      --_kumi-code-regex: color-mix(in srgb, var(--kumi-success) 72%, var(--kumi-info) 28%);
-    }
-  }
-
-  /* ========================================================================
-     Tier 3: Explicit Dark Scope
+     Tier 2: Explicit Dark Scope (opt-in only via [data-theme='dark'] / .dark)
      ======================================================================== */
   [data-theme='dark'] :where([data-kumi-scope]),
   .dark :where([data-kumi-scope]),
@@ -118,7 +96,7 @@
   .kumi-code-editor.dark {
     --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
     --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
-    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 86%, var(--kumi-danger) 14%);
     --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
     --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
     --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
@@ -160,7 +138,7 @@
   }
 
   /* ========================================================================
-     Tier 4a: Nested Light Inside Dark (and explicit light override)
+     Tier 3a: Nested Light Inside Dark (and explicit light override)
      ======================================================================== */
   [data-theme='light'] :where([data-kumi-scope]),
   :where([data-kumi-scope])[data-theme='light'],
@@ -176,7 +154,7 @@
   .dark .kumi-code-editor[data-theme='light'] {
     --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 58%, var(--kumi-danger) 42%);
     --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 88%, var(--kumi-fg) 12%);
-    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 84%, var(--kumi-danger) 16%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 68%, var(--kumi-danger) 32%);
     --_kumi-code-comment: var(--kumi-fg-muted);
     --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 74%, var(--kumi-fg-muted));
     --_kumi-code-function: var(--kumi-info);
@@ -220,7 +198,7 @@
   }
 
   /* ========================================================================
-     Tier 4b: Nested Dark Inside Light
+     Tier 3b: Nested Dark Inside Light
      ======================================================================== */
   [data-theme='light'] [data-theme='dark'] :where([data-kumi-scope]),
   [data-theme='light'] .dark :where([data-kumi-scope]),
@@ -232,7 +210,7 @@
   [data-theme='light'] .kumi-code-editor.dark {
     --_kumi-code-keyword: color-mix(in srgb, var(--kumi-info) 66%, var(--kumi-danger) 34%);
     --_kumi-code-string: color-mix(in srgb, var(--kumi-success) 90%, var(--kumi-fg) 10%);
-    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 90%, var(--kumi-fg) 10%);
+    --_kumi-code-number: color-mix(in srgb, var(--kumi-warning) 86%, var(--kumi-danger) 14%);
     --_kumi-code-comment: color-mix(in srgb, var(--kumi-fg-muted) 86%, transparent);
     --_kumi-code-operator: color-mix(in srgb, var(--kumi-fg) 80%, var(--kumi-fg-muted));
     --_kumi-code-function: color-mix(in srgb, var(--kumi-info) 92%, var(--kumi-fg) 8%);
@@ -273,9 +251,10 @@
     );
   }
 
-  .kumi-code-editor[data-focused] {
-    border-color: color-mix(in srgb, var(--kumi-ring) 62%, var(--kumi-border-strong));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+  .kumi-code-editor[data-focused],
+  .kumi-code-editor:focus-within {
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 18%, transparent);
   }
 
   .kumi-code-editor[data-disabled] {
@@ -403,12 +382,21 @@
      Editor Body: Gutter + Synchronized Pre/Textarea Stage + Find Overlay
      ======================================================================== */
   .kumi-code-body {
+    --_kumi-code-pad-top: calc(var(--_kumi-code-pad-y) + var(--_kumi-code-find-offset, 0px));
     position: relative;
     display: flex;
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
     background-color: var(--_kumi-code-bg);
+  }
+
+  .kumi-code-body[data-find-open='find'] {
+    --_kumi-code-find-offset: 48px;
+  }
+
+  .kumi-code-body[data-find-open='replace'] {
+    --_kumi-code-find-offset: 80px;
   }
 
   .kumi-code-gutter {
@@ -426,7 +414,7 @@
   }
 
   .kumi-code-gutter-inner {
-    padding-top: var(--_kumi-code-pad-y);
+    padding-top: var(--_kumi-code-pad-top);
     padding-bottom: calc(var(--_kumi-code-pad-y) + 18px);
   }
 
@@ -472,15 +460,26 @@
     padding: 0;
     margin: 0;
     border: 0;
+    border-radius: var(--kumi-radius-sm);
     background: transparent;
     cursor: pointer;
     flex-shrink: 0;
   }
 
+  .kumi-code-diag-marker:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-code-diag-marker:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
   .kumi-code-diag-dot {
     width: 6px;
     height: 6px;
-    border-radius: 999px;
+    border-radius: 50%;
     background-color: var(--kumi-info);
   }
 
@@ -501,7 +500,7 @@
     text-align: end;
   }
 
-  /* Layered Highlight Mirror + Transparent Textarea */
+  /* Layered Highlight Mirror + Transparent Textarea (always pinned LTR for code Bidi & scrollLeft stability) */
   .kumi-code-stage {
     position: relative;
     display: grid;
@@ -510,6 +509,8 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+    direction: ltr;
+    unicode-bidi: isolate;
   }
 
   .kumi-code-highlight,
@@ -521,6 +522,7 @@
     min-height: 0;
     margin: 0;
     border: 0;
+    direction: ltr;
     font-family: var(--kumi-font-mono);
     font-size: var(--_kumi-code-font-size);
     line-height: var(--_kumi-code-line-height);
@@ -544,7 +546,7 @@
   }
 
   .kumi-code-highlight {
-    padding: var(--_kumi-code-pad-y) 0;
+    padding: var(--_kumi-code-pad-top) 0 var(--_kumi-code-pad-y);
     background: transparent;
     color: var(--kumi-fg);
     pointer-events: none;
@@ -592,7 +594,7 @@
   }
 
   .kumi-code-textarea {
-    padding: var(--_kumi-code-pad-y) var(--_kumi-code-pad-x);
+    padding: var(--_kumi-code-pad-top) var(--_kumi-code-pad-x) var(--_kumi-code-pad-y);
     background: transparent;
     color: transparent;
     caret-color: var(--kumi-fg);
@@ -616,7 +618,7 @@
   /* Find match marks & diagnostic squiggles (zero horizontal padding so metrics stay locked) */
   .kumi-code-find-match {
     padding: 0;
-    border-radius: 2px;
+    border-radius: calc(var(--kumi-radius-sm) * 0.4);
     background-color: var(--_kumi-code-match-bg);
     color: inherit;
   }
@@ -737,6 +739,10 @@
     border-radius: var(--kumi-radius-md);
     background-color: var(--kumi-surface);
     box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-code-find-chevron-collapsed:dir(rtl) {
+    transform: scaleX(-1);
   }
 
   .kumi-code-find-row {
@@ -894,7 +900,7 @@
     align-items: center;
     height: 16px;
     padding: 0 5px;
-    border-radius: 3px;
+    border-radius: calc(var(--kumi-radius-sm) * 0.6);
     background-color: color-mix(in srgb, var(--kumi-fg) 7%, transparent);
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-mono);
@@ -963,7 +969,7 @@
     padding: 0 5px;
     margin: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--kumi-radius-sm);
     background: transparent;
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-sans);

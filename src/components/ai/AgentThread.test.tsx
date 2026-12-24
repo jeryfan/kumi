@@ -19,8 +19,24 @@ import {
   type AgentMessage
 } from './index.js'
 
+const ORIGINAL_CLIPBOARD_DESCRIPTOR = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+
+function setMockClipboard(clipboard: { writeText?: (text: string) => Promise<void> } | undefined) {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: clipboard,
+    configurable: true,
+    writable: true
+  })
+}
+
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  if (ORIGINAL_CLIPBOARD_DESCRIPTOR) {
+    Object.defineProperty(navigator, 'clipboard', ORIGINAL_CLIPBOARD_DESCRIPTOR)
+  } else {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  }
   cleanup()
 })
 
@@ -310,8 +326,10 @@ describe('@jeryfan/kumi/ai', () => {
     expect((textarea as HTMLTextAreaElement).style.overflowY).toBe('auto')
   })
 
-  it('parses unclosed mid-stream fences, inline code inside bold, bullet/ordered lists, and cleans up copy timers on unmount in FallbackFormattedText', () => {
+  it('parses unclosed mid-stream fences, inline code inside bold, bullet/ordered lists, and cleans up copy timers on unmount in FallbackMarkdown', async () => {
     vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    setMockClipboard({ writeText })
 
     const messages: readonly AgentMessage[] = [
       {
@@ -359,9 +377,13 @@ describe('@jeryfan/kumi/ai', () => {
     expect(codeBlock?.textContent).toContain('int main() {')
     expect(codeBlock?.querySelector('.kumi-ai-caret')).not.toBeNull()
 
-    // Clicking copy starts timer; unmounting before timer fires must not error
+    // Clicking copy starts timer after clipboard write resolves; unmounting before timer fires must not error
     const copyBtn = screen.getByRole('button', { name: 'Copy' })
-    fireEvent.click(copyBtn)
+    await act(async () => {
+      fireEvent.click(copyBtn)
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith('int main() {\n  return 0;')
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
 
     unmount()
@@ -1301,5 +1323,482 @@ describe('@jeryfan/kumi/ai', () => {
     expect(safeLink.getAttribute('rel')).toBe('noopener noreferrer')
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull()
     expect(container.textContent).toContain('blocked')
+  })
+
+  it('portals PromptComposer / and @ suggestions outside overflow:hidden AgentThread with viewport-aware flipping, clamping, scroll/resize tracking, scroll fade flags, unstyled positioning, and RTL/dark scope', () => {
+    const slashCommands = [
+      { id: 's1', command: 'review', label: 'Review', description: 'Audit code' },
+      { id: 's2', command: 'deploy', label: 'Deploy', description: 'Run release' },
+      { id: 's3', command: 'explain', label: 'Explain', description: 'Explain diff' }
+    ]
+    const mentions = [
+      { id: 'm1', label: 'AgentThread.tsx', kind: 'File', subtitle: 'src/components/ai' },
+      { id: 'm2', label: 'PromptComposer.tsx', kind: 'File', subtitle: 'src/components/ai' }
+    ]
+
+    Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
+
+    // 1. Inside AgentThread (overflow: hidden) + KumiProvider dark/rtl: portaled outside thread root, flipped above when near bottom
+    const { container, unmount } = render(
+      <KumiProvider data-theme="dark" dir="rtl">
+        <AgentThread
+          messages={[{ id: 'm1', role: 'user', content: 'Hi' }]}
+          composer={
+            <PromptComposer
+              slashCommands={slashCommands}
+              mentions={mentions}
+              classNames={{ suggestions: 'custom-sug-class' }}
+            />
+          }
+        />
+      </KumiProvider>
+    )
+
+    const threadRoot = container.querySelector<HTMLElement>('[data-slot="thread-root"]')
+    const composerRoot = container.querySelector<HTMLElement>('[data-slot="composer-root"]')
+    expect(threadRoot).not.toBeNull()
+    expect(composerRoot).not.toBeNull()
+
+    let composerRect = {
+      top: 500,
+      bottom: 560,
+      left: 620,
+      right: 980,
+      width: 360,
+      height: 60,
+      x: 620,
+      y: 500,
+      toJSON: () => ({})
+    }
+    if (composerRoot) {
+      vi.spyOn(composerRoot, 'getBoundingClientRect').mockImplementation(() => composerRect)
+    }
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+
+    const popup = document.querySelector<HTMLElement>('[data-slot="composer-suggestions"]')
+    expect(popup).not.toBeNull()
+    // Portaled outside overflow:hidden .kumi-ai-thread into KumiProvider's dark portal host
+    expect(threadRoot?.contains(popup)).toBe(false)
+    expect(popup?.closest('[data-theme="dark"]')).not.toBeNull()
+    expect(popup?.getAttribute('dir')).toBe('rtl')
+    expect(popup?.classList.contains('custom-sug-class')).toBe(true)
+    expect(popup?.getAttribute('data-placement')).toBe('top')
+    expect(popup?.style.position).toBe('fixed')
+    expect(popup?.style.bottom).toBe('108px')
+    // Clamped horizontally inside 800px viewport (800 - 360 - 8 = 432px)
+    expect(popup?.style.left).toBe('432px')
+
+    // Scroll fade indicators: marks data-scroll-bottom when scrollable, updates on scroll to bottom
+    const listbox = screen.getByRole('listbox', { name: 'Slash commands' })
+    let scrollTop = 0
+    Object.defineProperty(listbox, 'scrollHeight', { value: 420, configurable: true })
+    Object.defineProperty(listbox, 'clientHeight', { value: 180, configurable: true })
+    Object.defineProperty(listbox, 'scrollTop', {
+      get: () => scrollTop,
+      set: (v: number) => {
+        scrollTop = v
+      },
+      configurable: true
+    })
+    fireEvent.scroll(listbox)
+    expect(listbox.hasAttribute('data-scroll-bottom')).toBe(true)
+    expect(listbox.hasAttribute('data-scroll-top')).toBe(false)
+
+    scrollTop = 240
+    fireEvent.scroll(listbox)
+    expect(listbox.hasAttribute('data-scroll-bottom')).toBe(false)
+    expect(listbox.hasAttribute('data-scroll-top')).toBe(true)
+
+    // Move composer near top of viewport and trigger resize/scroll -> flips below
+    composerRect = {
+      ...composerRect,
+      top: 24,
+      bottom: 84,
+      left: -40,
+      right: 320,
+      x: -40,
+      y: 24
+    }
+    fireEvent(window, new Event('scroll'))
+    expect(popup?.getAttribute('data-placement')).toBe('bottom')
+    expect(popup?.style.top).toBe('92px')
+    // Clamped to left viewport margin (8px)
+    expect(popup?.style.left).toBe('8px')
+
+    // @ mentions also portal outside thread root
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
+    const mentionPopup = document.querySelector<HTMLElement>(
+      '[data-slot="composer-suggestions"][data-kind="mention"]'
+    )
+    expect(mentionPopup).not.toBeNull()
+    expect(threadRoot?.contains(mentionPopup)).toBe(false)
+    unmount()
+
+    // 2. Standalone dark wrapper (no KumiProvider): mirrors data-theme="dark" onto portaled popup
+    const { container: darkStandalone, unmount: unmountDark } = render(
+      <div data-theme="dark">
+        <PromptComposer slashCommands={slashCommands} />
+      </div>
+    )
+    const darkInput = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(darkInput, { target: { value: '/', selectionStart: 1 } })
+    const darkPopup = document.querySelector<HTMLElement>('[data-slot="composer-suggestions"]')
+    expect(darkStandalone.contains(darkPopup)).toBe(false)
+    expect(darkPopup?.getAttribute('data-theme')).toBe('dark')
+    expect(darkPopup?.hasAttribute('data-kumi-scope')).toBe(true)
+    unmountDark()
+
+    // 3. unstyled={true} preserves fixed viewport positioning styles & classNames.suggestions without default kumi classes
+    const { container: unstyledContainer } = render(
+      <PromptComposer
+        unstyled
+        slashCommands={slashCommands}
+        classNames={{ suggestions: 'headless-suggestions' }}
+      />
+    )
+    const unstyledRoot = unstyledContainer.querySelector<HTMLElement>('[data-slot="composer-root"]')
+    if (unstyledRoot) {
+      vi.spyOn(unstyledRoot, 'getBoundingClientRect').mockReturnValue({
+        top: 480,
+        bottom: 540,
+        left: 60,
+        right: 420,
+        width: 360,
+        height: 60,
+        x: 60,
+        y: 480,
+        toJSON: () => ({})
+      })
+    }
+    const unstyledInput = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(unstyledInput, { target: { value: '/', selectionStart: 1 } })
+    const unstyledPopup = document.querySelector<HTMLElement>('[data-slot="composer-suggestions"]')
+    expect(unstyledPopup).not.toBeNull()
+    expect(unstyledContainer.contains(unstyledPopup)).toBe(false)
+    expect(unstyledPopup?.classList.contains('headless-suggestions')).toBe(true)
+    expect(unstyledPopup?.classList.contains('kumi-ai-composer-suggestions')).toBe(false)
+    expect(unstyledPopup?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(unstyledPopup?.style.position).toBe('fixed')
+    expect(unstyledPopup?.style.left).toBe('60px')
+    expect(unstyledPopup?.style.width).toBe('360px')
+    expect(unstyledPopup?.style.bottom).toBe('128px')
+  })
+
+  it('never fakes copied state when clipboard is absent or rejects across AgentThread, FallbackMarkdown, and ToolCallCard', async () => {
+    const onCopyMessage = vi.fn()
+    const msg: AgentMessage = {
+      id: 'm-clip',
+      role: 'assistant',
+      status: 'complete',
+      content: 'Response text\n\n```ts\nconst x = 1\n```'
+    }
+
+    // Case 1: navigator.clipboard absent (undefined)
+    setMockClipboard(undefined)
+    const { unmount } = render(
+      <>
+        <AgentThread messages={[msg]} onCopyMessage={onCopyMessage} />
+        <ToolCallCard name="inspect" status="success" defaultOpen input={{ ok: true }} />
+      </>
+    )
+
+    const copyButtonsAbsent = screen.getAllByRole('button', { name: 'Copy' })
+    expect(copyButtonsAbsent.length).toBe(3)
+    await act(async () => {
+      for (const btn of copyButtonsAbsent) {
+        fireEvent.click(btn)
+      }
+      await Promise.resolve()
+    })
+    expect(onCopyMessage).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+    unmount()
+
+    // Case 2: navigator.clipboard.writeText rejects
+    const rejectingWrite = vi.fn().mockRejectedValue(new Error('Permission denied'))
+    setMockClipboard({ writeText: rejectingWrite })
+    const { unmount: unmountReject } = render(
+      <>
+        <AgentThread messages={[msg]} onCopyMessage={onCopyMessage} />
+        <ToolCallCard name="inspect" status="success" defaultOpen input={{ ok: true }} />
+      </>
+    )
+
+    const copyButtonsReject = screen.getAllByRole('button', { name: 'Copy' })
+    await act(async () => {
+      for (const btn of copyButtonsReject) {
+        fireEvent.click(btn)
+      }
+      await Promise.resolve()
+    })
+    expect(rejectingWrite).toHaveBeenCalledTimes(3)
+    expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+    unmountReject()
+
+    // Case 3: navigator.clipboard.writeText resolves -> marks Copied honestly in all 3 surfaces
+    const resolvingWrite = vi.fn().mockResolvedValue(undefined)
+    setMockClipboard({ writeText: resolvingWrite })
+    render(
+      <>
+        <AgentThread messages={[msg]} onCopyMessage={onCopyMessage} />
+        <ToolCallCard name="inspect" status="success" defaultOpen input={{ ok: true }} />
+      </>
+    )
+
+    const copyButtonsOk = screen.getAllByRole('button', { name: 'Copy' })
+    await act(async () => {
+      for (const btn of copyButtonsOk) {
+        fireEvent.click(btn)
+      }
+      await Promise.resolve()
+    })
+    expect(resolvingWrite).toHaveBeenCalledTimes(3)
+    expect(screen.getAllByRole('button', { name: 'Copied' }).length).toBe(3)
+  })
+
+  it('memoizes buildHighlightedNodes in FallbackMarkdown so streaming prose tokens and wrap toggles do not re-highlight completed code blocks', () => {
+    const highlightCode = vi.fn(
+      (code: string, lang: string) => `<span class="hl-${lang}">${code}</span>`
+    )
+
+    const { rerender } = render(
+      <AgentThread
+        highlightCode={highlightCode}
+        messages={[
+          {
+            id: 'm-memo',
+            role: 'assistant',
+            status: 'streaming',
+            content: '```ts\nconst stable = 1\n```\n\nToken 1'
+          }
+        ]}
+      />
+    )
+    expect(highlightCode).toHaveBeenCalledTimes(1)
+
+    // Streaming more tokens in prose after the completed fence must NOT re-invoke highlightCode
+    rerender(
+      <AgentThread
+        highlightCode={highlightCode}
+        messages={[
+          {
+            id: 'm-memo',
+            role: 'assistant',
+            status: 'streaming',
+            content: '```ts\nconst stable = 1\n```\n\nToken 1 token 2 token 3'
+          }
+        ]}
+      />
+    )
+    expect(highlightCode).toHaveBeenCalledTimes(1)
+
+    // Toggling wrap lines inside the code block must NOT re-invoke highlightCode
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap lines' }))
+    expect(highlightCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('guards inline edit Escape and Ctrl/Meta+Enter during Safari IME composition and cancels exitEditMode requestAnimationFrame on unmount', () => {
+    const onEditMessage = vi.fn()
+    const messages: readonly AgentMessage[] = [
+      { id: 'u-ime', role: 'user', content: 'Initial text' }
+    ]
+
+    const { unmount } = render(<AgentThread messages={messages} onEditMessage={onEditMessage} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const editBox = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.change(editBox, { target: { value: 'Composing edit' } })
+
+    // Safari IME compositionStart -> Escape and Ctrl/Meta+Enter must be ignored
+    fireEvent.compositionStart(editBox)
+    fireEvent.keyDown(editBox, { key: 'Escape' })
+    expect(screen.getByRole('textbox', { name: 'Edit' })).toBeTruthy()
+    fireEvent.keyDown(editBox, { key: 'Enter', ctrlKey: true })
+    fireEvent.keyDown(editBox, { key: 'Enter', metaKey: true })
+    expect(onEditMessage).not.toHaveBeenCalled()
+
+    // After compositionEnd, Ctrl+Enter saves & schedules focus-restoration RAF
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(4242)
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame')
+
+    fireEvent.compositionEnd(editBox)
+    fireEvent.keyDown(editBox, { key: 'Enter', ctrlKey: true })
+    expect(onEditMessage).toHaveBeenCalledWith(messages[0], 'Composing edit')
+    expect(rafSpy).toHaveBeenCalledTimes(1)
+
+    // Unmounting before the scheduled RAF executes must cancel that exact frame ID
+    unmount()
+    expect(cancelRafSpy).toHaveBeenCalledWith(4242)
+  })
+
+  it('blocks submit, file attach/drop/paste, slash/mention triggers, and model changes when PromptComposer is disabled', () => {
+    const onSubmit = vi.fn()
+    const onAttachFiles = vi.fn()
+    const onRemoveAttachment = vi.fn()
+    const onModelChange = vi.fn()
+    const onStop = vi.fn()
+
+    const { container, rerender } = render(
+      <PromptComposer
+        disabled
+        value="Blocked draft"
+        onSubmit={onSubmit}
+        onAttachFiles={onAttachFiles}
+        onRemoveAttachment={onRemoveAttachment}
+        attachments={[{ id: 'a1', name: 'notes.txt', size: 128 }]}
+        slashCommands={[{ id: 'c1', command: 'review', label: 'Review' }]}
+        mentions={[{ id: 'm1', label: 'README.md' }]}
+        modelValue="m-a"
+        onModelChange={onModelChange}
+        modelOptions={[
+          { value: 'm-a', label: 'Model A' },
+          { value: 'm-b', label: 'Model B' }
+        ]}
+      />
+    )
+
+    const root = container.querySelector<HTMLElement>('[data-slot="composer-root"]')
+    expect(root?.hasAttribute('data-disabled')).toBe(true)
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    expect(textarea.hasAttribute('disabled')).toBe(true)
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    const sendBtn = screen.getByRole('button', { name: 'Send message' })
+    expect(sendBtn.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(sendBtn)
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // Attach button, hidden file input, paste, and file drop all blocked
+    const attachBtn = screen.getByRole('button', { name: 'Attach files' })
+    expect(attachBtn.hasAttribute('disabled')).toBe(true)
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput?.disabled).toBe(true)
+    const file = new File(['abc'], 'a.txt', { type: 'text/plain' })
+    if (fileInput) {
+      fireEvent.change(fileInput, { target: { files: [file] } })
+    }
+    if (root) {
+      const dropEvent = createEvent.drop(root)
+      Object.defineProperty(dropEvent, 'dataTransfer', {
+        value: { types: ['Files'], files: [file] }
+      })
+      fireEvent(root, dropEvent)
+    }
+    const pasteEvent = createEvent.paste(textarea)
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { files: [file], items: [{ kind: 'file', getAsFile: () => file }], getData: () => '' }
+    })
+    fireEvent(textarea, pasteEvent)
+    expect(onAttachFiles).not.toHaveBeenCalled()
+
+    // Remove attachment, slash, mention, and model selector all disabled
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' }).hasAttribute('disabled')).toBe(
+      true
+    )
+    expect(screen.getByRole('button', { name: 'Slash commands' }).hasAttribute('disabled')).toBe(
+      true
+    )
+    expect(screen.getByRole('button', { name: 'Mention context' }).hasAttribute('disabled')).toBe(
+      true
+    )
+    const modelTrigger = screen.getByRole('combobox', { name: 'Select model' })
+    expect(
+      modelTrigger.hasAttribute('disabled') ||
+        modelTrigger.getAttribute('aria-disabled') === 'true' ||
+        modelTrigger.hasAttribute('data-disabled')
+    ).toBe(true)
+    fireEvent.click(modelTrigger)
+    expect(screen.queryByRole('option', { name: /Model B/i })).toBeNull()
+    expect(onModelChange).not.toHaveBeenCalled()
+
+    // Streaming + disabled also blocks Stop callback
+    rerender(<PromptComposer disabled streaming onStop={onStop} />)
+    const stopBtn = screen.getByRole('button', { name: 'Stop generating' })
+    expect(stopBtn.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(stopBtn)
+    expect(onStop).not.toHaveBeenCalled()
+  })
+
+  it('propagates compact density, wires dropOverlay slot className, and honors custom tokenCount/codeDefaultLanguage/escapeKey labels', () => {
+    const onAttachFiles = vi.fn()
+    const { container } = render(
+      <KumiProvider density="compact">
+        <AgentThread
+          labels={{
+            tokenCount: (n) => `${n} tokens`,
+            codeDefaultLanguage: 'plain',
+            escapeKey: 'ESC!'
+          }}
+          messages={[
+            {
+              id: 'm-compact',
+              role: 'assistant',
+              status: 'complete',
+              meta: { tokens: 512 },
+              parts: [
+                { type: 'reasoning', content: 'Checking density', durationMs: 300 },
+                { type: 'tool-call', id: 'tc-c', name: 'read_file', status: 'success' },
+                { type: 'text', text: '```\nhello\n```' }
+              ]
+            }
+          ]}
+          composer={
+            <PromptComposer
+              onAttachFiles={onAttachFiles}
+              slashCommands={[{ id: 's1', command: 'help', label: 'Help' }]}
+              labels={{ escapeKey: 'ESC!' }}
+              classNames={{ dropOverlay: 'custom-drop-overlay' }}
+            />
+          }
+        />
+      </KumiProvider>
+    )
+
+    // Compact density stamped across thread, reasoning, tool card, composer, and portaled suggestions
+    expect(
+      container.querySelector('[data-slot="thread-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+    expect(
+      container.querySelector('[data-slot="reasoning-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+    expect(
+      container.querySelector('[data-slot="tool-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+    expect(
+      container.querySelector('[data-slot="composer-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+
+    // Custom tokenCount and codeDefaultLanguage labels wired cleanly
+    expect(screen.getByText('512 tokens')).toBeTruthy()
+    expect(screen.getByText('plain')).toBeTruthy()
+
+    // Custom escapeKey label + compact density on portaled suggestions
+    const composerInput = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(composerInput, { target: { value: '/', selectionStart: 1 } })
+    const suggestionsPopup = document.querySelector<HTMLElement>(
+      '[data-slot="composer-suggestions"]'
+    )
+    expect(suggestionsPopup?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.getByText('ESC!')).toBeTruthy()
+
+    // dropOverlay slot className applied when dragging files over composer
+    const composerRoot = container.querySelector<HTMLElement>('[data-slot="composer-root"]')
+    expect(composerRoot).not.toBeNull()
+    if (composerRoot) {
+      const dragEnter = createEvent.dragEnter(composerRoot)
+      Object.defineProperty(dragEnter, 'dataTransfer', {
+        value: { types: ['Files'] }
+      })
+      fireEvent(composerRoot, dragEnter)
+    }
+    const overlay = container.querySelector<HTMLElement>('[data-slot="composer-drop-overlay"]')
+    expect(overlay).not.toBeNull()
+    expect(overlay?.classList.contains('kumi-ai-composer-drop-overlay')).toBe(true)
+    expect(overlay?.classList.contains('custom-drop-overlay')).toBe(true)
   })
 })

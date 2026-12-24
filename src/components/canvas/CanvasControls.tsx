@@ -386,6 +386,10 @@ export function CanvasControls({
                 sideOffset={10}
                 title={labels.addNode}
                 searchPlaceholder={labels.searchNodes}
+                clearSearchLabel={labels.clearSearch}
+                defaultCategoryLabel={labels.defaultNodeCategory}
+                noteCategoryLabel={labels.noteCategory}
+                emptyText={labels.noMatchingNodes}
                 showNoteAction={false}
                 onSelectNode={onAddNode}
                 unstyled={unstyled}
@@ -616,8 +620,13 @@ export function CanvasControls({
             align="center"
             sideOffset={10}
             searchPlaceholder={labels.searchNodes}
+            clearSearchLabel={labels.clearSearch}
+            defaultCategoryLabel={labels.defaultNodeCategory}
+            noteCategoryLabel={labels.noteCategory}
+            emptyText={labels.noMatchingNodes}
             showNoteAction={enableNotes}
             noteActionLabel={labels.addStickyNote}
+            noteActionDescription={labels.addStickyNoteDescription}
             onSelectNode={onAddNode}
             onAddNote={onAddNote}
             unstyled={unstyled}

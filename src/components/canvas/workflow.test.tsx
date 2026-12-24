@@ -1,10 +1,12 @@
 // Unit tests for workflow engine, Canvas workflow extensions, VariableInspector, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, and real-time collaboration.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
 import { Canvas } from './Canvas.js'
 import {
   createCanvasCollaboration,
+  pickCollaboratorColor,
   type CanvasSyncMessage,
   type CanvasSyncTransport
 } from './collaboration.js'
@@ -30,7 +32,11 @@ import {
 import { WorkflowEnvPanel } from './WorkflowEnvPanel.js'
 import {
   WorkflowNodeDrawer,
+  WorkflowOptionSelect,
+  WorkflowParameterSlider,
   WorkflowSection,
+  WorkflowSegmentedControl,
+  WorkflowToggleRow,
   WorkflowVariableSelect
 } from './WorkflowNodeDrawer.js'
 import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
@@ -90,8 +96,20 @@ const SAMPLE_NODES: readonly CanvasNode[] = [
 ]
 
 const SAMPLE_EDGES: readonly CanvasEdge[] = [
-  { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-llm', targetPort: 'in' },
-  { id: 'e2', source: 'n-llm', sourcePort: 'out', target: 'n-end', targetPort: 'in' }
+  {
+    id: 'e1',
+    source: 'n-start',
+    sourcePort: 'out',
+    target: 'n-llm',
+    targetPort: 'in'
+  },
+  {
+    id: 'e2',
+    source: 'n-llm',
+    sourcePort: 'out',
+    target: 'n-end',
+    targetPort: 'in'
+  }
 ]
 
 const GLOBAL_VARS: readonly WorkflowVariableDefinition[] = [
@@ -116,7 +134,13 @@ describe('workflowEngine', () => {
   it('resolves upstream DAG ancestors in furthest-first order without looping on cycles', () => {
     const cyclicEdges: readonly CanvasEdge[] = [
       ...SAMPLE_EDGES,
-      { id: 'e-cycle', source: 'n-end', sourcePort: 'in', target: 'n-start', targetPort: 'out' }
+      {
+        id: 'e-cycle',
+        source: 'n-end',
+        sourcePort: 'in',
+        target: 'n-start',
+        targetPort: 'out'
+      }
     ]
     expect(getUpstreamNodeIds('n-end', SAMPLE_EDGES)).toEqual(['n-start', 'n-llm'])
     expect(getUpstreamNodeIds('n-llm', cyclicEdges)).toContain('n-start')
@@ -159,7 +183,13 @@ describe('workflowEngine', () => {
       nodes: brokenNodes,
       edges: [
         ...SAMPLE_EDGES,
-        { id: 'e-loop', source: 'n-llm', sourcePort: 'out', target: 'n-start', targetPort: 'out' }
+        {
+          id: 'e-loop',
+          source: 'n-llm',
+          sourcePort: 'out',
+          target: 'n-start',
+          targetPort: 'out'
+        }
       ],
       globalVariables: GLOBAL_VARS
     })
@@ -167,7 +197,13 @@ describe('workflowEngine', () => {
     expect(
       detectWorkflowCycles(SAMPLE_NODES, [
         ...SAMPLE_EDGES,
-        { id: 'e-loop', source: 'n-llm', sourcePort: 'out', target: 'n-start', targetPort: 'out' }
+        {
+          id: 'e-loop',
+          source: 'n-llm',
+          sourcePort: 'out',
+          target: 'n-start',
+          targetPort: 'out'
+        }
       ]).length
     ).toBeGreaterThan(0)
     expect(brokenIssues.some((i) => i.id.includes('cycle'))).toBe(true)
@@ -258,7 +294,15 @@ describe('VariableInspector', () => {
       id: 'scope:sys',
       title: 'System',
       scope: 'sys',
-      variables: [{ key: 'sys.env', name: 'env', scope: 'sys', type: 'string', value: 'prod' }]
+      variables: [
+        {
+          key: 'sys.env',
+          name: 'env',
+          scope: 'sys',
+          type: 'string',
+          value: 'prod'
+        }
+      ]
     },
     {
       id: 'node:n-kb',
@@ -307,7 +351,11 @@ describe('VariableInspector', () => {
     )
 
     // Focus and run callbacks on node group.
-    fireEvent.click(screen.getByRole('button', { name: 'Locate node on canvas: Knowledge Base' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Locate node on canvas: Knowledge Base'
+      })
+    )
     expect(onFocusNode).toHaveBeenCalledWith('n-kb')
     fireEvent.click(screen.getByRole('button', { name: 'Run this step: Knowledge Base' }))
     expect(onRunNode).toHaveBeenCalledWith('n-kb')
@@ -376,14 +424,20 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     )
 
     // Missing required field blocks run.
-    const firstStartBtn = screen.getAllByRole('button', { name: 'Start Run' })[0]
+    const firstStartBtn = screen.getAllByRole('button', {
+      name: 'Start Run'
+    })[0]
     if (!firstStartBtn) throw new Error('Expected Start Run button')
     fireEvent.click(firstStartBtn)
     expect(onRun).not.toHaveBeenCalled()
     expect(screen.getByRole('alert').textContent).toContain('Required')
 
-    fireEvent.change(screen.getByLabelText(/Query/i), { target: { value: 'How does it work?' } })
-    const readyStartBtn = screen.getAllByRole('button', { name: 'Start Run' })[0]
+    fireEvent.change(screen.getByLabelText(/Query/i), {
+      target: { value: 'How does it work?' }
+    })
+    const readyStartBtn = screen.getAllByRole('button', {
+      name: 'Start Run'
+    })[0]
     if (!readyStartBtn) throw new Error('Expected Start Run button')
     fireEvent.click(readyStartBtn)
     expect(onRun).toHaveBeenCalledWith({ query: 'How does it work?' })
@@ -473,9 +527,27 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       }
     ]
     const edges: readonly CanvasEdge[] = [
-      { id: 'e-ac', source: 'n-a', sourcePort: 'out', target: 'n-c', targetPort: 'in' },
-      { id: 'e-ab', source: 'n-a', sourcePort: 'out', target: 'n-b', targetPort: 'in' },
-      { id: 'e-bc', source: 'n-b', sourcePort: 'out', target: 'n-c', targetPort: 'in' }
+      {
+        id: 'e-ac',
+        source: 'n-a',
+        sourcePort: 'out',
+        target: 'n-c',
+        targetPort: 'in'
+      },
+      {
+        id: 'e-ab',
+        source: 'n-a',
+        sourcePort: 'out',
+        target: 'n-b',
+        targetPort: 'in'
+      },
+      {
+        id: 'e-bc',
+        source: 'n-b',
+        sourcePort: 'out',
+        target: 'n-c',
+        targetPort: 'in'
+      }
     ]
 
     expect(getUpstreamNodeIds('n-c', edges)).toEqual(['n-a', 'n-b'])
@@ -495,7 +567,15 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         id: 'scope:sys',
         title: 'System',
         scope: 'sys',
-        variables: [{ key: 'sys.env', name: 'env', scope: 'sys', type: 'string', value: 'prod' }]
+        variables: [
+          {
+            key: 'sys.env',
+            name: 'env',
+            scope: 'sys',
+            type: 'string',
+            value: 'prod'
+          }
+        ]
       }
     ]
 
@@ -539,7 +619,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     fireEvent.change(textarea, { target: { value: 'First draft' } })
     fireEvent.blur(textarea)
 
-    expect(controller.getSnapshot().nodes[0]?.data).toEqual({ text: 'First draft' })
+    expect(controller.getSnapshot().nodes[0]?.data).toEqual({
+      text: 'First draft'
+    })
     expect(controller.undo()).toBe(true)
     expect(controller.getSnapshot().nodes[0]?.data).toEqual({ text: '' })
   })
@@ -674,11 +756,15 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     fireEvent.change(screen.getByPlaceholderText('e.g. api_base_url'), {
       target: { value: 'max_retries' }
     })
-    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: 'not-a-num' } })
+    fireEvent.change(screen.getByPlaceholderText('0'), {
+      target: { value: 'not-a-num' }
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByRole('alert')).toBeTruthy()
 
-    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '3' } })
+    fireEvent.change(screen.getByPlaceholderText('0'), {
+      target: { value: '3' }
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText('max_retries')).toBeTruthy()
     expect(onChange).toHaveBeenCalled()
@@ -755,7 +841,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         }
       }
 
-      const c1 = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+      const c1 = createCanvasController({
+        initialNodes: SAMPLE_NODES,
+        initialEdges: SAMPLE_EDGES
+      })
       const c2 = createCanvasController({ initialNodes: [], initialEdges: [] })
       const onRemoteMeta2 = vi.fn()
 
@@ -810,7 +899,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         busListeners.clear()
       }
     }
-    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const c = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: SAMPLE_EDGES
+    })
     const peer = createCanvasCollaboration(c, {
       transport,
       user: { id: 'peer-b', name: 'Beta', color: '#2970FF' }
@@ -871,7 +963,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('keeps controller.deserialize atomic on malformed payloads and groups transaction mutations into 1 undo step', () => {
-    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const c = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: SAMPLE_EDGES
+    })
     const beforeNodes = c.getSnapshot().nodes
     const beforeEdges = c.getSnapshot().edges
 
@@ -940,7 +1035,12 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       <WorkflowEnvPanel
         scope="env"
         defaultVariables={[
-          { id: 'v1', name: 'token', valueType: 'secret', value: 'hidden_key_xyz' }
+          {
+            id: 'v1',
+            name: 'token',
+            valueType: 'secret',
+            value: 'hidden_key_xyz'
+          }
         ]}
       />
     )
@@ -969,7 +1069,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     const onNodeClick = vi.fn()
     const onPaneClick = vi.fn()
-    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const c = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: SAMPLE_EDGES
+    })
     const { container } = render(
       <Canvas controller={c} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
     )
@@ -980,13 +1083,28 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     }
 
     // Non-drag click fires onNodeClick on pointerUp, NOT on pointerDown.
-    fireEvent.pointerDown(nodeEl, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(nodeEl, {
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100
+    })
     expect(onNodeClick).not.toHaveBeenCalled()
-    fireEvent.pointerUp(viewportEl, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(viewportEl, {
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100
+    })
     expect(onNodeClick).toHaveBeenCalledTimes(1)
 
     // Dragging a node must NOT fire onNodeClick.
-    fireEvent.pointerDown(nodeEl, { button: 0, pointerId: 2, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(nodeEl, {
+      button: 0,
+      pointerId: 2,
+      clientX: 100,
+      clientY: 100
+    })
     fireEvent.pointerMove(viewportEl, {
       button: 0,
       buttons: 1,
@@ -994,12 +1112,27 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       clientX: 140,
       clientY: 120
     })
-    fireEvent.pointerUp(viewportEl, { button: 0, pointerId: 2, clientX: 140, clientY: 120 })
+    fireEvent.pointerUp(viewportEl, {
+      button: 0,
+      pointerId: 2,
+      clientX: 140,
+      clientY: 120
+    })
     expect(onNodeClick).toHaveBeenCalledTimes(1)
 
     // Middle-click pan tap must NOT trigger onPaneClick.
-    fireEvent.pointerDown(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
-    fireEvent.pointerUp(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
+    fireEvent.pointerDown(viewportEl, {
+      button: 1,
+      pointerId: 3,
+      clientX: 20,
+      clientY: 20
+    })
+    fireEvent.pointerUp(viewportEl, {
+      button: 1,
+      pointerId: 3,
+      clientX: 20,
+      clientY: 20
+    })
     expect(onPaneClick).not.toHaveBeenCalled()
   })
 
@@ -1082,8 +1215,18 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
                 id: 'b1',
                 logicalOperator: 'and',
                 conditions: [
-                  { id: 'c1', variable: 'n-start.query', operator: 'contains', value: 'kumi' },
-                  { id: 'c2', variable: 'n-start.query', operator: 'not-empty', value: '' }
+                  {
+                    id: 'c1',
+                    variable: 'n-start.query',
+                    operator: 'contains',
+                    value: 'kumi'
+                  },
+                  {
+                    id: 'c2',
+                    variable: 'n-start.query',
+                    operator: 'not-empty',
+                    value: ''
+                  }
                 ]
               }
             ]}
@@ -1104,7 +1247,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(container.querySelectorAll('select').length).toBe(0)
     expect(container.querySelectorAll('input[type="checkbox"]').length).toBe(0)
 
-    fireEvent.change(screen.getByLabelText('Node title'), { target: { value: 'Synthesizer' } })
+    fireEvent.change(screen.getByLabelText('Node title'), {
+      target: { value: 'Synthesizer' }
+    })
     expect(onTitleChange).toHaveBeenCalledWith('Synthesizer')
 
     fireEvent.click(screen.getByRole('button', { name: 'Toggle logical operator' }))
@@ -1119,7 +1264,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
     expect(onKvChange).toHaveBeenCalled()
 
-    const clearButtons = screen.getAllByRole('button', { name: 'Clear variable' })
+    const clearButtons = screen.getAllByRole('button', {
+      name: 'Clear variable'
+    })
     expect(clearButtons.length).toBeGreaterThan(0)
     const firstClear = clearButtons[0]
     if (!firstClear) throw new Error('Expected Clear variable button')
@@ -1170,7 +1317,10 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       '{{missing.key}}'
     )
 
-    const textarea = screen.getByRole('textbox', { name: 'Prompt template' }) as HTMLTextAreaElement
+    const textarea = screen.getByRole('combobox', {
+      name: 'Prompt template'
+    }) as HTMLTextAreaElement // Why: Narrow combobox textarea in jsdom test.
+    expect(textarea.getAttribute('aria-expanded')).toBe('false')
 
     // Typing `/` opens caret-anchored grouped variable autocomplete; ArrowDown + Enter inserts {{n-start.user}}.
     fireEvent.change(textarea, {
@@ -1178,6 +1328,8 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     })
     const listbox = screen.getByRole('listbox', { name: 'Insert variable' })
     expect(listbox).toBeTruthy()
+    expect(textarea.getAttribute('aria-expanded')).toBe('true')
+    expect(textarea.getAttribute('aria-controls')).toBe(listbox.id)
     fireEvent.keyDown(textarea, { key: 'ArrowDown' })
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(textarea.value).toBe('Hi {{n-start.user}}')
@@ -1238,7 +1390,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     // Searchable dropdown filters by provider and picks GPT-4.1.
     fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
-    const search = screen.getByRole('combobox', { name: 'Search models or providers…' })
+    const search = screen.getByRole('combobox', {
+      name: 'Search models or providers…'
+    })
     fireEvent.change(search, { target: { value: 'OpenAI' } })
     fireEvent.keyDown(search, { key: 'Enter' })
     expect(onModelChange).toHaveBeenCalledWith('gpt-4.1')
@@ -1312,7 +1466,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     )
 
     // Switch first condition RHS from constant to variable mode.
-    const modeButtons = screen.getAllByRole('button', { name: 'Compare against variable' })
+    const modeButtons = screen.getAllByRole('button', {
+      name: 'Compare against variable'
+    })
     const firstModeBtn = modeButtons[0]
     if (!firstModeBtn) throw new Error('Expected variable mode toggle button')
     fireEvent.click(firstModeBtn)
@@ -1324,88 +1480,106 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(reordered?.map((b: { id: string }) => b.id)).toEqual(['b-if', 'b-elif-2', 'b-elif-1'])
   })
 
-  it('WorkflowNodeDrawer supports floating appearance, headerMenuItems, and click-to-copy output chips; WorkflowRunPanel supports 4 tabs, Gantt waterfall, filters, rerun, and renderTrace', () => {
-    const onRerunFromStep = vi.fn()
-    const { container: drawerContainer } = render(
-      <WorkflowNodeDrawer
-        nodeId="n-llm"
-        appearance="floating"
-        title="Synthesizer"
-        headerMenuItems={[{ id: 'dup', label: 'Duplicate', onSelect: vi.fn() }]}
-        outputs={[{ name: 'answer', type: 'string', description: 'Final reply' }]}
-      >
-        <div>Body</div>
-      </WorkflowNodeDrawer>
-    )
+  it('WorkflowNodeDrawer supports floating appearance, headerMenuItems, and click-to-copy output chips; WorkflowRunPanel supports 4 tabs, Gantt waterfall, filters, rerun, and renderTrace', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const originalClipboard = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+    try {
+      const onRerunFromStep = vi.fn()
+      const { container: drawerContainer } = render(
+        <WorkflowNodeDrawer
+          nodeId="n-llm"
+          appearance="floating"
+          title="Synthesizer"
+          headerMenuItems={[{ id: 'dup', label: 'Duplicate', onSelect: vi.fn() }]}
+          outputs={[{ name: 'answer', type: 'string', description: 'Final reply' }]}
+        >
+          <div>Body</div>
+        </WorkflowNodeDrawer>
+      )
 
-    expect(drawerContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Node actions' })).toBeTruthy()
-    const copyChip = screen.getByRole('button', { name: /\{\{n-llm\.answer\}\}/i })
-    fireEvent.click(copyChip)
-    expect(copyChip.hasAttribute('data-copied')).toBe(true)
+      expect(drawerContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Node actions' })).toBeTruthy()
+      const copyChip = screen.getByRole('button', {
+        name: /\{\{n-llm\.answer\}\}/i
+      })
+      fireEvent.click(copyChip)
+      await waitFor(() => {
+        expect(copyChip.hasAttribute('data-copied')).toBe(true)
+      })
+      expect(writeText).toHaveBeenCalledWith('{{n-llm.answer}}')
 
-    const traceRun: WorkflowRunRecord = {
-      id: 'run-42',
-      mode: 'workflow',
-      status: 'error',
-      startedAt: '2026-12-24 08:00:00',
-      durationMs: 1000,
-      totalTokens: 320,
-      outputs: { partial: true },
-      error: 'Tool timeout',
-      steps: [
-        {
-          id: 'step-iter',
-          nodeId: 'iter-1',
-          title: 'Iteration',
-          status: 'success',
-          startOffsetMs: 0,
-          durationMs: 600
-        },
-        {
-          id: 'step-child',
-          parentStepId: 'step-iter',
-          nodeId: 'child-1',
-          title: 'Inner LLM',
-          status: 'error',
-          startOffsetMs: 100,
-          durationMs: 450,
-          error: 'Timeout'
-        }
-      ]
+      const traceRun: WorkflowRunRecord = {
+        id: 'run-42',
+        mode: 'workflow',
+        status: 'error',
+        startedAt: '2026-12-24 08:00:00',
+        durationMs: 1000,
+        totalTokens: 320,
+        outputs: { partial: true },
+        error: 'Tool timeout',
+        steps: [
+          {
+            id: 'step-iter',
+            nodeId: 'iter-1',
+            title: 'Iteration',
+            status: 'success',
+            startOffsetMs: 0,
+            durationMs: 600
+          },
+          {
+            id: 'step-child',
+            parentStepId: 'step-iter',
+            nodeId: 'child-1',
+            title: 'Inner LLM',
+            status: 'error',
+            startOffsetMs: 100,
+            durationMs: 450,
+            error: 'Timeout'
+          }
+        ]
+      }
+
+      const { container: runContainer, rerender } = render(
+        <WorkflowRunPanel
+          appearance="floating"
+          run={traceRun}
+          defaultActiveTab="detail"
+          onRerunFromStep={onRerunFromStep}
+        />
+      )
+      expect(runContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
+      expect(screen.getByText('run-42')).toBeTruthy()
+
+      // Tracing tab renders Gantt waterfall bars, nested parentStepId indentation, filter pills, and rerun callback.
+      fireEvent.click(screen.getByRole('tab', { name: /Tracing/i }))
+      expect(runContainer.querySelectorAll('[data-slot="waterfall"]')).toHaveLength(2)
+      expect(runContainer.querySelector('[data-depth="1"]')).not.toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: /Failed/i }))
+      expect(runContainer.querySelectorAll('[data-slot="step-card"]')).toHaveLength(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Re-run from step: Inner LLM' }))
+      expect(onRerunFromStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'step-child' }))
+
+      // Custom renderTrace slot overrides default trace view cleanly.
+      rerender(
+        <WorkflowRunPanel
+          run={traceRun}
+          activeTab="tracing"
+          renderTrace={(r) => <div data-testid="custom-trace">Custom trace for {r.id}</div>}
+        />
+      )
+      expect(screen.getByTestId('custom-trace').textContent).toContain('run-42')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true
+      })
     }
-
-    const { container: runContainer, rerender } = render(
-      <WorkflowRunPanel
-        appearance="floating"
-        run={traceRun}
-        defaultActiveTab="detail"
-        onRerunFromStep={onRerunFromStep}
-      />
-    )
-    expect(runContainer.querySelector('[data-appearance="floating"]')).not.toBeNull()
-    expect(screen.getByText('run-42')).toBeTruthy()
-
-    // Tracing tab renders Gantt waterfall bars, nested parentStepId indentation, filter pills, and rerun callback.
-    fireEvent.click(screen.getByRole('tab', { name: /Tracing/i }))
-    expect(runContainer.querySelectorAll('[data-slot="waterfall"]')).toHaveLength(2)
-    expect(runContainer.querySelector('[data-depth="1"]')).not.toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: /Failed/i }))
-    expect(runContainer.querySelectorAll('[data-slot="step-card"]')).toHaveLength(1)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Re-run from step: Inner LLM' }))
-    expect(onRerunFromStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'step-child' }))
-
-    // Custom renderTrace slot overrides default trace view cleanly.
-    rerender(
-      <WorkflowRunPanel
-        run={traceRun}
-        activeTab="tracing"
-        renderTrace={(r) => <div data-testid="custom-trace">Custom trace for {r.id}</div>}
-      />
-    )
-    expect(screen.getByTestId('custom-trace').textContent).toContain('run-42')
   })
 
   it('workflowEngine exposes container-scoped variables only to descendants and validates sub-graphs cleanly', () => {
@@ -1443,7 +1617,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         position: { x: 300, y: 80 },
         inputs: [{ id: 'in' }],
         outputs: [{ id: 'out' }],
-        data: { prompt: 'Item {{iter-1.item}} (#{{iter-1.index}}) from {{n-start.items}}' }
+        data: {
+          prompt: 'Item {{iter-1.item}} (#{{iter-1.index}}) from {{n-start.items}}'
+        }
       },
       {
         id: 'n-end',
@@ -1456,8 +1632,20 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       }
     ]
     const edgesWithContainer: readonly CanvasEdge[] = [
-      { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'iter-1', targetPort: 'in' },
-      { id: 'e2', source: 'iter-1', sourcePort: 'out', target: 'n-end', targetPort: 'in' }
+      {
+        id: 'e1',
+        source: 'n-start',
+        sourcePort: 'out',
+        target: 'iter-1',
+        targetPort: 'in'
+      },
+      {
+        id: 'e2',
+        source: 'iter-1',
+        sourcePort: 'out',
+        target: 'n-end',
+        targetPort: 'in'
+      }
     ]
 
     // Descendant inside container sees Start upstream outputs AND container scopedVariables.
@@ -1514,7 +1702,15 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         id: 'scope:env',
         title: 'Environment',
         scope: 'env',
-        variables: [{ key: 'env.floor', name: 'floor', scope: 'env', type: 'number', value: 0.7 }]
+        variables: [
+          {
+            key: 'env.floor',
+            name: 'floor',
+            scope: 'env',
+            type: 'number',
+            value: 0.7
+          }
+        ]
       }
     ]
 
@@ -1546,9 +1742,14 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(container.querySelectorAll('[data-slot="summary-chip"]')).toHaveLength(1)
 
     // Popover flips above caret when textarea sits near viewport bottom.
-    const ta = screen.getByRole('textbox', { name: 'Summary template' }) as HTMLTextAreaElement
+    const ta = screen.getByRole('combobox', {
+      name: 'Summary template'
+    }) as HTMLTextAreaElement // Why: Narrow combobox textarea in jsdom test.
     const originalInnerHeight = window.innerHeight
-    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerHeight', {
+      value: 900,
+      configurable: true
+    })
     vi.spyOn(ta, 'getBoundingClientRect').mockReturnValue({
       x: 500,
       y: 820,
@@ -1560,12 +1761,17 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       height: 60,
       toJSON: () => ({})
     })
-    fireEvent.change(ta, { target: { value: 'Hi /', selectionStart: 4, selectionEnd: 4 } })
+    fireEvent.change(ta, {
+      target: { value: 'Hi /', selectionStart: 4, selectionEnd: 4 }
+    })
     const popup = screen.getByRole('listbox', { name: 'Insert variable' })
     const topPx = Number.parseFloat(popup.style.top)
     expect(topPx).toBeLessThan(820)
     expect(topPx + 296).toBeLessThanOrEqual(900)
-    Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true })
+    Object.defineProperty(window, 'innerHeight', {
+      value: originalInnerHeight,
+      configurable: true
+    })
     unmount()
 
     // WorkflowVariableSelect supports ArrowDown/End/Home/Enter + aria-activedescendant.
@@ -1690,12 +1896,19 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
             id: 'node:start',
             title: 'Start',
             scope: 'node',
-            variables: [{ key: 'start.query', name: 'query', scope: 'node', type: 'string' }]
+            variables: [
+              {
+                key: 'start.query',
+                name: 'query',
+                scope: 'node',
+                type: 'string'
+              }
+            ]
           }
         ]}
       />
     )
-    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement // Why: Narrow textbox element to set selection range in jsdom.
+    const textarea = screen.getByRole('combobox') as HTMLTextAreaElement // Why: Narrow combobox element to set selection range in jsdom.
     const nextValue = '{{start.query}}/'
     fireEvent.change(textarea, {
       target: {
@@ -1706,13 +1919,429 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     })
     expect(screen.getByRole('listbox')).toBeTruthy()
   })
+
+  it('never fakes Copied state when clipboard fails across VariableInspector, WorkflowEnvPanel, WorkflowNodeDrawer, and WorkflowRunPanel', async () => {
+    const rejectWriteText = vi.fn().mockRejectedValue(new Error('Permission denied'))
+    const originalClipboard = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: rejectWriteText },
+      configurable: true
+    })
+    try {
+      const varGroups: readonly WorkflowVariableGroup[] = [
+        {
+          id: 'scope:sys',
+          title: 'System',
+          scope: 'sys',
+          variables: [
+            {
+              key: 'sys.env',
+              name: 'env',
+              scope: 'sys',
+              type: 'string',
+              value: 'prod'
+            }
+          ]
+        }
+      ]
+      const envVars: readonly WorkflowEnvVariable[] = [
+        {
+          id: 'e1',
+          name: 'API_URL',
+          valueType: 'string',
+          value: 'https://example.test'
+        }
+      ]
+      const runRecord: WorkflowRunRecord = {
+        id: 'run-clipboard-fail',
+        mode: 'workflow',
+        status: 'success',
+        outputs: { answer: 'ok' },
+        steps: []
+      }
+
+      render(
+        <div>
+          <VariableInspector groups={varGroups} />
+          <WorkflowEnvPanel scope="env" defaultVariables={envVars} />
+          <WorkflowNodeDrawer
+            nodeId="n1"
+            title="Node"
+            outputs={[{ name: 'text', type: 'string' }]}
+          />
+          <WorkflowRunPanel run={runRecord} activeTab="result" />
+        </div>
+      )
+
+      const varsRegion = screen.getByRole('region', { name: 'Variable inspector' })
+      const envRegion = screen.getByRole('region', { name: 'Environment variables' })
+      fireEvent.click(within(varsRegion).getByRole('button', { name: 'Copy reference' }))
+      fireEvent.click(within(envRegion).getByRole('button', { name: /Copy reference/i }))
+      const outputCopyBtn = screen.getByRole('button', {
+        name: /\{\{n1\.text\}\}/i
+      })
+      fireEvent.click(outputCopyBtn)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[0] as HTMLElement)
+
+      await waitFor(() => {
+        expect(rejectWriteText).toHaveBeenCalledTimes(4)
+      })
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+      expect(outputCopyBtn.hasAttribute('data-copied')).toBe(false)
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true
+      })
+    }
+  })
+
+  it('renders all 6 WorkflowNodeDrawer sub-controls standalone with data-kumi-scope, ref, ...rest, classNames, keyboard hints, and roving radiogroup', () => {
+    const sectionRef: { current: HTMLElement | null } = { current: null }
+    const varRef: { current: HTMLDivElement | null } = { current: null }
+    const optRef: { current: HTMLDivElement | null } = { current: null }
+    const toggleRef: { current: HTMLDivElement | null } = { current: null }
+    const sliderRef: { current: HTMLDivElement | null } = { current: null }
+    const segRef: { current: HTMLDivElement | null } = { current: null }
+    const onSegmentChange = vi.fn()
+
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'scope:sys',
+        title: 'System',
+        scope: 'sys',
+        variables: [{ key: 'sys.query', name: 'query', scope: 'sys', type: 'string' }]
+      }
+    ]
+
+    const { rerender } = render(
+      <div>
+        <WorkflowSection
+          ref={sectionRef}
+          title="General"
+          hint="Section help"
+          data-testid="standalone-section"
+          classNames={{ root: 'sec-root', body: 'sec-body' }}
+        >
+          <WorkflowVariableSelect
+            ref={varRef}
+            value="sys.query"
+            groups={groups}
+            onChange={vi.fn()}
+            data-testid="standalone-var"
+            labels={{ clearVariable: 'Reset var' }}
+            classNames={{ root: 'var-root', clear: 'var-clear' }}
+          />
+          <WorkflowOptionSelect
+            ref={optRef}
+            value="a"
+            options={[
+              { value: 'a', label: 'Alpha' },
+              { value: 'b', label: 'Beta' }
+            ]}
+            onValueChange={vi.fn()}
+            ariaLabel="Choice"
+            data-testid="standalone-opt"
+            classNames={{ root: 'opt-root' }}
+          />
+          <WorkflowToggleRow
+            ref={toggleRef}
+            label="Streaming"
+            hint="Stream tokens"
+            checked
+            onCheckedChange={vi.fn()}
+            data-testid="standalone-toggle"
+            classNames={{ root: 'tog-root' }}
+          />
+          <WorkflowParameterSlider
+            ref={sliderRef}
+            label="Temp"
+            hint="Randomness"
+            value={0.5}
+            min={0}
+            max={1}
+            enabled
+            onEnabledChange={vi.fn()}
+            labels={{ enableParameter: (l) => `Toggle ${l}` }}
+            onChange={vi.fn()}
+            data-testid="standalone-slider"
+            classNames={{ root: 'sld-root' }}
+          />
+          <WorkflowSegmentedControl
+            ref={segRef}
+            value="one"
+            options={[
+              { value: 'one', label: 'One' },
+              { value: 'two', label: 'Two' },
+              { value: 'three', label: 'Three' }
+            ]}
+            onValueChange={onSegmentChange}
+            ariaLabel="Mode"
+            data-testid="standalone-seg"
+            classNames={{ root: 'seg-root', item: 'seg-item' }}
+          />
+        </WorkflowSection>
+      </div>
+    )
+
+    for (const el of [
+      sectionRef.current,
+      varRef.current,
+      optRef.current,
+      toggleRef.current,
+      sliderRef.current,
+      segRef.current
+    ]) {
+      expect(el).not.toBeNull()
+      expect(el?.hasAttribute('data-kumi-scope')).toBe(true)
+    }
+
+    expect(screen.getByTestId('standalone-section').classList.contains('sec-root')).toBe(true)
+    expect(screen.getByTestId('standalone-var').classList.contains('var-root')).toBe(true)
+    expect(screen.getByTestId('standalone-opt').classList.contains('opt-root')).toBe(true)
+    expect(screen.getByTestId('standalone-toggle').classList.contains('tog-root')).toBe(true)
+    expect(screen.getByTestId('standalone-slider').classList.contains('sld-root')).toBe(true)
+    expect(screen.getByTestId('standalone-seg').classList.contains('seg-root')).toBe(true)
+
+    // Custom label overrides on VariableSelect clear and ParameterSlider switch.
+    expect(screen.getByRole('button', { name: 'Reset var' })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'Toggle Temp' })).toBeTruthy()
+
+    // Hint triggers are keyboard-focusable buttons and ToggleRow hint is not nested inside <label>.
+    const toggleHint = screen.getByRole('button', { name: 'Stream tokens' })
+    expect(toggleHint.closest('label')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Section help' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Randomness' })).toBeTruthy()
+
+    // Roving tabIndex + keyboard navigation on WorkflowSegmentedControl.
+    const radios = within(screen.getByRole('radiogroup', { name: 'Mode' })).getAllByRole('radio')
+    expect(radios[0]?.getAttribute('tabindex')).toBe('0')
+    expect(radios[1]?.getAttribute('tabindex')).toBe('-1')
+    expect(radios[2]?.getAttribute('tabindex')).toBe('-1')
+    fireEvent.keyDown(radios[0] as HTMLElement, { key: 'ArrowRight' })
+    expect(onSegmentChange).toHaveBeenCalledWith('two')
+    fireEvent.keyDown(radios[0] as HTMLElement, { key: 'End' })
+    expect(onSegmentChange).toHaveBeenCalledWith('three')
+
+    // Unstyled omits data-kumi-scope cleanly.
+    rerender(
+      <WorkflowSegmentedControl
+        ref={segRef}
+        unstyled
+        value="one"
+        options={[{ value: 'one', label: 'One' }]}
+        onValueChange={vi.fn()}
+        ariaLabel="Mode"
+      />
+    )
+    expect(segRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+  })
+
+  it('wires WAI-ARIA tablist/tabpanel & density on WorkflowNodeDrawer and suppresses Safari IME keys in WorkflowTemplateEditor', () => {
+    const onTabChange = vi.fn()
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <WorkflowNodeDrawer
+          title="Router"
+          tabs={[
+            { id: 'cfg:main', label: 'Settings' },
+            { id: 'last run', label: 'Last Run' }
+          ]}
+          activeTab="cfg:main"
+          onTabChange={onTabChange}
+          labels={{ tabsLabel: 'Inspector sections' }}
+        >
+          <div>Settings body</div>
+        </WorkflowNodeDrawer>
+      </KumiProvider>
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('data-kumi-density')).toBe('compact')
+    const tablist = screen.getByRole('tablist', { name: 'Inspector sections' })
+    const tabs = within(tablist).getAllByRole('tab')
+    const panel = screen.getByRole('tabpanel')
+    expect(tabs[0]?.getAttribute('tabindex')).toBe('0')
+    expect(tabs[1]?.getAttribute('tabindex')).toBe('-1')
+    expect(tabs[0]?.getAttribute('aria-controls')).toBe(panel.id)
+    expect(panel.getAttribute('aria-labelledby')).toBe(tabs[0]?.id)
+
+    fireEvent.keyDown(tabs[0] as HTMLElement, { key: 'ArrowRight' })
+    expect(onTabChange).toHaveBeenCalledWith('last run')
+
+    // Unstyled drawer must omit data-kumi-density.
+    rerender(
+      <KumiProvider density="compact">
+        <WorkflowNodeDrawer title="Router" unstyled>
+          <div>Body</div>
+        </WorkflowNodeDrawer>
+      </KumiProvider>
+    )
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-density')).toBe(
+      false
+    )
+
+    // Safari IME composition suppresses Backspace atomic deletion until compositionEnd.
+    const onTemplateChange = vi.fn()
+    render(
+      <WorkflowTemplateEditor
+        value="{{sys.q}}"
+        onChange={onTemplateChange}
+        ariaLabel="IME editor"
+        variableGroups={[
+          {
+            id: 'scope:sys',
+            title: 'System',
+            scope: 'sys',
+            variables: [{ key: 'sys.q', name: 'q', scope: 'sys', type: 'string' }]
+          }
+        ]}
+      />
+    )
+    const combo = screen.getByRole('combobox', {
+      name: 'IME editor'
+    }) as HTMLTextAreaElement // Why: Narrow combobox textarea in jsdom test.
+    combo.setSelectionRange(combo.value.length, combo.value.length)
+    fireEvent.compositionStart(combo)
+    fireEvent.keyDown(combo, { key: 'Backspace' })
+    expect(onTemplateChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(combo)
+    fireEvent.keyDown(combo, { key: 'Backspace' })
+    expect(onTemplateChange).toHaveBeenCalledWith('')
+  })
+
+  it('wires custom labels across CanvasNodeCard, VariableInspector, WorkflowModelPicker, WorkflowPromptEditor, WorkflowTemplateEditor and uses WCAG AA collaborator colors', () => {
+    const aaPalette = new Set([
+      '#B54708',
+      '#0E7490',
+      '#047857',
+      '#BE185D',
+      '#1D4ED8',
+      '#6D28D9',
+      '#B91C1C',
+      '#0F766E'
+    ])
+    for (let i = 0; i < 16; i += 1) {
+      expect(aaPalette.has(pickCollaboratorColor(`peer-${i}`))).toBe(true)
+    }
+
+    const customNodes: readonly CanvasNode[] = [
+      {
+        id: 'c1',
+        type: 'loop',
+        variant: 'container',
+        title: 'Loop',
+        position: { x: 0, y: 0 },
+        inputs: [{ id: 'in', label: 'In' }],
+        outputs: [{ id: 'out', label: 'Out' }],
+        data: {}
+      },
+      {
+        id: 'n1',
+        type: 'llm',
+        parentId: 'c1',
+        title: 'Child',
+        position: { x: 40, y: 80 },
+        inputs: [{ id: 'in', label: 'In' }],
+        outputs: [],
+        data: {}
+      },
+      {
+        id: 'note1',
+        type: 'kumi-note',
+        variant: 'note',
+        title: 'Memo',
+        position: { x: 400, y: 0 },
+        inputs: [],
+        outputs: [],
+        data: { text: 'Note' }
+      }
+    ]
+    const peers: readonly CanvasCollaborator[] = [
+      {
+        id: 'p1',
+        name: 'Alice',
+        color: pickCollaboratorColor('p1'),
+        editingNodeId: 'n1'
+      }
+    ]
+
+    render(
+      <div>
+        <Canvas
+          defaultNodes={customNodes}
+          defaultEdges={[]}
+          fitViewOnMount={false}
+          collaborators={peers}
+          issueCountByNodeId={{ n1: { errors: 2, warnings: 0 } }}
+          labels={{
+            portInput: '输入',
+            portOutput: '输出',
+            noteTitle: '便签标题',
+            containerSubflow: '子流程',
+            errorCount: (c) => `${c} 个错误`,
+            activeCollaboratorsOnNode: (t) => `${t} 协作者`,
+            collaboratorEditing: (n) => `${n} 编辑中`
+          }}
+        />
+        <VariableInspector
+          groups={[
+            {
+              id: 'scope:env',
+              title: 'Env',
+              scope: 'env',
+              variables: [
+                {
+                  key: 'env.token',
+                  name: 'token',
+                  scope: 'env',
+                  type: 'string',
+                  secret: true,
+                  value: 'secret-val'
+                }
+              ]
+            }
+          ]}
+          labels={{
+            secretTag: '密钥',
+            revealSecret: '显示',
+            revealSecretAria: '显示密钥'
+          }}
+        />
+        <WorkflowPromptEditor
+          messages={[{ id: 'm1', role: 'system', text: 'Hi' }]}
+          variableGroups={[]}
+          onChange={vi.fn()}
+          labels={{ rolePrompt: (r) => `${r} 提示词` }}
+        />
+      </div>
+    )
+
+    expect(screen.getByRole('button', { name: 'Loop 输入 In' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Loop 输出 Out' })).toBeTruthy()
+    expect(screen.getByLabelText('便签标题')).toBeTruthy()
+    expect(screen.getByText('子流程')).toBeTruthy()
+    expect(screen.getByLabelText('2 个错误')).toBeTruthy()
+    expect(screen.getByLabelText('Child 协作者')).toBeTruthy()
+    expect(screen.getByTitle('Alice 编辑中')).toBeTruthy()
+    expect(screen.getAllByText('密钥').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '显示密钥' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'system 提示词' })).toBeTruthy()
+  })
 })
 
 function ControlledNumberHost() {
   const [vals, setVals] = useState<Record<string, unknown>>({})
   return (
     <WorkflowRunPanel
-      inputFields={[{ name: 'threshold', label: 'Threshold', type: 'number', required: true }]}
+      inputFields={[
+        {
+          name: 'threshold',
+          label: 'Threshold',
+          type: 'number',
+          required: true
+        }
+      ]}
       inputValues={vals}
       onInputValuesChange={setVals}
       onRun={vi.fn()}

@@ -14,8 +14,9 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { copyTextToClipboard } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import { DEFAULT_AI_LABELS, type ToolCallCardProps, type ToolCallStatus } from './types.js'
 import { formatDurationMs } from './urlSafety.js'
 
@@ -45,24 +46,30 @@ export function ToolCallCard({
   ...rest
 }: ToolCallCardProps): ReactNode {
   const { dir, density } = useKumi()
-  const bodyId = useId()
-  const approvalNoteId = useId()
+  const rawBodyId = useId()
+  const rawApprovalNoteId = useId()
+  const bodyId = sanitizeDomId('kumi-ai-tool-body', rawBodyId)
+  const approvalNoteId = sanitizeDomId('kumi-ai-tool-approval', rawApprovalNoteId)
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
   const [uncontrolledOpen, setUncontrolledOpen] = useState(
     defaultOpen ?? status === 'awaiting-approval'
   )
   const [copiedSection, setCopiedSection] = useState<'input' | 'output' | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const copyRequestIdRef = useRef(0)
+  const mountedRef = useRef(true)
   const prevStatusRef = useRef<ToolCallStatus>(status)
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
       }
-    },
-    []
-  )
+    }
+  }, [])
 
   useEffect(() => {
     const prev = prevStatusRef.current
@@ -100,19 +107,21 @@ export function ToolCallCard({
   }
 
   const copyPayload = (section: 'input' | 'output', text: string): void => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).catch(() => {
-        // Why: Clipboard permission may be unavailable in non-secure contexts or jsdom.
-      })
-    }
-    setCopiedSection(section)
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = null
-      setCopiedSection(null)
-    }, 1600)
+    const requestId = copyRequestIdRef.current + 1
+    copyRequestIdRef.current = requestId
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok || !mountedRef.current || copyRequestIdRef.current !== requestId) {
+        return
+      }
+      setCopiedSection(section)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        setCopiedSection(null)
+      }, 1600)
+    })
   }
 
   const statusText = getStatusLabel(status, labels)

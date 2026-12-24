@@ -12,12 +12,24 @@ import {
   SquareCode,
   Table2
 } from 'lucide-react'
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref
+} from 'react'
 import { PortalAdapter } from '../../adapters/index.js'
-import { cx } from '../../utils/index.js'
-import type { MarkdownSlashCommand } from './types.js'
-
-const CURSOR_TOKEN = '{{cursor}}'
+import { useKumi } from '../../provider/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
+import {
+  DEFAULT_MARKDOWN_EDITOR_LABELS,
+  type MarkdownSlashCommand,
+  type MarkdownSlashCommandLabels
+} from './types.js'
 
 export interface SlashTriggerMatch {
   readonly startIndex: number
@@ -33,7 +45,21 @@ export interface SlashMenuPosition {
   readonly placement?: 'above' | 'below'
 }
 
-export interface SlashMenuProps {
+export type SlashMenuSlot =
+  | 'root'
+  | 'empty'
+  | 'group'
+  | 'groupLabel'
+  | 'item'
+  | 'icon'
+  | 'text'
+  | 'label'
+  | 'description'
+
+export interface SlashMenuProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'onSelect'
+> {
   readonly open: boolean
   readonly commands: readonly MarkdownSlashCommand[]
   readonly activeIndex: number
@@ -41,102 +67,176 @@ export interface SlashMenuProps {
   readonly onSelect: (command: MarkdownSlashCommand) => void
   readonly listboxId: string
   readonly position: SlashMenuPosition
-  readonly ariaLabel: string
-  readonly emptyLabel: string
+  readonly ariaLabel?: string
+  readonly emptyLabel?: string
   readonly unstyled?: boolean
-  readonly className?: string
+  readonly classNames?: Partial<Record<SlashMenuSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
 }
 
-export const DEFAULT_MARKDOWN_SLASH_COMMANDS: readonly MarkdownSlashCommand[] = [
-  {
-    id: 'heading-1',
-    label: 'Heading 1',
-    description: 'Large section title',
-    keywords: ['h1', 'title', 'heading', 'header'],
-    icon: <Heading1 size={15} aria-hidden="true" />,
-    insertText: '# {{cursor}}'
-  },
-  {
-    id: 'heading-2',
-    label: 'Heading 2',
-    description: 'Medium section heading',
-    keywords: ['h2', 'subtitle', 'heading'],
-    icon: <Heading2 size={15} aria-hidden="true" />,
-    insertText: '## {{cursor}}'
-  },
-  {
-    id: 'heading-3',
-    label: 'Heading 3',
-    description: 'Compact subsection heading',
-    keywords: ['h3', 'heading'],
-    icon: <Heading3 size={15} aria-hidden="true" />,
-    insertText: '### {{cursor}}'
-  },
-  {
-    id: 'checklist',
-    label: 'Checklist',
-    description: 'Track tasks with interactive checkboxes',
-    keywords: ['todo', 'task', 'checkbox', 'check', 'checklist'],
-    icon: <ListChecks size={15} aria-hidden="true" />,
-    insertText: '- [ ] {{cursor}}'
-  },
-  {
-    id: 'callout',
-    label: 'Callout',
-    description: 'Highlight a note, tip, or warning',
-    keywords: ['note', 'tip', 'warning', 'alert', 'info', 'callout'],
-    icon: <Info size={15} aria-hidden="true" />,
-    insertText: '> [!NOTE]\n> {{cursor}}'
-  },
-  {
-    id: 'code-block',
-    label: 'Code Block',
-    description: 'Fenced syntax code snippet',
-    keywords: ['code', 'fence', 'snippet', 'pre', 'ts'],
-    icon: <SquareCode size={15} aria-hidden="true" />,
-    insertText: '```ts\n{{cursor}}\n```'
-  },
-  {
-    id: 'table',
-    label: 'Table',
-    description: 'Insert a two-column GFM table',
-    keywords: ['table', 'grid', 'columns', 'matrix'],
-    icon: <Table2 size={15} aria-hidden="true" />,
-    insertText: '| Column 1 | Column 2 |\n| --- | --- |\n| {{cursor}} |  |'
-  },
-  {
-    id: 'bullet-list',
-    label: 'Bullet List',
-    description: 'Create an unordered list',
-    keywords: ['ul', 'list', 'bullet', 'unordered'],
-    icon: <List size={15} aria-hidden="true" />,
-    insertText: '- {{cursor}}'
-  },
-  {
-    id: 'ordered-list',
-    label: 'Numbered List',
-    description: 'Create an ordered list',
-    keywords: ['ol', 'list', 'number', 'ordered'],
-    icon: <ListOrdered size={15} aria-hidden="true" />,
-    insertText: '1. {{cursor}}'
-  },
-  {
-    id: 'quote',
-    label: 'Quote',
-    description: 'Capture a quotation block',
-    keywords: ['blockquote', 'quote', 'citation'],
-    icon: <Quote size={15} aria-hidden="true" />,
-    insertText: '> {{cursor}}'
-  },
-  {
-    id: 'divider',
-    label: 'Divider',
-    description: 'Insert a horizontal separator',
-    keywords: ['hr', 'rule', 'line', 'separator', 'divider'],
-    icon: <Minus size={15} aria-hidden="true" />,
-    insertText: '---\n\n{{cursor}}'
+interface SlashCommandSection {
+  readonly group?: string
+  readonly items: readonly { readonly command: MarkdownSlashCommand; readonly index: number }[]
+}
+
+const CURSOR_TOKEN = '{{cursor}}'
+
+/** Builds the built-in Markdown slash commands using optional localized labels/descriptions. */
+export function createDefaultMarkdownSlashCommands(
+  customLabels?: Partial<MarkdownSlashCommandLabels>
+): readonly MarkdownSlashCommand[] {
+  const labels = {
+    slashHeading1Label:
+      customLabels?.slashHeading1Label ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading1Label,
+    slashHeading1Description:
+      customLabels?.slashHeading1Description ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading1Description,
+    slashHeading2Label:
+      customLabels?.slashHeading2Label ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading2Label,
+    slashHeading2Description:
+      customLabels?.slashHeading2Description ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading2Description,
+    slashHeading3Label:
+      customLabels?.slashHeading3Label ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading3Label,
+    slashHeading3Description:
+      customLabels?.slashHeading3Description ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashHeading3Description,
+    slashChecklistLabel:
+      customLabels?.slashChecklistLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashChecklistLabel,
+    slashChecklistDescription:
+      customLabels?.slashChecklistDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashChecklistDescription,
+    slashCalloutLabel:
+      customLabels?.slashCalloutLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashCalloutLabel,
+    slashCalloutDescription:
+      customLabels?.slashCalloutDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashCalloutDescription,
+    slashCodeBlockLabel:
+      customLabels?.slashCodeBlockLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashCodeBlockLabel,
+    slashCodeBlockDescription:
+      customLabels?.slashCodeBlockDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashCodeBlockDescription,
+    slashTableLabel:
+      customLabels?.slashTableLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashTableLabel,
+    slashTableDescription:
+      customLabels?.slashTableDescription ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashTableDescription,
+    slashTableSnippet:
+      customLabels?.slashTableSnippet ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashTableSnippet,
+    slashBulletListLabel:
+      customLabels?.slashBulletListLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashBulletListLabel,
+    slashBulletListDescription:
+      customLabels?.slashBulletListDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashBulletListDescription,
+    slashOrderedListLabel:
+      customLabels?.slashOrderedListLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashOrderedListLabel,
+    slashOrderedListDescription:
+      customLabels?.slashOrderedListDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashOrderedListDescription,
+    slashQuoteLabel:
+      customLabels?.slashQuoteLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashQuoteLabel,
+    slashQuoteDescription:
+      customLabels?.slashQuoteDescription ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashQuoteDescription,
+    slashDividerLabel:
+      customLabels?.slashDividerLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashDividerLabel,
+    slashDividerDescription:
+      customLabels?.slashDividerDescription ??
+      DEFAULT_MARKDOWN_EDITOR_LABELS.slashDividerDescription
   }
-]
+
+  return [
+    {
+      id: 'heading-1',
+      label: labels.slashHeading1Label,
+      description: labels.slashHeading1Description,
+      keywords: ['h1', 'title', 'heading', 'header'],
+      icon: <Heading1 size={15} aria-hidden="true" />,
+      insertText: '# {{cursor}}'
+    },
+    {
+      id: 'heading-2',
+      label: labels.slashHeading2Label,
+      description: labels.slashHeading2Description,
+      keywords: ['h2', 'subtitle', 'heading'],
+      icon: <Heading2 size={15} aria-hidden="true" />,
+      insertText: '## {{cursor}}'
+    },
+    {
+      id: 'heading-3',
+      label: labels.slashHeading3Label,
+      description: labels.slashHeading3Description,
+      keywords: ['h3', 'heading'],
+      icon: <Heading3 size={15} aria-hidden="true" />,
+      insertText: '### {{cursor}}'
+    },
+    {
+      id: 'checklist',
+      label: labels.slashChecklistLabel,
+      description: labels.slashChecklistDescription,
+      keywords: ['todo', 'task', 'checkbox', 'check', 'checklist'],
+      icon: <ListChecks size={15} aria-hidden="true" />,
+      insertText: '- [ ] {{cursor}}'
+    },
+    {
+      id: 'callout',
+      label: labels.slashCalloutLabel,
+      description: labels.slashCalloutDescription,
+      keywords: ['note', 'tip', 'warning', 'alert', 'info', 'callout'],
+      icon: <Info size={15} aria-hidden="true" />,
+      insertText: '> [!NOTE]\n> {{cursor}}'
+    },
+    {
+      id: 'code-block',
+      label: labels.slashCodeBlockLabel,
+      description: labels.slashCodeBlockDescription,
+      keywords: ['code', 'fence', 'snippet', 'pre', 'ts'],
+      icon: <SquareCode size={15} aria-hidden="true" />,
+      insertText: '```ts\n{{cursor}}\n```'
+    },
+    {
+      id: 'table',
+      label: labels.slashTableLabel,
+      description: labels.slashTableDescription,
+      keywords: ['table', 'grid', 'columns', 'matrix'],
+      icon: <Table2 size={15} aria-hidden="true" />,
+      insertText: labels.slashTableSnippet
+    },
+    {
+      id: 'bullet-list',
+      label: labels.slashBulletListLabel,
+      description: labels.slashBulletListDescription,
+      keywords: ['ul', 'list', 'bullet', 'unordered'],
+      icon: <List size={15} aria-hidden="true" />,
+      insertText: '- {{cursor}}'
+    },
+    {
+      id: 'ordered-list',
+      label: labels.slashOrderedListLabel,
+      description: labels.slashOrderedListDescription,
+      keywords: ['ol', 'list', 'number', 'ordered'],
+      icon: <ListOrdered size={15} aria-hidden="true" />,
+      insertText: '1. {{cursor}}'
+    },
+    {
+      id: 'quote',
+      label: labels.slashQuoteLabel,
+      description: labels.slashQuoteDescription,
+      keywords: ['blockquote', 'quote', 'citation'],
+      icon: <Quote size={15} aria-hidden="true" />,
+      insertText: '> {{cursor}}'
+    },
+    {
+      id: 'divider',
+      label: labels.slashDividerLabel,
+      description: labels.slashDividerDescription,
+      keywords: ['hr', 'rule', 'line', 'separator', 'divider'],
+      icon: <Minus size={15} aria-hidden="true" />,
+      insertText: '---\n\n{{cursor}}'
+    }
+  ]
+}
+
+export const DEFAULT_MARKDOWN_SLASH_COMMANDS: readonly MarkdownSlashCommand[] =
+  createDefaultMarkdownSlashCommands()
 
 /** Detects an active `/` slash command query immediately preceding the caret. */
 export function detectSlashTrigger(value: string, caret: number): SlashTriggerMatch | null {
@@ -167,10 +267,11 @@ export function detectSlashTrigger(value: string, caret: number): SlashTriggerMa
 
 /** Merges built-in slash commands with optional host commands (matching `id` overrides built-in). */
 export function mergeSlashCommands(
-  customCommands?: readonly MarkdownSlashCommand[]
+  customCommands?: readonly MarkdownSlashCommand[],
+  baseCommands: readonly MarkdownSlashCommand[] = DEFAULT_MARKDOWN_SLASH_COMMANDS
 ): readonly MarkdownSlashCommand[] {
   if (!customCommands || customCommands.length === 0) {
-    return DEFAULT_MARKDOWN_SLASH_COMMANDS
+    return baseCommands
   }
 
   const customById = new Map<string, MarkdownSlashCommand>()
@@ -180,7 +281,7 @@ export function mergeSlashCommands(
 
   const merged: MarkdownSlashCommand[] = []
   const seen = new Set<string>()
-  for (const base of DEFAULT_MARKDOWN_SLASH_COMMANDS) {
+  for (const base of baseCommands) {
     const override = customById.get(base.id)
     merged.push(override ?? base)
     seen.add(base.id)
@@ -194,7 +295,7 @@ export function mergeSlashCommands(
   return merged
 }
 
-/** Filters slash commands by label, id, description, or keywords. */
+/** Filters slash commands by label, id, description, group, or keywords. */
 export function filterSlashCommands(
   commands: readonly MarkdownSlashCommand[],
   query: string
@@ -203,7 +304,13 @@ export function filterSlashCommands(
   if (normalized.length === 0) return commands
 
   return commands.filter((cmd) => {
-    const haystack = [cmd.id, cmd.label, cmd.description ?? '', ...(cmd.keywords ?? [])]
+    const haystack = [
+      cmd.id,
+      cmd.label,
+      cmd.description ?? '',
+      cmd.group ?? '',
+      ...(cmd.keywords ?? [])
+    ]
       .join(' ')
       .toLowerCase()
     return haystack.includes(normalized)
@@ -234,9 +341,20 @@ export function SlashMenu({
   ariaLabel,
   emptyLabel,
   unstyled = false,
-  className
+  classNames,
+  className,
+  style,
+  onMouseDown,
+  ref,
+  ...rest
 }: SlashMenuProps): ReactNode {
+  const { dir } = useKumi()
+  const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const resolvedAriaLabel = ariaLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashMenuLabel
+  const resolvedEmptyLabel = emptyLabel ?? DEFAULT_MARKDOWN_EDITOR_LABELS.slashMenuEmpty
   const listRef = useRef<HTMLDivElement | null>(null)
+  const mergedRef = useMemo(() => mergeRefs(listRef, ref), [ref])
+  const sections = useMemo(() => groupSlashCommands(commands), [commands])
 
   useEffect(() => {
     if (!open || activeIndex < 0) return
@@ -246,72 +364,144 @@ export function SlashMenu({
 
   if (!open) return null
 
-  const popupStyle: CSSProperties | undefined = unstyled
-    ? undefined
-    : position.placement === 'above' && position.bottom !== undefined
+  // Preserve viewport positioning coordinates even in unstyled mode so floating menus stay anchored to the caret.
+  const popupStyle: CSSProperties =
+    position.placement === 'above' && position.bottom !== undefined
       ? {
+          position: 'fixed',
           bottom: `${position.bottom}px`,
           left: `${position.left}px`,
           maxHeight: position.maxHeight !== undefined ? `${position.maxHeight}px` : undefined
         }
       : {
+          position: 'fixed',
           top: `${position.top}px`,
           left: `${position.left}px`,
           maxHeight: position.maxHeight !== undefined ? `${position.maxHeight}px` : undefined
         }
+  const mergedStyle: CSSProperties = style ? { ...popupStyle, ...style } : popupStyle
+
+  const renderCommandOption = (cmd: MarkdownSlashCommand, index: number): ReactNode => {
+    const isActive = index === activeIndex
+    return (
+      <button
+        key={cmd.id}
+        id={`${listboxId}-opt-${index}`}
+        type="button"
+        role="option"
+        aria-selected={isActive}
+        data-active={isActive ? '' : undefined}
+        tabIndex={-1}
+        onMouseEnter={() => onActiveIndexChange(index)}
+        onClick={() => onSelect(cmd)}
+        className={cx(!unstyled && 'kumi-md-slash-item', classNames?.item) || undefined}
+      >
+        {cmd.icon ? (
+          <span className={cx(!unstyled && 'kumi-md-slash-icon', classNames?.icon) || undefined}>
+            {cmd.icon}
+          </span>
+        ) : null}
+        <span className={cx(!unstyled && 'kumi-md-slash-text', classNames?.text) || undefined}>
+          <span className={cx(!unstyled && 'kumi-md-slash-label', classNames?.label) || undefined}>
+            {cmd.label}
+          </span>
+          {cmd.description ? (
+            <span
+              className={
+                cx(!unstyled && 'kumi-md-slash-desc', classNames?.description) || undefined
+              }
+            >
+              {cmd.description}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    )
+  }
 
   return (
     <PortalAdapter unstyled={unstyled}>
       <div
-        ref={listRef}
+        {...rest}
+        ref={mergedRef}
         id={listboxId}
-        role="listbox"
-        aria-label={ariaLabel}
+        role={rest.role ?? 'listbox'}
+        dir={resolvedDir}
+        aria-label={
+          rest['aria-labelledby'] ? rest['aria-label'] : (rest['aria-label'] ?? resolvedAriaLabel)
+        }
+        data-kumi-scope={!unstyled ? '' : undefined}
         data-placement={position.placement ?? 'below'}
-        style={popupStyle}
+        style={mergedStyle}
         onMouseDown={(event) => {
           event.preventDefault()
+          onMouseDown?.(event)
         }}
-        className={cx(!unstyled && 'kumi-md-slash-menu', className) || undefined}
+        className={cx(!unstyled && 'kumi-md-slash-menu', classNames?.root, className) || undefined}
       >
         {commands.length === 0 ? (
-          <div className={cx(!unstyled && 'kumi-md-slash-empty') || undefined}>{emptyLabel}</div>
+          <div className={cx(!unstyled && 'kumi-md-slash-empty', classNames?.empty) || undefined}>
+            {resolvedEmptyLabel}
+          </div>
         ) : (
-          commands.map((cmd, index) => {
-            const isActive = index === activeIndex
+          sections.map((section, sectionIndex) => {
+            if (section.group) {
+              const groupLabelId = sanitizeDomId(
+                'kumi-md-slash-group',
+                `${listboxId}-${sectionIndex}`
+              )
+              return (
+                <div
+                  key={`group-${sectionIndex}-${section.group}`}
+                  role="group"
+                  aria-labelledby={groupLabelId}
+                  className={cx(!unstyled && 'kumi-md-slash-group', classNames?.group) || undefined}
+                >
+                  <div
+                    id={groupLabelId}
+                    role="presentation"
+                    className={
+                      cx(!unstyled && 'kumi-md-slash-group-label', classNames?.groupLabel) ||
+                      undefined
+                    }
+                  >
+                    {section.group}
+                  </div>
+                  {section.items.map(({ command, index }) => renderCommandOption(command, index))}
+                </div>
+              )
+            }
+
             return (
-              <button
-                key={cmd.id}
-                id={`${listboxId}-opt-${index}`}
-                type="button"
-                role="option"
-                aria-selected={isActive}
-                data-active={isActive ? '' : undefined}
-                tabIndex={-1}
-                onMouseEnter={() => onActiveIndexChange(index)}
-                onClick={() => onSelect(cmd)}
-                className={cx(!unstyled && 'kumi-md-slash-item') || undefined}
-              >
-                {cmd.icon ? (
-                  <span className={cx(!unstyled && 'kumi-md-slash-icon') || undefined}>
-                    {cmd.icon}
-                  </span>
-                ) : null}
-                <span className={cx(!unstyled && 'kumi-md-slash-text') || undefined}>
-                  <span className={cx(!unstyled && 'kumi-md-slash-label') || undefined}>
-                    {cmd.label}
-                  </span>
-                  {cmd.description ? (
-                    <span className={cx(!unstyled && 'kumi-md-slash-desc') || undefined}>
-                      {cmd.description}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
+              <Fragment key={`ungrouped-${sectionIndex}`}>
+                {section.items.map(({ command, index }) => renderCommandOption(command, index))}
+              </Fragment>
             )
           })
         )}
       </div>
     </PortalAdapter>
   )
+}
+
+function groupSlashCommands(
+  commands: readonly MarkdownSlashCommand[]
+): readonly SlashCommandSection[] {
+  const sections: {
+    group?: string
+    items: { readonly command: MarkdownSlashCommand; readonly index: number }[]
+  }[] = []
+
+  commands.forEach((command, index) => {
+    const trimmedGroup = command.group?.trim()
+    const group = trimmedGroup && trimmedGroup.length > 0 ? trimmedGroup : undefined
+    const last = sections[sections.length - 1]
+    if (last && last.group === group) {
+      last.items.push({ command, index })
+    } else {
+      sections.push({ group, items: [{ command, index }] })
+    }
+  })
+
+  return sections
 }

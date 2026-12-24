@@ -23,6 +23,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
+import { copyTextToClipboard } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -89,6 +90,7 @@ export function WorkflowEnvPanel({
   const [formError, setFormError] = useState<string | null>(null)
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
   const radioRefs = useRef<Partial<Record<WorkflowEnvValueType, HTMLButtonElement | null>>>({})
@@ -101,14 +103,15 @@ export function WorkflowEnvPanel({
     setRevealedIds(new Set())
   }, [scope])
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
       }
-    },
-    []
-  )
+    }
+  }, [])
 
   useEffect(() => {
     if (formMode === 'closed') return
@@ -278,19 +281,17 @@ export function WorkflowEnvPanel({
   const handleCopyRef = useCallback(
     (item: WorkflowEnvVariable) => {
       const refText = `{{${scope}.${item.name}}}`
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(refText).catch(() => {
-          // Why: Clipboard API may be unavailable in jsdom or non-secure origins.
-        })
-      }
-      setCopiedId(item.id)
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null
-        setCopiedId(null)
-      }, 1500)
+      void copyTextToClipboard(refText).then((copied) => {
+        if (!copied || !isMountedRef.current) return
+        setCopiedId(item.id)
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current)
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null
+          setCopiedId(null)
+        }, 1500)
+      })
     },
     [scope]
   )

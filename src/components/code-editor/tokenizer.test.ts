@@ -280,4 +280,33 @@ describe('highlightCodeToHtml', () => {
     expect(lines[2]).toContain('<span class="kumi-code-tok-keyword">const</span>')
     expect(lines[2]).toContain('<span class="kumi-code-tok-number">42</span>')
   })
+
+  it('highlights underscore, float, and hex numeric literals cleanly across languages', () => {
+    const tsHtml = highlightCodeToHtml(
+      'const tier = { events: 100_000, rate: 4.5, mask: 0xff }',
+      'ts'
+    )
+    expect(tsHtml).toContain('<span class="kumi-code-tok-number">100_000</span>')
+    expect(tsHtml).toContain('<span class="kumi-code-tok-number">4.5</span>')
+    expect(tsHtml).toContain('<span class="kumi-code-tok-number">0xff</span>')
+
+    const yamlTokens = flattenTokens(
+      tokenizeCode('events: 100_000\nrate: 4.5\nmask: 0xff\nmode: 0o755', 'yaml')
+    )
+    expect(yamlTokens).toContainEqual({ type: 'number', value: '100_000' })
+    expect(yamlTokens).toContainEqual({ type: 'number', value: '4.5' })
+    expect(yamlTokens).toContainEqual({ type: 'number', value: '0xff' })
+    expect(yamlTokens).toContainEqual({ type: 'number', value: '0o755' })
+
+    const sqlTokens = flattenTokens(tokenizeCode('SELECT .5, 4.5, 100_000, 0xff', 'sql'))
+    expect(sqlTokens).toContainEqual({ type: 'number', value: '.5' })
+    expect(sqlTokens).toContainEqual({ type: 'number', value: '4.5' })
+    expect(sqlTokens).toContainEqual({ type: 'number', value: '100_000' })
+    expect(sqlTokens).toContainEqual({ type: 'number', value: '0xff' })
+
+    const bashTokens = flattenTokens(tokenizeCode('COUNT=100_000; sleep 4.5; echo $((0xff))', 'sh'))
+    expect(bashTokens).toContainEqual({ type: 'number', value: '100_000' })
+    expect(bashTokens).toContainEqual({ type: 'number', value: '4.5' })
+    expect(bashTokens).toContainEqual({ type: 'number', value: '0xff' })
+  })
 })

@@ -7,12 +7,14 @@ export {
   sanitizeMarkdownUrl,
   toggleMarkdownTaskAtLine
 } from './markdownRenderer.js'
-export { OutlinePanel, type OutlinePanelProps } from './OutlinePanel.js'
+export { OutlinePanel, type OutlinePanelProps, type OutlinePanelSlot } from './OutlinePanel.js'
 export {
+  createDefaultMarkdownSlashCommands,
   DEFAULT_MARKDOWN_SLASH_COMMANDS,
   SlashMenu,
   type SlashMenuPosition,
-  type SlashMenuProps
+  type SlashMenuProps,
+  type SlashMenuSlot
 } from './SlashMenu.js'
 export {
   DEFAULT_MARKDOWN_EDITOR_LABELS,
@@ -25,5 +27,6 @@ export {
   type MarkdownRendererLabels,
   type MarkdownRenderOptions,
   type MarkdownSlashCommand,
+  type MarkdownSlashCommandLabels,
   type MarkdownStats
 } from './types.js'

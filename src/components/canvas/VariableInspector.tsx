@@ -24,6 +24,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
+import { copyTextToClipboard } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -74,18 +75,20 @@ export function VariableInspector({
   const [editError, setEditError] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [revealedSecretKey, setRevealedSecretKey] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null)
   const sidebarRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
       }
-    },
-    []
-  )
+    }
+  }, [])
 
   const allVariables = useMemo(() => {
     const list: WorkflowVariableDefinition[] = []
@@ -160,19 +163,17 @@ export function VariableInspector({
 
   const copyReference = useCallback((variable: WorkflowVariableDefinition) => {
     const refText = `{{${variable.key}}}`
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(refText).catch(() => {
-        // Why: Clipboard permission may be restricted in non-secure contexts or jsdom.
-      })
-    }
-    setCopiedKey(variable.key)
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = null
-      setCopiedKey(null)
-    }, 1500)
+    void copyTextToClipboard(refText).then((copied) => {
+      if (!copied || !isMountedRef.current) return
+      setCopiedKey(variable.key)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        setCopiedKey(null)
+      }, 1500)
+    })
   }, [])
 
   const beginEdit = useCallback(() => {
@@ -347,7 +348,16 @@ export function VariableInspector({
           data-slot="empty"
           className={cx(!unstyled && 'kumi-wf-vars-empty', classNames?.empty) || undefined}
         >
-          {emptyState ?? <span>{labels.emptyTitle}</span>}
+          {emptyState ?? (
+            <>
+              <Variable
+                size={18}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-wf-vars-empty-icon') || undefined}
+              />
+              <span>{labels.emptyTitle}</span>
+            </>
+          )}
         </div>
       ) : (
         <div
@@ -482,7 +492,7 @@ export function VariableInspector({
                             />
                           ) : null}
                           <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
-                            {variable.secret ? 'SEC' : formatTypeTag(variable.type)}
+                            {variable.secret ? labels.secretTag : formatTypeTag(variable.type)}
                           </span>
                         </button>
                       )
@@ -506,7 +516,9 @@ export function VariableInspector({
                       {`{{${selectedVariable.key}}}`}
                     </code>
                     <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
-                      {selectedVariable.secret ? 'SEC' : formatTypeTag(selectedVariable.type)}
+                      {selectedVariable.secret
+                        ? labels.secretTag
+                        : formatTypeTag(selectedVariable.type)}
                     </span>
                     {selectedVariable.overridden ? (
                       <span className={cx(!unstyled && 'kumi-wf-vars-override-pill') || undefined}>
@@ -521,8 +533,8 @@ export function VariableInspector({
                         type="button"
                         aria-label={
                           revealedSecretKey === selectedVariable.key
-                            ? 'Hide secret value'
-                            : 'Reveal secret value'
+                            ? labels.hideSecretAria
+                            : labels.revealSecretAria
                         }
                         className={cx(!unstyled && 'kumi-wf-vars-action-btn') || undefined}
                         onClick={() =>
@@ -537,7 +549,9 @@ export function VariableInspector({
                           <Eye size={11.5} aria-hidden="true" />
                         )}
                         <span>
-                          {revealedSecretKey === selectedVariable.key ? 'Hide' : 'Reveal'}
+                          {revealedSecretKey === selectedVariable.key
+                            ? labels.hideSecret
+                            : labels.revealSecret}
                         </span>
                       </button>
                     ) : null}
@@ -718,7 +732,12 @@ export function VariableInspector({
               </>
             ) : (
               <div className={cx(!unstyled && 'kumi-wf-vars-empty') || undefined}>
-                {labels.emptySelection}
+                <Variable
+                  size={18}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-wf-vars-empty-icon') || undefined}
+                />
+                <span>{labels.emptySelection}</span>
               </div>
             )}
           </div>

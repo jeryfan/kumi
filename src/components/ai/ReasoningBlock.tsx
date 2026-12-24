@@ -2,7 +2,7 @@
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import { DEFAULT_AI_LABELS, type ReasoningBlockProps } from './types.js'
 
 export function ReasoningBlock({
@@ -21,7 +21,8 @@ export function ReasoningBlock({
   ...rest
 }: ReasoningBlockProps): ReactNode {
   const { dir, density } = useKumi()
-  const contentId = useId()
+  const rawContentId = useId()
+  const contentId = sanitizeDomId('kumi-ai-reasoning', rawContentId)
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
   const isStreaming = status === 'streaming'
 

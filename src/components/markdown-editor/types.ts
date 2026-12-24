@@ -92,6 +92,35 @@ export interface MarkdownEditorLabels {
   readonly slashMenuLabel: string
   readonly slashMenuEmpty: string
   readonly slashHint: string
+  readonly boldPlaceholder: string
+  readonly italicPlaceholder: string
+  readonly strikethroughPlaceholder: string
+  readonly inlineCodePlaceholder: string
+  readonly linkPlaceholder: string
+  readonly tableSnippet: string
+  readonly slashHeading1Label: string
+  readonly slashHeading1Description: string
+  readonly slashHeading2Label: string
+  readonly slashHeading2Description: string
+  readonly slashHeading3Label: string
+  readonly slashHeading3Description: string
+  readonly slashChecklistLabel: string
+  readonly slashChecklistDescription: string
+  readonly slashCalloutLabel: string
+  readonly slashCalloutDescription: string
+  readonly slashCodeBlockLabel: string
+  readonly slashCodeBlockDescription: string
+  readonly slashTableLabel: string
+  readonly slashTableDescription: string
+  readonly slashTableSnippet: string
+  readonly slashBulletListLabel: string
+  readonly slashBulletListDescription: string
+  readonly slashOrderedListLabel: string
+  readonly slashOrderedListDescription: string
+  readonly slashQuoteLabel: string
+  readonly slashQuoteDescription: string
+  readonly slashDividerLabel: string
+  readonly slashDividerDescription: string
   readonly toggleTask: (text: string, checked: boolean) => string
   readonly calloutNote: string
   readonly calloutTip: string
@@ -138,6 +167,35 @@ export const DEFAULT_MARKDOWN_EDITOR_LABELS: MarkdownEditorLabels = {
   slashMenuLabel: 'Insert block',
   slashMenuEmpty: 'No matching blocks',
   slashHint: 'Type / for blocks',
+  boldPlaceholder: 'bold text',
+  italicPlaceholder: 'italic text',
+  strikethroughPlaceholder: 'strikethrough',
+  inlineCodePlaceholder: 'code',
+  linkPlaceholder: 'link text',
+  tableSnippet: '| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |',
+  slashHeading1Label: 'Heading 1',
+  slashHeading1Description: 'Large section title',
+  slashHeading2Label: 'Heading 2',
+  slashHeading2Description: 'Medium section heading',
+  slashHeading3Label: 'Heading 3',
+  slashHeading3Description: 'Compact subsection heading',
+  slashChecklistLabel: 'Checklist',
+  slashChecklistDescription: 'Track tasks with interactive checkboxes',
+  slashCalloutLabel: 'Callout',
+  slashCalloutDescription: 'Highlight a note, tip, or warning',
+  slashCodeBlockLabel: 'Code Block',
+  slashCodeBlockDescription: 'Fenced syntax code snippet',
+  slashTableLabel: 'Table',
+  slashTableDescription: 'Insert a two-column GFM table',
+  slashTableSnippet: '| Column 1 | Column 2 |\n| --- | --- |\n| {{cursor}} |  |',
+  slashBulletListLabel: 'Bullet List',
+  slashBulletListDescription: 'Create an unordered list',
+  slashOrderedListLabel: 'Numbered List',
+  slashOrderedListDescription: 'Create an ordered list',
+  slashQuoteLabel: 'Quote',
+  slashQuoteDescription: 'Capture a quotation block',
+  slashDividerLabel: 'Divider',
+  slashDividerDescription: 'Insert a horizontal separator',
   toggleTask: (text, checked) =>
     checked ? `Mark "${text || 'task'}" incomplete` : `Mark "${text || 'task'}" complete`,
   calloutNote: 'Note',
@@ -150,6 +208,33 @@ export const DEFAULT_MARKDOWN_EDITOR_LABELS: MarkdownEditorLabels = {
   readingTime: (minutes) => (minutes <= 0 ? '0 min read' : `${minutes} min read`),
   cursorPosition: (line, column) => `Ln ${line}, Col ${column}`
 }
+
+export type MarkdownSlashCommandLabels = Pick<
+  MarkdownEditorLabels,
+  | 'slashHeading1Label'
+  | 'slashHeading1Description'
+  | 'slashHeading2Label'
+  | 'slashHeading2Description'
+  | 'slashHeading3Label'
+  | 'slashHeading3Description'
+  | 'slashChecklistLabel'
+  | 'slashChecklistDescription'
+  | 'slashCalloutLabel'
+  | 'slashCalloutDescription'
+  | 'slashCodeBlockLabel'
+  | 'slashCodeBlockDescription'
+  | 'slashTableLabel'
+  | 'slashTableDescription'
+  | 'slashTableSnippet'
+  | 'slashBulletListLabel'
+  | 'slashBulletListDescription'
+  | 'slashOrderedListLabel'
+  | 'slashOrderedListDescription'
+  | 'slashQuoteLabel'
+  | 'slashQuoteDescription'
+  | 'slashDividerLabel'
+  | 'slashDividerDescription'
+>
 
 export type MarkdownRendererLabels = Pick<
   MarkdownEditorLabels,

@@ -24,7 +24,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,9 +32,13 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  prefersReducedMotion,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx } from '../../utils/index.js'
+import { clamp, cx, sanitizeDomId } from '../../utils/index.js'
 import {
   computeMarkdownStats,
   extractMarkdownHeadings,
@@ -44,6 +47,7 @@ import {
 } from './markdownRenderer.js'
 import { OutlinePanel } from './OutlinePanel.js'
 import {
+  createDefaultMarkdownSlashCommands,
   detectSlashTrigger,
   filterSlashCommands,
   mergeSlashCommands,
@@ -116,7 +120,8 @@ export function MarkdownEditor({
   const { dir, density: contextDensity } = useKumi()
   const density = densityProp ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
-  const slashListboxId = useId()
+  const rawSlashListboxId = useId()
+  const slashListboxId = sanitizeDomId('kumi-md-slash', rawSlashListboxId)
 
   const labels = useMemo(
     () => ({ ...DEFAULT_MARKDOWN_EDITOR_LABELS, ...customLabels }),
@@ -139,6 +144,7 @@ export function MarkdownEditor({
   const editorPaneRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const previewPaneRef = useRef<HTMLDivElement | null>(null)
+  const modeButtonRefs = useRef<Partial<Record<MarkdownEditorMode, HTMLButtonElement | null>>>({})
   const isComposingRef = useRef(false)
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
   const scrollSyncLockRef = useRef<'editor' | 'preview' | null>(null)
@@ -163,7 +169,7 @@ export function MarkdownEditor({
   )
 
   // Restore selection deterministically on the exact commit frame after controlled or uncontrolled edits.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
     if (!pending) return
     pendingSelectionRef.current = null
@@ -215,9 +221,10 @@ export function MarkdownEditor({
   const headings = useMemo(() => extractMarkdownHeadings(value), [value])
   const stats = useMemo(() => computeMarkdownStats(value), [value])
 
+  const defaultSlashCommands = useMemo(() => createDefaultMarkdownSlashCommands(labels), [labels])
   const mergedSlashCommands = useMemo(
-    () => mergeSlashCommands(customSlashCommands),
-    [customSlashCommands]
+    () => mergeSlashCommands(customSlashCommands, defaultSlashCommands),
+    [customSlashCommands, defaultSlashCommands]
   )
 
   // Validate active slash trigger against current value so external resets never leave stale offsets.
@@ -411,12 +418,12 @@ export function MarkdownEditor({
       const urlStart = start + selected.length + 3
       applyEdit(next, urlStart, urlStart + defaultUrl.length)
     } else {
-      const label = 'link text'
+      const label = labels.linkPlaceholder
       const snippet = `[${label}](${defaultUrl})`
       const next = `${value.slice(0, start)}${snippet}${value.slice(end)}`
       applyEdit(next, start + 1, start + 1 + label.length)
     }
-  }, [canFormat, getSelection, value, applyEdit])
+  }, [canFormat, getSelection, value, applyEdit, labels.linkPlaceholder])
 
   const insertCodeBlock = useCallback(() => {
     if (!canFormat) return
@@ -683,12 +690,12 @@ export function MarkdownEditor({
     if (mod && !event.altKey && !event.shiftKey) {
       if (lowerKey === 'b') {
         event.preventDefault()
-        wrapSelection('**', '**', 'bold text')
+        wrapSelection('**', '**', labels.boldPlaceholder)
         return
       }
       if (lowerKey === 'i') {
         event.preventDefault()
-        wrapSelection('*', '*', 'italic text')
+        wrapSelection('*', '*', labels.italicPlaceholder)
         return
       }
       if (lowerKey === 'k') {
@@ -804,7 +811,10 @@ export function MarkdownEditor({
         )
         for (const el of candidates) {
           if (el.id === heading.id) {
-            el.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+            el.scrollIntoView?.({
+              behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+              block: 'start'
+            })
             break
           }
         }
@@ -928,6 +938,38 @@ export function MarkdownEditor({
     { id: 'preview', label: labels.modePreview, icon: <Eye size={12} aria-hidden="true" /> }
   ]
 
+  const handleModeRadioKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    currentIndex: number
+  ): void => {
+    if (disabled) return
+    const isRtl = resolvedDir === 'rtl'
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight') {
+      nextIndex = isRtl
+        ? (currentIndex - 1 + modeOptions.length) % modeOptions.length
+        : (currentIndex + 1) % modeOptions.length
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = isRtl
+        ? (currentIndex + 1) % modeOptions.length
+        : (currentIndex - 1 + modeOptions.length) % modeOptions.length
+    } else if (event.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % modeOptions.length
+    } else if (event.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + modeOptions.length) % modeOptions.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = modeOptions.length - 1
+    }
+    if (nextIndex === null) return
+    const nextOption = modeOptions[nextIndex]
+    if (!nextOption) return
+    event.preventDefault()
+    setMode(nextOption.id)
+    modeButtonRefs.current[nextOption.id]?.focus()
+  }
+
   return (
     <div
       {...rest}
@@ -936,7 +978,7 @@ export function MarkdownEditor({
       aria-label={rest['aria-label'] ?? labels.editorRegion}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={density}
+      data-kumi-density={unstyled ? undefined : density}
       data-mode={mode}
       data-readonly={readOnly ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
@@ -997,7 +1039,7 @@ export function MarkdownEditor({
                       disabled={!canFormat}
                       unstyled={unstyled}
                       onMouseDown={preventToolbarMouseDown}
-                      onClick={() => wrapSelection('**', '**', 'bold text')}
+                      onClick={() => wrapSelection('**', '**', labels.boldPlaceholder)}
                     />
                     <IconButtonAdapter
                       label={labels.italic}
@@ -1005,7 +1047,7 @@ export function MarkdownEditor({
                       disabled={!canFormat}
                       unstyled={unstyled}
                       onMouseDown={preventToolbarMouseDown}
-                      onClick={() => wrapSelection('*', '*', 'italic text')}
+                      onClick={() => wrapSelection('*', '*', labels.italicPlaceholder)}
                     />
                     <IconButtonAdapter
                       label={labels.strikethrough}
@@ -1013,7 +1055,7 @@ export function MarkdownEditor({
                       disabled={!canFormat}
                       unstyled={unstyled}
                       onMouseDown={preventToolbarMouseDown}
-                      onClick={() => wrapSelection('~~', '~~', 'strikethrough')}
+                      onClick={() => wrapSelection('~~', '~~', labels.strikethroughPlaceholder)}
                     />
                     <IconButtonAdapter
                       label={labels.inlineCode}
@@ -1021,7 +1063,7 @@ export function MarkdownEditor({
                       disabled={!canFormat}
                       unstyled={unstyled}
                       onMouseDown={preventToolbarMouseDown}
-                      onClick={() => wrapSelection('`', '`', 'code')}
+                      onClick={() => wrapSelection('`', '`', labels.inlineCodePlaceholder)}
                     />
                   </div>
 
@@ -1093,11 +1135,7 @@ export function MarkdownEditor({
                       disabled={!canFormat}
                       unstyled={unstyled}
                       onMouseDown={preventToolbarMouseDown}
-                      onClick={() =>
-                        insertBlockSnippet(
-                          '| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |'
-                        )
-                      }
+                      onClick={() => insertBlockSnippet(labels.tableSnippet)}
                     />
                     <IconButtonAdapter
                       label={labels.divider}
@@ -1133,17 +1171,22 @@ export function MarkdownEditor({
                 cx(!unstyled && 'kumi-md-mode-switch', classNames?.modeSwitch) || undefined
               }
             >
-              {modeOptions.map((option) => {
+              {modeOptions.map((option, index) => {
                 const isActive = mode === option.id
                 return (
                   <button
                     key={option.id}
+                    ref={(el) => {
+                      modeButtonRefs.current[option.id] = el
+                    }}
                     type="button"
                     role="radio"
                     aria-checked={isActive}
+                    tabIndex={isActive ? 0 : -1}
                     disabled={disabled}
                     data-active={isActive ? '' : undefined}
                     onClick={() => setMode(option.id)}
+                    onKeyDown={(event) => handleModeRadioKeyDown(event, index)}
                     className={cx(!unstyled && 'kumi-md-mode-btn') || undefined}
                   >
                     {option.icon}
@@ -1209,6 +1252,10 @@ export function MarkdownEditor({
               spellCheck={spellCheck}
               placeholder={placeholder ?? labels.placeholder}
               aria-label={labels.editorInputLabel}
+              role={slashMenuOpen ? 'combobox' : undefined}
+              aria-haspopup={slashMenuOpen ? 'listbox' : undefined}
+              aria-expanded={slashMenuOpen ? true : undefined}
+              aria-autocomplete={slashMenuOpen ? 'list' : undefined}
               aria-controls={slashMenuOpen ? slashListboxId : undefined}
               aria-activedescendant={activeSlashOptionId}
               className={cx(!unstyled && 'kumi-md-textarea', classNames?.textarea) || undefined}
@@ -1404,9 +1451,17 @@ function estimateTextareaCaretPosition(
   }
 
   const computed = window.getComputedStyle(textarea)
+  const effectiveDirection =
+    computed.direction === 'rtl' || computed.direction === 'ltr'
+      ? computed.direction
+      : textarea.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl'
+        ? 'rtl'
+        : computed.direction
+  const isRtl = effectiveDirection === 'rtl'
   const lineHeight = Number.parseFloat(computed.lineHeight) || 22
   const paddingTop = Number.parseFloat(computed.paddingTop) || 20
   const paddingLeft = Number.parseFloat(computed.paddingLeft) || 24
+  const paddingRight = Number.parseFloat(computed.paddingRight) || 24
 
   if (textarea.clientWidth <= 0) {
     const pos = computeCursorPosition(textarea.value, index)
@@ -1424,6 +1479,7 @@ function estimateTextareaCaretPosition(
   mirror.style.pointerEvents = 'none'
   mirror.style.top = '0'
   mirror.style.left = '-9999px'
+  mirror.style.direction = effectiveDirection
   mirror.style.whiteSpace = 'pre-wrap'
   mirror.style.wordWrap = 'break-word'
   mirror.style.boxSizing = 'border-box'
@@ -1444,18 +1500,27 @@ function estimateTextareaCaretPosition(
   const marker = document.createElement('span')
   marker.textContent = '/'
   mirror.appendChild(marker)
-  document.body.appendChild(mirror)
 
-  const markerTop = marker.offsetTop
-  const markerLeft = marker.offsetLeft
-  document.body.removeChild(mirror)
+  let markerTop = 0
+  let markerLeft = 0
+  document.body.appendChild(mirror)
+  try {
+    markerTop = marker.offsetTop
+    markerLeft = marker.offsetLeft
+  } finally {
+    document.body.removeChild(mirror)
+  }
 
   if (markerTop === 0 && markerLeft === 0 && beforeText.length > 0) {
     const pos = computeCursorPosition(textarea.value, index)
     const lineTop = paddingTop + (pos.line - 1) * lineHeight - textarea.scrollTop
+    const estimatedOffset = (pos.column - 1) * 7.8
+    const fallbackLeft = isRtl
+      ? Math.max(paddingLeft, textarea.clientWidth - paddingRight - estimatedOffset)
+      : paddingLeft + estimatedOffset
     return {
       top: lineTop + lineHeight + 4,
-      left: paddingLeft + (pos.column - 1) * 7.8 - textarea.scrollLeft,
+      left: fallbackLeft - textarea.scrollLeft,
       lineTop
     }
   }

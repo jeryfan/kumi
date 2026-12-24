@@ -191,6 +191,11 @@ export interface VariableInspectorLabels {
   readonly scopeEnv: string
   readonly scopeConversation: string
   readonly scopeNode: string
+  readonly secretTag: string
+  readonly revealSecret: string
+  readonly hideSecret: string
+  readonly revealSecretAria: string
+  readonly hideSecretAria: string
   readonly variableCount: (count: number) => string
   readonly overriddenCount: (count: number) => string
   readonly close: string
@@ -221,6 +226,11 @@ export const DEFAULT_VARIABLE_INSPECTOR_LABELS: VariableInspectorLabels = {
   scopeEnv: 'ENV',
   scopeConversation: 'CONV',
   scopeNode: 'NODE',
+  secretTag: 'SEC',
+  revealSecret: 'Reveal',
+  hideSecret: 'Hide',
+  revealSecretAria: 'Reveal secret value',
+  hideSecretAria: 'Hide secret value',
   variableCount: (count) => `${count} vars`,
   overriddenCount: (count) => `${count} mocked`,
   close: 'Close variable inspector'
@@ -391,7 +401,10 @@ export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElemen
   readonly renderTrace?: (run: WorkflowRunRecord) => ReactNode
   readonly renderPayload?: (
     payload: unknown,
-    meta: { readonly section: 'input' | 'process' | 'output'; readonly step?: WorkflowRunStep }
+    meta: {
+      readonly section: 'input' | 'process' | 'output'
+      readonly step?: WorkflowRunStep
+    }
   ) => ReactNode
   readonly history?: readonly WorkflowRunRecord[]
   readonly onSelectHistoryRun?: (run: WorkflowRunRecord) => void

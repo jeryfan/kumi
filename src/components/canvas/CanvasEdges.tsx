@@ -343,6 +343,10 @@ export const CanvasEdges = memo(function CanvasEdges({
                       sideOffset={8}
                       title={labels.insertNodeOnEdge}
                       searchPlaceholder={labels.searchNodes}
+                      clearSearchLabel={labels.clearSearch}
+                      defaultCategoryLabel={labels.defaultNodeCategory}
+                      noteCategoryLabel={labels.noteCategory}
+                      emptyText={labels.noMatchingNodes}
                       unstyled={unstyled}
                       ariaLabel={labels.insertNodeOnEdge}
                       onSelectNode={(item) => {

@@ -7,8 +7,10 @@ import {
   computeMarkdownStats,
   extractMarkdownHeadings,
   MarkdownEditor,
+  OutlinePanel,
   renderMarkdownBlocks,
   sanitizeMarkdownUrl,
+  SlashMenu,
   toggleMarkdownTaskAtLine,
   type MarkdownEditorMode,
   type MarkdownSlashCommand
@@ -589,5 +591,542 @@ describe('MarkdownEditor interactions', () => {
     if (!secondCopyBtn) throw new Error('Expected copy button for plain code block')
     fireEvent.click(secondCopyBtn)
     expect(writeText).toHaveBeenCalledWith('plain snippet')
+  })
+
+  it('never fakes copied state when Clipboard API is missing or writeText rejects', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const doc = '```ts\nconst safe = true\n```'
+
+    try {
+      // 1. Missing navigator.clipboard
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined
+      })
+
+      const { rerender } = render(<MarkdownEditor defaultValue={doc} defaultMode="preview" />)
+      const missingBtn = screen.getByRole('button', { name: 'Copy' })
+      fireEvent.click(missingBtn)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+      expect(missingBtn.getAttribute('data-copied')).toBeNull()
+
+      // 2. Rejected navigator.clipboard.writeText
+      const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'))
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText }
+      })
+
+      rerender(<MarkdownEditor defaultValue={doc} defaultMode="preview" />)
+      const rejectedBtn = screen.getByRole('button', { name: 'Copy' })
+      fireEvent.click(rejectedBtn)
+      await vi.waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith('const safe = true')
+      })
+      await Promise.resolve()
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+      expect(rejectedBtn.getAttribute('data-copied')).toBeNull()
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      } else {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: undefined
+        })
+      }
+    }
+  })
+
+  it('honors standalone/headless contracts and deduped landmark aria-label on OutlinePanel', () => {
+    const outlineRef = createRef<HTMLElement>()
+    const onSelectHeading = vi.fn()
+    const headings = [
+      { id: 'overview', level: 1 as const, text: 'Overview', line: 1 },
+      { id: 'details', level: 2 as const, text: 'Details', line: 5 },
+      { id: 'deep', level: 4 as const, text: 'Ignored H4', line: 9 }
+    ]
+
+    const { container, rerender } = render(
+      <OutlinePanel
+        ref={outlineRef}
+        data-testid="standalone-outline"
+        headings={headings}
+        activeHeadingId="overview"
+        onSelectHeading={onSelectHeading}
+        classNames={{
+          root: 'o-root',
+          header: 'o-header',
+          title: 'o-title',
+          count: 'o-count',
+          list: 'o-list',
+          row: 'o-row',
+          item: 'o-item',
+          itemText: 'o-item-text'
+        }}
+      />
+    )
+
+    const root = screen.getByTestId('standalone-outline')
+    expect(outlineRef.current).toBe(root)
+    expect(root.getAttribute('data-kumi-scope')).toBe('')
+    expect(root.classList.contains('kumi-md-outline')).toBe(true)
+    expect(root.classList.contains('o-root')).toBe(true)
+    expect(screen.getByRole('complementary', { name: 'Outline' })).toBe(root)
+    // Single complementary landmark with no duplicated nested <nav aria-label="Outline">
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(container.querySelectorAll('[aria-label="Outline"]')).toHaveLength(1)
+    expect(container.querySelector('.o-header')).not.toBeNull()
+    expect(container.querySelector('.o-title')?.textContent).toBe('Outline')
+    expect(container.querySelector('.o-count')?.textContent).toBe('2')
+    expect(container.querySelector('.o-list')).not.toBeNull()
+    expect(container.querySelector('.o-row')).not.toBeNull()
+    expect(container.querySelector('.o-item-text')?.textContent).toBe('Overview')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(onSelectHeading).toHaveBeenCalledWith(headings[1])
+
+    // Unstyled strips data-kumi-scope and .kumi-* classes while keeping custom classNames & empty slot
+    rerender(
+      <OutlinePanel
+        ref={outlineRef}
+        data-testid="standalone-outline"
+        headings={[]}
+        onSelectHeading={onSelectHeading}
+        unstyled
+        classNames={{ root: 'headless-outline', empty: 'headless-empty' }}
+      />
+    )
+    const headlessRoot = screen.getByTestId('standalone-outline')
+    expect(headlessRoot.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(headlessRoot.classList.contains('kumi-md-outline')).toBe(false)
+    expect(headlessRoot.classList.contains('headless-outline')).toBe(true)
+    const emptyEl = container.querySelector('.headless-empty')
+    expect(emptyEl?.textContent).toBe('No headings yet')
+    expect(emptyEl?.classList.contains('kumi-md-outline-empty')).toBe(false)
+  })
+
+  it('honors standalone/headless contracts, preserved popupStyle when unstyled, and group headers on SlashMenu', () => {
+    const menuRef = createRef<HTMLDivElement>()
+    const onActiveIndexChange = vi.fn()
+    const onSelect = vi.fn()
+    const groupedCommands: readonly MarkdownSlashCommand[] = [
+      { id: 'h1', label: 'Heading 1', description: 'Top heading', group: 'Headings' },
+      { id: 'h2', label: 'Heading 2', group: 'Headings' },
+      { id: 'tbl', label: 'Table', description: 'Grid', group: 'Blocks' },
+      { id: 'plain', label: 'Plain Block' }
+    ]
+
+    const { rerender } = render(
+      <SlashMenu
+        open
+        ref={menuRef}
+        data-testid="standalone-slash"
+        commands={groupedCommands}
+        activeIndex={1}
+        onActiveIndexChange={onActiveIndexChange}
+        onSelect={onSelect}
+        listboxId="slash-standalone"
+        position={{ top: 120, left: 48, maxHeight: 240, placement: 'below' }}
+        classNames={{
+          root: 's-root',
+          group: 's-group',
+          groupLabel: 's-group-label',
+          item: 's-item',
+          text: 's-text',
+          label: 's-label',
+          description: 's-desc'
+        }}
+      />
+    )
+
+    const menu = screen.getByTestId('standalone-slash')
+    expect(menuRef.current).toBe(menu)
+    expect(menu.getAttribute('data-kumi-scope')).toBe('')
+    expect(menu.classList.contains('kumi-md-slash-menu')).toBe(true)
+    expect(menu.classList.contains('s-root')).toBe(true)
+
+    // Group headers rendered with accessible role="group" + aria-labelledby
+    const headingsGroup = within(menu).getByRole('group', { name: 'Headings' })
+    const blocksGroup = within(menu).getByRole('group', { name: 'Blocks' })
+    expect(headingsGroup.classList.contains('kumi-md-slash-group')).toBe(true)
+    expect(headingsGroup.classList.contains('s-group')).toBe(true)
+    expect(within(headingsGroup).getByText('Headings').classList.contains('s-group-label')).toBe(
+      true
+    )
+    expect(within(blocksGroup).getAllByRole('option')).toHaveLength(1)
+
+    // Flat option indices stay contiguous across grouped & ungrouped sections
+    const options = within(menu).getAllByRole('option')
+    expect(options.map((opt) => opt.id)).toEqual([
+      'slash-standalone-opt-0',
+      'slash-standalone-opt-1',
+      'slash-standalone-opt-2',
+      'slash-standalone-opt-3'
+    ])
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true')
+    const thirdOption = options[2]
+    if (!thirdOption) throw new Error('Expected third slash option')
+    fireEvent.mouseEnter(thirdOption)
+    expect(onActiveIndexChange).toHaveBeenCalledWith(2)
+    fireEvent.click(thirdOption)
+    expect(onSelect).toHaveBeenCalledWith(groupedCommands[2])
+
+    // Unstyled strips data-kumi-scope and .kumi-* classes while PRESERVING viewport popupStyle
+    rerender(
+      <SlashMenu
+        open
+        ref={menuRef}
+        data-testid="standalone-slash"
+        commands={groupedCommands}
+        activeIndex={0}
+        onActiveIndexChange={onActiveIndexChange}
+        onSelect={onSelect}
+        listboxId="slash-standalone"
+        position={{ top: 40, bottom: 180, left: 64, maxHeight: 200, placement: 'above' }}
+        unstyled
+        classNames={{ root: 'headless-slash', group: 'headless-group', groupLabel: 'headless-gl' }}
+      />
+    )
+
+    const headlessMenu = screen.getByTestId('standalone-slash')
+    expect(headlessMenu.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(headlessMenu.classList.contains('kumi-md-slash-menu')).toBe(false)
+    expect(headlessMenu.classList.contains('headless-slash')).toBe(true)
+    expect(headlessMenu.style.position).toBe('fixed')
+    expect(headlessMenu.style.bottom).toBe('180px')
+    expect(headlessMenu.style.left).toBe('64px')
+    expect(headlessMenu.style.maxHeight).toBe('200px')
+    expect(within(headlessMenu).getByRole('group', { name: 'Headings' })).toBeTruthy()
+  })
+
+  it('implements WAI-ARIA roving tabIndex and ArrowLeft/ArrowRight navigation on mode radiogroup (LTR & RTL)', () => {
+    const { rerender } = render(<MarkdownEditor defaultValue="# Doc" defaultMode="split" />)
+
+    const writeRadio = screen.getByRole('radio', { name: 'Write' })
+    const splitRadio = screen.getByRole('radio', { name: 'Split' })
+    const previewRadio = screen.getByRole('radio', { name: 'Preview' })
+
+    expect(writeRadio.getAttribute('tabindex')).toBe('-1')
+    expect(splitRadio.getAttribute('tabindex')).toBe('0')
+    expect(previewRadio.getAttribute('tabindex')).toBe('-1')
+
+    splitRadio.focus()
+    fireEvent.keyDown(splitRadio, { key: 'ArrowRight' })
+    expect(previewRadio.getAttribute('aria-checked')).toBe('true')
+    expect(previewRadio.getAttribute('tabindex')).toBe('0')
+    expect(splitRadio.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(previewRadio)
+
+    // Wraps from last radio back to first
+    fireEvent.keyDown(previewRadio, { key: 'ArrowRight' })
+    expect(writeRadio.getAttribute('aria-checked')).toBe('true')
+    expect(writeRadio.getAttribute('tabindex')).toBe('0')
+    expect(document.activeElement).toBe(writeRadio)
+
+    // ArrowLeft wraps from first radio to last
+    fireEvent.keyDown(writeRadio, { key: 'ArrowLeft' })
+    expect(previewRadio.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(previewRadio)
+
+    // RTL flips horizontal arrow direction
+    rerender(
+      <KumiProvider dir="rtl">
+        <MarkdownEditor defaultValue="# Doc" defaultMode="split" />
+      </KumiProvider>
+    )
+    const rtlSplit = screen.getByRole('radio', { name: 'Split' })
+    const rtlPreview = screen.getByRole('radio', { name: 'Preview' })
+    fireEvent.click(rtlSplit)
+    rtlSplit.focus()
+    fireEvent.keyDown(rtlSplit, { key: 'ArrowLeft' })
+    expect(rtlPreview.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(rtlPreview)
+  })
+
+  it('switches textarea to WAI-ARIA combobox role while slash autocomplete is active and cleans up on dismiss', () => {
+    render(<MarkdownEditor defaultValue="" defaultMode="write" />)
+
+    const textarea = getEditorTextarea()
+    expect(textarea.getAttribute('role')).toBeNull()
+    expect(textarea.getAttribute('aria-expanded')).toBeNull()
+    expect(textarea.getAttribute('aria-controls')).toBeNull()
+    expect(textarea.getAttribute('aria-activedescendant')).toBeNull()
+    expect(textarea.getAttribute('aria-autocomplete')).toBeNull()
+
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    const combobox = screen.getByRole('combobox', { name: 'Markdown source' })
+    const listbox = screen.getByRole('listbox', { name: 'Insert block' })
+    expect(combobox).toBe(textarea)
+    expect(combobox.getAttribute('aria-expanded')).toBe('true')
+    expect(combobox.getAttribute('aria-autocomplete')).toBe('list')
+    expect(combobox.getAttribute('aria-haspopup')).toBe('listbox')
+    expect(combobox.getAttribute('aria-controls')).toBe(listbox.id)
+    expect(combobox.getAttribute('aria-activedescendant')).toBe(`${listbox.id}-opt-0`)
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    expect(combobox.getAttribute('aria-activedescendant')).toBe(`${listbox.id}-opt-1`)
+
+    // Empty search result keeps listbox open without dangling aria-activedescendant
+    fireEvent.change(textarea, { target: { value: '/nonexistentblock', selectionStart: 17 } })
+    expect(combobox.getAttribute('aria-expanded')).toBe('true')
+    expect(combobox.getAttribute('aria-activedescendant')).toBeNull()
+
+    // Dismissing restores plain textbox semantics
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    expect(textarea.getAttribute('role')).toBeNull()
+    expect(textarea.getAttribute('aria-expanded')).toBeNull()
+    expect(textarea.getAttribute('aria-controls')).toBeNull()
+    expect(textarea.getAttribute('aria-activedescendant')).toBeNull()
+    expect(textarea.getAttribute('aria-autocomplete')).toBeNull()
+  })
+
+  it('propagates RTL direction to root and sets mirror.style.direction during caret measurement', () => {
+    render(
+      <KumiProvider dir="rtl">
+        <MarkdownEditor data-testid="rtl-editor" defaultValue="" defaultMode="write" />
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('rtl-editor')
+    expect(root.getAttribute('dir')).toBe('rtl')
+
+    const textarea = getEditorTextarea()
+    Object.defineProperty(textarea, 'clientWidth', { configurable: true, value: 420 })
+
+    const observedMirrorDirections: string[] = []
+    const origAppendChild = document.body.appendChild.bind(document.body)
+    const appendSpy = vi
+      .spyOn(document.body, 'appendChild')
+      .mockImplementation(<T extends Node>(node: T): T => {
+        if (node instanceof HTMLDivElement && node.style.left === '-9999px') {
+          observedMirrorDirections.push(node.style.direction)
+        }
+        return origAppendChild(node)
+      })
+
+    try {
+      fireEvent.change(textarea, { target: { value: 'مرحبا /', selectionStart: 7 } })
+      expect(screen.getByRole('listbox', { name: 'Insert block' })).toBeTruthy()
+      expect(observedMirrorDirections).toEqual(['rtl'])
+    } finally {
+      appendSpy.mockRestore()
+    }
+  })
+
+  it('suppresses slash menu during IME composition and evaluates trigger on compositionEnd', () => {
+    render(<MarkdownEditor defaultValue="" defaultMode="write" />)
+    const textarea = getEditorTextarea()
+
+    fireEvent.compositionStart(textarea)
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    expect(screen.queryByRole('listbox', { name: 'Insert block' })).toBeNull()
+
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(textarea.value).toBe('/')
+
+    textarea.setSelectionRange(1, 1)
+    fireEvent.compositionEnd(textarea)
+    expect(screen.getByRole('listbox', { name: 'Insert block' })).toBeTruthy()
+  })
+
+  it('disables editing, toolbar, mode switch, shortcuts, and checklist toggles when disabled={true}', () => {
+    const onSave = vi.fn()
+    const onModeChange = vi.fn()
+    const onShowOutlineChange = vi.fn()
+    const onValueChange = vi.fn()
+
+    render(
+      <MarkdownEditor
+        data-testid="disabled-md"
+        defaultValue={'# Locked\n- [ ] Task'}
+        defaultMode="split"
+        disabled
+        onSave={onSave}
+        onModeChange={onModeChange}
+        onShowOutlineChange={onShowOutlineChange}
+        onValueChange={onValueChange}
+      />
+    )
+
+    const root = screen.getByTestId('disabled-md')
+    expect(root.hasAttribute('data-disabled')).toBe(true)
+
+    const textarea = getEditorTextarea()
+    expect(textarea.disabled).toBe(true)
+    fireEvent.keyDown(textarea, { key: 's', ctrlKey: true })
+    expect(onSave).not.toHaveBeenCalled()
+
+    const previewRadio = screen.getByRole('radio', { name: 'Preview' })
+    expect(previewRadio.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(previewRadio)
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Split' }), { key: 'ArrowRight' })
+    expect(onModeChange).not.toHaveBeenCalled()
+
+    const outlineToggle = screen.getByRole('button', { name: 'Toggle outline' })
+    expect(outlineToggle.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(outlineToggle)
+    expect(onShowOutlineChange).not.toHaveBeenCalled()
+
+    const checkbox = screen.getByRole('checkbox')
+    expect(checkbox.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(checkbox)
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('invokes onLinkClick for standard links and autolinks in built-in preview', () => {
+    const onLinkClick = vi.fn((_href: string, event: { preventDefault: () => void }) => {
+      event.preventDefault()
+    })
+
+    render(
+      <MarkdownEditor
+        defaultValue="Visit [Kumi Docs](https://kumi.dev/docs) or <https://example.com>"
+        defaultMode="preview"
+        onLinkClick={onLinkClick}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: 'Kumi Docs' }))
+    expect(onLinkClick).toHaveBeenCalledWith('https://kumi.dev/docs', expect.anything())
+
+    fireEvent.click(screen.getByRole('link', { name: 'https://example.com' }))
+    expect(onLinkClick).toHaveBeenCalledWith('https://example.com', expect.anything())
+  })
+
+  it('supports dark theme & compact density inheritance and omits data-kumi-density when unstyled', () => {
+    const { rerender } = render(
+      <KumiProvider data-testid="dark-provider" data-theme="dark" density="compact">
+        <MarkdownEditor data-testid="themed-md" defaultValue="# Dark Mode" />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('dark-provider').getAttribute('data-theme')).toBe('dark')
+    const root = screen.getByTestId('themed-md')
+    expect(root.getAttribute('data-kumi-scope')).toBe('')
+    expect(root.getAttribute('data-kumi-density')).toBe('compact')
+
+    rerender(
+      <KumiProvider data-theme="dark" density="compact">
+        <MarkdownEditor
+          data-testid="themed-md"
+          defaultValue="# Dark Mode"
+          density="compact"
+          unstyled
+        />
+      </KumiProvider>
+    )
+
+    const headlessRoot = screen.getByTestId('themed-md')
+    expect(headlessRoot.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(headlessRoot.hasAttribute('data-kumi-density')).toBe(false)
+  })
+
+  it('respects prefers-reduced-motion when jumping to outline headings', () => {
+    const origMatchMedia = window.matchMedia
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView
+    const scrollIntoViewMock = vi.fn()
+    let reduceMotion = true
+
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)' ? reduceMotion : false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+    })
+
+    try {
+      render(
+        <MarkdownEditor
+          defaultValue={'# Intro\n\n## Details'}
+          defaultMode="split"
+          defaultShowOutline
+        />
+      )
+
+      const outline = screen.getByRole('complementary', { name: 'Outline' })
+      fireEvent.click(within(outline).getByRole('button', { name: 'Details' }))
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({
+        behavior: 'auto',
+        block: 'start'
+      })
+
+      reduceMotion = false
+      fireEvent.click(within(outline).getByRole('button', { name: 'Intro' }))
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({
+        behavior: 'smooth',
+        block: 'start'
+      })
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: origMatchMedia
+      })
+    }
+  })
+
+  it('localizes formatting snippet placeholders and built-in SlashMenu command labels/descriptions via labels prop', () => {
+    render(
+      <MarkdownEditor
+        defaultValue=""
+        defaultMode="write"
+        labels={{
+          boldPlaceholder: '粗体',
+          italicPlaceholder: '斜体',
+          strikethroughPlaceholder: '删除线',
+          inlineCodePlaceholder: '代码',
+          linkPlaceholder: '链接文字',
+          tableSnippet: '| 列1 | 列2 |\n| --- | --- |\n| 值1 | 值2 |',
+          slashCalloutLabel: '提示块',
+          slashCalloutDescription: '插入高亮提示',
+          slashTableLabel: '表格',
+          slashTableSnippet: '| 标题 | 内容 |\n| --- | --- |\n| {{cursor}} |  |'
+        }}
+      />
+    )
+
+    const textarea = getEditorTextarea()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bold (Ctrl+B)' }))
+    expect(textarea.value).toBe('**粗体**')
+
+    fireEvent.change(textarea, { target: { value: '', selectionStart: 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Italic (Ctrl+I)' }))
+    expect(textarea.value).toBe('*斜体*')
+
+    fireEvent.change(textarea, { target: { value: '', selectionStart: 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Strikethrough' }))
+    expect(textarea.value).toBe('~~删除线~~')
+
+    fireEvent.change(textarea, { target: { value: '', selectionStart: 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Inline code' }))
+    expect(textarea.value).toBe('`代码`')
+
+    fireEvent.change(textarea, { target: { value: '', selectionStart: 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link (Ctrl+K)' }))
+    expect(textarea.value).toBe('[链接文字](https://)')
+
+    fireEvent.change(textarea, { target: { value: '', selectionStart: 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert table' }))
+    expect(textarea.value).toContain('| 列1 | 列2 |\n| --- | --- |\n| 值1 | 值2 |')
+
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    const menu = screen.getByRole('listbox', { name: 'Insert block' })
+    expect(within(menu).getByText('提示块')).toBeTruthy()
+    expect(within(menu).getByText('插入高亮提示')).toBeTruthy()
+
+    fireEvent.click(within(menu).getByRole('option', { name: /表格/i }))
+    expect(textarea.value).toBe('| 标题 | 内容 |\n| --- | --- |\n|  |  |')
   })
 })

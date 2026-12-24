@@ -25,11 +25,14 @@ import {
   type ReactNode,
   type Ref
 } from 'react'
-import { ModalOverlayAdapter } from '../../adapters/ModalOverlay.js'
-import { PopoverAdapter } from '../../adapters/Popover.js'
-import { SelectAdapter } from '../../adapters/Select.js'
-import { SwitchAdapter } from '../../adapters/Switch.js'
-import { TooltipAdapter } from '../../adapters/Tooltip.js'
+import {
+  copyTextToClipboard,
+  ModalOverlayAdapter,
+  PopoverAdapter,
+  SelectAdapter,
+  SwitchAdapter,
+  TooltipAdapter
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import { WorkflowParameterSlider } from './WorkflowNodeDrawer.js'
@@ -96,6 +99,8 @@ export interface WorkflowModelPickerLabels {
   readonly frequencyPenaltyHint: string
   readonly stopSequences: string
   readonly stopSequencesPlaceholder: string
+  readonly enableParameter: (label: string) => string
+  readonly removeStopSequence: (sequence: string) => string
   readonly capabilityVision: string
   readonly capabilityTools: string
   readonly capabilityJson: string
@@ -123,6 +128,8 @@ export const DEFAULT_WORKFLOW_MODEL_PICKER_LABELS: WorkflowModelPickerLabels = {
   frequencyPenaltyHint: 'Reduces verbatim repetition proportional to token frequency.',
   stopSequences: 'Stop Sequences',
   stopSequencesPlaceholder: 'Type sequence and press Enter…',
+  enableParameter: (label) => `Enable ${label}`,
+  removeStopSequence: (sequence) => `Remove stop sequence ${sequence}`,
   capabilityVision: 'Vision',
   capabilityTools: 'Tools',
   capabilityJson: 'JSON',
@@ -170,6 +177,7 @@ export interface WorkflowPromptEditorLabels {
   readonly searchVariables: string
   readonly noMatchingVariables: string
   readonly promptPlaceholder: string
+  readonly rolePrompt: (role: WorkflowPromptRole) => string
   readonly tokenEstimate: (count: number) => string
 }
 
@@ -188,6 +196,7 @@ export const DEFAULT_WORKFLOW_PROMPT_EDITOR_LABELS: WorkflowPromptEditorLabels =
   searchVariables: 'Insert variable…',
   noMatchingVariables: 'No matching variables.',
   promptPlaceholder: 'Write your prompt. Type / or { to insert variables…',
+  rolePrompt: (role) => `${role} prompt`,
   tokenEstimate: (count) => `~${count} tok`
 }
 
@@ -265,7 +274,10 @@ export function WorkflowModelPicker({
   const groupedModels = useMemo(() => {
     const groups: Array<{
       readonly provider: string
-      readonly items: Array<{ readonly model: WorkflowModelOption; readonly flatIndex: number }>
+      readonly items: Array<{
+        readonly model: WorkflowModelOption
+        readonly flatIndex: number
+      }>
     }> = []
     const indexByProvider = new Map<string, number>()
     filteredModels.forEach((model, flatIndex) => {
@@ -642,6 +654,7 @@ export function WorkflowModelPicker({
             <WorkflowParameterSlider
               label={labels.temperature}
               hint={labels.temperatureHint}
+              enableLabel={labels.enableParameter(labels.temperature)}
               value={parameters.temperature}
               min={0}
               max={2}
@@ -656,6 +669,7 @@ export function WorkflowModelPicker({
             <WorkflowParameterSlider
               label={labels.topP}
               hint={labels.topPHint}
+              enableLabel={labels.enableParameter(labels.topP)}
               value={parameters.topP}
               min={0}
               max={1}
@@ -670,6 +684,7 @@ export function WorkflowModelPicker({
             <WorkflowParameterSlider
               label={labels.maxTokens}
               hint={labels.maxTokensHint}
+              enableLabel={labels.enableParameter(labels.maxTokens)}
               value={parameters.maxTokens}
               min={128}
               max={maxTokenUpperBound}
@@ -684,6 +699,7 @@ export function WorkflowModelPicker({
             <WorkflowParameterSlider
               label={labels.presencePenalty}
               hint={labels.presencePenaltyHint}
+              enableLabel={labels.enableParameter(labels.presencePenalty)}
               value={parameters.presencePenalty ?? 0}
               min={-2}
               max={2}
@@ -700,6 +716,7 @@ export function WorkflowModelPicker({
             <WorkflowParameterSlider
               label={labels.frequencyPenalty}
               hint={labels.frequencyPenaltyHint}
+              enableLabel={labels.enableParameter(labels.frequencyPenalty)}
               value={parameters.frequencyPenalty ?? 0}
               min={-2}
               max={2}
@@ -726,7 +743,7 @@ export function WorkflowModelPicker({
                       emitParameters({ stopSequencesEnabled })
                     }
                     disabled={disabled}
-                    ariaLabel={`Enable ${labels.stopSequences}`}
+                    ariaLabel={labels.enableParameter(labels.stopSequences)}
                     size="sm"
                     unstyled={unstyled}
                   />
@@ -744,7 +761,7 @@ export function WorkflowModelPicker({
                     <code>{seq}</code>
                     <button
                       type="button"
-                      aria-label={`Remove stop sequence ${seq}`}
+                      aria-label={labels.removeStopSequence(seq)}
                       onClick={() => removeStopSequence(seq)}
                       className={cx(!unstyled && 'kumi-wf-model-stop-chip-rm') || undefined}
                     >
@@ -800,17 +817,19 @@ export function WorkflowPromptEditor({
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
   const modalEditorRef = useRef<WorkflowTemplateEditorHandle | null>(null)
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
       }
-    },
-    []
-  )
+    }
+  }, [])
 
   const expandedMessage = useMemo(
     () => messages.find((m) => m.id === expandedId) ?? null,
@@ -854,17 +873,15 @@ export function WorkflowPromptEditor({
   }
 
   const handleCopy = (msg: WorkflowPromptMessage) => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return
-    void navigator.clipboard
-      .writeText(msg.text)
-      .then(() => {
-        setCopiedId(msg.id)
-        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1500)
-      })
-      .catch(() => {
-        // Why: Clipboard permission denial in restricted iframes should fail gracefully without throwing unhandled rejections.
-      })
+    void copyTextToClipboard(msg.text).then((copied) => {
+      if (!copied || !isMountedRef.current) return
+      setCopiedId(msg.id)
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        setCopiedId(null)
+      }, 1500)
+    })
   }
 
   return (
@@ -1136,7 +1153,7 @@ function PromptMessageCard({
         rows={message.role === 'system' ? 4 : 3}
         showVariableButton={false}
         placeholder={labels.promptPlaceholder}
-        ariaLabel={`${message.role} prompt`}
+        ariaLabel={labels.rolePrompt(message.role)}
         onChange={onTextChange}
         unstyled={unstyled}
         className={cx(!unstyled && 'kumi-wf-prompt-inline-editor', classNames?.editor) || undefined}

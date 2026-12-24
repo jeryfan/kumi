@@ -1,0 +1,273 @@
+// Pure internal graph, container hierarchy, geometry, and catalog helpers for Canvas (private).
+import { getNodeRect } from './geometry.js'
+import type {
+  CanvasAddNodeInput,
+  CanvasNode,
+  CanvasNodeCatalogItem,
+  CanvasPoint,
+  CanvasPortSide,
+  CanvasRect,
+  CanvasSize
+} from './types.js'
+
+const ZOOM_STOPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const
+
+export function stepZoomStop(
+  current: number,
+  direction: 1 | -1,
+  minZoom: number,
+  maxZoom: number
+): number {
+  const epsilon = 0.015
+  const stops: number[] = []
+  if (minZoom < ZOOM_STOPS[0] - epsilon) stops.push(minZoom)
+  for (const s of ZOOM_STOPS) {
+    if (s >= minZoom - 0.001 && s <= maxZoom + 0.001) {
+      stops.push(s)
+    }
+  }
+  const lastStop = stops[stops.length - 1]
+  if (lastStop === undefined || maxZoom > lastStop + epsilon) {
+    stops.push(maxZoom)
+  }
+  if (direction > 0) {
+    for (const s of stops) {
+      if (s > current + epsilon) return s
+    }
+    return maxZoom
+  }
+  for (let i = stops.length - 1; i >= 0; i -= 1) {
+    const s = stops[i]
+    if (s !== undefined && s < current - epsilon) return s
+  }
+  return minZoom
+}
+
+export function buildCatalogNodeFields(
+  item: CanvasNodeCatalogItem
+): Omit<CanvasAddNodeInput, 'position'> {
+  return {
+    type: item.type,
+    variant: item.variant,
+    noteColor: item.noteColor,
+    title: item.label,
+    subtitle: item.category,
+    width: item.defaultWidth,
+    height: item.defaultHeight,
+    resizable: item.resizable,
+    collapsible: item.collapsible,
+    tone: item.tone,
+    accentColor: item.accentColor,
+    icon: item.icon,
+    inputs: item.inputs,
+    outputs: item.outputs,
+    outputsSchema: item.outputsSchema,
+    scopedVariables: item.scopedVariables,
+    data: item.createData ? item.createData() : {}
+  }
+}
+
+export function collectCanvasDescendants(
+  nodes: readonly CanvasNode[],
+  rootIds: readonly string[]
+): ReadonlySet<string> {
+  const childrenByParent = new Map<string, string[]>()
+  for (const node of nodes) {
+    if (!node.parentId) continue
+    const list = childrenByParent.get(node.parentId) ?? []
+    list.push(node.id)
+    childrenByParent.set(node.parentId, list)
+  }
+  const visited = new Set<string>(rootIds)
+  const descendants = new Set<string>()
+  const queue: string[] = [...rootIds]
+  while (queue.length > 0) {
+    const curr = queue.shift()
+    if (!curr) continue
+    for (const childId of childrenByParent.get(curr) ?? []) {
+      if (visited.has(childId)) continue
+      visited.add(childId)
+      descendants.add(childId)
+      queue.push(childId)
+    }
+  }
+  return descendants
+}
+
+export function sortNodesByContainerDepth(nodes: readonly CanvasNode[]): readonly CanvasNode[] {
+  const byId = new Map<string, CanvasNode>()
+  for (const n of nodes) byId.set(n.id, n)
+
+  const depthOf = (node: CanvasNode): number => {
+    let depth = 0
+    const seen = new Set<string>([node.id])
+    let cursor = node.parentId
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor)
+      depth += 1
+      cursor = byId.get(cursor)?.parentId
+    }
+    return depth
+  }
+
+  return nodes.toSorted((a, b) => {
+    const aContainer = a.variant === 'container' ? 0 : 1
+    const bContainer = b.variant === 'container' ? 0 : 1
+    if (aContainer !== bContainer) return aContainer - bContainer
+    return depthOf(a) - depthOf(b)
+  })
+}
+
+export function collectHiddenByCollapsedAncestor(
+  nodes: readonly CanvasNode[]
+): ReadonlySet<string> {
+  const collapsedIds = nodes
+    .filter((n) => n.variant === 'container' && Boolean(n.collapsed))
+    .map((n) => n.id)
+  if (collapsedIds.length === 0) return new Set()
+  return collectCanvasDescendants(nodes, collapsedIds)
+}
+
+export function getReparentableDraggedNodes(
+  nodes: readonly CanvasNode[],
+  movingSet: ReadonlySet<string>
+): readonly CanvasNode[] {
+  const byId = new Map<string, CanvasNode>()
+  for (const n of nodes) byId.set(n.id, n)
+
+  const hasMovingAncestor = (node: CanvasNode): boolean => {
+    const seen = new Set<string>([node.id])
+    let cursor = node.parentId
+    while (cursor && !seen.has(cursor)) {
+      if (movingSet.has(cursor)) return true
+      seen.add(cursor)
+      cursor = byId.get(cursor)?.parentId
+    }
+    return false
+  }
+
+  return nodes.filter(
+    (n) =>
+      movingSet.has(n.id) &&
+      !n.locked &&
+      n.variant !== 'container' &&
+      n.variant !== 'note' &&
+      !hasMovingAncestor(n)
+  )
+}
+
+export function findDragReparentContainer(
+  nodes: readonly CanvasNode[],
+  movingIds: readonly string[],
+  clickedNodeId: string,
+  measuredSizes: Readonly<Record<string, CanvasSize>>,
+  hiddenIds: ReadonlySet<string>
+): CanvasNode | null {
+  const movingSet = new Set(movingIds)
+  const eligible = getReparentableDraggedNodes(nodes, movingSet)
+  if (eligible.length === 0) return null
+  const primary = eligible.find((n) => n.id === clickedNodeId) ?? eligible[0]
+  if (!primary) return null
+
+  const excludedIds = new Set<string>(movingSet)
+  for (const descId of collectCanvasDescendants(nodes, movingIds)) {
+    excludedIds.add(descId)
+  }
+  const candidateContainers = nodes.filter(
+    (n) =>
+      n.variant === 'container' && !n.collapsed && !excludedIds.has(n.id) && !hiddenIds.has(n.id)
+  )
+  if (candidateContainers.length === 0) return null
+
+  const rect = getNodeRect(primary, measuredSizes)
+  const center: CanvasPoint = {
+    x: rect.x + rect.width / 2,
+    y: rect.y + rect.height / 2
+  }
+  const hit = findContainerAtWorldPoint(candidateContainers, center, measuredSizes)
+  if (!hit || hit.id === primary.parentId) return null
+  return hit
+}
+
+export function isPointInRect(point: CanvasPoint, rect: CanvasRect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.height
+  )
+}
+
+export function findContainerAtWorldPoint(
+  nodes: readonly CanvasNode[],
+  worldPoint: CanvasPoint,
+  measuredSizes: Readonly<Record<string, CanvasSize>>
+): CanvasNode | null {
+  const containers = sortNodesByContainerDepth(
+    nodes.filter((n) => n.variant === 'container' && !n.collapsed)
+  )
+  // Iterate from deepest container outward so nested containers take precedence.
+  for (let i = containers.length - 1; i >= 0; i -= 1) {
+    const candidate = containers[i]
+    if (!candidate) continue
+    const rect = getNodeRect(candidate, measuredSizes)
+    if (isPointInRect(worldPoint, rect)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+export function cloneClipboardData(data: unknown): unknown {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(data)
+    } catch {
+      // Why: Node data may include non-cloneable host references; fall back to shallow clone cleanly.
+    }
+  }
+  if (Array.isArray(data)) return [...data]
+  if (typeof data === 'object' && data !== null) return { ...data }
+  return data
+}
+
+export function getOppositePortSide(side: CanvasPortSide): CanvasPortSide {
+  switch (side) {
+    case 'right':
+      return 'left'
+    case 'left':
+      return 'right'
+    case 'bottom':
+      return 'top'
+    case 'top':
+      return 'bottom'
+  }
+}
+
+export function extractNodeIdFromPortKey(key: string): string {
+  const inputIdx = key.indexOf(':input:')
+  if (inputIdx >= 0) return key.slice(0, inputIdx)
+  const outputIdx = key.indexOf(':output:')
+  if (outputIdx >= 0) return key.slice(0, outputIdx)
+  const sep = key.indexOf(':')
+  return sep >= 0 ? key.slice(0, sep) : key
+}
+
+export function unionRects(rects: readonly CanvasRect[]): CanvasRect {
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const r of rects) {
+    minX = Math.min(minX, r.x)
+    minY = Math.min(minY, r.y)
+    maxX = Math.max(maxX, r.x + r.width)
+    maxY = Math.max(maxY, r.y + r.height)
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY)
+  }
+}

@@ -103,13 +103,14 @@ export interface CanvasCollaborationHandle {
 }
 
 const DEFAULT_COLLABORATOR_COLORS = [
-  '#2970FF',
-  '#7A5AF8',
-  '#16B364',
-  '#F79009',
-  '#EE46BC',
-  '#06AED4',
-  '#EF4444'
+  '#B54708',
+  '#0E7490',
+  '#047857',
+  '#BE185D',
+  '#1D4ED8',
+  '#6D28D9',
+  '#B91C1C',
+  '#0F766E'
 ] as const
 
 export function pickCollaboratorColor(seed: string): string {
@@ -117,7 +118,7 @@ export function pickCollaboratorColor(seed: string): string {
   for (let i = 0; i < seed.length; i += 1) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0
   }
-  return DEFAULT_COLLABORATOR_COLORS[hash % DEFAULT_COLLABORATOR_COLORS.length] ?? '#2970FF'
+  return DEFAULT_COLLABORATOR_COLORS[hash % DEFAULT_COLLABORATOR_COLORS.length] ?? '#1D4ED8'
 }
 
 /**
@@ -370,14 +371,18 @@ export function createCanvasCollaboration(
         durationMs: item.durationMs ?? sameTypeExisting?.durationMs,
         inputs: isNote ? [] : (item.inputs ?? def?.inputs)?.map((p) => ({ ...p })),
         outputs: isNote ? [] : (item.outputs ?? def?.outputs)?.map((p) => ({ ...p })),
-        outputsSchema: (item.outputsSchema ?? def?.outputsSchema)?.map((s) => ({ ...s })),
+        outputsSchema: (item.outputsSchema ?? def?.outputsSchema)?.map((s) => ({
+          ...s
+        })),
         data: item.data
       }
     })
 
     isApplyingRemote = true
     try {
-      controller.replaceGraph(rehydratedNodes, payload.edges, { recordHistory: false })
+      controller.replaceGraph(rehydratedNodes, payload.edges, {
+        recordHistory: false
+      })
       const updatedSnap = controller.getSnapshot()
       prevNodesRef = updatedSnap.nodes
       prevEdgesRef = updatedSnap.edges

@@ -158,6 +158,7 @@ export type PromptComposerSlot =
   | 'footer'
   | 'modelSelector'
   | 'submitButton'
+  | 'dropOverlay'
 export type AgentThreadSlot =
   | 'root'
   | 'viewport'
@@ -196,6 +197,9 @@ export interface AiLabels {
   readonly copied: string
   readonly wrapLines: string
   readonly unwrapLines: string
+  readonly codeDefaultLanguage: string
+  readonly tokenCount: (count: number) => string
+  readonly escapeKey: string
   readonly edit: string
   readonly saveAndResend: string
   readonly cancel: string
@@ -247,6 +251,9 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   copied: 'Copied',
   wrapLines: 'Wrap lines',
   unwrapLines: 'No wrap',
+  codeDefaultLanguage: 'code',
+  tokenCount: (count) => `${count.toLocaleString('en-US')} tok`,
+  escapeKey: 'Esc',
   edit: 'Edit',
   saveAndResend: 'Save & Resend',
   cancel: 'Cancel',
@@ -369,6 +376,7 @@ export interface PromptComposerProps extends Omit<
       | 'slashCommands'
       | 'mentions'
       | 'noSuggestions'
+      | 'escapeKey'
       | 'removeAttachment'
       | 'dropFilesHint'
       | 'modelSelector'

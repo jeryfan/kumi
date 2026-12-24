@@ -1,25 +1,15 @@
 // Pure zero-peer GFM Markdown parser, heading extractor, CJK-aware stats, URL sanitizer, and XSS-safe React renderer.
-import {
-  AlertTriangle,
-  Check,
-  Copy,
-  Flame,
-  Info,
-  Lightbulb,
-  MessageSquareWarning
-} from 'lucide-react'
+import { AlertTriangle, Check, Flame, Info, Lightbulb, MessageSquareWarning } from 'lucide-react'
 import {
   createElement,
   Fragment,
-  useEffect,
-  useRef,
-  useState,
   type AnchorHTMLAttributes,
   type CSSProperties,
   type MouseEvent,
   type ReactNode
 } from 'react'
 import { cx } from '../../utils/index.js'
+import { CodeBlockCopyButton } from './CodeBlockCopyButton.js'
 import {
   DEFAULT_MARKDOWN_EDITOR_LABELS,
   type MarkdownHeadingItem,
@@ -472,73 +462,6 @@ function renderSourceLines(
   }
 
   return nodes
-}
-
-interface CodeBlockCopyButtonProps {
-  readonly code: string
-  readonly copyLabel: string
-  readonly copiedLabel: string
-  readonly unstyled: boolean
-}
-
-function CodeBlockCopyButton({
-  code,
-  copyLabel,
-  copiedLabel,
-  unstyled
-}: CodeBlockCopyButtonProps): ReactNode {
-  const [copied, setCopied] = useState(false)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current)
-      }
-    }
-  }, [])
-
-  const finishCopied = (): void => {
-    if (!mountedRef.current) return
-    setCopied(true)
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-    }
-    timerRef.current = setTimeout(() => {
-      if (mountedRef.current) {
-        setCopied(false)
-      }
-    }, 1800)
-  }
-
-  const handleCopy = (): void => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(code)
-        .then(finishCopied)
-        .catch(() => {
-          // Why: Clipboard API may reject in sandboxed/headless environments without permissions; avoid unhandled rejections.
-        })
-      return
-    }
-    finishCopied()
-  }
-
-  return createElement(
-    'button',
-    {
-      type: 'button',
-      'aria-label': copied ? copiedLabel : copyLabel,
-      'data-copied': copied ? 'true' : undefined,
-      className: cx(!unstyled && 'kumi-md-codeblock-copy') || undefined,
-      onClick: handleCopy
-    },
-    createElement(copied ? Check : Copy, { size: 12, 'aria-hidden': true }),
-    createElement('span', null, copied ? copiedLabel : copyLabel)
-  )
 }
 
 function renderCodeBlock(code: string, lang: string, key: string, ctx: RenderContext): ReactNode {

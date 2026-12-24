@@ -378,7 +378,10 @@ export interface CanvasController {
   ) => void
   readonly moveNodes: (
     positions: Readonly<Record<string, CanvasPoint>>,
-    options?: { readonly recordHistory?: boolean; readonly expandContainers?: boolean }
+    options?: {
+      readonly recordHistory?: boolean
+      readonly expandContainers?: boolean
+    }
   ) => void
   readonly resizeNode: (
     id: string,
@@ -387,7 +390,11 @@ export interface CanvasController {
   ) => void
   readonly connect: (
     connection: CanvasConnection,
-    extra?: { readonly id?: string; readonly label?: string; readonly animated?: boolean }
+    extra?: {
+      readonly id?: string
+      readonly label?: string
+      readonly animated?: boolean
+    }
   ) => CanvasEdge | null
   readonly updateEdge: (
     id: string,
@@ -396,7 +403,9 @@ export interface CanvasController {
   readonly removeEdges: (ids: readonly string[]) => void
   readonly insertNodeOnEdge: (
     edgeId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
+      readonly position?: CanvasPoint
+    },
     options?: {
       readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
       readonly snapToGrid?: boolean
@@ -405,7 +414,9 @@ export interface CanvasController {
   readonly appendConnectedNode: (
     sourceNodeId: string,
     sourcePortId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
+      readonly position?: CanvasPoint
+    },
     options?: {
       readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
       readonly snapToGrid?: boolean
@@ -414,7 +425,9 @@ export interface CanvasController {
   readonly prependConnectedNode: (
     targetNodeId: string,
     targetPortId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
+      readonly position?: CanvasPoint
+    },
     options?: {
       readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
       readonly snapToGrid?: boolean
@@ -470,15 +483,29 @@ export type CanvasSlot =
 
 export interface CanvasLabels {
   readonly canvasRegion: string
+  readonly canvasRoleDescription: string
   readonly selectMode: string
   readonly handMode: string
   readonly addNode: string
   readonly addStickyNote: string
+  readonly addStickyNoteDescription: string
   readonly stickyNotePlaceholder: string
+  readonly noteTitle: string
+  readonly noteCategory: string
+  readonly defaultNodeCategory: string
   readonly addChildNode: string
   readonly containerEmptyHint: string
+  readonly containerSubflow: string
+  readonly collapsed: string
   readonly detachFromContainer: string
   readonly childCount: (count: number) => string
+  readonly errorCount: (count: number) => string
+  readonly warningCount: (count: number) => string
+  readonly portInput: string
+  readonly portOutput: string
+  readonly activeCollaboratorsOnNode: (nodeTitle: string) => string
+  readonly collaboratorEditing: (name: string) => string
+  readonly collaboratorSelected: (name: string) => string
   readonly searchNodes: string
   readonly findNode: string
   readonly connectNextNode: string
@@ -520,15 +547,29 @@ export interface CanvasLabels {
 
 export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   canvasRegion: 'Workflow canvas',
+  canvasRoleDescription: 'interactive workflow canvas',
   selectMode: 'Select (V)',
   handMode: 'Hand / Pan (H)',
   addNode: 'Add node',
   addStickyNote: 'Sticky Note',
+  addStickyNoteDescription: 'Add a freeform annotation card',
   stickyNotePlaceholder: 'Write a workflow note…',
+  noteTitle: 'Note title',
+  noteCategory: 'Annotation',
+  defaultNodeCategory: 'Nodes',
   addChildNode: 'Add child node',
   containerEmptyHint: 'Add nodes inside this container',
+  containerSubflow: 'Sub-flow',
+  collapsed: 'collapsed',
   detachFromContainer: 'Detach from container',
   childCount: (count) => `${count} ${count === 1 ? 'node' : 'nodes'}`,
+  errorCount: (count) => `${count} ${count === 1 ? 'error' : 'errors'}`,
+  warningCount: (count) => `${count} ${count === 1 ? 'warning' : 'warnings'}`,
+  portInput: 'input',
+  portOutput: 'output',
+  activeCollaboratorsOnNode: (nodeTitle) => `Active collaborators on ${nodeTitle}`,
+  collaboratorEditing: (name) => `${name} (editing)`,
+  collaboratorSelected: (name) => `${name} (selected)`,
   searchNodes: 'Search nodes…',
   findNode: 'Jump to node',
   connectNextNode: 'Add next node',

@@ -1697,7 +1697,7 @@ function tokenizeSql(code: string): readonly (readonly CodeToken[])[] {
       out.push('variable', code.slice(start, i))
       continue
     }
-    if (isDigit(ch)) {
+    if (isDigit(ch) || (ch === '.' && isDigit(code[i + 1] ?? ''))) {
       const end = scanJsNumber(code, i)
       out.push('number', code.slice(i, end))
       i = end
@@ -1857,7 +1857,11 @@ function tokenizeYamlLine(line: string): readonly CodeToken[] {
     const word = line.slice(start, i)
     if (YAML_BOOLEANS.has(word.toLowerCase())) {
       push('boolean', word)
-    } else if (/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(word)) {
+    } else if (
+      /^-?(?:0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[oO][0-7][0-7_]*|0[bB][01][01_]*|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)$/.test(
+        word
+      )
+    ) {
       push('number', word)
     } else {
       push('string', word)
@@ -2238,7 +2242,20 @@ function tokenizeBash(code: string): readonly (readonly CodeToken[])[] {
       i += 1
       continue
     }
-    if (isDigit(ch) && (i === 0 || isAsciiSpace(code[i - 1] ?? '') || code[i - 1] === '=')) {
+    const prevCh = code[i - 1] ?? ''
+    if (
+      (isDigit(ch) || (ch === '.' && isDigit(code[i + 1] ?? ''))) &&
+      (i === 0 ||
+        isAsciiSpace(prevCh) ||
+        prevCh === '=' ||
+        prevCh === '(' ||
+        prevCh === ',' ||
+        prevCh === ':' ||
+        prevCh === '+' ||
+        prevCh === '-' ||
+        prevCh === '*' ||
+        prevCh === '/')
+    ) {
       const end = scanJsNumber(code, i)
       out.push('number', code.slice(i, end))
       i = end

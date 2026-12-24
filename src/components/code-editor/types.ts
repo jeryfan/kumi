@@ -111,6 +111,7 @@ export interface CodeEditorLabels {
     severity: CodeEditorDiagnosticSeverity,
     message: string
   ) => string
+  readonly diagnosticLocation: (line: number, column?: number, endLine?: number) => string
 }
 
 export const DEFAULT_CODE_EDITOR_LABELS: CodeEditorLabels = {
@@ -144,7 +145,13 @@ export const DEFAULT_CODE_EDITOR_LABELS: CodeEditorLabels = {
   errorsCount: (count) => (count === 1 ? '1 error' : `${count} errors`),
   warningsCount: (count) => (count === 1 ? '1 warning' : `${count} warnings`),
   infosCount: (count) => (count === 1 ? '1 info' : `${count} infos`),
-  diagnosticSummary: (line, severity, message) => `Line ${line} (${severity}): ${message}`
+  diagnosticSummary: (line, severity, message) => `Line ${line} (${severity}): ${message}`,
+  diagnosticLocation: (line, column, endLine) => {
+    if (endLine !== undefined && endLine > line) {
+      return column !== undefined ? `Ln ${line}:${column}–${endLine}` : `Ln ${line}–${endLine}`
+    }
+    return column !== undefined ? `Ln ${line}:${column}` : `Ln ${line}`
+  }
 }
 
 export interface CodeEditorHandle {
@@ -203,6 +210,8 @@ export interface CodeEditorProps extends Omit<
   readonly onSave?: (value: string) => void
   /** Optional code formatter; renders a Format button when provided. Returning a string applies it automatically. */
   readonly onFormat?: (value: string) => string | void | Promise<string | void>
+  /** Optional error callback invoked when `onFormat` throws synchronously or rejects asynchronously. */
+  readonly onFormatError?: (error: unknown) => void
   /** Called when the caret moves to a new 1-based line or column. */
   readonly onCursorChange?: (position: { readonly line: number; readonly column: number }) => void
   /** Accessible label for the editable textarea (overrides `labels.editorInputLabel`). */

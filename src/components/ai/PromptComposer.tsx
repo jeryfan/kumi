@@ -4,19 +4,25 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
+  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, SelectAdapter, TooltipAdapter } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  PortalAdapter,
+  SelectAdapter,
+  TooltipAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { clamp, cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   DEFAULT_AI_LABELS,
   type AgentAttachment,
@@ -30,6 +36,10 @@ const EMPTY_ATTACHMENTS: readonly AgentAttachment[] = []
 const EMPTY_SLASH_COMMANDS: readonly PromptSlashCommand[] = []
 const EMPTY_MENTIONS: readonly PromptMentionItem[] = []
 const DEFAULT_MAX_HEIGHT = 180
+const SUGGESTIONS_GAP = 8
+const SUGGESTIONS_VIEWPORT_MARGIN = 8
+const SUGGESTIONS_MAX_HEIGHT = 264
+const SUGGESTIONS_MIN_FLIP_SPACE = 140
 
 interface ActiveSuggestionTrigger {
   readonly kind: 'slash' | 'mention'
@@ -42,6 +52,16 @@ interface ActiveSuggestionTrigger {
 type SuggestionOption =
   | { readonly kind: 'slash'; readonly item: PromptSlashCommand }
   | { readonly kind: 'mention'; readonly item: PromptMentionItem }
+
+interface SuggestionsAnchorRect {
+  readonly left: number
+  readonly width: number
+  readonly maxHeight: number
+  readonly placement: 'top' | 'bottom'
+  readonly top?: number
+  readonly bottom?: number
+  readonly mirroredTheme?: 'dark' | 'light'
+}
 
 export function PromptComposer({
   value: controlledValue,
@@ -82,7 +102,8 @@ export function PromptComposer({
 }: PromptComposerProps): ReactNode {
   const { dir, density } = useKumi()
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
-  const listboxId = useId()
+  const rawListboxId = useId()
+  const listboxId = sanitizeDomId('kumi-ai-listbox', rawListboxId)
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue)
   const [uncontrolledModel, setUncontrolledModel] = useState(
@@ -91,12 +112,20 @@ export function PromptComposer({
   const [dropActive, setDropActive] = useState(false)
   const [trigger, setTrigger] = useState<ActiveSuggestionTrigger | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [anchorRect, setAnchorRect] = useState<SuggestionsAnchorRect | null>(null)
+  const [listOverflow, setListOverflow] = useState<{
+    readonly top: boolean
+    readonly bottom: boolean
+  }>({ top: false, bottom: false })
 
+  const rootElRef = useRef<HTMLDivElement | null>(null)
+  const suggestionsRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const isComposingRef = useRef(false)
   const focusFrameRef = useRef<number | null>(null)
+  const mergedRootRef = useMemo(() => mergeRefs(ref, rootElRef), [ref])
 
   const value = controlledValue !== undefined ? controlledValue : uncontrolledValue
   const resolvedModelValue =
@@ -104,12 +133,13 @@ export function PromptComposer({
 
   const handleModelChange = useCallback(
     (next: string) => {
+      if (disabled) return
       if (modelValue === undefined) {
         setUncontrolledModel(next)
       }
       onModelChange?.(next)
     },
-    [modelValue, onModelChange]
+    [disabled, modelValue, onModelChange]
   )
 
   useEffect(
@@ -160,7 +190,7 @@ export function PromptComposer({
     }
   }, [maxHeight])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     syncTextareaHeight()
   }, [value, syncTextareaHeight])
 
@@ -445,6 +475,7 @@ export function PromptComposer({
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const files = event.target.files ? Array.from(event.target.files) : []
     event.target.value = ''
+    if (disabled) return
     const selected = multiple ? files : files.slice(0, 1)
     if (selected.length > 0) {
       onAttachFiles?.(selected)
@@ -507,10 +538,165 @@ export function PromptComposer({
   const showDropOverlay = dropActive && canDropFiles
   const hasVisibleListbox = suggestionsOpen && suggestionOptions.length > 0
 
+  const updateSuggestionsAnchor = useCallback(() => {
+    const el = rootElRef.current
+    if (!el || typeof window === 'undefined') return
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth || 1024
+    const vh = window.innerHeight || 768
+    const maxViewportWidth = Math.max(0, vw - SUGGESTIONS_VIEWPORT_MARGIN * 2)
+    const desiredWidth = rect.width > 0 ? rect.width : 280
+    const width = maxViewportWidth > 0 ? Math.min(desiredWidth, maxViewportWidth) : desiredWidth
+    const maxLeft = Math.max(SUGGESTIONS_VIEWPORT_MARGIN, vw - width - SUGGESTIONS_VIEWPORT_MARGIN)
+    const preferredLeft = resolvedDir === 'rtl' ? rect.right - width : rect.left
+    const left = clamp(preferredLeft, SUGGESTIONS_VIEWPORT_MARGIN, maxLeft)
+
+    const spaceAbove = Math.max(0, rect.top - SUGGESTIONS_GAP - SUGGESTIONS_VIEWPORT_MARGIN)
+    const spaceBelow = Math.max(0, vh - rect.bottom - SUGGESTIONS_GAP - SUGGESTIONS_VIEWPORT_MARGIN)
+    const preferredMaxHeight = Math.min(
+      SUGGESTIONS_MAX_HEIGHT,
+      Math.max(120, Math.floor(vh * 0.45))
+    )
+    const minHeight = Math.min(80, Math.max(0, vh - SUGGESTIONS_VIEWPORT_MARGIN * 2))
+    const placeBelow = spaceAbove < SUGGESTIONS_MIN_FLIP_SPACE && spaceBelow > spaceAbove
+
+    const rootThemeScope = el.closest('[data-theme], .dark')
+    const portalThemeScope =
+      suggestionsRef.current?.parentElement?.closest('[data-theme], .dark') ?? null
+    const mirroredTheme =
+      rootThemeScope && rootThemeScope !== portalThemeScope
+        ? resolveElementTheme(rootThemeScope)
+        : undefined
+
+    let nextAnchor: SuggestionsAnchorRect
+    if (placeBelow) {
+      const maxTop = Math.max(
+        SUGGESTIONS_VIEWPORT_MARGIN,
+        vh - SUGGESTIONS_VIEWPORT_MARGIN - minHeight
+      )
+      const top = clamp(rect.bottom + SUGGESTIONS_GAP, SUGGESTIONS_VIEWPORT_MARGIN, maxTop)
+      const availableBelow = Math.max(minHeight, vh - top - SUGGESTIONS_VIEWPORT_MARGIN)
+      nextAnchor = {
+        left,
+        width,
+        placement: 'bottom',
+        top,
+        maxHeight: Math.min(preferredMaxHeight, availableBelow),
+        mirroredTheme
+      }
+    } else {
+      const maxBottom = Math.max(
+        SUGGESTIONS_VIEWPORT_MARGIN,
+        vh - SUGGESTIONS_VIEWPORT_MARGIN - minHeight
+      )
+      const bottom = clamp(vh - rect.top + SUGGESTIONS_GAP, SUGGESTIONS_VIEWPORT_MARGIN, maxBottom)
+      const availableAbove = Math.max(minHeight, vh - bottom - SUGGESTIONS_VIEWPORT_MARGIN)
+      nextAnchor = {
+        left,
+        width,
+        placement: 'top',
+        bottom,
+        maxHeight: Math.min(preferredMaxHeight, availableAbove),
+        mirroredTheme
+      }
+    }
+
+    setAnchorRect((prev) =>
+      prev &&
+      prev.left === nextAnchor.left &&
+      prev.width === nextAnchor.width &&
+      prev.placement === nextAnchor.placement &&
+      prev.top === nextAnchor.top &&
+      prev.bottom === nextAnchor.bottom &&
+      prev.maxHeight === nextAnchor.maxHeight &&
+      prev.mirroredTheme === nextAnchor.mirroredTheme
+        ? prev
+        : nextAnchor
+    )
+  }, [resolvedDir])
+
+  const syncListOverflow = useCallback(() => {
+    const el = listRef.current
+    if (!el) {
+      setListOverflow((prev) => (prev.top || prev.bottom ? { top: false, bottom: false } : prev))
+      return
+    }
+    const hasOverflow = el.scrollHeight - el.clientHeight > 2
+    const nextTop = hasOverflow && el.scrollTop > 2
+    const nextBottom = hasOverflow && el.scrollTop + el.clientHeight < el.scrollHeight - 2
+    setListOverflow((prev) =>
+      prev.top === nextTop && prev.bottom === nextBottom
+        ? prev
+        : { top: nextTop, bottom: nextBottom }
+    )
+  }, [])
+
+  useIsomorphicLayoutEffect(() => {
+    if (!suggestionsOpen) {
+      setAnchorRect(null)
+      setListOverflow((prev) => (prev.top || prev.bottom ? { top: false, bottom: false } : prev))
+      return
+    }
+    updateSuggestionsAnchor()
+    syncListOverflow()
+
+    const onResize = (): void => {
+      updateSuggestionsAnchor()
+      syncListOverflow()
+    }
+    const onScroll = (event: Event): void => {
+      if (event.target instanceof Node && suggestionsRef.current?.contains(event.target)) {
+        return
+      }
+      updateSuggestionsAnchor()
+    }
+
+    window.addEventListener('resize', onResize)
+    window.addEventListener('scroll', onScroll, true)
+    const rootEl = rootElRef.current
+    const listEl = listRef.current
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            updateSuggestionsAnchor()
+            syncListOverflow()
+          })
+        : null
+    if (observer) {
+      if (rootEl) observer.observe(rootEl)
+      if (listEl) observer.observe(listEl)
+    }
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('scroll', onScroll, true)
+      observer?.disconnect()
+    }
+  }, [suggestionsOpen, value, suggestionOptions.length, updateSuggestionsAnchor, syncListOverflow])
+
+  useIsomorphicLayoutEffect(() => {
+    if (suggestionsOpen) {
+      syncListOverflow()
+    }
+  }, [suggestionsOpen, anchorRect?.maxHeight, suggestionOptions.length, syncListOverflow])
+
+  const suggestionsStyle: CSSProperties = anchorRect
+    ? {
+        position: 'fixed',
+        left: anchorRect.left,
+        width: anchorRect.width,
+        maxHeight: anchorRect.maxHeight,
+        ...(anchorRect.placement === 'bottom'
+          ? { top: anchorRect.top }
+          : { bottom: anchorRect.bottom })
+      }
+    : {
+        position: 'fixed'
+      }
+
   return (
     <div
       {...rest}
-      ref={ref}
+      ref={mergedRootRef}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
@@ -524,102 +710,133 @@ export function PromptComposer({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onBlur={(event) => {
+        const related = event.relatedTarget instanceof Node ? event.relatedTarget : null
         if (
           suggestionsOpen &&
-          (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget))
+          (!related ||
+            (!event.currentTarget.contains(related) && !suggestionsRef.current?.contains(related)))
         ) {
           setTrigger(null)
         }
         rest.onBlur?.(event)
       }}
     >
-      {/* Floating / Slash Command & @ Context Mention Suggestion Popover */}
+      {/* Portaled / Slash Command & @ Context Mention Suggestion Popover (escapes overflow:hidden ancestors) */}
       {suggestionsOpen ? (
-        <div
-          data-slot="composer-suggestions"
-          data-kind={validTrigger?.kind}
-          className={
-            cx(!unstyled && 'kumi-ai-composer-suggestions', classNames?.suggestions) || undefined
-          }
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <div className={cx(!unstyled && 'kumi-ai-suggestions-head') || undefined}>
-            <span>{validTrigger?.kind === 'slash' ? labels.slashCommands : labels.mentions}</span>
-            <kbd className={cx(!unstyled && 'kumi-ai-suggestions-kbd') || undefined}>Esc</kbd>
-          </div>
-          {suggestionOptions.length === 0 ? (
-            <div
-              role="status"
-              className={cx(!unstyled && 'kumi-ai-suggestions-empty') || undefined}
-            >
-              {labels.noSuggestions}
+        <PortalAdapter unstyled={unstyled}>
+          <div
+            ref={suggestionsRef}
+            dir={resolvedDir}
+            data-kumi-scope={unstyled ? undefined : ''}
+            data-kumi-density={unstyled ? undefined : density}
+            data-theme={!unstyled ? anchorRect?.mirroredTheme : undefined}
+            data-slot="composer-suggestions"
+            data-kind={validTrigger?.kind}
+            data-placement={anchorRect?.placement ?? 'top'}
+            style={suggestionsStyle}
+            className={
+              cx(!unstyled && 'kumi-ai-composer-suggestions', classNames?.suggestions) || undefined
+            }
+            onMouseDown={(event) => event.preventDefault()}
+            onBlur={(event) => {
+              const related = event.relatedTarget instanceof Node ? event.relatedTarget : null
+              if (
+                !related ||
+                (!event.currentTarget.contains(related) && !rootElRef.current?.contains(related))
+              ) {
+                setTrigger(null)
+              }
+            }}
+          >
+            <div className={cx(!unstyled && 'kumi-ai-suggestions-head') || undefined}>
+              <span>{validTrigger?.kind === 'slash' ? labels.slashCommands : labels.mentions}</span>
+              <kbd className={cx(!unstyled && 'kumi-ai-suggestions-kbd') || undefined}>
+                {labels.escapeKey}
+              </kbd>
             </div>
-          ) : (
-            <div
-              ref={listRef}
-              id={listboxId}
-              role="listbox"
-              aria-label={validTrigger?.kind === 'slash' ? labels.slashCommands : labels.mentions}
-              className={cx(!unstyled && 'kumi-ai-suggestions-list') || undefined}
-            >
-              {suggestionOptions.map((opt, idx) => {
-                const isActive = idx === clampedActiveIndex
-                const key = opt.kind === 'slash' ? `s-${opt.item.id}` : `m-${opt.item.id}`
-                return (
-                  <button
-                    key={key}
-                    id={`${listboxId}-opt-${idx}`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={isActive}
-                    data-active={isActive ? '' : undefined}
-                    className={cx(!unstyled && 'kumi-ai-suggestion-item') || undefined}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => applySuggestion(opt)}
-                  >
-                    <span
-                      className={cx(!unstyled && 'kumi-ai-suggestion-icon') || undefined}
-                      aria-hidden="true"
+            {suggestionOptions.length === 0 ? (
+              <div
+                role="status"
+                className={cx(!unstyled && 'kumi-ai-suggestions-empty') || undefined}
+              >
+                {labels.noSuggestions}
+              </div>
+            ) : (
+              <div
+                ref={listRef}
+                id={listboxId}
+                role="listbox"
+                aria-label={validTrigger?.kind === 'slash' ? labels.slashCommands : labels.mentions}
+                data-scroll-top={listOverflow.top ? '' : undefined}
+                data-scroll-bottom={listOverflow.bottom ? '' : undefined}
+                className={cx(!unstyled && 'kumi-ai-suggestions-list') || undefined}
+                onScroll={syncListOverflow}
+              >
+                {suggestionOptions.map((opt, idx) => {
+                  const isActive = idx === clampedActiveIndex
+                  const key = opt.kind === 'slash' ? `s-${opt.item.id}` : `m-${opt.item.id}`
+                  return (
+                    <button
+                      key={key}
+                      id={`${listboxId}-opt-${idx}`}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={isActive}
+                      data-active={isActive ? '' : undefined}
+                      className={cx(!unstyled && 'kumi-ai-suggestion-item') || undefined}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => applySuggestion(opt)}
                     >
-                      {opt.item.icon ??
-                        (opt.kind === 'slash' ? (
-                          <Slash size={12.5} aria-hidden="true" />
-                        ) : (
-                          <AtSign size={12.5} aria-hidden="true" />
-                        ))}
-                    </span>
-                    <span className={cx(!unstyled && 'kumi-ai-suggestion-body') || undefined}>
                       <span
-                        className={cx(!unstyled && 'kumi-ai-suggestion-title-row') || undefined}
+                        className={cx(!unstyled && 'kumi-ai-suggestion-icon') || undefined}
+                        aria-hidden="true"
                       >
-                        <span className={cx(!unstyled && 'kumi-ai-suggestion-title') || undefined}>
-                          {opt.kind === 'slash' ? `/${opt.item.command}` : opt.item.label}
-                        </span>
-                        {opt.kind === 'slash' && opt.item.label !== opt.item.command ? (
-                          <span className={cx(!unstyled && 'kumi-ai-suggestion-sub') || undefined}>
-                            {opt.item.label}
+                        {opt.item.icon ??
+                          (opt.kind === 'slash' ? (
+                            <Slash size={12.5} aria-hidden="true" />
+                          ) : (
+                            <AtSign size={12.5} aria-hidden="true" />
+                          ))}
+                      </span>
+                      <span className={cx(!unstyled && 'kumi-ai-suggestion-body') || undefined}>
+                        <span
+                          className={cx(!unstyled && 'kumi-ai-suggestion-title-row') || undefined}
+                        >
+                          <span
+                            className={cx(!unstyled && 'kumi-ai-suggestion-title') || undefined}
+                          >
+                            {opt.kind === 'slash' ? `/${opt.item.command}` : opt.item.label}
                           </span>
-                        ) : null}
-                        {opt.kind === 'mention' && opt.item.kind ? (
-                          <span className={cx(!unstyled && 'kumi-ai-suggestion-tag') || undefined}>
-                            {opt.item.kind}
+                          {opt.kind === 'slash' && opt.item.label !== opt.item.command ? (
+                            <span
+                              className={cx(!unstyled && 'kumi-ai-suggestion-sub') || undefined}
+                            >
+                              {opt.item.label}
+                            </span>
+                          ) : null}
+                          {opt.kind === 'mention' && opt.item.kind ? (
+                            <span
+                              className={cx(!unstyled && 'kumi-ai-suggestion-tag') || undefined}
+                            >
+                              {opt.item.kind}
+                            </span>
+                          ) : null}
+                        </span>
+                        {(opt.kind === 'slash' ? opt.item.description : opt.item.subtitle) ? (
+                          <span className={cx(!unstyled && 'kumi-ai-suggestion-desc') || undefined}>
+                            {opt.kind === 'slash' ? opt.item.description : opt.item.subtitle}
                           </span>
                         ) : null}
                       </span>
-                      {(opt.kind === 'slash' ? opt.item.description : opt.item.subtitle) ? (
-                        <span className={cx(!unstyled && 'kumi-ai-suggestion-desc') || undefined}>
-                          {opt.kind === 'slash' ? opt.item.description : opt.item.subtitle}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </PortalAdapter>
       ) : null}
 
       {attachments.length > 0 ? (
@@ -661,7 +878,9 @@ export function PromptComposer({
                     aria-label={labels.removeAttachment(att.name)}
                     disabled={disabled}
                     className={cx(!unstyled && 'kumi-ai-attachment-remove') || undefined}
-                    onClick={() => onRemoveAttachment(att.id)}
+                    onClick={() => {
+                      if (!disabled) onRemoveAttachment(att.id)
+                    }}
                   >
                     <X size={11} aria-hidden="true" />
                   </button>
@@ -718,6 +937,7 @@ export function PromptComposer({
                 ref={fileInputRef}
                 type="file"
                 hidden
+                disabled={disabled}
                 accept={accept}
                 multiple={multiple}
                 tabIndex={-1}
@@ -730,7 +950,9 @@ export function PromptComposer({
                 disabled={disabled}
                 unstyled={unstyled}
                 className={cx(!unstyled && 'kumi-ai-composer-icon-btn') || undefined}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  if (!disabled) fileInputRef.current?.click()
+                }}
               />
             </>
           ) : null}
@@ -794,7 +1016,9 @@ export function PromptComposer({
                 className={
                   cx(!unstyled && 'kumi-ai-composer-submit', classNames?.submitButton) || undefined
                 }
-                onClick={() => onStop?.()}
+                onClick={() => {
+                  if (!disabled) onStop?.()
+                }}
               >
                 <Square size={11} fill="currentColor" aria-hidden="true" />
               </button>
@@ -820,7 +1044,12 @@ export function PromptComposer({
       </div>
 
       {showDropOverlay ? (
-        <div className={cx(!unstyled && 'kumi-ai-composer-drop-overlay') || undefined}>
+        <div
+          data-slot="composer-drop-overlay"
+          className={
+            cx(!unstyled && 'kumi-ai-composer-drop-overlay', classNames?.dropOverlay) || undefined
+          }
+        >
           <span>{labels.dropFilesHint}</span>
         </div>
       ) : null}
@@ -880,6 +1109,17 @@ function extractClipboardFiles(data: DataTransfer): File[] {
     }
   }
   return collected
+}
+
+function resolveElementTheme(el: Element): 'dark' | 'light' | undefined {
+  const attr = el.getAttribute('data-theme')
+  if (attr === 'dark' || attr === 'light') {
+    return attr
+  }
+  if (el.classList.contains('dark')) {
+    return 'dark'
+  }
+  return undefined
 }
 
 function formatFileSize(bytes: number): string {

@@ -20,7 +20,6 @@ import {
 import {
   memo,
   useCallback,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,6 +31,7 @@ import {
   ContextMenuAdapter,
   DropdownMenuAdapter,
   IconButtonAdapter,
+  useIsomorphicLayoutEffect,
   type AdapterMenuItem
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
@@ -287,7 +287,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     onMeasureNode(node.id, { width, height }, offsets)
   }, [node.id, onMeasureNode])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = cardRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
@@ -299,7 +299,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     }
   }, [measureGeometry])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     measureGeometry()
   }, [
     measureGeometry,
@@ -371,6 +371,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         portStyle = { '--_kumi-port-color': port.color } as CSSProperties
       }
 
+      const kindLabel = kind === 'input' ? labels.portInput : labels.portOutput
       const portButton = (
         <button
           key={portKey}
@@ -385,7 +386,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           data-wire-origin={isWireOrigin ? '' : undefined}
           data-wire-compatible={isCompatible ? '' : undefined}
           data-wire-snapped={isSnapped ? '' : undefined}
-          aria-label={`${node.title} ${kind} ${port.label ?? port.id}`}
+          aria-label={`${node.title} ${kindLabel} ${port.label ?? port.id}`}
           disabled={readOnly}
           style={portStyle}
           className={cx(!unstyled && 'kumi-canvas-port', classNames?.port) || undefined}
@@ -442,6 +443,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               sideOffset={8}
               title={pickerTitle}
               searchPlaceholder={labels.searchNodes}
+              clearSearchLabel={labels.clearSearch}
+              defaultCategoryLabel={labels.defaultNodeCategory}
+              noteCategoryLabel={labels.noteCategory}
+              emptyText={labels.noMatchingNodes}
               unstyled={unstyled}
               ariaLabel={`${pickerTitle}: ${node.title}`}
               onSelectNode={(item) => {
@@ -487,6 +492,12 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       labels.connectNextNode,
       labels.connectPrevNode,
       labels.searchNodes,
+      labels.clearSearch,
+      labels.defaultNodeCategory,
+      labels.noteCategory,
+      labels.noMatchingNodes,
+      labels.portInput,
+      labels.portOutput,
       unstyled,
       classNames?.port,
       onStartPortWire
@@ -688,6 +699,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         sideOffset={6}
         title={labels.addChildNode}
         searchPlaceholder={labels.searchNodes}
+        clearSearchLabel={labels.clearSearch}
+        defaultCategoryLabel={labels.defaultNodeCategory}
+        noteCategoryLabel={labels.noteCategory}
+        emptyText={labels.noMatchingNodes}
         unstyled={unstyled}
         ariaLabel={`${labels.addChildNode}: ${node.title}`}
         onSelectNode={(item) => {
@@ -782,17 +797,23 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       {activeCollaborators && activeCollaborators.length > 0 ? (
         <div
           data-slot="node-collaborators"
-          aria-label={`Active collaborators on ${node.title}`}
+          aria-label={labels.activeCollaboratorsOnNode(node.title)}
           className={cx(!unstyled && 'kumi-canvas-node-collab-bar') || undefined}
         >
           {activeCollaborators.slice(0, 3).map((peer) => {
             const isEditing = peer.editingNodeId === node.id
             // Why: Custom CSS variable passes collaborator accent hex without raw inline color overrides.
-            const peerStyle = { '--_kumi-peer-color': peer.color } as CSSProperties
+            const peerStyle = {
+              '--_kumi-peer-color': peer.color
+            } as CSSProperties
             return (
               <span
                 key={peer.id}
-                title={isEditing ? `${peer.name} (editing)` : `${peer.name} (selected)`}
+                title={
+                  isEditing
+                    ? labels.collaboratorEditing(peer.name)
+                    : labels.collaboratorSelected(peer.name)
+                }
                 style={peerStyle}
                 className={cx(!unstyled && 'kumi-canvas-node-collab-pill') || undefined}
               >
@@ -849,6 +870,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               sideOffset={8}
               title={labels.changeNode}
               searchPlaceholder={labels.searchNodes}
+              clearSearchLabel={labels.clearSearch}
+              defaultCategoryLabel={labels.defaultNodeCategory}
+              noteCategoryLabel={labels.noteCategory}
+              emptyText={labels.noMatchingNodes}
               unstyled={unstyled}
               ariaLabel={`${labels.changeNode}: ${node.title}`}
               onSelectNode={(item) => {
@@ -955,7 +980,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               <input
                 type="text"
                 value={node.title}
-                aria-label="Note title"
+                aria-label={labels.noteTitle}
                 data-no-drag=""
                 className={cx(!unstyled && 'kumi-canvas-note-title-input') || undefined}
                 onFocus={() => onBeginTransaction?.()}
@@ -1032,7 +1057,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                   data-collapsed={collapsed ? '' : undefined}
                   title={
                     collapsed && childCount > 0
-                      ? `${labels.childCount(childCount)} (collapsed)`
+                      ? `${labels.childCount(childCount)} (${labels.collapsed})`
                       : undefined
                   }
                   className={cx(!unstyled && 'kumi-canvas-container-count') || undefined}
@@ -1055,13 +1080,13 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                       data-severity={hasErrors ? 'error' : 'warning'}
                       aria-label={
                         hasErrors
-                          ? `${issueSummary?.errors ?? 0} error(s)`
-                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                          ? labels.errorCount(issueSummary?.errors ?? 0)
+                          : labels.warningCount(issueSummary?.warnings ?? 0)
                       }
                       title={
                         hasErrors
-                          ? `${issueSummary?.errors ?? 0} error(s)`
-                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                          ? labels.errorCount(issueSummary?.errors ?? 0)
+                          : labels.warningCount(issueSummary?.warnings ?? 0)
                       }
                       className={cx(!unstyled && 'kumi-canvas-node-issue-pill') || undefined}
                     >
@@ -1154,7 +1179,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                     <span
                       className={cx(!unstyled && 'kumi-canvas-container-subflow-dot') || undefined}
                     />
-                    <span>Sub-flow</span>
+                    <span>{labels.containerSubflow}</span>
                   </span>
                 )}
               </div>
@@ -1207,13 +1232,13 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                       data-severity={hasErrors ? 'error' : 'warning'}
                       aria-label={
                         hasErrors
-                          ? `${issueSummary?.errors ?? 0} error(s)`
-                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                          ? labels.errorCount(issueSummary?.errors ?? 0)
+                          : labels.warningCount(issueSummary?.warnings ?? 0)
                       }
                       title={
                         hasErrors
-                          ? `${issueSummary?.errors ?? 0} error(s)`
-                          : `${issueSummary?.warnings ?? 0} warning(s)`
+                          ? labels.errorCount(issueSummary?.errors ?? 0)
+                          : labels.warningCount(issueSummary?.warnings ?? 0)
                       }
                       className={cx(!unstyled && 'kumi-canvas-node-issue-pill') || undefined}
                     >
@@ -1290,59 +1315,53 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
 
               {!showSideHeaderPorts && (leftPorts.length > 0 || rightPorts.length > 0) ? (
                 <div className={cx(!unstyled && 'kumi-canvas-port-rows') || undefined}>
-                  {Array.from({ length: Math.max(leftPorts.length, rightPorts.length) }).map(
-                    (_, rowIdx) => {
-                      const leftEntry = leftPorts[rowIdx]
-                      const rightEntry = rightPorts[rowIdx]
-                      return (
-                        <div
-                          key={`port-row-${leftEntry ? `${leftEntry.kind}:${leftEntry.port.id}` : 'none'}-${rightEntry ? `${rightEntry.kind}:${rightEntry.port.id}` : 'none'}`}
-                          className={cx(!unstyled && 'kumi-canvas-port-row') || undefined}
-                        >
-                          <div className={cx(!unstyled && 'kumi-canvas-port-slot-in') || undefined}>
-                            {leftEntry ? (
-                              <>
-                                <span
-                                  className={
-                                    cx(!unstyled && 'kumi-canvas-port-anchor') || undefined
-                                  }
-                                  data-side="left"
-                                >
-                                  {renderPortButton(leftEntry.port, leftEntry.kind)}
-                                </span>
-                                <span
-                                  className={cx(!unstyled && 'kumi-canvas-port-label') || undefined}
-                                >
-                                  {leftEntry.port.label ?? leftEntry.port.id}
-                                </span>
-                              </>
-                            ) : null}
-                          </div>
-                          <div
-                            className={cx(!unstyled && 'kumi-canvas-port-slot-out') || undefined}
-                          >
-                            {rightEntry ? (
-                              <>
-                                <span
-                                  className={cx(!unstyled && 'kumi-canvas-port-label') || undefined}
-                                >
-                                  {rightEntry.port.label ?? rightEntry.port.id}
-                                </span>
-                                <span
-                                  className={
-                                    cx(!unstyled && 'kumi-canvas-port-anchor') || undefined
-                                  }
-                                  data-side="right"
-                                >
-                                  {renderPortButton(rightEntry.port, rightEntry.kind)}
-                                </span>
-                              </>
-                            ) : null}
-                          </div>
+                  {Array.from({
+                    length: Math.max(leftPorts.length, rightPorts.length)
+                  }).map((_, rowIdx) => {
+                    const leftEntry = leftPorts[rowIdx]
+                    const rightEntry = rightPorts[rowIdx]
+                    return (
+                      <div
+                        key={`port-row-${leftEntry ? `${leftEntry.kind}:${leftEntry.port.id}` : 'none'}-${rightEntry ? `${rightEntry.kind}:${rightEntry.port.id}` : 'none'}`}
+                        className={cx(!unstyled && 'kumi-canvas-port-row') || undefined}
+                      >
+                        <div className={cx(!unstyled && 'kumi-canvas-port-slot-in') || undefined}>
+                          {leftEntry ? (
+                            <>
+                              <span
+                                className={cx(!unstyled && 'kumi-canvas-port-anchor') || undefined}
+                                data-side="left"
+                              >
+                                {renderPortButton(leftEntry.port, leftEntry.kind)}
+                              </span>
+                              <span
+                                className={cx(!unstyled && 'kumi-canvas-port-label') || undefined}
+                              >
+                                {leftEntry.port.label ?? leftEntry.port.id}
+                              </span>
+                            </>
+                          ) : null}
                         </div>
-                      )
-                    }
-                  )}
+                        <div className={cx(!unstyled && 'kumi-canvas-port-slot-out') || undefined}>
+                          {rightEntry ? (
+                            <>
+                              <span
+                                className={cx(!unstyled && 'kumi-canvas-port-label') || undefined}
+                              >
+                                {rightEntry.port.label ?? rightEntry.port.id}
+                              </span>
+                              <span
+                                className={cx(!unstyled && 'kumi-canvas-port-anchor') || undefined}
+                                data-side="right"
+                              >
+                                {renderPortButton(rightEntry.port, rightEntry.kind)}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               ) : null}
 

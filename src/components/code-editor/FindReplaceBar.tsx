@@ -39,6 +39,7 @@ export interface FindReplaceBarProps {
   readonly unstyled: boolean
   readonly className?: string
   readonly labels: CodeEditorLabels
+  readonly barRef?: RefObject<HTMLDivElement | null>
   readonly findInputRef: RefObject<HTMLInputElement | null>
   readonly replaceInputRef: RefObject<HTMLInputElement | null>
   readonly onQueryChange: (value: string) => void
@@ -176,6 +177,7 @@ export function FindReplaceBar({
   unstyled,
   className,
   labels,
+  barRef,
   findInputRef,
   replaceInputRef,
   onQueryChange,
@@ -215,6 +217,7 @@ export function FindReplaceBar({
   }, [canReplace, replaceInputRef, showReplace])
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (disabled) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -243,6 +246,7 @@ export function FindReplaceBar({
   }
 
   const handleFindKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (disabled) return
     if (event.key === 'Enter') {
       event.preventDefault()
       if (event.shiftKey) {
@@ -254,6 +258,7 @@ export function FindReplaceBar({
   }
 
   const handleReplaceKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (disabled || readOnly) return
     if (event.key === 'Enter') {
       event.preventDefault()
       if (event.metaKey || event.ctrlKey) {
@@ -274,9 +279,11 @@ export function FindReplaceBar({
 
   return (
     <div
+      ref={barRef}
       role="region"
       aria-label={labels.findAndReplace}
       data-slot="find-bar"
+      data-disabled={disabled ? '' : undefined}
       className={cx(!unstyled && 'kumi-code-find-bar', className) || undefined}
       onKeyDown={handleContainerKeyDown}
     >
@@ -285,11 +292,16 @@ export function FindReplaceBar({
           <IconButtonAdapter
             label={labels.toggleReplace}
             aria-expanded={showReplace}
+            disabled={disabled}
             icon={
               showReplace ? (
                 <ChevronDown size={13} aria-hidden="true" />
               ) : (
-                <ChevronRight size={13} aria-hidden="true" />
+                <ChevronRight
+                  size={13}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-code-find-chevron-collapsed') || undefined}
+                />
               )
             }
             unstyled={unstyled}
@@ -306,6 +318,7 @@ export function FindReplaceBar({
             ref={findInputRef}
             type="text"
             value={query}
+            disabled={disabled}
             placeholder={labels.findPlaceholder}
             aria-label={labels.findPlaceholder}
             aria-invalid={invalidRegex || undefined}
@@ -321,6 +334,7 @@ export function FindReplaceBar({
               label={labels.matchCase}
               active={caseSensitive}
               aria-pressed={caseSensitive}
+              disabled={disabled}
               icon={<CaseSensitive size={13} aria-hidden="true" />}
               unstyled={unstyled}
               className={cx(!unstyled && 'kumi-code-find-toggle') || undefined}
@@ -330,6 +344,7 @@ export function FindReplaceBar({
               label={labels.useRegex}
               active={useRegex}
               aria-pressed={useRegex}
+              disabled={disabled}
               icon={<Regex size={13} aria-hidden="true" />}
               unstyled={unstyled}
               className={cx(!unstyled && 'kumi-code-find-toggle') || undefined}
@@ -351,7 +366,7 @@ export function FindReplaceBar({
         <div className={cx(!unstyled && 'kumi-code-find-actions') || undefined}>
           <IconButtonAdapter
             label={labels.previousMatch}
-            disabled={!hasMatches}
+            disabled={disabled || !hasMatches}
             icon={<ChevronUp size={13} aria-hidden="true" />}
             unstyled={unstyled}
             className={cx(!unstyled && 'kumi-code-find-btn') || undefined}
@@ -359,7 +374,7 @@ export function FindReplaceBar({
           />
           <IconButtonAdapter
             label={labels.nextMatch}
-            disabled={!hasMatches}
+            disabled={disabled || !hasMatches}
             icon={<ChevronDown size={13} aria-hidden="true" />}
             unstyled={unstyled}
             className={cx(!unstyled && 'kumi-code-find-btn') || undefined}
@@ -367,6 +382,7 @@ export function FindReplaceBar({
           />
           <IconButtonAdapter
             label={labels.closeFind}
+            disabled={disabled}
             icon={<X size={13} aria-hidden="true" />}
             unstyled={unstyled}
             className={cx(!unstyled && 'kumi-code-find-btn') || undefined}
@@ -390,6 +406,7 @@ export function FindReplaceBar({
               ref={replaceInputRef}
               type="text"
               value={replaceValue}
+              disabled={disabled}
               placeholder={labels.replacePlaceholder}
               aria-label={labels.replacePlaceholder}
               spellCheck={false}
@@ -403,7 +420,7 @@ export function FindReplaceBar({
           <div className={cx(!unstyled && 'kumi-code-find-actions') || undefined}>
             <IconButtonAdapter
               label={labels.replace}
-              disabled={!hasMatches}
+              disabled={disabled || !hasMatches}
               icon={<Replace size={13} aria-hidden="true" />}
               unstyled={unstyled}
               className={cx(!unstyled && 'kumi-code-find-btn') || undefined}
@@ -411,7 +428,7 @@ export function FindReplaceBar({
             />
             <IconButtonAdapter
               label={labels.replaceAll}
-              disabled={!hasMatches}
+              disabled={disabled || !hasMatches}
               icon={<ReplaceAll size={13} aria-hidden="true" />}
               unstyled={unstyled}
               className={cx(!unstyled && 'kumi-code-find-btn') || undefined}

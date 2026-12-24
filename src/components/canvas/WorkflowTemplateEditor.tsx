@@ -6,7 +6,6 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,8 +15,7 @@ import {
   type ReactNode,
   type Ref
 } from 'react'
-import { PopoverAdapter } from '../../adapters/Popover.js'
-import { PortalAdapter } from '../../adapters/Portal.js'
+import { PopoverAdapter, PortalAdapter, useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import {
@@ -54,6 +52,7 @@ export interface WorkflowTemplateEditorLabels {
   readonly scopeEnv: string
   readonly scopeConversation: string
   readonly scopeNode: string
+  readonly secretType: string
   readonly triggerHint: string
 }
 
@@ -68,6 +67,7 @@ export const DEFAULT_WORKFLOW_TEMPLATE_EDITOR_LABELS: WorkflowTemplateEditorLabe
   scopeEnv: 'ENV',
   scopeConversation: 'CONV',
   scopeNode: 'NODE',
+  secretType: 'secret',
   triggerHint: 'Variables'
 }
 
@@ -175,18 +175,33 @@ export function WorkflowTemplateEditor({
   const backdropRef = useRef<HTMLDivElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const popoverSearchRef = useRef<HTMLInputElement | null>(null)
+  const selectionRafRef = useRef<number | null>(null)
+  const isComposingRef = useRef(false)
   const lastSelectionRef = useRef<{ start: number; end: number }>({
     start: value.length,
     end: value.length
   })
 
   const [triggerMatch, setTriggerMatch] = useState<TriggerMatch | null>(null)
-  const [caretCoords, setCaretCoords] = useState<{ readonly left: number; readonly top: number }>({
+  const [caretCoords, setCaretCoords] = useState<{
+    readonly left: number
+    readonly top: number
+  }>({
     left: 12,
     top: 36
   })
   const [activeIndex, setActiveIndex] = useState(0)
   const [buttonPopoverOpen, setButtonPopoverOpen] = useState(false)
+
+  useEffect(
+    () => () => {
+      if (selectionRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(selectionRafRef.current)
+        selectionRafRef.current = null
+      }
+    },
+    []
+  )
 
   const emitValue = useCallback(
     (next: string) => {
@@ -201,11 +216,17 @@ export function WorkflowTemplateEditor({
   const variableEntryMap = useMemo(() => {
     const map = new Map<
       string,
-      { readonly definition: WorkflowVariableDefinition; readonly groupTitle: string }
+      {
+        readonly definition: WorkflowVariableDefinition
+        readonly groupTitle: string
+      }
     >()
     for (const group of variableGroups) {
       for (const variable of group.variables) {
-        map.set(variable.key, { definition: variable, groupTitle: group.title })
+        map.set(variable.key, {
+          definition: variable,
+          groupTitle: group.title
+        })
       }
     }
     return map
@@ -283,7 +304,11 @@ export function WorkflowTemplateEditor({
   const applySelectionAfterFrame = useCallback((cursor: number) => {
     lastSelectionRef.current = { start: cursor, end: cursor }
     if (typeof window === 'undefined') return
-    window.requestAnimationFrame(() => {
+    if (selectionRafRef.current !== null) {
+      window.cancelAnimationFrame(selectionRafRef.current)
+    }
+    selectionRafRef.current = window.requestAnimationFrame(() => {
+      selectionRafRef.current = null
       const ta = textareaRef.current
       if (!ta) return
       ta.focus()
@@ -405,12 +430,12 @@ export function WorkflowTemplateEditor({
   }, [triggerMatch, updateCaretPosition])
 
   // Re-measure actual rendered popover height/width so flipping above the caret is pixel-accurate.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!triggerMatch) return
     updateCaretPosition(triggerMatch.caret)
   }, [triggerMatch, flatTriggerOptions.length, updateCaretPosition])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!triggerMatch) return
     const listId = `${idPrefix}-ac-opt-${clampedTriggerIndex}`
     const el = popoverRef.current?.querySelector<HTMLElement>(`[id="${listId}"]`)
@@ -449,7 +474,7 @@ export function WorkflowTemplateEditor({
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing) return
+    if (isComposingRef.current || event.nativeEvent.isComposing) return
 
     // Keyboard navigation when caret-anchored variable picker is open.
     if (triggerMatch) {
@@ -588,6 +613,7 @@ export function WorkflowTemplateEditor({
   }
 
   const hasInvalid = invalid || unresolvedKeys.length > 0
+  const supportsAutocomplete = !disabled && !readOnly
   const hasVariableButton = showVariableButton && !disabled && !readOnly
   const effectiveShowSummary = showVariableSummary ?? multiline
   const effectivePlaceholder = placeholder ?? labels.placeholder
@@ -681,15 +707,23 @@ export function WorkflowTemplateEditor({
           disabled={disabled}
           readOnly={readOnly}
           placeholder={effectivePlaceholder}
+          role={supportsAutocomplete ? 'combobox' : undefined}
           aria-label={ariaLabel ?? labels.placeholder}
           aria-invalid={hasInvalid || undefined}
-          aria-expanded={triggerMatch ? true : undefined}
-          aria-controls={triggerMatch ? listboxId : undefined}
-          aria-activedescendant={activeDescendantId}
-          aria-autocomplete="list"
+          aria-haspopup={supportsAutocomplete ? 'listbox' : undefined}
+          aria-expanded={supportsAutocomplete ? Boolean(triggerMatch) : undefined}
+          aria-controls={supportsAutocomplete && triggerMatch ? listboxId : undefined}
+          aria-activedescendant={supportsAutocomplete ? activeDescendantId : undefined}
+          aria-autocomplete={supportsAutocomplete ? 'list' : undefined}
           spellCheck={false}
           data-slot="input"
           className={cx(!unstyled && 'kumi-wf-tpl-input', classNames?.input) || undefined}
+          onCompositionStart={() => {
+            isComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            isComposingRef.current = false
+          }}
           onChange={(event) =>
             handleChange(
               event.target.value,
@@ -759,7 +793,7 @@ export function WorkflowTemplateEditor({
         >
           {referencedVariables.map((item) => {
             const { definition: def, ownerLabel, firstStart, firstEnd } = item
-            const typeTag = def.secret ? 'secret' : def.type
+            const typeTag = def.secret ? labels.secretType : def.type
             const previewVal =
               def.value !== undefined && !def.secret
                 ? ` = ${formatVariablePreviewValue(def.value)}`
@@ -867,6 +901,7 @@ export function WorkflowTemplateEditor({
                   clampedTriggerIndex,
                   `${idPrefix}-ac-opt`,
                   renderScopeLabel,
+                  labels.secretType,
                   unstyled,
                   setActiveIndex,
                   (variableKey) =>
@@ -890,6 +925,7 @@ function renderVariableOptionGroups(
   activeIndex: number,
   optIdPrefix: string,
   renderScopeLabel: (scope: WorkflowVariableScope) => string,
+  secretTypeLabel: string,
   unstyled: boolean,
   onHoverIndex: (index: number) => void,
   onChoose: (key: string) => void
@@ -941,7 +977,7 @@ function renderVariableOptionGroups(
               {v.name}
             </span>
             <span className={cx(!unstyled && 'kumi-wf-var-option-type') || undefined}>
-              {v.secret ? 'secret' : v.type}
+              {v.secret ? secretTypeLabel : v.type}
             </span>
           </button>
         )
@@ -1110,6 +1146,7 @@ function measureTextareaCaretViewportPosition(
   mirror.style.left = '-9999px'
   mirror.style.whiteSpace = 'pre-wrap'
   mirror.style.wordWrap = 'break-word'
+  mirror.style.direction = style.direction
   for (const prop of copiedProps) {
     mirror.style[prop] = style[prop]
   }

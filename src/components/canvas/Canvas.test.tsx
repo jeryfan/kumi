@@ -87,7 +87,11 @@ describe('<Canvas />', () => {
         defaultEdges={DEMO_EDGES}
         fitViewOnMount={false}
         unstyled
-        classNames={{ root: 'custom-root', node: 'custom-node', controls: 'custom-controls' }}
+        classNames={{
+          root: 'custom-root',
+          node: 'custom-node',
+          controls: 'custom-controls'
+        }}
         labels={{ canvasRegion: 'My Flow', fitView: 'Center Graph' }}
       />
     )
@@ -166,7 +170,9 @@ describe('<Canvas />', () => {
     )
 
     // Collapse first node
-    const collapseButtons = screen.getAllByRole('button', { name: 'Collapse node' })
+    const collapseButtons = screen.getAllByRole('button', {
+      name: 'Collapse node'
+    })
     expect(collapseButtons.length).toBeGreaterThan(0)
     fireEvent.click(collapseButtons[0] as HTMLElement)
     expect(controller.getSnapshot().nodes[0]?.collapsed).toBe(true)
@@ -175,7 +181,9 @@ describe('<Canvas />', () => {
     act(() => {
       controller.selectEdges(['e1'])
     })
-    const deleteEdgeBtn = screen.getByRole('button', { name: 'Remove connection' })
+    const deleteEdgeBtn = screen.getByRole('button', {
+      name: 'Remove connection'
+    })
     fireEvent.click(deleteEdgeBtn)
     expect(controller.getSnapshot().edges).toHaveLength(0)
 
@@ -185,7 +193,9 @@ describe('<Canvas />', () => {
     expect(controller.getSnapshot().nodes).toHaveLength(2)
 
     // Toggle minimap off/on
-    const minimapToggle = screen.getByRole('button', { name: 'Toggle minimap' })
+    const minimapToggle = screen.getByRole('button', {
+      name: 'Toggle minimap'
+    })
     fireEvent.click(minimapToggle)
     expect(container.querySelector('[data-slot="minimap"]')).toBeNull()
     fireEvent.click(minimapToggle)
@@ -208,13 +218,30 @@ describe('<Canvas />', () => {
 
     const root = container.querySelector('[data-slot="root"]') as HTMLElement
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
+    const world = container.querySelector('[data-slot="world"]') as HTMLElement
     expect(root.getAttribute('dir')).toBe('rtl')
     expect(viewport.getAttribute('dir')).toBe('ltr')
+    expect(world.getAttribute('dir')).toBe('ltr')
 
     // Typing Delete inside an embedded node input must NOT delete nodes
     const input = screen.getByLabelText('edit-n1')
     fireEvent.keyDown(input, { key: 'Delete' })
     expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(2)
+  })
+
+  it('allows hosts to override Canvas root role and aria-roledescription via props and labels', () => {
+    const { container } = render(
+      <Canvas
+        defaultNodes={DEMO_NODES}
+        defaultEdges={DEMO_EDGES}
+        fitViewOnMount={false}
+        role="application"
+        labels={{ canvasRoleDescription: 'custom flow board' }}
+      />
+    )
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('role')).toBe('application')
+    expect(root?.getAttribute('aria-roledescription')).toBe('custom flow board')
   })
 
   it('does not infinite-loop in controlled declarative mode on add, collapse, or drag', () => {
@@ -246,7 +273,9 @@ describe('<Canvas />', () => {
     expect(onNodesChangeSpy).toHaveBeenCalledTimes(0)
 
     // Collapse first node in controlled mode -> exactly 1 state update, zero render loop
-    const collapseButtons = screen.getAllByRole('button', { name: 'Collapse node' })
+    const collapseButtons = screen.getAllByRole('button', {
+      name: 'Collapse node'
+    })
     fireEvent.click(collapseButtons[0] as HTMLElement)
     expect(onNodesChangeSpy).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-node-id="n1"]')?.hasAttribute('data-collapsed')).toBe(
@@ -256,7 +285,12 @@ describe('<Canvas />', () => {
     // Drag second node -> commits cleanly without feedback loop
     const node2 = container.querySelector('[data-node-id="n2"]') as HTMLElement
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    fireEvent.pointerDown(node2, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(node2, {
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100
+    })
     fireEvent.pointerMove(viewport, {
       pointerId: 1,
       pointerType: 'mouse',
@@ -302,7 +336,12 @@ describe('<Canvas />', () => {
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
 
     // PointerDown on embedded input selects the node and does NOT bubble to viewport clearSelection or drag
-    fireEvent.pointerDown(input, { button: 0, pointerId: 2, clientX: 50, clientY: 50 })
+    fireEvent.pointerDown(input, {
+      button: 0,
+      pointerId: 2,
+      clientX: 50,
+      clientY: 50
+    })
     expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1'])
     fireEvent.pointerMove(viewport, {
       pointerId: 2,
@@ -311,11 +350,19 @@ describe('<Canvas />', () => {
       clientX: 120,
       clientY: 90
     })
-    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 60, y: 100 })
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({
+      x: 60,
+      y: 100
+    })
 
     // PointerDown on an SVG child inside a button must NOT start dragging or clear selection
     const svgIcon = screen.getByTestId('icon-n2')
-    fireEvent.pointerDown(svgIcon, { button: 0, pointerId: 3, clientX: 50, clientY: 50 })
+    fireEvent.pointerDown(svgIcon, {
+      button: 0,
+      pointerId: 3,
+      clientX: 50,
+      clientY: 50
+    })
     expect(controller.getSnapshot().selectedNodeIds).toEqual(['n2'])
     fireEvent.pointerMove(viewport, {
       pointerId: 3,
@@ -324,7 +371,10 @@ describe('<Canvas />', () => {
       clientX: 150,
       clientY: 150
     })
-    expect(controller.getSnapshot().nodes[1]?.position).toEqual({ x: 400, y: 100 })
+    expect(controller.getSnapshot().nodes[1]?.position).toEqual({
+      x: 400,
+      y: 100
+    })
   })
 
   it('does not leak ArrowDown, Space, or Escape from an open menu into canvas shortcuts', () => {
@@ -354,7 +404,10 @@ describe('<Canvas />', () => {
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
 
     fireEvent.keyDown(menuItem, { key: 'ArrowDown' })
-    expect(controller.getSnapshot().nodes[0]?.position).toEqual({ x: 60, y: 100 })
+    expect(controller.getSnapshot().nodes[0]?.position).toEqual({
+      x: 60,
+      y: 100
+    })
 
     fireEvent.keyDown(menuItem, { code: 'Space', key: ' ' })
     expect(viewport.getAttribute('data-mode')).toBe('select')
@@ -390,7 +443,12 @@ describe('<Canvas />', () => {
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
     expect(outPort).not.toBeNull()
 
-    fireEvent.pointerDown(outPort, { button: 2, pointerId: 4, clientX: 80, clientY: 120 })
+    fireEvent.pointerDown(outPort, {
+      button: 2,
+      pointerId: 4,
+      clientX: 80,
+      clientY: 120
+    })
     expect(viewport.hasAttribute('data-wiring')).toBe(false)
     expect(container.querySelector('.kumi-canvas-draft-wire')).toBeNull()
   })
@@ -468,7 +526,12 @@ describe('<Canvas />', () => {
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
 
     // 1. With onDropConnectNew callback provided: fires callback with source metadata and drop coordinates.
-    fireEvent.pointerDown(outPort, { button: 0, pointerId: 11, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(outPort, {
+      button: 0,
+      pointerId: 11,
+      clientX: 100,
+      clientY: 100
+    })
     fireEvent.pointerMove(viewport, {
       pointerId: 11,
       pointerType: 'mouse',
@@ -476,7 +539,12 @@ describe('<Canvas />', () => {
       clientX: 280,
       clientY: 220
     })
-    fireEvent.pointerUp(viewport, { button: 0, pointerId: 11, clientX: 280, clientY: 220 })
+    fireEvent.pointerUp(viewport, {
+      button: 0,
+      pointerId: 11,
+      clientX: 280,
+      clientY: 220
+    })
     expect(onDropConnectNew).toHaveBeenCalledTimes(1)
     expect(onDropConnectNew.mock.calls[0]?.[0]).toMatchObject({
       fromNodeId: 'n1',
@@ -500,7 +568,12 @@ describe('<Canvas />', () => {
         ]}
       />
     )
-    fireEvent.pointerDown(outPort, { button: 0, pointerId: 12, clientX: 100, clientY: 100 })
+    fireEvent.pointerDown(outPort, {
+      button: 0,
+      pointerId: 12,
+      clientX: 100,
+      clientY: 100
+    })
     fireEvent.pointerMove(viewport, {
       pointerId: 12,
       pointerType: 'mouse',
@@ -508,7 +581,12 @@ describe('<Canvas />', () => {
       clientX: 300,
       clientY: 240
     })
-    fireEvent.pointerUp(viewport, { button: 0, pointerId: 12, clientX: 300, clientY: 240 })
+    fireEvent.pointerUp(viewport, {
+      button: 0,
+      pointerId: 12,
+      clientX: 300,
+      clientY: 240
+    })
 
     const option = screen.getByRole('option', { name: /LLM Step/i })
     fireEvent.click(option)
@@ -639,8 +717,20 @@ describe('<Canvas />', () => {
         }
       ],
       initialEdges: [
-        { id: 'e-in', source: 'free-node', sourcePort: 'out', target: 'iter-1', targetPort: 'in' },
-        { id: 'e-sub', source: 'child-a', sourcePort: 'out', target: 'child-b', targetPort: 'in' }
+        {
+          id: 'e-in',
+          source: 'free-node',
+          sourcePort: 'out',
+          target: 'iter-1',
+          targetPort: 'in'
+        },
+        {
+          id: 'e-sub',
+          source: 'child-a',
+          sourcePort: 'out',
+          target: 'child-b',
+          targetPort: 'in'
+        }
       ],
       initialViewport: { x: 0, y: 0, zoom: 1 }
     })
@@ -685,7 +775,12 @@ describe('<Canvas />', () => {
     // Dragging free-node into expanded iter-1 marks drop-target="true" and reparents atomically on pointerUp.
     const freeNodeEl = container.querySelector('[data-node-id="free-node"]') as HTMLElement
     const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    fireEvent.pointerDown(freeNodeEl, { button: 0, pointerId: 21, clientX: 100, clientY: 180 })
+    fireEvent.pointerDown(freeNodeEl, {
+      button: 0,
+      pointerId: 21,
+      clientX: 100,
+      clientY: 180
+    })
     fireEvent.pointerMove(viewport, {
       pointerId: 21,
       pointerType: 'mouse',
@@ -695,7 +790,12 @@ describe('<Canvas />', () => {
     })
     const containerEl = container.querySelector('[data-node-id="iter-1"]') as HTMLElement
     expect(containerEl.getAttribute('data-drop-target')).toBe('true')
-    fireEvent.pointerUp(viewport, { button: 0, pointerId: 21, clientX: 460, clientY: 220 })
+    fireEvent.pointerUp(viewport, {
+      button: 0,
+      pointerId: 21,
+      clientX: 460,
+      clientY: 220
+    })
     expect(containerEl.hasAttribute('data-drop-target')).toBe(false)
     expect(controller.getSnapshot().nodes.find((n) => n.id === 'free-node')?.parentId).toBe(
       'iter-1'
@@ -704,7 +804,12 @@ describe('<Canvas />', () => {
     // Shift-dragging a child outside its parent container bounds detaches without stretching parent.
     const widthBeforeDetach = controller.getSnapshot().nodes.find((n) => n.id === 'iter-1')?.width
     const childBEl = container.querySelector('[data-node-id="child-b"]') as HTMLElement
-    fireEvent.pointerDown(childBEl, { button: 0, pointerId: 22, clientX: 600, clientY: 180 })
+    fireEvent.pointerDown(childBEl, {
+      button: 0,
+      pointerId: 22,
+      clientX: 600,
+      clientY: 180
+    })
     fireEvent.pointerMove(viewport, {
       pointerId: 22,
       pointerType: 'mouse',

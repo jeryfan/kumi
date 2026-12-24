@@ -29,8 +29,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { SelectAdapter } from '../../adapters/Select.js'
-import { SwitchAdapter } from '../../adapters/Switch.js'
+import { copyTextToClipboard, SelectAdapter, SwitchAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import type { CanvasNodeStatus } from './types.js'
@@ -109,6 +108,7 @@ export function WorkflowRunPanel({
     readonly map: Readonly<Record<string, boolean>>
   }>({ runId: run?.id ?? null, map: {} })
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
   const tabRefs = useRef<Record<WorkflowRunTab, HTMLButtonElement | null>>({
     input: null,
@@ -117,14 +117,15 @@ export function WorkflowRunPanel({
     tracing: null
   })
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
       }
-    },
-    []
-  )
+    }
+  }, [])
 
   // Clear local raw text drafts only when field definitions change or controlled inputs diverge externally.
   const fieldSignature = useMemo(
@@ -286,19 +287,17 @@ export function WorkflowRunPanel({
   ])
 
   const handleCopy = useCallback((id: string, text: string) => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).catch(() => {
-        // Why: Clipboard permission may be unavailable in non-secure origins or jsdom.
-      })
-    }
-    setCopiedId(id)
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = null
-      setCopiedId(null)
-    }, 1500)
+    void copyTextToClipboard(text).then((copied) => {
+      if (!copied || !isMountedRef.current) return
+      setCopiedId(id)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        setCopiedId(null)
+      }, 1500)
+    })
   }, [])
 
   const handleTabKeyDown = useCallback(
@@ -701,7 +700,10 @@ export function WorkflowRunPanel({
                         onChange={(event) => {
                           const nextRaw = event.target.value
                           if (fieldType === 'json') {
-                            setJsonDrafts((prev) => ({ ...prev, [field.name]: nextRaw }))
+                            setJsonDrafts((prev) => ({
+                              ...prev,
+                              [field.name]: nextRaw
+                            }))
                             if (nextRaw.trim() === '') {
                               updateInput(field.name, undefined)
                               return
@@ -752,7 +754,10 @@ export function WorkflowRunPanel({
                         onChange={(event) => {
                           const nextRaw = event.target.value
                           if (fieldType === 'number') {
-                            setNumberDrafts((prev) => ({ ...prev, [field.name]: nextRaw }))
+                            setNumberDrafts((prev) => ({
+                              ...prev,
+                              [field.name]: nextRaw
+                            }))
                             const trimmed = nextRaw.trim()
                             if (trimmed === '') {
                               updateInput(field.name, undefined)
@@ -1043,10 +1048,26 @@ export function WorkflowRunPanel({
                 >
                   {(
                     [
-                      { id: 'all', label: labels.filterAll, count: stepCounts.total },
-                      { id: 'failed', label: labels.filterFailed, count: stepCounts.error },
-                      { id: 'running', label: labels.filterRunning, count: stepCounts.running },
-                      { id: 'success', label: labels.filterSuccess, count: stepCounts.success }
+                      {
+                        id: 'all',
+                        label: labels.filterAll,
+                        count: stepCounts.total
+                      },
+                      {
+                        id: 'failed',
+                        label: labels.filterFailed,
+                        count: stepCounts.error
+                      },
+                      {
+                        id: 'running',
+                        label: labels.filterRunning,
+                        count: stepCounts.running
+                      },
+                      {
+                        id: 'success',
+                        label: labels.filterSuccess,
+                        count: stepCounts.success
+                      }
                     ] as const
                   ).map((item) => {
                     const active = traceFilter === item.id
@@ -1091,7 +1112,9 @@ export function WorkflowRunPanel({
                     let stepStyle: CSSProperties | undefined
                     if (depth > 0) {
                       // Why: Custom CSS variable passes container nesting depth cleanly for step tree indentation.
-                      stepStyle = { '--_kumi-step-depth': depth } as CSSProperties
+                      stepStyle = {
+                        '--_kumi-step-depth': depth
+                      } as CSSProperties
                     }
                     return (
                       <div
@@ -1278,7 +1301,10 @@ function buildOrderedTraceRows(steps: readonly WorkflowRunStep[]): readonly Trac
     }
   }
 
-  const ordered: Array<{ readonly step: WorkflowRunStep; readonly depth: number }> = []
+  const ordered: Array<{
+    readonly step: WorkflowRunStep
+    readonly depth: number
+  }> = []
   const visited = new Set<string>()
   const visit = (step: WorkflowRunStep, depth: number): void => {
     if (visited.has(step.id)) return

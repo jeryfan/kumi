@@ -16,7 +16,6 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,9 +26,14 @@ import {
   type SyntheticEvent,
   type WheelEvent
 } from 'react'
-import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
+import {
+  copyTextToClipboard,
+  IconButtonAdapter,
+  TooltipAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx, mergeRefs } from '../../utils/index.js'
+import { clamp, cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   FindReplaceBar,
   findCodeMatches,
@@ -81,8 +85,6 @@ interface HighlightSegment {
   readonly diagnosticSeverity: CodeEditorDiagnosticSeverity | null
 }
 
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
-
 const AUTO_CLOSE_PAIRS: Readonly<Record<string, string>> = {
   '(': ')',
   '[': ']',
@@ -109,6 +111,9 @@ const SEVERITY_PRIORITY: Readonly<Record<CodeEditorDiagnosticSeverity, number>> 
 
 const DEFAULT_LINE_HEIGHT_PX = 20
 const COMPACT_LINE_HEIGHT_PX = 18
+const FIND_BAR_TOP_INSET_PX = 8
+const DEFAULT_FIND_CLEARANCE_PX = 48
+const DEFAULT_REPLACE_CLEARANCE_PX = 80
 const EMPTY_SEARCH_RESULT: CodeSearchResult = { matches: [], invalidRegex: false }
 
 export function CodeEditor(props: CodeEditorProps): ReactNode {
@@ -134,6 +139,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     maxHeight,
     onSave,
     onFormat,
+    onFormatError,
     onCursorChange,
     ariaLabel,
     textareaId,
@@ -152,8 +158,9 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const density = densityProp ?? kumi.density
   const explicitDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : undefined
   const stampedDir = explicitDir ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
+  const isRtl = stampedDir === 'rtl'
   const generatedId = useId()
-  const resolvedTextareaId = textareaId ?? `kumi-code-${generatedId.replaceAll(':', '')}`
+  const resolvedTextareaId = textareaId ?? sanitizeDomId('kumi-code', generatedId)
 
   const labels = useMemo<CodeEditorLabels>(
     () => ({
@@ -187,6 +194,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [useRegex, setUseRegex] = useState(false)
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
+  const [findBarHeight, setFindBarHeight] = useState(0)
 
   // Caret & selection tracking
   const [caret, setCaret] = useState<CaretState>({
@@ -203,12 +211,16 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const highlightRef = useRef<HTMLPreElement | null>(null)
   const gutterRef = useRef<HTMLDivElement | null>(null)
+  const findBarRef = useRef<HTMLDivElement | null>(null)
   const findInputRef = useRef<HTMLInputElement | null>(null)
   const replaceInputRef = useRef<HTMLInputElement | null>(null)
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
   const isComposingRef = useRef(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
+  const editVersionRef = useRef(0)
+  const lastSyncedValueRef = useRef(value)
+  const formatRunSeqRef = useRef(0)
   const findFocusSeqRef = useRef(0)
   const handledFindFocusTickRef = useRef(0)
   const lastReportedCursorRef = useRef<{ line: number; column: number }>({ line: 1, column: 1 })
@@ -217,6 +229,11 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     warning: -1,
     info: -1
   })
+
+  if (lastSyncedValueRef.current !== value) {
+    lastSyncedValueRef.current = value
+    editVersionRef.current += 1
+  }
 
   const mergedRootRef = useMemo(() => mergeRefs<HTMLDivElement>(rootRef, ref), [ref])
 
@@ -236,7 +253,10 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const lineCount = tokenizedLines.length
   const gutterDigits = Math.max(2, String(lineCount).length)
 
-  const diagnosticIndex = useMemo(() => buildDiagnosticIndex(diagnostics), [diagnostics])
+  const diagnosticIndex = useMemo(
+    () => buildDiagnosticIndex(diagnostics, lineCount),
+    [diagnostics, lineCount]
+  )
 
   const findResult = useMemo<CodeSearchResult>(
     () =>
@@ -283,6 +303,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
   const commitValue = useCallback(
     (nextValue: string, nextSelection?: PendingSelection): void => {
+      editVersionRef.current += 1
+      lastSyncedValueRef.current = nextValue
       if (nextSelection) {
         pendingSelectionRef.current = nextSelection
         setSelectionTick((tick) => tick + 1)
@@ -344,6 +366,29 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       observer.disconnect()
     }
   }, [syncScrollPositions])
+
+  // Measure the open Find & Replace bar height so top padding clears Lines 1-2 even when narrow rows wrap.
+  useEffect(() => {
+    if (!findOpen) {
+      setFindBarHeight(0)
+      return
+    }
+    const bar = findBarRef.current
+    if (!bar) return
+    const measure = (): void => {
+      const measured = Math.ceil(bar.offsetHeight || bar.getBoundingClientRect().height)
+      setFindBarHeight((prev) => (prev === measured ? prev : measured))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+    }
+  }, [disabled, findOpen, readOnly, showReplace])
 
   // Keep gutter row heights synchronized with wrapped highlight lines when wordWrap is enabled.
   useEffect(() => {
@@ -445,7 +490,18 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
         }
       }
 
-      const targetTop = Math.max(0, Math.round(targetLineTop - textarea.clientHeight / 3))
+      const activeFindClearance = findOpen
+        ? findBarHeight > 0
+          ? findBarHeight + FIND_BAR_TOP_INSET_PX
+          : showReplace && !readOnly && !disabled
+            ? DEFAULT_REPLACE_CLEARANCE_PX
+            : DEFAULT_FIND_CLEARANCE_PX
+        : 0
+      const scrollLead =
+        textarea.clientHeight > 0
+          ? Math.max(textarea.clientHeight / 3, activeFindClearance + 12)
+          : 0
+      const targetTop = Math.max(0, Math.round(targetLineTop - scrollLead))
       textarea.scrollTop = targetTop
 
       // 2. Horizontal scroll target when unwrapped
@@ -479,9 +535,14 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     },
     [
       density,
+      disabled,
+      findBarHeight,
+      findOpen,
       lineCount,
       lineOffsets,
+      readOnly,
       safeTabSize,
+      showReplace,
       syncScrollPositions,
       value,
       wordWrap,
@@ -682,8 +743,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
   const handleCopy = useCallback((): void => {
     if (disabled) return
-    const finishCopied = (): void => {
-      if (!mountedRef.current) return
+    void copyTextToClipboard(value).then((ok) => {
+      if (!ok || !mountedRef.current) return
       setCopied(true)
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current)
@@ -693,47 +754,62 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
           setCopied(false)
         }
       }, 1800)
-    }
-
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(value)
-        .then(finishCopied)
-        .catch(() => {
-          // Why: clipboard API may reject in sandboxed/headless contexts without user permission; avoid unhandled promise rejection.
-        })
-      return
-    }
-    finishCopied()
+    })
   }, [disabled, value])
 
   const handleFormat = useCallback((): void => {
     if (!onFormat || readOnly || disabled || isFormatting) return
-    const result = onFormat(value)
+    let result: string | void | Promise<string | void>
+    try {
+      result = onFormat(value)
+    } catch (error) {
+      // Why: synchronous host formatter failures should surface via onFormatError without crashing the editor UI.
+      onFormatError?.(error)
+      return
+    }
     if (typeof result === 'string') {
       commitValue(result)
       return
     }
     if (isPromiseLike(result)) {
+      const startVersion = editVersionRef.current
+      const startValue = value
+      const runId = (formatRunSeqRef.current += 1)
       setIsFormatting(true)
       void Promise.resolve(result)
-        .then((formatted) => {
-          if (mountedRef.current && typeof formatted === 'string') {
-            commitValue(formatted)
+        .then(
+          (formatted) => {
+            if (
+              !mountedRef.current ||
+              runId !== formatRunSeqRef.current ||
+              editVersionRef.current !== startVersion ||
+              lastSyncedValueRef.current !== startValue
+            ) {
+              return
+            }
+            if (typeof formatted === 'string') {
+              commitValue(formatted)
+            }
+          },
+          (error: unknown) => {
+            if (!mountedRef.current) return
+            onFormatError?.(error)
           }
-        })
+        )
         .finally(() => {
-          if (mountedRef.current) {
+          if (mountedRef.current && runId === formatRunSeqRef.current) {
             setIsFormatting(false)
           }
         })
     }
-  }, [commitValue, disabled, isFormatting, onFormat, readOnly, value])
+  }, [commitValue, disabled, isFormatting, onFormat, onFormatError, readOnly, value])
 
   const handleTextareaChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     if (readOnly || disabled) return
     const target = event.target
     const nextValue = target.value.replace(/\r\n?/g, '\n')
+    editVersionRef.current += 1
+    lastSyncedValueRef.current = nextValue
     if (controlledValue === undefined) {
       setUncontrolledValue(nextValue)
     }
@@ -911,13 +987,23 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     return vars
   }, [gutterDigits, safeTabSize, style])
 
-  const bodyCssStyle = useMemo<CSSProperties | undefined>(() => {
-    if (minHeight === undefined && maxHeight === undefined) return undefined
+  const findBarMode = findOpen
+    ? showReplace && !readOnly && !disabled
+      ? 'replace'
+      : 'find'
+    : undefined
+
+  const bodyCssStyle = useMemo<CodeEditorCssStyle | undefined>(() => {
+    const hasMeasuredOffset = !unstyled && findOpen && findBarHeight > 0
+    if (minHeight === undefined && maxHeight === undefined && !hasMeasuredOffset) return undefined
     return {
       minHeight: typeof minHeight === 'number' ? `${minHeight}px` : minHeight,
-      maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight
+      maxHeight: typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight,
+      ...(hasMeasuredOffset
+        ? { '--_kumi-code-find-offset': `${findBarHeight + FIND_BAR_TOP_INSET_PX}px` }
+        : {})
     }
-  }, [maxHeight, minHeight])
+  }, [findBarHeight, findOpen, maxHeight, minHeight, unstyled])
 
   const activeMatches = findOpen && !findResult.invalidRegex ? findResult.matches : []
 
@@ -933,7 +1019,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       style={rootCssStyle}
       data-slot="root"
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={density}
+      data-kumi-density={unstyled ? undefined : density}
       data-language={normalizedLanguage}
       data-readonly={readOnly ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
@@ -1037,6 +1123,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
       <div
         data-slot="body"
+        data-find-open={findBarMode}
         style={bodyCssStyle}
         className={cx(!unstyled && 'kumi-code-body', classNames?.body) || undefined}
       >
@@ -1055,6 +1142,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
             unstyled={unstyled}
             className={classNames?.findBar}
             labels={labels}
+            barRef={findBarRef}
             findInputRef={findInputRef}
             replaceInputRef={replaceInputRef}
             onQueryChange={(nextQuery) => {
@@ -1088,7 +1176,6 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
         {lineNumbers ? (
           <div
             ref={gutterRef}
-            aria-hidden="true"
             data-slot="gutter"
             className={cx(!unstyled && 'kumi-code-gutter', classNames?.gutter) || undefined}
             onWheel={handleGutterWheel}
@@ -1099,6 +1186,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
                 const isActive = lineNum === caret.line
                 const lineDiags = diagnosticIndex.byLine.get(lineNum)
                 const topDiag = lineDiags?.[0]
+                const startingDiags = lineDiags?.filter((item) => Math.floor(item.line) === lineNum)
+                const markerDiag = startingDiags?.[0]
                 const measuredHeight = wrappedLineHeights?.[lineIdx]
                 return (
                   <div
@@ -1112,36 +1201,48 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
                     }
                     className={cx(!unstyled && 'kumi-code-gutter-row') || undefined}
                   >
-                    {topDiag ? (
+                    {markerDiag && startingDiags ? (
                       <TooltipAdapter
-                        label={lineDiags.map((item) => item.message).join(' • ')}
-                        side="right"
+                        label={startingDiags.map((item) => item.message).join(' • ')}
+                        side={isRtl ? 'left' : 'inline-end'}
+                        disabled={disabled}
                         unstyled={unstyled}
                       >
                         <button
                           type="button"
-                          tabIndex={-1}
+                          disabled={disabled}
                           aria-label={labels.diagnosticSummary(
                             lineNum,
-                            topDiag.severity,
-                            topDiag.message
+                            markerDiag.severity,
+                            markerDiag.message
                           )}
-                          data-severity={topDiag.severity}
+                          data-severity={markerDiag.severity}
                           className={cx(!unstyled && 'kumi-code-diag-marker') || undefined}
                           onMouseDown={(event) => {
                             event.preventDefault()
                           }}
                           onClick={() => {
-                            jumpToDiagnosticLine(lineNum, topDiag.column ?? 1)
+                            if (!disabled) {
+                              jumpToDiagnosticLine(lineNum, markerDiag.column ?? 1)
+                            }
                           }}
                         >
-                          <span className={cx(!unstyled && 'kumi-code-diag-dot') || undefined} />
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-code-diag-dot') || undefined}
+                          />
                         </button>
                       </TooltipAdapter>
                     ) : (
-                      <span className={cx(!unstyled && 'kumi-code-diag-spacer') || undefined} />
+                      <span
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-code-diag-spacer') || undefined}
+                      />
                     )}
-                    <span className={cx(!unstyled && 'kumi-code-line-num') || undefined}>
+                    <span
+                      aria-hidden="true"
+                      className={cx(!unstyled && 'kumi-code-line-num') || undefined}
+                    >
                       {lineNum}
                     </span>
                   </div>
@@ -1153,10 +1254,12 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
         <div
           data-slot="editor"
+          dir="ltr"
           className={cx(!unstyled && 'kumi-code-stage', classNames?.editor) || undefined}
         >
           <pre
             ref={highlightRef}
+            dir="ltr"
             aria-hidden="true"
             data-slot="highlight"
             className={cx(!unstyled && 'kumi-code-highlight', classNames?.highlight) || undefined}
@@ -1170,6 +1273,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
                 const isActive = lineNum === caret.line
                 const segments = buildLineSegments(
                   tokens,
+                  lineNum,
                   lineStartOffset,
                   activeMatches,
                   clampedMatchIndex,
@@ -1228,6 +1332,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
           <textarea
             ref={textareaRef}
             id={resolvedTextareaId}
+            dir="ltr"
             value={value}
             readOnly={readOnly}
             disabled={disabled}
@@ -1281,9 +1386,11 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
             {renderSeverityIcon(primaryActiveDiagnostic.severity)}
           </span>
           <span className={cx(!unstyled && 'kumi-code-diagnostic-loc') || undefined}>
-            {primaryActiveDiagnostic.column
-              ? `Ln ${primaryActiveDiagnostic.line}:${primaryActiveDiagnostic.column}`
-              : `Ln ${primaryActiveDiagnostic.line}`}
+            {labels.diagnosticLocation(
+              primaryActiveDiagnostic.line,
+              primaryActiveDiagnostic.column,
+              primaryActiveDiagnostic.endLine
+            )}
           </span>
           {primaryActiveDiagnostic.source ? (
             <span className={cx(!unstyled && 'kumi-code-diagnostic-source') || undefined}>
@@ -1303,7 +1410,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
       {statusBar ? (
         <div
-          role="status"
+          role="group"
           aria-label={labels.statusBarLabel}
           data-slot="status-bar"
           className={cx(!unstyled && 'kumi-code-status-bar', classNames?.statusBar) || undefined}
@@ -1473,7 +1580,10 @@ interface DiagnosticIndex {
   readonly counts: Readonly<Record<CodeEditorDiagnosticSeverity, number>>
 }
 
-function buildDiagnosticIndex(diagnostics?: readonly CodeEditorDiagnostic[]): DiagnosticIndex {
+function buildDiagnosticIndex(
+  diagnostics: readonly CodeEditorDiagnostic[] | undefined,
+  lineCount: number
+): DiagnosticIndex {
   const byLine = new Map<number, CodeEditorDiagnostic[]>()
   const bySeverity: Record<CodeEditorDiagnosticSeverity, CodeEditorDiagnostic[]> = {
     error: [],
@@ -1482,14 +1592,24 @@ function buildDiagnosticIndex(diagnostics?: readonly CodeEditorDiagnostic[]): Di
   }
 
   if (diagnostics) {
+    const maxLine = Math.max(1, lineCount)
     for (const diag of diagnostics) {
       if (diag.line < 1) continue
       bySeverity[diag.severity].push(diag)
-      const existing = byLine.get(diag.line)
-      if (existing) {
-        existing.push(diag)
-      } else {
-        byLine.set(diag.line, [diag])
+      const startLine = Math.floor(diag.line)
+      const rawEndLine = diag.endLine !== undefined ? Math.floor(diag.endLine) : startLine
+      const endLine = clamp(
+        Math.max(startLine, rawEndLine),
+        startLine,
+        Math.max(startLine, maxLine)
+      )
+      for (let ln = startLine; ln <= endLine; ln += 1) {
+        const existing = byLine.get(ln)
+        if (existing) {
+          existing.push(diag)
+        } else {
+          byLine.set(ln, [diag])
+        }
       }
     }
     for (const items of byLine.values()) {
@@ -1510,6 +1630,7 @@ function buildDiagnosticIndex(diagnostics?: readonly CodeEditorDiagnostic[]): Di
 
 function buildLineSegments(
   tokens: readonly CodeToken[],
+  lineNum: number,
   lineStartOffset: number,
   matches: readonly CodeSearchMatch[],
   activeMatchIndex: number,
@@ -1534,22 +1655,43 @@ function buildLineSegments(
     })
   }
 
-  // Collect diagnostic squiggle ranges (0-based line column offsets)
+  // Collect diagnostic squiggle ranges (0-based line column offsets), supporting multi-line endLine spans
   const diagRanges: Array<{ start: number; end: number; severity: CodeEditorDiagnosticSeverity }> =
     []
   if (lineDiagnostics && lineDiagnostics.length > 0 && lineText.length > 0) {
     const leadingWs = lineText.match(/^[ \t]*/)?.[0]?.length ?? 0
+    const contentStart = leadingWs < lineText.length ? leadingWs : 0
     for (const diag of lineDiagnostics) {
-      if (diag.column !== undefined) {
-        const startCol = clamp(diag.column - 1, 0, Math.max(0, lineText.length - 1))
+      const startLine = Math.floor(diag.line)
+      const endLine =
+        diag.endLine !== undefined ? Math.max(startLine, Math.floor(diag.endLine)) : startLine
+
+      if (startLine === endLine) {
+        if (diag.column !== undefined) {
+          const startCol = clamp(diag.column - 1, 0, Math.max(0, lineText.length - 1))
+          const endCol =
+            diag.endColumn !== undefined
+              ? clamp(diag.endColumn - 1, startCol + 1, lineText.length)
+              : lineText.length
+          diagRanges.push({ start: startCol, end: endCol, severity: diag.severity })
+        } else {
+          diagRanges.push({ start: contentStart, end: lineText.length, severity: diag.severity })
+        }
+      } else if (lineNum === startLine) {
+        const startCol =
+          diag.column !== undefined
+            ? clamp(diag.column - 1, 0, Math.max(0, lineText.length - 1))
+            : contentStart
+        diagRanges.push({ start: startCol, end: lineText.length, severity: diag.severity })
+      } else if (lineNum === endLine) {
         const endCol =
           diag.endColumn !== undefined
-            ? clamp(diag.endColumn - 1, startCol + 1, lineText.length)
+            ? clamp(diag.endColumn - 1, 1, lineText.length)
             : lineText.length
+        const startCol = leadingWs < endCol ? leadingWs : 0
         diagRanges.push({ start: startCol, end: endCol, severity: diag.severity })
       } else {
-        const startCol = leadingWs < lineText.length ? leadingWs : 0
-        diagRanges.push({ start: startCol, end: lineText.length, severity: diag.severity })
+        diagRanges.push({ start: contentStart, end: lineText.length, severity: diag.severity })
       }
     }
   }
