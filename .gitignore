@@ -6,3 +6,9 @@ coverage/
 *.tsbuildinfo
 *.tgz
 .DS_Store
+.env*
+backend/vendor/
+backend/static/
+backend/firebase-applet-config.json
+**/__pycache__/
+*.pyc

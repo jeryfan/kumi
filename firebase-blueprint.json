@@ -1,0 +1,311 @@
+{
+  "entities": {
+    "Workflow": {
+      "title": "Workflow",
+      "description": "Visual AI workflow graph with nodes, edges, environment/conversation variables, version snapshots, and execution history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workflow owner",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Workflow display name",
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Workflow summary",
+          "maxLength": 500
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Serialized workflow nodes"
+        },
+        "edges": {
+          "type": "array",
+          "description": "Serialized workflow edges"
+        },
+        "envVars": {
+          "type": "array",
+          "description": "Workflow environment variables"
+        },
+        "convVars": {
+          "type": "array",
+          "description": "Workflow conversation variables"
+        },
+        "versions": {
+          "type": "array",
+          "description": "Published version snapshots"
+        },
+        "runs": {
+          "type": "array",
+          "description": "Recent execution run records"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 last update timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "name", "nodes", "edges", "updatedAt"]
+    },
+    "WorkTask": {
+      "title": "WorkTask",
+      "description": "Work Studio project issue rendered across Kanban Board and Data Grid views.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the task owner",
+          "maxLength": 128
+        },
+        "identifier": {
+          "type": "string",
+          "description": "Short issue key such as WORK-101",
+          "maxLength": 32,
+          "pattern": "^[A-Z]+-[0-9]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Issue title",
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed task specification",
+          "maxLength": 4000
+        },
+        "status": {
+          "type": "string",
+          "description": "Column status: backlog, todo, in-progress, review, done",
+          "maxLength": 32
+        },
+        "priority": {
+          "type": "string",
+          "description": "Priority: urgent, high, medium, low",
+          "maxLength": 16
+        },
+        "assignee": {
+          "type": "string",
+          "description": "Assigned teammate name",
+          "maxLength": 80
+        },
+        "sprint": {
+          "type": "string",
+          "description": "Sprint identifier",
+          "maxLength": 64
+        },
+        "estimate": {
+          "type": "number",
+          "description": "Story point estimate"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Issue category labels"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "identifier", "title", "status", "priority", "updatedAt"]
+    },
+    "CodeFile": {
+      "title": "CodeFile",
+      "description": "Editable cloud repository file in Code Studio.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the repository owner",
+          "maxLength": 128
+        },
+        "path": {
+          "type": "string",
+          "description": "POSIX-style relative file path",
+          "maxLength": 240
+        },
+        "name": {
+          "type": "string",
+          "description": "File basename",
+          "maxLength": 120
+        },
+        "language": {
+          "type": "string",
+          "description": "File extension or language tag",
+          "maxLength": 32
+        },
+        "content": {
+          "type": "string",
+          "description": "UTF-8 file contents",
+          "maxLength": 200000
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "path", "name", "language", "content", "updatedAt"]
+    },
+    "AiSession": {
+      "title": "AiSession",
+      "description": "Personal AI Workspace conversation session with messages, tool approvals, and execution traces.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Session display title",
+          "maxLength": 160
+        },
+        "model": {
+          "type": "string",
+          "description": "Selected model identifier",
+          "maxLength": 80
+        },
+        "messages": {
+          "type": "array",
+          "description": "Conversation turns including reasoning, tool calls, and citations"
+        },
+        "traces": {
+          "type": "array",
+          "description": "Hierarchical execution spans for TraceViewer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "title", "model", "messages", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Team Chat message in a channel with thread replies and optional shared attachment.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message author",
+          "maxLength": 128
+        },
+        "channelId": {
+          "type": "string",
+          "description": "Target channel identifier",
+          "maxLength": 64
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of author",
+          "maxLength": 80
+        },
+        "authorInitials": {
+          "type": "string",
+          "description": "Short initials for avatar",
+          "maxLength": 4
+        },
+        "body": {
+          "type": "string",
+          "description": "Message body text",
+          "maxLength": 4000
+        },
+        "attachmentId": {
+          "type": "string",
+          "description": "Optional workspace attachment identifier",
+          "maxLength": 120
+        },
+        "replies": {
+          "type": "array",
+          "description": "Thread replies"
+        },
+        "reactions": {
+          "type": "array",
+          "description": "Emoji reaction counts"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "channelId", "authorName", "body", "createdAt"]
+    },
+    "WikiPage": {
+      "title": "WikiPage",
+      "description": "Team Wiki collaborative document page.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the page owner",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Document title",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "description": "Space category such as Architecture, Runbooks, Product",
+          "maxLength": 64
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown document body",
+          "maxLength": 200000
+        },
+        "starred": {
+          "type": "boolean",
+          "description": "Whether the document is pinned to favorites"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Last editor display name",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "title", "category", "content", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workflows/{workflowId}": {
+      "schema": "Workflow",
+      "description": "User-owned AI workflows, published versions, and execution history"
+    },
+    "/tasks/{taskId}": {
+      "schema": "WorkTask",
+      "description": "Work Studio project tasks displayed across Kanban and Grid views"
+    },
+    "/code_files/{fileId}": {
+      "schema": "CodeFile",
+      "description": "Code Studio editable cloud repository files"
+    },
+    "/ai_sessions/{sessionId}": {
+      "schema": "AiSession",
+      "description": "Personal AI Workspace conversations and trace spans"
+    },
+    "/chat_messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Team Chat channel messages and threads"
+    },
+    "/wiki_pages/{pageId}": {
+      "schema": "WikiPage",
+      "description": "Team Wiki collaborative Markdown pages"
+    }
+  }
+}

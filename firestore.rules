@@ -1,0 +1,241 @@
+rules_version = '2';
+
+// Assumed Data Model (all document IDs are owner-namespaced as "${ownerId}__${localId}" to eliminate cross-user keyspace collisions and ID squatting):
+// - Collection workflows/{workflowId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), name (string 1..120, required), description (string <= 500, optional), nodes (list <= 200, required), edges (list <= 400, required), envVars (list <= 100, optional), convVars (list <= 100, optional), versions (list <= 50, optional), runs (list <= 50, optional), updatedAt (string 1..64, required)
+// - Collection tasks/{taskId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), identifier (string 1..32 matching ^[A-Z]+-[0-9]+$, required, immutable), title (string 1..200, required), description (string <= 4000, optional), status (enum backlog|todo|in-progress|review|done, required), priority (enum urgent|high|medium|low, required), assignee (string <= 80, optional), sprint (string <= 64, optional), estimate (number 0..100, optional), tags (list <= 20, optional), updatedAt (string 1..64, required)
+// - Collection code_files/{fileId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), path (string 1..240, required), name (string 1..120, required), language (string 1..32, required), content (string <= 200000, required), updatedAt (string 1..64, required)
+// - Collection ai_sessions/{sessionId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), title (string 1..160, required), model (string 1..80, required), messages (list <= 500, required), traces (list <= 500, optional), updatedAt (string 1..64, required)
+// - Collection chat_messages/{messageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), channelId (string 1..64, required, immutable), authorName (string 1..80, required), authorInitials (string <= 4, optional), body (string 1..4000, required), attachmentId (string <= 120, optional), replies (list <= 200, optional), reactions (list <= 50, optional), createdAt (string 1..64, required, immutable)
+// - Collection wiki_pages/{pageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), title (string 1..160, required), category (string 1..64, required), content (string <= 200000, required), starred (bool, optional), updatedBy (string <= 80, optional), updatedAt (string 1..64, required)
+//
+// Access Matrix:
+// - All 6 collections are strictly owner-scoped (ownerId == request.auth.uid) for get, list, create, update, and delete.
+// - Document creation requires owner-prefixed IDs ("${request.auth.uid}__<localId>", max 256 chars) and ownerId == request.auth.uid.
+// - Unauthenticated access is denied everywhere; unknown collections are denied by default.
+// - Immutable fields: ownerId on all collections; identifier on tasks; channelId and createdAt on chat_messages.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isListOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isExistingResourceOwner() {
+      return isAuthenticated()
+        && resource != null
+        && 'ownerId' in resource.data
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isRequestOwner() {
+      return isAuthenticated()
+        && 'ownerId' in request.resource.data
+        && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function isOwnedDocId(docId) {
+      return isAuthenticated()
+        && docId is string
+        && docId.size() > request.auth.uid.size() + 2
+        && docId.size() <= 256
+        && docId[0:request.auth.uid.size() + 2] == request.auth.uid + '__';
+    }
+
+    function isOwnerOrMissingOwnedDoc(docId) {
+      return isExistingResourceOwner() || (resource == null && isOwnedDocId(docId));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || isBoundedString(data[key], maxLen);
+    }
+
+    function isOptionalList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isValidWorkflow(data) {
+      return hasRequiredFields(['ownerId', 'name', 'nodes', 'edges', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'name', 'description', 'nodes', 'edges',
+          'envVars', 'convVars', 'versions', 'runs', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 120)
+        && isOptionalString(data, 'description', 500)
+        && data.nodes is list && data.nodes.size() <= 200
+        && data.edges is list && data.edges.size() <= 400
+        && isOptionalList(data, 'envVars', 100)
+        && isOptionalList(data, 'convVars', 100)
+        && isOptionalList(data, 'versions', 50)
+        && isOptionalList(data, 'runs', 50)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidWorkTask(data) {
+      return hasRequiredFields(['ownerId', 'identifier', 'title', 'status', 'priority', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'identifier', 'title', 'description', 'status', 'priority',
+          'assignee', 'sprint', 'estimate', 'tags', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.identifier, 32)
+        && data.identifier.matches('^[A-Z]+-[0-9]+$')
+        && isNonEmptyString(data.title, 200)
+        && isOptionalString(data, 'description', 4000)
+        && data.status in ['backlog', 'todo', 'in-progress', 'review', 'done']
+        && data.priority in ['urgent', 'high', 'medium', 'low']
+        && isOptionalString(data, 'assignee', 80)
+        && isOptionalString(data, 'sprint', 64)
+        && (!('estimate' in data) || (data.estimate is number && data.estimate >= 0 && data.estimate <= 100))
+        && isOptionalList(data, 'tags', 20)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidCodeFile(data) {
+      return hasRequiredFields(['ownerId', 'path', 'name', 'language', 'content', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'path', 'name', 'language', 'content', 'updatedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.path, 240)
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.language, 32)
+        && isBoundedString(data.content, 200000)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidAiSession(data) {
+      return hasRequiredFields(['ownerId', 'title', 'model', 'messages', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'title', 'model', 'messages', 'traces', 'updatedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.model, 80)
+        && data.messages is list && data.messages.size() <= 500
+        && isOptionalList(data, 'traces', 500)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidChatMessage(data) {
+      return hasRequiredFields(['ownerId', 'channelId', 'authorName', 'body', 'createdAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'channelId', 'authorName', 'authorInitials', 'body',
+          'attachmentId', 'replies', 'reactions', 'createdAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.channelId, 64)
+        && isNonEmptyString(data.authorName, 80)
+        && isOptionalString(data, 'authorInitials', 4)
+        && isNonEmptyString(data.body, 4000)
+        && isOptionalString(data, 'attachmentId', 120)
+        && isOptionalList(data, 'replies', 200)
+        && isOptionalList(data, 'reactions', 50)
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidWikiPage(data) {
+      return hasRequiredFields(['ownerId', 'title', 'category', 'content', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'title', 'category', 'content', 'starred', 'updatedBy', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.category, 64)
+        && isBoundedString(data.content, 200000)
+        && (!('starred' in data) || data.starred is bool)
+        && isOptionalString(data, 'updatedBy', 80)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    match /workflows/{workflowId} {
+      allow get: if isOwnerOrMissingOwnedDoc(workflowId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(workflowId) && isRequestOwner() && isValidWorkflow(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(workflowId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWorkflow(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(workflowId);
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isOwnerOrMissingOwnedDoc(taskId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(taskId) && isRequestOwner() && isValidWorkTask(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(taskId)
+        && areImmutableFieldsUnchanged(['ownerId', 'identifier'])
+        && isValidWorkTask(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(taskId);
+    }
+
+    match /code_files/{fileId} {
+      allow get: if isOwnerOrMissingOwnedDoc(fileId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(fileId) && isRequestOwner() && isValidCodeFile(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(fileId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidCodeFile(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(fileId);
+    }
+
+    match /ai_sessions/{sessionId} {
+      allow get: if isOwnerOrMissingOwnedDoc(sessionId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(sessionId) && isRequestOwner() && isValidAiSession(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(sessionId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidAiSession(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(sessionId);
+    }
+
+    match /chat_messages/{messageId} {
+      allow get: if isOwnerOrMissingOwnedDoc(messageId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(messageId) && isRequestOwner() && isValidChatMessage(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(messageId)
+        && areImmutableFieldsUnchanged(['ownerId', 'channelId', 'createdAt'])
+        && isValidChatMessage(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(messageId);
+    }
+
+    match /wiki_pages/{pageId} {
+      allow get: if isOwnerOrMissingOwnedDoc(pageId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(pageId) && isRequestOwner() && isValidWikiPage(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(pageId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWikiPage(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(pageId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
