@@ -4,7 +4,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +11,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { DirectionAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import {
+  DirectionAdapter,
+  ModalOverlayAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import { rankCommandItems, splitTextByRanges, type RankedCommandEntry } from './fuzzy.js'
@@ -48,6 +51,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     filter = true,
     closeOnSelect = true,
     onSelectItem,
+    onSelectError,
     renderPreview,
     footer = true,
     emptyState,
@@ -103,19 +107,34 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     [items, pageIds]
   )
   const pageDepthRef = useRef(trail.length)
-  pageDepthRef.current = trail.length
+  useIsomorphicLayoutEffect(() => {
+    pageDepthRef.current = trail.length
+  }, [trail.length])
 
   const [activeItemId, setActiveItemId] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const optionElementsRef = useRef<Map<number, HTMLDivElement>>(new Map())
+  const optionRefCallbacksRef = useRef<Map<number, (el: HTMLDivElement | null) => void>>(new Map())
   const lastPointerPosRef = useRef<{ readonly x: number; readonly y: number } | null>(null)
   const scrollOnActiveChangeRef = useRef(false)
   const isComposingRef = useRef(false)
 
+  const getOptionRef = useCallback((index: number) => {
+    let cb = optionRefCallbacksRef.current.get(index)
+    if (!cb) {
+      cb = (el: HTMLDivElement | null) => {
+        if (el) optionElementsRef.current.set(index, el)
+        else optionElementsRef.current.delete(index)
+      }
+      optionRefCallbacksRef.current.set(index, cb)
+    }
+    return cb
+  }, [])
+
   // Reset transient modal state on close (zero 1-frame stale flash on reopen; preserves initial defaultQuery).
   const prevOpenRef = useRef(isOpen)
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (mode === 'modal' && prevOpenRef.current && !isOpen) {
       setPageIds(EMPTY_STRINGS)
       setActiveItemId(null)
@@ -158,6 +177,17 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     return list
   }, [rankedGroups])
 
+  // Prune cached option ref callbacks if result count shrinks significantly
+  useEffect(() => {
+    if (optionRefCallbacksRef.current.size > Math.max(64, flatEntries.length * 2)) {
+      for (const idx of optionRefCallbacksRef.current.keys()) {
+        if (idx >= flatEntries.length) {
+          optionRefCallbacksRef.current.delete(idx)
+        }
+      }
+    }
+  }, [flatEntries.length])
+
   const activeIndex = useMemo(() => {
     if (flatEntries.length === 0) return -1
     if (activeItemId) {
@@ -177,13 +207,13 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       : undefined
 
   // Reset list scroll position to top whenever switching pages or changing query so top group heading stays visible.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const listEl = listRef.current
     if (listEl) listEl.scrollTop = 0
   }, [pageKey, query])
 
   // Scroll keyboard-highlighted option into view smoothly (never triggered by pointer hover; index 0 pins top heading).
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!scrollOnActiveChangeRef.current) return
     scrollOnActiveChangeRef.current = false
     if (activeIndex < 0) return
@@ -232,9 +262,9 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       try {
         onSelectItem?.(item)
         const result = item.onSelect?.()
-        if (result && typeof result.then === 'function') {
-          void result.catch(() => {
-            // Why: Host async command handlers surface their own errors; avoid unhandled rejections.
+        if (result && typeof result.then === 'function' && onSelectError) {
+          void result.then(undefined, (error: unknown) => {
+            onSelectError(error, item)
           })
         }
       } finally {
@@ -243,7 +273,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
         }
       }
     },
-    [trail, onSelectItem, mode, closeOnSelect, setOpen, setQuery]
+    [trail, onSelectItem, onSelectError, mode, closeOnSelect, setOpen, setQuery]
   )
 
   const selectActiveByKeyboard = (index: number): void => {
@@ -602,10 +632,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
                       return (
                         <div
                           key={item.id}
-                          ref={(el) => {
-                            if (el) optionElementsRef.current.set(optIdx, el)
-                            else optionElementsRef.current.delete(optIdx)
-                          }}
+                          ref={getOptionRef(optIdx)}
                           id={buildOptionDomId(instanceId, pageKey, item.id, optIdx)}
                           role="option"
                           aria-selected={isActive}

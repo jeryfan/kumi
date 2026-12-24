@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DirectionAdapter } from '../../adapters/index.js'
 import { KumiProvider } from '../../provider/index.js'
 import {
   computeDropTargetIndex,
@@ -10,6 +11,7 @@ import {
   KanbanBoard,
   moveKanbanCard,
   type KanbanCardData,
+  type KanbanCardRenderContext,
   type KanbanColumnData
 } from './index.js'
 
@@ -344,7 +346,9 @@ describe('KanbanBoard', () => {
     expect(screen.queryByRole('button', { name: 'Add card to Locked' })).toBeNull()
 
     const disabledCard = screen.getByText('Disabled Task').closest('article')
-    expect(disabledCard?.getAttribute('aria-disabled')).toBe('true')
+    expect(disabledCard?.getAttribute('data-disabled')).toBe('true')
+    expect(disabledCard?.getAttribute('aria-disabled')).toBeNull()
+    expect(disabledCard?.getAttribute('tabindex')).toBe('-1')
     if (disabledCard) {
       fireEvent.click(disabledCard)
       fireEvent.keyDown(disabledCard, { key: 'Enter' })
@@ -477,8 +481,10 @@ describe('KanbanBoard', () => {
     const subtasksPills = container.querySelectorAll('[data-slot="card-subtasks"]')
     expect(subtasksPills).toHaveLength(2)
     expect(subtasksPills[0]?.textContent).toContain('2/5')
+    expect(subtasksPills[0]?.textContent).toContain('2 of 5 subtasks completed')
     expect(subtasksPills[0]?.getAttribute('data-complete')).toBeNull()
-    expect(subtasksPills[0]?.getAttribute('aria-label')).toBe('2 of 5 subtasks completed')
+    expect(subtasksPills[0]?.getAttribute('aria-label')).toBeNull()
+    expect(subtasksPills[0]?.getAttribute('title')).toBe('2 of 5 subtasks completed')
 
     expect(subtasksPills[1]?.textContent).toContain('3/3')
     expect(subtasksPills[1]?.getAttribute('data-complete')).toBe('true')
@@ -486,7 +492,9 @@ describe('KanbanBoard', () => {
     const commentsPills = container.querySelectorAll('[data-slot="card-comments"]')
     expect(commentsPills).toHaveLength(1)
     expect(commentsPills[0]?.textContent).toContain('4')
-    expect(commentsPills[0]?.getAttribute('aria-label')).toBe('4 comments')
+    expect(commentsPills[0]?.textContent).toContain('4 comments')
+    expect(commentsPills[0]?.getAttribute('aria-label')).toBeNull()
+    expect(commentsPills[0]?.getAttribute('title')).toBe('4 comments')
 
     fireEvent.click(screen.getByRole('button', { name: 'Sort Backlog' }))
     expect(onColumnAction).toHaveBeenCalledWith('backlog')
@@ -525,5 +533,353 @@ describe('KanbanBoard', () => {
     expect(footerEnd?.textContent).toContain('2/3')
     expect(footerEnd?.textContent).toContain('2')
     expect(footerEnd?.textContent).toContain('Dec 27')
+  })
+
+  it('maintains roving tabIndex across cards with Arrow, Home, End, and fallback when active card disappears or collapses', () => {
+    const cardsWithDisabledFirst: readonly KanbanCardData[] = [
+      { id: 'd0', columnId: 'backlog', title: 'Disabled leading card', disabled: true },
+      ...SAMPLE_CARDS,
+      { id: 'c5', columnId: 'progress', title: 'Third progress task' }
+    ]
+    const { container } = render(
+      <KanbanBoard columns={COLUMNS} defaultCards={cardsWithDisabledFirst} />
+    )
+
+    const getTabbableIds = () =>
+      Array.from(container.querySelectorAll('article[data-slot="card"]'))
+        .filter((el) => el.getAttribute('tabindex') === '0')
+        .map((el) => el.getAttribute('data-card-id'))
+
+    const getCardEl = (id: string) =>
+      container.querySelector<HTMLElement>(`article[data-card-id="${id}"]`)
+
+    // Initial roving tab stop skips disabled leading card and marks only 1 card tabbable.
+    expect(getTabbableIds()).toEqual(['c1'])
+    expect(getCardEl('d0')?.getAttribute('tabindex')).toBe('-1')
+    expect(getCardEl('c2')?.getAttribute('tabindex')).toBe('-1')
+
+    const c1 = getCardEl('c1')
+    expect(c1).not.toBeNull()
+    if (!c1) return
+    c1.focus()
+
+    // Horizontal ArrowRight jumps to In Progress column and updates roving tabIndex.
+    fireEvent.keyDown(c1, { key: 'ArrowRight' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c3')
+    expect(getTabbableIds()).toEqual(['c3'])
+
+    // ArrowUp / ArrowDown / Home / End navigate vertically within column and keep 1 tabbable card.
+    const c3 = getCardEl('c3')
+    expect(c3).not.toBeNull()
+    if (!c3) return
+    fireEvent.keyDown(c3, { key: 'ArrowUp' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+    expect(getTabbableIds()).toEqual(['c2'])
+
+    const c2 = getCardEl('c2')
+    expect(c2).not.toBeNull()
+    if (!c2) return
+    fireEvent.keyDown(c2, { key: 'End' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c5')
+    expect(getTabbableIds()).toEqual(['c5'])
+
+    const c5 = getCardEl('c5')
+    expect(c5).not.toBeNull()
+    if (!c5) return
+    fireEvent.keyDown(c5, { key: 'Home' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+    expect(getTabbableIds()).toEqual(['c2'])
+
+    // Ctrl+End / Ctrl+Home jump to board-wide extremes.
+    fireEvent.keyDown(c2, { key: 'End', ctrlKey: true })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c4')
+    expect(getTabbableIds()).toEqual(['c4'])
+
+    const c4 = getCardEl('c4')
+    expect(c4).not.toBeNull()
+    if (!c4) return
+    fireEvent.keyDown(c4, { key: 'ArrowLeft' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+    expect(getTabbableIds()).toEqual(['c2'])
+
+    // Collapsing active card's column falls back to the first visible non-disabled card (c1, skipping d0).
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse In Progress' }))
+    expect(getTabbableIds()).toEqual(['c1'])
+
+    // Filtering out the active card falls back to the first remaining visible non-disabled card.
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter cards…' })
+    fireEvent.change(searchInput, { target: { value: 'TreeView' } })
+    expect(getTabbableIds()).toEqual(['c4'])
+  })
+
+  it('clears pendingFocusRef cleanly when a controlled column rejects expansion during keyboard move', () => {
+    const onCollapsedChange = vi.fn()
+    const { rerender } = render(
+      <KanbanBoard
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        collapsedColumnIds={['review']}
+        onCollapsedColumnIdsChange={onCollapsedChange}
+      />
+    )
+
+    const card = screen.getByText('Ship virtualized DataGrid').closest('article')
+    expect(card).not.toBeNull()
+    if (!card) return
+
+    card.focus()
+    fireEvent.keyDown(card, { key: 'ArrowRight', altKey: true })
+
+    // Host rejected expansion (collapsedColumnIds stays ['review']), so focus falls back to the collapsed rail.
+    expect(onCollapsedChange).toHaveBeenCalledWith([])
+    const expandReviewBtn = screen.getByRole('button', { name: /Expand In Review/ })
+    expect(document.activeElement).toBe(expandReviewBtn)
+
+    // Move focus elsewhere, then later expand the column externally: stale pendingFocusRef must NOT steal focus!
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter cards…' })
+    searchInput.focus()
+    expect(document.activeElement).toBe(searchInput)
+
+    rerender(
+      <KanbanBoard
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        collapsedColumnIds={[]}
+        onCollapsedColumnIdsChange={onCollapsedChange}
+      />
+    )
+    expect(document.activeElement).toBe(searchInput)
+  })
+
+  it('guards search Escape and inline composer Escape/Enter during CJK IME composition', () => {
+    const onCreateCard = vi.fn()
+    render(
+      <KanbanBoard columns={COLUMNS} defaultCards={SAMPLE_CARDS} onCreateCard={onCreateCard} />
+    )
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter cards…' })
+    fireEvent.change(searchInput, { target: { value: 'DataGrid' } })
+
+    // Safari-style compositionStart/End ref guard blocks Escape while composing.
+    fireEvent.compositionStart(searchInput)
+    fireEvent.keyDown(searchInput, { key: 'Escape' })
+    expect((searchInput as HTMLInputElement).value).toBe('DataGrid') // Why: narrowing searchbox element to inspect input value.
+    fireEvent.compositionEnd(searchInput)
+
+    // Native keyCode 229 IME fallback also blocks Escape.
+    fireEvent.keyDown(searchInput, { key: 'Escape', keyCode: 229 })
+    expect((searchInput as HTMLInputElement).value).toBe('DataGrid') // Why: narrowing searchbox element to inspect input value.
+
+    // Once composition ends, normal Escape clears the search filter.
+    fireEvent.keyDown(searchInput, { key: 'Escape' })
+    expect((searchInput as HTMLInputElement).value).toBe('') // Why: narrowing searchbox element to inspect input value.
+
+    // Inline composer also guards Escape & Enter while composing.
+    fireEvent.click(screen.getByRole('button', { name: 'Add card to Done' }))
+    const composerInput = screen.getByPlaceholderText('Card title…')
+    fireEvent.change(composerInput, { target: { value: '漢字タスク' } })
+    fireEvent.compositionStart(composerInput)
+    fireEvent.keyDown(composerInput, { key: 'Escape' })
+    expect(screen.getByPlaceholderText('Card title…')).toBeTruthy()
+    const enterEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true
+    })
+    composerInput.dispatchEvent(enterEvent)
+    expect(enterEvent.defaultPrevented).toBe(true)
+    expect(onCreateCard).not.toHaveBeenCalled()
+
+    fireEvent.compositionEnd(composerInput)
+    fireEvent.keyDown(composerInput, { key: 'Escape' })
+    expect(screen.queryByPlaceholderText('Card title…')).toBeNull()
+  })
+
+  it('emits data-slot attributes on every KanbanSlot root element', () => {
+    const { container } = render(<KanbanBoard columns={COLUMNS} defaultCards={SAMPLE_CARDS} />)
+
+    // Open composer in Backlog so composer slot is mounted alongside emptyColumn (Done).
+    fireEvent.click(screen.getByRole('button', { name: 'Add card to Backlog' }))
+
+    const expectedSlots = [
+      'root',
+      'toolbar',
+      'search-input',
+      'board',
+      'column',
+      'column-header',
+      'column-body',
+      'column-footer',
+      'card',
+      'composer',
+      'empty-column'
+    ]
+    for (const slot of expectedSlots) {
+      expect(container.querySelector(`[data-slot="${slot}"]`)).not.toBeNull()
+    }
+  })
+
+  it('propagates standalone dir="rtl" via DirectionAdapter to portaled menus and detects inherited DOM & adapter RTL', () => {
+    // 1. Standalone dir="rtl" wraps in DirectionAdapter so portaled dropdown menu inherits dir="rtl".
+    const { unmount } = render(
+      <KanbanBoard dir="rtl" columns={COLUMNS} defaultCards={SAMPLE_CARDS} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ship virtualized DataGrid' }))
+    const standaloneMenuItem = screen.getByRole('menuitem', { name: 'Delete card' })
+    expect(standaloneMenuItem.closest('[dir="rtl"]')).not.toBeNull()
+    unmount()
+
+    // 2. Inherited DOM <div dir="rtl"> flips arrow navigation & portals dir="rtl" without forcing dir="ltr" on root.
+    const onMoveCard = vi.fn()
+    const { container, unmount: unmountInherited } = render(
+      <div dir="rtl">
+        <KanbanBoard columns={COLUMNS} defaultCards={SAMPLE_CARDS} onMoveCard={onMoveCard} />
+      </div>
+    )
+    const rootEl = container.querySelector('[data-slot="root"]')
+    expect(rootEl?.getAttribute('dir')).toBeNull()
+
+    const c2 = screen.getByText('Ship virtualized DataGrid').closest('article')
+    expect(c2).not.toBeNull()
+    if (!c2) return
+    c2.focus()
+
+    // In RTL, plain ArrowLeft moves visually left into the next logical column (review -> c4).
+    fireEvent.keyDown(c2, { key: 'ArrowLeft' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c4')
+
+    // In RTL, plain ArrowRight moves visually right back to progress -> c2.
+    const c4 = screen.getByText('Verify TreeView RTL focus').closest('article')
+    expect(c4).not.toBeNull()
+    if (!c4) return
+    fireEvent.keyDown(c4, { key: 'ArrowRight' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+
+    // In RTL, Alt+ArrowLeft moves card into next logical column (review).
+    fireEvent.keyDown(c2, { key: 'Alt', altKey: true })
+    fireEvent.keyDown(c2, { key: 'ArrowLeft', altKey: true })
+    expect(onMoveCard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cardId: 'c2',
+        fromColumnId: 'progress',
+        toColumnId: 'review'
+      })
+    )
+
+    // Portaled card menu also inherits dir="rtl" from the detected DOM ancestor.
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Audit dark contrast tokens' }))
+    const inheritedMenuItem = screen.getByRole('menuitem', { name: 'Delete card' })
+    expect(inheritedMenuItem.closest('[dir="rtl"]')).not.toBeNull()
+    unmountInherited()
+
+    // 3. Inherited DirectionAdapter RTL flips horizontal arrow navigation too.
+    render(
+      <DirectionAdapter direction="rtl">
+        <KanbanBoard columns={COLUMNS} defaultCards={SAMPLE_CARDS} />
+      </DirectionAdapter>
+    )
+    const backlogCard = screen.getByText('Audit dark contrast tokens').closest('article')
+    expect(backlogCard).not.toBeNull()
+    if (!backlogCard) return
+    backlogCard.focus()
+    fireEvent.keyDown(backlogCard, { key: 'ArrowLeft' })
+    expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+  })
+
+  it('uses valid WAI-ARIA attributes on selected/disabled article cards and role-less metadata badges', () => {
+    const { container } = render(
+      <KanbanBoard
+        columns={COLUMNS}
+        defaultSelectedCardId="c1"
+        defaultCards={[
+          {
+            id: 'c1',
+            columnId: 'backlog',
+            title: 'Selected card',
+            subtasks: { completed: 1, total: 2 },
+            commentCount: 3
+          },
+          {
+            id: 'c2',
+            columnId: 'backlog',
+            title: 'Disabled card',
+            disabled: true
+          }
+        ]}
+      />
+    )
+
+    const selectedCard = container.querySelector('article[data-card-id="c1"]')
+    expect(selectedCard?.getAttribute('data-selected')).toBe('true')
+    expect(selectedCard?.getAttribute('aria-current')).toBeNull()
+    expect(selectedCard?.getAttribute('aria-disabled')).toBeNull()
+
+    const disabledCard = container.querySelector('article[data-card-id="c2"]')
+    expect(disabledCard?.getAttribute('data-disabled')).toBe('true')
+    expect(disabledCard?.getAttribute('aria-disabled')).toBeNull()
+    expect(disabledCard?.getAttribute('aria-current')).toBeNull()
+
+    // Neither subtasks nor comments role-less spans expose invalid aria-label.
+    const subtasks = container.querySelector('[data-slot="card-subtasks"]')
+    const comments = container.querySelector('[data-slot="card-comments"]')
+    expect(subtasks?.getAttribute('aria-label')).toBeNull()
+    expect(subtasks?.getAttribute('title')).toBe('1 of 2 subtasks completed')
+    expect(subtasks?.querySelector('span[aria-hidden="true"]')?.textContent).toBe('1/2')
+    expect(subtasks?.textContent).toContain('1 of 2 subtasks completed')
+    expect(comments?.getAttribute('aria-label')).toBeNull()
+    expect(comments?.getAttribute('title')).toBe('3 comments')
+    expect(comments?.querySelector('span[aria-hidden="true"]')?.textContent).toBe('3')
+    expect(comments?.textContent).toContain('3 comments')
+  })
+
+  it('supports custom renderCard with full KanbanCardRenderContext, selection, and stable callback refs', () => {
+    const observedContexts: KanbanCardRenderContext[] = []
+    const rootRefSpy = vi.fn()
+    const onCardClick = vi.fn()
+
+    const { container } = render(
+      <KanbanBoard
+        ref={rootRefSpy}
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        onCardClick={onCardClick}
+        renderCard={(card, ctx) => {
+          if (card.id === 'c2') {
+            observedContexts.push(ctx)
+          }
+          return (
+            <div data-testid={`custom-${card.id}`}>
+              <span>{card.title}</span>
+              <span>
+                {ctx.column.id}:{ctx.index}/{ctx.totalInColumn}:
+                {ctx.isSelected ? 'selected' : 'idle'}:{ctx.isDragging ? 'drag' : 'rest'}
+              </span>
+            </div>
+          )
+        }}
+      />
+    )
+
+    const c2Article = container.querySelector('article[data-card-id="c2"]')
+    expect(c2Article?.getAttribute('aria-label')).toBe('Ship virtualized DataGrid')
+    expect(c2Article?.getAttribute('aria-labelledby')).toBeNull()
+    expect(screen.getByTestId('custom-c2').textContent).toContain('progress:0/2:idle:rest')
+
+    // Clicking custom card selects it and updates renderCard context without thrashing root callback ref.
+    expect(rootRefSpy).toHaveBeenCalledTimes(1)
+    if (c2Article) {
+      fireEvent.click(c2Article)
+    }
+    expect(onCardClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'c2' }))
+    expect(screen.getByTestId('custom-c2').textContent).toContain('progress:0/2:selected:rest')
+    expect(c2Article?.getAttribute('tabindex')).toBe('0')
+    expect(rootRefSpy).toHaveBeenCalledTimes(1)
+    expect(observedContexts.at(-1)).toMatchObject({
+      column: expect.objectContaining({ id: 'progress' }),
+      isSelected: true,
+      isDragging: false,
+      index: 0,
+      totalInColumn: 2
+    })
   })
 })

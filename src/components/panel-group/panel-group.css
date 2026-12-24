@@ -5,7 +5,13 @@
   .kumi-panel-group {
     --kumi-panel-gap: 8px;
     --kumi-panel-header-height: 36px;
+    --_kumi-panel-header-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 78%,
+      var(--kumi-surface)
+    );
     position: relative;
+    isolation: isolate;
     display: flex;
     width: 100%;
     height: 100%;
@@ -15,17 +21,29 @@
     font-family: var(--kumi-font-sans);
   }
 
-  [data-theme='dark'],
-  .dark {
+  [data-theme='dark'] .kumi-panel-group,
+  .dark .kumi-panel-group,
+  .kumi-panel-group[data-theme='dark'],
+  .kumi-panel-group.dark {
     --_kumi-panel-header-bg: var(--kumi-bg);
   }
 
-  [data-theme='light'] {
+  [data-theme='dark'] [data-theme='light'] .kumi-panel-group,
+  .dark [data-theme='light'] .kumi-panel-group,
+  [data-theme='dark'] .kumi-panel-group[data-theme='light'],
+  .dark .kumi-panel-group[data-theme='light'] {
     --_kumi-panel-header-bg: color-mix(
       in srgb,
       var(--kumi-surface-subtle) 78%,
       var(--kumi-surface)
     );
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-panel-group,
+  [data-theme='light'] .dark .kumi-panel-group,
+  [data-theme='light'] .kumi-panel-group[data-theme='dark'],
+  [data-theme='light'] .kumi-panel-group.dark {
+    --_kumi-panel-header-bg: var(--kumi-bg);
   }
 
   [data-kumi-density='compact'] .kumi-panel-group,
@@ -231,14 +249,14 @@
     .kumi-panel-handle[data-orientation='horizontal']::before {
     top: 0;
     bottom: 0;
-    left: -4px;
-    right: -4px;
+    inset-inline-start: -4px;
+    inset-inline-end: -4px;
   }
 
   .kumi-panel-group[data-variant='hairline']
     .kumi-panel-handle[data-orientation='vertical']::before {
-    left: 0;
-    right: 0;
+    inset-inline-start: 0;
+    inset-inline-end: 0;
     top: -4px;
     bottom: -4px;
   }
@@ -265,8 +283,8 @@
 
     .kumi-panel-group[data-variant='hairline']
       .kumi-panel-handle[data-orientation='horizontal']::before {
-      left: -8px;
-      right: -8px;
+      inset-inline-start: -8px;
+      inset-inline-end: -8px;
     }
 
     .kumi-panel-group[data-variant='hairline']
@@ -351,6 +369,32 @@
     display: none;
   }
 
+  .kumi-panel-tabs[data-overflow-end]:not([data-overflow-start]) {
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  .kumi-panel-tabs[data-overflow-start]:not([data-overflow-end]) {
+    mask-image: linear-gradient(to right, transparent 0, #000 22px);
+  }
+
+  .kumi-panel-tabs[data-overflow-start][data-overflow-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 22px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+  }
+
+  .kumi-panel-tabs:dir(rtl)[data-overflow-end]:not([data-overflow-start]) {
+    mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  .kumi-panel-tabs:dir(rtl)[data-overflow-start]:not([data-overflow-end]) {
+    mask-image: linear-gradient(to left, transparent 0, #000 22px);
+  }
+
   .kumi-panel-tab {
     display: inline-flex;
     align-items: center;
@@ -398,9 +442,29 @@
     box-shadow: var(--kumi-shadow-sm);
   }
 
-  .kumi-panel-tab:focus-visible {
+  .kumi-panel-tab:focus-visible,
+  .kumi-panel-tab-trigger:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1px;
+  }
+
+  .kumi-panel-tab-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: inherit;
+    outline: none;
   }
 
   .kumi-panel-tab-icon {
@@ -438,6 +502,11 @@
   .kumi-panel-tab-close:hover {
     background-color: color-mix(in srgb, var(--kumi-fg) 9%, transparent);
     color: var(--kumi-fg);
+  }
+
+  .kumi-panel-tab-close:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
   }
 
   .kumi-panel-header[data-close-visibility='auto']

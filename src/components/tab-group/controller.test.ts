@@ -452,4 +452,30 @@ describe('createTabRegistry & createTabController', () => {
     await expect(controller.close('doc:deck')).resolves.toBe(true)
     expect(controller.getSnapshot().tabs.map((t) => t.id)).toEqual(['doc:notes'])
   })
+
+  it('throws an explicit error when open() deduplicates an existing id with a mismatched type', () => {
+    const registry = createTabRegistry<DemoTabMap>()
+      .register('file', {
+        title: (p) => p.path,
+        render: () => null
+      })
+      .register('settings', {
+        title: 'Settings',
+        render: () => null
+      })
+
+    const controller = createTabController({ registry })
+    const opened = controller.open({ id: 'shared-1', type: 'file', params: { path: '/a.ts' } })
+    expect(opened.type).toBe('file')
+
+    // Reopening with the same id and matching type succeeds and activates cleanly
+    const deduped = controller.open({ id: 'shared-1', type: 'file', params: { path: '/a.ts' } })
+    expect(deduped.id).toBe('shared-1')
+    expect(deduped.type).toBe('file')
+
+    // Opening with the same id and a different type must throw instead of silently casting
+    expect(() => {
+      controller.open({ id: 'shared-1', type: 'settings' })
+    }).toThrow(/already exists with type "file"/)
+  })
 })

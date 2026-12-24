@@ -1,6 +1,6 @@
 // Unit and interaction tests for @jeryfan/kumi/tree-view covering WAI-ARIA keyboard nav, virtualization, search overrides, inline rename, async loading rollback, and non-modal context menu.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { TreeView } from './TreeView.js'
@@ -564,5 +564,109 @@ describe('TreeView component', () => {
     expect(leafNext.getAttribute('data-drop-position')).toBe('inside')
     dispatchDragEvent(leafNext, 'drop', 42)
     expect(onMoveNode).toHaveBeenCalledWith('readme', 'src/engine', 'inside')
+  })
+
+  it('invokes onActivate once (not 3x) on leaf double-click while single clicks continue to activate', () => {
+    const onActivate = vi.fn()
+    render(<TreeView nodes={SAMPLE_TREE} defaultExpandAll onActivate={onActivate} />)
+
+    const leaf = screen.getByRole('treeitem', { name: 'README.md' })
+
+    // Realistic browser double-click sequence: click(detail=1) -> click(detail=2) -> dblclick(detail=2)
+    fireEvent.click(leaf, { detail: 1 })
+    fireEvent.click(leaf, { detail: 2 })
+    fireEvent.doubleClick(leaf, { detail: 2 })
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(onActivate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'readme' }))
+
+    // Separate single click still activates once
+    fireEvent.click(leaf, { detail: 1 })
+    expect(onActivate).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps loading live region visually hidden when unstyled and passes aria-label to context menu popup', async () => {
+    let resolveLoad: (() => void) | undefined
+    const onLoadChildren = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveLoad = resolve
+        })
+    )
+    const { container } = render(
+      <TreeView
+        nodes={SAMPLE_TREE}
+        unstyled
+        onLoadChildren={onLoadChildren}
+        getContextMenuItems={(node) => [{ id: `open-${node.id}`, label: `Open ${node.label}` }]}
+      />
+    )
+
+    const liveStatus = container.querySelector('[role="status"][aria-live="polite"]')
+    expect(liveStatus).toBeInstanceOf(HTMLElement)
+    if (liveStatus instanceof HTMLElement) {
+      expect(liveStatus.className).toBe('')
+      expect(liveStatus.style.position).toBe('absolute')
+      expect(liveStatus.style.overflow).toBe('hidden')
+    }
+
+    const lazyItem = screen.getByRole('treeitem', { name: 'packages' })
+    fireEvent.click(lazyItem)
+    expect(liveStatus?.textContent).toBe('Loading…')
+    resolveLoad?.()
+    await waitFor(() => {
+      expect(liveStatus?.textContent).toBe('')
+    })
+
+    // Context menu popup carries accessible aria-label naming the node
+    const readme = screen.getByRole('treeitem', { name: 'README.md' })
+    fireEvent.contextMenu(readme, { clientX: 50, clientY: 50 })
+    const menu = screen.getByRole('menu', { name: 'README.md actions' })
+    expect(menu).toBeTruthy()
+  })
+
+  it('preserves exact Unicode slices in splitHighlightSegments across length-changing case folds', () => {
+    // U+0130 ('İ') lowercases to 'i\u0307' (UTF-16 length 2), shifting raw lowerLabel indices by +1
+    expect(splitHighlightSegments('İstanbul_app', 'app')).toEqual([
+      { text: 'İstanbul_', matched: false },
+      { text: 'app', matched: true }
+    ])
+    expect(splitHighlightSegments('İstanbul', 'i')).toEqual([
+      { text: 'İ', matched: true },
+      { text: 'stanbul', matched: false }
+    ])
+    expect(splitHighlightSegments('İstanbul_İzmir', 'i')).toEqual([
+      { text: 'İ', matched: true },
+      { text: 'stanbul_', matched: false },
+      { text: 'İ', matched: true },
+      { text: 'zm', matched: false },
+      { text: 'i', matched: true },
+      { text: 'r', matched: false }
+    ])
+  })
+
+  it('resets transient search expand overrides cleanly under React StrictMode without resurrecting stale overrides', () => {
+    render(
+      <StrictMode>
+        <TreeView nodes={SAMPLE_TREE} searchable />
+      </StrictMode>
+    )
+
+    const search = screen.getByLabelText('Filter tree items')
+    fireEvent.change(search, { target: { value: 'src' } })
+    const srcItem = screen.getByRole('treeitem', { name: 'src' })
+    expect(srcItem.getAttribute('aria-expanded')).toBe('false')
+
+    // User interactively expands matched folder 'src' during search
+    fireEvent.keyDown(srcItem, { key: 'ArrowRight' })
+    expect(screen.getByRole('treeitem', { name: 'layoutEngine.ts' })).toBeTruthy()
+
+    // Changing search to another query and back to 'src' must NOT resurrect the prior override
+    fireEvent.change(search, { target: { value: 'docs' } })
+    expect(screen.queryByRole('treeitem', { name: 'src' })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'src' } })
+    const srcAgain = screen.getByRole('treeitem', { name: 'src' })
+    expect(srcAgain.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('treeitem', { name: 'layoutEngine.ts' })).toBeNull()
   })
 })

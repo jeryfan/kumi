@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +16,8 @@ import {
 import {
   DirectionAdapter,
   DropdownMenuAdapter,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE,
   type AdapterMenuItem,
   type AdapterVirtualAnchor
 } from '../../adapters/index.js'
@@ -43,6 +44,7 @@ import {
 } from './types.js'
 
 const EMPTY_STRINGS: readonly string[] = []
+const EMPTY_OVERRIDE_MAP: ReadonlyMap<string, boolean> = new Map()
 const DEFAULT_OVERSCAN = 10
 const TYPEAHEAD_RESET_MS = 500
 const DRAG_AUTO_EXPAND_MS = 550
@@ -74,28 +76,6 @@ interface CreatingState {
 interface DropTargetState {
   readonly targetId: string
   readonly position: TreeDropPosition
-}
-
-function mapContextItems(items: readonly TreeContextMenuItem[]): readonly AdapterMenuItem[] {
-  return items.map((item): AdapterMenuItem => {
-    if (item.type === 'separator') {
-      return { type: 'separator', id: item.id }
-    }
-    return {
-      type: 'item',
-      id: item.id,
-      label: item.label,
-      icon: item.icon,
-      shortcut: item.shortcut,
-      danger: item.danger,
-      disabled: item.disabled,
-      onSelect:
-        item.onSelect ??
-        (() => {
-          // Intentionally no-op when a display-only menu item omits onSelect.
-        })
-    }
-  })
 }
 
 export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNode {
@@ -170,7 +150,9 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
   })
   const expandedIds = controlledExpandedIds ?? uncontrolledExpanded
   const expandedIdsRef = useRef(expandedIds)
-  expandedIdsRef.current = expandedIds
+  useIsomorphicLayoutEffect(() => {
+    expandedIdsRef.current = expandedIds
+  }, [expandedIds])
 
   const commitExpandedIds = useCallback(
     (next: readonly string[], fromUser = true) => {
@@ -217,7 +199,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     defaultSelectedIds[defaultSelectedIds.length - 1] ?? null
   )
 
-  // Controlled / uncontrolled search query + transient search expand/collapse overrides
+  // Controlled / uncontrolled search query + transient search expand/collapse overrides keyed by query
   const [uncontrolledSearch, setUncontrolledSearch] = useState(defaultSearchQuery)
   const searchQuery = controlledSearch ?? uncontrolledSearch
   const setSearchQuery = useCallback(
@@ -228,17 +210,24 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     [controlledSearch, onSearchQueryChange]
   )
   const isSearching = searchQuery.trim().length > 0
-  const [searchExpandedOverrides, setSearchExpandedOverrides] = useState<
-    ReadonlyMap<string, boolean>
-  >(() => new Map())
+  const [searchOverridesState, setSearchOverridesState] = useState<{
+    readonly query: string
+    readonly map: ReadonlyMap<string, boolean>
+  }>(() => ({ query: searchQuery, map: EMPTY_OVERRIDE_MAP }))
 
-  const prevSearchForOverridesRef = useRef(searchQuery)
-  if (prevSearchForOverridesRef.current !== searchQuery) {
-    prevSearchForOverridesRef.current = searchQuery
-    if (searchExpandedOverrides.size > 0) {
-      setSearchExpandedOverrides(new Map())
-    }
-  }
+  const effectiveSearchOverrides = useMemo<ReadonlyMap<string, boolean>>(
+    () =>
+      searchOverridesState.query === searchQuery ? searchOverridesState.map : EMPTY_OVERRIDE_MAP,
+    [searchOverridesState, searchQuery]
+  )
+
+  useEffect(() => {
+    setSearchOverridesState((prev) =>
+      prev.query === searchQuery || prev.map.size === 0
+        ? prev
+        : { query: searchQuery, map: EMPTY_OVERRIDE_MAP }
+    )
+  }, [searchQuery])
 
   // Async lazy branch loading state
   const [loadingIds, setLoadingIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -258,9 +247,9 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         nodes,
         expandedSet,
         searchQuery,
-        isSearching ? searchExpandedOverrides : undefined
+        isSearching ? effectiveSearchOverrides : undefined
       ),
-    [nodes, expandedSet, searchQuery, isSearching, searchExpandedOverrides]
+    [nodes, expandedSet, searchQuery, isSearching, effectiveSearchOverrides]
   )
 
   const rowIndexById = useMemo(() => {
@@ -295,7 +284,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     setViewportHeight((prev) => (prev === nextH ? prev : nextH))
   }, [])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     syncScrollMetrics()
     const el = listRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -305,7 +294,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
   }, [syncScrollMetrics])
 
   const prevSearchRef = useRef(searchQuery)
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (prevSearchRef.current !== searchQuery) {
       prevSearchRef.current = searchQuery
       const el = listRef.current
@@ -316,7 +305,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
 
   // Clamp scrollTop only when total content height or viewport shrinks (avoids fighting bottom padding scroll).
   const totalContentHeight = flatRows.length * itemHeight
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = listRef.current
     if (!el || viewportHeight <= 0) return
     const realMaxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
@@ -381,7 +370,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     return set
   }, [activeId, effectiveFocusedId, rowIndexById, flatRows])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pendingId = pendingFocusIdRef.current
     if (!pendingId) return
     pendingFocusIdRef.current = null
@@ -477,10 +466,11 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     (node: TreeNodeData<TData>) => {
       if (node.disabled) return
       if (isSearching) {
-        setSearchExpandedOverrides((prev) => {
-          const next = new Map(prev)
+        setSearchOverridesState((prev) => {
+          const base = prev.query === searchQuery ? prev.map : EMPTY_OVERRIDE_MAP
+          const next = new Map(base)
           next.set(node.id, true)
-          return next
+          return { query: searchQuery, map: next }
         })
         triggerLazyLoadIfNeeded(node, false)
         return
@@ -490,17 +480,18 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       }
       triggerLazyLoadIfNeeded(node, true)
     },
-    [isSearching, commitExpandedIds, triggerLazyLoadIfNeeded]
+    [isSearching, searchQuery, commitExpandedIds, triggerLazyLoadIfNeeded]
   )
 
   const collapseBranch = useCallback(
     (node: TreeNodeData<TData>) => {
       if (node.disabled) return
       if (isSearching) {
-        setSearchExpandedOverrides((prev) => {
-          const next = new Map(prev)
+        setSearchOverridesState((prev) => {
+          const base = prev.query === searchQuery ? prev.map : EMPTY_OVERRIDE_MAP
+          const next = new Map(base)
           next.set(node.id, false)
-          return next
+          return { query: searchQuery, map: next }
         })
         return
       }
@@ -510,7 +501,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
         true
       )
     },
-    [isSearching, commitExpandedIds]
+    [isSearching, searchQuery, commitExpandedIds]
   )
 
   const toggleBranch = useCallback(
@@ -1035,10 +1026,11 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       )
       if (siblingsToExpand.length === 0) return
       if (isSearching) {
-        setSearchExpandedOverrides((prev) => {
-          const next = new Map(prev)
+        setSearchOverridesState((prev) => {
+          const base = prev.query === searchQuery ? prev.map : EMPTY_OVERRIDE_MAP
+          const next = new Map(base)
           for (const sibling of siblingsToExpand) next.set(sibling.id, true)
-          return next
+          return { query: searchQuery, map: next }
         })
       } else {
         const nextExpanded = new Set(expandedIdsRef.current)
@@ -1143,7 +1135,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
     if (isMultiModifier) return
     if (row.isBranch && expandOnClick === 'row') {
       toggleBranch(row)
-    } else {
+    } else if (event.detail <= 1) {
       onActivate?.(row.node)
     }
   }
@@ -1282,6 +1274,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
       <span
         role="status"
         aria-live="polite"
+        style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
         className={cx(!unstyled && 'kumi-sr-only') || undefined}
       >
         {loadingIds.size > 0 ? labels.loadingChildren : ''}
@@ -1403,14 +1396,6 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
                       if (event.shiftKey) event.preventDefault()
                     }}
                     onClick={(event) => handleRowClick(event, row)}
-                    onDoubleClick={(event) => {
-                      const target = event.target instanceof Element ? event.target : null
-                      if (target && target.closest(INTERACTIVE_ITEM_SELECTOR)) return
-                      if (row.node.disabled || isRenaming) return
-                      if (!row.isBranch) {
-                        onActivate?.(row.node)
-                      }
-                    }}
                     onDragStart={allowDrag ? (event) => handleRowDragStart(event, row) : undefined}
                     onDragOver={allowDrag ? (event) => handleRowDragOver(event, row) : undefined}
                     onDragLeave={allowDrag ? (event) => handleRowDragLeave(event, row) : undefined}
@@ -1669,6 +1654,7 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
           side="bottom"
           align="start"
           sideOffset={2}
+          ariaLabel={labels.nodeActions(contextMenu.node.label)}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) setContextMenu(null)
           }}
@@ -1694,4 +1680,26 @@ export function TreeView<TData = unknown>(props: TreeViewProps<TData>): ReactNod
   ) : (
     treeElement
   )
+}
+
+function mapContextItems(items: readonly TreeContextMenuItem[]): readonly AdapterMenuItem[] {
+  return items.map((item): AdapterMenuItem => {
+    if (item.type === 'separator') {
+      return { type: 'separator', id: item.id }
+    }
+    return {
+      type: 'item',
+      id: item.id,
+      label: item.label,
+      icon: item.icon,
+      shortcut: item.shortcut,
+      danger: item.danger,
+      disabled: item.disabled,
+      onSelect:
+        item.onSelect ??
+        (() => {
+          // Intentionally no-op when a display-only menu item omits onSelect.
+        })
+    }
+  })
 }

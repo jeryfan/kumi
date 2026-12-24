@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createRef, useRef, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
+import { useTabGroupInternal } from './context.js'
 import { createTabController } from './controller.js'
 import { createTabRegistry } from './registry.js'
 import { useTabShortcuts } from './shortcuts.js'
@@ -736,13 +737,14 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
 
     const bar = container.querySelector('[data-slot="bar"]')
     const tab2 = screen.getByRole('tab', { name: 'Two' })
+    const tab2Wrap = tab2.closest('[data-slot="tab"]')
     expect(bar?.hasAttribute('data-close-locked')).toBe(true)
-    expect(tab2.style.width).toBe('150px')
+    expect(tab2Wrap instanceof HTMLElement ? tab2Wrap.style.width : '').toBe('150px')
 
     // Leaving tab bar releases lock immediately.
     if (bar) fireEvent.pointerLeave(bar)
     expect(bar?.hasAttribute('data-close-locked')).toBe(false)
-    expect(tab2.style.width).toBe('')
+    expect(tab2Wrap instanceof HTMLElement ? tab2Wrap.style.width : '').toBe('')
   })
 
   it('handles useTabShortcuts (Cmd/Ctrl+W, Shift+T, 1..9, Ctrl+Tab) respecting container scope and ignoring editable inputs', async () => {
@@ -959,7 +961,9 @@ describe('TabGroup 3-way menus, 4 portal scopes, overflow search, pointer close 
     expect(activeCloseBtn.hasAttribute('disabled')).toBe(false)
 
     const inactiveTab = screen.getByRole('tab', { name: 'Inactive Clean' })
-    const inactiveCloseBtn = inactiveTab.querySelector('[data-slot="tabClose"]')
+    expect(inactiveTab.querySelector('[data-slot="tabClose"]')).toBeNull()
+    const inactiveWrap = inactiveTab.closest('[data-slot="tab"]')
+    const inactiveCloseBtn = inactiveWrap?.querySelector('[data-slot="tabClose"]')
     expect(inactiveCloseBtn?.getAttribute('aria-hidden')).toBe('true')
     expect(inactiveCloseBtn?.hasAttribute('disabled')).toBe(true)
 
@@ -1708,5 +1712,190 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
     expect(container.querySelector('[data-slot="bar"]')?.hasAttribute('data-close-locked')).toBe(
       false
     )
+  })
+
+  it('emits data-kumi-density="compact" on TabGroup root and bar and applies VISUALLY_HIDDEN_STYLE in unstyled mode', () => {
+    const { container } = render(
+      <KumiProvider density="compact">
+        <TabGroup
+          unstyled
+          pinnedCompact
+          items={[
+            { id: 'p1', title: 'Home', pinned: true, icon: <span>H</span>, status: 'loading' },
+            { id: 't2', title: 'Editor', status: 'idle' }
+          ]}
+          activeId="p1"
+          renderContent={(tab) => <div>{tab.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    const bar = container.querySelector('[data-slot="bar"]')
+    expect(root?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(bar?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(bar?.getAttribute('data-density')).toBe('compact')
+
+    // Unstyled pinnedCompact tab title keeps visually-hidden inline styles
+    const pinnedTitle = container.querySelector(
+      '[data-slot="tab-trigger"][data-tab-id="p1"] [data-slot="title"]'
+    )
+    expect(pinnedTitle).toBeInstanceOf(HTMLElement)
+    if (pinnedTitle instanceof HTMLElement) {
+      expect(pinnedTitle.className).toBe('')
+      expect(pinnedTitle.style.position).toBe('absolute')
+      expect(pinnedTitle.style.overflow).toBe('hidden')
+    }
+
+    // Unstyled TabViewport live loading status keeps visually-hidden inline styles
+    const liveStatus = container.querySelector('[data-slot="panel-status-live"]')
+    expect(liveStatus).toBeInstanceOf(HTMLElement)
+    if (liveStatus instanceof HTMLElement) {
+      expect(liveStatus.className).toBe('')
+      expect(liveStatus.textContent).toBe('Loading...')
+      expect(liveStatus.style.position).toBe('absolute')
+      expect(liveStatus.style.overflow).toBe('hidden')
+    }
+  })
+
+  it('omits dangling aria-controls on inactive unmounted panels and includes it once panels mount under keepAlive', () => {
+    const items: readonly TabItem[] = [
+      { id: 't1', title: 'First' },
+      { id: 't2', title: 'Second' }
+    ]
+
+    const { rerender } = render(
+      <TabGroup items={items} activeId="t1" renderContent={(tab) => <div>{tab.title}</div>} />
+    )
+
+    const tab1 = screen.getByRole('tab', { name: 'First' })
+    const tab2 = screen.getByRole('tab', { name: 'Second' })
+    const panel1 = screen.getByRole('tabpanel')
+    expect(tab1.getAttribute('aria-controls')).toBe(panel1.id)
+    // Inactive unmounted panel must NOT have a dangling aria-controls reference
+    expect(tab2.getAttribute('aria-controls')).toBeNull()
+
+    // With keepAlive={true}, activating t2 keeps t1 mounted so BOTH have valid aria-controls pointing to real DOM IDs
+    rerender(
+      <TabGroup
+        items={items}
+        activeId="t1"
+        keepAlive
+        renderContent={(tab) => <div>{tab.title}</div>}
+      />
+    )
+    rerender(
+      <TabGroup
+        items={items}
+        activeId="t2"
+        keepAlive
+        renderContent={(tab) => <div>{tab.title}</div>}
+      />
+    )
+    const tab1Controls = screen.getByRole('tab', { name: 'First' }).getAttribute('aria-controls')
+    const tab2Controls = screen.getByRole('tab', { name: 'Second' }).getAttribute('aria-controls')
+    expect(tab1Controls).toBeTruthy()
+    expect(tab2Controls).toBeTruthy()
+    expect(tab1Controls ? document.getElementById(tab1Controls) : null).not.toBeNull()
+    expect(tab2Controls ? document.getElementById(tab2Controls) : null).not.toBeNull()
+  })
+
+  it('keeps zero nested interactive buttons inside role="tab" and keeps overflow role="listbox" strictly option-only', async () => {
+    const scrollWidthSpy = vi
+      .spyOn(HTMLDivElement.prototype, 'scrollWidth', 'get')
+      .mockReturnValue(800)
+    const clientWidthSpy = vi
+      .spyOn(HTMLDivElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(240)
+
+    try {
+      const onClose = vi.fn()
+      render(
+        <KumiProvider>
+          <TabGroup
+            items={[
+              { id: 't1', title: 'Alpha' },
+              { id: 't2', title: 'Beta' }
+            ]}
+            activeId="t1"
+            onClose={onClose}
+            renderContent={(tab) => <div>{tab.title}</div>}
+          />
+        </KumiProvider>
+      )
+
+      // Every role="tab" must have zero nested interactive buttons
+      for (const tabEl of screen.getAllByRole('tab')) {
+        expect(tabEl.querySelector('button, input, a')).toBeNull()
+      }
+
+      // Open overflow popover
+      fireEvent.click(screen.getByRole('button', { name: 'All Tabs' }))
+      const searchInput = await screen.findByPlaceholderText('Filter tabs...')
+      const listbox = screen.getByRole('listbox', { name: 'All Tabs' })
+
+      // Every direct child of role="listbox" must be role="option" (close buttons live in sibling column)
+      for (const child of Array.from(listbox.children)) {
+        expect(child.getAttribute('role')).toBe('option')
+      }
+      expect(listbox.querySelector('[data-slot="overflow-item-close"]')).toBeNull()
+      expect(searchInput.getAttribute('aria-controls')).toBe(listbox.id)
+
+      // Empty search renders role="status" outside role="listbox" with no dangling aria-controls
+      fireEvent.change(searchInput, { target: { value: 'no-such-tab' } })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(searchInput.getAttribute('aria-controls')).toBeNull()
+      expect(screen.getByText('No matching tabs').getAttribute('role')).toBe('status')
+
+      // Delete key on focused option triggers close
+      fireEvent.change(searchInput, { target: { value: '' } })
+      const betaOption = screen.getByRole('option', { name: 'Beta' })
+      fireEvent.keyDown(betaOption, { key: 'Delete' })
+      expect(onClose).toHaveBeenCalledWith('t2')
+    } finally {
+      scrollWidthSpy.mockRestore()
+      clientWidthSpy.mockRestore()
+    }
+  })
+
+  it('honors uncontrolled activate(null) without snapping back to the first tab', () => {
+    const onActiveChange = vi.fn()
+    let latestActiveId: string | null = 'unset'
+    let triggerActivate: ((id: string | null) => void) | undefined
+
+    function ActivatorProbe() {
+      const ctx = useTabGroupInternal('ActivatorProbe')
+      latestActiveId = ctx.activeId
+      triggerActivate = ctx.activate
+      return <span data-testid="probe-active">{ctx.activeId ?? 'none'}</span>
+    }
+
+    render(
+      <TabGroup
+        items={[
+          { id: 't1', title: 'One' },
+          { id: 't2', title: 'Two' }
+        ]}
+        onActiveChange={onActiveChange}
+        trailing={<ActivatorProbe />}
+      />
+    )
+
+    expect(latestActiveId).toBe('t1')
+    expect(screen.getByTestId('probe-active').textContent).toBe('t1')
+
+    act(() => {
+      triggerActivate?.(null)
+    })
+
+    expect(latestActiveId).toBeNull()
+    expect(screen.getByTestId('probe-active').textContent).toBe('none')
+    expect(onActiveChange).toHaveBeenLastCalledWith(null)
+
+    act(() => {
+      triggerActivate?.('t2')
+    })
+    expect(latestActiveId).toBe('t2')
+    expect(screen.getByTestId('probe-active').textContent).toBe('t2')
   })
 })

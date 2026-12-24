@@ -2,13 +2,13 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import { collectLeaves } from './tree.js'
 import type { PanelItem, PanelLeafNode, PanelNode } from './types.js'
@@ -273,11 +273,11 @@ function PortalEntry({
   const contentWrapperRef = useRef<HTMLDivElement | null>(null)
   const panelIdRef = useRef(entry.panel.id)
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     panelIdRef.current = entry.panel.id
   }, [entry.panel.id])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!stableContainer) return
     stableContainer.className = cx(!unstyled && 'kumi-panel-portal-item')
     registry.attachItemContainer(entry.item.id, stableContainer)

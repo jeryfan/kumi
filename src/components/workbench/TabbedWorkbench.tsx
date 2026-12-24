@@ -1,5 +1,6 @@
 // Horizontal-first TabbedWorkbench application shell: full-width TopBar over [Rail | Sidebar | Main | Aside].
 import { useMemo, type ReactNode } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
 import type { TabbedWorkbenchProps } from './types.js'
@@ -17,6 +18,7 @@ export function TabbedWorkbench({
   children,
   ...rest
 }: TabbedWorkbenchProps): ReactNode {
+  const { density } = useKumi()
   const contextValue = useMemo<WorkbenchContextValue>(
     () => ({ surface, unstyled }),
     [surface, unstyled]
@@ -34,6 +36,7 @@ export function TabbedWorkbench({
         {...rest}
         ref={ref}
         data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-workbench="tabbed"
         data-surface={surface}

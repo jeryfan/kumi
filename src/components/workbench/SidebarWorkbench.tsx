@@ -1,5 +1,6 @@
 // Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content | Aside].
 import { useMemo, type ReactNode } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
 import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
 import type { SidebarWorkbenchProps } from './types.js'
@@ -17,6 +18,7 @@ export function SidebarWorkbench({
   children,
   ...rest
 }: SidebarWorkbenchProps): ReactNode {
+  const { density } = useKumi()
   const contextValue = useMemo<WorkbenchContextValue>(
     () => ({ surface, unstyled }),
     [surface, unstyled]
@@ -34,6 +36,7 @@ export function SidebarWorkbench({
         {...rest}
         ref={ref}
         data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-workbench="sidebar"
         data-surface={surface}

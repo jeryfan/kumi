@@ -139,6 +139,7 @@ export interface InspectorLabels {
   readonly noVariables: string
   readonly clearVariable: string
   readonly unresolvedVariable: string
+  readonly variablesGroup: string
   readonly templateSlashHint: string
 }
 

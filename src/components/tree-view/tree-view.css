@@ -18,6 +18,7 @@
 
     display: flex;
     flex-direction: column;
+    isolation: isolate;
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -446,6 +447,65 @@
     background-color: var(--kumi-surface);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+
+  /* Compact density padding & typography rules (complementing JS compact itemHeight) */
+  [data-kumi-density='compact'] .kumi-tree,
+  .kumi-tree[data-kumi-density='compact'] {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-search-bar,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-search-bar {
+    padding: 3px 4px 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-search-input,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-search-input {
+    height: 22px;
+    font-size: 11px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-list,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-list {
+    padding: 1px 0 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-item,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-item {
+    gap: 4px;
+    margin-inline: 4px;
+    padding-inline-end: 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-item[data-active]::before,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-item[data-active]::before {
+    top: 4px;
+    bottom: 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-badge,
+  .kumi-tree[data-kumi-density='compact'] .kumi-tree-badge {
+    font-size: 10px;
+  }
+
+  /* High-contrast focus fallbacks where box-shadow rings are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-tree-search-input:focus,
+    .kumi-tree-search-input:focus-visible,
+    .kumi-tree-rename-input:focus,
+    .kumi-tree-rename-input:focus-visible,
+    .kumi-tree-create-input:focus,
+    .kumi-tree-create-input:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+
+    .kumi-tree-item:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

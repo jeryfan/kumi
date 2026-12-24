@@ -497,4 +497,332 @@ describe('FilterBar component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to fields' }))
     expect(container.querySelectorAll('[data-slot="filter-bar-chip"]')).toHaveLength(1)
   })
+
+  it('guards inline search Backspace and Escape during CJK IME composition', () => {
+    const onRulesChange = vi.fn()
+    const onSearchQueryChange = vi.fn()
+    render(
+      <FilterBar
+        facets={SAMPLE_FACETS}
+        defaultRules={[{ id: 'r1', facetId: 'status', operator: 'is', values: ['todo'] }]}
+        onRulesChange={onRulesChange}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+    )
+
+    const searchbox = screen.getByRole('searchbox', { name: 'Search items' })
+    // Composition active via compositionStart blocks Backspace rule removal
+    fireEvent.compositionStart(searchbox)
+    fireEvent.keyDown(searchbox, { key: 'Backspace' })
+    expect(onRulesChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Edit Status filter' })).toBeTruthy()
+    fireEvent.compositionEnd(searchbox)
+
+    // keyCode 229 blocks Escape clearing search query
+    fireEvent.change(searchbox, { target: { value: '日本語' } })
+    fireEvent.keyDown(searchbox, { key: 'Escape', keyCode: 229 })
+    expect((searchbox as HTMLInputElement).value).toBe('日本語') // Why: searchbox is an <input>.
+    expect(onSearchQueryChange).toHaveBeenLastCalledWith('日本語')
+  })
+
+  it('guards popover facet, option, and text inputs during CJK IME composition', () => {
+    const onRulesChange = vi.fn()
+    render(<FilterBar facets={SAMPLE_FACETS} onRulesChange={onRulesChange} />)
+
+    // Facet combobox ignores Enter/ArrowDown while composing
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    const facetSearch = screen.getByPlaceholderText('Filter by field…')
+    fireEvent.compositionStart(facetSearch)
+    fireEvent.keyDown(facetSearch, { key: 'Enter' })
+    expect(screen.getByPlaceholderText('Filter by field…')).toBeTruthy()
+    fireEvent.compositionEnd(facetSearch)
+
+    // Pick Status (select) -> option combobox ignores Enter while composing
+    fireEvent.keyDown(facetSearch, { key: 'Enter' })
+    const valueSearch = screen.getByPlaceholderText('Search values…')
+    fireEvent.compositionStart(valueSearch)
+    fireEvent.keyDown(valueSearch, { key: 'Enter' })
+    expect(onRulesChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(valueSearch)
+
+    // Switch to Title (text) -> text input ignores Enter while composing
+    fireEvent.click(screen.getByRole('button', { name: 'Back to fields' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Title' }))
+    const textInput = screen.getByPlaceholderText('Match title…')
+    fireEvent.change(textInput, { target: { value: 'テスト' } })
+    fireEvent.compositionStart(textInput)
+    fireEvent.keyDown(textInput, { key: 'Enter' })
+    expect(onRulesChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(textInput)
+    fireEvent.keyDown(textInput, { key: 'Enter' })
+    expect(onRulesChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports roving tabIndex and arrow navigation in operator radiogroups (both AddFilterPopover and FilterRuleChip)', () => {
+    const onRulesChange = vi.fn()
+    render(
+      <FilterBar
+        facets={SAMPLE_FACETS}
+        defaultRules={[{ id: 'r1', facetId: 'status', operator: 'is', values: ['todo'] }]}
+        onRulesChange={onRulesChange}
+      />
+    )
+
+    // 1. Inside FilterRuleChip popover
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Status filter' }))
+    const chipOpGroup = screen.getByRole('radiogroup', { name: 'Status' })
+    const isRadio = within(chipOpGroup).getByRole('radio', { name: 'is' })
+    const isNotRadio = within(chipOpGroup).getByRole('radio', { name: 'is not' })
+    expect(isRadio.getAttribute('tabindex')).toBe('0')
+    expect(isNotRadio.getAttribute('tabindex')).toBe('-1')
+
+    fireEvent.keyDown(isRadio, { key: 'ArrowRight' })
+    expect(isNotRadio.getAttribute('aria-checked')).toBe('true')
+    expect(isNotRadio.getAttribute('tabindex')).toBe('0')
+    expect(isRadio.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(isNotRadio)
+
+    fireEvent.keyDown(isNotRadio, { key: 'Home' })
+    expect(isRadio.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(isRadio)
+
+    // Close chip popover and verify AddFilterPopover operator radiogroup
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Status filter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Labels' }))
+    const addOpGroup = screen.getByRole('radiogroup', { name: 'Labels' })
+    const addRadios = within(addOpGroup).getAllByRole('radio')
+    expect(addRadios.filter((el) => el.getAttribute('tabindex') === '0')).toHaveLength(1)
+    fireEvent.keyDown(addRadios[0] as HTMLElement, { key: 'End' }) // Why: Labels facet has 4 operators.
+    expect(addRadios[3]?.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(addRadios[3])
+  })
+
+  it('supports arrow, Home, End, and Enter keyboard navigation in boolean listbox', () => {
+    const onRulesChange = vi.fn()
+    render(<FilterBar facets={SAMPLE_FACETS} onRulesChange={onRulesChange} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Blocked' }))
+
+    const listbox = screen.getByRole('listbox', { name: 'Blocked' })
+    const yesOpt = within(listbox).getByRole('option', { name: 'Yes' })
+    const noOpt = within(listbox).getByRole('option', { name: 'No' })
+
+    expect(yesOpt.getAttribute('tabindex')).toBe('0')
+    expect(noOpt.getAttribute('tabindex')).toBe('-1')
+
+    fireEvent.keyDown(yesOpt, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(noOpt)
+    expect(noOpt.getAttribute('tabindex')).toBe('0')
+    expect(yesOpt.getAttribute('tabindex')).toBe('-1')
+
+    fireEvent.keyDown(noOpt, { key: 'Home' })
+    expect(document.activeElement).toBe(yesOpt)
+
+    fireEvent.keyDown(yesOpt, { key: 'End' })
+    expect(document.activeElement).toBe(noOpt)
+
+    fireEvent.keyDown(noOpt, { key: 'Enter' })
+    expect(onRulesChange).toHaveBeenCalledWith([
+      expect.objectContaining({ facetId: 'blocked', values: ['false'] })
+    ])
+  })
+
+  it('provides a safe tabIndex=0 fallback when activeView is disabled or invalid, and supports Home/End', () => {
+    const onActiveViewChange = vi.fn()
+    const { rerender } = render(
+      <FilterBar
+        views={SAMPLE_VIEWS}
+        activeView="timeline"
+        onActiveViewChange={onActiveViewChange}
+      />
+    )
+
+    const viewGroup = screen.getByRole('radiogroup', { name: 'Switch view' })
+    const boardBtn = within(viewGroup).getByRole('radio', { name: 'Board' })
+    const tableBtn = within(viewGroup).getByRole('radio', { name: 'Table' })
+    const timelineBtn = within(viewGroup).getByRole('radio', { name: 'Timeline' })
+
+    // Timeline is disabled -> fallback tabIndex=0 goes to first enabled view (Board)
+    expect(boardBtn.getAttribute('tabindex')).toBe('0')
+    expect(tableBtn.getAttribute('tabindex')).toBe('-1')
+    expect(timelineBtn.getAttribute('tabindex')).toBe('-1')
+
+    // Invalid activeView -> still guarantees a tabbable radio button
+    rerender(
+      <FilterBar
+        views={SAMPLE_VIEWS}
+        activeView="does-not-exist"
+        onActiveViewChange={onActiveViewChange}
+      />
+    )
+    expect(boardBtn.getAttribute('tabindex')).toBe('0')
+
+    // End jumps to last enabled view (Table), Home returns to Board
+    fireEvent.keyDown(boardBtn, { key: 'End' })
+    expect(onActiveViewChange).toHaveBeenLastCalledWith('table')
+    fireEvent.keyDown(tableBtn, { key: 'Home' })
+    expect(onActiveViewChange).toHaveBeenLastCalledWith('board')
+  })
+
+  it('sets combobox aria-expanded=false when filtered lists are empty and keeps options tabIndex=-1 with mousedown preventDefault', () => {
+    render(<FilterBar facets={SAMPLE_FACETS} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    const facetSearch = screen.getByRole('combobox', { name: 'Filter by field…' })
+    expect(facetSearch.getAttribute('aria-expanded')).toBe('true')
+
+    // Options have tabIndex=-1 and preventDefault on mousedown so combobox retains focus
+    const statusOpt = screen.getByRole('option', { name: 'Status' })
+    expect(statusOpt.getAttribute('tabindex')).toBe('-1')
+    const mouseDownEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    statusOpt.dispatchEvent(mouseDownEvent)
+    expect(mouseDownEvent.defaultPrevented).toBe(true)
+
+    // Filtering to zero matches flips aria-expanded to false
+    fireEvent.change(facetSearch, { target: { value: 'zzzz-no-facet' } })
+    expect(facetSearch.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('No matching options')).toBeTruthy()
+
+    // Clear query, pick Status, then filter option combobox to zero matches
+    fireEvent.change(facetSearch, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('option', { name: 'Status' }))
+    const optionSearch = screen.getByRole('combobox', { name: 'Search values…' })
+    expect(optionSearch.getAttribute('aria-expanded')).toBe('true')
+    const todoOpt = screen.getByRole('option', { name: 'Todo' })
+    expect(todoOpt.getAttribute('tabindex')).toBe('-1')
+    const optMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    todoOpt.dispatchEvent(optMouseDown)
+    expect(optMouseDown.defaultPrevented).toBe(true)
+
+    fireEvent.change(optionSearch, { target: { value: 'zzzz-no-option' } })
+    expect(optionSearch.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('wraps standalone dir="rtl" in DirectionAdapter, flips popover chevrons, and reverses horizontal arrow keys', () => {
+    const onActiveViewChange = vi.fn()
+    render(
+      <FilterBar
+        dir="rtl"
+        facets={SAMPLE_FACETS}
+        views={SAMPLE_VIEWS}
+        defaultActiveView="board"
+        onActiveViewChange={onActiveViewChange}
+      />
+    )
+
+    // In RTL, ArrowLeft advances from Board -> Table
+    const viewGroup = screen.getByRole('radiogroup', { name: 'Switch view' })
+    const boardBtn = within(viewGroup).getByRole('radio', { name: 'Board' })
+    fireEvent.keyDown(boardBtn, { key: 'ArrowLeft' })
+    expect(onActiveViewChange).toHaveBeenLastCalledWith('table')
+
+    // Popover inherits rtl via DirectionAdapter and flips facet drill-in and Back chevrons
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    const statusOpt = screen.getByRole('option', { name: 'Status' })
+    expect(statusOpt.querySelector('[data-rtl-chevron="true"]')).toBeTruthy()
+    const popoverDirHost = statusOpt.closest('[dir="rtl"]')
+    expect(popoverDirHost).toBeTruthy()
+
+    fireEvent.click(statusOpt)
+    const backBtn = screen.getByRole('button', { name: 'Back to fields' })
+    expect(backBtn.querySelector('[data-rtl-chevron="true"]')).toBeTruthy()
+  })
+
+  it('detects inherited RTL from an ancestor element without stamping dir on root', () => {
+    const onActiveViewChange = vi.fn()
+    render(
+      <div dir="rtl">
+        <FilterBar
+          facets={SAMPLE_FACETS}
+          views={SAMPLE_VIEWS}
+          defaultActiveView="board"
+          onActiveViewChange={onActiveViewChange}
+          data-testid="inherited-rtl-fb"
+        />
+      </div>
+    )
+
+    const root = screen.getByTestId('inherited-rtl-fb')
+    expect(root.getAttribute('dir')).toBeNull()
+
+    // Inherited RTL still reverses ArrowLeft -> Table and flips popover chevrons
+    const boardBtn = screen.getByRole('radio', { name: 'Board' })
+    fireEvent.keyDown(boardBtn, { key: 'ArrowLeft' })
+    expect(onActiveViewChange).toHaveBeenLastCalledWith('table')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    const statusOpt = screen.getByRole('option', { name: 'Status' })
+    expect(statusOpt.querySelector('[data-rtl-chevron="true"]')).toBeTruthy()
+  })
+
+  it('formats 3+ multi-select chip values with +N suffix and removes rule if all values are cleared on close', () => {
+    render(
+      <FilterBar
+        facets={SAMPLE_FACETS}
+        defaultRules={[
+          {
+            id: 'r-multi',
+            facetId: 'tags',
+            operator: 'includes',
+            values: ['security', 'workflow', 'a11y']
+          }
+        ]}
+      />
+    )
+
+    const chipTrigger = screen.getByRole('button', { name: 'Edit Labels filter' })
+    expect(chipTrigger.textContent).toContain('Security, Workflow +1')
+
+    // Uncheck all 3 values and click Done -> rule is automatically pruned
+    fireEvent.click(chipTrigger)
+    fireEvent.click(screen.getByRole('option', { name: 'Security' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Workflow' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Accessibility' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    expect(screen.queryByRole('button', { name: 'Edit Labels filter' })).toBeNull()
+  })
+
+  it('supports compact density, leadingSlot/trailingSlot, and skips disabled options during keyboard navigation', () => {
+    const facetsWithDisabled: readonly FilterFacet[] = [
+      {
+        id: 'priority',
+        label: 'Priority',
+        kind: 'select',
+        options: [
+          { value: 'p0', label: 'P0 Critical' },
+          { value: 'p1', label: 'P1 Locked', disabled: true },
+          { value: 'p2', label: 'P2 Normal' }
+        ]
+      }
+    ]
+    const onRulesChange = vi.fn()
+
+    render(
+      <FilterBar
+        facets={facetsWithDisabled}
+        density="compact"
+        leadingSlot={<span>Leading badge</span>}
+        trailingSlot={<span>Trailing action</span>}
+        onRulesChange={onRulesChange}
+        data-testid="compact-fb"
+      />
+    )
+
+    expect(screen.getByTestId('compact-fb').getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.getByText('Leading badge')).toBeTruthy()
+    expect(screen.getByText('Trailing action')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Priority' }))
+    const optionSearch = screen.getByPlaceholderText('Search values…')
+    // ArrowDown from P0 (0) skips disabled P1 (1) -> lands on P2 (2)
+    fireEvent.keyDown(optionSearch, { key: 'ArrowDown' })
+    fireEvent.keyDown(optionSearch, { key: 'Enter' })
+    expect(onRulesChange).toHaveBeenCalledWith([
+      expect.objectContaining({ facetId: 'priority', values: ['p2'] })
+    ])
+  })
 })

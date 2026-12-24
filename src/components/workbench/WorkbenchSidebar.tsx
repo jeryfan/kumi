@@ -9,10 +9,11 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, hasRenderableNode } from '../../utils/index.js'
 import { useWorkbenchContext } from './context.js'
-import type { WorkbenchSidebarProps } from './types.js'
+import type { WorkbenchSidebarLabels, WorkbenchSidebarProps } from './types.js'
 
 const DEFAULT_SIDEBAR_WIDTH = 240
 const DEFAULT_MIN_WIDTH = 180
@@ -20,13 +21,9 @@ const DEFAULT_MAX_WIDTH = 420
 const KEYBOARD_STEP = 16
 const KEYBOARD_LARGE_STEP = 48
 
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
+export const DEFAULT_WORKBENCH_SIDEBAR_LABELS: WorkbenchSidebarLabels = {
+  sidebar: 'Sidebar',
+  resizeHandle: 'Resize sidebar'
 }
 
 export function WorkbenchSidebar({
@@ -40,8 +37,9 @@ export function WorkbenchSidebar({
   header,
   footer,
   children,
-  ariaLabel = 'Sidebar',
-  resizeLabel = 'Resize sidebar',
+  ariaLabel,
+  resizeLabel,
+  labels,
   unstyled: propUnstyled,
   className,
   classNames,
@@ -52,6 +50,11 @@ export function WorkbenchSidebar({
   const { dir } = useKumi()
   const shellContext = useWorkbenchContext()
   const unstyled = propUnstyled ?? shellContext.unstyled
+
+  const resolvedAriaLabel =
+    rest['aria-label'] ?? ariaLabel ?? labels?.sidebar ?? DEFAULT_WORKBENCH_SIDEBAR_LABELS.sidebar
+  const resolvedResizeLabel =
+    resizeLabel ?? labels?.resizeHandle ?? DEFAULT_WORKBENCH_SIDEBAR_LABELS.resizeHandle
 
   const isOpen = open
   const hasHeader = hasRenderableNode(header)
@@ -86,7 +89,9 @@ export function WorkbenchSidebar({
     [controlledWidth, maxWidth, minWidth, onWidthChange]
   )
   const commitWidthRef = useRef(commitWidth)
-  commitWidthRef.current = commitWidth
+  useIsomorphicLayoutEffect(() => {
+    commitWidthRef.current = commitWidth
+  }, [commitWidth])
 
   const releaseDragCapture = useCallback((el: HTMLDivElement | null, pointerId: number) => {
     if (el && typeof el.releasePointerCapture === 'function') {
@@ -249,7 +254,7 @@ export function WorkbenchSidebar({
       ref={ref}
       hidden={!isOpen}
       inert={!isOpen || undefined}
-      aria-label={rest['aria-label'] ?? ariaLabel}
+      aria-label={resolvedAriaLabel}
       data-kumi-scope={unstyled ? undefined : ''}
       data-slot="sidebar"
       data-state={isOpen ? 'open' : 'closed'}
@@ -293,7 +298,7 @@ export function WorkbenchSidebar({
           ref={resizeHandleRef}
           role="separator"
           aria-orientation="vertical"
-          aria-label={resizeLabel}
+          aria-label={resolvedResizeLabel}
           aria-valuemin={minWidth}
           aria-valuemax={maxWidth}
           aria-valuenow={currentWidth}
@@ -316,4 +321,13 @@ export function WorkbenchSidebar({
       ) : null}
     </aside>
   )
+}
+
+function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return true
+    if (computed === 'ltr') return false
+  }
+  return fallbackDir === 'rtl'
 }

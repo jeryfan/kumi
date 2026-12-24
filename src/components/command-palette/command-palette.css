@@ -63,6 +63,7 @@
     --_kumi-cmd-body-max-h: 384px;
 
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;

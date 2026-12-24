@@ -1,8 +1,10 @@
+'use client'
 // Dual-purpose human team messaging and issue comments thread with grouping, reactions, hover actions, inline editing, attachments, typing indicator, stick-to-bottom scroll, and integrated ChatComposer for @jeryfan/kumi/chat-thread (L2 shell domain).
 import {
   ArrowDown,
   ArrowUpRight,
   Check,
+  ChevronLeft,
   ChevronRight,
   Copy,
   FileArchive,
@@ -30,8 +32,11 @@ import {
   type ReactNode
 } from 'react'
 import {
+  copyTextToClipboard,
+  DirectionAdapter,
   DropdownMenuAdapter,
   PopoverAdapter,
+  prefersReducedMotion,
   TooltipAdapter,
   type AdapterMenuItem
 } from '../../adapters/index.js'
@@ -48,12 +53,15 @@ import {
   type ChatThreadProps,
   type ChatTypingUser
 } from './types.js'
+import { sanitizeExternalUrl, sanitizeImageUrl } from './urlSafety.js'
 
 const EMPTY_TYPING_USERS: readonly ChatTypingUser[] = []
 const DEFAULT_GROUP_WINDOW_MS = 5 * 60 * 1000
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
+const EMOJI_GRID_COLUMNS = 6
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
+const ISO_DATETIME_NO_TZ_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/
 const SHORT_TIME_RE = /^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?$/
 const INLINE_TOKEN_RE = /(^|\s)(@[\w.-]+|#[\w.-]+)/g
 
@@ -138,7 +146,9 @@ export function ChatThread({
   ...rest
 }: ChatThreadProps): ReactNode {
   const { dir, density } = useKumi()
+  const explicitDir = rest.dir === 'ltr' || rest.dir === 'rtl' ? rest.dir : undefined
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const isRtl = resolvedDir === 'rtl'
   const resolvedGroupConsecutive = groupConsecutive ?? variant !== 'comments'
   const labels = useMemo<ChatThreadLabels>(
     () => ({ ...DEFAULT_CHAT_THREAD_LABELS, ...customLabels }),
@@ -151,6 +161,7 @@ export function ChatThread({
   const programmaticScrollRef = useRef(false)
   const programmaticTimerRef = useRef<number | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const mountedRef = useRef(true)
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const editComposingRef = useRef(false)
 
@@ -169,15 +180,17 @@ export function ChatThread({
     }
   }, [])
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
       }
       clearProgrammaticScroll()
-    },
-    [clearProgrammaticScroll]
-  )
+    }
+  }, [clearProgrammaticScroll])
 
   useEffect(() => {
     if (!editingMessageId) return
@@ -326,20 +339,20 @@ export function ChatThread({
 
   const handleCopyMessage = useCallback(
     (message: ChatMessageItem) => {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(message.body).catch(() => {
-          // Why: Clipboard permission may be denied in sandboxed or headless frames; host callback still runs.
-        })
-      }
-      setCopiedMessageId(message.id)
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedMessageId(null)
-        copyTimerRef.current = null
-      }, 1500)
       onCopyMessage?.(message)
+      void copyTextToClipboard(message.body).then((ok) => {
+        if (!ok || !mountedRef.current) return
+        setCopiedMessageId(message.id)
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current)
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          if (mountedRef.current) {
+            setCopiedMessageId(null)
+          }
+          copyTimerRef.current = null
+        }, 1500)
+      })
     },
     [onCopyMessage]
   )
@@ -417,7 +430,7 @@ export function ChatThread({
   const showBuiltInComposer = composer === undefined && onSendMessage !== undefined
   const showCustomComposer = composer !== undefined && composer !== false
 
-  return (
+  const threadNode = (
     <div
       {...rest}
       ref={ref}
@@ -501,6 +514,42 @@ export function ChatThread({
                     onDelete: canDelete ? () => onDeleteMessage?.(message.id) : undefined
                   })
 
+                  const replyAvatarsNode =
+                    message.replyAuthors && message.replyAuthors.length > 0 ? (
+                      <span
+                        className={cx(!unstyled && 'kumi-chat-thread-avatars') || undefined}
+                        aria-hidden="true"
+                      >
+                        {message.replyAuthors.slice(0, 3).map((replyAuthor) => {
+                          const safeReplyAvatarUrl = sanitizeImageUrl(replyAuthor.avatarUrl)
+                          const hasCustomColor =
+                            !safeReplyAvatarUrl && Boolean(replyAuthor.avatarColor)
+                          return (
+                            <span
+                              key={replyAuthor.id}
+                              data-custom-color={hasCustomColor ? '' : undefined}
+                              className={cx(!unstyled && 'kumi-chat-mini-avatar') || undefined}
+                              style={
+                                hasCustomColor
+                                  ? buildAvatarStyle(replyAuthor.avatarColor)
+                                  : undefined
+                              }
+                            >
+                              {safeReplyAvatarUrl ? (
+                                <img
+                                  src={safeReplyAvatarUrl}
+                                  alt={replyAuthor.name}
+                                  className={cx(!unstyled && 'kumi-chat-avatar-img') || undefined}
+                                />
+                              ) : (
+                                resolveInitials(replyAuthor)
+                              )}
+                            </span>
+                          )
+                        })}
+                      </span>
+                    ) : null
+
                   return (
                     <Fragment key={message.id}>
                       {showDateDivider && dateGroup ? (
@@ -553,7 +602,7 @@ export function ChatThread({
                         {!isEditing ? (
                           <div
                             role="toolbar"
-                            aria-label={labels.moreActions}
+                            aria-label={labels.messageActions}
                             data-slot="chat-thread-actions"
                             className={
                               cx(!unstyled && 'kumi-chat-actions', classNames?.actions) || undefined
@@ -586,6 +635,7 @@ export function ChatThread({
                                   setOpenPopoverKey(null)
                                 }}
                                 labels={labels}
+                                isRtl={isRtl}
                                 unstyled={unstyled}
                                 popupClassName={classNames?.emojiPopover}
                                 trigger={
@@ -811,7 +861,19 @@ export function ChatThread({
                               }
                             >
                               {message.reactions.map((reaction) => {
-                                const pill = (
+                                const pillContent = (
+                                  <>
+                                    <span aria-hidden="true">{reaction.emoji}</span>
+                                    <span
+                                      className={
+                                        cx(!unstyled && 'kumi-chat-reaction-count') || undefined
+                                      }
+                                    >
+                                      {reaction.count}
+                                    </span>
+                                  </>
+                                )
+                                const pill = onToggleReaction ? (
                                   <button
                                     type="button"
                                     aria-pressed={reaction.reactedByMe}
@@ -824,17 +886,24 @@ export function ChatThread({
                                         classNames?.reactionPill
                                       ) || undefined
                                     }
-                                    onClick={() => onToggleReaction?.(message.id, reaction.emoji)}
+                                    onClick={() => onToggleReaction(message.id, reaction.emoji)}
                                   >
-                                    <span aria-hidden="true">{reaction.emoji}</span>
-                                    <span
-                                      className={
-                                        cx(!unstyled && 'kumi-chat-reaction-count') || undefined
-                                      }
-                                    >
-                                      {reaction.count}
-                                    </span>
+                                    {pillContent}
                                   </button>
+                                ) : (
+                                  <span
+                                    data-slot="chat-thread-reaction-pill"
+                                    data-reacted={reaction.reactedByMe ? '' : undefined}
+                                    data-readonly=""
+                                    className={
+                                      cx(
+                                        !unstyled && 'kumi-chat-reaction-pill',
+                                        classNames?.reactionPill
+                                      ) || undefined
+                                    }
+                                  >
+                                    {pillContent}
+                                  </span>
                                 )
 
                                 if (reaction.users && reaction.users.length > 0) {
@@ -862,6 +931,7 @@ export function ChatThread({
                                     setOpenPopoverKey(null)
                                   }}
                                   labels={labels}
+                                  isRtl={isRtl}
                                   unstyled={unstyled}
                                   popupClassName={classNames?.emojiPopover}
                                   trigger={
@@ -881,57 +951,73 @@ export function ChatThread({
                           ) : null}
 
                           {(message.replyCount ?? 0) > 0 ? (
-                            <button
-                              type="button"
-                              data-slot="chat-thread-reply-pill"
-                              className={
-                                cx(!unstyled && 'kumi-chat-thread-pill', classNames?.threadPill) ||
-                                undefined
-                              }
-                              onClick={() => onOpenThread?.(message)}
-                            >
-                              {message.replyAuthors && message.replyAuthors.length > 0 ? (
+                            onOpenThread ? (
+                              <button
+                                type="button"
+                                data-slot="chat-thread-reply-pill"
+                                className={
+                                  cx(
+                                    !unstyled && 'kumi-chat-thread-pill',
+                                    classNames?.threadPill
+                                  ) || undefined
+                                }
+                                onClick={() => onOpenThread(message)}
+                              >
+                                {replyAvatarsNode}
                                 <span
-                                  className={
-                                    cx(!unstyled && 'kumi-chat-thread-avatars') || undefined
-                                  }
-                                  aria-hidden="true"
+                                  className={cx(!unstyled && 'kumi-chat-thread-count') || undefined}
                                 >
-                                  {message.replyAuthors.slice(0, 3).map((replyAuthor) => (
-                                    <span
-                                      key={replyAuthor.id}
-                                      data-custom-color={replyAuthor.avatarColor ? '' : undefined}
-                                      className={
-                                        cx(!unstyled && 'kumi-chat-mini-avatar') || undefined
-                                      }
-                                      style={buildAvatarStyle(replyAuthor.avatarColor)}
-                                    >
-                                      {resolveInitials(replyAuthor)}
-                                    </span>
-                                  ))}
+                                  {labels.replyCount(message.replyCount ?? 0)}
                                 </span>
-                              ) : null}
+                                <span
+                                  className={cx(!unstyled && 'kumi-chat-thread-sep') || undefined}
+                                >
+                                  ·
+                                </span>
+                                <span
+                                  className={cx(!unstyled && 'kumi-chat-thread-cta') || undefined}
+                                >
+                                  {labels.viewThread}
+                                </span>
+                                {isRtl ? (
+                                  <ChevronLeft
+                                    size={12.5}
+                                    aria-hidden="true"
+                                    data-rtl-mirrored=""
+                                    className={
+                                      cx(!unstyled && 'kumi-chat-thread-chevron') || undefined
+                                    }
+                                  />
+                                ) : (
+                                  <ChevronRight
+                                    size={12.5}
+                                    aria-hidden="true"
+                                    data-icon="chevron-right"
+                                    className={
+                                      cx(!unstyled && 'kumi-chat-thread-chevron') || undefined
+                                    }
+                                  />
+                                )}
+                              </button>
+                            ) : (
                               <span
-                                className={cx(!unstyled && 'kumi-chat-thread-count') || undefined}
+                                data-slot="chat-thread-reply-pill"
+                                data-readonly=""
+                                className={
+                                  cx(
+                                    !unstyled && 'kumi-chat-thread-pill',
+                                    classNames?.threadPill
+                                  ) || undefined
+                                }
                               >
-                                {labels.replyCount(message.replyCount ?? 0)}
+                                {replyAvatarsNode}
+                                <span
+                                  className={cx(!unstyled && 'kumi-chat-thread-count') || undefined}
+                                >
+                                  {labels.replyCount(message.replyCount ?? 0)}
+                                </span>
                               </span>
-                              <span
-                                className={cx(!unstyled && 'kumi-chat-thread-sep') || undefined}
-                              >
-                                ·
-                              </span>
-                              <span
-                                className={cx(!unstyled && 'kumi-chat-thread-cta') || undefined}
-                              >
-                                {labels.viewThread}
-                              </span>
-                              <ChevronRight
-                                size={12.5}
-                                aria-hidden="true"
-                                className={cx(!unstyled && 'kumi-chat-thread-chevron') || undefined}
-                              />
-                            </button>
+                            )
                           ) : null}
                         </div>
                       </article>
@@ -992,6 +1078,7 @@ export function ChatThread({
           }
         >
           <ChatComposer
+            dir={rest.dir}
             variant={variant}
             value={composerValue}
             defaultValue={defaultComposerValue}
@@ -1016,6 +1103,12 @@ export function ChatThread({
       ) : null}
     </div>
   )
+
+  return explicitDir ? (
+    <DirectionAdapter direction={explicitDir}>{threadNode}</DirectionAdapter>
+  ) : (
+    threadNode
+  )
 }
 
 interface EmojiPickerPopoverProps {
@@ -1024,6 +1117,7 @@ interface EmojiPickerPopoverProps {
   readonly onSelect: (emoji: string) => void
   readonly trigger: ReactElement
   readonly labels: ChatThreadLabels
+  readonly isRtl: boolean
   readonly unstyled: boolean
   readonly popupClassName?: string
 }
@@ -1034,21 +1128,95 @@ function EmojiPickerPopover({
   onSelect,
   trigger,
   labels,
+  isRtl,
   unstyled,
   popupClassName
 }: EmojiPickerPopoverProps): ReactNode {
   const [query, setQuery] = useState('')
+  const [focusedIndex, setFocusedIndex] = useState(0)
+  const cellRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return EMOJI_CHOICES
-    return EMOJI_CHOICES.filter(
+    const localized = EMOJI_CHOICES.map((choice) => ({
+      ...choice,
+      displayName: labels.emojiName(choice.emoji, choice.name)
+    }))
+    if (!q) return localized
+    return localized.filter(
       (choice) =>
+        choice.displayName.toLowerCase().includes(q) ||
         choice.name.toLowerCase().includes(q) ||
         choice.keywords.toLowerCase().includes(q) ||
         choice.emoji === q
     )
-  }, [query])
+  }, [query, labels])
+
+  const rows = useMemo(() => {
+    const chunked: Array<readonly (EmojiChoice & { readonly displayName: string })[]> = []
+    for (let i = 0; i < filtered.length; i += EMOJI_GRID_COLUMNS) {
+      chunked.push(filtered.slice(i, i + EMOJI_GRID_COLUMNS))
+    }
+    return chunked
+  }, [filtered])
+
+  const clampedFocusedIndex = filtered.length > 0 ? Math.min(focusedIndex, filtered.length - 1) : 0
+
+  const focusCell = (nextIndex: number): void => {
+    if (filtered.length === 0) return
+    const clamped = Math.max(0, Math.min(filtered.length - 1, nextIndex))
+    setFocusedIndex(clamped)
+    cellRefs.current[clamped]?.focus()
+  }
+
+  const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (filtered.length === 0) return
+    const current = clampedFocusedIndex
+    const rowStart = Math.floor(current / EMOJI_GRID_COLUMNS) * EMOJI_GRID_COLUMNS
+    const rowEnd = Math.min(filtered.length - 1, rowStart + EMOJI_GRID_COLUMNS - 1)
+    const forwardStep = isRtl ? -1 : 1
+
+    switch (event.key) {
+      case 'ArrowRight': {
+        event.preventDefault()
+        focusCell(current + forwardStep)
+        return
+      }
+      case 'ArrowLeft': {
+        event.preventDefault()
+        focusCell(current - forwardStep)
+        return
+      }
+      case 'ArrowDown': {
+        event.preventDefault()
+        if (current + EMOJI_GRID_COLUMNS < filtered.length) {
+          focusCell(current + EMOJI_GRID_COLUMNS)
+        } else if (rowEnd < filtered.length - 1) {
+          focusCell(filtered.length - 1)
+        }
+        return
+      }
+      case 'ArrowUp': {
+        event.preventDefault()
+        if (current - EMOJI_GRID_COLUMNS >= 0) {
+          focusCell(current - EMOJI_GRID_COLUMNS)
+        }
+        return
+      }
+      case 'Home': {
+        event.preventDefault()
+        focusCell(event.ctrlKey ? 0 : rowStart)
+        return
+      }
+      case 'End': {
+        event.preventDefault()
+        focusCell(event.ctrlKey ? filtered.length - 1 : rowEnd)
+        return
+      }
+      default:
+        return
+    }
+  }
 
   return (
     <PopoverAdapter
@@ -1057,6 +1225,7 @@ function EmojiPickerPopover({
         onOpenChange(nextOpen)
         if (!nextOpen) {
           setQuery('')
+          setFocusedIndex(0)
         }
       }}
       side="top"
@@ -1073,26 +1242,63 @@ function EmojiPickerPopover({
           placeholder={labels.emojiSearchPlaceholder}
           aria-label={labels.emojiSearchPlaceholder}
           className={cx(!unstyled && 'kumi-chat-emoji-search') || undefined}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setFocusedIndex(0)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && filtered.length > 0) {
+              event.preventDefault()
+              focusCell(0)
+            }
+          }}
         />
-        <div
-          role="grid"
-          aria-label={labels.emojiPickerLabel}
-          className={cx(!unstyled && 'kumi-chat-emoji-grid') || undefined}
-        >
-          {filtered.map((choice) => (
-            <button
-              key={choice.emoji}
-              type="button"
-              aria-label={choice.name}
-              title={choice.name}
-              className={cx(!unstyled && 'kumi-chat-emoji-cell') || undefined}
-              onClick={() => onSelect(choice.emoji)}
-            >
-              {choice.emoji}
-            </button>
-          ))}
-        </div>
+        {filtered.length === 0 ? (
+          <div role="status" className={cx(!unstyled && 'kumi-chat-emoji-empty') || undefined}>
+            {labels.noMatchingEmojis}
+          </div>
+        ) : (
+          <div
+            role="grid"
+            aria-label={labels.emojiPickerLabel}
+            className={cx(!unstyled && 'kumi-chat-emoji-grid') || undefined}
+            onKeyDown={handleGridKeyDown}
+          >
+            {rows.map((row, rowIndex) => (
+              <div
+                key={rowIndex}
+                role="row"
+                className={cx(!unstyled && 'kumi-chat-emoji-row') || undefined}
+              >
+                {row.map((choice, colIndex) => {
+                  const flatIndex = rowIndex * EMOJI_GRID_COLUMNS + colIndex
+                  return (
+                    <div
+                      key={choice.emoji}
+                      role="gridcell"
+                      className={cx(!unstyled && 'kumi-chat-emoji-gridcell') || undefined}
+                    >
+                      <button
+                        ref={(el) => {
+                          cellRefs.current[flatIndex] = el
+                        }}
+                        type="button"
+                        tabIndex={flatIndex === clampedFocusedIndex ? 0 : -1}
+                        aria-label={choice.displayName}
+                        title={choice.displayName}
+                        className={cx(!unstyled && 'kumi-chat-emoji-cell') || undefined}
+                        onFocus={() => setFocusedIndex(flatIndex)}
+                        onClick={() => onSelect(choice.emoji)}
+                      >
+                        {choice.emoji}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </PopoverAdapter>
   )
@@ -1153,6 +1359,7 @@ function AttachmentCard({
 }: AttachmentCardProps): ReactNode {
   const safeUrl = sanitizeExternalUrl(attachment.url)
   const icon = attachment.icon ?? resolveAttachmentIcon(attachment)
+  const isInteractive = Boolean(onOpen || safeUrl)
 
   const content = (
     <>
@@ -1177,15 +1384,31 @@ function AttachmentCard({
           </span>
         ) : null}
       </span>
-      <ArrowUpRight
-        size={13}
-        aria-hidden="true"
-        className={cx(!unstyled && 'kumi-chat-attachment-open') || undefined}
-      />
+      {isInteractive ? (
+        <ArrowUpRight
+          size={13}
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-chat-attachment-open') || undefined}
+        />
+      ) : null}
     </>
   )
 
-  if (!onOpen && safeUrl) {
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        aria-label={labels.openAttachment(attachment.name)}
+        data-slot="chat-thread-attachment-card"
+        className={cx(!unstyled && 'kumi-chat-attachment-card', className) || undefined}
+        onClick={() => onOpen(attachment, message)}
+      >
+        {content}
+      </button>
+    )
+  }
+
+  if (safeUrl) {
     return (
       <a
         href={safeUrl}
@@ -1201,15 +1424,13 @@ function AttachmentCard({
   }
 
   return (
-    <button
-      type="button"
-      aria-label={labels.openAttachment(attachment.name)}
+    <span
       data-slot="chat-thread-attachment-card"
+      data-readonly=""
       className={cx(!unstyled && 'kumi-chat-attachment-card', className) || undefined}
-      onClick={() => onOpen?.(attachment, message)}
     >
       {content}
-    </button>
+    </span>
   )
 }
 
@@ -1372,21 +1593,27 @@ function resolveAttachmentIcon(attachment: ChatMessageAttachment): ReactNode {
 function formatDefaultTimestamp(createdAt: string | Date): string {
   if (createdAt instanceof Date) {
     if (Number.isNaN(createdAt.getTime())) return ''
-    return formatHoursMinutes(createdAt)
+    return formatUtcHoursMinutes(createdAt)
   }
   const trimmed = createdAt.trim()
   if (!trimmed) return ''
   if (ISO_DATE_PREFIX_RE.test(trimmed)) {
-    const parsed = new Date(trimmed)
-    if (!Number.isNaN(parsed.getTime())) {
-      return formatHoursMinutes(parsed)
+    const parsed = parseIsoDate(trimmed)
+    if (parsed) {
+      return formatUtcHoursMinutes(parsed)
     }
   }
   return trimmed
 }
 
-function formatHoursMinutes(date: Date): string {
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+function parseIsoDate(trimmed: string): Date | null {
+  const normalized = ISO_DATETIME_NO_TZ_RE.test(trimmed) ? `${trimmed.replace(' ', 'T')}Z` : trimmed
+  const parsed = new Date(normalized)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function formatUtcHoursMinutes(date: Date): string {
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`
 }
 
 function parseTimestampMs(value: string | Date): number | null {
@@ -1396,8 +1623,8 @@ function parseTimestampMs(value: string | Date): number | null {
   }
   const trimmed = value.trim()
   if (!ISO_DATE_PREFIX_RE.test(trimmed)) return null
-  const ms = Date.parse(trimmed)
-  return Number.isNaN(ms) ? null : ms
+  const parsed = parseIsoDate(trimmed)
+  return parsed ? parsed.getTime() : null
 }
 
 function parseShortTimeMinutes(value: string | Date): number | null {
@@ -1440,57 +1667,4 @@ function areWithinGroupWindow(
     return prevCreatedAt.trim().length > 0 && prevCreatedAt.trim() === nextCreatedAt.trim()
   }
   return false
-}
-
-function sanitizeExternalUrl(url: string | undefined): string | null {
-  if (!url) return null
-  const trimmed = url.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return trimmed
-  }
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.href
-    }
-    return null
-  } catch {
-    // Why: Malformed URLs must be rejected safely rather than crashing render or becoming clickable links.
-    return null
-  }
-}
-
-function sanitizeImageUrl(url: string | undefined): string | null {
-  if (!url) return null
-  const trimmed = url.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return trimmed
-  }
-  if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(trimmed)) {
-    return trimmed
-  }
-  try {
-    const parsed = new URL(trimmed)
-    if (
-      parsed.protocol === 'https:' ||
-      parsed.protocol === 'http:' ||
-      parsed.protocol === 'blob:'
-    ) {
-      return parsed.href
-    }
-    return null
-  } catch {
-    // Why: Malformed avatar URLs fall back cleanly to initials rendering.
-    return null
-  }
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
 }

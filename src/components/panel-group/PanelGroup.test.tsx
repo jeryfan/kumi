@@ -1088,11 +1088,15 @@ describe('PanelGroup — Phase 3 Drag Docking, Tear-out, External Drop & Respons
       container.querySelector('[data-slot="panel-header"]')?.getAttribute('data-close-visibility')
     ).toBe('active')
 
-    const tabA = container.querySelector('[data-slot="panel-tab"][data-item-id="a"]')
-    const tabB = container.querySelector('[data-slot="panel-tab"][data-item-id="b"]')
-    expect(tabA?.querySelector('button')?.hasAttribute('disabled')).toBe(false)
-    expect(tabB?.querySelector('button')?.getAttribute('aria-hidden')).toBe('true')
-    expect(tabB?.querySelector('button')?.hasAttribute('disabled')).toBe(true)
+    const tabAItem = container.querySelector('[data-slot="panel-tab-item"][data-item-id="a"]')
+    const tabBItem = container.querySelector('[data-slot="panel-tab-item"][data-item-id="b"]')
+    const closeA = tabAItem?.querySelector('[data-slot="panel-tab-close"]')
+    const closeB = tabBItem?.querySelector('[data-slot="panel-tab-close"]')
+    expect(closeA?.hasAttribute('disabled')).toBe(false)
+    expect(closeB?.getAttribute('aria-hidden')).toBe('true')
+    expect(closeB?.hasAttribute('disabled')).toBe(true)
+    // Verify WAI-ARIA: close button is a sibling of role="tab", never nested inside it
+    expect(container.querySelector('[data-slot="panel-tab"][data-item-id="a"] button')).toBeNull()
   })
 })
 
@@ -1402,9 +1406,15 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
     expect(slotA.hasAttribute('inert')).toBe(false)
     expect(slotB.hasAttribute('inert')).toBe(true)
 
-    // Grouped tab close buttons stay out of Tab sequence
-    const closeBtnA = tabA.querySelector('button')
-    expect(closeBtnA?.tabIndex).toBe(-1)
+    // Grouped tab close buttons stay out of Tab sequence and are siblings of role="tab" (never nested inside it)
+    expect(tabA.querySelector('button')).toBeNull()
+    const closeBtnA = container.querySelector(
+      '[data-slot="panel-tab-item"][data-item-id="a"] [data-slot="panel-tab-close"]'
+    )
+    expect(closeBtnA).toBeInstanceOf(HTMLButtonElement)
+    expect(closeBtnA instanceof HTMLButtonElement ? closeBtnA.tabIndex : null).toBe(-1)
+    // Multi-tab panel omits redundant panel-level close button since each tab has its own close trigger
+    expect(container.querySelector('[data-slot="panel-close-btn"]')).toBeNull()
 
     // DOM dir="rtl" flips ArrowLeft to advance forward without requiring KumiProvider dir="rtl"
     tabA.focus()
@@ -1818,6 +1828,67 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
       }
     } finally {
       HTMLElement.prototype.scrollIntoView = origScrollIntoView
+    }
+  })
+
+  it('applies inline visually-hidden styles on loading status region when unstyled={true}', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Report', status: 'loading' }]
+      }
+    })
+
+    const { container } = render(
+      <PanelGroup
+        controller={ctrl}
+        unstyled
+        loadingOverlay
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+
+    const status = container.querySelector('[role="status"][aria-live="polite"]')
+    expect(status).toBeInstanceOf(HTMLElement)
+    if (status instanceof HTMLElement) {
+      expect(status.className).toBe('')
+      expect(status.textContent).toBe('Loading')
+      expect(status.style.position).toBe('absolute')
+      expect(status.style.overflow).toBe('hidden')
+      expect(status.style.width).toBe('1px')
+    }
+  })
+
+  it('blocks Escape unmaximize shortcut while a visible [role="listbox"] popup is open', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Canvas' }]
+      }
+    })
+    ctrl.maximizePanel('p1')
+
+    render(<PanelGroup controller={ctrl} renderContent={({ item }) => <div>{item.title}</div>} />)
+    expect(ctrl.getSnapshot().maximizedPanelId).toBe('p1')
+
+    const listbox = document.createElement('div')
+    listbox.setAttribute('role', 'listbox')
+    document.body.appendChild(listbox)
+    try {
+      // Visible listbox blocks Escape from unmaximizing panel
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(ctrl.getSnapshot().maximizedPanelId).toBe('p1')
+
+      // Hidden listbox no longer blocks Escape
+      listbox.setAttribute('hidden', '')
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+    } finally {
+      listbox.remove()
     }
   })
 })

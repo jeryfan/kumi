@@ -11,9 +11,8 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface-subtle) 82%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface);
-    --_kumi-kb-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.055), 0 0 0 1px rgba(15, 23, 42, 0.02);
-    --_kumi-kb-card-shadow-hover:
-      0 4px 12px -2px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
+    --_kumi-kb-card-shadow: var(--kumi-shadow-sm);
+    --_kumi-kb-card-shadow-hover: var(--kumi-shadow-md);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
     --_kumi-kb-col-width: 256px;
@@ -21,6 +20,7 @@
     --_kumi-kb-card-gap: 8px;
 
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -42,9 +42,6 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface) 78%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
-    --_kumi-kb-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-    --_kumi-kb-card-shadow-hover:
-      0 8px 20px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.075);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
   }
@@ -55,9 +52,6 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface-subtle) 82%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface);
-    --_kumi-kb-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.055), 0 0 0 1px rgba(15, 23, 42, 0.02);
-    --_kumi-kb-card-shadow-hover:
-      0 4px 12px -2px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
   }
@@ -70,9 +64,6 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface) 78%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
-    --_kumi-kb-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-    --_kumi-kb-card-shadow-hover:
-      0 8px 20px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.075);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
   }
@@ -198,38 +189,6 @@
   .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-board {
     gap: 10px;
     padding: 10px 12px 12px;
-  }
-
-  @supports not selector(::-webkit-scrollbar) {
-    .kumi-kanban-board,
-    .kumi-kanban-column-body {
-      scrollbar-width: thin;
-      scrollbar-color: var(--kumi-border-strong) transparent;
-    }
-  }
-
-  .kumi-kanban-board::-webkit-scrollbar,
-  .kumi-kanban-column-body::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .kumi-kanban-board::-webkit-scrollbar-button,
-  .kumi-kanban-column-body::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .kumi-kanban-board::-webkit-scrollbar-thumb,
-  .kumi-kanban-column-body::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background-color: var(--kumi-border-strong);
-  }
-
-  .kumi-kanban-board::-webkit-scrollbar-track,
-  .kumi-kanban-column-body::-webkit-scrollbar-track {
-    background: transparent;
   }
 
   /* Columns */
@@ -925,6 +884,38 @@
   .kumi-kanban-add-trigger:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
     outline-offset: 1px;
+  }
+
+  /* High-contrast focus and selection fallbacks where box-shadow rings are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-kanban-search-input:focus,
+    .kumi-kanban-search-input:focus-visible,
+    .kumi-kanban-composer-input:focus,
+    .kumi-kanban-composer-input:focus-visible,
+    .kumi-kanban-card:focus-visible,
+    .kumi-kanban-search-clear:focus-visible,
+    .kumi-kanban-icon-btn:focus-visible,
+    .kumi-kanban-card-menu-btn:focus-visible,
+    .kumi-kanban-composer-submit:focus-visible,
+    .kumi-kanban-composer-cancel:focus-visible,
+    .kumi-kanban-add-trigger:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+
+    .kumi-kanban-collapsed-rail:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-kanban-card[data-selected='true'] {
+      border-color: Highlight;
+    }
+
+    .kumi-kanban-drop-indicator,
+    .kumi-kanban-drop-end {
+      background-color: Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

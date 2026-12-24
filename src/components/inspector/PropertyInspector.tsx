@@ -11,8 +11,13 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
+import {
+  DirectionAdapter,
+  useAdapterDirection,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import { InspectorFieldControl } from './FieldControls.js'
 import type { InspectorField, PropertyInspectorProps } from './types.js'
 import {
@@ -27,24 +32,6 @@ import {
   resolveInspectorLabels,
   validateInspectorField
 } from './utils.js'
-
-function usesNativeLabelElement(field: InspectorField, isLocked: boolean): boolean {
-  if (
-    field.kind === 'kv' ||
-    field.kind === 'variable' ||
-    field.kind === 'readonly' ||
-    field.kind === 'custom'
-  ) {
-    return false
-  }
-  if (field.kind === 'tags' && isLocked) return false
-  return true
-}
-
-function suppressScrubTrailingClick(clickEvent: MouseEvent): void {
-  clickEvent.preventDefault()
-  clickEvent.stopPropagation()
-}
 
 export function PropertyInspector({
   sections,
@@ -79,11 +66,42 @@ export function PropertyInspector({
   ...rest
 }: PropertyInspectorProps): ReactNode {
   const kumi = useKumi()
+  const adapterDir = useAdapterDirection()
   const resolvedDir = dirProp ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
   const labels = useMemo(() => resolveInspectorLabels(labelOverrides), [labelOverrides])
-  const idPrefix = useId()
+  const idPrefix = sanitizeDomId('kumi-insp', useId())
   const rootElRef = useRef<HTMLDivElement | null>(null)
+  const mergedRootRef = useMemo(() => mergeRefs(rootElRef, ref), [ref])
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const [inheritedDir, setInheritedDir] = useState<'ltr' | 'rtl' | undefined>(undefined)
+
+  useIsomorphicLayoutEffect(() => {
+    const el = rootElRef.current
+    if (!el) return
+    if (dirProp === 'rtl' || dirProp === 'ltr') {
+      setInheritedDir(undefined)
+      return
+    }
+    const closestDirEl = el.closest<HTMLElement>('[dir]')
+    const closestDir = closestDirEl?.getAttribute('dir')?.toLowerCase()
+    if (closestDir === 'rtl' || closestDir === 'ltr') {
+      setInheritedDir(closestDir)
+      return
+    }
+    const computed = window.getComputedStyle?.(el).direction
+    setInheritedDir(computed === 'rtl' ? 'rtl' : undefined)
+  }, [dirProp, kumi.dir, adapterDir])
+
+  const effectiveDir: 'ltr' | 'rtl' =
+    dirProp === 'rtl' || dirProp === 'ltr'
+      ? dirProp
+      : kumi.dir === 'rtl'
+        ? 'rtl'
+        : adapterDir === 'rtl'
+          ? 'rtl'
+          : inheritedDir === 'rtl'
+            ? 'rtl'
+            : 'ltr'
 
   const [internalValues, setInternalValues] = useState<Record<string, unknown>>(() =>
     buildDefaultValuesFromSections(sections, defaultValues)
@@ -91,15 +109,18 @@ export function PropertyInspector({
   const activeValues = controlledValues ?? internalValues
 
   const activeValuesRef = useRef(activeValues)
-  activeValuesRef.current = activeValues
   const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
   const onFieldFocusRef = useRef(onFieldFocus)
-  onFieldFocusRef.current = onFieldFocus
   const onFieldBlurRef = useRef(onFieldBlur)
-  onFieldBlurRef.current = onFieldBlur
   const focusedFieldKeyRef = useRef<string | null>(null)
   const activeScrubCleanupRef = useRef<(() => void) | null>(null)
+
+  useIsomorphicLayoutEffect(() => {
+    activeValuesRef.current = activeValues
+    onChangeRef.current = onChange
+    onFieldFocusRef.current = onFieldFocus
+    onFieldBlurRef.current = onFieldBlur
+  }, [activeValues, onChange, onFieldFocus, onFieldBlur])
 
   const [internalCollapsed, setInternalCollapsed] = useState<readonly string[]>(() => {
     if (defaultCollapsedSections !== undefined) return defaultCollapsedSections
@@ -111,18 +132,6 @@ export function PropertyInspector({
   const [internalSearch, setInternalSearch] = useState(defaultSearchQuery)
   const activeSearch = controlledSearch ?? internalSearch
   const isSearching = activeSearch.trim().length > 0
-
-  const setRootRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      rootElRef.current = node
-      if (typeof ref === 'function') {
-        ref(node)
-      } else if (ref && 'current' in ref) {
-        ref.current = node
-      }
-    },
-    [ref]
-  )
 
   const handleFieldFocus = useCallback((fieldKey: string) => {
     focusedFieldKeyRef.current = fieldKey
@@ -186,13 +195,15 @@ export function PropertyInspector({
   const focusFieldControl = useCallback((controlId: string) => {
     const root = rootElRef.current
     if (!root) return
-    const target = root.querySelector<HTMLElement>(`[id="${controlId}"]`)
+    const target = findElementByIdWithinRoot(root, controlId)
     if (target && typeof target.focus === 'function' && target.tabIndex >= 0) {
       target.focus()
       return
     }
-    const fieldEl = target?.closest('.kumi-inspector-field')
-    const focusable = fieldEl?.querySelector<HTMLElement>(
+    const fieldEl = target?.closest<HTMLElement>('[data-slot="field"]')
+    const controlWrap =
+      fieldEl?.querySelector<HTMLElement>('[data-slot="field-control"]') ?? fieldEl
+    const focusable = controlWrap?.querySelector<HTMLElement>(
       'input:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex="-1"])'
     )
     if (focusable) {
@@ -281,6 +292,7 @@ export function PropertyInspector({
 
       const labelEl = event.currentTarget
       const pointerId = event.pointerId
+      const startedWithButtons = event.buttons > 0
       const rawCurrent = resolveFieldValue(field, activeValuesRef.current)
       let currentAccum =
         typeof rawCurrent === 'number' && Number.isFinite(rawCurrent) ? rawCurrent : 0
@@ -302,6 +314,17 @@ export function PropertyInspector({
       }
 
       const onMove = (moveEvent: globalThis.PointerEvent) => {
+        if (
+          typeof moveEvent.pointerId === 'number' &&
+          typeof pointerId === 'number' &&
+          moveEvent.pointerId !== pointerId
+        ) {
+          return
+        }
+        if (startedWithButtons && moveEvent.buttons === 0) {
+          cleanup()
+          return
+        }
         if (!moved && Math.abs(moveEvent.clientX - startX) < 3) return
         if (!moved) {
           moved = true
@@ -326,12 +349,23 @@ export function PropertyInspector({
         }
       }
 
+      const onEnd = (endEvent: globalThis.PointerEvent) => {
+        if (
+          typeof endEvent.pointerId === 'number' &&
+          typeof pointerId === 'number' &&
+          endEvent.pointerId !== pointerId
+        ) {
+          return
+        }
+        cleanup()
+      }
+
       const cleanup = () => {
         if (finished) return
         finished = true
         window.removeEventListener('pointermove', onMove)
-        window.removeEventListener('pointerup', cleanup)
-        window.removeEventListener('pointercancel', cleanup)
+        window.removeEventListener('pointerup', onEnd)
+        window.removeEventListener('pointercancel', onEnd)
         if (activeScrubCleanupRef.current === cleanup) {
           activeScrubCleanupRef.current = null
         }
@@ -359,8 +393,8 @@ export function PropertyInspector({
 
       activeScrubCleanupRef.current = cleanup
       window.addEventListener('pointermove', onMove)
-      window.addEventListener('pointerup', cleanup)
-      window.addEventListener('pointercancel', cleanup)
+      window.addEventListener('pointerup', onEnd)
+      window.addEventListener('pointercancel', onEnd)
     },
     [handleFieldBlur, handleFieldFocus, readOnly, updateFieldValue]
   )
@@ -369,395 +403,445 @@ export function PropertyInspector({
   const resolvedAriaLabel = ariaLabelledBy ? ariaLabel : (ariaLabel ?? labels.region)
 
   return (
-    <div
-      {...rest}
-      ref={setRootRef}
-      tabIndex={rest.tabIndex ?? -1}
-      role="region"
-      aria-label={resolvedAriaLabel}
-      aria-labelledby={ariaLabelledBy}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : kumi.density}
-      className={cx(!unstyled && 'kumi-inspector', classNames?.root, className) || undefined}
-    >
-      {header ? (
-        <div className={cx(!unstyled && 'kumi-inspector-header', classNames?.header) || undefined}>
-          {header}
-        </div>
-      ) : null}
-
-      {showToolbar ? (
-        <div
-          className={cx(!unstyled && 'kumi-inspector-toolbar', classNames?.toolbar) || undefined}
-        >
-          {searchable ? (
-            <div
-              className={
-                cx(!unstyled && 'kumi-inspector-search-box', classNames?.search) || undefined
-              }
-            >
-              <Search
-                size={13}
-                aria-hidden="true"
-                className={cx(!unstyled && 'kumi-inspector-search-icon') || undefined}
-              />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={activeSearch}
-                placeholder={labels.searchPlaceholder}
-                aria-label={labels.searchLabel}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && activeSearch) {
-                    event.stopPropagation()
-                    setSearch('')
-                  }
-                }}
-                className={cx(!unstyled && 'kumi-inspector-search-input') || undefined}
-              />
-              {activeSearch ? (
-                <button
-                  type="button"
-                  aria-label={labels.clearSearch}
-                  onClick={() => {
-                    setSearch('')
-                    searchInputRef.current?.focus()
-                  }}
-                  className={cx(!unstyled && 'kumi-inspector-search-clear') || undefined}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {showResetAll && modifiedFields.length > 0 && !readOnly ? (
-            <div className={cx(!unstyled && 'kumi-inspector-modified-bar') || undefined}>
-              <span className={cx(!unstyled && 'kumi-inspector-modified-pill') || undefined}>
-                <span
-                  aria-hidden="true"
-                  className={cx(!unstyled && 'kumi-inspector-modified-dot') || undefined}
-                />
-                {labels.modifiedCount(modifiedFields.length)}
-              </span>
-              <button
-                type="button"
-                onClick={handleResetAll}
-                className={cx(!unstyled && 'kumi-inspector-reset-all') || undefined}
-              >
-                <RotateCcw size={11} aria-hidden="true" />
-                <span>{labels.resetAll}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className={cx(!unstyled && 'kumi-inspector-body', classNames?.body) || undefined}>
-        {filteredSections.length === 0 ? (
-          <div className={cx(!unstyled && 'kumi-inspector-empty', classNames?.empty) || undefined}>
-            {!hasAnyVisibleField && emptyState ? (
-              emptyState
-            ) : isSearching ? (
-              <>
-                <p className={cx(!unstyled && 'kumi-inspector-empty-text') || undefined}>
-                  {labels.noMatchesTitle}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch('')
-                    searchInputRef.current?.focus()
-                  }}
-                  className={cx(!unstyled && 'kumi-inspector-empty-btn') || undefined}
-                >
-                  {labels.noMatchesAction}
-                </button>
-              </>
-            ) : (
-              <p className={cx(!unstyled && 'kumi-inspector-empty-text') || undefined}>
-                {labels.emptyTitle}
-              </p>
-            )}
+    <DirectionAdapter direction={effectiveDir}>
+      <div
+        {...rest}
+        ref={mergedRootRef}
+        tabIndex={rest.tabIndex ?? -1}
+        role="region"
+        aria-label={resolvedAriaLabel}
+        aria-labelledby={ariaLabelledBy}
+        dir={resolvedDir}
+        data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={unstyled ? undefined : kumi.density}
+        className={cx(!unstyled && 'kumi-inspector', classNames?.root, className) || undefined}
+      >
+        {header ? (
+          <div
+            className={cx(!unstyled && 'kumi-inspector-header', classNames?.header) || undefined}
+          >
+            {header}
           </div>
-        ) : (
-          filteredSections.map(({ section, fields }) => {
-            const collapsible = section.collapsible !== false
-            const isCollapsed = collapsible && !isSearching && collapsedSet.has(section.id)
-            const contentId = `${idPrefix}-sec-${section.id}`
-            const sectionModifiedCount = fields.filter(
-              (f) =>
-                !f.disabled &&
-                !f.readOnly &&
-                !readOnly &&
-                isFieldModified(f, resolveFieldValue(f, activeValues))
-            ).length
+        ) : null}
 
-            return (
-              <section
-                key={section.id}
-                data-collapsed={isCollapsed ? 'true' : 'false'}
+        {showToolbar ? (
+          <div
+            className={cx(!unstyled && 'kumi-inspector-toolbar', classNames?.toolbar) || undefined}
+          >
+            {searchable ? (
+              <div
                 className={
-                  cx(!unstyled && 'kumi-inspector-section', classNames?.section) || undefined
+                  cx(!unstyled && 'kumi-inspector-search-box', classNames?.search) || undefined
                 }
               >
-                <div
+                <Search
+                  size={13}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-inspector-search-icon') || undefined}
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={activeSearch}
+                  placeholder={labels.searchPlaceholder}
+                  aria-label={labels.searchLabel}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                    if (event.key === 'Escape' && activeSearch) {
+                      event.stopPropagation()
+                      setSearch('')
+                    }
+                  }}
+                  className={cx(!unstyled && 'kumi-inspector-search-input') || undefined}
+                />
+                {activeSearch ? (
+                  <button
+                    type="button"
+                    aria-label={labels.clearSearch}
+                    onClick={() => {
+                      setSearch('')
+                      searchInputRef.current?.focus()
+                    }}
+                    className={cx(!unstyled && 'kumi-inspector-search-clear') || undefined}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {showResetAll && modifiedFields.length > 0 && !readOnly ? (
+              <div className={cx(!unstyled && 'kumi-inspector-modified-bar') || undefined}>
+                <span className={cx(!unstyled && 'kumi-inspector-modified-pill') || undefined}>
+                  <span
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-inspector-modified-dot') || undefined}
+                  />
+                  {labels.modifiedCount(modifiedFields.length)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetAll}
+                  className={cx(!unstyled && 'kumi-inspector-reset-all') || undefined}
+                >
+                  <RotateCcw size={11} aria-hidden="true" />
+                  <span>{labels.resetAll}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className={cx(!unstyled && 'kumi-inspector-body', classNames?.body) || undefined}>
+          {filteredSections.length === 0 ? (
+            <div
+              className={cx(!unstyled && 'kumi-inspector-empty', classNames?.empty) || undefined}
+            >
+              {!hasAnyVisibleField && emptyState ? (
+                emptyState
+              ) : isSearching ? (
+                <>
+                  <p className={cx(!unstyled && 'kumi-inspector-empty-text') || undefined}>
+                    {labels.noMatchesTitle}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('')
+                      searchInputRef.current?.focus()
+                    }}
+                    className={cx(!unstyled && 'kumi-inspector-empty-btn') || undefined}
+                  >
+                    {labels.noMatchesAction}
+                  </button>
+                </>
+              ) : (
+                <p className={cx(!unstyled && 'kumi-inspector-empty-text') || undefined}>
+                  {labels.emptyTitle}
+                </p>
+              )}
+            </div>
+          ) : (
+            filteredSections.map(({ section, fields }) => {
+              const collapsible = section.collapsible !== false
+              const isCollapsed = collapsible && !isSearching && collapsedSet.has(section.id)
+              const contentId = `${idPrefix}-sec-${section.id}`
+              const sectionModifiedCount = fields.filter(
+                (f) =>
+                  !f.disabled &&
+                  !f.readOnly &&
+                  !readOnly &&
+                  isFieldModified(f, resolveFieldValue(f, activeValues))
+              ).length
+
+              return (
+                <section
+                  key={section.id}
+                  data-collapsed={isCollapsed ? 'true' : 'false'}
                   className={
-                    cx(!unstyled && 'kumi-inspector-section-header', classNames?.sectionHeader) ||
-                    undefined
+                    cx(!unstyled && 'kumi-inspector-section', classNames?.section) || undefined
                   }
                 >
-                  {collapsible ? (
-                    <button
-                      type="button"
-                      aria-expanded={!isCollapsed}
-                      aria-controls={!isCollapsed ? contentId : undefined}
-                      disabled={isSearching}
-                      onClick={() => toggleSection(section.id)}
-                      className={cx(!unstyled && 'kumi-inspector-section-toggle') || undefined}
-                    >
-                      <ChevronRight
-                        size={13}
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-inspector-section-chevron') || undefined}
-                      />
-                      {section.icon ? (
-                        <span
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-inspector-section-icon') || undefined}
-                        >
-                          {section.icon}
-                        </span>
-                      ) : null}
-                      <span
-                        className={cx(!unstyled && 'kumi-inspector-section-title') || undefined}
-                      >
-                        {section.title}
-                      </span>
-                      {sectionModifiedCount > 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-inspector-section-dot') || undefined}
-                        />
-                      ) : null}
-                    </button>
-                  ) : (
-                    <div className={cx(!unstyled && 'kumi-inspector-section-static') || undefined}>
-                      {section.icon ? (
-                        <span
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-inspector-section-icon') || undefined}
-                        >
-                          {section.icon}
-                        </span>
-                      ) : null}
-                      <span
-                        className={cx(!unstyled && 'kumi-inspector-section-title') || undefined}
-                      >
-                        {section.title}
-                      </span>
-                      {sectionModifiedCount > 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-inspector-section-dot') || undefined}
-                        />
-                      ) : null}
-                    </div>
-                  )}
-
-                  {section.badge || section.actions ? (
-                    <div className={cx(!unstyled && 'kumi-inspector-section-end') || undefined}>
-                      {section.badge}
-                      {section.actions}
-                    </div>
-                  ) : null}
-                </div>
-
-                {!isCollapsed ? (
                   <div
-                    id={contentId}
                     className={
-                      cx(
-                        !unstyled && 'kumi-inspector-section-content',
-                        classNames?.sectionContent
-                      ) || undefined
+                      cx(!unstyled && 'kumi-inspector-section-header', classNames?.sectionHeader) ||
+                      undefined
                     }
                   >
-                    {section.description ? (
-                      <p className={cx(!unstyled && 'kumi-inspector-section-desc') || undefined}>
-                        {section.description}
-                      </p>
-                    ) : null}
-
-                    {fields.map((field) => {
-                      const controlId = `${idPrefix}-fld-${field.key}`
-                      const labelId = `${controlId}-label`
-                      const value = resolveFieldValue(field, activeValues)
-                      const fieldReadOnly = readOnly || field.readOnly === true
-                      const fieldDisabled = field.disabled === true
-                      const isLocked = fieldDisabled || fieldReadOnly
-                      const modified = !isLocked && isFieldModified(field, value)
-                      const validation = validateInspectorField(field, value, activeValues)
-                      const fieldLayout = resolveFieldLayout(field, layout)
-                      const descId = field.description ? `${controlId}-desc` : undefined
-                      const valId = validation ? `${controlId}-val` : undefined
-                      const describedBy = [descId, valId].filter(Boolean).join(' ') || undefined
-                      const canScrub = field.kind === 'number' && field.scrub !== false && !isLocked
-                      const useLabel = usesNativeLabelElement(field, isLocked)
-
-                      return (
-                        <div
-                          key={field.key}
-                          data-layout={fieldLayout}
-                          data-kind={field.kind}
-                          data-modified={modified ? 'true' : undefined}
-                          data-validation={validation?.level}
-                          className={
-                            cx(!unstyled && 'kumi-inspector-field', classNames?.field) || undefined
-                          }
+                    {collapsible ? (
+                      <button
+                        type="button"
+                        aria-expanded={!isCollapsed}
+                        aria-controls={!isCollapsed ? contentId : undefined}
+                        disabled={isSearching}
+                        onClick={() => toggleSection(section.id)}
+                        className={cx(!unstyled && 'kumi-inspector-section-toggle') || undefined}
+                      >
+                        <ChevronRight
+                          size={13}
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-inspector-section-chevron') || undefined}
+                        />
+                        {section.icon ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-inspector-section-icon') || undefined}
+                          >
+                            {section.icon}
+                          </span>
+                        ) : null}
+                        <span
+                          className={cx(!unstyled && 'kumi-inspector-section-title') || undefined}
                         >
-                          <div
-                            className={
-                              cx(
-                                !unstyled && 'kumi-inspector-field-label-wrap',
-                                classNames?.fieldLabel
-                              ) || undefined
-                            }
+                          {section.title}
+                        </span>
+                        {sectionModifiedCount > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-inspector-section-dot') || undefined}
+                          />
+                        ) : null}
+                      </button>
+                    ) : (
+                      <div
+                        className={cx(!unstyled && 'kumi-inspector-section-static') || undefined}
+                      >
+                        {section.icon ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-inspector-section-icon') || undefined}
                           >
-                            {modified ? (
-                              <span
-                                aria-hidden="true"
-                                className={
-                                  cx(!unstyled && 'kumi-inspector-field-gutter') || undefined
-                                }
-                              />
-                            ) : null}
-                            {useLabel ? (
-                              <label
-                                id={labelId}
-                                htmlFor={controlId}
-                                title={canScrub ? labels.scrubHint : field.description}
-                                data-scrub={canScrub ? 'true' : undefined}
-                                onPointerDown={
-                                  canScrub
-                                    ? (event) => handleNumberLabelScrub(event, field)
-                                    : undefined
-                                }
-                                className={
-                                  cx(!unstyled && 'kumi-inspector-field-label') || undefined
-                                }
-                              >
-                                {field.label}
-                              </label>
-                            ) : (
-                              <span
-                                id={labelId}
-                                title={field.description}
-                                className={
-                                  cx(!unstyled && 'kumi-inspector-field-label') || undefined
-                                }
-                              >
-                                {field.label}
-                              </span>
-                            )}
-                            {modified ? (
-                              <button
-                                type="button"
-                                aria-label={labels.resetField(field.label)}
-                                title={labels.resetField(field.label)}
-                                onClick={() => handleResetField(field, controlId)}
-                                className={
-                                  cx(
-                                    !unstyled && 'kumi-inspector-field-reset',
-                                    classNames?.resetButton
-                                  ) || undefined
-                                }
-                              >
-                                <RotateCcw size={11} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </div>
+                            {section.icon}
+                          </span>
+                        ) : null}
+                        <span
+                          className={cx(!unstyled && 'kumi-inspector-section-title') || undefined}
+                        >
+                          {section.title}
+                        </span>
+                        {sectionModifiedCount > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-inspector-section-dot') || undefined}
+                          />
+                        ) : null}
+                      </div>
+                    )}
 
-                          <div
-                            className={
-                              cx(
-                                !unstyled && 'kumi-inspector-field-control',
-                                classNames?.fieldControl
-                              ) || undefined
-                            }
-                          >
-                            <InspectorFieldControl
-                              controlId={controlId}
-                              labelId={labelId}
-                              describedBy={describedBy}
-                              field={field}
-                              value={value}
-                              values={activeValues}
-                              invalid={validation?.level === 'error'}
-                              disabled={fieldDisabled}
-                              readOnly={fieldReadOnly}
-                              modified={modified}
-                              unstyled={unstyled}
-                              labels={labels}
-                              onChange={(nextValue) =>
-                                updateFieldValue(field.key, nextValue, 'edit')
-                              }
-                              onReset={() => handleResetField(field, controlId)}
-                              onFocus={() => handleFieldFocus(field.key)}
-                              onBlur={() => handleFieldBlur(field.key)}
-                            />
-                            {field.description ? (
-                              <p
-                                id={descId}
-                                className={
-                                  cx(
-                                    !unstyled && 'kumi-inspector-field-desc',
-                                    classNames?.fieldDescription
-                                  ) || undefined
-                                }
-                              >
-                                {field.description}
-                              </p>
-                            ) : null}
-                            {validation ? (
-                              <p
-                                id={valId}
-                                role={validation.level === 'error' ? 'alert' : 'status'}
-                                data-level={validation.level}
-                                className={
-                                  cx(
-                                    !unstyled && 'kumi-inspector-field-validation',
-                                    classNames?.fieldValidation
-                                  ) || undefined
-                                }
-                              >
-                                {validation.level === 'error' ? (
-                                  <AlertCircle size={12} aria-hidden="true" />
-                                ) : (
-                                  <AlertTriangle size={12} aria-hidden="true" />
-                                )}
-                                <span>{validation.message}</span>
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                      )
-                    })}
+                    {section.badge || section.actions ? (
+                      <div className={cx(!unstyled && 'kumi-inspector-section-end') || undefined}>
+                        {section.badge}
+                        {section.actions}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-              </section>
-            )
-          })
-        )}
-      </div>
 
-      {footer ? (
-        <div className={cx(!unstyled && 'kumi-inspector-footer', classNames?.footer) || undefined}>
-          {footer}
+                  {!isCollapsed ? (
+                    <div
+                      id={contentId}
+                      className={
+                        cx(
+                          !unstyled && 'kumi-inspector-section-content',
+                          classNames?.sectionContent
+                        ) || undefined
+                      }
+                    >
+                      {section.description ? (
+                        <p className={cx(!unstyled && 'kumi-inspector-section-desc') || undefined}>
+                          {section.description}
+                        </p>
+                      ) : null}
+
+                      {fields.map((field) => {
+                        const controlId = `${idPrefix}-fld-${field.key}`
+                        const labelId = `${controlId}-label`
+                        const value = resolveFieldValue(field, activeValues)
+                        const fieldReadOnly = readOnly || field.readOnly === true
+                        const fieldDisabled = field.disabled === true
+                        const isLocked = fieldDisabled || fieldReadOnly
+                        const modified = !isLocked && isFieldModified(field, value)
+                        const validation = validateInspectorField(field, value, activeValues)
+                        const fieldLayout = resolveFieldLayout(field, layout)
+                        const descId = field.description ? `${controlId}-desc` : undefined
+                        const valId = validation ? `${controlId}-val` : undefined
+                        const describedBy = [descId, valId].filter(Boolean).join(' ') || undefined
+                        const canScrub =
+                          field.kind === 'number' && field.scrub !== false && !isLocked
+                        const useLabel = usesNativeLabelElement(field, isLocked)
+
+                        return (
+                          <div
+                            key={field.key}
+                            data-slot="field"
+                            data-layout={fieldLayout}
+                            data-kind={field.kind}
+                            data-modified={modified ? 'true' : undefined}
+                            data-validation={validation?.level}
+                            className={
+                              cx(!unstyled && 'kumi-inspector-field', classNames?.field) ||
+                              undefined
+                            }
+                          >
+                            <div
+                              className={
+                                cx(
+                                  !unstyled && 'kumi-inspector-field-label-wrap',
+                                  classNames?.fieldLabel
+                                ) || undefined
+                              }
+                            >
+                              {modified ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={
+                                    cx(!unstyled && 'kumi-inspector-field-gutter') || undefined
+                                  }
+                                />
+                              ) : null}
+                              {useLabel ? (
+                                <label
+                                  id={labelId}
+                                  htmlFor={controlId}
+                                  title={canScrub ? labels.scrubHint : field.description}
+                                  data-scrub={canScrub ? 'true' : undefined}
+                                  onPointerDown={
+                                    canScrub
+                                      ? (event) => handleNumberLabelScrub(event, field)
+                                      : undefined
+                                  }
+                                  className={
+                                    cx(!unstyled && 'kumi-inspector-field-label') || undefined
+                                  }
+                                >
+                                  {field.label}
+                                </label>
+                              ) : (
+                                <span
+                                  id={labelId}
+                                  title={field.description}
+                                  className={
+                                    cx(!unstyled && 'kumi-inspector-field-label') || undefined
+                                  }
+                                >
+                                  {field.label}
+                                </span>
+                              )}
+                              {modified ? (
+                                <button
+                                  type="button"
+                                  aria-label={labels.resetField(field.label)}
+                                  title={labels.resetField(field.label)}
+                                  onClick={() => handleResetField(field, controlId)}
+                                  className={
+                                    cx(
+                                      !unstyled && 'kumi-inspector-field-reset',
+                                      classNames?.resetButton
+                                    ) || undefined
+                                  }
+                                >
+                                  <RotateCcw size={11} aria-hidden="true" />
+                                </button>
+                              ) : null}
+                            </div>
+
+                            <div
+                              data-slot="field-control"
+                              className={
+                                cx(
+                                  !unstyled && 'kumi-inspector-field-control',
+                                  classNames?.fieldControl
+                                ) || undefined
+                              }
+                            >
+                              <InspectorFieldControl
+                                controlId={controlId}
+                                labelId={labelId}
+                                describedBy={describedBy}
+                                field={field}
+                                value={value}
+                                values={activeValues}
+                                invalid={validation?.level === 'error'}
+                                disabled={fieldDisabled}
+                                readOnly={fieldReadOnly}
+                                modified={modified}
+                                unstyled={unstyled}
+                                labels={labels}
+                                onChange={(nextValue) =>
+                                  updateFieldValue(field.key, nextValue, 'edit')
+                                }
+                                onReset={() => handleResetField(field, controlId)}
+                                onFocus={() => handleFieldFocus(field.key)}
+                                onBlur={() => handleFieldBlur(field.key)}
+                              />
+                              {field.description ? (
+                                <p
+                                  id={descId}
+                                  className={
+                                    cx(
+                                      !unstyled && 'kumi-inspector-field-desc',
+                                      classNames?.fieldDescription
+                                    ) || undefined
+                                  }
+                                >
+                                  {field.description}
+                                </p>
+                              ) : null}
+                              {validation ? (
+                                <p
+                                  id={valId}
+                                  role={validation.level === 'error' ? 'alert' : 'status'}
+                                  data-level={validation.level}
+                                  className={
+                                    cx(
+                                      !unstyled && 'kumi-inspector-field-validation',
+                                      classNames?.fieldValidation
+                                    ) || undefined
+                                  }
+                                >
+                                  {validation.level === 'error' ? (
+                                    <AlertCircle size={12} aria-hidden="true" />
+                                  ) : (
+                                    <AlertTriangle size={12} aria-hidden="true" />
+                                  )}
+                                  <span>{validation.message}</span>
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                </section>
+              )
+            })
+          )}
         </div>
-      ) : null}
-    </div>
+
+        {footer ? (
+          <div
+            className={cx(!unstyled && 'kumi-inspector-footer', classNames?.footer) || undefined}
+          >
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </DirectionAdapter>
   )
+}
+
+function findElementByIdWithinRoot(root: HTMLElement, id: string): HTMLElement | null {
+  const rootNode = root.getRootNode()
+  if (rootNode && 'getElementById' in rootNode && typeof rootNode.getElementById === 'function') {
+    const byId = rootNode.getElementById(id)
+    if (byId instanceof HTMLElement && root.contains(byId)) {
+      return byId
+    }
+  }
+  const elementsWithId = root.querySelectorAll<HTMLElement>('[id]')
+  for (const el of elementsWithId) {
+    if (el.id === id) {
+      return el
+    }
+  }
+  return null
+}
+
+function usesNativeLabelElement(field: InspectorField, isLocked: boolean): boolean {
+  if (
+    field.kind === 'kv' ||
+    field.kind === 'variable' ||
+    field.kind === 'readonly' ||
+    field.kind === 'custom'
+  ) {
+    return false
+  }
+  if (field.kind === 'tags' && isLocked) return false
+  return true
+}
+
+function suppressScrubTrailingClick(clickEvent: MouseEvent): void {
+  clickEvent.preventDefault()
+  clickEvent.stopPropagation()
 }

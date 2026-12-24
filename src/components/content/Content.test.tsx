@@ -1,6 +1,6 @@
 // Unit tests for @jeryfan/kumi/content (normal props, context menu, 4-direction edge resize, shadow, loading, maximize, file drop, unstyled).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { Content, DEFAULT_CONTENT_LABELS, useContent } from './index.js'
@@ -576,6 +576,83 @@ describe('@jeryfan/kumi/content', () => {
       expect(outerMax.hasAttribute('data-maximized')).toBe(false)
     } finally {
       hiddenDialog.remove()
+    }
+  })
+
+  it('preserves child DOM identity and React state when scrollShadow or maxWidth toggles dynamically', () => {
+    const onMount = vi.fn()
+    const onUnmount = vi.fn()
+
+    function StatefulChild() {
+      useEffect(() => {
+        onMount()
+        return () => onUnmount()
+      }, [])
+      return <input data-testid="stateful-child" defaultValue="unsaved-draft" />
+    }
+
+    const { rerender } = render(
+      <Content data-testid="dynamic-wrapper" scrollable scrollShadow={false}>
+        <StatefulChild />
+      </Content>
+    )
+
+    const inputBefore = screen.getByTestId('stateful-child')
+    expect(onMount).toHaveBeenCalledTimes(1)
+    expect(onUnmount).toHaveBeenCalledTimes(0)
+
+    // Toggle scrollShadow on
+    rerender(
+      <Content data-testid="dynamic-wrapper" scrollable scrollShadow>
+        <StatefulChild />
+      </Content>
+    )
+    expect(screen.getByTestId('stateful-child')).toBe(inputBefore)
+    expect(onMount).toHaveBeenCalledTimes(1)
+    expect(onUnmount).toHaveBeenCalledTimes(0)
+
+    // Toggle maxWidth on while scrollShadow is active
+    rerender(
+      <Content data-testid="dynamic-wrapper" scrollable scrollShadow maxWidth={720}>
+        <StatefulChild />
+      </Content>
+    )
+    expect(screen.getByTestId('stateful-child')).toBe(inputBefore)
+    expect(onMount).toHaveBeenCalledTimes(1)
+    expect(onUnmount).toHaveBeenCalledTimes(0)
+
+    // Toggle both off
+    rerender(
+      <Content data-testid="dynamic-wrapper" scrollable={false} scrollShadow={false}>
+        <StatefulChild />
+      </Content>
+    )
+    expect(screen.getByTestId('stateful-child')).toBe(inputBefore)
+    expect(onMount).toHaveBeenCalledTimes(1)
+    expect(onUnmount).toHaveBeenCalledTimes(0)
+  })
+
+  it('applies inline visually-hidden styles to loading status in unstyled mode and stamps compact density', () => {
+    render(
+      <KumiProvider density="compact">
+        <Content data-testid="unstyled-loading" unstyled loading>
+          <span>Body</span>
+        </Content>
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('unstyled-loading')
+    expect(root.getAttribute('data-kumi-density')).toBe('compact')
+    expect(root.hasAttribute('data-kumi-scope')).toBe(false)
+
+    const status = root.querySelector('[role="status"]')
+    expect(status).toBeInstanceOf(HTMLElement)
+    if (status instanceof HTMLElement) {
+      expect(status.className).toBe('')
+      expect(status.textContent).toBe('Loading...')
+      expect(status.style.position).toBe('absolute')
+      expect(status.style.overflow).toBe('hidden')
+      expect(status.style.width).toBe('1px')
     }
   })
 })

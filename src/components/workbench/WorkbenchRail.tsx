@@ -1,30 +1,21 @@
 // Vertical icon navigation rail with controlled/uncontrolled active item, roving keyboard navigation, tooltips, and footer slot.
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react'
 import { TooltipAdapter } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
 import { useWorkbenchContext } from './context.js'
-import type { WorkbenchRailItem, WorkbenchRailProps } from './types.js'
+import type { WorkbenchRailItem, WorkbenchRailLabels, WorkbenchRailProps } from './types.js'
 
-const DEFAULT_RAIL_LABEL = 'Primary navigation'
-
-function findFirstEnabledId(items: readonly WorkbenchRailItem[]): string | null {
-  return items.find((item) => !item.disabled)?.id ?? null
-}
-
-function findNextEnabledIndex(
-  items: readonly WorkbenchRailItem[],
-  startIndex: number,
-  step: 1 | -1
-): number {
-  const count = items.length
-  if (count === 0) return -1
-  for (let offset = 1; offset <= count; offset += 1) {
-    const candidate = (startIndex + offset * step + count) % count
-    if (!items[candidate]?.disabled) {
-      return candidate
-    }
-  }
-  return -1
+export const DEFAULT_WORKBENCH_RAIL_LABELS: WorkbenchRailLabels = {
+  navigation: 'Primary navigation'
 }
 
 export function WorkbenchRail({
@@ -38,15 +29,22 @@ export function WorkbenchRail({
   activeFooterId,
   onFooterItemClick,
   showTooltips = true,
-  ariaLabel = DEFAULT_RAIL_LABEL,
+  ariaLabel,
+  labels,
   unstyled: propUnstyled,
   className,
   classNames,
   ref,
   ...rest
 }: WorkbenchRailProps): ReactNode {
+  const { density } = useKumi()
   const shellContext = useWorkbenchContext()
   const unstyled = propUnstyled ?? shellContext.unstyled
+  const resolvedAriaLabel =
+    rest['aria-label'] ??
+    ariaLabel ??
+    labels?.navigation ??
+    DEFAULT_WORKBENCH_RAIL_LABELS.navigation
 
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string | null>(() => {
     if (defaultActiveId !== undefined) return defaultActiveId
@@ -78,6 +76,35 @@ export function WorkbenchRail({
   }, [currentActiveId, items])
 
   const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const buttonRefCallbacksRef = useRef<Map<string, (node: HTMLButtonElement | null) => void>>(
+    new Map()
+  )
+
+  const getButtonRef = useCallback((id: string) => {
+    let cb = buttonRefCallbacksRef.current.get(id)
+    if (!cb) {
+      cb = (node: HTMLButtonElement | null) => {
+        if (node) {
+          buttonRefs.current.set(id, node)
+        } else {
+          buttonRefs.current.delete(id)
+        }
+      }
+      buttonRefCallbacksRef.current.set(id, cb)
+    }
+    return cb
+  }, [])
+
+  useEffect(() => {
+    if (buttonRefCallbacksRef.current.size > items.length + 16) {
+      const activeIds = new Set(items.map((item) => item.id))
+      for (const key of buttonRefCallbacksRef.current.keys()) {
+        if (!activeIds.has(key)) {
+          buttonRefCallbacksRef.current.delete(key)
+        }
+      }
+    }
+  }, [items])
 
   const selectItem = useCallback(
     (id: string) => {
@@ -133,8 +160,9 @@ export function WorkbenchRail({
     <nav
       {...rest}
       ref={ref}
-      aria-label={rest['aria-label'] ?? ariaLabel}
+      aria-label={resolvedAriaLabel}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={density === 'compact' ? 'compact' : undefined}
       data-slot="rail"
       className={cx(!unstyled && 'kumi-workbench-rail', classNames?.root, className) || undefined}
     >
@@ -158,13 +186,7 @@ export function WorkbenchRail({
           const button = (
             <button
               key={item.id}
-              ref={(node) => {
-                if (node) {
-                  buttonRefs.current.set(item.id, node)
-                } else {
-                  buttonRefs.current.delete(item.id)
-                }
-              }}
+              ref={getButtonRef(item.id)}
               type="button"
               disabled={item.disabled}
               tabIndex={item.disabled ? -1 : isFocusable ? 0 : -1}
@@ -305,4 +327,24 @@ export function WorkbenchRail({
       ) : null}
     </nav>
   )
+}
+
+function findFirstEnabledId(items: readonly WorkbenchRailItem[]): string | null {
+  return items.find((item) => !item.disabled)?.id ?? null
+}
+
+function findNextEnabledIndex(
+  items: readonly WorkbenchRailItem[],
+  startIndex: number,
+  step: 1 | -1
+): number {
+  const count = items.length
+  if (count === 0) return -1
+  for (let offset = 1; offset <= count; offset += 1) {
+    const candidate = (startIndex + offset * step + count) % count
+    if (!items[candidate]?.disabled) {
+      return candidate
+    }
+  }
+  return -1
 }

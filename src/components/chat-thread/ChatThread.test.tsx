@@ -1,6 +1,7 @@
-// Unit and interaction tests for @jeryfan/kumi/chat-thread covering grouping, dividers, hover actions, reactions, inline editing, attachments, typing bar, jump-to-latest, IME-safe @/# ChatComposer, comments variant, and contract invariants.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+// Unit and interaction tests for @jeryfan/kumi/chat-thread covering grouping, dividers, hover actions, reactions, inline editing, attachments, typing bar, jump-to-latest, IME-safe @/# ChatComposer, comments variant, SSR UTC timestamps, RTL, compact density, honest clipboard copy, ARIA emoji grid, and contract invariants.
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { ChatComposer } from './ChatComposer.js'
@@ -506,5 +507,608 @@ describe('ChatComposer component', () => {
     expect(screen.getByRole('option', { name: /@Maya Zhou/i }).hasAttribute('data-active')).toBe(
       true
     )
+  })
+
+  it('keeps native hidden attribute on file input when unstyled={true}', () => {
+    const { container } = render(<ChatComposer unstyled onAttachFiles={vi.fn()} />)
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    expect(fileInput?.hidden).toBe(true)
+    expect(fileInput?.hasAttribute('hidden')).toBe(true)
+    expect(fileInput?.getAttribute('aria-hidden')).toBe('true')
+    expect(fileInput?.tabIndex).toBe(-1)
+    expect(fileInput?.className).toBe('')
+  })
+
+  it('supports controlled composerValue on ChatThread and ChatComposer without mutating value on submit', () => {
+    const onValueChange = vi.fn()
+    const onSend = vi.fn()
+
+    const { rerender } = render(
+      <ChatThread
+        messages={[]}
+        composerValue="Initial draft"
+        onComposerValueChange={onValueChange}
+        onSendMessage={onSend}
+      />
+    )
+
+    const textarea = screen.getByRole('textbox', { name: 'Message input' }) as HTMLTextAreaElement // Why: ChatComposer renders textarea for message input.
+    expect(textarea.value).toBe('Initial draft')
+
+    fireEvent.change(textarea, { target: { value: 'Updated draft' } })
+    expect(onValueChange).toHaveBeenCalledWith('Updated draft')
+    expect(textarea.value).toBe('Initial draft')
+
+    rerender(
+      <ChatThread
+        messages={[]}
+        composerValue="  Ready to ship  "
+        onComposerValueChange={onValueChange}
+        onSendMessage={onSend}
+      />
+    )
+    expect(textarea.value).toBe('  Ready to ship  ')
+
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(onSend).toHaveBeenCalledWith('Ready to ship')
+    // Controlled value remains owned by parent until parent updates it
+    expect(textarea.value).toBe('  Ready to ship  ')
+  })
+
+  it('handles drag-and-drop file attachment with drop overlay and respects multiple={false}', () => {
+    const onAttachFiles = vi.fn()
+    const fileA = new File(['alpha'], 'alpha.txt', { type: 'text/plain' })
+    const fileB = new File(['beta'], 'beta.txt', { type: 'text/plain' })
+
+    const { container, rerender } = render(
+      <ChatComposer onAttachFiles={onAttachFiles} multiple={false} />
+    )
+    const composer = container.querySelector('[data-slot="chat-composer"]') as HTMLDivElement // Why: root slot always renders.
+
+    fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } })
+    expect(composer.hasAttribute('data-drop-active')).toBe(true)
+    expect(screen.getByText('Drop files to attach')).toBeTruthy()
+
+    fireEvent.dragLeave(composer, { relatedTarget: document.body })
+    expect(composer.hasAttribute('data-drop-active')).toBe(false)
+
+    fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } })
+    fireEvent.drop(composer, {
+      dataTransfer: { types: ['Files'], files: [fileA, fileB] }
+    })
+    expect(onAttachFiles).toHaveBeenCalledWith([fileA])
+    expect(composer.hasAttribute('data-drop-active')).toBe(false)
+
+    // Disabled composer ignores drag/drop
+    rerender(<ChatComposer onAttachFiles={onAttachFiles} disabled />)
+    fireEvent.dragEnter(composer, { dataTransfer: { types: ['Files'] } })
+    expect(composer.hasAttribute('data-drop-active')).toBe(false)
+    fireEvent.drop(composer, {
+      dataTransfer: { types: ['Files'], files: [fileA] }
+    })
+    expect(onAttachFiles).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports autocomplete ArrowDown/ArrowUp wrap-around, Escape dismiss, empty suggestions, and custom escapeKey label', () => {
+    const onSelectMention = vi.fn()
+    render(
+      <ChatComposer
+        mentions={SAMPLE_MENTIONS}
+        onSelectMention={onSelectMention}
+        labels={{ escapeKey: 'ESC', noSuggestions: 'Nothing found' }}
+      />
+    )
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
+
+    expect(screen.getByText('ESC')).toBeTruthy()
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true')
+    expect(textarea.getAttribute('aria-activedescendant')).toBe(options[0]?.id)
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true')
+    expect(textarea.getAttribute('aria-activedescendant')).toBe(options[1]?.id)
+
+    // Wraps back to first on ArrowDown, then wraps to last on ArrowUp
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true')
+
+    // Escape closes suggestions without selecting
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(onSelectMention).not.toHaveBeenCalled()
+
+    // Unmatched query shows empty status
+    fireEvent.change(textarea, { target: { value: '@nobodyhere', selectionStart: 11 } })
+    expect(screen.getByRole('status').textContent).toBe('Nothing found')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('renders sanitized avatarUrl in mention candidates and rejects unsafe avatar URLs', () => {
+    render(
+      <ChatComposer
+        mentions={[
+          {
+            id: 'u-safe',
+            label: 'Sora Tanaka',
+            initials: 'ST',
+            avatarUrl: 'https://cdn.example.com/sora.png'
+          },
+          {
+            id: 'u-unsafe',
+            label: 'Eve Malloy',
+            initials: 'EM',
+            avatarUrl: 'javascript:alert(1)'
+          }
+        ]}
+      />
+    )
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
+
+    const popup = document.querySelector('[data-slot="chat-composer-suggestions"]')
+    expect(popup).not.toBeNull()
+    const imgs = popup?.querySelectorAll('img')
+    expect(imgs).toHaveLength(1)
+    expect(imgs?.[0]?.getAttribute('src')).toBe('https://cdn.example.com/sora.png')
+    // Unsafe URL falls back to initials
+    expect(popup?.textContent).toContain('EM')
+  })
+
+  it('removes pending attachments via remove button and toggles mention/channel triggers from footer buttons', () => {
+    const onRemovePendingAttachment = vi.fn()
+    render(
+      <ChatComposer
+        mentions={SAMPLE_MENTIONS}
+        channels={SAMPLE_CHANNELS}
+        pendingAttachments={[{ id: 'p-1', name: 'spec.pdf', meta: '240 KB' }]}
+        onRemovePendingAttachment={onRemovePendingAttachment}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove spec.pdf' }))
+    expect(onRemovePendingAttachment).toHaveBeenCalledWith('p-1')
+
+    // Mention button opens People listbox; clicking again closes it
+    const mentionBtn = screen.getByRole('button', { name: 'Mention someone' })
+    fireEvent.click(mentionBtn)
+    expect(screen.getByRole('listbox', { name: 'People' })).toBeTruthy()
+    fireEvent.click(mentionBtn)
+    expect(screen.queryByRole('listbox', { name: 'People' })).toBeNull()
+  })
+})
+
+describe('ChatThread P0/P1/P2 audit invariants', () => {
+  it('formats ISO and Date timestamps deterministically in UTC across SSR renderToString and client render without layout effect warnings', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
+      // Why: Spy captures any React SSR useLayoutEffect or hydration warnings during test.
+    })
+    try {
+      const ssrMessages: readonly ChatMessageItem[] = [
+        {
+          id: 'utc-1',
+          author: { id: 'u-1', name: 'Lin Chen' },
+          body: 'Zulu ISO timestamp',
+          createdAt: '2026-12-24T10:12:00Z'
+        },
+        {
+          id: 'utc-2',
+          author: { id: 'u-2', name: 'Maya Zhou' },
+          body: 'Offset ISO timestamp normalized to UTC',
+          createdAt: '2026-12-24T12:12:00+02:00'
+        },
+        {
+          id: 'utc-3',
+          author: { id: 'u-3', name: 'Alex Rivera' },
+          body: 'Naive ISO timestamp deterministic without TZ skew',
+          createdAt: '2026-12-24T09:05:00'
+        },
+        {
+          id: 'utc-4',
+          author: { id: 'u-4', name: 'Sora Tanaka' },
+          body: 'Date object UTC timestamp',
+          createdAt: new Date('2026-12-24T23:45:00Z')
+        }
+      ]
+
+      const ssrHtml = renderToString(<ChatThread messages={ssrMessages} onSendMessage={() => {}} />)
+      expect(ssrHtml).toContain('>10:12</time>')
+      expect(ssrHtml).toContain('>09:05</time>')
+      expect(ssrHtml).toContain('>23:45</time>')
+
+      const { container } = render(<ChatThread messages={ssrMessages} onSendMessage={() => {}} />)
+      const times = Array.from(container.querySelectorAll('time')).map((el) => el.textContent)
+      expect(times).toEqual(['10:12', '10:12', '09:05', '23:45'])
+
+      // No React SSR useLayoutEffect warnings emitted
+      const layoutWarnings = errorSpy.mock.calls.filter((args) =>
+        String(args[0] ?? '').includes('useLayoutEffect')
+      )
+      expect(layoutWarnings).toHaveLength(0)
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('supports RTL mode with mirrored reply chevron, centered jump pill structure, and DirectionAdapter propagation', () => {
+    const { container } = render(
+      <ChatThread
+        dir="rtl"
+        messages={SAMPLE_MESSAGES}
+        onOpenThread={vi.fn()}
+        onSendMessage={vi.fn()}
+        mentions={SAMPLE_MENTIONS}
+        data-testid="rtl-thread"
+      />
+    )
+
+    const root = screen.getByTestId('rtl-thread')
+    expect(root.getAttribute('dir')).toBe('rtl')
+
+    // Built-in ChatComposer receives dir="rtl"
+    const composer = container.querySelector('[data-slot="chat-composer"]')
+    expect(composer?.getAttribute('dir')).toBe('rtl')
+
+    // Mirrored reply chevron renders ChevronLeft with data-rtl-mirrored (no double-flip data-icon="chevron-right")
+    const replyPill = container.querySelector('[data-slot="chat-thread-reply-pill"]')
+    expect(replyPill?.querySelector('[data-rtl-mirrored]')).not.toBeNull()
+    expect(replyPill?.querySelector('[data-icon="chevron-right"]')).toBeNull()
+
+    // Jump-to-latest pill mounts cleanly in RTL
+    const viewport = container.querySelector('[data-slot="chat-thread-viewport"]') as HTMLDivElement // Why: viewport slot always exists.
+    Object.defineProperty(viewport, 'scrollHeight', { value: 900, configurable: true })
+    Object.defineProperty(viewport, 'clientHeight', { value: 300, configurable: true })
+    Object.defineProperty(viewport, 'scrollTop', { value: 100, writable: true, configurable: true })
+    fireEvent.scroll(viewport)
+    const jumpBtn = container.querySelector('[data-slot="chat-thread-jump"]')
+    expect(jumpBtn?.className).toContain('kumi-chat-jump-btn')
+
+    // Portaled autocomplete suggestions inherit dir="rtl"
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
+    const popup = document.querySelector('[data-slot="chat-composer-suggestions"]')
+    expect(popup?.getAttribute('dir')).toBe('rtl')
+  })
+
+  it('propagates compact density to ChatThread, ChatComposer, and portaled suggestions, and strips it when unstyled', () => {
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <ChatThread
+          messages={SAMPLE_MESSAGES}
+          onSendMessage={vi.fn()}
+          mentions={SAMPLE_MENTIONS}
+          data-testid="compact-thread"
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('compact-thread').getAttribute('data-kumi-density')).toBe('compact')
+    expect(
+      container.querySelector('[data-slot="chat-composer"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+
+    const textarea = screen.getByRole('combobox', { name: 'Message input' })
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
+    expect(
+      document
+        .querySelector('[data-slot="chat-composer-suggestions"]')
+        ?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+
+    rerender(
+      <KumiProvider density="compact">
+        <ChatThread
+          unstyled
+          messages={SAMPLE_MESSAGES}
+          onSendMessage={vi.fn()}
+          data-testid="compact-thread"
+        />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('compact-thread').hasAttribute('data-kumi-density')).toBe(false)
+  })
+
+  it('uses copyTextToClipboard honestly: never fakes Copied when clipboard is unavailable or rejects, and sets Copied only on success', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const restoreClipboard = (): void => {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', originalDescriptor)
+      } else {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: undefined,
+          configurable: true
+        })
+      }
+    }
+
+    try {
+      // Case 1: Clipboard unavailable
+      Object.defineProperty(navigator, 'clipboard', {
+        value: undefined,
+        configurable: true
+      })
+      const firstMessage = SAMPLE_MESSAGES.slice(0, 1)
+      const onCopy = vi.fn()
+      const { unmount } = render(
+        <KumiProvider>
+          <ChatThread messages={firstMessage} onCopyMessage={onCopy} />
+        </KumiProvider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Copy text' }))
+      expect(onCopy).toHaveBeenCalledTimes(1)
+
+      await Promise.resolve()
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      expect(screen.getByRole('menuitem', { name: 'Copy text' })).toBeTruthy()
+      expect(screen.queryByRole('menuitem', { name: 'Copied' })).toBeNull()
+      unmount()
+
+      // Case 2: Clipboard writeText rejects
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockRejectedValue(new Error('Permission denied')) },
+        configurable: true
+      })
+      const view2 = render(
+        <KumiProvider>
+          <ChatThread messages={firstMessage} onCopyMessage={onCopy} />
+        </KumiProvider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Copy text' }))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      expect(screen.getByRole('menuitem', { name: 'Copy text' })).toBeTruthy()
+      expect(screen.queryByRole('menuitem', { name: 'Copied' })).toBeNull()
+      view2.unmount()
+
+      // Case 3: Clipboard writeText resolves
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      })
+      render(
+        <KumiProvider>
+          <ChatThread messages={firstMessage} onCopyMessage={onCopy} />
+        </KumiProvider>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Copy text' }))
+      expect(writeText).toHaveBeenCalledWith(firstMessage[0]?.body)
+
+      await waitFor(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+        expect(screen.getByRole('menuitem', { name: 'Copied' })).toBeTruthy()
+      })
+    } finally {
+      restoreClipboard()
+    }
+  })
+
+  it('guards inline edit against empty/whitespace submission and cancels cleanly on Escape', () => {
+    const onEditMessage = vi.fn()
+    render(
+      <KumiProvider>
+        <ChatThread
+          messages={SAMPLE_MESSAGES.slice(3, 4)}
+          currentUserId="u-me"
+          onEditMessage={onEditMessage}
+        />
+      </KumiProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit message' }))
+
+    const editBox = screen.getByRole('textbox', { name: 'Edit message' })
+    const saveBtn = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement // Why: Save button is rendered in inline edit form.
+
+    // Empty / whitespace text disables Save and blocks Enter submission
+    fireEvent.change(editBox, { target: { value: '   ' } })
+    expect(saveBtn.disabled).toBe(true)
+    fireEvent.keyDown(editBox, { key: 'Enter' })
+    expect(onEditMessage).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: 'Edit message' })).toBeTruthy()
+
+    // Escape cancels editing and restores message body
+    fireEvent.keyDown(editBox, { key: 'Escape' })
+    expect(onEditMessage).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
+    expect(screen.getByText('Sounds good, reviewing now!')).toBeTruthy()
+  })
+
+  it('implements proper ARIA grid/row/gridcell in emoji picker with 2D arrow nav (LTR + RTL), empty state, and custom emoji labels', () => {
+    const onToggleReaction = vi.fn()
+    const firstOnly = SAMPLE_MESSAGES.slice(0, 1)
+    const { unmount } = render(
+      <KumiProvider>
+        <ChatThread
+          messages={firstOnly}
+          onToggleReaction={onToggleReaction}
+          labels={{
+            noMatchingEmojis: 'Zero emojis match',
+            emojiName: (emoji, fallback) => (emoji === '✨' ? 'Magic shine' : fallback)
+          }}
+        />
+      </KumiProvider>
+    )
+
+    const addButtons = screen.getAllByRole('button', { name: 'Add reaction' })
+    fireEvent.click(addButtons[0] as HTMLElement) // Why: toolbar Add reaction trigger is present.
+
+    const grid = screen.getByRole('grid', { name: 'Pick an emoji' })
+    const rows = within(grid).getAllByRole('row')
+    const cells = within(grid).getAllByRole('gridcell')
+    expect(rows.length).toBe(4)
+    expect(cells.length).toBe(24)
+
+    // Custom emojiName label overrides aria-label & supports search
+    expect(within(grid).getByRole('button', { name: 'Magic shine' })).toBeTruthy()
+
+    // ArrowDown from search input focuses first cell; 2D arrows navigate grid with roving tabIndex
+    const searchInput = screen.getByPlaceholderText('Search emoji…')
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+    const firstBtn = within(grid).getByRole('button', { name: 'Thumbs up' })
+    expect(document.activeElement).toBe(firstBtn)
+    expect(firstBtn.tabIndex).toBe(0)
+
+    fireEvent.keyDown(firstBtn, { key: 'ArrowRight' })
+    const secondBtn = within(grid).getByRole('button', { name: 'Party popper' })
+    expect(document.activeElement).toBe(secondBtn)
+    expect(secondBtn.tabIndex).toBe(0)
+    expect(firstBtn.tabIndex).toBe(-1)
+
+    fireEvent.keyDown(secondBtn, { key: 'ArrowDown' })
+    const row2Col2Btn = within(grid).getByRole('button', { name: 'Clapping hands' })
+    expect(document.activeElement).toBe(row2Col2Btn)
+
+    fireEvent.keyDown(row2Col2Btn, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(secondBtn)
+
+    fireEvent.keyDown(secondBtn, { key: 'End' })
+    expect(document.activeElement).toBe(within(grid).getByRole('button', { name: 'Fire' }))
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' }) // Why: activeElement was verified above.
+    expect(document.activeElement).toBe(firstBtn)
+
+    // Unmatched query hides grid and shows localized empty state
+    fireEvent.change(searchInput, { target: { value: 'zzzz-no-match' } })
+    expect(screen.queryByRole('grid')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('Zero emojis match')
+    unmount()
+
+    // RTL reverses ArrowLeft / ArrowRight navigation inside emoji grid
+    render(
+      <KumiProvider dir="rtl">
+        <ChatThread messages={firstOnly} onToggleReaction={onToggleReaction} />
+      </KumiProvider>
+    )
+    const rtlAddButtons = screen.getAllByRole('button', { name: 'Add reaction' })
+    fireEvent.click(rtlAddButtons[0] as HTMLElement) // Why: toolbar Add reaction trigger is present.
+    const rtlGrid = screen.getByRole('grid', { name: 'Pick an emoji' })
+    const rtlFirst = within(rtlGrid).getByRole('button', { name: 'Thumbs up' })
+    rtlFirst.focus()
+    fireEvent.keyDown(rtlFirst, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(
+      within(rtlGrid).getByRole('button', { name: 'Party popper' })
+    )
+  })
+
+  it('renders sanitized avatarUrl for reply authors and falls back to initials for unsafe URLs', () => {
+    const { container } = render(
+      <ChatThread
+        messages={[
+          {
+            id: 'r-1',
+            author: { id: 'u-1', name: 'Lin Chen' },
+            body: 'Thread starter',
+            createdAt: '2026-12-24T10:00:00Z',
+            replyCount: 2,
+            replyAuthors: [
+              {
+                id: 'u-maya',
+                name: 'Maya Zhou',
+                initials: 'MZ',
+                avatarUrl: 'https://cdn.example.com/maya.png',
+                avatarColor: '#0284c7'
+              },
+              {
+                id: 'u-bad',
+                name: 'Eve Malloy',
+                initials: 'EM',
+                avatarUrl: 'javascript:alert(1)'
+              }
+            ]
+          }
+        ]}
+        onOpenThread={vi.fn()}
+      />
+    )
+
+    const miniAvatars = container.querySelectorAll<HTMLElement>('.kumi-chat-mini-avatar')
+    expect(miniAvatars).toHaveLength(2)
+
+    // Safe avatarUrl renders <img> and does not set data-custom-color
+    const firstImg = miniAvatars[0]?.querySelector('img')
+    expect(firstImg?.getAttribute('src')).toBe('https://cdn.example.com/maya.png')
+    expect(miniAvatars[0]?.hasAttribute('data-custom-color')).toBe(false)
+
+    // Unsafe avatarUrl falls back cleanly to initials without <img>
+    expect(miniAvatars[1]?.querySelector('img')).toBeNull()
+    expect(miniAvatars[1]?.textContent).toBe('EM')
+  })
+
+  it('renders non-interactive spans when onToggleReaction, onOpenThread, or onOpenAttachment+url are absent, and anchors when url is present', () => {
+    const { container } = render(
+      <ChatThread
+        messages={[
+          {
+            id: 'ro-1',
+            author: { id: 'u-1', name: 'Lin Chen' },
+            body: 'Read-only metadata check',
+            createdAt: '2026-12-24T10:00:00Z',
+            reactions: [{ emoji: '👍', count: 3, reactedByMe: false }],
+            replyCount: 2,
+            attachments: [
+              { id: 'att-static', name: 'offline-note.txt', meta: '12 KB' },
+              {
+                id: 'att-link',
+                name: 'release-doc.pdf',
+                url: 'https://docs.example.com/release.pdf'
+              }
+            ]
+          }
+        ]}
+      />
+    )
+
+    // Reaction pill is non-interactive <span> with data-readonly
+    const reactionPill = container.querySelector('[data-slot="chat-thread-reaction-pill"]')
+    expect(reactionPill?.tagName).toBe('SPAN')
+    expect(reactionPill?.hasAttribute('data-readonly')).toBe(true)
+
+    // Thread reply pill is non-interactive <span> with data-readonly (no View thread CTA)
+    const replyPill = container.querySelector('[data-slot="chat-thread-reply-pill"]')
+    expect(replyPill?.tagName).toBe('SPAN')
+    expect(replyPill?.hasAttribute('data-readonly')).toBe(true)
+    expect(replyPill?.textContent).toContain('2 replies')
+    expect(screen.queryByText('View thread')).toBeNull()
+
+    // Attachment without url/callback renders as non-interactive <span> without open arrow; attachment with safe url renders <a>
+    const attachmentCards = container.querySelectorAll('[data-slot="chat-thread-attachment-card"]')
+    expect(attachmentCards).toHaveLength(2)
+    expect(attachmentCards[0]?.tagName).toBe('SPAN')
+    expect(attachmentCards[0]?.hasAttribute('data-readonly')).toBe(true)
+    expect(attachmentCards[0]?.querySelector('.kumi-chat-attachment-open')).toBeNull()
+
+    expect(attachmentCards[1]?.tagName).toBe('A')
+    expect(attachmentCards[1]?.getAttribute('href')).toBe('https://docs.example.com/release.pdf')
+    expect(attachmentCards[1]?.querySelector('.kumi-chat-attachment-open')).not.toBeNull()
+  })
+
+  it('uses distinct accessible labels for message action toolbar vs overflow dropdown button', () => {
+    render(
+      <ChatThread
+        messages={SAMPLE_MESSAGES.slice(0, 1)}
+        labels={{ messageActions: 'Row tools', moreActions: 'Overflow menu' }}
+      />
+    )
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Row tools' })
+    expect(toolbar).toBeTruthy()
+    expect(within(toolbar).getByRole('button', { name: 'Overflow menu' })).toBeTruthy()
   })
 })

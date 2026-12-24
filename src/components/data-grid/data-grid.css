@@ -22,14 +22,18 @@
       var(--kumi-surface-subtle) 65%,
       var(--kumi-surface)
     );
-    --_kumi-grid-pin-shadow-start: 6px 0 12px -6px rgba(15, 23, 42, 0.14);
-    --_kumi-grid-pin-shadow-end: -6px 0 12px -6px rgba(15, 23, 42, 0.14);
+    --_kumi-grid-pin-shadow-color: color-mix(in srgb, var(--kumi-fg) 15%, transparent);
+    --_kumi-grid-pin-shadow-start:
+      6px 0 12px -6px var(--_kumi-grid-pin-shadow-color), 1px 0 0 0 var(--kumi-border);
+    --_kumi-grid-pin-shadow-end:
+      -6px 0 12px -6px var(--_kumi-grid-pin-shadow-color), -1px 0 0 0 var(--kumi-border);
 
     display: flex;
     flex-direction: column;
     width: 100%;
     height: 100%;
     min-height: 0;
+    isolation: isolate;
     overflow: hidden;
     background-color: var(--kumi-surface);
     color: var(--kumi-fg);
@@ -39,8 +43,10 @@
   }
 
   .kumi-grid:dir(rtl) {
-    --_kumi-grid-pin-shadow-start: -6px 0 12px -6px rgba(15, 23, 42, 0.14);
-    --_kumi-grid-pin-shadow-end: 6px 0 12px -6px rgba(15, 23, 42, 0.14);
+    --_kumi-grid-pin-shadow-start:
+      -6px 0 12px -6px var(--_kumi-grid-pin-shadow-color), -1px 0 0 0 var(--kumi-border);
+    --_kumi-grid-pin-shadow-end:
+      6px 0 12px -6px var(--_kumi-grid-pin-shadow-color), 1px 0 0 0 var(--kumi-border);
   }
 
   [data-theme='dark'] .kumi-grid,
@@ -54,16 +60,7 @@
     --_kumi-grid-row-selected: color-mix(in srgb, var(--kumi-ring) 15%, var(--kumi-surface));
     --_kumi-grid-row-selected-hover: color-mix(in srgb, var(--kumi-ring) 19%, var(--kumi-surface));
     --_kumi-grid-expanded-bg: color-mix(in srgb, var(--kumi-bg) 55%, var(--kumi-surface));
-    --_kumi-grid-pin-shadow-start: 6px 0 14px -4px rgba(0, 0, 0, 0.5);
-    --_kumi-grid-pin-shadow-end: -6px 0 14px -4px rgba(0, 0, 0, 0.5);
-  }
-
-  [data-theme='dark'] .kumi-grid:dir(rtl),
-  .dark .kumi-grid:dir(rtl),
-  .kumi-grid[data-theme='dark']:dir(rtl),
-  .kumi-grid.dark:dir(rtl) {
-    --_kumi-grid-pin-shadow-start: -6px 0 14px -4px rgba(0, 0, 0, 0.5);
-    --_kumi-grid-pin-shadow-end: 6px 0 14px -4px rgba(0, 0, 0, 0.5);
+    --_kumi-grid-pin-shadow-color: color-mix(in srgb, var(--kumi-bg) 88%, transparent);
   }
 
   [data-theme='light'] .kumi-grid,
@@ -83,14 +80,7 @@
       var(--kumi-surface-subtle) 65%,
       var(--kumi-surface)
     );
-    --_kumi-grid-pin-shadow-start: 6px 0 12px -6px rgba(15, 23, 42, 0.14);
-    --_kumi-grid-pin-shadow-end: -6px 0 12px -6px rgba(15, 23, 42, 0.14);
-  }
-
-  [data-theme='light'] .kumi-grid:dir(rtl),
-  .kumi-grid[data-theme='light']:dir(rtl) {
-    --_kumi-grid-pin-shadow-start: -6px 0 12px -6px rgba(15, 23, 42, 0.14);
-    --_kumi-grid-pin-shadow-end: 6px 0 12px -6px rgba(15, 23, 42, 0.14);
+    --_kumi-grid-pin-shadow-color: color-mix(in srgb, var(--kumi-fg) 15%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-grid,
@@ -104,16 +94,7 @@
     --_kumi-grid-row-selected: color-mix(in srgb, var(--kumi-ring) 15%, var(--kumi-surface));
     --_kumi-grid-row-selected-hover: color-mix(in srgb, var(--kumi-ring) 19%, var(--kumi-surface));
     --_kumi-grid-expanded-bg: color-mix(in srgb, var(--kumi-bg) 55%, var(--kumi-surface));
-    --_kumi-grid-pin-shadow-start: 6px 0 14px -4px rgba(0, 0, 0, 0.5);
-    --_kumi-grid-pin-shadow-end: -6px 0 14px -4px rgba(0, 0, 0, 0.5);
-  }
-
-  [data-theme='light'] [data-theme='dark'] .kumi-grid:dir(rtl),
-  [data-theme='light'] .dark .kumi-grid:dir(rtl),
-  [data-theme='light'] .kumi-grid[data-theme='dark']:dir(rtl),
-  [data-theme='light'] .kumi-grid.dark:dir(rtl) {
-    --_kumi-grid-pin-shadow-start: -6px 0 14px -4px rgba(0, 0, 0, 0.5);
-    --_kumi-grid-pin-shadow-end: 6px 0 14px -4px rgba(0, 0, 0, 0.5);
+    --_kumi-grid-pin-shadow-color: color-mix(in srgb, var(--kumi-bg) 88%, transparent);
   }
 
   .kumi-grid[data-bordered] {
@@ -225,6 +206,11 @@
   .kumi-grid-search-clear:hover {
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
+  }
+
+  .kumi-grid-search-clear:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 1px;
   }
 
   .kumi-grid-selection-bar {
@@ -945,13 +931,48 @@
     font-size: 10.5px;
   }
 
+  /* High-contrast focus fallbacks where box-shadow rings and translucent outlines are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-grid-search-input:focus,
+    .kumi-grid-search-input:focus-visible,
+    .kumi-grid-edit-input:focus,
+    .kumi-grid-edit-input:focus-visible,
+    .kumi-grid-search-clear:focus-visible,
+    .kumi-grid-text-btn:focus-visible,
+    .kumi-grid-checkbox:focus-visible,
+    .kumi-grid-expand-btn:focus-visible,
+    .kumi-grid-empty-action:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+
+    .kumi-grid-cell:focus-visible,
+    .kumi-grid-sort-btn:focus-visible,
+    .kumi-grid-columns-option:focus-visible,
+    .kumi-grid-columns-reset:focus-visible,
+    .kumi-grid-resizer:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-grid-resizer:focus-visible::after,
+    .kumi-grid-resizer[data-active]::after {
+      background-color: Highlight;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .kumi-grid-skeleton-bar {
       animation: none;
     }
+
     .kumi-grid-row,
+    .kumi-grid-cell[data-editable],
     .kumi-grid-sort-btn,
+    .kumi-grid-sort-indicator,
+    .kumi-grid-resizer::after,
     .kumi-grid-checkbox,
+    .kumi-grid-expand-btn,
     .kumi-grid-search-input,
     .kumi-grid-columns-option,
     .kumi-grid-columns-reset,

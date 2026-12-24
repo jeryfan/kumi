@@ -854,10 +854,14 @@ function isPopupVisible(el: Element): boolean {
 function hasVisibleBlockingPopup(): boolean {
   const active = document.activeElement
   if (active instanceof Element) {
-    const activePopup = active.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')
+    const activePopup = active.closest(
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+    )
     if (activePopup && isPopupVisible(activePopup)) return true
   }
-  const popups = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')
+  const popups = document.querySelectorAll(
+    '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+  )
   for (const popup of popups) {
     if (isPopupVisible(popup)) return true
   }

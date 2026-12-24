@@ -154,6 +154,10 @@ export function PanelHeader({
   const { dir } = useKumi()
   const isCoarsePointer = useIsCoarsePointer()
   const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({
+    start: false,
+    end: false
+  })
   const contextTargetItemRef = useRef<PanelItem<unknown> | null>(activeItem)
   const tabsListRef = useRef<HTMLDivElement | null>(null)
 
@@ -162,9 +166,30 @@ export function PanelHeader({
   const hasMultipleItems = panel.items.length >= 2
 
   useEffect(() => {
-    if (!hasMultipleItems) return
+    if (!hasMultipleItems) {
+      setTabsOverflow((prev) => (prev.start || prev.end ? { start: false, end: false } : prev))
+      return
+    }
     const el = tabsListRef.current
     if (!el) return
+
+    const updateOverflow = () => {
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+      if (maxScroll <= 1) {
+        setTabsOverflow((prev) => (prev.start || prev.end ? { start: false, end: false } : prev))
+        return
+      }
+      const computedDir =
+        typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
+      const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+      const offsetFromStart = isRtl ? Math.abs(el.scrollLeft) : Math.max(0, el.scrollLeft)
+      const nextStart = offsetFromStart > 2
+      const nextEnd = maxScroll - offsetFromStart > 2
+      setTabsOverflow((prev) =>
+        prev.start === nextStart && prev.end === nextEnd ? prev : { start: nextStart, end: nextEnd }
+      )
+    }
+
     const handleWheel = (event: globalThis.WheelEvent) => {
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
       if (maxScroll <= 0) return
@@ -191,14 +216,25 @@ export function PanelHeader({
         }
         if (el.scrollLeft !== prevScrollLeft) {
           event.preventDefault()
+          updateOverflow()
         }
       }
     }
+
+    updateOverflow()
     el.addEventListener('wheel', handleWheel, { passive: false })
+    el.addEventListener('scroll', updateOverflow, { passive: true })
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateOverflow)
+      ro.observe(el)
+    }
     return () => {
       el.removeEventListener('wheel', handleWheel)
+      el.removeEventListener('scroll', updateOverflow)
+      ro?.disconnect()
     }
-  }, [dir, hasMultipleItems])
+  }, [dir, hasMultipleItems, panel.items.length])
 
   const canGroupViaMode = Boolean(
     primaryConfig && !isPrimaryPanel && layoutMode === 'split' && secondaryPanelCount >= 2
@@ -406,6 +442,8 @@ export function PanelHeader({
           role="tablist"
           aria-label={labels.panelTabs ?? 'Panel tabs'}
           data-slot="panel-tabs"
+          data-overflow-start={tabsOverflow.start ? '' : undefined}
+          data-overflow-end={tabsOverflow.end ? '' : undefined}
           className={cx(!unstyled && 'kumi-panel-tabs') || undefined}
         >
           {panel.items.map((item, itemIdx) => {
@@ -414,17 +452,12 @@ export function PanelHeader({
             return (
               <div
                 key={item.id}
-                id={`${panelBaseId}-tab-${item.id}`}
-                role="tab"
-                tabIndex={isTabActive ? 0 : -1}
-                aria-selected={isTabActive}
-                aria-controls={`${panelBaseId}-tabpanel-${item.id}`}
-                data-slot="panel-tab"
+                role="presentation"
+                data-slot="panel-tab-item"
                 data-item-id={item.id}
                 data-active={isTabActive ? '' : undefined}
                 data-status={item.status ?? 'idle'}
                 className={cx(!unstyled && 'kumi-panel-tab') || undefined}
-                onClick={() => controller.activateItem(panel.id, item.id)}
                 onPointerDown={(event) => {
                   event.stopPropagation()
                   controller.focusPanel(panel.id)
@@ -435,67 +468,83 @@ export function PanelHeader({
                 onContextMenuCapture={() => {
                   contextTargetItemRef.current = item
                 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    controller.activateItem(panel.id, item.id)
-                    return
-                  }
-                  const computedDir =
-                    typeof getComputedStyle === 'function'
-                      ? getComputedStyle(event.currentTarget).direction
-                      : dir
-                  const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
-                  const nextKey = isRtl ? 'ArrowLeft' : 'ArrowRight'
-                  const prevKey = isRtl ? 'ArrowRight' : 'ArrowLeft'
-                  let nextIdx: number | null = null
-                  if (event.key === nextKey) {
-                    nextIdx = (itemIdx + 1) % panel.items.length
-                  } else if (event.key === prevKey) {
-                    nextIdx = (itemIdx - 1 + panel.items.length) % panel.items.length
-                  } else if (event.key === 'Home') {
-                    nextIdx = 0
-                  } else if (event.key === 'End') {
-                    nextIdx = panel.items.length - 1
-                  }
-                  if (nextIdx === null) return
-                  const targetItem = panel.items[nextIdx]
-                  if (!targetItem) return
-                  event.preventDefault()
-                  controller.activateItem(panel.id, targetItem.id)
-                  const tablist = event.currentTarget.parentElement
-                  const tabs = tablist?.querySelectorAll<HTMLElement>('[data-slot="panel-tab"]')
-                  const targetTab = tabs?.[nextIdx]
-                  if (targetTab) {
-                    targetTab.focus()
-                    if (typeof targetTab.scrollIntoView === 'function') {
-                      targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                    }
-                  }
-                }}
               >
-                {item.icon !== undefined ? (
-                  <span
-                    aria-hidden="true"
-                    data-slot="panel-tab-icon"
-                    className={cx(!unstyled && 'kumi-panel-tab-icon') || undefined}
-                  >
-                    {item.icon}
-                  </span>
-                ) : null}
-                <StatusIndicator
-                  item={item}
-                  labels={labels}
-                  unstyled={unstyled}
-                  slotClassName={classNames?.panelStatus}
-                  renderStatusIndicator={renderStatusIndicator}
-                />
-                <span
-                  data-slot="panel-tab-title"
-                  className={cx(!unstyled && 'kumi-panel-tab-title') || undefined}
+                <button
+                  type="button"
+                  id={`${panelBaseId}-tab-${item.id}`}
+                  role="tab"
+                  tabIndex={isTabActive ? 0 : -1}
+                  aria-selected={isTabActive}
+                  aria-controls={`${panelBaseId}-tabpanel-${item.id}`}
+                  data-slot="panel-tab"
+                  data-item-id={item.id}
+                  data-active={isTabActive ? '' : undefined}
+                  data-status={item.status ?? 'idle'}
+                  className={cx(!unstyled && 'kumi-panel-tab-trigger') || undefined}
+                  onClick={() => controller.activateItem(panel.id, item.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      controller.activateItem(panel.id, item.id)
+                      return
+                    }
+                    const computedDir =
+                      typeof getComputedStyle === 'function'
+                        ? getComputedStyle(event.currentTarget).direction
+                        : dir
+                    const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+                    const nextKey = isRtl ? 'ArrowLeft' : 'ArrowRight'
+                    const prevKey = isRtl ? 'ArrowRight' : 'ArrowLeft'
+                    let nextIdx: number | null = null
+                    if (event.key === nextKey) {
+                      nextIdx = (itemIdx + 1) % panel.items.length
+                    } else if (event.key === prevKey) {
+                      nextIdx = (itemIdx - 1 + panel.items.length) % panel.items.length
+                    } else if (event.key === 'Home') {
+                      nextIdx = 0
+                    } else if (event.key === 'End') {
+                      nextIdx = panel.items.length - 1
+                    }
+                    if (nextIdx === null) return
+                    const targetItem = panel.items[nextIdx]
+                    if (!targetItem) return
+                    event.preventDefault()
+                    controller.activateItem(panel.id, targetItem.id)
+                    const tablist =
+                      tabsListRef.current ?? event.currentTarget.closest('[role="tablist"]')
+                    const tabs = tablist?.querySelectorAll<HTMLElement>('[role="tab"]')
+                    const targetTab = tabs?.[nextIdx]
+                    if (targetTab) {
+                      targetTab.focus()
+                      if (typeof targetTab.scrollIntoView === 'function') {
+                        targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                      }
+                    }
+                  }}
                 >
-                  {item.title}
-                </span>
+                  {item.icon !== undefined ? (
+                    <span
+                      aria-hidden="true"
+                      data-slot="panel-tab-icon"
+                      className={cx(!unstyled && 'kumi-panel-tab-icon') || undefined}
+                    >
+                      {item.icon}
+                    </span>
+                  ) : null}
+                  <StatusIndicator
+                    item={item}
+                    labels={labels}
+                    unstyled={unstyled}
+                    slotClassName={classNames?.panelStatus}
+                    renderStatusIndicator={renderStatusIndicator}
+                  />
+                  <span
+                    data-slot="panel-tab-title"
+                    className={cx(!unstyled && 'kumi-panel-tab-title') || undefined}
+                  >
+                    {item.title}
+                  </span>
+                </button>
                 {tabClosable ? (
                   <button
                     type="button"
@@ -644,7 +693,7 @@ export function PanelHeader({
           />
         ) : null}
 
-        {activeItem && activeClosable ? (
+        {!hasMultipleItems && activeItem && activeClosable ? (
           <IconButtonAdapter
             label={labels.closePanel(activeItem.title)}
             icon={<X size={14} aria-hidden="true" />}
@@ -652,11 +701,7 @@ export function PanelHeader({
             showTooltip={false}
             data-slot="panel-close-btn"
             onClick={() => {
-              if (panel.items.length > 1) {
-                controller.closeItem(activeItem.id)
-              } else {
-                controller.closePanel(panel.id)
-              }
+              controller.closePanel(panel.id)
             }}
           />
         ) : null}

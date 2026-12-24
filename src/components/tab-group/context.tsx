@@ -42,6 +42,8 @@ export interface InternalTabGroupContextValue {
   readonly duplicate: (tab: TabItem<unknown>) => void
   readonly reopenClosed: () => void
   readonly reorder: (fromIndex: number, toIndex: number) => void
+  readonly mountedPanelIds: ReadonlySet<string>
+  readonly syncMountedPanelIds: (ids: readonly string[]) => void
   readonly getRegistryMenuItems?: (
     tab: TabItem<unknown>
   ) => TabMenuResult | readonly TabMenuItem[] | undefined

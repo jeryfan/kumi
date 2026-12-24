@@ -589,7 +589,16 @@ export function createTabController<TMap extends object = Record<string, unknown
     // 1. Deduplicate by explicit id first, then by registered dedupeKey.
     let existingIndex = -1
     if (input.id !== undefined) {
-      existingIndex = tabs.findIndex((tab) => tab.id === input.id)
+      const idMatchIndex = tabs.findIndex((tab) => tab.id === input.id)
+      if (idMatchIndex !== -1) {
+        const matched = tabs[idMatchIndex]
+        if (matched && matched.type !== type) {
+          throw new Error(
+            `Tab "${input.id}" already exists with type "${matched.type}" and cannot be opened as type "${type}".`
+          )
+        }
+        existingIndex = idMatchIndex
+      }
     }
     if (existingIndex === -1 && def?.dedupeKey) {
       const targetKey = def.dedupeKey(params)

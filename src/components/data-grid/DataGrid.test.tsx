@@ -11,7 +11,7 @@ import {
   resolveColumnLayouts,
   sortGridRows
 } from './gridUtils.js'
-import type { DataGridColumn } from './types.js'
+import { DEFAULT_DATA_GRID_LABELS, type DataGridColumn } from './types.js'
 
 interface ServiceRow {
   readonly id: string
@@ -583,4 +583,472 @@ describe('DataGrid component', () => {
     expect(pinnedRightHeader?.style.width).toBe('120px')
     expect(pinnedRightHeader?.style.flexGrow).toBe('')
   })
+
+  it('supports ArrowUp, ArrowDown, ArrowLeft, ArrowRight grid navigation with boundary clamping and roving tabIndex', () => {
+    render(<DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
+
+    getGridCell(0, 0).focus()
+    expect(document.activeElement).toBe(getGridCell(0, 0))
+    expect(getGridCell(0, 0).getAttribute('tabindex')).toBe('0')
+
+    // Clamping at top-left origin
+    fireEvent.keyDown(getGridCell(0, 0), { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(getGridCell(0, 0))
+    fireEvent.keyDown(getGridCell(0, 0), { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(getGridCell(0, 0))
+
+    // Move right -> down -> left -> up
+    fireEvent.keyDown(getGridCell(0, 0), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(getGridCell(0, 1))
+    expect(getGridCell(0, 1).getAttribute('tabindex')).toBe('0')
+    expect(getGridCell(0, 0).getAttribute('tabindex')).toBe('-1')
+
+    fireEvent.keyDown(getGridCell(0, 1), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(getGridCell(1, 1))
+
+    fireEvent.keyDown(getGridCell(1, 1), { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(getGridCell(1, 0))
+
+    fireEvent.keyDown(getGridCell(1, 0), { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(getGridCell(0, 0))
+  })
+
+  it('supports Home, End, Ctrl+Home, and Ctrl+End keyboard grid navigation', () => {
+    render(<DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
+
+    getGridCell(1, 1).focus()
+    fireEvent.keyDown(getGridCell(1, 1), { key: 'End' })
+    expect(document.activeElement).toBe(getGridCell(1, 3))
+
+    fireEvent.keyDown(getGridCell(1, 3), { key: 'Home' })
+    expect(document.activeElement).toBe(getGridCell(1, 0))
+
+    fireEvent.keyDown(getGridCell(1, 0), { key: 'End', ctrlKey: true })
+    expect(document.activeElement).toBe(getGridCell(3, 3))
+
+    fireEvent.keyDown(getGridCell(3, 3), { key: 'Home', ctrlKey: true })
+    expect(document.activeElement).toBe(getGridCell(0, 0))
+  })
+
+  it('supports PageDown and PageUp keyboard grid navigation across rows', () => {
+    const pagedRows: ServiceRow[] = Array.from({ length: 30 }, (_, i) => ({
+      id: `p-${i}`,
+      name: `service-${i}`,
+      owner: `Owner ${i}`,
+      latency: i * 10,
+      status: 'Healthy'
+    }))
+
+    render(
+      <DataGrid rows={pagedRows} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} rowHeight={40} />
+    )
+
+    const grid = screen.getByRole('grid')
+    Object.defineProperty(grid, 'clientHeight', { value: 240, configurable: true })
+    fireEvent.scroll(grid)
+
+    const firstCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-col-index="0"]'
+    )
+    expect(firstCell).not.toBeNull()
+    if (!firstCell) return
+    firstCell.focus()
+
+    fireEvent.keyDown(firstCell, { key: 'PageDown' })
+    const jumpedCell = document.activeElement
+    expect(jumpedCell?.getAttribute('data-col-index')).toBe('0')
+    expect(Number(jumpedCell?.getAttribute('data-row-index'))).toBeGreaterThanOrEqual(4)
+
+    if (jumpedCell instanceof HTMLElement) {
+      fireEvent.keyDown(jumpedCell, { key: 'PageUp' })
+    }
+    expect(document.activeElement?.getAttribute('data-row-index')).toBe('0')
+    expect(document.activeElement?.getAttribute('data-col-index')).toBe('0')
+  })
+
+  it('enters inline editing via Enter/F2 and restores gridcell focus on Escape and Enter commit', () => {
+    const onCellCommit = vi.fn()
+    render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        onCellCommit={onCellCommit}
+      />
+    )
+
+    const ownerCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-col-index="1"]'
+    )
+    expect(ownerCell).not.toBeNull()
+    if (!ownerCell) return
+
+    ownerCell.focus()
+    fireEvent.keyDown(ownerCell, { key: 'Enter' })
+    const input = screen.getByLabelText('Edit Owner')
+    expect(document.activeElement).toBe(input)
+
+    fireEvent.change(input, { target: { value: 'Temporary' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByLabelText('Edit Owner')).toBeNull()
+    expect(onCellCommit).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(ownerCell)
+
+    fireEvent.keyDown(ownerCell, { key: 'F2' })
+    const input2 = screen.getByLabelText('Edit Owner')
+    fireEvent.change(input2, { target: { value: 'Maya Chen' } })
+    fireEvent.keyDown(input2, { key: 'Enter' })
+    expect(onCellCommit).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'owner', 'Maya Chen')
+    expect(document.activeElement).toBe(ownerCell)
+  })
+
+  it('exits inline SelectAdapter editing on Escape from open popup or trigger and restores cell focus', async () => {
+    const onCellCommit = vi.fn()
+    const selectColumns: readonly DataGridColumn<ServiceRow>[] = [
+      { id: 'name', header: 'Service', accessorKey: 'name', width: 160 },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorKey: 'status',
+        width: 140,
+        editable: true,
+        editKind: 'select',
+        editOptions: [
+          { value: 'Healthy', label: 'Healthy' },
+          { value: 'Degraded', label: 'Degraded' },
+          { value: 'Incident', label: 'Incident' }
+        ]
+      }
+    ]
+
+    render(
+      <KumiProvider>
+        <DataGrid
+          rows={SAMPLE_ROWS}
+          columns={selectColumns}
+          getRowId={(r) => r.id}
+          onCellCommit={onCellCommit}
+        />
+      </KumiProvider>
+    )
+
+    const statusCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-column-id="status"]'
+    )
+    expect(statusCell).not.toBeNull()
+    if (!statusCell) return
+
+    // Open Select editor and press Escape inside the portaled listbox/option
+    fireEvent.doubleClick(statusCell)
+    const openOption = await screen.findByRole('option', { name: 'Healthy' })
+    fireEvent.keyDown(openOption, { key: 'Escape' })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('combobox', { name: 'Edit Status' })).toBeNull()
+    })
+    expect(onCellCommit).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(statusCell)
+
+    // Open again and press Escape on the trigger wrapper
+    fireEvent.doubleClick(statusCell)
+    const combobox = screen.getByRole('combobox', { name: 'Edit Status' })
+    fireEvent.keyDown(combobox, { key: 'Escape' })
+    expect(screen.queryByRole('combobox', { name: 'Edit Status' })).toBeNull()
+    expect(document.activeElement).toBe(statusCell)
+  })
+
+  it('exits inline SelectAdapter editing cleanly when re-selecting the same value or clicking outside', async () => {
+    const onCellCommit = vi.fn()
+    const selectColumns: readonly DataGridColumn<ServiceRow>[] = [
+      { id: 'name', header: 'Service', accessorKey: 'name', width: 160 },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorKey: 'status',
+        width: 140,
+        editable: true,
+        editKind: 'select',
+        editOptions: [
+          { value: 'Healthy', label: 'Healthy' },
+          { value: 'Degraded', label: 'Degraded' }
+        ]
+      }
+    ]
+
+    render(
+      <KumiProvider>
+        <DataGrid
+          rows={SAMPLE_ROWS}
+          columns={selectColumns}
+          getRowId={(r) => r.id}
+          onCellCommit={onCellCommit}
+        />
+      </KumiProvider>
+    )
+
+    const statusCell = document.querySelector<HTMLElement>(
+      '[data-row-index="0"][data-column-id="status"]'
+    )
+    expect(statusCell).not.toBeNull()
+    if (!statusCell) return
+
+    // Re-selecting the already-selected option ('Healthy') exits edit mode without committing
+    fireEvent.doubleClick(statusCell)
+    const sameOption = await screen.findByRole('option', { name: 'Healthy' })
+    fireEvent.pointerDown(sameOption)
+    fireEvent.pointerUp(sameOption)
+    fireEvent.click(sameOption)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('combobox', { name: 'Edit Status' })).toBeNull()
+    })
+    expect(onCellCommit).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(statusCell)
+
+    // Clicking outside cancels edit mode without stealing focus from the clicked target
+    fireEvent.doubleClick(statusCell)
+    expect(screen.getByRole('combobox', { name: 'Edit Status' })).toBeTruthy()
+    const searchInput = screen.getByLabelText('Filter rows')
+    fireEvent.pointerDown(searchInput)
+    searchInput.focus()
+    expect(screen.queryByRole('combobox', { name: 'Edit Status' })).toBeNull()
+    expect(document.activeElement).toBe(searchInput)
+    expect(onCellCommit).not.toHaveBeenCalled()
+  })
+
+  it('reports aria-rowcount >= 2 when loading or rendering empty/no-matches status rows', () => {
+    const { rerender } = render(
+      <DataGrid rows={[]} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} loading />
+    )
+    const grid = screen.getByRole('grid')
+    expect(grid.getAttribute('aria-rowcount')).toBe('2')
+    expect(document.querySelector('[role="row"][aria-rowindex="2"]')).not.toBeNull()
+
+    // Loading with non-empty rows still renders header + 1 status row = 2
+    rerender(
+      <DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} loading />
+    )
+    expect(grid.getAttribute('aria-rowcount')).toBe('2')
+
+    // Empty dataset renders header + empty-state row = 2
+    rerender(<DataGrid rows={[]} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
+    expect(grid.getAttribute('aria-rowcount')).toBe('2')
+    expect(screen.getByText('No data')).toBeTruthy()
+
+    // Filtered to zero matches renders header + no-matches row = 2
+    rerender(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        searchQuery="no-match-zzz"
+      />
+    )
+    expect(grid.getAttribute('aria-rowcount')).toBe('2')
+    expect(screen.getByText('No matching rows')).toBeTruthy()
+  })
+
+  it('does not force dir="ltr" on root and supports explicit dir="rtl" arrow navigation and RTL portals', () => {
+    const ltrRef = createRef<HTMLDivElement>()
+    const { unmount } = render(
+      <DataGrid ref={ltrRef} rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />
+    )
+    expect(ltrRef.current?.getAttribute('dir')).toBeNull()
+    unmount()
+
+    const rtlRef = createRef<HTMLDivElement>()
+    render(
+      <DataGrid
+        ref={rtlRef}
+        dir="rtl"
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+      />
+    )
+    expect(rtlRef.current?.getAttribute('dir')).toBe('rtl')
+
+    const c0 = document.querySelector<HTMLElement>('[data-row-index="0"][data-col-index="0"]')
+    const c1 = document.querySelector<HTMLElement>('[data-row-index="0"][data-col-index="1"]')
+    expect(c0).not.toBeNull()
+    expect(c1).not.toBeNull()
+    if (!c0 || !c1) return
+
+    c0.focus()
+    // In RTL, ArrowLeft advances logically from col 0 -> col 1; ArrowRight returns col 1 -> col 0
+    fireEvent.keyDown(c0, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(c1)
+    fireEvent.keyDown(c1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(c0)
+
+    // Standalone dir="rtl" propagates RTL into portaled popups via DirectionAdapter
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const popup = document.querySelector('.kumi-grid-columns-popover')
+    expect(popup?.closest('[dir="rtl"]')).not.toBeNull()
+  })
+
+  it('detects inherited DOM RTL without forcing dir="ltr" for arrow navigation, column resize, and portals', () => {
+    const gridRef = createRef<HTMLDivElement>()
+    const onWidths = vi.fn()
+    render(
+      <div dir="rtl">
+        <DataGrid
+          ref={gridRef}
+          rows={SAMPLE_ROWS}
+          columns={SAMPLE_COLUMNS}
+          getRowId={(r) => r.id}
+          onColumnWidthsChange={onWidths}
+        />
+      </div>
+    )
+
+    // Root inherits dir from ancestor rather than forcing dir="ltr"
+    expect(gridRef.current?.getAttribute('dir')).toBeNull()
+
+    const c0 = document.querySelector<HTMLElement>('[data-row-index="0"][data-col-index="0"]')
+    const c1 = document.querySelector<HTMLElement>('[data-row-index="0"][data-col-index="1"]')
+    expect(c0).not.toBeNull()
+    expect(c1).not.toBeNull()
+    if (!c0 || !c1) return
+
+    c0.focus()
+    fireEvent.keyDown(c0, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(c1)
+    fireEvent.keyDown(c1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(c0)
+
+    // Inherited RTL inverts unpinned column keyboard resize (ArrowLeft widens)
+    const ownerResizer = screen.getByRole('separator', { name: 'Resize Owner column' })
+    fireEvent.keyDown(ownerResizer, { key: 'ArrowLeft' })
+    expect(onWidths).toHaveBeenLastCalledWith({ owner: 156 })
+
+    // Portaled Columns popover receives inherited RTL direction
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const popup = document.querySelector('.kumi-grid-columns-popover')
+    expect(popup?.closest('[dir="rtl"]')).not.toBeNull()
+  })
+
+  it('formats default footer row counts deterministically using en-US locale for SSR parity', () => {
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString')
+    try {
+      expect(DEFAULT_DATA_GRID_LABELS.rowCount(12345, 12345)).toBe('12,345 rows')
+      expect(DEFAULT_DATA_GRID_LABELS.rowCount(1250, 12345)).toBe('1,250 / 12,345 rows')
+      expect(spy).toHaveBeenCalledWith('en-US')
+      for (const call of spy.mock.calls) {
+        expect(call[0]).toBe('en-US')
+      }
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('omits the Select all checkbox and label in selectionMode="single"', () => {
+    render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        selectionMode="single"
+      />
+    )
+
+    expect(screen.queryByRole('checkbox', { name: /select all/i })).toBeNull()
+    expect(screen.queryByText(/select all/i)).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'Selection' })).toBeTruthy()
+  })
+
+  it('applies VISUALLY_HIDDEN_STYLE to screen-reader header labels when unstyled={true}', () => {
+    render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        selectionMode="single"
+        renderExpandedRow={(row) => <div>{row.name}</div>}
+        unstyled
+      />
+    )
+
+    const selectionLabel = screen.getByText('Selection')
+    const expandLabel = screen.getByText('Expand row details')
+
+    expect(selectionLabel.className).toBe('')
+    expect(selectionLabel.style.position).toBe('absolute')
+    expect(selectionLabel.style.width).toBe('1px')
+    expect(selectionLabel.style.height).toBe('1px')
+    expect(selectionLabel.style.overflow).toBe('hidden')
+
+    expect(expandLabel.className).toBe('')
+    expect(expandLabel.style.position).toBe('absolute')
+    expect(expandLabel.style.width).toBe('1px')
+    expect(expandLabel.style.height).toBe('1px')
+    expect(expandLabel.style.overflow).toBe('hidden')
+  })
+
+  it('clears search on Escape (respecting IME composition) and restores focus to search input', () => {
+    render(<DataGrid rows={SAMPLE_ROWS} columns={SAMPLE_COLUMNS} getRowId={(r) => r.id} />)
+
+    const searchInput = screen.getByLabelText('Filter rows')
+    searchInput.focus()
+    fireEvent.change(searchInput, { target: { value: 'Maya' } })
+    expect(screen.getByText('1 / 4 rows')).toBeTruthy()
+
+    // Escape during IME composition must not clear the filter
+    fireEvent.compositionStart(searchInput)
+    fireEvent.keyDown(searchInput, { key: 'Escape' })
+    expect(searchInput instanceof HTMLInputElement ? searchInput.value : '').toBe('Maya')
+
+    // Escape after composition clears filter and keeps focus in the search input
+    fireEvent.compositionEnd(searchInput)
+    fireEvent.keyDown(searchInput, { key: 'Escape' })
+    expect(searchInput instanceof HTMLInputElement ? searchInput.value : '').toBe('')
+    expect(screen.getByText('4 rows')).toBeTruthy()
+    expect(document.activeElement).toBe(searchInput)
+
+    // Clicking the clear button also clears filter and restores focus to search input
+    fireEvent.change(searchInput, { target: { value: 'Kenji' } })
+    const clearBtn = screen.getByRole('button', { name: 'Clear filter' })
+    clearBtn.focus()
+    fireEvent.click(clearBtn)
+    expect(searchInput instanceof HTMLInputElement ? searchInput.value : '').toBe('')
+    expect(document.activeElement).toBe(searchInput)
+  })
+
+  it('prunes removed row IDs from expanded row height cache when rows change', () => {
+    const { rerender } = render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        defaultExpandedRowIds={['r1']}
+        renderExpandedRow={(row) => <div>Expanded {row.name}</div>}
+      />
+    )
+
+    expect(screen.getByText('Expanded auth-api')).toBeTruthy()
+    const expandedRow = screen.getByText('Expanded auth-api').closest('[data-slot="expanded-row"]')
+    expect(expandedRow).not.toBeNull()
+
+    // Update rows removing r1; subsequent updates should remain healthy with accurate ARIA rowcount
+    rerender(
+      <DataGrid
+        rows={SAMPLE_ROWS.slice(1)}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        defaultExpandedRowIds={['r1']}
+        renderExpandedRow={(row) => <div>Expanded {row.name}</div>}
+      />
+    )
+
+    expect(screen.queryByText('Expanded auth-api')).toBeNull()
+    expect(screen.getByRole('grid').getAttribute('aria-rowcount')).toBe('4')
+  })
 })
+
+function getGridCell(rowIndex: number, colIndex: number): HTMLElement {
+  const el = document.querySelector<HTMLElement>(
+    `[data-row-index="${rowIndex}"][data-col-index="${colIndex}"]`
+  )
+  if (!el) throw new Error(`Missing gridcell (${rowIndex}, ${colIndex})`)
+  return el
+}

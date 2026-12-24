@@ -27,6 +27,10 @@ export type WorkbenchRailSlot =
   | 'footer'
 export type WorkbenchRailClassNames = Partial<Record<WorkbenchRailSlot, string>>
 
+export interface WorkbenchRailLabels {
+  readonly navigation: string
+}
+
 export interface WorkbenchRailProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
   readonly items: readonly WorkbenchRailItem[]
   readonly activeId?: string | null
@@ -39,6 +43,7 @@ export interface WorkbenchRailProps extends Omit<HTMLAttributes<HTMLElement>, 'c
   readonly onFooterItemClick?: (id: string) => void
   readonly showTooltips?: boolean
   readonly ariaLabel?: string
+  readonly labels?: Partial<WorkbenchRailLabels>
   readonly unstyled?: boolean
   readonly classNames?: WorkbenchRailClassNames
   readonly ref?: Ref<HTMLElement>
@@ -46,6 +51,11 @@ export interface WorkbenchRailProps extends Omit<HTMLAttributes<HTMLElement>, 'c
 
 export type WorkbenchSidebarSlot = 'root' | 'header' | 'body' | 'footer' | 'resizeHandle'
 export type WorkbenchSidebarClassNames = Partial<Record<WorkbenchSidebarSlot, string>>
+
+export interface WorkbenchSidebarLabels {
+  readonly sidebar: string
+  readonly resizeHandle: string
+}
 
 export interface WorkbenchSidebarProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
   readonly open?: boolean
@@ -60,6 +70,7 @@ export interface WorkbenchSidebarProps extends Omit<HTMLAttributes<HTMLElement>,
   readonly children?: ReactNode
   readonly ariaLabel?: string
   readonly resizeLabel?: string
+  readonly labels?: Partial<WorkbenchSidebarLabels>
   readonly unstyled?: boolean
   readonly classNames?: WorkbenchSidebarClassNames
   readonly ref?: Ref<HTMLElement>

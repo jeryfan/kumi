@@ -1,3 +1,4 @@
+'use client'
 // Multi-facet filter, inline search, sort, preset, and view-mode orchestrator for @jeryfan/kumi/filter-bar (L2 shell domain).
 import {
   ArrowDownWideNarrow,
@@ -24,15 +25,18 @@ import {
   type ReactNode
 } from 'react'
 import {
+  DirectionAdapter,
   DropdownMenuAdapter,
   PopoverAdapter,
   SelectAdapter,
   TooltipAdapter,
+  useAdapterDirection,
+  useIsomorphicLayoutEffect,
   type AdapterMenuItem,
   type AdapterSelectOption
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import { getFacetOperators } from './filterUtils.js'
 import {
   DEFAULT_FILTER_BAR_LABELS,
@@ -89,7 +93,40 @@ export function FilterBar({
   ...rest
 }: FilterBarProps): ReactNode {
   const { dir, density: contextDensity } = useKumi()
+  const adapterDir = useAdapterDirection()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const mergedRootRef = useMemo(() => mergeRefs(rootRef, ref), [ref])
+  const [inheritedDir, setInheritedDir] = useState<'ltr' | 'rtl' | undefined>(undefined)
+
+  useIsomorphicLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    if (rest.dir === 'rtl' || rest.dir === 'ltr') {
+      setInheritedDir(undefined)
+      return
+    }
+    const closestDirEl = el.closest<HTMLElement>('[dir]')
+    const closestDir = closestDirEl?.getAttribute('dir')?.toLowerCase()
+    if (closestDir === 'rtl' || closestDir === 'ltr') {
+      setInheritedDir(closestDir)
+      return
+    }
+    const computed = window.getComputedStyle?.(el).direction
+    setInheritedDir(computed === 'rtl' ? 'rtl' : undefined)
+  }, [rest.dir, dir, adapterDir])
+
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const effectiveDir: 'ltr' | 'rtl' =
+    rest.dir === 'rtl' || rest.dir === 'ltr'
+      ? rest.dir
+      : dir === 'rtl'
+        ? 'rtl'
+        : adapterDir === 'rtl'
+          ? 'rtl'
+          : inheritedDir === 'rtl'
+            ? 'rtl'
+            : 'ltr'
+  const isRtl = effectiveDir === 'rtl'
   const resolvedDensity = densityProp ?? contextDensity
   const labels = useMemo<FilterBarLabels>(
     () => ({
@@ -107,7 +144,7 @@ export function FilterBar({
   const [uncontrolledSearch, setUncontrolledSearch] = useState(defaultSearchQuery)
   const [uncontrolledSort, setUncontrolledSort] = useState<FilterSortValue | null>(defaultSort)
   const [uncontrolledView, setUncontrolledView] = useState<string>(
-    defaultActiveView ?? views[0]?.id ?? ''
+    defaultActiveView ?? views.find((view) => !view.disabled)?.id ?? views[0]?.id ?? ''
   )
 
   const rules = controlledRules !== undefined ? controlledRules : uncontrolledRules
@@ -117,11 +154,12 @@ export function FilterBar({
   const activeView =
     controlledActiveView !== undefined
       ? controlledActiveView
-      : uncontrolledView || views[0]?.id || ''
+      : uncontrolledView || views.find((view) => !view.disabled)?.id || views[0]?.id || ''
 
-  const idPrefix = useId()
+  const idPrefix = sanitizeDomId('kumi-fb', useId())
   const ruleCounterRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const searchComposingRef = useRef(false)
   const viewButtonsRef = useRef<Array<HTMLButtonElement | null>>([])
 
   const facetsById = useMemo(() => {
@@ -240,6 +278,7 @@ export function FilterBar({
   )
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (isImeComposing(event, searchComposingRef)) return
     if (event.key === 'Backspace' && searchQuery === '' && rules.length > 0) {
       event.preventDefault()
       setRules(rules.slice(0, -1))
@@ -318,7 +357,6 @@ export function FilterBar({
     const pos = enabledIndices.indexOf(index)
     if (pos < 0) return
 
-    const isRtl = resolvedDir === 'rtl'
     let nextPos: number | null = null
     if (event.key === 'ArrowRight') {
       nextPos = (pos + (isRtl ? -1 : 1) + enabledIndices.length) % enabledIndices.length
@@ -340,6 +378,12 @@ export function FilterBar({
     viewButtonsRef.current[targetIdx]?.focus()
   }
 
+  const tabbableViewId = useMemo(() => {
+    const activeEnabled = views.find((view) => view.id === activeView && !view.disabled)
+    if (activeEnabled) return activeEnabled.id
+    return views.find((view) => !view.disabled)?.id ?? null
+  }, [views, activeView])
+
   const hasActiveFilters = rules.length > 0 || searchQuery.trim().length > 0
   const hasSecondaryControls =
     presets.length > 0 ||
@@ -349,271 +393,289 @@ export function FilterBar({
     Boolean(trailingSlot)
 
   return (
-    <div
-      {...rest}
-      ref={ref}
-      role={rest.role ?? 'region'}
-      aria-label={rest['aria-label'] ?? labels.toolbarLabel}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : resolvedDensity}
-      data-slot="filter-bar"
-      data-has-filters={hasActiveFilters ? '' : undefined}
-      className={cx(!unstyled && 'kumi-filter-bar', classNames?.root, className) || undefined}
-    >
+    <DirectionAdapter direction={effectiveDir}>
       <div
-        data-slot="filter-bar-main"
-        className={cx(!unstyled && 'kumi-filter-bar-main', classNames?.mainRow) || undefined}
+        {...rest}
+        ref={mergedRootRef}
+        role={rest.role ?? 'region'}
+        aria-label={rest['aria-label'] ?? labels.toolbarLabel}
+        dir={resolvedDir}
+        data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={unstyled ? undefined : resolvedDensity}
+        data-slot="filter-bar"
+        data-has-filters={hasActiveFilters ? '' : undefined}
+        className={cx(!unstyled && 'kumi-filter-bar', classNames?.root, className) || undefined}
       >
-        {leadingSlot ? (
-          <div className={cx(!unstyled && 'kumi-filter-bar-leading') || undefined}>
-            {leadingSlot}
-          </div>
-        ) : null}
-
-        {searchable ? (
-          <div
-            data-slot="filter-bar-search-wrap"
-            className={
-              cx(!unstyled && 'kumi-filter-search-wrap', classNames?.searchWrap) || undefined
-            }
-          >
-            <Search
-              size={13}
-              aria-hidden="true"
-              className={cx(!unstyled && 'kumi-filter-search-icon') || undefined}
-            />
-            <input
-              ref={searchInputRef}
-              type="text"
-              role="searchbox"
-              value={searchQuery}
-              placeholder={labels.searchPlaceholder}
-              aria-label={labels.searchLabel}
-              data-slot="filter-bar-search-input"
-              className={
-                cx(!unstyled && 'kumi-filter-search-input', classNames?.searchInput) || undefined
-              }
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-            />
-            {searchQuery.length > 0 ? (
-              <button
-                type="button"
-                aria-label={labels.clearSearch}
-                data-slot="filter-bar-search-clear"
-                className={
-                  cx(!unstyled && 'kumi-filter-search-clear', classNames?.searchClear) || undefined
-                }
-                onClick={() => {
-                  setSearchQuery('')
-                  searchInputRef.current?.focus()
-                }}
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
         <div
-          data-slot="filter-bar-chips"
-          className={cx(!unstyled && 'kumi-filter-chips', classNames?.chips) || undefined}
+          data-slot="filter-bar-main"
+          className={cx(!unstyled && 'kumi-filter-bar-main', classNames?.mainRow) || undefined}
         >
-          {rules.map((rule) => (
-            <FilterRuleChip
-              key={rule.id}
-              rule={rule}
-              facet={facetsById.get(rule.facetId)}
-              labels={labels}
-              unstyled={unstyled}
-              classNames={classNames}
-              onUpdate={handleUpdateRule}
-              onRemove={handleRemoveRule}
-            />
-          ))}
-
-          {facets.length > 0 ? (
-            <AddFilterPopover
-              facets={facets}
-              rules={rules}
-              labels={labels}
-              unstyled={unstyled}
-              classNames={classNames}
-              nextRuleId={nextRuleId}
-              onAddRule={handleAddRule}
-              onUpdateRule={handleUpdateRule}
-              onRemoveRule={handleRemoveRule}
-            />
+          {leadingSlot ? (
+            <div className={cx(!unstyled && 'kumi-filter-bar-leading') || undefined}>
+              {leadingSlot}
+            </div>
           ) : null}
 
-          {hasActiveFilters ? (
-            <button
-              type="button"
-              data-slot="filter-bar-clear"
+          {searchable ? (
+            <div
+              data-slot="filter-bar-search-wrap"
               className={
-                cx(!unstyled && 'kumi-filter-clear-btn', classNames?.clearButton) || undefined
+                cx(!unstyled && 'kumi-filter-search-wrap', classNames?.searchWrap) || undefined
               }
-              onClick={handleClearAll}
             >
-              {labels.clearAll}
-            </button>
-          ) : null}
-        </div>
-
-        {hasSecondaryControls ? (
-          <div
-            data-slot="filter-bar-controls"
-            className={cx(!unstyled && 'kumi-filter-controls', classNames?.controls) || undefined}
-          >
-            {resultCount !== undefined ? (
-              <span
-                data-slot="filter-bar-result-count"
+              <Search
+                size={13}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-filter-search-icon') || undefined}
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                role="searchbox"
+                value={searchQuery}
+                placeholder={labels.searchPlaceholder}
+                aria-label={labels.searchLabel}
+                data-slot="filter-bar-search-input"
                 className={
-                  cx(!unstyled && 'kumi-filter-result-count', classNames?.resultCount) || undefined
+                  cx(!unstyled && 'kumi-filter-search-input', classNames?.searchInput) || undefined
                 }
-              >
-                {labels.resultCount(resultCount, totalCount)}
-              </span>
-            ) : null}
+                onCompositionStart={() => {
+                  searchComposingRef.current = true
+                }}
+                onCompositionEnd={() => {
+                  searchComposingRef.current = false
+                }}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={handleSearchKeyDown}
+              />
+              {searchQuery.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label={labels.clearSearch}
+                  data-slot="filter-bar-search-clear"
+                  className={
+                    cx(!unstyled && 'kumi-filter-search-clear', classNames?.searchClear) ||
+                    undefined
+                  }
+                  onClick={() => {
+                    setSearchQuery('')
+                    searchInputRef.current?.focus()
+                  }}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
-            {presets.length > 0 ? (
-              <DropdownMenuAdapter
-                items={presetMenuItems}
-                align="end"
+          <div
+            data-slot="filter-bar-chips"
+            className={cx(!unstyled && 'kumi-filter-chips', classNames?.chips) || undefined}
+          >
+            {rules.map((rule) => (
+              <FilterRuleChip
+                key={rule.id}
+                rule={rule}
+                facet={facetsById.get(rule.facetId)}
+                isRtl={isRtl}
+                labels={labels}
                 unstyled={unstyled}
-                ariaLabel={labels.presetsLabel}
-                trigger={
-                  <button
-                    type="button"
-                    data-slot="filter-bar-presets"
-                    data-active={activePreset ? '' : undefined}
-                    className={
-                      cx(!unstyled && 'kumi-filter-presets-btn', classNames?.presetsButton) ||
-                      undefined
-                    }
-                  >
-                    <Bookmark size={12.5} aria-hidden="true" />
-                    <span>{activePreset ? activePreset.label : labels.presets}</span>
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </button>
-                }
+                classNames={classNames}
+                onUpdate={handleUpdateRule}
+                onRemove={handleRemoveRule}
+              />
+            ))}
+
+            {facets.length > 0 ? (
+              <AddFilterPopover
+                facets={facets}
+                rules={rules}
+                isRtl={isRtl}
+                labels={labels}
+                unstyled={unstyled}
+                classNames={classNames}
+                nextRuleId={nextRuleId}
+                onAddRule={handleAddRule}
+                onUpdateRule={handleUpdateRule}
+                onRemoveRule={handleRemoveRule}
               />
             ) : null}
 
-            {sortOptions.length > 0 ? (
-              <div
-                data-slot="filter-bar-sort"
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                data-slot="filter-bar-clear"
                 className={
-                  cx(!unstyled && 'kumi-filter-sort-wrap', classNames?.sortWrap) || undefined
+                  cx(!unstyled && 'kumi-filter-clear-btn', classNames?.clearButton) || undefined
                 }
+                onClick={handleClearAll}
               >
-                <SelectAdapter
-                  value={sort?.field ?? ''}
-                  options={sortSelectOptions}
-                  onValueChange={handleSortFieldChange}
-                  placeholder={labels.sortPlaceholder}
-                  ariaLabel={labels.sortLabel}
-                  size="sm"
-                  align="end"
-                  unstyled={unstyled}
-                  className={
-                    cx(!unstyled && 'kumi-filter-sort-select', classNames?.sortSelect) || undefined
-                  }
-                />
-                <TooltipAdapter
-                  label={sort?.direction === 'desc' ? labels.sortDescending : labels.sortAscending}
-                  unstyled={unstyled}
-                >
-                  <button
-                    type="button"
-                    aria-label={
-                      sort?.direction === 'desc' ? labels.sortDescending : labels.sortAscending
-                    }
-                    data-slot="filter-bar-sort-dir"
-                    data-direction={sort?.direction ?? 'asc'}
-                    className={
-                      cx(!unstyled && 'kumi-filter-sort-dir', classNames?.sortDirectionButton) ||
-                      undefined
-                    }
-                    onClick={handleToggleSortDirection}
-                  >
-                    {sort?.direction === 'desc' ? (
-                      <ArrowDownWideNarrow size={13.5} aria-hidden="true" />
-                    ) : (
-                      <ArrowUpNarrowWide size={13.5} aria-hidden="true" />
-                    )}
-                  </button>
-                </TooltipAdapter>
-              </div>
-            ) : null}
-
-            {views.length > 0 ? (
-              <div
-                role="radiogroup"
-                aria-label={labels.viewSwitcherLabel}
-                data-slot="filter-bar-views"
-                className={
-                  cx(!unstyled && 'kumi-filter-view-switcher', classNames?.viewSwitcher) ||
-                  undefined
-                }
-              >
-                {views.map((view, idx) => {
-                  const isActive = view.id === activeView
-                  return (
-                    <button
-                      key={view.id}
-                      ref={(el) => {
-                        viewButtonsRef.current[idx] = el
-                      }}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      disabled={view.disabled}
-                      data-slot="filter-bar-view-btn"
-                      data-active={isActive ? '' : undefined}
-                      className={
-                        cx(!unstyled && 'kumi-filter-view-btn', classNames?.viewButton) || undefined
-                      }
-                      onClick={() => setActiveView(view.id)}
-                      onKeyDown={(event) => handleViewKeyDown(event, idx)}
-                    >
-                      {view.icon ? (
-                        <span
-                          className={cx(!unstyled && 'kumi-filter-view-icon') || undefined}
-                          aria-hidden="true"
-                        >
-                          {view.icon}
-                        </span>
-                      ) : null}
-                      <span>{view.label}</span>
-                      {view.badge !== undefined ? (
-                        <span className={cx(!unstyled && 'kumi-filter-view-badge') || undefined}>
-                          {view.badge}
-                        </span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-
-            {trailingSlot ? (
-              <div className={cx(!unstyled && 'kumi-filter-bar-trailing') || undefined}>
-                {trailingSlot}
-              </div>
+                {labels.clearAll}
+              </button>
             ) : null}
           </div>
-        ) : null}
+
+          {hasSecondaryControls ? (
+            <div
+              data-slot="filter-bar-controls"
+              className={cx(!unstyled && 'kumi-filter-controls', classNames?.controls) || undefined}
+            >
+              {resultCount !== undefined ? (
+                <span
+                  data-slot="filter-bar-result-count"
+                  className={
+                    cx(!unstyled && 'kumi-filter-result-count', classNames?.resultCount) ||
+                    undefined
+                  }
+                >
+                  {labels.resultCount(resultCount, totalCount)}
+                </span>
+              ) : null}
+
+              {presets.length > 0 ? (
+                <DropdownMenuAdapter
+                  items={presetMenuItems}
+                  align="end"
+                  unstyled={unstyled}
+                  ariaLabel={labels.presetsLabel}
+                  trigger={
+                    <button
+                      type="button"
+                      data-slot="filter-bar-presets"
+                      data-active={activePreset ? '' : undefined}
+                      className={
+                        cx(!unstyled && 'kumi-filter-presets-btn', classNames?.presetsButton) ||
+                        undefined
+                      }
+                    >
+                      <Bookmark size={12.5} aria-hidden="true" />
+                      <span>{activePreset ? activePreset.label : labels.presets}</span>
+                      <ChevronDown size={12} aria-hidden="true" />
+                    </button>
+                  }
+                />
+              ) : null}
+
+              {sortOptions.length > 0 ? (
+                <div
+                  data-slot="filter-bar-sort"
+                  className={
+                    cx(!unstyled && 'kumi-filter-sort-wrap', classNames?.sortWrap) || undefined
+                  }
+                >
+                  <SelectAdapter
+                    value={sort?.field ?? ''}
+                    options={sortSelectOptions}
+                    onValueChange={handleSortFieldChange}
+                    placeholder={labels.sortPlaceholder}
+                    ariaLabel={labels.sortLabel}
+                    size="sm"
+                    align="end"
+                    unstyled={unstyled}
+                    className={
+                      cx(!unstyled && 'kumi-filter-sort-select', classNames?.sortSelect) ||
+                      undefined
+                    }
+                  />
+                  <TooltipAdapter
+                    label={
+                      sort?.direction === 'desc' ? labels.sortDescending : labels.sortAscending
+                    }
+                    unstyled={unstyled}
+                  >
+                    <button
+                      type="button"
+                      aria-label={
+                        sort?.direction === 'desc' ? labels.sortDescending : labels.sortAscending
+                      }
+                      data-slot="filter-bar-sort-dir"
+                      data-direction={sort?.direction ?? 'asc'}
+                      className={
+                        cx(!unstyled && 'kumi-filter-sort-dir', classNames?.sortDirectionButton) ||
+                        undefined
+                      }
+                      onClick={handleToggleSortDirection}
+                    >
+                      {sort?.direction === 'desc' ? (
+                        <ArrowDownWideNarrow size={13.5} aria-hidden="true" />
+                      ) : (
+                        <ArrowUpNarrowWide size={13.5} aria-hidden="true" />
+                      )}
+                    </button>
+                  </TooltipAdapter>
+                </div>
+              ) : null}
+
+              {views.length > 0 ? (
+                <div
+                  role="radiogroup"
+                  aria-label={labels.viewSwitcherLabel}
+                  data-slot="filter-bar-views"
+                  className={
+                    cx(!unstyled && 'kumi-filter-view-switcher', classNames?.viewSwitcher) ||
+                    undefined
+                  }
+                >
+                  {views.map((view, idx) => {
+                    const isActive = view.id === activeView
+                    const isTabbable = !view.disabled && view.id === tabbableViewId
+                    return (
+                      <button
+                        key={view.id}
+                        ref={(el) => {
+                          viewButtonsRef.current[idx] = el
+                        }}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        tabIndex={isTabbable ? 0 : -1}
+                        disabled={view.disabled}
+                        data-slot="filter-bar-view-btn"
+                        data-active={isActive ? '' : undefined}
+                        className={
+                          cx(!unstyled && 'kumi-filter-view-btn', classNames?.viewButton) ||
+                          undefined
+                        }
+                        onClick={() => setActiveView(view.id)}
+                        onKeyDown={(event) => handleViewKeyDown(event, idx)}
+                      >
+                        {view.icon ? (
+                          <span
+                            className={cx(!unstyled && 'kumi-filter-view-icon') || undefined}
+                            aria-hidden="true"
+                          >
+                            {view.icon}
+                          </span>
+                        ) : null}
+                        <span>{view.label}</span>
+                        {view.badge !== undefined ? (
+                          <span className={cx(!unstyled && 'kumi-filter-view-badge') || undefined}>
+                            {view.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {trailingSlot ? (
+                <div className={cx(!unstyled && 'kumi-filter-bar-trailing') || undefined}>
+                  {trailingSlot}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </DirectionAdapter>
   )
 }
 
 interface FilterRuleChipProps {
   readonly rule: FilterRule
   readonly facet: FilterFacet | undefined
+  readonly isRtl: boolean
   readonly labels: FilterBarLabels
   readonly unstyled: boolean
   readonly classNames?: Partial<Record<FilterBarSlot, string>>
@@ -624,6 +686,7 @@ interface FilterRuleChipProps {
 function FilterRuleChip({
   rule,
   facet,
+  isRtl,
   labels,
   unstyled,
   classNames,
@@ -761,28 +824,15 @@ function FilterRuleChip({
           </div>
 
           {operators.length > 1 ? (
-            <div
-              role="radiogroup"
-              aria-label={facetLabel}
-              className={cx(!unstyled && 'kumi-filter-operator-row') || undefined}
-            >
-              {operators.map((op) => {
-                const selected = op === rule.operator
-                return (
-                  <button
-                    key={op}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    data-active={selected ? '' : undefined}
-                    className={cx(!unstyled && 'kumi-filter-operator-pill') || undefined}
-                    onClick={() => handleOperatorSelect(op)}
-                  >
-                    {labels.operators[op] ?? op}
-                  </button>
-                )
-              })}
-            </div>
+            <OperatorRadioGroup
+              operators={operators}
+              value={rule.operator}
+              ariaLabel={facetLabel}
+              isRtl={isRtl}
+              labels={labels}
+              unstyled={unstyled}
+              onChange={handleOperatorSelect}
+            />
           ) : null}
 
           {facet ? (
@@ -796,6 +846,7 @@ function FilterRuleChip({
               onTextDraftChange={setTextDraft}
               onToggleOption={handleSelectOption}
               onCommitText={handleCommitText}
+              isRtl={isRtl}
               labels={labels}
               unstyled={unstyled}
               classNames={classNames}
@@ -843,6 +894,7 @@ function FilterRuleChip({
 interface AddFilterPopoverProps {
   readonly facets: readonly FilterFacet[]
   readonly rules: readonly FilterRule[]
+  readonly isRtl: boolean
   readonly labels: FilterBarLabels
   readonly unstyled: boolean
   readonly classNames?: Partial<Record<FilterBarSlot, string>>
@@ -855,6 +907,7 @@ interface AddFilterPopoverProps {
 function AddFilterPopover({
   facets,
   rules,
+  isRtl,
   labels,
   unstyled,
   classNames,
@@ -863,8 +916,9 @@ function AddFilterPopover({
   onUpdateRule,
   onRemoveRule
 }: AddFilterPopoverProps): ReactNode {
-  const facetListId = useId()
+  const facetListId = sanitizeDomId('kumi-fb-facets', useId())
   const facetSearchRef = useRef<HTMLInputElement | null>(null)
+  const facetComposingRef = useRef(false)
   const facetListRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [facetQuery, setFacetQuery] = useState('')
@@ -1021,6 +1075,7 @@ function AddFilterPopover({
   }
 
   const handleFacetSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (isImeComposing(event, facetComposingRef)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       if (filteredFacets.length > 0) {
@@ -1084,7 +1139,8 @@ function AddFilterPopover({
                 type="text"
                 autoFocus
                 role="combobox"
-                aria-expanded={true}
+                aria-expanded={filteredFacets.length > 0}
+                aria-autocomplete="list"
                 aria-controls={facetListId}
                 aria-activedescendant={activeFacetOptionId}
                 value={facetQuery}
@@ -1095,6 +1151,12 @@ function AddFilterPopover({
                   cx(!unstyled && 'kumi-filter-popover-search', classNames?.popoverSearch) ||
                   undefined
                 }
+                onCompositionStart={() => {
+                  facetComposingRef.current = true
+                }}
+                onCompositionEnd={() => {
+                  facetComposingRef.current = false
+                }}
                 onChange={(event) => {
                   setFacetQuery(event.target.value)
                   setActiveFacetIndex(0)
@@ -1126,6 +1188,7 @@ function AddFilterPopover({
                       id={`${facetListId}-opt-${idx}`}
                       type="button"
                       role="option"
+                      tabIndex={-1}
                       aria-selected={isActive}
                       data-active={isActive ? '' : undefined}
                       data-slot="filter-bar-popover-item"
@@ -1133,6 +1196,7 @@ function AddFilterPopover({
                         cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) ||
                         undefined
                       }
+                      onMouseDown={(event) => event.preventDefault()}
                       onMouseEnter={() => setActiveFacetIndex(idx)}
                       onClick={() => handlePickFacet(facet)}
                     >
@@ -1149,11 +1213,20 @@ function AddFilterPopover({
                       >
                         {facet.label}
                       </span>
-                      <ChevronRight
-                        size={13}
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-filter-popover-chevron') || undefined}
-                      />
+                      {isRtl ? (
+                        <ChevronLeft
+                          size={13}
+                          aria-hidden="true"
+                          data-rtl-chevron="true"
+                          className={cx(!unstyled && 'kumi-filter-popover-chevron') || undefined}
+                        />
+                      ) : (
+                        <ChevronRight
+                          size={13}
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-filter-popover-chevron') || undefined}
+                        />
+                      )}
                     </button>
                   )
                 })
@@ -1179,7 +1252,11 @@ function AddFilterPopover({
                   setActiveFacetIndex(0)
                 }}
               >
-                <ChevronLeft size={13.5} aria-hidden="true" />
+                {isRtl ? (
+                  <ChevronRight size={13.5} aria-hidden="true" data-rtl-chevron="true" />
+                ) : (
+                  <ChevronLeft size={13.5} aria-hidden="true" />
+                )}
               </button>
               <span className={cx(!unstyled && 'kumi-filter-popover-title') || undefined}>
                 {selectedFacet.icon ? <span aria-hidden="true">{selectedFacet.icon}</span> : null}
@@ -1188,28 +1265,15 @@ function AddFilterPopover({
             </div>
 
             {activeOperators.length > 1 ? (
-              <div
-                role="radiogroup"
-                aria-label={selectedFacet.label}
-                className={cx(!unstyled && 'kumi-filter-operator-row') || undefined}
-              >
-                {activeOperators.map((op) => {
-                  const selected = op === operator
-                  return (
-                    <button
-                      key={op}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      data-active={selected ? '' : undefined}
-                      className={cx(!unstyled && 'kumi-filter-operator-pill') || undefined}
-                      onClick={() => handleOperatorChange(op)}
-                    >
-                      {labels.operators[op] ?? op}
-                    </button>
-                  )
-                })}
-              </div>
+              <OperatorRadioGroup
+                operators={activeOperators}
+                value={operator}
+                ariaLabel={selectedFacet.label}
+                isRtl={isRtl}
+                labels={labels}
+                unstyled={unstyled}
+                onChange={handleOperatorChange}
+              />
             ) : null}
 
             <FacetValueEditor
@@ -1222,6 +1286,7 @@ function AddFilterPopover({
               onTextDraftChange={setTextDraft}
               onToggleOption={handleToggleOption}
               onCommitText={handleCommitText}
+              isRtl={isRtl}
               labels={labels}
               unstyled={unstyled}
               classNames={classNames}
@@ -1255,25 +1320,10 @@ interface FacetValueEditorProps {
   readonly onTextDraftChange: (value: string) => void
   readonly onToggleOption: (value: string) => void
   readonly onCommitText: () => void
+  readonly isRtl: boolean
   readonly labels: FilterBarLabels
   readonly unstyled: boolean
   readonly classNames?: Partial<Record<FilterBarSlot, string>>
-}
-
-function findNextEnabledOptionIndex(
-  options: readonly FilterFacetOption[],
-  currentIdx: number,
-  step: 1 | -1
-): number {
-  const len = options.length
-  if (len === 0) return -1
-  for (let offset = 1; offset <= len; offset += 1) {
-    const candidate = (currentIdx + step * offset + len) % len
-    if (!options[candidate]?.disabled) {
-      return candidate
-    }
-  }
-  return -1
 }
 
 function FacetValueEditor({
@@ -1286,15 +1336,27 @@ function FacetValueEditor({
   onTextDraftChange,
   onToggleOption,
   onCommitText,
+  isRtl,
   labels,
   unstyled,
   classNames
 }: FacetValueEditorProps): ReactNode {
-  const optionListId = useId()
+  const optionListId = sanitizeDomId('kumi-fb-opts', useId())
   const optionSearchRef = useRef<HTMLInputElement | null>(null)
+  const optionComposingRef = useRef(false)
   const textInputRef = useRef<HTMLInputElement | null>(null)
+  const textComposingRef = useRef(false)
   const optionListRef = useRef<HTMLDivElement | null>(null)
+  const boolButtonsRef = useRef<Array<HTMLButtonElement | null>>([])
+  const selectedValuesRef = useRef(selectedValues)
   const [activeOptionIndex, setActiveOptionIndex] = useState(0)
+  const [activeBoolIndex, setActiveBoolIndex] = useState<number>(() =>
+    selectedValues.includes('false') && !selectedValues.includes('true') ? 1 : 0
+  )
+
+  useIsomorphicLayoutEffect(() => {
+    selectedValuesRef.current = selectedValues
+  }, [selectedValues])
 
   const enabledIndices = useMemo(() => {
     const result: number[] = []
@@ -1327,6 +1389,11 @@ function FacetValueEditor({
       textInputRef.current?.focus()
     } else if (facet.kind === 'select' || facet.kind === 'multi-select') {
       optionSearchRef.current?.focus()
+    } else if (facet.kind === 'boolean') {
+      const currentValues = selectedValuesRef.current
+      const initialIdx = currentValues.includes('false') && !currentValues.includes('true') ? 1 : 0
+      setActiveBoolIndex(initialIdx)
+      boolButtonsRef.current[initialIdx]?.focus()
     }
   }, [facet.id, facet.kind])
 
@@ -1341,6 +1408,43 @@ function FacetValueEditor({
       { value: 'true', label: facet.trueLabel ?? labels.trueLabel },
       { value: 'false', label: facet.falseLabel ?? labels.falseLabel }
     ]
+    const resolvedBoolIndex = activeBoolIndex === 1 ? 1 : 0
+
+    const handleBooleanKeyDown = (
+      event: ReactKeyboardEvent<HTMLButtonElement>,
+      idx: number
+    ): void => {
+      const len = booleanOptions.length
+      let nextIdx: number | null = null
+      if (
+        event.key === 'ArrowDown' ||
+        (isRtl ? event.key === 'ArrowLeft' : event.key === 'ArrowRight')
+      ) {
+        nextIdx = (idx + 1) % len
+      } else if (
+        event.key === 'ArrowUp' ||
+        (isRtl ? event.key === 'ArrowRight' : event.key === 'ArrowLeft')
+      ) {
+        nextIdx = (idx - 1 + len) % len
+      } else if (event.key === 'Home') {
+        nextIdx = 0
+      } else if (event.key === 'End') {
+        nextIdx = len - 1
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        const option = booleanOptions[idx]
+        if (option) {
+          event.preventDefault()
+          onToggleOption(option.value)
+        }
+        return
+      }
+
+      if (nextIdx === null) return
+      event.preventDefault()
+      setActiveBoolIndex(nextIdx)
+      boolButtonsRef.current[nextIdx]?.focus()
+    }
+
     return (
       <div
         role="listbox"
@@ -1352,18 +1456,26 @@ function FacetValueEditor({
       >
         {booleanOptions.map((option, idx) => {
           const isSelected = selectedValues.includes(option.value)
+          const isActive = idx === resolvedBoolIndex
           return (
             <button
               key={option.value}
+              ref={(el) => {
+                boolButtonsRef.current[idx] = el
+              }}
               type="button"
-              autoFocus={idx === 0}
+              autoFocus={isActive}
               role="option"
+              tabIndex={isActive ? 0 : -1}
               aria-selected={isSelected}
               data-selected={isSelected ? '' : undefined}
+              data-active={isActive ? '' : undefined}
               data-slot="filter-bar-popover-item"
               className={
                 cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) || undefined
               }
+              onFocus={() => setActiveBoolIndex(idx)}
+              onKeyDown={(event) => handleBooleanKeyDown(event, idx)}
               onClick={() => onToggleOption(option.value)}
             >
               <span className={cx(!unstyled && 'kumi-filter-popover-item-label') || undefined}>
@@ -1397,8 +1509,15 @@ function FacetValueEditor({
           className={
             cx(!unstyled && 'kumi-filter-text-input', classNames?.popoverSearch) || undefined
           }
+          onCompositionStart={() => {
+            textComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            textComposingRef.current = false
+          }}
           onChange={(event) => onTextDraftChange(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeComposing(event, textComposingRef)) return
             if (event.key === 'Enter') {
               event.preventDefault()
               onCommitText()
@@ -1423,6 +1542,7 @@ function FacetValueEditor({
     clampedOptionIndex >= 0 ? `${optionListId}-opt-${clampedOptionIndex}` : undefined
 
   const handleOptionSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (isImeComposing(event, optionComposingRef)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       const next = findNextEnabledOptionIndex(
@@ -1466,7 +1586,8 @@ function FacetValueEditor({
             type="text"
             autoFocus
             role="combobox"
-            aria-expanded={true}
+            aria-expanded={filteredOptions.length > 0}
+            aria-autocomplete="list"
             aria-controls={optionListId}
             aria-activedescendant={activeOptionId}
             value={optionQuery}
@@ -1476,6 +1597,12 @@ function FacetValueEditor({
             className={
               cx(!unstyled && 'kumi-filter-popover-search', classNames?.popoverSearch) || undefined
             }
+            onCompositionStart={() => {
+              optionComposingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              optionComposingRef.current = false
+            }}
             onChange={(event) => onOptionQueryChange(event.target.value)}
             onKeyDown={handleOptionSearchKeyDown}
           />
@@ -1507,6 +1634,7 @@ function FacetValueEditor({
                 id={`${optionListId}-opt-${idx}`}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={isSelected}
                 disabled={option.disabled}
                 data-selected={isSelected ? '' : undefined}
@@ -1515,6 +1643,7 @@ function FacetValueEditor({
                 className={
                   cx(!unstyled && 'kumi-filter-popover-item', classNames?.popoverItem) || undefined
                 }
+                onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => {
                   if (!option.disabled) setActiveOptionIndex(idx)
                 }}
@@ -1571,6 +1700,109 @@ function FacetValueEditor({
       </div>
     </>
   )
+}
+
+interface OperatorRadioGroupProps {
+  readonly operators: readonly FilterOperator[]
+  readonly value: FilterOperator
+  readonly ariaLabel: string
+  readonly isRtl: boolean
+  readonly labels: FilterBarLabels
+  readonly unstyled: boolean
+  readonly onChange: (operator: FilterOperator) => void
+}
+
+function OperatorRadioGroup({
+  operators,
+  value,
+  ariaLabel,
+  isRtl,
+  labels,
+  unstyled,
+  onChange
+}: OperatorRadioGroupProps): ReactNode {
+  const buttonsRef = useRef<Array<HTMLButtonElement | null>>([])
+  const activeIdx = operators.indexOf(value)
+  const tabbableIdx = activeIdx >= 0 ? activeIdx : 0
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, idx: number): void => {
+    const len = operators.length
+    if (len <= 1) return
+    let nextIdx: number | null = null
+    if (event.key === 'ArrowRight') {
+      nextIdx = (idx + (isRtl ? -1 : 1) + len) % len
+    } else if (event.key === 'ArrowLeft') {
+      nextIdx = (idx + (isRtl ? 1 : -1) + len) % len
+    } else if (event.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % len
+    } else if (event.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + len) % len
+    } else if (event.key === 'Home') {
+      nextIdx = 0
+    } else if (event.key === 'End') {
+      nextIdx = len - 1
+    }
+
+    if (nextIdx === null) return
+    const nextOp = operators[nextIdx]
+    if (!nextOp) return
+    event.preventDefault()
+    onChange(nextOp)
+    buttonsRef.current[nextIdx]?.focus()
+  }
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className={cx(!unstyled && 'kumi-filter-operator-row') || undefined}
+    >
+      {operators.map((op, idx) => {
+        const selected = op === value
+        return (
+          <button
+            key={op}
+            ref={(el) => {
+              buttonsRef.current[idx] = el
+            }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            tabIndex={idx === tabbableIdx ? 0 : -1}
+            data-active={selected ? '' : undefined}
+            className={cx(!unstyled && 'kumi-filter-operator-pill') || undefined}
+            onKeyDown={(event) => handleKeyDown(event, idx)}
+            onClick={() => onChange(op)}
+          >
+            {labels.operators[op] ?? op}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function findNextEnabledOptionIndex(
+  options: readonly FilterFacetOption[],
+  currentIdx: number,
+  step: 1 | -1
+): number {
+  const len = options.length
+  if (len === 0) return -1
+  for (let offset = 1; offset <= len; offset += 1) {
+    const candidate = (currentIdx + step * offset + len) % len
+    if (!options[candidate]?.disabled) {
+      return candidate
+    }
+  }
+  return -1
+}
+
+function isImeComposing(
+  event: ReactKeyboardEvent<HTMLElement>,
+  composingRef: { readonly current: boolean }
+): boolean {
+  return composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229
 }
 
 function formatRuleValues(

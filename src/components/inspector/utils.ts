@@ -36,6 +36,7 @@ export const DEFAULT_INSPECTOR_LABELS: InspectorLabels = {
   noVariables: 'No upstream variables available.',
   clearVariable: 'Clear variable',
   unresolvedVariable: 'Unresolved variable',
+  variablesGroup: 'Variables',
   templateSlashHint: 'Type /'
 }
 
@@ -73,12 +74,6 @@ export function readStringArray(value: unknown): readonly string[] {
 export function readKvEntries(value: unknown): readonly InspectorKvEntry[] {
   if (!Array.isArray(value)) return []
   return value.filter(isInspectorKvEntry)
-}
-
-function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
 }
 
 export function cloneInspectorValue(value: unknown, seen = new WeakSet<object>()): unknown {
@@ -321,4 +316,10 @@ export function buildDefaultValuesFromSections(
     }
   }
   return out
+}
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
 }

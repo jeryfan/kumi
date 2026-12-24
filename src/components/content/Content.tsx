@@ -13,7 +13,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { ContextMenuAdapter, type AdapterVirtualAnchor } from '../../adapters/index.js'
+import {
+  ContextMenuAdapter,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE,
+  type AdapterVirtualAnchor
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, hasRenderableNode, mergeRefs } from '../../utils/index.js'
 import { ContentContext } from './context.js'
@@ -51,96 +56,6 @@ interface ResizeGesture {
 interface ActiveContextMenuState {
   readonly anchor: AdapterVirtualAnchor
   readonly items: readonly ContentMenuItem[]
-}
-
-function createPointAnchor(clientX: number, clientY: number): AdapterVirtualAnchor {
-  return {
-    getBoundingClientRect: (): DOMRect => {
-      if (typeof DOMRect === 'function') {
-        return new DOMRect(clientX, clientY, 0, 0)
-      }
-      return {
-        x: clientX,
-        y: clientY,
-        left: clientX,
-        top: clientY,
-        right: clientX,
-        bottom: clientY,
-        width: 0,
-        height: 0,
-        toJSON: () => ({})
-      }
-    }
-  }
-}
-
-function isPopupVisible(el: Element): boolean {
-  if (
-    el.hasAttribute('hidden') ||
-    el.hasAttribute('data-closed') ||
-    el.getAttribute('aria-hidden') === 'true'
-  ) {
-    return false
-  }
-  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) {
-    return false
-  }
-  if (typeof getComputedStyle === 'function') {
-    const style = getComputedStyle(el)
-    if (style.display === 'none' || style.visibility === 'hidden') {
-      return false
-    }
-  }
-  return true
-}
-
-function hasVisibleBlockingPopup(): boolean {
-  const active = document.activeElement
-  if (active instanceof Element) {
-    const activePopup = active.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-    )
-    if (activePopup && isPopupVisible(activePopup)) {
-      return true
-    }
-  }
-  const popups = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]')
-  for (const popup of popups) {
-    if (isPopupVisible(popup)) {
-      return true
-    }
-  }
-  return false
-}
-
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
-}
-
-function resolveResizeEdges(resizable: ContentProps['resizable']): readonly ContentResizeEdge[] {
-  if (!resizable) return []
-  if (resizable === true) return ALL_RESIZE_EDGES
-  const unique: ContentResizeEdge[] = []
-  for (const edge of resizable) {
-    if (
-      (edge === 'top' || edge === 'right' || edge === 'bottom' || edge === 'left') &&
-      !unique.includes(edge)
-    ) {
-      unique.push(edge)
-    }
-  }
-  return unique
-}
-
-function isFileDragEvent(event: DragEvent<HTMLDivElement>): boolean {
-  const types = event.dataTransfer?.types
-  if (!types) return false
-  return Array.from(types).includes('Files')
 }
 
 export function Content({
@@ -192,7 +107,7 @@ export function Content({
   onDrop,
   ...rest
 }: ContentProps): ReactNode {
-  const { dir } = useKumi()
+  const { dir, density } = useKumi()
   const labels = useMemo<ContentLabels>(
     () =>
       labelOverrides ? { ...DEFAULT_CONTENT_LABELS, ...labelOverrides } : DEFAULT_CONTENT_LABELS,
@@ -206,7 +121,9 @@ export function Content({
   const gestureRef = useRef<ResizeGesture | null>(null)
   const latestSizeRef = useRef<ContentSize>({})
   const onResizeEndRef = useRef(onResizeEnd)
-  onResizeEndRef.current = onResizeEnd
+  useIsomorphicLayoutEffect(() => {
+    onResizeEndRef.current = onResizeEnd
+  }, [onResizeEnd])
 
   const [uncontrolledWidth, setUncontrolledWidth] = useState<number | undefined>(defaultWidth)
   const [uncontrolledHeight, setUncontrolledHeight] = useState<number | undefined>(defaultHeight)
@@ -809,6 +726,7 @@ export function Content({
         {...rest}
         ref={setMergedRef}
         data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-surface={surface}
         data-padding={padding}
@@ -851,32 +769,37 @@ export function Content({
             inert={loading ? true : undefined}
             className={cx(!unstyled && 'kumi-content-body', classNames?.body) || undefined}
           >
-            {maxWidth !== undefined ? (
-              <div
-                ref={innerElRef}
-                data-slot="inner"
-                style={innerStyle}
-                className={cx(!unstyled && 'kumi-content-inner', classNames?.inner) || undefined}
-              >
-                {children}
-              </div>
-            ) : scrollShadow && scrollable ? (
-              <div
-                ref={innerElRef}
-                data-slot="scroll-content"
-                className={cx(!unstyled && 'kumi-content-scroll-content') || undefined}
-              >
-                {children}
-              </div>
-            ) : (
-              children
-            )}
+            <div
+              ref={innerElRef}
+              data-slot={
+                maxWidth !== undefined
+                  ? 'inner'
+                  : scrollShadow && scrollable
+                    ? 'scroll-content'
+                    : 'inner'
+              }
+              style={innerStyle}
+              className={
+                cx(
+                  !unstyled &&
+                    (maxWidth !== undefined
+                      ? 'kumi-content-inner'
+                      : scrollShadow && scrollable
+                        ? 'kumi-content-scroll-content'
+                        : 'kumi-content-inner'),
+                  classNames?.inner
+                ) || undefined
+              }
+            >
+              {children}
+            </div>
           </div>
 
           <span
             role="status"
             aria-live="polite"
             aria-atomic="true"
+            style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
             className={cx(!unstyled && 'kumi-content-sr-only') || undefined}
           >
             {loading ? labels.loading : ''}
@@ -982,4 +905,96 @@ export function Content({
       </div>
     </ContentContext>
   )
+}
+
+function resolveResizeEdges(resizable: ContentProps['resizable']): readonly ContentResizeEdge[] {
+  if (!resizable) return []
+  if (resizable === true) return ALL_RESIZE_EDGES
+  const unique: ContentResizeEdge[] = []
+  for (const edge of resizable) {
+    if (
+      (edge === 'top' || edge === 'right' || edge === 'bottom' || edge === 'left') &&
+      !unique.includes(edge)
+    ) {
+      unique.push(edge)
+    }
+  }
+  return unique
+}
+
+function hasVisibleBlockingPopup(): boolean {
+  const active = document.activeElement
+  if (active instanceof Element) {
+    const activePopup = active.closest(
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+    )
+    if (activePopup && isPopupVisible(activePopup)) {
+      return true
+    }
+  }
+  const popups = document.querySelectorAll(
+    '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+  )
+  for (const popup of popups) {
+    if (isPopupVisible(popup)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isPopupVisible(el: Element): boolean {
+  if (
+    el.hasAttribute('hidden') ||
+    el.hasAttribute('data-closed') ||
+    el.getAttribute('aria-hidden') === 'true'
+  ) {
+    return false
+  }
+  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) {
+    return false
+  }
+  if (typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      return false
+    }
+  }
+  return true
+}
+
+function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
+  if (el && typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return true
+    if (computed === 'ltr') return false
+  }
+  return fallbackDir === 'rtl'
+}
+
+function isFileDragEvent(event: DragEvent<HTMLDivElement>): boolean {
+  const types = event.dataTransfer?.types
+  if (!types) return false
+  return Array.from(types).includes('Files')
+}
+
+function createPointAnchor(clientX: number, clientY: number): AdapterVirtualAnchor {
+  return {
+    getBoundingClientRect: (): DOMRect => {
+      if (typeof DOMRect === 'function') {
+        return new DOMRect(clientX, clientY, 0, 0)
+      }
+      return {
+        x: clientX,
+        y: clientY,
+        left: clientX,
+        top: clientY,
+        right: clientX,
+        bottom: clientY,
+        width: 0,
+        height: 0,
+        toJSON: () => ({})
+      }
+    }
+  }
 }

@@ -1,68 +1,43 @@
-// Five-segment accessible TabBar: variants, sizes, density, RTL keyboard, inline rename, status, 3-way menu, overflow search, pointer close lock, and hover preview.
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  MoreHorizontal,
-  Pin,
-  Plus,
-  Search,
-  X
-} from 'lucide-react'
+// Five-segment accessible TabBar orchestrating variants, sizes, density, RTL keyboard nav, inline rename, 3-way menu, overflow search, pointer close lock, and hover preview.
+import { ChevronLeft, ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
 import {
   Fragment,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactElement,
   type ReactNode
 } from 'react'
 import {
   ContextMenuAdapter,
   DropdownMenuAdapter,
   IconButtonAdapter,
-  PopoverAdapter,
-  PortalAdapter,
-  TooltipAdapter
+  useIsomorphicLayoutEffect
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
-import {
-  buildTabMenuItems,
-  createTabRenderState,
-  getPanelElementId,
-  getTabElementId,
-  useTabGroupInternal
-} from './context.js'
+import { buildTabMenuItems, useTabGroupInternal } from './context.js'
 import { usePointerCloseLock } from './pointerCloseLock.js'
-import type {
-  TabGroupBarProps,
-  TabGroupLabels,
-  TabGroupOrientation,
-  TabItem,
-  TabRenderState,
-  TabStatus
-} from './types.js'
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
-
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
-}
+import { TabBarItem } from './TabBarItem.js'
+import {
+  computeHoverPreviewPosition,
+  TabHoverPreview,
+  type HoverPreviewState
+} from './TabHoverPreview.js'
+import { TabOverflowMenu } from './TabOverflowMenu.js'
+import {
+  computeOverflowState,
+  INITIAL_OVERFLOW,
+  isElementRtl,
+  useIsCoarsePointer,
+  type OverflowState
+} from './tabBarUtils.js'
+import type { TabGroupBarProps, TabItem } from './types.js'
 
 /** Internal-only integration hooks consumed by dnd/SortableTabBar. */
 export interface TabItemDndProps {
@@ -96,171 +71,9 @@ export interface TabBarBaseProps extends TabGroupBarProps {
   readonly dndIntegration?: InternalTabBarDndIntegration
 }
 
-interface OverflowState {
-  readonly isOverflowing: boolean
-  readonly canScrollStart: boolean
-  readonly canScrollEnd: boolean
-}
-
 interface KeyboardMenuState {
   readonly tabId: string
   readonly anchor: HTMLElement
-}
-
-interface HoverPreviewState {
-  readonly tabId: string
-  readonly top: number
-  readonly left: number
-}
-
-const INITIAL_OVERFLOW: OverflowState = {
-  isOverflowing: false,
-  canScrollStart: false,
-  canScrollEnd: false
-}
-
-const HOVER_PREVIEW_DELAY_MS = 250
-
-const getServerCoarsePointer = (): boolean => false
-
-function getClientCoarsePointer(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false
-  }
-  return window.matchMedia('(pointer: coarse)').matches
-}
-
-function subscribeCoarsePointer(callback: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return () => {}
-  }
-  const media = window.matchMedia('(pointer: coarse)')
-  if (typeof media.addEventListener === 'function') {
-    media.addEventListener('change', callback)
-    return () => {
-      media.removeEventListener('change', callback)
-    }
-  }
-  return () => {}
-}
-
-function useIsCoarsePointer(): boolean {
-  return useSyncExternalStore(
-    subscribeCoarsePointer,
-    getClientCoarsePointer,
-    getServerCoarsePointer
-  )
-}
-
-function getStatusAriaLabel(status: TabStatus, labels: TabGroupLabels): string | undefined {
-  if (status === 'loading') return labels.loading
-  if (status === 'running') return labels.running
-  if (status === 'error') return labels.error
-  return undefined
-}
-
-function renderDefaultStatusIndicator(
-  status: TabStatus,
-  labels: TabGroupLabels,
-  unstyled: boolean,
-  slotClassName: string | undefined
-): ReactNode {
-  if (status === 'idle') return null
-  const label = getStatusAriaLabel(status, labels)
-  return (
-    <span
-      role={label ? 'img' : undefined}
-      data-slot="tabStatus"
-      data-status={status}
-      aria-label={label}
-      className={cx(!unstyled && 'kumi-tab-status', slotClassName) || undefined}
-    >
-      {status === 'loading' ? (
-        <Loader2
-          size={14}
-          aria-hidden="true"
-          className={cx(!unstyled && 'kumi-tab-spinner') || undefined}
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className={
-            cx(
-              !unstyled && 'kumi-tab-status-dot',
-              !unstyled && status === 'running' && 'kumi-tab-status-dot-running',
-              !unstyled && status === 'error' && 'kumi-tab-status-dot-error'
-            ) || undefined
-          }
-        />
-      )}
-    </span>
-  )
-}
-
-function resolveTabIcon(
-  icon: TabItem<unknown>['icon'],
-  state: TabRenderState
-): ReactNode | undefined {
-  if (icon === undefined) return undefined
-  if (typeof icon === 'function') return icon(state)
-  return icon
-}
-
-function computeOverflowState(
-  element: HTMLDivElement | null,
-  orientation: TabGroupOrientation
-): OverflowState {
-  if (!element) return INITIAL_OVERFLOW
-  const scrollSize = orientation === 'vertical' ? element.scrollHeight : element.scrollWidth
-  const clientSize = orientation === 'vertical' ? element.clientHeight : element.clientWidth
-  const rawScrollPos = orientation === 'vertical' ? element.scrollTop : element.scrollLeft
-  const scrollPos = Math.abs(rawScrollPos)
-  const isOverflowing = scrollSize > clientSize + 1
-  if (!isOverflowing) return INITIAL_OVERFLOW
-  return {
-    isOverflowing: true,
-    canScrollStart: scrollPos > 1,
-    canScrollEnd: scrollPos + clientSize < scrollSize - 1
-  }
-}
-
-function sanitizeDndAttributes(
-  attributes: Record<string, unknown> | undefined
-): Record<string, unknown> {
-  if (!attributes) return {}
-  const cleaned: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(attributes)) {
-    // Keep WAI-ARIA tab semantics and roving tabIndex owned by TabBar.
-    if (key === 'role' || key === 'tabIndex' || key === 'aria-disabled') {
-      continue
-    }
-    cleaned[key] = value
-  }
-  return cleaned
-}
-
-function invokeOptionalListener(
-  listeners: Record<string, unknown> | undefined,
-  eventName: string,
-  event: unknown
-): void {
-  const fn = listeners?.[eventName]
-  if (typeof fn === 'function') {
-    fn(event)
-  }
-}
-
-function filterTabsByQuery(
-  tabs: readonly TabItem<unknown>[],
-  query: string
-): readonly TabItem<unknown>[] {
-  const trimmed = query.trim().toLowerCase()
-  if (!trimmed) return tabs
-  return tabs.filter((tab) => {
-    if (tab.title.toLowerCase().includes(trimmed)) return true
-    if (tab.subtitle && tab.subtitle.toLowerCase().includes(trimmed)) return true
-    return false
-  })
 }
 
 export function TabBarBase({
@@ -304,8 +117,9 @@ export function TabBarBase({
 
   const { tabs, activeId, labels, unstyled, classNames, baseId } = ctx
   const listRef = useRef<HTMLDivElement | null>(null)
-  const tabElementRefs = useRef<Map<string, HTMLDivElement>>(new Map())
-  const tabRefCallbacksRef = useRef<
+  const tabWrapperRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const tabTriggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const tabWrapperRefCallbacksRef = useRef<
     Map<
       string,
       {
@@ -314,15 +128,18 @@ export function TabBarBase({
       }
     >
   >(new Map())
+  const tabTriggerRefCallbacksRef = useRef<Map<string, (el: HTMLButtonElement | null) => void>>(
+    new Map()
+  )
   const renameInputRef = useRef<HTMLInputElement | null>(null)
   const renamingTabIdRef = useRef<string | null>(null)
   const renameHandledRef = useRef<boolean>(false)
   const pendingFocusAfterDeleteRef = useRef<boolean>(false)
-  const overflowMenuRef = useRef<HTMLDivElement | null>(null)
-  const overflowSearchInputRef = useRef<HTMLInputElement | null>(null)
   const hoverPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeIdRef = useRef<string | null>(activeId)
-  activeIdRef.current = activeId
+  useIsomorphicLayoutEffect(() => {
+    activeIdRef.current = activeId
+  }, [activeId])
 
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState<string>('')
@@ -359,25 +176,48 @@ export function TabBarBase({
     setHoverPreview(null)
   }, [clearHoverPreviewTimer])
 
-  const getTabRefCallback = useCallback(
+  const dismissHoverPreviewForTab = useCallback(
+    (tabId: string) => {
+      clearHoverPreviewTimer()
+      setHoverPreview((prev) => (prev?.tabId === tabId ? null : prev))
+    },
+    [clearHoverPreviewTimer]
+  )
+
+  const getTabWrapperRefCallback = useCallback(
     (tabId: string, dndRef: ((el: HTMLElement | null) => void) | undefined) => {
-      const existing = tabRefCallbacksRef.current.get(tabId)
+      const existing = tabWrapperRefCallbacksRef.current.get(tabId)
       if (existing && existing.dndRef === dndRef) {
         return existing.callback
       }
       const callback = (el: HTMLDivElement | null) => {
         if (el) {
-          tabElementRefs.current.set(tabId, el)
+          tabWrapperRefs.current.set(tabId, el)
         } else {
-          tabElementRefs.current.delete(tabId)
+          tabWrapperRefs.current.delete(tabId)
         }
         dndRef?.(el)
       }
-      tabRefCallbacksRef.current.set(tabId, { dndRef, callback })
+      tabWrapperRefCallbacksRef.current.set(tabId, { dndRef, callback })
       return callback
     },
     []
   )
+
+  const getTabTriggerRefCallback = useCallback((tabId: string) => {
+    let cb = tabTriggerRefCallbacksRef.current.get(tabId)
+    if (!cb) {
+      cb = (el: HTMLButtonElement | null) => {
+        if (el) {
+          tabTriggerRefs.current.set(tabId, el)
+        } else {
+          tabTriggerRefs.current.delete(tabId)
+        }
+      }
+      tabTriggerRefCallbacksRef.current.set(tabId, cb)
+    }
+    return cb
+  }, [])
 
   const menuFinalFocus = useCallback(() => renamingTabIdRef.current === null, [])
 
@@ -395,7 +235,8 @@ export function TabBarBase({
   const scrollActiveTabIntoView = useCallback(() => {
     const currentActiveId = activeIdRef.current
     if (!currentActiveId) return
-    const el = tabElementRefs.current.get(currentActiveId)
+    const el =
+      tabWrapperRefs.current.get(currentActiveId) ?? tabTriggerRefs.current.get(currentActiveId)
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
@@ -435,9 +276,14 @@ export function TabBarBase({
 
   useEffect(() => {
     const validIds = new Set(tabs.map((tab) => tab.id))
-    for (const tabId of tabRefCallbacksRef.current.keys()) {
+    for (const tabId of tabWrapperRefCallbacksRef.current.keys()) {
       if (!validIds.has(tabId)) {
-        tabRefCallbacksRef.current.delete(tabId)
+        tabWrapperRefCallbacksRef.current.delete(tabId)
+      }
+    }
+    for (const tabId of tabTriggerRefCallbacksRef.current.keys()) {
+      if (!validIds.has(tabId)) {
+        tabTriggerRefCallbacksRef.current.delete(tabId)
       }
     }
   }, [tabs])
@@ -520,7 +366,7 @@ export function TabBarBase({
       tabs.find((tab) => !tab.disabled)?.id ??
       null
     if (nextFocusId) {
-      tabElementRefs.current.get(nextFocusId)?.focus()
+      tabTriggerRefs.current.get(nextFocusId)?.focus()
     }
   }, [tabs, activeId])
 
@@ -571,7 +417,7 @@ export function TabBarBase({
         ctx.rename(tabId, trimmed)
       }
       if (restoreFocus) {
-        tabElementRefs.current.get(tabId)?.focus()
+        tabTriggerRefs.current.get(tabId)?.focus()
       }
     },
     [ctx, renameDraft]
@@ -582,7 +428,7 @@ export function TabBarBase({
     renameHandledRef.current = true
     renamingTabIdRef.current = null
     setRenamingTabId(null)
-    tabElementRefs.current.get(tabId)?.focus()
+    tabTriggerRefs.current.get(tabId)?.focus()
   }, [])
 
   const buildMenuForTab = useCallback(
@@ -645,26 +491,7 @@ export function TabBarBase({
       const showPreview = () => {
         hoverPreviewTimerRef.current = null
         if (!target.isConnected) return
-        const rect = target.getBoundingClientRect()
-        const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280
-        const viewportH = typeof window !== 'undefined' ? window.innerHeight : 720
-        const isRtl = isElementRtl(target, dir)
-        const previewW = 240
-        const previewH = 120
-        const rawLeft =
-          orientation === 'vertical'
-            ? isRtl
-              ? rect.left - previewW - 6
-              : rect.right + 6
-            : isRtl
-              ? rect.right - previewW
-              : rect.left
-        const rawTop = orientation === 'vertical' ? rect.top : rect.bottom + 6
-        setHoverPreview({
-          tabId,
-          top: Math.max(8, Math.min(rawTop, Math.max(8, viewportH - previewH - 8))),
-          left: Math.max(8, Math.min(rawLeft, Math.max(8, viewportW - previewW - 8)))
-        })
+        setHoverPreview(computeHoverPreviewPosition(tabId, target, orientation, dir))
       }
       if (delayMs <= 0) {
         showPreview()
@@ -704,13 +531,37 @@ export function TabBarBase({
     return isCoarsePointer || contextMenu === false
   }, [activeTab, tabs.length, actionsButton, isCoarsePointer, contextMenu])
 
-  const filteredOverflowTabs = useMemo(
-    () => filterTabsByQuery(tabs, overflowQuery),
-    [tabs, overflowQuery]
+  const handleCloseWithPointerLock = useCallback(
+    (tabId: string, isPointerClick: boolean) => {
+      if (isPointerClick) {
+        const wrapperEl = tabWrapperRefs.current.get(tabId) ?? null
+        const triggerEl = tabTriggerRefs.current.get(tabId) ?? null
+        const measureEl =
+          wrapperEl && wrapperEl.getBoundingClientRect().width > 0 ? wrapperEl : triggerEl
+        lockForElement(measureEl)
+      }
+      void ctx.close(tabId).then((closed) => {
+        if (isPointerClick && !closed) {
+          releaseLock()
+        }
+      })
+    },
+    [ctx, lockForElement, releaseLock]
+  )
+
+  const handleTabActionMenuOpenChange = useCallback(
+    (tab: TabItem<unknown>, nextOpen: boolean) => {
+      if (nextOpen) {
+        dismissHoverPreview()
+        if (buildMenuForTab(tab).length === 0) return
+      }
+      setTabActionMenuTabId(nextOpen ? tab.id : null)
+    },
+    [buildMenuForTab, dismissHoverPreview]
   )
 
   const handleTabKeyDown = useCallback(
-    (tab: TabItem<unknown>, event: KeyboardEvent<HTMLDivElement>) => {
+    (tab: TabItem<unknown>, event: KeyboardEvent<HTMLButtonElement>) => {
       if (renamingTabId === tab.id) return
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
         return
@@ -786,7 +637,7 @@ export function TabBarBase({
       if (targetTab) {
         event.preventDefault()
         setFocusedTabId(targetTab.id)
-        tabElementRefs.current.get(targetTab.id)?.focus()
+        tabTriggerRefs.current.get(targetTab.id)?.focus()
         ctx.activate(targetTab.id)
       }
     },
@@ -815,434 +666,53 @@ export function TabBarBase({
     tab: TabItem<unknown>,
     index: number,
     dndProps?: TabItemDndProps
-  ): ReactNode => {
-    const isActive = tab.id === activeId
-    const status: TabStatus = tab.status ?? 'idle'
-    const renderState = createTabRenderState(tab, isActive)
-    const isRenaming = renamingTabId === tab.id
-    const isCompactPinned = Boolean(tab.pinned && pinnedCompact)
-    const resolvedIcon = resolveTabIcon(tab.icon, renderState)
-    const showCloseButton =
-      ctx.capabilities.canClose &&
-      !tab.disabled &&
-      !tab.pinned &&
-      tab.closable !== false &&
-      !isLastTabCloseLocked
-    const isNormalLocked = !tab.pinned && lockedWidth !== null
-
-    const customStatusNode = renderStatusIndicator
-      ? renderStatusIndicator({ status, tab })
-      : undefined
-    const statusNode =
-      renderStatusIndicator !== undefined ? (
-        customStatusNode !== null && customStatusNode !== undefined ? (
-          <span
-            data-slot="tabStatus"
-            data-status={status}
-            className={cx(!unstyled && 'kumi-tab-status', classNames.tabStatus) || undefined}
-          >
-            {customStatusNode}
-          </span>
-        ) : null
-      ) : (
-        renderDefaultStatusIndicator(status, labels, unstyled, classNames.tabStatus)
-      )
-
-    const shouldReplaceIconWithSpinner = renderStatusIndicator === undefined && status === 'loading'
-
-    const tabInlineStyle: CSSProperties | undefined = (() => {
-      if (!isNormalLocked && !dndProps?.style) return undefined
-      return {
-        ...(isNormalLocked
-          ? {
-              width: `${lockedWidth}px`,
-              flexGrow: 0,
-              flexShrink: 0,
-              flexBasis: `${lockedWidth}px`
-            }
-          : undefined),
-        ...dndProps?.style
-      }
-    })()
-
-    const dndAttrs = sanitizeDndAttributes(dndProps?.attributes)
-    const dndListeners = dndProps?.listeners
-
-    const renameInputNode = (
-      <input
-        ref={renameInputRef}
-        type="text"
-        value={renameDraft}
-        aria-label={labels.rename}
-        data-slot="rename-input"
-        className={cx(!unstyled && 'kumi-tab-rename-input') || undefined}
-        onChange={(event) => setRenameDraft(event.target.value)}
-        onPointerDown={(event) => event.stopPropagation()}
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          event.stopPropagation()
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            commitRename(tab.id, true)
-          } else if (event.key === 'Escape') {
-            event.preventDefault()
-            cancelRename(tab.id)
-          }
-        }}
-        onBlur={() => {
-          if (renameHandledRef.current) return
-          commitRename(tab.id, false)
-        }}
-      />
-    )
-
-    const mainContent = renderTab ? (
-      <span data-slot="content" className={cx(!unstyled && 'kumi-tab-content') || undefined}>
-        {isRenaming ? renameInputNode : renderTab(tab, renderState)}
-      </span>
-    ) : (
-      <span data-slot="content" className={cx(!unstyled && 'kumi-tab-content') || undefined}>
-        {statusNode}
-        {resolvedIcon !== undefined && !shouldReplaceIconWithSpinner ? (
-          <span
-            data-slot="icon"
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-tab-icon') || undefined}
-          >
-            {resolvedIcon}
-          </span>
-        ) : null}
-        {isRenaming ? (
-          renameInputNode
-        ) : isCompactPinned && resolvedIcon !== undefined ? (
-          <span data-slot="title" className={cx(!unstyled && 'kumi-sr-only') || undefined}>
-            {tab.title}
-          </span>
-        ) : (
-          <span
-            data-slot="title-group"
-            className={cx(!unstyled && 'kumi-tab-title-group') || undefined}
-          >
-            <span data-slot="title" className={cx(!unstyled && 'kumi-tab-title') || undefined}>
-              {tab.title}
-            </span>
-            {tab.subtitle ? (
-              <span
-                data-slot="subtitle"
-                className={cx(!unstyled && 'kumi-tab-subtitle') || undefined}
-              >
-                {tab.subtitle}
-              </span>
-            ) : null}
-          </span>
-        )}
-        {tab.badge !== undefined && !isCompactPinned && !isRenaming ? (
-          <span data-slot="badge" className={cx(!unstyled && 'kumi-tab-badge') || undefined}>
-            {tab.badge}
-          </span>
-        ) : null}
-      </span>
-    )
-
-    const tabElement: ReactElement = (
-      <div
-        {...dndAttrs}
-        ref={getTabRefCallback(tab.id, dndProps?.ref)}
-        id={getTabElementId(baseId, tab.id)}
-        role="tab"
-        aria-selected={isActive}
-        aria-controls={getPanelElementId(baseId, tab.id)}
-        aria-disabled={tab.disabled || undefined}
-        aria-label={isCompactPinned ? tab.title : undefined}
-        tabIndex={tab.id === rovingTabId ? 0 : -1}
-        aria-describedby={
-          hasRenderedHoverPreview && hoverPreview?.tabId === tab.id ? hoverPreviewId : undefined
-        }
-        data-slot="tab"
-        data-tab-id={tab.id}
-        data-active={isActive ? '' : undefined}
-        data-pinned={tab.pinned ? '' : undefined}
-        data-preview={tab.preview ? '' : undefined}
-        data-dirty={tab.dirty ? '' : undefined}
-        data-status={status}
-        data-disabled={tab.disabled ? '' : undefined}
-        data-renaming={isRenaming ? '' : undefined}
-        data-pinned-compact={isCompactPinned ? '' : undefined}
-        data-close-locked={isNormalLocked ? '' : undefined}
-        data-dragging={dndProps?.isDragging ? '' : undefined}
-        data-menu-open={tabActionMenuTabId === tab.id ? '' : undefined}
-        style={tabInlineStyle}
-        className={cx(!unstyled && 'kumi-tab', classNames.tab) || undefined}
-        onPointerDown={(event) => {
-          invokeOptionalListener(dndListeners, 'onPointerDown', event)
-        }}
-        onMouseDown={(event) => {
-          if (event.button === 1) {
-            event.preventDefault()
-          }
-          invokeOptionalListener(dndListeners, 'onMouseDown', event)
-        }}
-        onClick={() => {
-          if (tab.disabled || isRenaming) return
-          setFocusedTabId(tab.id)
-          ctx.activate(tab.id)
-        }}
-        onAuxClick={(event) => {
-          if (event.button !== 1) return
-          if (!tab.disabled && !tab.pinned && tab.closable !== false && !isLastTabCloseLocked) {
-            event.preventDefault()
-            void ctx.close(tab.id)
-          }
-        }}
-        onDoubleClick={(event) => {
-          event.stopPropagation()
-          if (tab.disabled || isRenaming) return
-          if (tab.preview && ctx.capabilities.canKeepOpen) {
-            ctx.keepOpen(tab.id)
-          } else if (tab.renameable && ctx.capabilities.canRename) {
-            startRename(tab)
-          }
-        }}
-        onFocus={(event) => {
-          if (!tab.disabled) {
-            setFocusedTabId(tab.id)
-          }
-          openHoverPreview(
-            tab.id,
-            event.currentTarget,
-            isRenaming,
-            Boolean(dndProps?.isDragging),
-            0
-          )
-        }}
-        onBlur={() => {
-          clearHoverPreviewTimer()
-          setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
-        }}
-        onKeyDown={(event) => {
-          if (dndIntegration?.isDragActive || dndProps?.isDragging) {
-            return
-          }
-          const isSpaceKey = event.key === ' ' || event.code === 'Space'
-          const isEditableTarget =
-            event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
-          if (dndIntegration && isSpaceKey && !isRenaming && !tab.disabled && !isEditableTarget) {
-            invokeOptionalListener(dndListeners, 'onKeyDown', event)
-            if (event.defaultPrevented) {
-              return
-            }
-          }
-          handleTabKeyDown(tab, event)
-          if (!event.defaultPrevented) {
-            invokeOptionalListener(dndListeners, 'onKeyDown', event)
-          }
-        }}
-        onMouseEnter={(event) => {
-          openHoverPreview(
-            tab.id,
-            event.currentTarget,
-            isRenaming,
-            Boolean(dndProps?.isDragging),
-            HOVER_PREVIEW_DELAY_MS
-          )
-        }}
-        onMouseLeave={() => {
-          clearHoverPreviewTimer()
-          setHoverPreview((prev) => (prev?.tabId === tab.id ? null : prev))
-        }}
-      >
-        {mainContent}
-        {(() => {
-          const standaloneDirtyDot = tab.dirty ? (
-            <span
-              data-slot="dirty-dot"
-              aria-hidden="true"
-              className={
-                cx(!unstyled && 'kumi-tab-dirty-dot kumi-tab-dirty-dot-standalone') || undefined
-              }
-            />
-          ) : null
-
-          if (renderTabAction !== undefined) {
-            const customActionNode = renderTabAction(tab, renderState)
-            return customActionNode ?? standaloneDirtyDot
-          }
-
-          if (tabAction === 'menu') {
-            const hasMenuActions =
-              getMenuItems !== undefined ||
-              ctx.getRegistryMenuItems !== undefined ||
-              ctx.capabilities.canClose ||
-              ctx.capabilities.canPin ||
-              ctx.capabilities.canKeepOpen ||
-              ctx.capabilities.canRename ||
-              ctx.capabilities.canDuplicate ||
-              ctx.capabilities.canReopenClosed
-            const showTabMenuButton = !isCompactPinned && !tab.disabled && hasMenuActions
-            if (
-              !showTabMenuButton ||
-              (closeButtonVisibility === 'active' && !isActive && tab.dirty)
-            ) {
-              return standaloneDirtyDot
-            }
-            const isMenuOpen = tabActionMenuTabId === tab.id
-            const menuItems = isMenuOpen ? buildMenuForTab(tab) : []
-            return (
-              <DropdownMenuAdapter
-                open={isMenuOpen}
-                onOpenChange={(nextOpen) => {
-                  if (nextOpen) {
-                    dismissHoverPreview()
-                    if (buildMenuForTab(tab).length === 0) return
-                  }
-                  setTabActionMenuTabId(nextOpen ? tab.id : null)
-                }}
-                items={menuItems}
-                finalFocus={menuFinalFocus}
-                unstyled={unstyled}
-                ariaLabel={labels.moreActions}
-                trigger={
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-slot="tabAction"
-                    data-menu-open={isMenuOpen ? '' : undefined}
-                    aria-label={labels.moreActions}
-                    aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-                    disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-                    className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
-                    onPointerDown={(event) => {
-                      event.stopPropagation()
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                    }}
-                  >
-                    {tab.dirty ? (
-                      <span
-                        data-slot="dirty-dot"
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-tab-dirty-dot') || undefined}
-                      />
-                    ) : null}
-                    <span
-                      aria-hidden="true"
-                      className={cx(!unstyled && 'kumi-tab-close-icon') || undefined}
-                    >
-                      {tabActionIcon ?? <MoreHorizontal size={12} aria-hidden="true" />}
-                    </span>
-                  </button>
-                }
-              />
-            )
-          }
-
-          if (showCloseButton && !(closeButtonVisibility === 'active' && !isActive && tab.dirty)) {
-            return (
-              <button
-                type="button"
-                tabIndex={-1}
-                data-slot="tabClose"
-                aria-label={labels.closeTab(tab.title)}
-                aria-hidden={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-                disabled={closeButtonVisibility === 'active' && !isActive ? true : undefined}
-                className={cx(!unstyled && 'kumi-tab-close', classNames.tabClose) || undefined}
-                onPointerDown={(event) => {
-                  event.stopPropagation()
-                }}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  const engagedLock = event.detail > 0
-                  if (engagedLock) {
-                    lockForElement(tabElementRefs.current.get(tab.id) ?? null)
-                  }
-                  void ctx.close(tab.id).then((closed) => {
-                    if (engagedLock && !closed) {
-                      releaseLock()
-                    }
-                  })
-                }}
-              >
-                {tab.dirty ? (
-                  <span
-                    data-slot="dirty-dot"
-                    aria-hidden="true"
-                    className={cx(!unstyled && 'kumi-tab-dirty-dot') || undefined}
-                  />
-                ) : null}
-                <span
-                  aria-hidden="true"
-                  className={cx(!unstyled && 'kumi-tab-close-icon') || undefined}
-                >
-                  {closeIcon ?? <X size={12} aria-hidden="true" />}
-                </span>
-              </button>
-            )
-          }
-
-          return standaloneDirtyDot
-        })()}
-      </div>
-    )
-
-    const dropBefore =
-      dndIntegration?.dropIndicator?.index === index &&
-      dndIntegration.dropIndicator.position === 'before'
-        ? dndIntegration.renderDropIndicator?.('before')
-        : null
-    const dropAfter =
-      dndIntegration?.dropIndicator?.index === index &&
-      dndIntegration.dropIndicator.position === 'after'
-        ? dndIntegration.renderDropIndicator?.('after')
-        : null
-
-    const hasPotentialMenuActions =
-      getMenuItems !== undefined ||
-      ctx.getRegistryMenuItems !== undefined ||
-      ctx.capabilities.canClose ||
-      ctx.capabilities.canPin ||
-      (Boolean(tab.preview) && ctx.capabilities.canKeepOpen) ||
-      (Boolean(tab.renameable) && ctx.capabilities.canRename) ||
-      ctx.capabilities.canDuplicate ||
-      ctx.capabilities.canReopenClosed
-
-    const tabTriggerElement: ReactElement =
-      tab.tooltip !== undefined ? (
-        <TooltipAdapter
-          label={tab.tooltip}
-          disabled={isRenaming || Boolean(hoverPreviewRenderer)}
-          unstyled={unstyled}
-        >
-          {tabElement}
-        </TooltipAdapter>
-      ) : (
-        tabElement
-      )
-
-    return (
-      <Fragment key={tab.id}>
-        {dropBefore}
-        <ContextMenuAdapter
-          disabled={!contextMenu || Boolean(tab.disabled) || isRenaming || !hasPotentialMenuActions}
-          onOpenChange={(nextOpen) => {
-            if (nextOpen) {
-              dismissHoverPreview()
-            }
-          }}
-          getItems={() => buildMenuForTab(tab)}
-          finalFocus={menuFinalFocus}
-          unstyled={unstyled}
-          ariaLabel={labels.moreActions}
-        >
-          {tabTriggerElement}
-        </ContextMenuAdapter>
-        {dropAfter}
-      </Fragment>
-    )
-  }
+  ): ReactNode => (
+    <TabBarItem
+      key={tab.id}
+      ctx={ctx}
+      tab={tab}
+      index={index}
+      isActive={tab.id === activeId}
+      isRoving={tab.id === rovingTabId}
+      isRenaming={renamingTabId === tab.id}
+      renameDraft={renameDraft}
+      renameInputRef={renameInputRef}
+      renameHandledRef={renameHandledRef}
+      pinnedCompact={pinnedCompact}
+      lockedWidth={lockedWidth}
+      isLastTabCloseLocked={isLastTabCloseLocked}
+      contextMenu={contextMenu}
+      closeButtonVisibility={closeButtonVisibility}
+      tabAction={tabAction}
+      closeIcon={closeIcon}
+      tabActionIcon={tabActionIcon}
+      tabActionMenuOpen={tabActionMenuTabId === tab.id}
+      hoverPreviewActive={hasRenderedHoverPreview && hoverPreview?.tabId === tab.id}
+      hoverPreviewId={hoverPreviewId}
+      hasHoverPreviewRenderer={Boolean(hoverPreviewRenderer)}
+      dndProps={dndProps}
+      dndIntegration={dndIntegration}
+      getWrapperRef={getTabWrapperRefCallback}
+      getTriggerRef={getTabTriggerRefCallback}
+      getMenuItems={getMenuItems}
+      renderTab={renderTab}
+      renderTabAction={renderTabAction}
+      renderStatusIndicator={renderStatusIndicator}
+      buildMenuForTab={buildMenuForTab}
+      menuFinalFocus={menuFinalFocus}
+      onFocusTab={setFocusedTabId}
+      onStartRename={startRename}
+      onRenameDraftChange={setRenameDraft}
+      onCommitRename={commitRename}
+      onCancelRename={cancelRename}
+      onTabActionMenuOpenChange={handleTabActionMenuOpenChange}
+      onCloseWithPointerLock={handleCloseWithPointerLock}
+      onTabKeyDown={handleTabKeyDown}
+      onOpenHoverPreview={openHoverPreview}
+      onDismissHoverPreviewForTab={dismissHoverPreviewForTab}
+      onDismissAllHoverPreviews={dismissHoverPreview}
+    />
+  )
 
   const rawTabsList = (
     <>
@@ -1339,57 +809,6 @@ export function TabBarBase({
     }
   }, [shouldRenderNewTabControl, hasNewTabMenu, newTabMenuOpen])
 
-  const handleOverflowKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
-    const key = event.key
-    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') {
-      return
-    }
-    const isSearchTarget =
-      event.target instanceof HTMLInputElement && event.target.dataset.slot === 'overflow-search'
-    if (isSearchTarget && (key === 'Home' || key === 'End')) {
-      return
-    }
-    const container = overflowMenuRef.current
-    if (!container) return
-    const searchEl = container.querySelector<HTMLInputElement>('[data-slot="overflow-search"]')
-    const options = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="overflow-item-select"]:not(:disabled)'
-      )
-    )
-    if (isSearchTarget) {
-      if (options.length === 0) return
-      event.preventDefault()
-      event.stopPropagation()
-      const targetOption = key === 'ArrowDown' ? options[0] : options[options.length - 1]
-      targetOption?.focus()
-      return
-    }
-    const focusables: HTMLElement[] = [...(searchEl ? [searchEl] : []), ...options]
-    if (focusables.length === 0) return
-    event.preventDefault()
-    event.stopPropagation()
-    if (key === 'Home') {
-      ;(options[0] ?? focusables[0])?.focus()
-      return
-    }
-    if (key === 'End') {
-      ;(options[options.length - 1] ?? focusables[focusables.length - 1])?.focus()
-      return
-    }
-    const currentEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const currentIdx = currentEl ? focusables.indexOf(currentEl) : -1
-    const nextIdx =
-      key === 'ArrowDown'
-        ? currentIdx < 0
-          ? 0
-          : (currentIdx + 1) % focusables.length
-        : currentIdx <= 0
-          ? focusables.length - 1
-          : currentIdx - 1
-    focusables[nextIdx]?.focus()
-  }, [])
-
   if (!isVisible) {
     return null
   }
@@ -1399,6 +818,7 @@ export function TabBarBase({
       {...rest}
       ref={ref}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={density === 'compact' ? 'compact' : undefined}
       data-slot="bar"
       data-variant={variant}
       data-size={size}
@@ -1500,175 +920,24 @@ export function TabBarBase({
       {showOverflowMenu || showActiveActionsMenu || trailing !== undefined ? (
         <div data-slot="trailing" className={cx(!unstyled && 'kumi-tab-bar-trailing') || undefined}>
           {showOverflowMenu ? (
-            <PopoverAdapter
+            <TabOverflowMenu
+              baseId={baseId}
+              tabs={tabs}
+              activeId={activeId}
               open={overflowOpen}
+              query={overflowQuery}
+              canClose={ctx.capabilities.canClose}
+              isLastTabCloseLocked={isLastTabCloseLocked}
+              labels={labels}
+              unstyled={unstyled}
               onOpenChange={(nextOpen) => {
                 if (nextOpen) dismissHoverPreview()
                 setOverflowOpen(nextOpen)
-                if (!nextOpen) {
-                  setOverflowQuery('')
-                }
               }}
-              initialFocus={overflowSearchInputRef}
-              unstyled={unstyled}
-              ariaLabel={labels.overflowMenu}
-              popupClassName={cx(!unstyled && 'kumi-tab-overflow-popup') || undefined}
-              trigger={
-                <IconButtonAdapter
-                  label={labels.overflowMenu}
-                  icon={<ChevronDown size={14} aria-hidden="true" />}
-                  showTooltip={false}
-                  unstyled={unstyled}
-                  data-slot="overflow-trigger"
-                  className={cx(!unstyled && 'kumi-tab-overflow-btn') || undefined}
-                />
-              }
-            >
-              <div
-                ref={overflowMenuRef}
-                data-slot="overflow-menu"
-                className={cx(!unstyled && 'kumi-tab-overflow-menu') || undefined}
-                onKeyDown={handleOverflowKeyDown}
-              >
-                <div
-                  data-slot="overflow-search-box"
-                  className={cx(!unstyled && 'kumi-tab-overflow-search-box') || undefined}
-                >
-                  <Search
-                    size={13}
-                    aria-hidden="true"
-                    className={cx(!unstyled && 'kumi-tab-overflow-search-icon') || undefined}
-                  />
-                  <input
-                    ref={overflowSearchInputRef}
-                    type="search"
-                    value={overflowQuery}
-                    placeholder={labels.searchTabsPlaceholder}
-                    aria-label={labels.searchTabsPlaceholder}
-                    aria-controls={`${baseId}-overflow-listbox`}
-                    data-slot="overflow-search"
-                    className={cx(!unstyled && 'kumi-tab-overflow-search') || undefined}
-                    onChange={(event) => setOverflowQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') return
-                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                        return
-                      }
-                      if (event.key === 'Home' || event.key === 'End') {
-                        event.stopPropagation()
-                        return
-                      }
-                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                        const firstEnabled = filteredOverflowTabs.find((t) => !t.disabled)
-                        if (firstEnabled) {
-                          event.preventDefault()
-                          ctx.activate(firstEnabled.id)
-                          setOverflowOpen(false)
-                          setOverflowQuery('')
-                        }
-                      }
-                      event.stopPropagation()
-                    }}
-                  />
-                </div>
-                <div
-                  id={`${baseId}-overflow-listbox`}
-                  role="listbox"
-                  aria-label={labels.overflowMenu}
-                  data-slot="overflow-list"
-                  className={cx(!unstyled && 'kumi-tab-overflow-list') || undefined}
-                >
-                  {filteredOverflowTabs.length === 0 ? (
-                    <div
-                      data-slot="overflow-empty"
-                      className={cx(!unstyled && 'kumi-tab-overflow-empty') || undefined}
-                    >
-                      {labels.noMatchingTabs}
-                    </div>
-                  ) : (
-                    filteredOverflowTabs.map((tab) => {
-                      const status: TabStatus = tab.status ?? 'idle'
-                      const isTabActive = tab.id === activeId
-                      const canCloseInList =
-                        ctx.capabilities.canClose &&
-                        !tab.disabled &&
-                        !tab.pinned &&
-                        tab.closable !== false &&
-                        !isLastTabCloseLocked
-                      return (
-                        <div
-                          key={tab.id}
-                          role="none"
-                          data-slot="overflow-item"
-                          data-active={isTabActive ? '' : undefined}
-                          data-status={status}
-                          className={cx(!unstyled && 'kumi-tab-overflow-item') || undefined}
-                        >
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={isTabActive}
-                            aria-disabled={tab.disabled || undefined}
-                            disabled={tab.disabled}
-                            data-slot="overflow-item-select"
-                            className={cx(!unstyled && 'kumi-tab-overflow-item-btn') || undefined}
-                            onClick={() => {
-                              if (tab.disabled) return
-                              ctx.activate(tab.id)
-                              setOverflowOpen(false)
-                              setOverflowQuery('')
-                            }}
-                          >
-                            {tab.pinned ? (
-                              <Pin
-                                size={12}
-                                aria-hidden="true"
-                                className={cx(!unstyled && 'kumi-tab-overflow-pin') || undefined}
-                              />
-                            ) : null}
-                            {status !== 'idle'
-                              ? renderDefaultStatusIndicator(status, labels, unstyled, undefined)
-                              : null}
-                            <span
-                              className={
-                                cx(!unstyled && 'kumi-tab-overflow-item-title') || undefined
-                              }
-                            >
-                              {tab.title}
-                            </span>
-                            {tab.subtitle ? (
-                              <span
-                                className={
-                                  cx(!unstyled && 'kumi-tab-overflow-item-subtitle') || undefined
-                                }
-                              >
-                                {tab.subtitle}
-                              </span>
-                            ) : null}
-                          </button>
-                          {canCloseInList ? (
-                            <button
-                              type="button"
-                              aria-label={labels.closeTab(tab.title)}
-                              data-slot="overflow-item-close"
-                              className={
-                                cx(!unstyled && 'kumi-tab-overflow-item-close') || undefined
-                              }
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void ctx.close(tab.id)
-                              }}
-                            >
-                              <X size={12} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-            </PopoverAdapter>
+              onQueryChange={setOverflowQuery}
+              onActivateTab={(tabId) => ctx.activate(tabId)}
+              onCloseTab={(tabId) => ctx.close(tabId)}
+            />
           ) : null}
 
           {showActiveActionsMenu && activeTab ? (
@@ -1724,25 +993,12 @@ export function TabBarBase({
       ) : null}
 
       {hasRenderedHoverPreview && hoverPreview ? (
-        <PortalAdapter
+        <TabHoverPreview
+          id={hoverPreviewId}
+          position={hoverPreview}
+          content={renderedHoverPreview}
           unstyled={unstyled}
-          className={cx(!unstyled && 'kumi-tab-hover-preview-portal') || undefined}
-        >
-          <div
-            id={hoverPreviewId}
-            role="tooltip"
-            data-slot="hover-preview"
-            style={{
-              position: 'fixed',
-              top: `${hoverPreview.top}px`,
-              left: `${hoverPreview.left}px`,
-              zIndex: 'var(--kumi-z-tooltip)'
-            }}
-            className={cx(!unstyled && 'kumi-tab-hover-preview') || undefined}
-          >
-            {renderedHoverPreview}
-          </div>
-        </PortalAdapter>
+        />
       ) : null}
     </div>
   )

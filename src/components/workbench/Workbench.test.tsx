@@ -520,4 +520,80 @@ describe('@jeryfan/kumi/workbench', () => {
     expect(closedSidebar.hasAttribute('hidden')).toBe(true)
     expect(closedSidebar.hasAttribute('inert')).toBe(true)
   })
+
+  it('stamps data-kumi-density="compact" across TabbedWorkbench, SidebarWorkbench, and WorkbenchRail under compact KumiProvider', () => {
+    render(
+      <KumiProvider density="compact">
+        <TabbedWorkbench
+          data-testid="compact-tabbed"
+          rail={
+            <WorkbenchRail data-testid="compact-rail" items={SAMPLE_ITEMS} showTooltips={false} />
+          }
+        >
+          <WorkbenchCanvas>
+            <div>Compact Tabbed</div>
+          </WorkbenchCanvas>
+        </TabbedWorkbench>
+        <SidebarWorkbench data-testid="compact-sidebar-shell">
+          <div>Compact Sidebar</div>
+        </SidebarWorkbench>
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('compact-tabbed').getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.getByTestId('compact-rail').getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.getByTestId('compact-sidebar-shell').getAttribute('data-kumi-density')).toBe(
+      'compact'
+    )
+  })
+
+  it('supports full RTL shell composition with pointer drag widening to the left and structured labels with flat prop compatibility', () => {
+    const onWidthChange = vi.fn()
+    render(
+      <KumiProvider dir="rtl">
+        <TabbedWorkbench
+          data-testid="rtl-shell"
+          rail={
+            <WorkbenchRail
+              data-testid="rtl-rail"
+              items={SAMPLE_ITEMS}
+              showTooltips={false}
+              labels={{ navigation: 'التنقل الرئيسي' }}
+            />
+          }
+          sidebar={
+            <WorkbenchSidebar
+              data-testid="rtl-shell-sidebar"
+              defaultWidth={240}
+              minWidth={180}
+              maxWidth={360}
+              onWidthChange={onWidthChange}
+              labels={{ sidebar: 'الشريط الجانبي', resizeHandle: 'تغيير حجم الشريط' }}
+            >
+              <span>محتوى</span>
+            </WorkbenchSidebar>
+          }
+        >
+          <WorkbenchCanvas>
+            <div>مساحة العمل</div>
+          </WorkbenchCanvas>
+        </TabbedWorkbench>
+      </KumiProvider>
+    )
+
+    expect(screen.getByRole('navigation', { name: 'التنقل الرئيسي' })).toBe(
+      screen.getByTestId('rtl-rail')
+    )
+    expect(screen.getByRole('complementary', { name: 'الشريط الجانبي' })).toBe(
+      screen.getByTestId('rtl-shell-sidebar')
+    )
+
+    // In RTL, dragging pointer left (clientX decreases) widens the sidebar
+    const handle = screen.getByRole('separator', { name: 'تغيير حجم الشريط' })
+    fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientX: 300 })
+    fireEvent.pointerMove(handle, { pointerId: 7, pointerType: 'mouse', buttons: 1, clientX: 260 })
+    fireEvent.pointerUp(handle, { pointerId: 7, clientX: 260 })
+    expect(handle.getAttribute('aria-valuenow')).toBe('280')
+    expect(onWidthChange).toHaveBeenLastCalledWith(280)
+  })
 })

@@ -1,5 +1,5 @@
 // Unit and interaction tests for @jeryfan/kumi/command-palette covering DP fuzzy ranking, multi-word queries, Unicode offsets, multi-page Escape/Backspace stack, IME guards, sync throws, and Combobox ARIA.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -285,5 +285,301 @@ describe('CommandPalette component', () => {
     expect(paletteRef.current?.getAttribute('data-kumi-density')).toBe('compact')
     expect(paletteRef.current?.getAttribute('aria-label')).toBe('Quick actions')
     expect(screen.getByRole('progressbar', { name: 'Searching…' })).toBeTruthy()
+  })
+
+  it('forwards rejected async item.onSelect promises to onSelectError without swallowing errors', async () => {
+    const onSelectError = vi.fn()
+    const onOpenChange = vi.fn()
+    const boom = new Error('async failure')
+    const asyncItems: readonly CommandItem[] = [
+      {
+        id: 'async-fail',
+        label: 'Deploy Service',
+        onSelect: () => Promise.reject(boom)
+      }
+    ]
+    render(
+      <CommandPalette
+        open
+        onOpenChange={onOpenChange}
+        onSelectError={onSelectError}
+        items={asyncItems}
+      />
+    )
+
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(onSelectError).toHaveBeenCalledTimes(1)
+    })
+    expect(onSelectError).toHaveBeenCalledWith(boom, asyncItems[0])
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('does not silently swallow rejected async item.onSelect promises when onSelectError is omitted', async () => {
+    const boom = new Error('unhandled async boom')
+    let returnedPromise: Promise<void> | undefined
+    let thenSpy: ReturnType<typeof vi.spyOn> | undefined
+    let catchSpy: ReturnType<typeof vi.spyOn> | undefined
+
+    const asyncItems: readonly CommandItem[] = [
+      {
+        id: 'async-propagate',
+        label: 'Run Unhandled',
+        onSelect: () => {
+          const p = Promise.reject(boom)
+          thenSpy = vi.spyOn(p, 'then')
+          catchSpy = vi.spyOn(p, 'catch')
+          returnedPromise = p
+          return p
+        }
+      }
+    ]
+
+    render(<CommandPalette mode="inline" items={asyncItems} />)
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    // CommandPalette must NOT attach a silent .catch()/.then() handler when onSelectError is omitted
+    expect(thenSpy).not.toHaveBeenCalled()
+    expect(catchSpy).not.toHaveBeenCalled()
+    await expect(returnedPromise).rejects.toThrow('unhandled async boom')
+  })
+
+  it('pops nested page on Backspace only when query is empty', () => {
+    render(<CommandPalette mode="inline" items={createSampleItems(() => {})} />)
+    const input = screen.getByRole('combobox')
+
+    // Navigate to Switch Theme (index 3, skipping disabled index 2) and enter sub-page
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('Theme Presets')).toBeTruthy()
+
+    // Backspace when query is non-empty must NOT pop the page
+    fireEvent.change(input, { target: { value: 'ink' } })
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(screen.getByText('Theme Presets')).toBeTruthy()
+
+    // Clear query, then Backspace pops back to root page
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(screen.queryByText('Theme Presets')).toBeNull()
+    expect(screen.getByText('Code Studio')).toBeTruthy()
+  })
+
+  it('supports clicking Back button and breadcrumb trail items to jump between page depths', () => {
+    render(<CommandPalette mode="inline" items={createSampleItems(() => {})} />)
+    const input = screen.getByRole('combobox')
+
+    // Enter depth 1 -> depth 2
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('Accent Hue')).toBeTruthy()
+
+    // Click intermediate breadcrumb ('Theme Presets') -> depth 1
+    fireEvent.click(screen.getByRole('button', { name: 'Theme Presets' }))
+    expect(screen.queryByText('Accent Hue')).toBeNull()
+    expect(screen.getByText('Ink Mist')).toBeTruthy()
+
+    // Enter depth 2 again, then click Back button -> depth 1
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByText('Ink Mist')).toBeTruthy()
+
+    // Click root breadcrumb ('Commands') -> root page
+    fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
+    expect(screen.getByText('Code Studio')).toBeTruthy()
+  })
+
+  it('renders deduplicated Recent group at root when query is empty and respects maxRecent', () => {
+    render(
+      <CommandPalette
+        mode="inline"
+        items={createSampleItems(() => {})}
+        recentIds={['ws-grid', 'disabled-item', 'ws-ide', 'theme-page']}
+        maxRecent={2}
+      />
+    )
+
+    const recentGroup = screen.getByRole('group', { name: 'Recent' })
+    const recentOptions = Array.from(recentGroup.querySelectorAll('[role="option"]'))
+    expect(recentOptions).toHaveLength(2)
+    expect(recentOptions[0]?.textContent).toContain('Operations Grid')
+    expect(recentOptions[1]?.textContent).toContain('Code Studio')
+
+    // Typing a query hides the Recent group
+    const input = screen.getByRole('combobox')
+    fireEvent.change(input, { target: { value: 'grid' } })
+    expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull()
+  })
+
+  it('preserves host-provided items unchanged when filter={false} for external async search', () => {
+    const onQueryChange = vi.fn()
+    const externalItems: readonly CommandItem[] = [
+      { id: 'srv-1', label: 'Server Result Alpha' },
+      { id: 'srv-2', label: 'Server Result Beta' }
+    ]
+    render(
+      <CommandPalette
+        mode="inline"
+        filter={false}
+        items={externalItems}
+        onQueryChange={onQueryChange}
+      />
+    )
+
+    const input = screen.getByRole('combobox')
+    fireEvent.change(input, { target: { value: 'unrelated-query' } })
+    expect(onQueryChange).toHaveBeenCalledWith('unrelated-query')
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]?.textContent).toBe('Server Result Alpha')
+    expect(options[1]?.textContent).toBe('Server Result Beta')
+  })
+
+  it('propagates dir="rtl" to modal root and portaled dialog scope', () => {
+    const paletteRef = createRef<HTMLDivElement>()
+    render(<CommandPalette ref={paletteRef} open dir="rtl" items={createSampleItems(() => {})} />)
+
+    expect(paletteRef.current?.getAttribute('dir')).toBe('rtl')
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.contains(paletteRef.current)).toBe(true)
+    // Portaled popup / positioner ancestor inherits RTL via DirectionAdapter
+    const rtlAncestor = paletteRef.current?.closest('[dir="rtl"]')
+    expect(rtlAncestor).not.toBeNull()
+  })
+
+  it('renders custom emptyState and clears query cleanly via header clear and empty-state reset buttons', () => {
+    const { rerender } = render(
+      <CommandPalette mode="inline" items={createSampleItems(() => {})} />
+    )
+    const input = screen.getByRole('combobox')
+
+    fireEvent.change(input, { target: { value: 'no-match-anywhere' } })
+    expect(screen.getByText('No matching commands')).toBeTruthy()
+
+    // Empty-state Clear query button restores listbox and focuses input
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear query' })
+    const emptyClearBtn = clearButtons[clearButtons.length - 1]
+    expect(emptyClearBtn).toBeTruthy()
+    if (emptyClearBtn) fireEvent.click(emptyClearBtn)
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    expect(document.activeElement).toBe(input)
+
+    // Header clear button clears query and restores focus
+    fireEvent.change(input, { target: { value: 'grid' } })
+    const headerClear = screen.getByRole('button', { name: 'Clear query' })
+    fireEvent.click(headerClear)
+    expect(input.getAttribute('value')).toBe('')
+    expect(document.activeElement).toBe(input)
+
+    // Custom emptyState overrides default empty block
+    rerender(
+      <CommandPalette mode="inline" items={[]} emptyState={<div>Custom empty fallback</div>} />
+    )
+    expect(screen.getByText('Custom empty fallback')).toBeTruthy()
+  })
+
+  it('supports ArrowUp wrap-around, Home/End navigation, and PageUp clamping', () => {
+    render(<CommandPalette mode="inline" items={createSampleItems(() => {})} />)
+    const input = screen.getByRole('combobox')
+
+    // ArrowUp from first enabled wraps to last enabled ('Switch Theme', index 3)
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    expect(screen.getAllByRole('option')[3]?.getAttribute('aria-selected')).toBe('true')
+
+    // Home on empty query jumps to first enabled ('Code Studio', index 0)
+    fireEvent.keyDown(input, { key: 'Home' })
+    expect(screen.getAllByRole('option')[0]?.getAttribute('aria-selected')).toBe('true')
+
+    // End on empty query jumps to last enabled ('Switch Theme', index 3)
+    fireEvent.keyDown(input, { key: 'End' })
+    expect(screen.getAllByRole('option')[3]?.getAttribute('aria-selected')).toBe('true')
+
+    // PageUp clamps to first enabled without wrapping
+    fireEvent.keyDown(input, { key: 'PageUp' })
+    expect(screen.getAllByRole('option')[0]?.getAttribute('aria-selected')).toBe('true')
+
+    // Ctrl+End works even when query is non-empty
+    fireEvent.change(input, { target: { value: 'o' } })
+    fireEvent.keyDown(input, { key: 'End', ctrlKey: true })
+    const opts = screen.getAllByRole('option')
+    expect(opts[opts.length - 1]?.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('respects closeOnSelect={false} and invokes both onSelectItem and item.onSelect', () => {
+    const onRun = vi.fn()
+    const onSelectItem = vi.fn()
+    const onOpenChange = vi.fn()
+    render(
+      <CommandPalette
+        open
+        closeOnSelect={false}
+        onOpenChange={onOpenChange}
+        onSelectItem={onSelectItem}
+        items={createSampleItems(onRun)}
+      />
+    )
+
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onRun).toHaveBeenCalledWith('ws-ide')
+    expect(onSelectItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ws-ide' }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('highlights enabled options on pointerMove, ignores disabled options, and executes on click', () => {
+    const onRun = vi.fn()
+    render(<CommandPalette mode="inline" items={createSampleItems(onRun)} />)
+
+    const options = screen.getAllByRole('option')
+    const gridOpt = options[1]
+    const disabledOpt = options[2]
+    expect(gridOpt).toBeTruthy()
+    expect(disabledOpt).toBeTruthy()
+
+    if (gridOpt) {
+      fireEvent.pointerMove(gridOpt, { clientX: 40, clientY: 80 })
+      expect(gridOpt.getAttribute('aria-selected')).toBe('true')
+    }
+
+    if (disabledOpt) {
+      fireEvent.pointerMove(disabledOpt, { clientX: 40, clientY: 120 })
+      expect(disabledOpt.getAttribute('aria-selected')).toBe('false')
+      fireEvent.click(disabledOpt)
+      expect(onRun).not.toHaveBeenCalled()
+    }
+
+    if (gridOpt) {
+      fireEvent.click(gridOpt)
+      expect(onRun).toHaveBeenCalledWith('ws-grid')
+    }
+  })
+
+  it('supports custom renderPreview, custom footer node, and hiding footer with footer={false}', () => {
+    const { container, rerender } = render(
+      <CommandPalette
+        mode="inline"
+        items={createSampleItems(() => {})}
+        renderPreview={(active) => <div>Previewing: {active?.label ?? 'none'}</div>}
+        footer={<div>Custom Footer Bar</div>}
+      />
+    )
+
+    expect(screen.getByText('Previewing: Code Studio')).toBeTruthy()
+    expect(screen.getByText('Custom Footer Bar')).toBeTruthy()
+
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(screen.getByText('Previewing: Operations Grid')).toBeTruthy()
+
+    rerender(<CommandPalette mode="inline" items={createSampleItems(() => {})} footer={false} />)
+    expect(container.querySelector('[data-slot="footer"]')).toBeNull()
   })
 })

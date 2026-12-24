@@ -82,6 +82,7 @@ export interface DataGridLabels {
   readonly densityCompact: string
   readonly toggleDensity: string
   readonly selectAll: string
+  readonly selectionColumn: string
   readonly selectRow: (rowIndex: number) => string
   readonly selectedCount: (count: number) => string
   readonly clearSelection: string
@@ -109,13 +110,14 @@ export const DEFAULT_DATA_GRID_LABELS: DataGridLabels = {
   densityCompact: 'Compact',
   toggleDensity: 'Toggle row density',
   selectAll: 'Select all visible rows',
+  selectionColumn: 'Selection',
   selectRow: (rowIndex) => `Select row ${rowIndex + 1}`,
   selectedCount: (count) => `${count} selected`,
   clearSelection: 'Clear',
   rowCount: (visible, total) =>
     visible === total
-      ? `${total.toLocaleString()} rows`
-      : `${visible.toLocaleString()} / ${total.toLocaleString()} rows`,
+      ? `${total.toLocaleString('en-US')} rows`
+      : `${visible.toLocaleString('en-US')} / ${total.toLocaleString('en-US')} rows`,
   expandRow: 'Expand row details',
   collapseRow: 'Collapse row details',
   sortColumn: (column) => `Sort by ${column}`,

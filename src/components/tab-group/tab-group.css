@@ -36,6 +36,7 @@
   .kumi-tab-group {
     display: flex;
     flex-direction: column;
+    isolation: isolate;
     min-width: 0;
     min-height: 0;
     height: 100%;
@@ -48,18 +49,32 @@
     flex-direction: row;
   }
 
-  /* Five-segment tab bar */
-  [data-theme='dark'],
-  .dark {
-    --_kumi-tab-track-bg: var(--kumi-bg);
-    --_kumi-tab-chrome-active-bg: var(--kumi-surface);
-  }
-
-  [data-theme='light'] {
+  /* Scoped theme variables for unified TabGroup and detached TabGroup.Bar */
+  .kumi-tab-group,
+  .kumi-tab-bar {
     --_kumi-tab-track-bg: var(--kumi-surface-subtle);
     --_kumi-tab-chrome-active-bg: var(--kumi-bg);
   }
 
+  :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar),
+  :is(.kumi-tab-group, .kumi-tab-bar):is([data-theme='dark'], .dark) {
+    --_kumi-tab-track-bg: var(--kumi-bg);
+    --_kumi-tab-chrome-active-bg: var(--kumi-surface);
+  }
+
+  :is([data-theme='dark'], .dark) [data-theme='light'] :is(.kumi-tab-group, .kumi-tab-bar),
+  :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar)[data-theme='light'] {
+    --_kumi-tab-track-bg: var(--kumi-surface-subtle);
+    --_kumi-tab-chrome-active-bg: var(--kumi-bg);
+  }
+
+  [data-theme='light'] :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar),
+  [data-theme='light'] :is(.kumi-tab-group, .kumi-tab-bar):is([data-theme='dark'], .dark) {
+    --_kumi-tab-track-bg: var(--kumi-bg);
+    --_kumi-tab-chrome-active-bg: var(--kumi-surface);
+  }
+
+  /* Five-segment tab bar */
   .kumi-tab-bar {
     --kumi-tab-bar-height: 36px;
     --kumi-tab-pad-x: 10px;
@@ -67,6 +82,7 @@
     --kumi-tab-font-size: 13px;
 
     position: relative;
+    isolation: isolate;
     display: flex;
     align-items: stretch;
     flex: 0 0 auto;
@@ -101,7 +117,9 @@
     --kumi-tab-font-size: 13.5px;
   }
 
-  /* Compact density adjustments */
+  /* Compact density adjustments (matches standard [data-kumi-density='compact'] + legacy [data-density='compact']) */
+  [data-kumi-density='compact'] .kumi-tab-bar,
+  .kumi-tab-bar[data-kumi-density='compact'],
   .kumi-tab-bar[data-density='compact'] {
     --kumi-tab-bar-height: 32px;
     --kumi-tab-pad-x: 8px;
@@ -109,12 +127,16 @@
     --kumi-tab-font-size: 12px;
   }
 
+  [data-kumi-density='compact'] .kumi-tab-bar[data-size='sm'],
+  .kumi-tab-bar[data-kumi-density='compact'][data-size='sm'],
   .kumi-tab-bar[data-density='compact'][data-size='sm'] {
     --kumi-tab-bar-height: 28px;
     --kumi-tab-pad-x: 6px;
     --kumi-tab-font-size: 11.5px;
   }
 
+  [data-kumi-density='compact'] .kumi-tab-bar[data-size='lg'],
+  .kumi-tab-bar[data-kumi-density='compact'][data-size='lg'],
   .kumi-tab-bar[data-density='compact'][data-size='lg'] {
     --kumi-tab-bar-height: 36px;
     --kumi-tab-pad-x: 10px;
@@ -122,16 +144,22 @@
   }
 
   .kumi-tab-bar[data-size='sm'] .kumi-icon-btn,
+  [data-kumi-density='compact'] .kumi-tab-bar .kumi-icon-btn,
+  .kumi-tab-bar[data-kumi-density='compact'] .kumi-icon-btn,
   .kumi-tab-bar[data-density='compact'] .kumi-icon-btn {
     width: 22px;
     height: 22px;
   }
 
+  [data-kumi-density='compact'] .kumi-tab-bar[data-size='lg'] .kumi-icon-btn,
+  .kumi-tab-bar[data-kumi-density='compact'][data-size='lg'] .kumi-icon-btn,
   .kumi-tab-bar[data-density='compact'][data-size='lg'] .kumi-icon-btn {
     width: 24px;
     height: 24px;
   }
 
+  [data-kumi-density='compact'] .kumi-tab-bar[data-size='sm'] .kumi-icon-btn,
+  .kumi-tab-bar[data-kumi-density='compact'][data-size='sm'] .kumi-icon-btn,
   .kumi-tab-bar[data-density='compact'][data-size='sm'] .kumi-icon-btn {
     width: 20px;
     height: 20px;
@@ -329,7 +357,33 @@
     background-color: var(--kumi-surface-hover);
   }
 
-  .kumi-tab:focus-visible {
+  .kumi-tab:focus-visible,
+  .kumi-tab:has(> .kumi-tab-trigger:focus-visible) {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    outline-offset: -1.5px;
+  }
+
+  .kumi-tab-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: start;
+    cursor: inherit;
+    outline: none;
+  }
+
+  .kumi-tab-trigger:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
     outline-offset: -1.5px;
   }
@@ -609,6 +663,11 @@
     color: var(--kumi-fg);
   }
 
+  .kumi-tab-close:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
   .kumi-tab-dirty-dot {
     width: 6px;
     height: 6px;
@@ -829,12 +888,39 @@
     appearance: none;
   }
 
-  .kumi-tab-overflow-list {
+  .kumi-tab-overflow-list-shell {
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     gap: 2px;
     max-height: 280px;
     overflow-y: auto;
+  }
+
+  .kumi-tab-overflow-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .kumi-tab-overflow-actions {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 2px;
+  }
+
+  .kumi-tab-overflow-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    border-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-tab-overflow-action-row[data-active] {
+    background-color: var(--kumi-surface-subtle);
   }
 
   .kumi-tab-overflow-empty {
@@ -844,29 +930,14 @@
     color: var(--kumi-fg-muted);
   }
 
-  .kumi-tab-overflow-item {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border-radius: var(--kumi-radius-sm);
-    transition: background-color 80ms ease;
-  }
-
-  .kumi-tab-overflow-item:hover {
-    background-color: var(--kumi-surface-hover);
-  }
-
-  .kumi-tab-overflow-item[data-active] {
-    background-color: var(--kumi-surface-subtle);
-  }
-
   .kumi-tab-overflow-item-btn {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex: 1 1 auto;
+    width: 100%;
+    height: 28px;
     min-width: 0;
-    padding: 5px 8px;
+    padding: 0 8px;
     border: none;
     border-radius: var(--kumi-radius-sm);
     background: transparent;
@@ -877,6 +948,15 @@
     text-align: start;
     cursor: pointer;
     outline: none;
+    transition: background-color 80ms ease;
+  }
+
+  .kumi-tab-overflow-item-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-tab-overflow-item-btn[data-active] {
+    background-color: var(--kumi-surface-subtle);
   }
 
   .kumi-tab-overflow-item-btn:focus-visible {

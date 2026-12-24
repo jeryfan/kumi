@@ -1,6 +1,7 @@
 // Accessible TabViewport with keepAlive (native hidden + inert), explicit two-layer loading overlay, and non-intrusive context menu boundary.
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useIsomorphicLayoutEffect, VISUALLY_HIDDEN_STYLE } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import { getPanelElementId, getTabElementId, useTabGroupInternal } from './context.js'
 import type { TabGroupViewportProps, TabStatus } from './types.js'
@@ -17,7 +18,16 @@ export function TabViewport({
   ...rest
 }: TabGroupViewportProps): ReactNode {
   const ctx = useTabGroupInternal('TabGroup.Viewport')
-  const { tabs, activeId, labels, unstyled, classNames, baseId, renderRegistryContent } = ctx
+  const {
+    tabs,
+    activeId,
+    labels,
+    unstyled,
+    classNames,
+    baseId,
+    syncMountedPanelIds,
+    renderRegistryContent
+  } = ctx
 
   const [visitedIds, setVisitedIds] = useState<ReadonlySet<string>>(() =>
     activeId ? new Set([activeId]) : new Set()
@@ -43,11 +53,27 @@ export function TabViewport({
     })
   }, [tabs, activeId])
 
-  const mountedTabs = tabs.filter((tab) => {
-    if (tab.id === activeId) return true
-    const tabKeepAlive = tab.keepAlive ?? containerKeepAlive
-    return Boolean(tabKeepAlive && visitedIds.has(tab.id))
-  })
+  const mountedTabs = useMemo(
+    () =>
+      tabs.filter((tab) => {
+        if (tab.id === activeId) return true
+        const tabKeepAlive = tab.keepAlive ?? containerKeepAlive
+        return Boolean(tabKeepAlive && visitedIds.has(tab.id))
+      }),
+    [tabs, activeId, containerKeepAlive, visitedIds]
+  )
+
+  const mountedIds = useMemo(() => mountedTabs.map((tab) => tab.id), [mountedTabs])
+
+  useIsomorphicLayoutEffect(() => {
+    syncMountedPanelIds(mountedIds)
+  }, [mountedIds, syncMountedPanelIds])
+
+  useEffect(() => {
+    return () => {
+      syncMountedPanelIds([])
+    }
+  }, [syncMountedPanelIds])
 
   return (
     <div
@@ -110,6 +136,7 @@ export function TabViewport({
                 role="status"
                 aria-live="polite"
                 data-slot="panel-status-live"
+                style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
                 className={cx(!unstyled && 'kumi-sr-only') || undefined}
               >
                 {status === 'loading' ? labels.loading : ''}

@@ -537,9 +537,11 @@ describe('SortableTabBar integration', () => {
     const list1 = screen.getByRole('tablist')
     const tab1 = screen.getByRole('tab', { name: 'First' })
     const tab2 = screen.getByRole('tab', { name: 'Second' })
+    const tab1Wrap = tab1.closest('[data-slot="tab"]') ?? tab1
+    const tab2Wrap = tab2.closest('[data-slot="tab"]') ?? tab2
     vi.spyOn(list1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 240, 36))
-    vi.spyOn(tab1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
-    vi.spyOn(tab2, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+    vi.spyOn(tab1Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+    vi.spyOn(tab2Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
 
     dispatchPointer(tab1, 'pointerdown', 40, 18)
     dispatchPointer(document, 'pointermove', 190, 18)
@@ -573,9 +575,11 @@ describe('SortableTabBar integration', () => {
     const list2 = screen.getByRole('tablist')
     const tearTab1 = screen.getByRole('tab', { name: 'First' })
     const tearTab2 = screen.getByRole('tab', { name: 'Second' })
+    const tearTab1Wrap = tearTab1.closest('[data-slot="tab"]') ?? tearTab1
+    const tearTab2Wrap = tearTab2.closest('[data-slot="tab"]') ?? tearTab2
     vi.spyOn(list2, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 240, 36))
-    vi.spyOn(tearTab1, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
-    vi.spyOn(tearTab2, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+    vi.spyOn(tearTab1Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+    vi.spyOn(tearTab2Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
 
     dispatchPointer(tearTab1, 'pointerdown', 40, 18)
     dispatchPointer(document, 'pointermove', 52, 18)

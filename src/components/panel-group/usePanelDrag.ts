@@ -1,5 +1,6 @@
 // Native Pointer Events drag docking state machine for panel headers, grouped tabs, tear-out, and external drops (internal).
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { collectLeaves } from './tree.js'
 import type {
   PanelControllerHandle,
@@ -54,7 +55,9 @@ export function usePanelDrag({
   const [dragState, setDragState] = useState<ActivePanelDrag | null>(null)
   const dragRef = useRef<ActivePanelDrag | null>(null)
   const onTearOutRef = useRef(onTearOut)
-  onTearOutRef.current = onTearOut
+  useIsomorphicLayoutEffect(() => {
+    onTearOutRef.current = onTearOut
+  }, [onTearOut])
 
   const clearDrag = useCallback(() => {
     dragRef.current = null
@@ -216,7 +219,7 @@ function isInteractiveDragExclusion(target: EventTarget | null, boundary: HTMLEl
   while (node && node !== boundary) {
     const tag = node.tagName.toLowerCase()
     if (
-      tag === 'button' ||
+      (tag === 'button' && node.getAttribute('role') !== 'tab') ||
       tag === 'a' ||
       tag === 'input' ||
       tag === 'select' ||

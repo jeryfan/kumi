@@ -4,20 +4,24 @@ import { AlertCircle, Braces, ChevronDown, Plus, Search, X } from 'lucide-react'
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   type RefObject
 } from 'react'
-import { DropdownMenuAdapter } from '../../adapters/DropdownMenu.js'
-import type { AdapterMenuItem } from '../../adapters/menuTypes.js'
-import { PopoverAdapter } from '../../adapters/Popover.js'
-import { SliderAdapter } from '../../adapters/Slider.js'
-import { cx } from '../../utils/index.js'
+import {
+  PopoverAdapter,
+  SelectAdapter,
+  SliderAdapter,
+  SwitchAdapter,
+  useIsomorphicLayoutEffect,
+  type AdapterSelectOption
+} from '../../adapters/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import type {
   InspectorField,
   InspectorKvEntry,
@@ -136,61 +140,6 @@ function TextControl({
   )
 }
 
-const CODE_INDENT = '  '
-
-function applyCodeTabIndent(
-  value: string,
-  selectionStart: number,
-  selectionEnd: number,
-  outdent: boolean
-): {
-  readonly nextValue: string
-  readonly nextStart: number
-  readonly nextEnd: number
-} | null {
-  const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1
-  if (!outdent && selectionStart === selectionEnd) {
-    const nextValue = `${value.slice(0, selectionStart)}${CODE_INDENT}${value.slice(selectionEnd)}`
-    const nextCaret = selectionStart + CODE_INDENT.length
-    return { nextValue, nextStart: nextCaret, nextEnd: nextCaret }
-  }
-
-  const block = value.slice(lineStart, selectionEnd)
-  const lines = block.split('\n')
-
-  if (!outdent) {
-    const indented = lines.map((line) => `${CODE_INDENT}${line}`).join('\n')
-    const nextValue = `${value.slice(0, lineStart)}${indented}${value.slice(selectionEnd)}`
-    return {
-      nextValue,
-      nextStart: selectionStart + CODE_INDENT.length,
-      nextEnd: selectionEnd + lines.length * CODE_INDENT.length
-    }
-  }
-
-  let firstRemoved = 0
-  let totalRemoved = 0
-  const outdentedLines = lines.map((line, index) => {
-    let removed = 0
-    if (line.startsWith(CODE_INDENT)) {
-      removed = CODE_INDENT.length
-    } else if (line.startsWith('\t') || line.startsWith(' ')) {
-      removed = 1
-    }
-    if (index === 0) firstRemoved = removed
-    totalRemoved += removed
-    return removed > 0 ? line.slice(removed) : line
-  })
-  if (totalRemoved === 0) return null
-
-  const nextValue = `${value.slice(0, lineStart)}${outdentedLines.join('\n')}${value.slice(selectionEnd)}`
-  return {
-    nextValue,
-    nextStart: Math.max(lineStart, selectionStart - firstRemoved),
-    nextEnd: Math.max(lineStart, selectionEnd - totalRemoved)
-  }
-}
-
 function TextareaControl({
   controlId,
   describedBy,
@@ -212,7 +161,7 @@ function TextareaControl({
     readonly end: number
   } | null>(null)
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
     const el = textareaRef.current
     if (!pending || !el) return
@@ -276,30 +225,48 @@ function NumberControl({
   onBlur
 }: FieldControlProps): ReactNode {
   const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : 0
-  const [draft, setDraft] = useState<string | null>(null)
-  const [syncedValue, setSyncedValue] = useState(numericValue)
-  const lastEmittedRef = useRef<number | null>(null)
+  const [editState, setEditState] = useState<{
+    readonly text: string | null
+    readonly syncedValue: number
+    readonly lastEmitted: number | null
+  }>({
+    text: null,
+    syncedValue: numericValue,
+    lastEmitted: null
+  })
 
   // Reset local draft immediately if external value changed (e.g. Undo or Reset while focused).
-  if (!Object.is(syncedValue, numericValue)) {
-    setSyncedValue(numericValue)
-    if (lastEmittedRef.current !== numericValue) {
-      setDraft(null)
-    }
-    lastEmittedRef.current = null
+  let draft = editState.text
+  if (!Object.is(editState.syncedValue, numericValue)) {
+    const nextText = Object.is(editState.lastEmitted, numericValue) ? editState.text : null
+    draft = nextText
+    setEditState({
+      text: nextText,
+      syncedValue: numericValue,
+      lastEmitted: null
+    })
   }
 
   const displayValue = draft ?? String(numericValue)
 
-  const emitIfChanged = (candidate: number) => {
+  const emitIfChanged = (candidate: number, nextDraft: string | null) => {
     const clamped = clampInspectorNumber(candidate, {
       min: field.min,
       max: field.max,
       step: field.step
     })
     if (!Object.is(clamped, numericValue)) {
-      lastEmittedRef.current = clamped
+      setEditState({
+        text: nextDraft,
+        syncedValue: numericValue,
+        lastEmitted: clamped
+      })
       onChange(clamped)
+    } else {
+      setEditState((prev) => ({
+        ...prev,
+        text: nextDraft
+      }))
     }
   }
 
@@ -308,20 +275,22 @@ function NumberControl({
     if (trimmed !== '') {
       const parsed = Number(trimmed)
       if (Number.isFinite(parsed)) {
-        emitIfChanged(parsed)
+        emitIfChanged(parsed, null)
+        return
       }
     }
-    setDraft(null)
+    setEditState((prev) => ({ ...prev, text: null, lastEmitted: null }))
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (disabled || readOnly) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') {
       if (draft !== null) commitText(draft)
     } else if (event.key === 'Escape') {
       if (draft !== null) {
         event.stopPropagation()
-        setDraft(null)
+        setEditState((prev) => ({ ...prev, text: null, lastEmitted: null }))
       }
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault()
@@ -334,8 +303,7 @@ function NumberControl({
         max: field.max,
         step
       })
-      setDraft(String(next))
-      emitIfChanged(next)
+      emitIfChanged(next, String(next))
     }
   }
 
@@ -356,7 +324,11 @@ function NumberControl({
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         onFocus={() => {
-          setDraft(String(numericValue))
+          setEditState({
+            text: String(numericValue),
+            syncedValue: numericValue,
+            lastEmitted: null
+          })
           onFocus()
         }}
         onBlur={() => {
@@ -365,17 +337,29 @@ function NumberControl({
         }}
         onChange={(event) => {
           const nextRaw = event.target.value
-          setDraft(nextRaw)
           const trimmed = nextRaw.trim()
           // Allow partial numeric typing (-, ., 1e-) without clobbering user input.
-          if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') return
-          if (/[eE][+-]?$/.test(trimmed)) return
+          if (
+            trimmed === '' ||
+            trimmed === '-' ||
+            trimmed === '.' ||
+            trimmed === '-.' ||
+            /[eE][+-]?$/.test(trimmed)
+          ) {
+            setEditState((prev) => ({ ...prev, text: nextRaw }))
+            return
+          }
           const parsed = Number(trimmed)
-          if (!Number.isFinite(parsed)) return
+          if (!Number.isFinite(parsed)) {
+            setEditState((prev) => ({ ...prev, text: nextRaw }))
+            return
+          }
           const withinMin = field.min === undefined || parsed >= field.min
           const withinMax = field.max === undefined || parsed <= field.max
           if (withinMin && withinMax) {
-            emitIfChanged(parsed)
+            emitIfChanged(parsed, nextRaw)
+          } else {
+            setEditState((prev) => ({ ...prev, text: nextRaw }))
           }
         }}
         onKeyDown={handleKeyDown}
@@ -468,34 +452,55 @@ function SliderControl({
 function BooleanControl({
   controlId,
   describedBy,
+  field,
   value,
   invalid,
   disabled,
   readOnly,
   unstyled,
-  onChange
+  onChange,
+  onFocus,
+  onBlur
 }: FieldControlProps): ReactNode {
   const checked = value === true
-  const isLocked = disabled || readOnly
+  const focusedRef = useRef(false)
+
+  const handleFocus = (event: FocusEvent<HTMLSpanElement>): void => {
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    if (!focusedRef.current) {
+      focusedRef.current = true
+      onFocus()
+    }
+  }
+
+  const handleBlur = (event: FocusEvent<HTMLSpanElement>): void => {
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    if (focusedRef.current) {
+      focusedRef.current = false
+      onBlur()
+    }
+  }
+
   return (
-    <button
-      id={controlId}
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-invalid={invalid || undefined}
-      aria-readonly={readOnly && !disabled ? 'true' : undefined}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      data-checked={checked ? 'true' : 'false'}
-      data-readonly={readOnly ? 'true' : undefined}
-      onClick={() => {
-        if (!isLocked) onChange(!checked)
-      }}
-      className={cx(!unstyled && 'kumi-inspector-switch') || undefined}
+    <span
+      data-invalid={invalid ? 'true' : undefined}
+      className={cx(!unstyled && 'kumi-inspector-switch-wrap') || undefined}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
     >
-      <span className={cx(!unstyled && 'kumi-inspector-switch-thumb') || undefined} />
-    </button>
+      <SwitchAdapter
+        id={controlId}
+        checked={checked}
+        disabled={disabled}
+        readOnly={readOnly}
+        ariaLabel={field.label}
+        ariaDescribedBy={describedBy}
+        unstyled={unstyled}
+        onCheckedChange={(nextChecked) => {
+          onChange(nextChecked)
+        }}
+      />
+    </span>
   )
 }
 
@@ -509,59 +514,68 @@ function SelectControl({
   readOnly,
   unstyled,
   labels,
-  onChange
+  onChange,
+  onFocus,
+  onBlur
 }: FieldControlProps): ReactNode {
   const current = typeof value === 'string' ? value : ''
-  const options = field.options ?? []
-  const activeOption = options.find((opt) => opt.value === current)
-  const displayLabel = activeOption?.label ?? (current || labels.selectPlaceholder)
   const isLocked = disabled || readOnly
+  const focusedRef = useRef(false)
 
-  const menuItems: readonly AdapterMenuItem[] = options.map((opt) => ({
-    type: 'item',
-    id: opt.value,
-    label: opt.label,
-    shortcut: opt.description,
-    active: opt.value === current,
-    disabled: opt.disabled,
-    onSelect: () => {
-      if (!isLocked && opt.value !== current) {
-        onChange(opt.value)
-      }
+  const selectOptions = useMemo<readonly AdapterSelectOption[]>(
+    () =>
+      (field.options ?? []).map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        description: opt.description,
+        disabled: opt.disabled
+      })),
+    [field.options]
+  )
+
+  const handleFocus = (event: FocusEvent<HTMLDivElement>): void => {
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    if (!focusedRef.current) {
+      focusedRef.current = true
+      onFocus()
     }
-  }))
+  }
+
+  const handleBlur = (event: FocusEvent<HTMLDivElement>): void => {
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    if (focusedRef.current) {
+      focusedRef.current = false
+      onBlur()
+    }
+  }
 
   return (
-    <DropdownMenuAdapter
-      items={menuItems}
-      disabled={isLocked}
-      side="bottom"
-      align="start"
-      sideOffset={4}
-      unstyled={unstyled}
-      ariaLabel={field.label}
-      popupClassName={cx(!unstyled && 'kumi-inspector-select-popup') || undefined}
-      trigger={
-        <button
-          id={controlId}
-          type="button"
-          disabled={isLocked}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-          data-placeholder={!activeOption && !current ? 'true' : undefined}
-          className={cx(!unstyled && 'kumi-inspector-select-trigger') || undefined}
-        >
-          <span className={cx(!unstyled && 'kumi-inspector-select-value') || undefined}>
-            {displayLabel}
-          </span>
-          <ChevronDown
-            size={13}
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-inspector-select-chevron') || undefined}
-          />
-        </button>
-      }
-    />
+    <div
+      className={cx(!unstyled && 'kumi-inspector-select-wrap') || undefined}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+    >
+      <SelectAdapter
+        id={controlId}
+        value={current}
+        options={selectOptions}
+        placeholder={field.placeholder ?? labels.selectPlaceholder}
+        disabled={disabled}
+        readOnly={readOnly}
+        invalid={invalid}
+        ariaLabel={field.label}
+        ariaDescribedBy={describedBy}
+        size="sm"
+        unstyled={unstyled}
+        className={cx(!unstyled && 'kumi-inspector-select') || undefined}
+        popupClassName={cx(!unstyled && 'kumi-inspector-select-popup') || undefined}
+        onValueChange={(nextValue) => {
+          if (!isLocked && nextValue !== current) {
+            onChange(nextValue)
+          }
+        }}
+      />
+    </div>
   )
 }
 
@@ -671,6 +685,7 @@ function TagsControl({
   const tags = readStringArray(value)
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const isComposingRef = useRef(false)
   const isLocked = disabled || readOnly
 
   const commitTokens = (raw: string) => {
@@ -696,6 +711,7 @@ function TagsControl({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isLocked) return
+    if (isComposingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' || event.key === ',') {
       event.preventDefault()
       commitTokens(draft)
@@ -751,6 +767,12 @@ function TagsControl({
           disabled={disabled}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
+          onCompositionStart={() => {
+            isComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            isComposingRef.current = false
+          }}
           onFocus={onFocus}
           onBlur={() => {
             if (draft.trim()) commitTokens(draft)
@@ -758,7 +780,7 @@ function TagsControl({
           }}
           onChange={(event) => {
             const nextVal = event.target.value
-            if (nextVal.includes(',')) {
+            if (!isComposingRef.current && nextVal.includes(',')) {
               const segments = nextVal.split(',')
               const trailing = segments.pop() ?? ''
               commitTokens(segments.join(','))
@@ -776,6 +798,7 @@ function TagsControl({
 }
 
 function KvControl({
+  controlId,
   labelId,
   describedBy,
   field,
@@ -793,16 +816,25 @@ function KvControl({
   const isLocked = disabled || readOnly
   const groupRef = useRef<HTMLDivElement | null>(null)
   const addBtnRef = useRef<HTMLButtonElement | null>(null)
-  const nextRowIdRef = useRef(0)
-  const rowIdsRef = useRef<number[]>([])
+  const [rowMeta, setRowMeta] = useState<{
+    readonly ids: readonly number[]
+    readonly nextId: number
+  }>(() => ({
+    ids: entries.map((_, idx) => idx),
+    nextId: entries.length
+  }))
 
-  // Reconcile stable row IDs with current entries length without mutating existing IDs.
-  while (rowIdsRef.current.length < entries.length) {
-    rowIdsRef.current.push(nextRowIdRef.current)
-    nextRowIdRef.current += 1
-  }
-  if (rowIdsRef.current.length > entries.length) {
-    rowIdsRef.current.length = entries.length
+  // Reconcile stable row IDs with current entries length using pure state (no render-phase ref mutation).
+  let rowIds = rowMeta.ids
+  if (rowIds.length !== entries.length) {
+    let nextId = rowMeta.nextId
+    const reconciled = rowIds.slice(0, entries.length)
+    while (reconciled.length < entries.length) {
+      reconciled.push(nextId)
+      nextId += 1
+    }
+    rowIds = reconciled
+    setRowMeta({ ids: reconciled, nextId })
   }
 
   const updateEntry = (index: number, patch: Partial<InspectorKvEntry>) => {
@@ -811,7 +843,10 @@ function KvControl({
   }
 
   const handleRemove = (index: number) => {
-    rowIdsRef.current.splice(index, 1)
+    setRowMeta((prev) => ({
+      ...prev,
+      ids: prev.ids.filter((_, idx) => idx !== index)
+    }))
     const next = entries.filter((_, idx) => idx !== index)
     onChange(next)
     queueMicrotask(() => {
@@ -828,14 +863,17 @@ function KvControl({
   }
 
   const handleAdd = () => {
-    rowIdsRef.current.push(nextRowIdRef.current)
-    nextRowIdRef.current += 1
+    setRowMeta((prev) => ({
+      ids: [...prev.ids, prev.nextId],
+      nextId: prev.nextId + 1
+    }))
     onChange([...entries, { key: '', value: '' }])
   }
 
   return (
     <div
       ref={groupRef}
+      id={controlId}
       role="group"
       aria-labelledby={labelId}
       aria-describedby={describedBy}
@@ -843,7 +881,7 @@ function KvControl({
     >
       {entries.map((entry, index) => (
         <div
-          key={rowIdsRef.current[index] ?? index}
+          key={rowIds[index] ?? index}
           className={cx(!unstyled && 'kumi-inspector-kv-row') || undefined}
         >
           <input
@@ -905,265 +943,6 @@ function KvControl({
         </button>
       ) : null}
     </div>
-  )
-}
-
-function ReadonlyControl({
-  controlId,
-  labelId,
-  describedBy,
-  field,
-  value,
-  unstyled
-}: FieldControlProps): ReactNode {
-  const formatted = field.formatValue ? field.formatValue(value) : formatReadonlyValue(value)
-  return (
-    <span
-      id={controlId}
-      aria-labelledby={labelId}
-      aria-describedby={describedBy}
-      className={cx(!unstyled && 'kumi-inspector-readonly') || undefined}
-    >
-      {formatted}
-    </span>
-  )
-}
-
-const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
-
-function extractTemplateKeys(text: string): readonly string[] {
-  if (!text.includes('{{')) return []
-  const keys: string[] = []
-  const seen = new Set<string>()
-  const regex = new RegExp(TEMPLATE_TOKEN_PATTERN.source, 'g')
-  let match = regex.exec(text)
-  while (match !== null) {
-    const key = match[1]?.trim()
-    if (key && !seen.has(key)) {
-      seen.add(key)
-      keys.push(key)
-    }
-    match = regex.exec(text)
-  }
-  return keys
-}
-
-interface VariablePickerPopoverProps {
-  readonly trigger: ReactElement
-  readonly variables: readonly InspectorVariableOption[]
-  readonly selectedKey?: string
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-  readonly onSelect: (variable: InspectorVariableOption) => void
-  readonly finalFocus?: RefObject<HTMLElement | null>
-  readonly labels: InspectorLabels
-  readonly unstyled: boolean
-  readonly ariaLabel: string
-}
-
-function VariablePickerPopover({
-  trigger,
-  variables,
-  selectedKey,
-  open,
-  onOpenChange,
-  onSelect,
-  finalFocus,
-  labels,
-  unstyled,
-  ariaLabel
-}: VariablePickerPopoverProps): ReactNode {
-  const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  const listboxId = useId()
-
-  const handleOpenChange = (nextOpen: boolean): void => {
-    if (!nextOpen) {
-      setQuery('')
-      setActiveIndex(0)
-    }
-    onOpenChange(nextOpen)
-  }
-
-  useEffect(() => {
-    if (!open) return
-    const frame = window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus()
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [open])
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return variables
-    return variables.filter((item) => {
-      const hay =
-        `${item.group ?? ''} ${item.name} ${item.key} ${item.valueType ?? ''} ${item.description ?? ''}`.toLowerCase()
-      return hay.includes(q)
-    })
-  }, [variables, query])
-
-  const grouped = useMemo(() => {
-    const map = new Map<
-      string,
-      Array<{
-        readonly option: InspectorVariableOption
-        readonly flatIndex: number
-      }>
-    >()
-    filtered.forEach((option, flatIndex) => {
-      const groupName = option.group ?? 'Variables'
-      const bucket = map.get(groupName) ?? []
-      bucket.push({ option, flatIndex })
-      map.set(groupName, bucket)
-    })
-    return Array.from(map.entries())
-  }, [filtered])
-
-  const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : -1
-  const activeOptionId = clampedIndex >= 0 ? `${listboxId}-opt-${clampedIndex}` : undefined
-
-  useEffect(() => {
-    if (!open || clampedIndex < 0) return
-    const activeEl = listRef.current?.querySelector<HTMLElement>('[data-active]')
-    activeEl?.scrollIntoView?.({ block: 'nearest' })
-  }, [open, clampedIndex])
-
-  return (
-    <PopoverAdapter
-      trigger={trigger}
-      open={open}
-      onOpenChange={handleOpenChange}
-      side="bottom"
-      align="start"
-      sideOffset={5}
-      finalFocus={finalFocus}
-      unstyled={unstyled}
-      ariaLabel={ariaLabel}
-      popupClassName={cx(!unstyled && 'kumi-inspector-var-popover') || undefined}
-    >
-      <div className={cx(!unstyled && 'kumi-inspector-var-popover-inner') || undefined}>
-        <div className={cx(!unstyled && 'kumi-inspector-var-search') || undefined}>
-          <Search
-            size={12}
-            aria-hidden="true"
-            className={cx(!unstyled && 'kumi-inspector-var-search-icon') || undefined}
-          />
-          <input
-            ref={searchInputRef}
-            type="text"
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={listboxId}
-            aria-activedescendant={activeOptionId}
-            aria-autocomplete="list"
-            value={query}
-            placeholder={labels.searchVariables}
-            aria-label={labels.searchVariables}
-            className={cx(!unstyled && 'kumi-inspector-var-search-input') || undefined}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setActiveIndex(0)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                if (filtered.length > 0) setActiveIndex((prev) => (prev + 1) % filtered.length)
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault()
-                if (filtered.length > 0) {
-                  setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length)
-                }
-              } else if (event.key === 'Home') {
-                event.preventDefault()
-                setActiveIndex(0)
-              } else if (event.key === 'End') {
-                event.preventDefault()
-                if (filtered.length > 0) setActiveIndex(filtered.length - 1)
-              } else if (event.key === 'Enter') {
-                event.preventDefault()
-                const picked = clampedIndex >= 0 ? filtered[clampedIndex] : undefined
-                if (picked) {
-                  onSelect(picked)
-                  handleOpenChange(false)
-                }
-              } else if (event.key === 'Escape') {
-                event.stopPropagation()
-                if (query) {
-                  setQuery('')
-                  setActiveIndex(0)
-                } else {
-                  handleOpenChange(false)
-                }
-              }
-            }}
-          />
-        </div>
-
-        <div
-          ref={listRef}
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={cx(!unstyled && 'kumi-inspector-var-list') || undefined}
-        >
-          {grouped.length === 0 ? (
-            <div className={cx(!unstyled && 'kumi-inspector-var-empty') || undefined}>
-              {labels.noVariables}
-            </div>
-          ) : (
-            grouped.map(([groupName, items]) => (
-              <div
-                key={groupName}
-                className={cx(!unstyled && 'kumi-inspector-var-group') || undefined}
-              >
-                <div className={cx(!unstyled && 'kumi-inspector-var-group-title') || undefined}>
-                  {groupName}
-                </div>
-                {items.map(({ option, flatIndex }) => {
-                  const isActive = flatIndex === clampedIndex
-                  const isSelected = selectedKey === option.key
-                  return (
-                    <button
-                      key={option.key}
-                      id={`${listboxId}-opt-${flatIndex}`}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={isSelected}
-                      data-active={isActive ? '' : undefined}
-                      data-selected={isSelected ? '' : undefined}
-                      className={cx(!unstyled && 'kumi-inspector-var-item') || undefined}
-                      onMouseEnter={() => setActiveIndex(flatIndex)}
-                      onClick={() => {
-                        onSelect(option)
-                        handleOpenChange(false)
-                      }}
-                    >
-                      <Braces
-                        size={11.5}
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-inspector-var-brace') || undefined}
-                      />
-                      <span className={cx(!unstyled && 'kumi-inspector-var-name') || undefined}>
-                        {option.name}
-                      </span>
-                      {option.valueType ? (
-                        <span className={cx(!unstyled && 'kumi-inspector-var-type') || undefined}>
-                          {option.valueType.toUpperCase()}
-                        </span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </PopoverAdapter>
   )
 }
 
@@ -1454,4 +1233,327 @@ function TemplateControl({
       ) : null}
     </div>
   )
+}
+
+function ReadonlyControl({
+  controlId,
+  labelId,
+  describedBy,
+  field,
+  value,
+  unstyled
+}: FieldControlProps): ReactNode {
+  const formatted = field.formatValue ? field.formatValue(value) : formatReadonlyValue(value)
+  return (
+    <span
+      id={controlId}
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      className={cx(!unstyled && 'kumi-inspector-readonly') || undefined}
+    >
+      {formatted}
+    </span>
+  )
+}
+
+interface VariablePickerPopoverProps {
+  readonly trigger: ReactElement
+  readonly variables: readonly InspectorVariableOption[]
+  readonly selectedKey?: string
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+  readonly onSelect: (variable: InspectorVariableOption) => void
+  readonly finalFocus?: RefObject<HTMLElement | null>
+  readonly labels: InspectorLabels
+  readonly unstyled: boolean
+  readonly ariaLabel: string
+}
+
+function VariablePickerPopover({
+  trigger,
+  variables,
+  selectedKey,
+  open,
+  onOpenChange,
+  onSelect,
+  finalFocus,
+  labels,
+  unstyled,
+  ariaLabel
+}: VariablePickerPopoverProps): ReactNode {
+  const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const isComposingRef = useRef(false)
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const listboxId = sanitizeDomId('kumi-insp-vars', useId())
+
+  const handleOpenChange = (nextOpen: boolean): void => {
+    if (!nextOpen) {
+      setQuery('')
+      setActiveIndex(0)
+    }
+    onOpenChange(nextOpen)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const frame = window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [open])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return variables
+    return variables.filter((item) => {
+      const hay =
+        `${item.group ?? ''} ${item.name} ${item.key} ${item.valueType ?? ''} ${item.description ?? ''}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [variables, query])
+
+  const grouped = useMemo(() => {
+    const map = new Map<
+      string,
+      Array<{
+        readonly option: InspectorVariableOption
+        readonly flatIndex: number
+      }>
+    >()
+    filtered.forEach((option, flatIndex) => {
+      const groupName = option.group ?? labels.variablesGroup
+      const bucket = map.get(groupName) ?? []
+      bucket.push({ option, flatIndex })
+      map.set(groupName, bucket)
+    })
+    return Array.from(map.entries())
+  }, [filtered, labels.variablesGroup])
+
+  const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : -1
+  const activeOptionId = clampedIndex >= 0 ? `${listboxId}-opt-${clampedIndex}` : undefined
+
+  useEffect(() => {
+    if (!open || clampedIndex < 0) return
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[data-active]')
+    activeEl?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, clampedIndex])
+
+  return (
+    <PopoverAdapter
+      trigger={trigger}
+      open={open}
+      onOpenChange={handleOpenChange}
+      side="bottom"
+      align="start"
+      sideOffset={5}
+      finalFocus={finalFocus}
+      unstyled={unstyled}
+      ariaLabel={ariaLabel}
+      popupClassName={cx(!unstyled && 'kumi-inspector-var-popover') || undefined}
+    >
+      <div className={cx(!unstyled && 'kumi-inspector-var-popover-inner') || undefined}>
+        <div className={cx(!unstyled && 'kumi-inspector-var-search') || undefined}>
+          <Search
+            size={12}
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-inspector-var-search-icon') || undefined}
+          />
+          <input
+            ref={searchInputRef}
+            type="text"
+            role="combobox"
+            aria-expanded={open && filtered.length > 0}
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
+            value={query}
+            placeholder={labels.searchVariables}
+            aria-label={labels.searchVariables}
+            className={cx(!unstyled && 'kumi-inspector-var-search-input') || undefined}
+            onCompositionStart={() => {
+              isComposingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false
+            }}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActiveIndex(0)
+            }}
+            onKeyDown={(event) => {
+              if (
+                isComposingRef.current ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229
+              ) {
+                return
+              }
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                if (filtered.length > 0) setActiveIndex((prev) => (prev + 1) % filtered.length)
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                if (filtered.length > 0) {
+                  setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length)
+                }
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                const picked = clampedIndex >= 0 ? filtered[clampedIndex] : undefined
+                if (picked) {
+                  onSelect(picked)
+                  handleOpenChange(false)
+                }
+              } else if (event.key === 'Escape') {
+                event.stopPropagation()
+                if (query) {
+                  setQuery('')
+                  setActiveIndex(0)
+                } else {
+                  handleOpenChange(false)
+                }
+              }
+            }}
+          />
+        </div>
+
+        <div
+          ref={listRef}
+          id={listboxId}
+          role="listbox"
+          aria-label={ariaLabel}
+          className={cx(!unstyled && 'kumi-inspector-var-list') || undefined}
+        >
+          {grouped.length === 0 ? (
+            <div className={cx(!unstyled && 'kumi-inspector-var-empty') || undefined}>
+              {labels.noVariables}
+            </div>
+          ) : (
+            grouped.map(([groupName, items]) => (
+              <div
+                key={groupName}
+                className={cx(!unstyled && 'kumi-inspector-var-group') || undefined}
+              >
+                <div className={cx(!unstyled && 'kumi-inspector-var-group-title') || undefined}>
+                  {groupName}
+                </div>
+                {items.map(({ option, flatIndex }) => {
+                  const isActive = flatIndex === clampedIndex
+                  const isSelected = selectedKey === option.key
+                  return (
+                    <button
+                      key={option.key}
+                      id={`${listboxId}-opt-${flatIndex}`}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={isSelected}
+                      data-active={isActive ? '' : undefined}
+                      data-selected={isSelected ? '' : undefined}
+                      className={cx(!unstyled && 'kumi-inspector-var-item') || undefined}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setActiveIndex(flatIndex)}
+                      onClick={() => {
+                        onSelect(option)
+                        handleOpenChange(false)
+                      }}
+                    >
+                      <Braces
+                        size={11.5}
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-inspector-var-brace') || undefined}
+                      />
+                      <span className={cx(!unstyled && 'kumi-inspector-var-name') || undefined}>
+                        {option.name}
+                      </span>
+                      {option.valueType ? (
+                        <span className={cx(!unstyled && 'kumi-inspector-var-type') || undefined}>
+                          {option.valueType.toUpperCase()}
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </PopoverAdapter>
+  )
+}
+
+const CODE_INDENT = '  '
+
+function applyCodeTabIndent(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  outdent: boolean
+): {
+  readonly nextValue: string
+  readonly nextStart: number
+  readonly nextEnd: number
+} | null {
+  const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1
+  if (!outdent && selectionStart === selectionEnd) {
+    const nextValue = `${value.slice(0, selectionStart)}${CODE_INDENT}${value.slice(selectionEnd)}`
+    const nextCaret = selectionStart + CODE_INDENT.length
+    return { nextValue, nextStart: nextCaret, nextEnd: nextCaret }
+  }
+
+  const block = value.slice(lineStart, selectionEnd)
+  const lines = block.split('\n')
+
+  if (!outdent) {
+    const indented = lines.map((line) => `${CODE_INDENT}${line}`).join('\n')
+    const nextValue = `${value.slice(0, lineStart)}${indented}${value.slice(selectionEnd)}`
+    return {
+      nextValue,
+      nextStart: selectionStart + CODE_INDENT.length,
+      nextEnd: selectionEnd + lines.length * CODE_INDENT.length
+    }
+  }
+
+  let firstRemoved = 0
+  let totalRemoved = 0
+  const outdentedLines = lines.map((line, index) => {
+    let removed = 0
+    if (line.startsWith(CODE_INDENT)) {
+      removed = CODE_INDENT.length
+    } else if (line.startsWith('\t') || line.startsWith(' ')) {
+      removed = 1
+    }
+    if (index === 0) firstRemoved = removed
+    totalRemoved += removed
+    return removed > 0 ? line.slice(removed) : line
+  })
+  if (totalRemoved === 0) return null
+
+  const nextValue = `${value.slice(0, lineStart)}${outdentedLines.join('\n')}${value.slice(selectionEnd)}`
+  return {
+    nextValue,
+    nextStart: Math.max(lineStart, selectionStart - firstRemoved),
+    nextEnd: Math.max(lineStart, selectionEnd - totalRemoved)
+  }
+}
+
+const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
+
+function extractTemplateKeys(text: string): readonly string[] {
+  if (!text.includes('{{')) return []
+  const keys: string[] = []
+  const seen = new Set<string>()
+  const regex = new RegExp(TEMPLATE_TOKEN_PATTERN.source, 'g')
+  let match = regex.exec(text)
+  while (match !== null) {
+    const key = match[1]?.trim()
+    if (key && !seen.has(key)) {
+      seen.add(key)
+      keys.push(key)
+    }
+    match = regex.exec(text)
+  }
+  return keys
 }

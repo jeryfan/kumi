@@ -1,7 +1,7 @@
 // Panel container component: declarative <Panel> and controller-driven leaf panel with portal slots, two-layer loading, and Solo maximize.
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { useCallback, useId, type PointerEvent, type ReactNode } from 'react'
-import { IconButtonAdapter } from '../../adapters/index.js'
+import { IconButtonAdapter, VISUALLY_HIDDEN_STYLE } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type { PanelControllerInternalBridge } from './controller.js'
 import { PanelHeader } from './PanelHeader.js'
@@ -344,6 +344,7 @@ export function ControllerPanelView({
         <div
           role="status"
           aria-live="polite"
+          style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
           className={cx(!unstyled && 'kumi-sr-only') || undefined}
         >
           {isOverlayLoading ? labels.loading : ''}

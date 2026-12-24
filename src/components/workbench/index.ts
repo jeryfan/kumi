@@ -2,8 +2,8 @@
 export { SidebarWorkbench } from './SidebarWorkbench.js'
 export { TabbedWorkbench } from './TabbedWorkbench.js'
 export { WorkbenchCanvas } from './WorkbenchCanvas.js'
-export { WorkbenchRail } from './WorkbenchRail.js'
-export { WorkbenchSidebar } from './WorkbenchSidebar.js'
+export { DEFAULT_WORKBENCH_RAIL_LABELS, WorkbenchRail } from './WorkbenchRail.js'
+export { DEFAULT_WORKBENCH_SIDEBAR_LABELS, WorkbenchSidebar } from './WorkbenchSidebar.js'
 export { WorkbenchTopBar } from './WorkbenchTopBar.js'
 export type {
   SidebarWorkbenchClassNames,
@@ -18,9 +18,11 @@ export type {
   WorkbenchRailClassNames,
   WorkbenchRailFooterItem,
   WorkbenchRailItem,
+  WorkbenchRailLabels,
   WorkbenchRailProps,
   WorkbenchRailSlot,
   WorkbenchSidebarClassNames,
+  WorkbenchSidebarLabels,
   WorkbenchSidebarProps,
   WorkbenchSidebarSlot,
   WorkbenchSurface,

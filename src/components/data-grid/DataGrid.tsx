@@ -18,7 +18,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,10 +31,13 @@ import {
   DirectionAdapter,
   IconButtonAdapter,
   PopoverAdapter,
-  SelectAdapter
+  SelectAdapter,
+  useAdapterDirection,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx } from '../../utils/index.js'
+import { clamp, cx, mergeRefs } from '../../utils/index.js'
 import {
   buildRowOffsets,
   computeVariableVirtualRange,
@@ -85,61 +87,6 @@ interface EditingCellState {
   readonly draft: string
 }
 
-interface ExpandedRowContainerProps {
-  readonly rowId: string
-  readonly ariaRowIndex: number
-  readonly totalColCount: number
-  readonly unstyled: boolean
-  readonly className?: string
-  readonly onHeightMeasure: (rowId: string, height: number) => void
-  readonly children: ReactNode
-}
-
-function ExpandedRowContainer({
-  rowId,
-  ariaRowIndex,
-  totalColCount,
-  unstyled,
-  className,
-  onHeightMeasure,
-  children
-}: ExpandedRowContainerProps): ReactNode {
-  const rowRef = useRef<HTMLDivElement | null>(null)
-
-  useLayoutEffect(() => {
-    const el = rowRef.current
-    if (!el) return
-    const report = (): void => {
-      const next = Math.ceil(el.getBoundingClientRect().height)
-      if (next > 0) onHeightMeasure(rowId, next)
-    }
-    report()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(report)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [rowId, onHeightMeasure])
-
-  return (
-    <div
-      ref={rowRef}
-      role="row"
-      aria-rowindex={ariaRowIndex}
-      data-slot="expanded-row"
-      className={cx(!unstyled && 'kumi-grid-expanded-row', className) || undefined}
-    >
-      <div
-        role="gridcell"
-        aria-colindex={1}
-        aria-colspan={totalColCount}
-        className={cx(!unstyled && 'kumi-grid-expanded-cell') || undefined}
-      >
-        {children}
-      </div>
-    </div>
-  )
-}
-
 export function DataGrid<TRow>({
   rows,
   columns,
@@ -187,6 +134,7 @@ export function DataGrid<TRow>({
   classNames,
   className,
   style,
+  dir,
   ref,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
@@ -194,8 +142,25 @@ export function DataGrid<TRow>({
   ...rest
 }: DataGridProps<TRow>): ReactNode {
   const { dir: providerDir, density: providerDensity } = useKumi()
-  const explicitDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : undefined
-  const effectiveDir = explicitDir ?? providerDir
+  const adapterDir = useAdapterDirection()
+  const explicitDir = dir === 'rtl' || dir === 'ltr' ? dir : undefined
+  const contextDir: 'ltr' | 'rtl' = adapterDir === 'rtl' || providerDir === 'rtl' ? 'rtl' : 'ltr'
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const mergedRootRef = useMemo(() => mergeRefs(rootRef, ref), [ref])
+  const [inheritedDir, setInheritedDir] = useState<'ltr' | 'rtl' | null>(null)
+
+  useIsomorphicLayoutEffect(() => {
+    if (explicitDir !== undefined) {
+      setInheritedDir((prev) => (prev === null ? prev : null))
+      return
+    }
+    const detected = resolveDomDirection(rootRef.current)
+    setInheritedDir((prev) => (prev === detected ? prev : detected))
+  }, [explicitDir, contextDir])
+
+  const effectiveDir: 'ltr' | 'rtl' = explicitDir ?? inheritedDir ?? contextDir
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const searchComposingRef = useRef(false)
   const labels = useMemo<DataGridLabels>(
     () => ({ ...DEFAULT_DATA_GRID_LABELS, ...customLabels }),
     [customLabels]
@@ -347,6 +312,18 @@ export function DataGrid<TRow>({
     setExpandedMeasureVersion((v) => v + 1)
   }, [])
 
+  // Prune cached expanded heights for removed rows so memory stays bounded across dataset updates.
+  useEffect(() => {
+    const heights = expandedHeightsRef.current
+    if (heights.size === 0) return
+    const activeIds = new Set(rawEntries.map((entry) => entry.id))
+    for (const id of heights.keys()) {
+      if (!activeIds.has(id)) {
+        heights.delete(id)
+      }
+    }
+  }, [rawEntries])
+
   const rowOffsets = useMemo(() => {
     void expandedMeasureVersion
     return buildRowOffsets(processedEntries, rowHeight, expandedSet, expandedHeightsRef.current)
@@ -389,7 +366,7 @@ export function DataGrid<TRow>({
   }, [])
 
   // Mount ResizeObserver once so column resizing never tears it down at 60Hz.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     syncScrollMetrics()
     const el = scrollRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -399,7 +376,7 @@ export function DataGrid<TRow>({
   }, [syncScrollMetrics])
 
   // Re-sync scroll edge flags whenever layout dimensions change.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     syncScrollMetrics()
   }, [syncScrollMetrics, totalWidth, processedEntries.length, expandedRowIds.length, density])
 
@@ -408,7 +385,7 @@ export function DataGrid<TRow>({
 
   // Reset scroll to top when search query changes so filtered results are immediately visible.
   const prevSearchRef = useRef(searchQuery)
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (prevSearchRef.current !== searchQuery) {
       prevSearchRef.current = searchQuery
       const el = scrollRef.current
@@ -420,7 +397,7 @@ export function DataGrid<TRow>({
   }, [searchQuery])
 
   // Clamp scrollTop when dataset shrinks while scrolled deep (eliminates blank-screen drift).
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || availableViewportHeight <= 0) return
     const maxScrollTop = Math.max(0, totalBodyHeight - availableViewportHeight)
@@ -442,8 +419,14 @@ export function DataGrid<TRow>({
     [processedEntries, virtualRange.startIndex, virtualRange.endIndex]
   )
 
-  // Compute exact ARIA row counts & offsets accounting for expanded detail rows.
+  // Compute exact ARIA row counts & offsets accounting for loading/empty status rows and expanded detail rows.
   const { totalAriaRowCount, expandedBeforeVisibleStart } = useMemo(() => {
+    if (loading || processedEntries.length === 0) {
+      return {
+        totalAriaRowCount: 2,
+        expandedBeforeVisibleStart: 0
+      }
+    }
     if (!hasExpandColumn || expandedSet.size === 0) {
       return {
         totalAriaRowCount: processedEntries.length + 1,
@@ -465,7 +448,7 @@ export function DataGrid<TRow>({
       totalAriaRowCount: processedEntries.length + totalExpanded + 1,
       expandedBeforeVisibleStart: beforeStart
     }
-  }, [hasExpandColumn, expandedSet, processedEntries, virtualRange.startIndex])
+  }, [loading, hasExpandColumn, expandedSet, processedEntries, virtualRange.startIndex])
 
   const selectedRows = useMemo(() => {
     if (selectedSet.size === 0) return []
@@ -623,7 +606,8 @@ export function DataGrid<TRow>({
       return
     }
     const rawDelta = event.clientX - session.startClientX
-    const dirSign = effectiveDir === 'rtl' ? -1 : 1
+    const dirSign =
+      resolveLiveDirection(event.currentTarget, explicitDir, effectiveDir) === 'rtl' ? -1 : 1
     // Right-pinned columns place the resize handle on their leading edge, so dragging toward start widens them.
     const sideSign = session.pinSide === 'right' ? -1 : 1
     const delta = rawDelta * dirSign * sideSign
@@ -671,7 +655,8 @@ export function DataGrid<TRow>({
     layout: ResolvedColumnLayout<TRow>
   ): void => {
     const step = event.shiftKey ? 48 : 16
-    const dirSign = effectiveDir === 'rtl' ? -1 : 1
+    const dirSign =
+      resolveLiveDirection(event.currentTarget, explicitDir, effectiveDir) === 'rtl' ? -1 : 1
     const sideSign = layout.pinSide === 'right' ? -1 : 1
     const rightDelta = step * dirSign * sideSign
 
@@ -806,7 +791,7 @@ export function DataGrid<TRow>({
     readonly colIndex: number
   } | null>(null)
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pending = pendingFocusRef.current
     if (!pending) return
     const cellEl = scrollRef.current?.querySelector<HTMLElement>(
@@ -860,7 +845,8 @@ export function DataGrid<TRow>({
             nextAbsScroll = Math.max(0, cellEnd - (scrollEl.clientWidth - trailingPinnedWidth))
           }
           if (Math.abs(nextAbsScroll - absScroll) >= 1) {
-            scrollEl.scrollLeft = effectiveDir === 'rtl' ? -nextAbsScroll : nextAbsScroll
+            const liveDir = resolveLiveDirection(scrollEl, explicitDir, effectiveDir)
+            scrollEl.scrollLeft = liveDir === 'rtl' ? -nextAbsScroll : nextAbsScroll
           }
         }
       }
@@ -882,9 +868,51 @@ export function DataGrid<TRow>({
       rowHeight,
       leadingPinnedWidth,
       trailingPinnedWidth,
+      explicitDir,
       effectiveDir
     ]
   )
+
+  // Observe inline SelectAdapter trigger's aria-expanded state so closing the popup via
+  // Escape, re-selecting the same option, or external dismiss always exits cell editing cleanly.
+  useEffect(() => {
+    if (!editingCell || !isSelectEditing || typeof document === 'undefined') return
+    const wrap = editSelectWrapRef.current
+    if (!wrap) return
+    const trigger = wrap.querySelector<HTMLElement>('[role="combobox"], button')
+    if (!trigger) return
+
+    let wasOpen = trigger.getAttribute('aria-expanded') === 'true'
+    const dismissIfClosed = (): void => {
+      const isOpen = trigger.getAttribute('aria-expanded') === 'true'
+      if (isOpen) {
+        wasOpen = true
+        return
+      }
+      if (!wasOpen || editSettledRef.current) return
+      const cellEl = wrap.closest<HTMLElement>('[data-row-index][data-col-index]')
+      const rowIdx = cellEl ? Number(cellEl.getAttribute('data-row-index')) : Number.NaN
+      const colIdx = cellEl ? Number(cellEl.getAttribute('data-col-index')) : Number.NaN
+      const active = document.activeElement
+      const shouldRestoreFocus =
+        !active ||
+        active === document.body ||
+        wrap.contains(active) ||
+        Boolean(active.closest('.kumi-select-popup, [role="listbox"]'))
+      cancelCellEdit()
+      if (shouldRestoreFocus && Number.isInteger(rowIdx) && Number.isInteger(colIdx)) {
+        focusGridCell(rowIdx, colIdx)
+      }
+    }
+
+    if (typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(dismissIfClosed)
+    observer.observe(trigger, {
+      attributes: true,
+      attributeFilter: ['aria-expanded']
+    })
+    return () => observer.disconnect()
+  }, [editingCell?.rowId, editingCell?.columnId, isSelectEditing, cancelCellEdit, focusGridCell])
 
   const handleCellKeyDown = (
     event: ReactKeyboardEvent<HTMLDivElement>,
@@ -906,7 +934,8 @@ export function DataGrid<TRow>({
       return
     }
 
-    const stepRight = effectiveDir === 'rtl' ? -1 : 1
+    const liveDir = resolveLiveDirection(event.currentTarget, explicitDir, effectiveDir)
+    const stepRight = liveDir === 'rtl' ? -1 : 1
     const mod = event.metaKey || event.ctrlKey
 
     switch (event.key) {
@@ -1085,8 +1114,8 @@ export function DataGrid<TRow>({
   const content = (
     <div
       {...rest}
-      ref={ref}
-      dir={effectiveDir}
+      ref={mergedRootRef}
+      dir={dir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density}
       data-slot="root"
@@ -1110,6 +1139,7 @@ export function DataGrid<TRow>({
                 aria-hidden="true"
               />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 aria-label={labels.searchLabel}
@@ -1119,13 +1149,37 @@ export function DataGrid<TRow>({
                   cx(!unstyled && 'kumi-grid-search-input', classNames?.searchInput) || undefined
                 }
                 onChange={(event) => setSearchQuery(event.target.value)}
+                onCompositionStart={() => {
+                  searchComposingRef.current = true
+                }}
+                onCompositionEnd={() => {
+                  searchComposingRef.current = false
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.nativeEvent.isComposing ||
+                    searchComposingRef.current ||
+                    event.keyCode === 229
+                  ) {
+                    return
+                  }
+                  if (event.key === 'Escape' && searchQuery.length > 0) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    setSearchQuery('')
+                    searchInputRef.current?.focus()
+                  }
+                }}
               />
               {searchQuery.length > 0 ? (
                 <button
                   type="button"
                   aria-label={labels.clearSearch}
                   className={cx(!unstyled && 'kumi-grid-search-clear') || undefined}
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => {
+                    setSearchQuery('')
+                    searchInputRef.current?.focus()
+                  }}
                 >
                   <X size={12} aria-hidden="true" />
                 </button>
@@ -1246,8 +1300,11 @@ export function DataGrid<TRow>({
                       ) : null}
                     </button>
                   ) : (
-                    <span className={cx(!unstyled && 'kumi-sr-only') || undefined}>
-                      {labels.selectAll}
+                    <span
+                      style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
+                      className={cx(!unstyled && 'kumi-sr-only') || undefined}
+                    >
+                      {labels.selectionColumn}
                     </span>
                   )}
                 </div>
@@ -1268,7 +1325,10 @@ export function DataGrid<TRow>({
                     undefined
                   }
                 >
-                  <span className={cx(!unstyled && 'kumi-sr-only') || undefined}>
+                  <span
+                    style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
+                    className={cx(!unstyled && 'kumi-sr-only') || undefined}
+                  >
                     {labels.expandRow}
                   </span>
                 </div>
@@ -1468,7 +1528,10 @@ export function DataGrid<TRow>({
                         <button
                           type="button"
                           className={cx(!unstyled && 'kumi-grid-empty-action') || undefined}
-                          onClick={() => setSearchQuery('')}
+                          onClick={() => {
+                            setSearchQuery('')
+                            searchInputRef.current?.focus()
+                          }}
                         >
                           {labels.clearSearch}
                         </button>
@@ -1685,7 +1748,7 @@ export function DataGrid<TRow>({
                                     }
                                     onClick={(event) => event.stopPropagation()}
                                     onDoubleClick={(event) => event.stopPropagation()}
-                                    onKeyDown={(event) => {
+                                    onKeyDownCapture={(event) => {
                                       if (event.key === 'Escape') {
                                         event.preventDefault()
                                         event.stopPropagation()
@@ -1863,9 +1926,81 @@ export function DataGrid<TRow>({
     </div>
   )
 
-  return explicitDir ? (
-    <DirectionAdapter direction={explicitDir}>{content}</DirectionAdapter>
-  ) : (
-    content
+  return <DirectionAdapter direction={effectiveDir}>{content}</DirectionAdapter>
+}
+
+interface ExpandedRowContainerProps {
+  readonly rowId: string
+  readonly ariaRowIndex: number
+  readonly totalColCount: number
+  readonly unstyled: boolean
+  readonly className?: string
+  readonly onHeightMeasure: (rowId: string, height: number) => void
+  readonly children: ReactNode
+}
+
+function ExpandedRowContainer({
+  rowId,
+  ariaRowIndex,
+  totalColCount,
+  unstyled,
+  className,
+  onHeightMeasure,
+  children
+}: ExpandedRowContainerProps): ReactNode {
+  const rowRef = useRef<HTMLDivElement | null>(null)
+
+  useIsomorphicLayoutEffect(() => {
+    const el = rowRef.current
+    if (!el) return
+    const report = (): void => {
+      const next = Math.ceil(el.getBoundingClientRect().height)
+      if (next > 0) onHeightMeasure(rowId, next)
+    }
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [rowId, onHeightMeasure])
+
+  return (
+    <div
+      ref={rowRef}
+      role="row"
+      aria-rowindex={ariaRowIndex}
+      data-slot="expanded-row"
+      className={cx(!unstyled && 'kumi-grid-expanded-row', className) || undefined}
+    >
+      <div
+        role="gridcell"
+        aria-colindex={1}
+        aria-colspan={totalColCount}
+        className={cx(!unstyled && 'kumi-grid-expanded-cell') || undefined}
+      >
+        {children}
+      </div>
+    </div>
   )
+}
+
+function resolveDomDirection(el: HTMLElement | null): 'ltr' | 'rtl' | null {
+  if (!el) return null
+  if (typeof getComputedStyle === 'function') {
+    const computed = getComputedStyle(el).direction
+    if (computed === 'rtl') return 'rtl'
+  }
+  const closestDir = el.closest('[dir]')?.getAttribute('dir')?.toLowerCase()
+  if (closestDir === 'rtl') return 'rtl'
+  if (closestDir === 'ltr') return 'ltr'
+  return null
+}
+
+function resolveLiveDirection(
+  el: HTMLElement | null,
+  explicitDir: 'ltr' | 'rtl' | undefined,
+  fallbackDir: 'ltr' | 'rtl'
+): 'ltr' | 'rtl' {
+  if (explicitDir !== undefined) return explicitDir
+  return resolveDomDirection(el) ?? fallbackDir
 }

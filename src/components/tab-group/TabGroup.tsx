@@ -9,6 +9,8 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
+import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import { TabBar } from './TabBar.js'
 import { TabViewport } from './TabViewport.js'
@@ -40,6 +42,7 @@ export interface TabGroupComponent {
 }
 
 const EMPTY_CLASS_NAMES: TabGroupClassNames = {}
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 
 function isControllerProps<TParams>(
   props: TabGroupProps<TParams>
@@ -62,7 +65,9 @@ function findInitialActiveId<TParams>(
 function useEdgeTriggeredOnEmpty(tabCount: number, onEmpty: (() => void) | undefined): void {
   const prevCountRef = useRef<number>(tabCount)
   const onEmptyRef = useRef(onEmpty)
-  onEmptyRef.current = onEmpty
+  useIsomorphicLayoutEffect(() => {
+    onEmptyRef.current = onEmpty
+  }, [onEmpty])
 
   useEffect(() => {
     const prev = prevCountRef.current
@@ -73,6 +78,29 @@ function useEdgeTriggeredOnEmpty(tabCount: number, onEmpty: (() => void) | undef
   }, [tabCount])
 }
 
+function useMountedPanelIds(
+  initialActiveId: string | null,
+  hasBuiltInViewport: boolean
+): {
+  readonly mountedPanelIds: ReadonlySet<string>
+  readonly syncMountedPanelIds: (ids: readonly string[]) => void
+} {
+  const [mountedPanelIds, setMountedPanelIds] = useState<ReadonlySet<string>>(() =>
+    hasBuiltInViewport && initialActiveId ? new Set([initialActiveId]) : EMPTY_STRING_SET
+  )
+
+  const syncMountedPanelIds = useCallback((ids: readonly string[]) => {
+    setMountedPanelIds((prev) => {
+      if (prev.size === ids.length && ids.every((id) => prev.has(id))) {
+        return prev
+      }
+      return ids.length === 0 ? EMPTY_STRING_SET : new Set(ids)
+    })
+  }, [])
+
+  return { mountedPanelIds, syncMountedPanelIds }
+}
+
 interface ControllerBridgeOptions {
   readonly controller: TabControllerHandle
   readonly allowCloseLast?: boolean
@@ -80,6 +108,7 @@ interface ControllerBridgeOptions {
   readonly labels?: Partial<TabGroupLabels>
   readonly unstyled?: boolean
   readonly classNames?: TabGroupClassNames
+  readonly hasBuiltInViewport?: boolean
 }
 
 function useControllerContextValue({
@@ -88,7 +117,8 @@ function useControllerContextValue({
   onEmpty,
   labels: labelOverrides,
   unstyled = false,
-  classNames = EMPTY_CLASS_NAMES
+  classNames = EMPTY_CLASS_NAMES,
+  hasBuiltInViewport = false
 }: ControllerBridgeOptions): InternalTabGroupContextValue {
   const baseId = useId()
   const snapshot = useSyncExternalStore(
@@ -98,6 +128,10 @@ function useControllerContextValue({
   )
 
   useEdgeTriggeredOnEmpty(snapshot.tabs.length, onEmpty)
+  const { mountedPanelIds, syncMountedPanelIds } = useMountedPanelIds(
+    snapshot.activeId,
+    hasBuiltInViewport
+  )
 
   const resolvedLabels = useMemo(() => resolveTabGroupLabels(labelOverrides), [labelOverrides])
   const internals = getTabControllerInternals(controller)
@@ -157,6 +191,8 @@ function useControllerContextValue({
         controller.undoClose()
       },
       reorder: (fromIndex, toIndex) => controller.reorder(fromIndex, toIndex),
+      mountedPanelIds,
+      syncMountedPanelIds,
       getRegistryMenuItems: internals
         ? (tab) => {
             const type = tab.type ?? 'default'
@@ -194,7 +230,18 @@ function useControllerContextValue({
           }
         : undefined
     }),
-    [baseId, snapshot, resolvedLabels, unstyled, classNames, allowCloseLast, controller, internals]
+    [
+      baseId,
+      snapshot,
+      resolvedLabels,
+      unstyled,
+      classNames,
+      allowCloseLast,
+      controller,
+      internals,
+      mountedPanelIds,
+      syncMountedPanelIds
+    ]
   )
 }
 
@@ -261,13 +308,15 @@ function TabGroupControllerView({
   ref,
   ...rest
 }: TabGroupControllerProps): ReactNode {
+  const { density } = useKumi()
   const ctxValue = useControllerContextValue({
     controller,
     allowCloseLast,
     onEmpty,
     labels,
     unstyled,
-    classNames
+    classNames,
+    hasBuiltInViewport: true
   })
 
   return (
@@ -276,6 +325,7 @@ function TabGroupControllerView({
         {...rest}
         ref={ref}
         data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-orientation={orientation}
         style={style}
@@ -376,12 +426,16 @@ function TabGroupDeclarativeView<TParams = unknown>({
   ...rest
 }: TabGroupDeclarativeProps<TParams>): ReactNode {
   const baseId = useId()
+  const { density } = useKumi()
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string | null>(() =>
     findInitialActiveId(items, defaultActiveId)
   )
+  const [explicitNullActive, setExplicitNullActive] = useState<boolean>(defaultActiveId === null)
   const pendingClosesRef = useRef<Map<string, Promise<boolean>>>(new Map())
   const itemsRef = useRef(items)
-  itemsRef.current = items
+  useIsomorphicLayoutEffect(() => {
+    itemsRef.current = items
+  }, [items])
 
   useEdgeTriggeredOnEmpty(items.length, onEmpty)
 
@@ -395,11 +449,13 @@ function TabGroupDeclarativeView<TParams = unknown>({
     ) {
       return uncontrolledActiveId
     }
-    if (defaultActiveId === null && uncontrolledActiveId === null) {
+    if (uncontrolledActiveId === null && explicitNullActive) {
       return null
     }
     return items.find((item) => !item.disabled)?.id ?? null
-  }, [controlledActiveId, uncontrolledActiveId, items, defaultActiveId])
+  }, [controlledActiveId, uncontrolledActiveId, explicitNullActive, items])
+
+  const { mountedPanelIds, syncMountedPanelIds } = useMountedPanelIds(effectiveActiveId, true)
 
   const resolvedLabels = useMemo(() => resolveTabGroupLabels(labels), [labels])
 
@@ -411,6 +467,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
       }
       if (controlledActiveId === undefined) {
         setUncontrolledActiveId(nextId)
+        setExplicitNullActive(nextId === null)
       }
       onActiveChange?.(nextId)
     },
@@ -582,7 +639,9 @@ function TabGroupDeclarativeView<TParams = unknown>({
       reopenClosed: () => {
         onReopenClosed?.()
       },
-      reorder: () => undefined
+      reorder: () => undefined,
+      mountedPanelIds,
+      syncMountedPanelIds
     }),
     [
       baseId,
@@ -603,7 +662,9 @@ function TabGroupDeclarativeView<TParams = unknown>({
       closeSingle,
       closeOthers,
       closeToRight,
-      closeAll
+      closeAll,
+      mountedPanelIds,
+      syncMountedPanelIds
     ]
   )
 
@@ -691,6 +752,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
         {...rest}
         ref={ref}
         data-kumi-scope={unstyled ? undefined : ''}
+        data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-orientation={orientation}
         style={style}

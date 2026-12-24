@@ -2,13 +2,44 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
-  [data-theme='dark'],
-  .dark {
+  .kumi-workbench,
+  .kumi-workbench-topbar,
+  .kumi-workbench-rail,
+  .kumi-workbench-sidebar {
+    --_kumi-workbench-chrome-default: var(--kumi-surface-subtle);
+  }
+
+  :is([data-theme='dark'], .dark)
+    :is(.kumi-workbench, .kumi-workbench-topbar, .kumi-workbench-rail, .kumi-workbench-sidebar),
+  :is(.kumi-workbench, .kumi-workbench-topbar, .kumi-workbench-rail, .kumi-workbench-sidebar):is(
+    [data-theme='dark'],
+    .dark
+  ) {
     --_kumi-workbench-chrome-default: var(--kumi-bg);
   }
 
-  [data-theme='light'] {
+  :is([data-theme='dark'], .dark)
+    [data-theme='light']
+    :is(.kumi-workbench, .kumi-workbench-topbar, .kumi-workbench-rail, .kumi-workbench-sidebar),
+  :is([data-theme='dark'], .dark)
+    :is(
+      .kumi-workbench,
+      .kumi-workbench-topbar,
+      .kumi-workbench-rail,
+      .kumi-workbench-sidebar
+    )[data-theme='light'] {
     --_kumi-workbench-chrome-default: var(--kumi-surface-subtle);
+  }
+
+  [data-theme='light']
+    :is([data-theme='dark'], .dark)
+    :is(.kumi-workbench, .kumi-workbench-topbar, .kumi-workbench-rail, .kumi-workbench-sidebar),
+  [data-theme='light']
+    :is(.kumi-workbench, .kumi-workbench-topbar, .kumi-workbench-rail, .kumi-workbench-sidebar):is(
+      [data-theme='dark'],
+      .dark
+    ) {
+    --_kumi-workbench-chrome-default: var(--kumi-bg);
   }
 
   /* Root shell container */
@@ -21,6 +52,7 @@
 
     display: flex;
     flex-direction: column;
+    isolation: isolate;
     width: 100%;
     height: 100%;
     min-width: 0;
@@ -519,17 +551,24 @@
     overflow: hidden;
   }
 
-  /* Flush blend for embedded TabViewport / PanelGroup / FileViewer inside WorkbenchCanvas */
+  /* Flush blend for embedded shell containers inside WorkbenchCanvas */
   .kumi-workbench-canvas-body > .kumi-tab-viewport {
     background-color: transparent;
   }
 
   .kumi-workbench-canvas-body > .kumi-tab-viewport,
   .kumi-workbench-canvas-body > .kumi-tab-group,
-  .kumi-workbench-canvas-body > .kumi-panel-group,
-  .kumi-workbench-canvas-body .kumi-viewer {
+  .kumi-workbench-canvas-body > .kumi-panel-group {
     border: 0;
     border-radius: 0;
+  }
+
+  /* High-contrast focus fallback where box-shadow rings are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-workbench-sidebar-resize:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

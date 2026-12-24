@@ -1,5 +1,5 @@
 // Unit tests for PropertyInspector (@jeryfan/kumi/inspector).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -300,8 +300,8 @@ describe('PropertyInspector', () => {
 
     const label = screen.getByText('Timeout')
     fireEvent.pointerDown(label, { button: 0, clientX: 100, pointerId: 1 })
-    fireEvent.pointerMove(window, { clientX: 105 })
-    fireEvent.pointerMove(window, { clientX: 113 })
+    fireEvent.pointerMove(window, { clientX: 105, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 113, pointerId: 1 })
     expect(onFieldFocus).toHaveBeenCalledWith('timeoutMs')
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ timeoutMs: 4200 }),
@@ -313,7 +313,7 @@ describe('PropertyInspector', () => {
     expect(onFieldBlur).toHaveBeenCalledWith('timeoutMs')
   })
 
-  it('handles select dropdown, slider, comma-separated tags, and stable middle-row KV removal', () => {
+  it('handles select dropdown, slider, comma-separated tags, and stable middle-row KV removal', async () => {
     const handleChange = vi.fn()
     render(
       <KumiProvider>
@@ -349,13 +349,18 @@ describe('PropertyInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove entry 2' }))
     expect(screen.getByLabelText('Headers key 2')).toBe(thirdRowInput)
 
-    // Select via DropdownMenuAdapter
-    fireEvent.click(screen.getByLabelText('Model'))
-    fireEvent.click(screen.getByText('Gemini 2.5 Pro'))
-    expect(handleChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ model: 'gemini-2.5-pro' }),
-      expect.objectContaining({ key: 'model', value: 'gemini-2.5-pro' })
-    )
+    // Select via SelectAdapter
+    fireEvent.click(screen.getByRole('combobox', { name: 'Model' }))
+    const geminiOption = await screen.findByRole('option', { name: /Gemini 2\.5 Pro/ })
+    fireEvent.pointerDown(geminiOption)
+    fireEvent.pointerUp(geminiOption)
+    fireEvent.click(geminiOption)
+    await waitFor(() => {
+      expect(handleChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'gemini-2.5-pro' }),
+        expect.objectContaining({ key: 'model', value: 'gemini-2.5-pro' })
+      )
+    })
   })
 
   it('invokes onFieldFocus/onFieldBlur cleanly, supports color swatch click, and fires blur on unmount', () => {
@@ -579,5 +584,277 @@ describe('PropertyInspector', () => {
     codeArea.setSelectionRange(0, codeArea.value.length)
     fireEvent.keyDown(codeArea, { key: 'Tab', shiftKey: true })
     expect(codeArea.value).toBe('  line1\nline2')
+  })
+
+  it('resets fields with special characters (quotes/backslashes) in field.key without throwing DOMException', () => {
+    const specialKey = 'foo"bar\\baz'
+    const onChange = vi.fn()
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'special',
+            title: 'Special',
+            fields: [
+              {
+                key: specialKey,
+                label: 'Quoted Key',
+                kind: 'text',
+                defaultValue: 'initial'
+              }
+            ]
+          }
+        ]}
+        onChange={onChange}
+      />
+    )
+
+    const input = screen.getByLabelText('Quoted Key')
+    fireEvent.change(input, { target: { value: 'edited' } })
+    expect(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reset Quoted Key to default' }))
+    }).not.toThrow()
+    expect(input).toHaveProperty('value', 'initial')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('restores focus cleanly on Reset in unstyled mode for both direct controls and KV groups via data-slot fallback', () => {
+    render(
+      <PropertyInspector
+        unstyled
+        sections={[
+          {
+            id: 'headless',
+            title: 'Headless',
+            fields: [
+              {
+                key: 'title',
+                label: 'Title',
+                kind: 'text',
+                defaultValue: 'Alpha'
+              },
+              {
+                key: 'env',
+                label: 'Env',
+                kind: 'kv',
+                defaultValue: [{ key: 'NODE_ENV', value: 'prod' }]
+              }
+            ]
+          }
+        ]}
+      />
+    )
+
+    const titleInput = screen.getByLabelText('Title')
+    fireEvent.change(titleInput, { target: { value: 'Beta' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Title to default' }))
+    expect(titleInput).toHaveProperty('value', 'Alpha')
+    expect(document.activeElement).toBe(titleInput)
+
+    // KV container is non-focusable -> exercises [data-slot="field"] + [data-slot="field-control"] fallback without .kumi-* classes
+    const envKeyInput = screen.getByLabelText('Env key 1')
+    fireEvent.change(envKeyInput, { target: { value: 'CUSTOM' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Env to default' }))
+    expect(screen.getByLabelText('Env key 1')).toHaveProperty('value', 'NODE_ENV')
+    expect(document.activeElement).toBe(screen.getByLabelText('Env key 1'))
+  })
+
+  it('fires onFieldFocus and onFieldBlur cleanly for boolean (SwitchAdapter) and select (SelectAdapter) fields', () => {
+    const onFieldFocus = vi.fn()
+    const onFieldBlur = vi.fn()
+    render(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        onFieldFocus={onFieldFocus}
+        onFieldBlur={onFieldBlur}
+      />
+    )
+
+    const switchEl = screen.getByRole('switch', { name: 'Stream output' })
+    fireEvent.focus(switchEl)
+    expect(onFieldFocus).toHaveBeenCalledWith('stream')
+    fireEvent.blur(switchEl)
+    expect(onFieldBlur).toHaveBeenCalledWith('stream')
+
+    const selectEl = screen.getByRole('combobox', { name: 'Model' })
+    fireEvent.focus(selectEl)
+    expect(onFieldFocus).toHaveBeenCalledWith('model')
+    fireEvent.blur(selectEl)
+    expect(onFieldBlur).toHaveBeenCalledWith('model')
+  })
+
+  it('guards number-label scrub against mismatched pointerId and cancels cleanly when buttons === 0', () => {
+    const onChange = vi.fn()
+    const onFieldFocus = vi.fn()
+    const onFieldBlur = vi.fn()
+    render(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        defaultCollapsedSections={[]}
+        onChange={onChange}
+        onFieldFocus={onFieldFocus}
+        onFieldBlur={onFieldBlur}
+      />
+    )
+
+    const label = screen.getByText('Timeout')
+    fireEvent.pointerDown(label, { button: 0, buttons: 1, clientX: 100, pointerId: 1 })
+    // Second pointer with different pointerId must be ignored
+    fireEvent.pointerMove(window, { clientX: 200, pointerId: 2, buttons: 1 })
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Active pointer begins scrubbing
+    fireEvent.pointerMove(window, { clientX: 105, pointerId: 1, buttons: 1 })
+    fireEvent.pointerMove(window, { clientX: 113, pointerId: 1, buttons: 1 })
+    expect(onFieldFocus).toHaveBeenCalledWith('timeoutMs')
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeoutMs: 4200 }),
+      expect.objectContaining({ key: 'timeoutMs', value: 4200 })
+    )
+
+    // Releasing mouse button outside window (buttons === 0) cancels scrub and closes focus transaction
+    fireEvent.pointerMove(window, { clientX: 140, pointerId: 1, buttons: 0 })
+    expect(onFieldBlur).toHaveBeenCalledWith('timeoutMs')
+    const callsAfterRelease = onChange.mock.calls.length
+    fireEvent.pointerMove(window, { clientX: 180, pointerId: 1, buttons: 1 })
+    expect(onChange.mock.calls.length).toBe(callsAfterRelease)
+  })
+
+  it('propagates standalone dir="rtl" via DirectionAdapter to portaled SelectAdapter and VariablePickerPopover', async () => {
+    render(
+      <PropertyInspector
+        dir="rtl"
+        sections={[
+          {
+            id: 'rtl-sec',
+            title: 'RTL',
+            fields: [
+              {
+                key: 'model',
+                label: 'Model',
+                kind: 'select',
+                defaultValue: 'a',
+                options: [
+                  { value: 'a', label: 'Alpha' },
+                  { value: 'b', label: 'Beta' }
+                ]
+              }
+            ]
+          }
+        ]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Model' }))
+    const betaOpt = await screen.findByRole('option', { name: /Beta/ })
+    expect(betaOpt.closest('[dir="rtl"]')).toBeTruthy()
+  })
+
+  it('guards TagsControl and VariablePickerPopover during CJK IME composition', () => {
+    const onChange = vi.fn()
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'ime',
+            title: 'IME',
+            fields: [
+              {
+                key: 'tags',
+                label: 'Tags',
+                kind: 'tags',
+                defaultValue: ['existing']
+              },
+              {
+                key: 'varField',
+                label: 'Binding',
+                kind: 'variable',
+                defaultValue: '',
+                variables: [{ key: 'node.out', name: 'out' }]
+              }
+            ]
+          }
+        ]}
+        onChange={onChange}
+      />
+    )
+
+    // TagsControl ignores Enter and comma while IME composing
+    const tagsInput = screen.getByLabelText('Tags')
+    fireEvent.compositionStart(tagsInput)
+    fireEvent.change(tagsInput, { target: { value: '日本語,' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(tagsInput)
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ tags: ['existing', '日本語'] }),
+      expect.objectContaining({ key: 'tags' })
+    )
+
+    onChange.mockClear()
+
+    // VariablePickerPopover ignores Enter while IME composing
+    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
+    const search = screen.getByRole('combobox', { name: 'Search variables…' })
+    fireEvent.compositionStart(search)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(search)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ varField: 'node.out' }),
+      expect.objectContaining({ key: 'varField', value: 'node.out' })
+    )
+  })
+
+  it('does not hijack Home/End in VariablePickerPopover search input and supports custom labels.variablesGroup', () => {
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'vars',
+            title: 'Vars',
+            fields: [
+              {
+                key: 'binding',
+                label: 'Binding',
+                kind: 'variable',
+                defaultValue: '',
+                variables: [
+                  { key: 'a', name: 'alpha' },
+                  { key: 'b', name: 'beta' }
+                ]
+              }
+            ]
+          }
+        ]}
+        labels={{ variablesGroup: 'Inputs' }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
+    expect(screen.getByText('Inputs')).toBeTruthy()
+    expect(screen.queryByText('Variables')).toBeNull()
+
+    const search = screen.getByRole('combobox', { name: 'Search variables…' })
+    const homeEvt = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })
+    search.dispatchEvent(homeEvt)
+    expect(homeEvt.defaultPrevented).toBe(false)
+
+    const endEvt = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
+    search.dispatchEvent(endEvt)
+    expect(endEvt.defaultPrevented).toBe(false)
+  })
+
+  it('preserves React 19 ref cleanup callback via mergeRefs', () => {
+    const cleanupSpy = vi.fn()
+    const refCallback = vi.fn(() => cleanupSpy)
+    const { unmount } = render(<PropertyInspector ref={refCallback} sections={SAMPLE_SECTIONS} />)
+
+    expect(refCallback).toHaveBeenCalledTimes(1)
+    expect(cleanupSpy).not.toHaveBeenCalled()
+    unmount()
+    expect(cleanupSpy).toHaveBeenCalledTimes(1)
   })
 })

@@ -112,15 +112,19 @@ export interface ChatThreadLabels {
   readonly mentionsHeading: string
   readonly channelsHeading: string
   readonly noSuggestions: string
+  readonly escapeKey: string
   readonly mentionTrigger: string
   readonly channelTrigger: string
   readonly unreadDivider: string
   readonly pinned: string
   readonly edited: string
+  readonly messageActions: string
   readonly quickReact: (emoji: string) => string
   readonly addReaction: string
   readonly emojiPickerLabel: string
   readonly emojiSearchPlaceholder: string
+  readonly noMatchingEmojis: string
+  readonly emojiName: (emoji: string, defaultName: string) => string
   readonly replyInThread: string
   readonly moreActions: string
   readonly pin: string
@@ -158,15 +162,19 @@ export const DEFAULT_CHAT_THREAD_LABELS: ChatThreadLabels = {
   mentionsHeading: 'People',
   channelsHeading: 'Channels',
   noSuggestions: 'No matching suggestions',
+  escapeKey: 'Esc',
   mentionTrigger: 'Mention someone',
   channelTrigger: 'Reference a channel',
   unreadDivider: 'New',
   pinned: 'Pinned',
   edited: '(edited)',
+  messageActions: 'Message actions',
   quickReact: (emoji) => `React with ${emoji}`,
   addReaction: 'Add reaction',
   emojiPickerLabel: 'Pick an emoji',
   emojiSearchPlaceholder: 'Search emoji…',
+  noMatchingEmojis: 'No matching emojis',
+  emojiName: (_emoji, defaultName) => defaultName,
   replyInThread: 'Reply in thread',
   moreActions: 'More actions',
   pin: 'Pin message',

@@ -1,10 +1,10 @@
+'use client'
 // IME-safe auto-growing chat composer with @mention and #channel autocomplete, file attach, and drag-drop for @jeryfan/kumi/chat-thread (L2 shell domain).
 import { ArrowUp, AtSign, FileText, Hash, Paperclip, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,15 +14,22 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, PortalAdapter, TooltipAdapter } from '../../adapters/index.js'
+import {
+  DirectionAdapter,
+  IconButtonAdapter,
+  PortalAdapter,
+  TooltipAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   DEFAULT_CHAT_THREAD_LABELS,
   type ChatComposerProps,
   type ChatMentionCandidate,
   type ChatMessageAttachment
 } from './types.js'
+import { sanitizeImageUrl } from './urlSafety.js'
 
 const EMPTY_CANDIDATES: readonly ChatMentionCandidate[] = []
 const EMPTY_ATTACHMENTS: readonly ChatMessageAttachment[] = []
@@ -81,10 +88,12 @@ export function ChatComposer({
   ...rest
 }: ChatComposerProps): ReactNode {
   const { dir, density } = useKumi()
+  const explicitDir = rest.dir === 'ltr' || rest.dir === 'rtl' ? rest.dir : undefined
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const resolvedMaxHeight =
     maxHeight ?? (variant === 'comments' ? DEFAULT_COMMENTS_MAX_HEIGHT : DEFAULT_CHANNEL_MAX_HEIGHT)
-  const listboxId = useId()
+  const rawListboxId = useId()
+  const listboxId = sanitizeDomId('kumi-chat-suggestions', rawListboxId)
   const labels = useMemo(() => ({ ...DEFAULT_CHAT_THREAD_LABELS, ...customLabels }), [customLabels])
 
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue)
@@ -101,17 +110,7 @@ export function ChatComposer({
   const isComposingRef = useRef(false)
   const focusFrameRef = useRef<number | null>(null)
 
-  const setRootRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      rootElRef.current = node
-      if (typeof ref === 'function') {
-        ref(node)
-      } else if (ref && 'current' in ref) {
-        ref.current = node
-      }
-    },
-    [ref]
-  )
+  const setRootRef = useMemo(() => mergeRefs<HTMLDivElement>(rootElRef, ref), [ref])
 
   const value = controlledValue !== undefined ? controlledValue : uncontrolledValue
 
@@ -162,7 +161,7 @@ export function ChatComposer({
     }
   }, [resolvedMaxHeight, variant])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     syncTextareaHeight()
   }, [value, syncTextareaHeight])
 
@@ -514,7 +513,7 @@ export function ChatComposer({
     }
   }, [])
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!suggestionsOpen) {
       setAnchorRect(null)
       return
@@ -547,7 +546,7 @@ export function ChatComposer({
       }
     : undefined
 
-  return (
+  const composerNode = (
     <div
       {...rest}
       ref={setRootRef}
@@ -580,6 +579,7 @@ export function ChatComposer({
           <div
             ref={suggestionsRef}
             dir={resolvedDir}
+            data-kumi-density={unstyled ? undefined : density}
             data-slot="chat-composer-suggestions"
             data-kind={validTrigger?.kind}
             data-placement={anchorRect?.placement ?? 'top'}
@@ -594,7 +594,9 @@ export function ChatComposer({
               <span>
                 {validTrigger?.kind === 'channel' ? labels.channelsHeading : labels.mentionsHeading}
               </span>
-              <kbd className={cx(!unstyled && 'kumi-chat-suggestions-kbd') || undefined}>Esc</kbd>
+              <kbd className={cx(!unstyled && 'kumi-chat-suggestions-kbd') || undefined}>
+                {labels.escapeKey}
+              </kbd>
             </div>
             {candidates.length === 0 ? (
               <div
@@ -615,6 +617,7 @@ export function ChatComposer({
               >
                 {candidates.map((candidate, idx) => {
                   const isActive = idx === clampedActiveIndex
+                  const safeAvatarUrl = sanitizeImageUrl(candidate.avatarUrl)
                   return (
                     <button
                       key={candidate.id}
@@ -633,7 +636,15 @@ export function ChatComposer({
                         aria-hidden="true"
                       >
                         {candidate.icon ??
-                          (validTrigger?.kind === 'channel' ? (
+                          (safeAvatarUrl ? (
+                            <img
+                              src={safeAvatarUrl}
+                              alt={candidate.label}
+                              className={
+                                cx(!unstyled && 'kumi-chat-suggestion-avatar') || undefined
+                              }
+                            />
+                          ) : validTrigger?.kind === 'channel' ? (
                             <Hash size={13} />
                           ) : candidate.initials ? (
                             <span
@@ -763,6 +774,7 @@ export function ChatComposer({
                 type="file"
                 accept={accept}
                 multiple={multiple}
+                hidden
                 tabIndex={-1}
                 aria-hidden="true"
                 className={cx(!unstyled && 'kumi-chat-composer-file-input') || undefined}
@@ -841,6 +853,12 @@ export function ChatComposer({
         </div>
       ) : null}
     </div>
+  )
+
+  return explicitDir ? (
+    <DirectionAdapter direction={explicitDir}>{composerNode}</DirectionAdapter>
+  ) : (
+    composerNode
   )
 }
 

@@ -97,6 +97,7 @@ export interface CommandPaletteProps extends Omit<
   readonly filter?: boolean
   readonly closeOnSelect?: boolean
   readonly onSelectItem?: (item: CommandItem) => void
+  readonly onSelectError?: (error: unknown, item: CommandItem) => void
   readonly renderPreview?: (activeItem: CommandItem | null) => ReactNode
   readonly footer?: ReactNode | boolean
   readonly emptyState?: ReactNode

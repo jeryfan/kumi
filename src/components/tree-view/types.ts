@@ -85,6 +85,7 @@ export interface TreeViewLabels {
   readonly loadingChildren: string
   readonly emptyTitle: string
   readonly noMatchesTitle: string
+  readonly nodeActions: (label: string) => string
 }
 
 export const DEFAULT_TREE_VIEW_LABELS: TreeViewLabels = {
@@ -99,7 +100,8 @@ export const DEFAULT_TREE_VIEW_LABELS: TreeViewLabels = {
   createPlaceholder: 'New item…',
   loadingChildren: 'Loading…',
   emptyTitle: 'No items',
-  noMatchesTitle: 'No matching items'
+  noMatchesTitle: 'No matching items',
+  nodeActions: (label) => `${label} actions`
 }
 
 export interface TreeViewProps<TData = unknown> extends Omit<

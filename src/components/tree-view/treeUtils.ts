@@ -174,24 +174,53 @@ export function splitHighlightSegments(label: string, query: string): readonly H
   if (trimmed.length === 0) return [{ text: label, matched: false }]
   const lowerLabel = label.toLowerCase()
   const lowerQuery = trimmed.toLowerCase()
-  const segments: HighlightSegment[] = []
-  let cursor = 0
-  let hit = lowerLabel.indexOf(lowerQuery, cursor)
+  let hit = lowerLabel.indexOf(lowerQuery, 0)
   if (hit < 0) return [{ text: label, matched: false }]
 
-  while (hit >= 0) {
-    if (hit > cursor) {
-      segments.push({ text: label.slice(cursor, hit), matched: false })
+  // Map each UTF-16 index in lowerLabel back to its originating code-point range in label
+  // so length-changing case folds (e.g. U+0130 'İ' -> 'i\u0307') never shift highlight slices.
+  const origStart: number[] = []
+  const origEnd: number[] = []
+  for (let i = 0; i < label.length;) {
+    const cp = label.codePointAt(i)
+    const step = cp !== undefined && cp > 0xffff ? 2 : 1
+    const loweredLen = label.slice(i, i + step).toLowerCase().length
+    for (let k = 0; k < loweredLen; k += 1) {
+      origStart.push(i)
+      origEnd.push(i + step)
     }
-    segments.push({
-      text: label.slice(hit, hit + lowerQuery.length),
-      matched: true
-    })
-    cursor = hit + lowerQuery.length
-    hit = lowerLabel.indexOf(lowerQuery, cursor)
+    i += step
   }
-  if (cursor < label.length) {
-    segments.push({ text: label.slice(cursor), matched: false })
+
+  if (origStart.length !== lowerLabel.length) {
+    return [{ text: label, matched: false }]
+  }
+
+  const segments: HighlightSegment[] = []
+  let origCursor = 0
+  let lowerCursor = 0
+
+  while (hit >= 0) {
+    const matchStart = origStart[hit] ?? origCursor
+    const matchEnd = origEnd[hit + lowerQuery.length - 1] ?? matchStart
+    const clampedStart = Math.max(origCursor, matchStart)
+
+    if (clampedStart > origCursor) {
+      segments.push({ text: label.slice(origCursor, clampedStart), matched: false })
+    }
+    if (matchEnd > clampedStart) {
+      segments.push({ text: label.slice(clampedStart, matchEnd), matched: true })
+    }
+    origCursor = Math.max(origCursor, matchEnd)
+    lowerCursor = hit + lowerQuery.length
+    while (lowerCursor < origStart.length && (origStart[lowerCursor] ?? origCursor) < origCursor) {
+      lowerCursor += 1
+    }
+    hit = lowerLabel.indexOf(lowerQuery, lowerCursor)
+  }
+
+  if (origCursor < label.length) {
+    segments.push({ text: label.slice(origCursor), matched: false })
   }
   return segments
 }
