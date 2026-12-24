@@ -148,6 +148,12 @@ export const settingsRoute = createRoute({
   )
 })
 
+export const appearanceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/appearance',
+  component: () => <Navigate to="/settings" replace />
+})
+
 const routeTree = rootRoute.addChildren([
   taskViewRoute,
   ideRoute,
@@ -156,7 +162,8 @@ const routeTree = rootRoute.addChildren([
   agentRoute,
   teamChatRoute,
   docsRoute,
-  settingsRoute
+  settingsRoute,
+  appearanceRoute
 ])
 
 const hashHistory = createHashHistory()

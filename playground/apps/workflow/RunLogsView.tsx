@@ -25,7 +25,6 @@ import {
   Laptop,
   Loader2,
   Maximize2,
-  Play,
   RefreshCw,
   Server,
   X
@@ -46,7 +45,7 @@ export interface RunLogsViewProps {
   readonly onRefresh: () => void
   readonly onRerunFromStep: (step: WorkflowRunStep, run: WorkflowRunRecord) => void
   readonly onFocusNodeInCanvas: (nodeId: string) => void
-  readonly onRunNow: () => void
+  readonly onRunNow?: () => void
 }
 
 const LOG_FACETS: readonly FilterFacet[] = [
@@ -250,8 +249,7 @@ export function RunLogsView({
   isSignedIn,
   onRefresh,
   onRerunFromStep,
-  onFocusNodeInCanvas,
-  onRunNow
+  onFocusNodeInCanvas
 }: RunLogsViewProps): ReactNode {
   const [rules, setRules] = useState<readonly FilterRule[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -504,27 +502,17 @@ export function RunLogsView({
             density="compact"
             labels={{ searchPlaceholder: 'Search runs, steps, errors…' }}
             trailingSlot={
-              <div className="flex items-center gap-1.5">
-                {isSignedIn ? (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={onRefresh}
-                    className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover disabled:opacity-50"
-                  >
-                    <RefreshCw size={11.5} className={loading ? 'animate-spin' : undefined} />
-                    <span>Refresh</span>
-                  </button>
-                ) : null}
+              isSignedIn ? (
                 <button
                   type="button"
-                  onClick={onRunNow}
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-md bg-kumi-accent px-2.5 text-[11px] font-semibold text-kumi-accent-fg hover:opacity-90"
+                  disabled={loading}
+                  onClick={onRefresh}
+                  className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover disabled:opacity-50"
                 >
-                  <Play size={10.5} fill="currentColor" />
-                  <span>New Test Run</span>
+                  <RefreshCw size={11.5} className={loading ? 'animate-spin' : undefined} />
+                  <span>Refresh</span>
                 </button>
-              </div>
+              ) : undefined
             }
           />
         </div>
@@ -550,10 +538,10 @@ export function RunLogsView({
             defaultDensity="compact"
             striped
             labels={{
-              emptyTitle: 'No workflow runs recorded yet',
+              emptyTitle: 'No workflow runs yet',
               emptyDescription: isSignedIn
-                ? 'Execute a Test Run to stream live traces and persist logs to Cloud.'
-                : 'Execute a Test Run to capture live step traces for this workflow.'
+                ? 'Run a Test Run to stream live traces and persist logs to Cloud.'
+                : 'Run a Test Run to inspect live step traces.'
             }}
             className="h-full border-0"
           />

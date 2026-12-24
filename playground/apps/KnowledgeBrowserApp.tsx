@@ -2211,7 +2211,7 @@ export function KnowledgeBrowserApp(): ReactNode {
           <button
             type="button"
             onClick={() => handleCreatePage({ focusTitle: true })}
-            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg shadow-2xs transition-opacity hover:opacity-90"
+            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-kumi-md border border-transparent bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg shadow-2xs transition-colors hover:opacity-90 dark:border-kumi-border-strong dark:bg-kumi-surface-subtle dark:text-kumi-fg dark:hover:border-kumi-ring/50 dark:hover:bg-kumi-surface-hover"
           >
             <Plus size={13} />
             <span>New Page</span>
@@ -3054,7 +3054,7 @@ export function KnowledgeBrowserApp(): ReactNode {
             /* Active Page View: Compact Metadata Header + Reading-First MarkdownEditor */
             <div className="flex h-full min-h-0 flex-col bg-kumi-surface">
               {/* Compact Calm Metadata Header */}
-              <div className="flex flex-shrink-0 flex-col gap-2 border-b border-kumi-border bg-kumi-surface px-5 py-2.5">
+              <div className="flex flex-shrink-0 flex-col gap-2 bg-kumi-surface px-5 pt-2.5 pb-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {/* Single calm metadata row: Space, Updated info, Inline Tags */}
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">

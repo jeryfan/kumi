@@ -786,7 +786,7 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
           <span className="text-kumi-fg-muted">→</span>
           <span className="font-semibold uppercase tracking-wide text-kumi-fg-muted">Output</span>
           <VarPill varKey={node.data.outputVariable} />
-          <span className="ms-auto rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[9.5px] text-kumi-fg-muted">
+          <span className="ms-auto rounded border border-kumi-border bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-kumi-fg/80">
             item · index
           </span>
         </div>

@@ -546,6 +546,7 @@ export function IdeStudioApp(): ReactNode {
   const [consoleEntries, setConsoleEntries] = useState<readonly LogEntry[]>([])
   const [isRunning, setIsRunning] = useState(false)
   const [lastRunStatus, setLastRunStatus] = useState<IdeConsoleRunStatus>('idle')
+  const [lastRunTargetLabel, setLastRunTargetLabel] = useState<string | null>(null)
   const [lastDurationMs, setLastDurationMs] = useState<number | null>(null)
   const [runDiagnosticsByFile, setRunDiagnosticsByFile] = useState<
     Readonly<Record<string, readonly CodeEditorDiagnostic[]>>
@@ -1768,6 +1769,7 @@ export function IdeStudioApp(): ReactNode {
       if (!file) return
 
       setConsoleOpen(true)
+      setLastRunTargetLabel(file.path)
       const ext = getFileExtension(file.name)
       if (ext === 'html') {
         openOrToggleLivePreview(file.path === 'index.html' ? 'app' : 'active-html', true)
@@ -3069,6 +3071,7 @@ export function IdeStudioApp(): ReactNode {
                 </button>
               </div>
 
+              <span className="hidden h-4 w-px bg-kumi-border lg:inline-block" aria-hidden="true" />
               <button
                 type="button"
                 disabled={!snapshot.canUndo}
@@ -3089,6 +3092,7 @@ export function IdeStudioApp(): ReactNode {
               >
                 <Redo2 size={13} />
               </button>
+              <span className="hidden h-4 w-px bg-kumi-border md:inline-block" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => controller.equalize()}
@@ -3107,6 +3111,7 @@ export function IdeStudioApp(): ReactNode {
               >
                 <RotateCcw size={13} />
               </button>
+              <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
               <button
                 type="button"
                 aria-pressed={consoleOpen}
@@ -3464,7 +3469,7 @@ export function IdeStudioApp(): ReactNode {
               open={consoleOpen}
               entries={consoleEntries}
               isRunning={isRunning}
-              activeTargetLabel={activeFile?.path ?? 'beacon-web'}
+              activeTargetLabel={lastRunTargetLabel ?? activeFile?.path ?? 'beacon-web'}
               lastRunStatus={lastRunStatus}
               lastDurationMs={lastDurationMs}
               onRunActive={() => {

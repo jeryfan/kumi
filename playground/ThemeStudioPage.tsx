@@ -13,42 +13,53 @@ import { useState, type ReactNode } from 'react'
 import { isValidHexColor, useStudioSettings, type PlaygroundThemeMode } from './studioSettings.js'
 
 const CUSTOM_COLOR_SWATCHES = [
-  { label: 'Steel Slate', hex: '#4b718a' },
-  { label: 'Indigo', hex: '#4f46e5' },
-  { label: 'Emerald', hex: '#0d9488' },
-  { label: 'Sage', hex: '#4f6d58' },
-  { label: 'Plum', hex: '#7c5295' },
-  { label: 'Terracotta', hex: '#b45309' },
-  { label: 'Rosewood', hex: '#be123c' },
-  { label: 'Ocean', hex: '#0284c7' }
+  { label: 'Steel Slate', hex: '#4b718a', darkHex: '#7ba3be' },
+  { label: 'Indigo', hex: '#4f46e5', darkHex: '#818cf8' },
+  { label: 'Emerald', hex: '#0d9488', darkHex: '#2dd4bf' },
+  { label: 'Sage', hex: '#4f6d58', darkHex: '#86b595' },
+  { label: 'Plum', hex: '#7c5295', darkHex: '#c09cd6' },
+  { label: 'Terracotta', hex: '#b45309', darkHex: '#f59e0b' },
+  { label: 'Rosewood', hex: '#be123c', darkHex: '#fb7185' },
+  { label: 'Ocean', hex: '#0284c7', darkHex: '#38bdf8' }
 ] as const
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/55 focus-visible:ring-offset-1 focus-visible:ring-offset-kumi-surface'
 
 function SettingToggleRow({
   title,
   checked,
+  compact,
   onChange
 }: {
   readonly title: string
   readonly checked: boolean
+  readonly compact: boolean
   readonly onChange: (next: boolean) => void
 }): ReactNode {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
+    <div
+      className={`flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface ${
+        compact ? 'px-3 py-2' : 'px-4 py-3'
+      }`}
+    >
       <div className="min-w-0 text-xs font-semibold text-kumi-fg">{title}</div>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${
+        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${FOCUS_RING} ${
           checked
             ? 'border-kumi-ring bg-kumi-ring'
             : 'border-kumi-border-strong bg-kumi-surface-subtle'
         }`}
       >
         <span
-          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
-            checked ? 'translate-x-4 rtl:-translate-x-4' : 'translate-x-0.5 rtl:-translate-x-0.5'
+          className={`inline-block h-3.5 w-3.5 rounded-full shadow-sm transition-transform ${
+            checked
+              ? 'bg-kumi-accent-fg translate-x-4 rtl:-translate-x-4'
+              : 'bg-white translate-x-0.5 rtl:-translate-x-0.5'
           }`}
         />
       </button>
@@ -60,11 +71,13 @@ function PresetCard({
   preset,
   resolvedTheme,
   selected,
+  compact,
   onSelect
 }: {
   readonly preset: KumiThemePreset
   readonly resolvedTheme: 'light' | 'dark'
   readonly selected: boolean
+  readonly compact: boolean
   readonly onSelect: () => void
 }): ReactNode {
   const modeTokens = resolvedTheme === 'dark' ? preset.dark : preset.light
@@ -79,15 +92,15 @@ function PresetCard({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`group flex flex-col overflow-hidden rounded-kumi-lg border text-start transition-all ${
+      className={`group flex flex-col overflow-hidden rounded-kumi-lg border text-start transition-all ${FOCUS_RING} ${
         selected
-          ? 'border-kumi-ring/60 bg-kumi-ring/[0.06] shadow-kumi-sm'
+          ? 'border-kumi-ring/70 bg-kumi-ring/[0.08] shadow-kumi-sm'
           : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong hover:shadow-kumi-sm'
       }`}
     >
       {/* Atmospheric Tender Silk Gradient Banner + Mini Window Preview */}
       <div
-        className="relative flex h-24 w-full flex-col justify-between p-2.5"
+        className={`relative flex w-full flex-col justify-between p-2.5 ${compact ? 'h-20' : 'h-24'}`}
         style={{ backgroundImage: preset.backdrop[resolvedTheme] }}
       >
         <div className="flex items-center justify-between">
@@ -101,7 +114,7 @@ function PresetCard({
             ))}
           </div>
           {selected ? (
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-kumi-ring text-white shadow-xs">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-kumi-ring text-kumi-accent-fg shadow-xs">
               <Check size={11} strokeWidth={2.5} />
             </span>
           ) : null}
@@ -109,7 +122,7 @@ function PresetCard({
 
         {/* Mini floating desktop canvas preview */}
         <div
-          className="flex h-11 w-full flex-col justify-center gap-1.5 rounded-[7px] px-2.5 py-2 shadow-xs"
+          className="flex h-10 w-full flex-col justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 shadow-xs"
           style={{
             backgroundColor: previewSurface,
             border: `1px solid ${previewBorder}`
@@ -130,7 +143,9 @@ function PresetCard({
       </div>
 
       {/* Preset Title */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+      <div
+        className={`flex items-center justify-between gap-2 px-3 ${compact ? 'py-1.5' : 'py-2.5'}`}
+      >
         <span className="text-xs font-semibold tracking-[-0.01em] text-kumi-fg">{preset.name}</span>
         {selected ? <span className="text-[10px] font-semibold text-kumi-ring">Active</span> : null}
       </div>
@@ -141,6 +156,7 @@ function PresetCard({
 export function ThemeStudioPage(): ReactNode {
   const { settings, resolvedTheme, updateSettings } = useStudioSettings()
   const [hexDraft, setHexDraft] = useState<string | null>(null)
+  const isCompact = settings.density === 'compact'
 
   const activePreset = getThemePreset(settings.themePreset)
   const activePresetRing =
@@ -169,11 +185,18 @@ export function ThemeStudioPage(): ReactNode {
     { id: 'hover', label: 'Hover Only' }
   ]
 
+  const segmentBtnClass = (active: boolean): string =>
+    `h-6 rounded-kumi-sm px-2.5 text-[11.5px] font-medium transition-colors ${FOCUS_RING} ${
+      active
+        ? 'border border-kumi-ring/65 bg-kumi-surface text-kumi-fg shadow-kumi-sm dark:bg-kumi-ring/18 dark:text-kumi-fg'
+        : 'border border-transparent text-kumi-fg-muted hover:text-kumi-fg'
+    }`
+
   return (
     <div className="h-full overflow-y-auto bg-kumi-surface text-kumi-fg">
-      <div className="mx-auto max-w-5xl space-y-7 px-6 py-7">
+      <div className={`mx-auto max-w-5xl px-6 ${isCompact ? 'space-y-4 py-4' : 'space-y-7 py-7'}`}>
         {/* Section 1: Polarity */}
-        <section className="space-y-3">
+        <section className={isCompact ? 'space-y-2' : 'space-y-3'}>
           <h2 className="text-sm font-semibold text-kumi-fg">Polarity</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {polarityOptions.map((opt) => {
@@ -182,10 +205,13 @@ export function ThemeStudioPage(): ReactNode {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => updateSettings({ themeMode: opt.id })}
-                  className={`flex items-center justify-between gap-3 rounded-kumi-lg border p-3.5 text-start transition-all ${
+                  className={`flex items-center justify-between gap-3 rounded-kumi-lg border text-start transition-all ${FOCUS_RING} ${
+                    isCompact ? 'p-2.5' : 'p-3.5'
+                  } ${
                     active
-                      ? 'border-kumi-ring/55 bg-kumi-ring/[0.06] shadow-kumi-sm'
+                      ? 'border-kumi-ring/65 bg-kumi-ring/[0.08] shadow-kumi-sm'
                       : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong hover:bg-kumi-surface-hover/50'
                   }`}
                 >
@@ -193,7 +219,7 @@ export function ThemeStudioPage(): ReactNode {
                     <span
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-kumi-md ${
                         active
-                          ? 'bg-kumi-ring/15 text-kumi-ring'
+                          ? 'bg-kumi-ring/18 text-kumi-ring'
                           : 'bg-kumi-surface-subtle text-kumi-fg-muted'
                       }`}
                     >
@@ -202,7 +228,7 @@ export function ThemeStudioPage(): ReactNode {
                     <span className="text-xs font-semibold text-kumi-fg">{opt.label}</span>
                   </div>
                   {active ? (
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-kumi-ring text-white">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-kumi-ring text-kumi-accent-fg">
                       <Check size={11} strokeWidth={2.5} />
                     </span>
                   ) : null}
@@ -213,18 +239,21 @@ export function ThemeStudioPage(): ReactNode {
         </section>
 
         {/* Section 2: All 8 Curated Palettes */}
-        <section className="space-y-3">
+        <section className={isCompact ? 'space-y-2' : 'space-y-3'}>
           <h2 className="text-sm font-semibold text-kumi-fg">
             Palettes ({KUMI_THEME_PRESET_IDS.length})
           </h2>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 ${isCompact ? 'gap-2.5' : 'gap-3.5'}`}
+          >
             {KUMI_THEME_PRESET_IDS.map((presetId) => (
               <PresetCard
                 key={presetId}
                 preset={KUMI_THEME_PRESETS[presetId]}
                 resolvedTheme={resolvedTheme}
                 selected={settings.themePreset === presetId}
+                compact={isCompact}
                 onSelect={() => {
                   setHexDraft(null)
                   updateSettings({ themePreset: presetId, customAccentColor: null })
@@ -234,7 +263,9 @@ export function ThemeStudioPage(): ReactNode {
           </div>
 
           {/* Custom Accent & Focus Color Picker */}
-          <div className="rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
+          <div
+            className={`rounded-kumi-lg border border-kumi-border bg-kumi-surface ${isCompact ? 'p-3' : 'p-4'}`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-ring/12 text-kumi-ring">
@@ -273,7 +304,7 @@ export function ThemeStudioPage(): ReactNode {
                   }}
                   onBlur={() => setHexDraft(null)}
                   placeholder="#4b718a"
-                  className="h-8 w-[92px] rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 font-mono text-xs text-kumi-fg outline-none transition-colors focus:border-kumi-ring"
+                  className="h-8 w-[92px] rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 font-mono text-xs text-kumi-fg outline-none transition-colors focus:border-kumi-ring focus:ring-2 focus:ring-kumi-ring/20"
                 />
 
                 {settings.customAccentColor ? (
@@ -283,7 +314,7 @@ export function ThemeStudioPage(): ReactNode {
                       setHexDraft(null)
                       updateSettings({ customAccentColor: null })
                     }}
-                    className="inline-flex h-8 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+                    className={`inline-flex h-8 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg ${FOCUS_RING}`}
                   >
                     <RotateCcw size={12} />
                     <span>Use Preset</span>
@@ -294,7 +325,10 @@ export function ThemeStudioPage(): ReactNode {
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-kumi-border/70 pt-3">
               {CUSTOM_COLOR_SWATCHES.map((swatch) => {
-                const isSelected = settings.customAccentColor === swatch.hex
+                const normalizedCurrent = effectivePickerHex.toLowerCase()
+                const isSelected =
+                  normalizedCurrent === swatch.hex.toLowerCase() ||
+                  normalizedCurrent === swatch.darkHex.toLowerCase()
                 return (
                   <button
                     key={swatch.hex}
@@ -306,9 +340,9 @@ export function ThemeStudioPage(): ReactNode {
                       setHexDraft(null)
                       updateSettings({ customAccentColor: swatch.hex })
                     }}
-                    className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium transition-colors ${
+                    className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium transition-colors ${FOCUS_RING} ${
                       isSelected
-                        ? 'border-kumi-ring/65 bg-kumi-ring/10 text-kumi-fg'
+                        ? 'border-kumi-ring/75 bg-kumi-ring/14 text-kumi-fg shadow-2xs'
                         : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
                     }`}
                   >
@@ -317,6 +351,7 @@ export function ThemeStudioPage(): ReactNode {
                       style={{ backgroundColor: swatch.hex }}
                     />
                     <span>{swatch.label}</span>
+                    {isSelected ? <Check size={10.5} className="text-kumi-ring" /> : null}
                   </button>
                 )
               })}
@@ -325,28 +360,30 @@ export function ThemeStudioPage(): ReactNode {
         </section>
 
         {/* Section 3: Chrome Surface */}
-        <section className="space-y-3">
+        <section className={isCompact ? 'space-y-2' : 'space-y-3'}>
           <h2 className="text-sm font-semibold text-kumi-fg">Chrome &amp; Surface</h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <SettingToggleRow
               title="Silk Backdrop"
               checked={settings.silkBackdrop}
+              compact={isCompact}
               onChange={(silkBackdrop) => updateSettings({ silkBackdrop })}
             />
 
-            <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
+            <div
+              className={`flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface ${
+                isCompact ? 'px-3 py-2' : 'px-4 py-3'
+              }`}
+            >
               <div className="text-xs font-semibold text-kumi-fg">Shell Surface</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['framed', 'flat'] as readonly WorkbenchSurface[]).map((mode) => (
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={settings.workbenchSurface === mode}
                     onClick={() => updateSettings({ workbenchSurface: mode })}
-                    className={`h-6 rounded-[5px] px-2.5 text-[11.5px] font-medium capitalize transition-colors ${
-                      settings.workbenchSurface === mode
-                        ? 'border border-kumi-ring/45 bg-kumi-surface text-kumi-fg shadow-kumi-sm'
-                        : 'border border-transparent text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
+                    className={`capitalize ${segmentBtnClass(settings.workbenchSurface === mode)}`}
                   >
                     {mode}
                   </button>
@@ -357,23 +394,24 @@ export function ThemeStudioPage(): ReactNode {
         </section>
 
         {/* Section 4: Density, Direction & Tab Ergonomics */}
-        <section className="space-y-3">
+        <section className={isCompact ? 'space-y-2' : 'space-y-3'}>
           <h2 className="text-sm font-semibold text-kumi-fg">Layout &amp; Interaction</h2>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
+            <div
+              className={`flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface ${
+                isCompact ? 'px-3 py-2' : 'px-4 py-3'
+              }`}
+            >
               <div className="text-xs font-semibold text-kumi-fg">Density</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['comfortable', 'compact'] as readonly KumiDensity[]).map((mode) => (
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={settings.density === mode}
                     onClick={() => updateSettings({ density: mode })}
-                    className={`h-6 rounded-[5px] px-2.5 text-[11.5px] font-medium capitalize transition-colors ${
-                      settings.density === mode
-                        ? 'border border-kumi-ring/45 bg-kumi-surface text-kumi-fg shadow-kumi-sm'
-                        : 'border border-transparent text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
+                    className={`capitalize ${segmentBtnClass(settings.density === mode)}`}
                   >
                     {mode}
                   </button>
@@ -381,19 +419,20 @@ export function ThemeStudioPage(): ReactNode {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface px-4 py-3">
+            <div
+              className={`flex items-center justify-between gap-4 rounded-kumi-lg border border-kumi-border bg-kumi-surface ${
+                isCompact ? 'px-3 py-2' : 'px-4 py-3'
+              }`}
+            >
               <div className="text-xs font-semibold text-kumi-fg">Direction</div>
               <div className="inline-flex flex-shrink-0 items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
                 {(['ltr', 'rtl'] as readonly KumiDirection[]).map((dir) => (
                   <button
                     key={dir}
                     type="button"
+                    aria-pressed={settings.dir === dir}
                     onClick={() => updateSettings({ dir })}
-                    className={`h-6 rounded-[5px] px-3 font-mono text-[11px] font-medium uppercase transition-colors ${
-                      settings.dir === dir
-                        ? 'border border-kumi-ring/45 bg-kumi-surface text-kumi-fg shadow-kumi-sm'
-                        : 'border border-transparent text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
+                    className={`font-mono uppercase ${segmentBtnClass(settings.dir === dir)}`}
                   >
                     {dir}
                   </button>
@@ -402,27 +441,24 @@ export function ThemeStudioPage(): ReactNode {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-kumi-lg border border-kumi-border bg-kumi-surface ${
+              isCompact ? 'px-3 py-2' : 'px-4 py-3'
+            }`}
+          >
             <div className="text-xs font-semibold text-kumi-fg">Tab Close Button</div>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {closePolicyOptions.map((opt) => {
-                const active = settings.tabCloseButtonVisibility === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => updateSettings({ tabCloseButtonVisibility: opt.id })}
-                    className={`flex items-center justify-between rounded-kumi-md border px-3 py-2 text-start transition-colors ${
-                      active
-                        ? 'border-kumi-ring/55 bg-kumi-ring/[0.06] shadow-kumi-sm'
-                        : 'border-kumi-border bg-kumi-surface hover:border-kumi-border-strong'
-                    }`}
-                  >
-                    <span className="text-xs font-semibold text-kumi-fg">{opt.label}</span>
-                    {active ? <Check size={12} className="text-kumi-ring" /> : null}
-                  </button>
-                )
-              })}
+            <div className="inline-flex flex-wrap items-center rounded-kumi-md bg-kumi-surface-subtle p-1">
+              {closePolicyOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={settings.tabCloseButtonVisibility === opt.id}
+                  onClick={() => updateSettings({ tabCloseButtonVisibility: opt.id })}
+                  className={segmentBtnClass(settings.tabCloseButtonVisibility === opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -430,11 +466,13 @@ export function ThemeStudioPage(): ReactNode {
             <SettingToggleRow
               title="Tab Drag Reorder"
               checked={settings.tabEnableDnd}
+              compact={isCompact}
               onChange={(tabEnableDnd) => updateSettings({ tabEnableDnd })}
             />
             <SettingToggleRow
               title="shadcn/ui CSS Bridge"
               checked={settings.shadcnBridge}
+              compact={isCompact}
               onChange={(shadcnBridge) => updateSettings({ shadcnBridge })}
             />
           </div>
