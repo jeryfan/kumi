@@ -1,4 +1,4 @@
-// Built-in Workflow Studio templates, initial environment/conversation variables, and JSON DSL helpers.
+// Authentic Beacon SaaS Workflow Studio presets (Support Triage & RAG, Batch Invoice Processing with Iteration container, Incident Auto-Responder, Webhook Enrichment & Retry Loop).
 import type {
   CanvasEdge,
   CanvasNode,
@@ -8,13 +8,18 @@ import type {
 import { BLOCK_ACCENT_COLORS, buildDynamicOutputs, getBlockIcon } from './nodeRegistry.js'
 import type {
   AggregatorNodeData,
+  AnswerNodeData,
+  AssignerNodeData,
   ClassifierNodeData,
   CodeNodeData,
   EndNodeData,
   HttpNodeData,
   IfElseNodeData,
+  IterationNodeData,
   KnowledgeNodeData,
   LlmNodeData,
+  LoopNodeData,
+  ParameterExtractorNodeData,
   StartNodeData,
   TemplateNodeData
 } from './types.js'
@@ -35,8 +40,8 @@ export const SYSTEM_VARIABLES: readonly WorkflowVariableDefinition[] = [
     name: 'user_id',
     scope: 'sys',
     type: 'string',
-    description: 'Authenticated requester identifier',
-    value: 'usr_kumi_042'
+    description: 'Authenticated Beacon workspace member ID',
+    value: 'usr_beacon_maya'
   },
   {
     key: 'sys.app_env',
@@ -52,7 +57,7 @@ export const SYSTEM_VARIABLES: readonly WorkflowVariableDefinition[] = [
     scope: 'sys',
     type: 'string',
     description: 'Unique identifier of the active workflow execution',
-    value: 'run_live_001'
+    value: 'run_beacon_001'
   }
 ]
 
@@ -61,22 +66,22 @@ export const DEFAULT_ENV_VARS: readonly WorkflowEnvVariable[] = [
     id: 'env-channel',
     name: 'escalation_channel',
     valueType: 'string',
-    value: '#support-tier2',
-    description: 'Target Slack/Pager channel for escalated tickets'
+    value: '#billing-escalations',
+    description: 'Target Slack/Pager channel for escalated Beacon support cases'
   },
   {
     id: 'env-floor',
     name: 'confidence_floor',
     valueType: 'number',
-    value: 0.8,
-    description: 'Minimum retrieval confidence score for auto-answering'
+    value: 0.45,
+    description: 'Minimum retrieval confidence score for automated response'
   },
   {
     id: 'env-api-key',
     name: 'webhook_api_key',
     valueType: 'secret',
-    value: 'km_live_9f8a7c6e4b2d1a0f',
-    description: 'Bearer token used by HTTP escalation webhook'
+    value: 'bc_live_9f8a7c6e4b2d1a0f',
+    description: 'Bearer token used for outbound Beacon incident webhooks'
   }
 ]
 
@@ -86,14 +91,14 @@ export const DEFAULT_CONV_VARS: readonly WorkflowEnvVariable[] = [
     name: 'customer_tier',
     valueType: 'string',
     value: 'enterprise',
-    description: 'Active conversation customer tier persisted across turns'
+    description: 'Customer billing tier persisted across conversation turns'
   },
   {
     id: 'conv-history',
     name: 'resolved_topics',
     valueType: 'array',
-    value: ['portal-isolation', 'theme-bridge'],
-    description: 'Topics already covered in this conversation session'
+    value: ['webhook-idempotency', 'utc-rollups'],
+    description: 'Topics resolved earlier in this customer session'
   }
 ]
 
@@ -108,7 +113,8 @@ export function createSupportTriagePreset(): WorkflowPreset {
             id: 'cond-score',
             variable: 'node-knowledge.confidence',
             operator: 'gte',
-            value: '0.80'
+            value: 'env.confidence_floor',
+            valueMode: 'variable'
           }
         ]
       }
@@ -120,37 +126,34 @@ export function createSupportTriagePreset(): WorkflowPreset {
       {
         id: 'f-query',
         name: 'user_query',
-        label: 'User Query',
+        label: 'Customer Question',
         type: 'paragraph',
         required: true,
-        defaultValue: 'How does Kumi isolate dark-mode portals across nested scopes?'
+        placeholder: 'Ask about Beacon metering, billing, or incident runbooks…',
+        defaultValue:
+          'How does Beacon prevent duplicate Stripe billing when webhook retries arrive during a traffic spike?'
       },
       {
         id: 'f-locale',
         name: 'locale',
-        label: 'Locale',
+        label: 'Response Locale',
         type: 'select',
         required: false,
         defaultValue: 'en',
-        options: ['en', 'zh-CN', 'ja']
-      },
-      {
-        id: 'f-low-conf',
-        name: 'simulate_low_confidence',
-        label: 'Simulate Low Confidence (< 0.80)',
-        type: 'boolean',
-        required: false,
-        defaultValue: false
+        options: ['en', 'es', 'ja']
       }
     ]
   }
 
   const kbData: KnowledgeNodeData = {
     queryVariable: 'node-start.user_query',
-    datasets: ['kumi-architecture-docs', 'component-api-reference'],
-    topK: 5,
-    scoreThreshold: 0.78,
-    rerankEnabled: true
+    datasets: ['engineering', 'billing'],
+    retrievalMode: 'hybrid',
+    topK: 4,
+    scoreThreshold: 0.2,
+    scoreThresholdEnabled: true,
+    rerankEnabled: true,
+    rerankModel: 'beacon-rerank-v2'
   }
 
   const llmData: LlmNodeData = {
@@ -158,12 +161,21 @@ export function createSupportTriagePreset(): WorkflowPreset {
     temperature: 0.2,
     topP: 0.9,
     maxTokens: 1024,
+    temperatureEnabled: true,
+    topPEnabled: true,
+    maxTokensEnabled: true,
+    presencePenalty: 0,
+    presencePenaltyEnabled: false,
+    frequencyPenalty: 0,
+    frequencyPenaltyEnabled: false,
+    stopSequences: [],
+    stopSequencesEnabled: false,
     contextVariable: 'node-knowledge.result',
     messages: [
       {
         id: 'msg-sys',
         role: 'system',
-        text: 'Answer in {{node-start.locale}} for {{conversation.customer_tier}} customer using verified docs:\n{{node-knowledge.result}}'
+        text: 'You are a Beacon Customer Engineering lead. Answer in {{node-start.locale}} for a {{conversation.customer_tier}} customer using verified workspace docs:\n{{node-knowledge.result}}'
       },
       {
         id: 'msg-user',
@@ -171,36 +183,46 @@ export function createSupportTriagePreset(): WorkflowPreset {
         text: '{{node-start.user_query}}'
       }
     ],
+    visionEnabled: false,
+    memoryEnabled: true,
+    memoryWindow: 6,
+    responseFormat: 'text',
     retryEnabled: true,
     maxRetries: 2,
     errorStrategy: 'none',
-    defaultOutputText: 'Fallback technical summary.'
+    defaultOutputText: 'Escalating to Beacon Customer Engineering for verification.'
   }
 
   const httpData: HttpNodeData = {
     method: 'POST',
-    url: 'https://api.kumi.dev/v1/tickets/escalate',
+    url: 'https://httpbin.org/post',
     authType: 'bearer',
     authValue: '{{env.webhook_api_key}}',
-    headers: [{ id: 'h-1', key: 'X-Channel', value: '{{env.escalation_channel}}' }],
+    authHeader: 'X-API-Key',
+    headers: [{ id: 'h-1', key: 'X-Beacon-Channel', value: '{{env.escalation_channel}}' }],
     params: [{ id: 'p-1', key: 'tier', value: '{{conversation.customer_tier}}' }],
     bodyType: 'json',
-    body: '{"query":"{{node-start.user_query}}","confidence":{{node-knowledge.confidence}},"channel":"{{env.escalation_channel}}"}',
-    timeoutMs: 4000,
+    body: '{\n  "query": "{{node-start.user_query}}",\n  "confidence": {{node-knowledge.confidence}},\n  "channel": "{{env.escalation_channel}}"\n}',
+    bodyFields: [],
+    timeoutMs: 6000,
     retryEnabled: true,
     maxRetries: 2,
-    errorStrategy: 'none'
+    errorStrategy: 'default-value',
+    defaultOutputText:
+      'Queued escalation ticket for {{env.escalation_channel}} (fallback handler active).'
   }
 
   const aggData: AggregatorNodeData = {
     variables: ['node-llm.text', 'node-http.body'],
-    outputType: 'string'
+    outputType: 'string',
+    mode: 'first-non-empty'
   }
 
   const endData: EndNodeData = {
     outputs: [
       { id: 'end-1', name: 'final_answer', variable: 'node-agg.output' },
-      { id: 'end-2', name: 'top_source', variable: 'node-knowledge.top_source' }
+      { id: 'end-2', name: 'top_source', variable: 'node-knowledge.top_source' },
+      { id: 'end-3', name: 'confidence', variable: 'node-knowledge.confidence' }
     ]
   }
 
@@ -211,7 +233,7 @@ export function createSupportTriagePreset(): WorkflowPreset {
       title: 'Start',
       subtitle: 'Entry',
       position: { x: 40, y: 170 },
-      width: 244,
+      width: 248,
       collapsible: false,
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.start,
@@ -223,10 +245,10 @@ export function createSupportTriagePreset(): WorkflowPreset {
     {
       id: 'node-knowledge',
       type: 'knowledge',
-      title: 'Knowledge Retrieval',
+      title: 'Beacon Wiki Retrieval',
       subtitle: 'Retrieval',
       position: { x: 356, y: 158 },
-      width: 252,
+      width: 256,
       collapsible: false,
       tone: 'success',
       accentColor: BLOCK_ACCENT_COLORS.knowledge,
@@ -238,11 +260,11 @@ export function createSupportTriagePreset(): WorkflowPreset {
     {
       id: 'node-router',
       type: 'if-else',
-      title: 'IF / ELSE',
+      title: 'Confidence Gate',
       subtitle: 'Logic',
-      description: 'Auto-answer when confidence >= 0.80, otherwise escalate.',
-      position: { x: 682, y: 146 },
-      width: 268,
+      description: 'Auto-answer when confidence >= env.confidence_floor, otherwise escalate.',
+      position: { x: 684, y: 146 },
+      width: 272,
       collapsible: false,
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS['if-else'],
@@ -254,10 +276,10 @@ export function createSupportTriagePreset(): WorkflowPreset {
     {
       id: 'node-llm',
       type: 'llm',
-      title: 'LLM Synthesizer',
+      title: 'Support Synthesizer',
       subtitle: 'Model',
-      position: { x: 1026, y: 36 },
-      width: 266,
+      position: { x: 1032, y: 36 },
+      width: 270,
       resizable: true,
       collapsible: false,
       tone: 'accent',
@@ -270,10 +292,10 @@ export function createSupportTriagePreset(): WorkflowPreset {
     {
       id: 'node-http',
       type: 'http',
-      title: 'Escalate Ticket',
+      title: 'Escalate Webhook',
       subtitle: 'Utilities',
-      position: { x: 1026, y: 274 },
-      width: 266,
+      position: { x: 1032, y: 278 },
+      width: 268,
       collapsible: false,
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.http,
@@ -285,10 +307,10 @@ export function createSupportTriagePreset(): WorkflowPreset {
     {
       id: 'node-agg',
       type: 'aggregator',
-      title: 'Variable Aggregator',
+      title: 'Merge Branch Output',
       subtitle: 'Logic',
-      position: { x: 1368, y: 158 },
-      width: 248,
+      position: { x: 1378, y: 158 },
+      width: 252,
       collapsible: false,
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS.aggregator,
@@ -302,8 +324,8 @@ export function createSupportTriagePreset(): WorkflowPreset {
       type: 'end',
       title: 'End',
       subtitle: 'Output',
-      position: { x: 1688, y: 166 },
-      width: 244,
+      position: { x: 1700, y: 166 },
+      width: 248,
       collapsible: false,
       tone: 'warning',
       accentColor: BLOCK_ACCENT_COLORS.end,
@@ -317,16 +339,16 @@ export function createSupportTriagePreset(): WorkflowPreset {
       type: 'kumi-note',
       variant: 'note',
       noteColor: 'amber',
-      title: 'Interactive Tips',
-      position: { x: 356, y: 344 },
-      width: 252,
+      title: 'Beacon Triage Notes',
+      position: { x: 356, y: 348 },
+      width: 256,
       height: 112,
       resizable: true,
       collapsible: false,
       inputs: [],
       outputs: [],
       data: {
-        text: 'Click any node to configure its rules, prompts, or outputs. Open a second browser tab via Online Users to see live multi-tab collaboration sync.'
+        text: 'Searches real Beacon workspace wiki pages. Lower confidence_floor in ENV or mock node-knowledge.confidence in Variable Inspect to test the HTTP escalation branch.'
       }
     }
   ]
@@ -381,7 +403,7 @@ export function createSupportTriagePreset(): WorkflowPreset {
     id: 'support-triage',
     name: 'Support Triage & RAG',
     description:
-      'Knowledge retrieval + IF/ELSE confidence routing + LLM / HTTP escalation + Aggregator',
+      'Beacon wiki RAG retrieval + variable confidence gate + LLM / Webhook escalation + Aggregator',
     nodes,
     edges,
     envVars: DEFAULT_ENV_VARS,
@@ -389,80 +411,388 @@ export function createSupportTriagePreset(): WorkflowPreset {
   }
 }
 
-export function createClassifierPipelinePreset(): WorkflowPreset {
+export function createBatchInvoicePreset(): WorkflowPreset {
   const startData: StartNodeData = {
     fields: [
       {
-        id: 'f-input',
-        name: 'user_query',
-        label: 'User Request',
+        id: 'f-batch',
+        name: 'invoice_batch',
+        label: 'Account Usage Batch (JSON list)',
         type: 'paragraph',
         required: true,
-        defaultValue: 'Calculate token usage summary for Q4 billing export'
+        defaultValue: '["Acme Cloud:480000:14", "Northstar AI:1250000:28", "Helios Labs:95000:6"]'
+      },
+      {
+        id: 'f-cycle',
+        name: 'billing_cycle',
+        label: 'Billing Cycle',
+        type: 'text',
+        required: true,
+        defaultValue: '2026-12'
       }
     ]
   }
-  const classifierData: ClassifierNodeData = {
-    queryVariable: 'node-start.user_query',
-    model: 'gpt-4.1',
-    classes: [
-      { id: 'cls-code', name: 'Data & Code' },
-      { id: 'cls-docs', name: 'Documentation Q&A' },
-      { id: 'cls-template', name: 'Quick Format' }
-    ]
+
+  const iterData: IterationNodeData = {
+    iteratorVariable: 'node-start.invoice_batch',
+    outputVariable: 'node-iter-tpl.output',
+    parallelMode: false,
+    maxConcurrency: 3,
+    errorHandling: 'terminated'
   }
-  const codeData: CodeNodeData = {
-    language: 'typescript',
-    inputs: [{ id: 'in-1', name: 'query', variable: 'node-start.user_query' }],
-    code: 'export function main({ query }: { query: string }) {\n  return {\n    summary: `Analyzed (${query.length} chars): ${query}`,\n    tokens_est: Math.ceil(query.length / 4)\n  }\n}',
-    outputs: [
-      { id: 'out-1', name: 'summary', type: 'string' },
-      { id: 'out-2', name: 'tokens_est', type: 'number' }
-    ]
-  }
-  const llmData: LlmNodeData = {
-    model: 'gemini-2.5-pro',
-    temperature: 0.3,
-    topP: 0.9,
-    maxTokens: 1024,
-    contextVariable: '',
-    messages: [
-      { id: 'm1', role: 'system', text: 'Provide a concise architecture explanation.' },
-      { id: 'm2', role: 'user', text: '{{node-start.user_query}}' }
+
+  const calcCodeData: CodeNodeData = {
+    language: 'python',
+    inputs: [
+      { id: 'ci-1', name: 'raw_row', variable: 'node-iter.item' },
+      { id: 'ci-2', name: 'idx', variable: 'node-iter.index' }
     ],
-    retryEnabled: false,
-    maxRetries: 1,
+    code: [
+      'def main(raw_row: str = "", idx: int = 0):',
+      '    parts = [p.strip() for p in str(raw_row or "").split(":")]',
+      '    org = parts[0] if len(parts) > 0 and parts[0] else f"Org-{idx + 1}"',
+      '    events = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 100000',
+      '    seats = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 5',
+      '    tiers = [',
+      '        ("Starter", 100000, 49.0, 4.5, 12.0),',
+      '        ("Growth", 500000, 249.0, 3.2, 18.0),',
+      '        ("Enterprise", 2500000, 1190.0, 1.9, 24.0),',
+      '    ]',
+      '    best = None',
+      '    for name, included, base, over10k, seat_fee in tiers:',
+      '        overage_units = max(0, (events - included + 9999) // 10000)',
+      '        total = round(base + seats * seat_fee + overage_units * over10k, 2)',
+      '        if best is None or total < best[1]:',
+      '            best = (name, total)',
+      '    return {',
+      '        "org": org,',
+      '        "tier": best[0],',
+      '        "events": events,',
+      '        "seats": seats,',
+      '        "total_usd": best[1],',
+      '    }'
+    ].join('\n'),
+    outputs: [
+      { id: 'co-1', name: 'org', type: 'string' },
+      { id: 'co-2', name: 'tier', type: 'string' },
+      { id: 'co-3', name: 'events', type: 'number' },
+      { id: 'co-4', name: 'seats', type: 'number' },
+      { id: 'co-5', name: 'total_usd', type: 'number' }
+    ],
     errorStrategy: 'none',
     defaultOutputText: ''
   }
-  const tplData: TemplateNodeData = {
-    inputs: [{ id: 't-1', name: 'query', variable: 'node-start.user_query' }],
-    template: '### Formatted Brief\n- Request: {{query}}\n- Channel: {{env.escalation_channel}}'
+
+  const lineTplData: TemplateNodeData = {
+    inputs: [
+      { id: 'lt-1', name: 'org', variable: 'node-iter-calc.org' },
+      { id: 'lt-2', name: 'tier', variable: 'node-iter-calc.tier' },
+      { id: 'lt-3', name: 'total_usd', variable: 'node-iter-calc.total_usd' },
+      { id: 'lt-4', name: 'events', variable: 'node-iter-calc.events' }
+    ],
+    template: '{{org}} [{{tier}}] — ${{total_usd}} ({{events}} events)'
   }
-  const aggData: AggregatorNodeData = {
-    variables: ['node-code.summary', 'node-llm.text', 'node-template.output'],
-    outputType: 'string'
+
+  const summaryTplData: TemplateNodeData = {
+    inputs: [
+      { id: 'st-1', name: 'cycle', variable: 'node-start.billing_cycle' },
+      { id: 'st-2', name: 'count', variable: 'node-iter.count' },
+      { id: 'st-3', name: 'lines', variable: 'node-iter.output' }
+    ],
+    template:
+      '### Beacon Billing Close — {{cycle}}\nProcessed {{count}} customer invoices:\n{% for row in lines %}- {{row}}\n{% endfor %}'
   }
+
   const endData: EndNodeData = {
     outputs: [
-      { id: 'e-1', name: 'result', variable: 'node-agg.output' },
-      { id: 'e-2', name: 'intent', variable: 'node-classifier.class_name' }
+      { id: 'e-1', name: 'invoice_report', variable: 'node-summary.output' },
+      { id: 'e-2', name: 'processed_count', variable: 'node-iter.count' },
+      { id: 'e-3', name: 'line_items', variable: 'node-iter.output' }
+    ]
+  }
+
+  const nodes: readonly CanvasNode[] = [
+    {
+      id: 'node-start',
+      type: 'start',
+      title: 'Start',
+      subtitle: 'Entry',
+      position: { x: 40, y: 184 },
+      width: 248,
+      collapsible: false,
+      tone: 'accent',
+      accentColor: BLOCK_ACCENT_COLORS.start,
+      icon: getBlockIcon('start'),
+      inputs: [],
+      outputs: buildDynamicOutputs('start', startData),
+      data: startData
+    },
+    {
+      id: 'node-iter',
+      type: 'iteration',
+      variant: 'container',
+      title: 'Iterate Customer Batch',
+      subtitle: 'Flow Control',
+      description: 'Computes optimal Beacon billing tier per customer account.',
+      position: { x: 356, y: 80 },
+      width: 632,
+      height: 310,
+      resizable: true,
+      collapsible: true,
+      tone: 'success',
+      accentColor: BLOCK_ACCENT_COLORS.iteration,
+      icon: getBlockIcon('iteration'),
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: buildDynamicOutputs('iteration', iterData),
+      scopedVariables: [
+        { name: 'item', label: 'Current item', type: 'any', description: 'Raw account usage row' },
+        { name: 'index', label: 'Index', type: 'number', description: 'Zero-based batch index' }
+      ],
+      data: iterData
+    },
+    {
+      id: 'node-iter-calc',
+      type: 'code',
+      parentId: 'node-iter',
+      title: 'Compute Tier & Total',
+      subtitle: 'Transform',
+      position: { x: 388, y: 186 },
+      width: 262,
+      collapsible: false,
+      tone: 'info',
+      accentColor: BLOCK_ACCENT_COLORS.code,
+      icon: getBlockIcon('code'),
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: buildDynamicOutputs('code', calcCodeData),
+      data: calcCodeData
+    },
+    {
+      id: 'node-iter-tpl',
+      type: 'template',
+      parentId: 'node-iter',
+      title: 'Format Invoice Line',
+      subtitle: 'Transform',
+      position: { x: 704, y: 198 },
+      width: 250,
+      collapsible: false,
+      tone: 'info',
+      accentColor: BLOCK_ACCENT_COLORS.template,
+      icon: getBlockIcon('template'),
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: buildDynamicOutputs('template', lineTplData),
+      data: lineTplData
+    },
+    {
+      id: 'node-summary',
+      type: 'template',
+      title: 'Billing Close Summary',
+      subtitle: 'Transform',
+      position: { x: 1066, y: 184 },
+      width: 258,
+      collapsible: false,
+      tone: 'info',
+      accentColor: BLOCK_ACCENT_COLORS.template,
+      icon: getBlockIcon('template'),
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: buildDynamicOutputs('template', summaryTplData),
+      data: summaryTplData
+    },
+    {
+      id: 'node-end',
+      type: 'end',
+      title: 'End',
+      subtitle: 'Output',
+      position: { x: 1396, y: 184 },
+      width: 248,
+      collapsible: false,
+      tone: 'warning',
+      accentColor: BLOCK_ACCENT_COLORS.end,
+      icon: getBlockIcon('end'),
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [],
+      data: endData
+    }
+  ]
+
+  const edges: readonly CanvasEdge[] = [
+    {
+      id: 'e-start-iter',
+      source: 'node-start',
+      sourcePort: 'out',
+      target: 'node-iter',
+      targetPort: 'in'
+    },
+    {
+      id: 'e-calc-tpl',
+      source: 'node-iter-calc',
+      sourcePort: 'out',
+      target: 'node-iter-tpl',
+      targetPort: 'in'
+    },
+    {
+      id: 'e-iter-summary',
+      source: 'node-iter',
+      sourcePort: 'out',
+      target: 'node-summary',
+      targetPort: 'in'
+    },
+    {
+      id: 'e-summary-end',
+      source: 'node-summary',
+      sourcePort: 'out',
+      target: 'node-end',
+      targetPort: 'in'
+    }
+  ]
+
+  return {
+    id: 'batch-invoices',
+    name: 'Batch Invoice Processing',
+    description:
+      'Iteration container sub-graph executing Python metering calculator across customer accounts',
+    nodes,
+    edges,
+    envVars: DEFAULT_ENV_VARS,
+    convVars: DEFAULT_CONV_VARS
+  }
+}
+
+export function createIncidentAutoResponderPreset(): WorkflowPreset {
+  const startData: StartNodeData = {
+    fields: [
+      {
+        id: 'f-alert',
+        name: 'alert_payload',
+        label: 'Alert Message',
+        type: 'paragraph',
+        required: true,
+        defaultValue:
+          'SEV-1 alert: Stripe webhook dead-letter queue depth reached 1840 on billing-reconciler; notify priya@beacon.io immediately.'
+      },
+      {
+        id: 'f-service',
+        name: 'service',
+        label: 'Affected Service',
+        type: 'select',
+        required: true,
+        defaultValue: 'billing-reconciler',
+        options: ['edge-ingest-api', 'utc-rollup-worker', 'billing-reconciler']
+      }
+    ]
+  }
+
+  const extractorData: ParameterExtractorNodeData = {
+    queryVariable: 'node-start.alert_payload',
+    model: 'gpt-4.1-mini',
+    instructions: 'Extract incident severity, numeric DLQ backlog count, and owner email.',
+    parameters: [
+      {
+        id: 'pe-1',
+        name: 'severity',
+        type: 'string',
+        description: 'Severity level (SEV-1, SEV-2, SEV-3)',
+        required: true,
+        options: ['SEV-1', 'SEV-2', 'SEV-3']
+      },
+      {
+        id: 'pe-2',
+        name: 'dlq_depth',
+        type: 'number',
+        description: 'Dead-letter queue message depth',
+        required: false
+      },
+      {
+        id: 'pe-3',
+        name: 'owner_email',
+        type: 'string',
+        description: 'Escalation contact email',
+        required: false
+      }
+    ]
+  }
+
+  const kbData: KnowledgeNodeData = {
+    queryVariable: 'node-start.alert_payload',
+    datasets: ['incidents', 'operations'],
+    retrievalMode: 'hybrid',
+    topK: 3,
+    scoreThreshold: 0.15,
+    scoreThresholdEnabled: true,
+    rerankEnabled: true,
+    rerankModel: 'beacon-rerank-v2'
+  }
+
+  const classifierData: ClassifierNodeData = {
+    queryVariable: 'node-start.alert_payload',
+    model: 'gpt-4.1',
+    temperature: 0.1,
+    topP: 0.85,
+    maxTokens: 256,
+    temperatureEnabled: true,
+    topPEnabled: false,
+    maxTokensEnabled: true,
+    instructions: 'Classify incident into Billing Ledger or Ingest Pipeline mitigation paths.',
+    classes: [
+      {
+        id: 'cls-billing',
+        name: 'Billing & Stripe DLQ',
+        description: 'Stripe webhook backlog, double-billing, invoice sync failures'
+      },
+      {
+        id: 'cls-ingest',
+        name: 'Ingest & Rollup Lag',
+        description: 'Edge API 5xx, UTC rollup delay, high container RSS memory'
+      }
+    ]
+  }
+
+  const assignerData: AssignerNodeData = {
+    items: [
+      {
+        id: 'as-1',
+        targetVariable: 'conversation.resolved_topics',
+        operation: 'append',
+        valueMode: 'variable',
+        valueVariable: 'node-extractor.severity',
+        value: ''
+      }
+    ]
+  }
+
+  const answerData: AnswerNodeData = {
+    answer: [
+      '### Incident Action Plan — {{node-extractor.severity}} ({{node-start.service}})',
+      '- **Classification**: {{node-classifier.class_name}}',
+      '- **Primary Owner**: {{node-extractor.owner_email}}',
+      '- **DLQ Backlog**: {{node-extractor.dlq_depth}}',
+      '- **Runbook Citation**: {{node-kb.top_source}}',
+      '',
+      '#### Recommended Mitigation',
+      '{{node-kb.result}}'
+    ].join('\n')
+  }
+
+  const endData: EndNodeData = {
+    outputs: [
+      { id: 'e-1', name: 'action_plan', variable: 'node-answer.answer' },
+      { id: 'e-2', name: 'severity', variable: 'node-extractor.severity' },
+      { id: 'e-3', name: 'owner_email', variable: 'node-extractor.owner_email' }
     ]
   }
 
   return {
-    id: 'classifier-pipeline',
-    name: 'Intent Classifier & Code',
+    id: 'incident-responder',
+    name: 'Incident Auto-Responder',
     description:
-      '3-way Question Classifier branching into Code Transform, LLM, and Template Transform',
+      'Parameter Extractor + Runbook Retrieval + Intent Classifier + Variable Assigner + Streaming Answer',
     nodes: [
       {
         id: 'node-start',
         type: 'start',
-        title: 'Start',
+        title: 'Alert Trigger',
         subtitle: 'Entry',
-        position: { x: 40, y: 185 },
-        width: 244,
+        position: { x: 40, y: 170 },
+        width: 248,
         collapsible: false,
         tone: 'accent',
         accentColor: BLOCK_ACCENT_COLORS.start,
@@ -472,11 +802,41 @@ export function createClassifierPipelinePreset(): WorkflowPreset {
         data: startData
       },
       {
+        id: 'node-extractor',
+        type: 'parameter-extractor',
+        title: 'Extract Alert Fields',
+        subtitle: 'Understanding',
+        position: { x: 356, y: 162 },
+        width: 260,
+        collapsible: false,
+        tone: 'info',
+        accentColor: BLOCK_ACCENT_COLORS['parameter-extractor'],
+        icon: getBlockIcon('parameter-extractor'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('parameter-extractor', extractorData),
+        data: extractorData
+      },
+      {
+        id: 'node-kb',
+        type: 'knowledge',
+        title: 'Fetch Incident Runbook',
+        subtitle: 'Retrieval',
+        position: { x: 688, y: 158 },
+        width: 256,
+        collapsible: false,
+        tone: 'success',
+        accentColor: BLOCK_ACCENT_COLORS.knowledge,
+        icon: getBlockIcon('knowledge'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('knowledge', kbData),
+        data: kbData
+      },
+      {
         id: 'node-classifier',
         type: 'classifier',
-        title: 'Question Classifier',
+        title: 'Classify Incident Track',
         subtitle: 'Understanding',
-        position: { x: 356, y: 155 },
+        position: { x: 1018, y: 146 },
         width: 256,
         collapsible: false,
         tone: 'info',
@@ -487,72 +847,42 @@ export function createClassifierPipelinePreset(): WorkflowPreset {
         data: classifierData
       },
       {
-        id: 'node-code',
-        type: 'code',
-        title: 'Code Transform',
-        subtitle: 'Transform',
-        position: { x: 700, y: 30 },
-        width: 252,
-        collapsible: false,
-        tone: 'info',
-        accentColor: BLOCK_ACCENT_COLORS.code,
-        icon: getBlockIcon('code'),
-        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
-        outputs: buildDynamicOutputs('code', codeData),
-        data: codeData
-      },
-      {
-        id: 'node-llm',
-        type: 'llm',
-        title: 'Docs LLM',
-        subtitle: 'Model',
-        position: { x: 700, y: 188 },
-        width: 252,
-        collapsible: false,
-        tone: 'accent',
-        accentColor: BLOCK_ACCENT_COLORS.llm,
-        icon: getBlockIcon('llm'),
-        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
-        outputs: buildDynamicOutputs('llm', llmData),
-        data: llmData
-      },
-      {
-        id: 'node-template',
-        type: 'template',
-        title: 'Template Format',
-        subtitle: 'Transform',
-        position: { x: 700, y: 348 },
-        width: 252,
-        collapsible: false,
-        tone: 'info',
-        accentColor: BLOCK_ACCENT_COLORS.template,
-        icon: getBlockIcon('template'),
-        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
-        outputs: buildDynamicOutputs('template', tplData),
-        data: tplData
-      },
-      {
-        id: 'node-agg',
-        type: 'aggregator',
-        title: 'Variable Aggregator',
+        id: 'node-assigner',
+        type: 'assigner',
+        title: 'Log Severity to Session',
         subtitle: 'Logic',
-        position: { x: 1036, y: 186 },
-        width: 248,
+        position: { x: 1348, y: 166 },
+        width: 256,
         collapsible: false,
-        tone: 'info',
-        accentColor: BLOCK_ACCENT_COLORS.aggregator,
-        icon: getBlockIcon('aggregator'),
+        tone: 'warning',
+        accentColor: BLOCK_ACCENT_COLORS.assigner,
+        icon: getBlockIcon('assigner'),
         inputs: [{ id: 'in', side: 'left', hideLabel: true }],
-        outputs: buildDynamicOutputs('aggregator', aggData),
-        data: aggData
+        outputs: buildDynamicOutputs('assigner', assignerData),
+        data: assignerData
+      },
+      {
+        id: 'node-answer',
+        type: 'answer',
+        title: 'Stream Mitigation Plan',
+        subtitle: 'Core',
+        position: { x: 1676, y: 166 },
+        width: 252,
+        collapsible: false,
+        tone: 'success',
+        accentColor: BLOCK_ACCENT_COLORS.answer,
+        icon: getBlockIcon('answer'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('answer', answerData),
+        data: answerData
       },
       {
         id: 'node-end',
         type: 'end',
         title: 'End',
         subtitle: 'Output',
-        position: { x: 1358, y: 192 },
-        width: 244,
+        position: { x: 1998, y: 166 },
+        width: 248,
         collapsible: false,
         tone: 'warning',
         accentColor: BLOCK_ACCENT_COLORS.end,
@@ -567,90 +897,194 @@ export function createClassifierPipelinePreset(): WorkflowPreset {
         id: 'e-1',
         source: 'node-start',
         sourcePort: 'out',
-        target: 'node-classifier',
+        target: 'node-extractor',
         targetPort: 'in'
       },
       {
         id: 'e-2',
-        source: 'node-classifier',
-        sourcePort: 'cls-code',
-        target: 'node-code',
+        source: 'node-extractor',
+        sourcePort: 'out',
+        target: 'node-kb',
         targetPort: 'in'
       },
       {
         id: 'e-3',
-        source: 'node-classifier',
-        sourcePort: 'cls-docs',
-        target: 'node-llm',
+        source: 'node-kb',
+        sourcePort: 'out',
+        target: 'node-classifier',
         targetPort: 'in'
       },
       {
         id: 'e-4',
         source: 'node-classifier',
-        sourcePort: 'cls-template',
-        target: 'node-template',
+        sourcePort: 'cls-billing',
+        target: 'node-assigner',
         targetPort: 'in'
       },
-      { id: 'e-5', source: 'node-code', sourcePort: 'out', target: 'node-agg', targetPort: 'in' },
-      { id: 'e-6', source: 'node-llm', sourcePort: 'out', target: 'node-agg', targetPort: 'in' },
       {
-        id: 'e-7',
-        source: 'node-template',
-        sourcePort: 'out',
-        target: 'node-agg',
+        id: 'e-5',
+        source: 'node-classifier',
+        sourcePort: 'cls-ingest',
+        target: 'node-assigner',
         targetPort: 'in'
       },
-      { id: 'e-8', source: 'node-agg', sourcePort: 'out', target: 'node-end', targetPort: 'in' }
+      {
+        id: 'e-6',
+        source: 'node-assigner',
+        sourcePort: 'out',
+        target: 'node-answer',
+        targetPort: 'in'
+      },
+      { id: 'e-7', source: 'node-answer', sourcePort: 'out', target: 'node-end', targetPort: 'in' }
     ],
     envVars: DEFAULT_ENV_VARS,
     convVars: DEFAULT_CONV_VARS
   }
 }
 
-export function createBlankStarterPreset(): WorkflowPreset {
+export function createWebhookEnrichmentPreset(): WorkflowPreset {
   const startData: StartNodeData = {
     fields: [
       {
-        id: 'f-prompt',
-        name: 'prompt',
-        label: 'Prompt',
-        type: 'paragraph',
+        id: 'f-org',
+        name: 'account_slug',
+        label: 'Customer Account Slug',
+        type: 'text',
         required: true,
-        defaultValue: 'Summarize key benefits of composable UI libraries.'
+        defaultValue: 'acme-cloud'
+      },
+      {
+        id: 'f-quota',
+        name: 'quota_pct',
+        label: 'Quota Usage %',
+        type: 'number',
+        required: true,
+        defaultValue: 92
       }
     ]
   }
-  const llmData: LlmNodeData = {
-    model: 'claude-sonnet-4',
-    temperature: 0.4,
-    topP: 0.9,
-    maxTokens: 1024,
-    contextVariable: '',
-    messages: [
-      { id: 'm-1', role: 'system', text: 'Be clear, concise, and structured.' },
-      { id: 'm-2', role: 'user', text: '{{node-start.prompt}}' }
+
+  const loopData: LoopNodeData = {
+    maxIterations: 3,
+    loopVars: [
+      { id: 'lv-1', name: 'attempt_log', valueType: 'array', value: [] },
+      { id: 'lv-2', name: 'ready', valueType: 'boolean', value: false }
     ],
-    retryEnabled: false,
-    maxRetries: 1,
+    breakLogicalOperator: 'and',
+    breakConditions: [
+      {
+        id: 'bc-1',
+        variable: 'loop.ready',
+        operator: 'is-true',
+        value: '',
+        valueMode: 'constant'
+      }
+    ]
+  }
+
+  const prepCodeData: CodeNodeData = {
+    language: 'python',
+    inputs: [
+      { id: 'pc-1', name: 'slug', variable: 'node-start.account_slug' },
+      { id: 'pc-2', name: 'pct', variable: 'node-start.quota_pct' },
+      { id: 'pc-3', name: 'pass_idx', variable: 'loop.index' }
+    ],
+    code: [
+      'def main(slug: str = "org", pct: float = 0, pass_idx: int = 0):',
+      '    threshold = "100%" if float(pct or 0) >= 100 else ("90%" if float(pct or 0) >= 90 else "75%")',
+      '    ready = int(pass_idx or 0) >= 1',
+      '    return {',
+      '        "note": f"pass-{int(pass_idx or 0) + 1}:{slug}:{threshold}",',
+      '        "idempotency_key": f"quota-{slug}-{threshold}",',
+      '        "ready": ready,',
+      '    }'
+    ].join('\n'),
+    outputs: [
+      { id: 'po-1', name: 'note', type: 'string' },
+      { id: 'po-2', name: 'idempotency_key', type: 'string' },
+      { id: 'po-3', name: 'ready', type: 'boolean' }
+    ],
     errorStrategy: 'none',
     defaultOutputText: ''
   }
+
+  const loopAssignerData: AssignerNodeData = {
+    items: [
+      {
+        id: 'la-1',
+        targetVariable: 'loop.attempt_log',
+        operation: 'append',
+        valueMode: 'variable',
+        valueVariable: 'node-loop-code.note',
+        value: ''
+      },
+      {
+        id: 'la-2',
+        targetVariable: 'loop.ready',
+        operation: 'overwrite',
+        valueMode: 'variable',
+        valueVariable: 'node-loop-code.ready',
+        value: ''
+      }
+    ]
+  }
+
+  const httpData: HttpNodeData = {
+    method: 'POST',
+    url: 'https://httpbin.org/post',
+    authType: 'api-key',
+    authHeader: 'X-Beacon-Key',
+    authValue: '{{env.webhook_api_key}}',
+    headers: [
+      {
+        id: 'h-1',
+        key: 'Idempotency-Key',
+        value: 'quota-{{node-start.account_slug}}-p{{node-loop.iterations}}'
+      },
+      { id: 'h-2', key: 'X-Channel', value: '{{env.escalation_channel}}' }
+    ],
+    params: [],
+    bodyType: 'json',
+    body: '{\n  "account": "{{node-start.account_slug}}",\n  "quota_pct": {{node-start.quota_pct}},\n  "passes": {{node-loop.iterations}}\n}',
+    bodyFields: [],
+    timeoutMs: 5000,
+    retryEnabled: true,
+    maxRetries: 2,
+    errorStrategy: 'fail-branch',
+    defaultOutputText: ''
+  }
+
+  const fallbackTplData: TemplateNodeData = {
+    inputs: [{ id: 'ft-1', name: 'slug', variable: 'node-start.account_slug' }],
+    template: 'Alert delivery queued to DLQ for {{slug}} (HTTP fail-branch fallback).'
+  }
+
+  const aggData: AggregatorNodeData = {
+    variables: ['node-http.body', 'node-dlq.output'],
+    outputType: 'string',
+    mode: 'first-non-empty'
+  }
+
   const endData: EndNodeData = {
-    outputs: [{ id: 'end-1', name: 'answer', variable: 'node-llm.text' }]
+    outputs: [
+      { id: 'e-1', name: 'dispatch_result', variable: 'node-agg.output' },
+      { id: 'e-2', name: 'loop_passes', variable: 'node-loop.iterations' }
+    ]
   }
 
   return {
-    id: 'blank-starter',
-    name: 'Minimal Prompt Flow',
-    description: 'Clean Start → LLM → End canvas ready for custom orchestration',
+    id: 'webhook-enrichment',
+    name: 'Webhook Enrichment & Alerting',
+    description:
+      'Loop container with mutable loop.* state + break condition + HTTP fail-branch DLQ routing',
     nodes: [
       {
         id: 'node-start',
         type: 'start',
-        title: 'Start',
+        title: 'Quota Event',
         subtitle: 'Entry',
-        position: { x: 80, y: 170 },
-        width: 244,
+        position: { x: 40, y: 184 },
+        width: 248,
         collapsible: false,
         tone: 'accent',
         accentColor: BLOCK_ACCENT_COLORS.start,
@@ -660,28 +1094,117 @@ export function createBlankStarterPreset(): WorkflowPreset {
         data: startData
       },
       {
-        id: 'node-llm',
-        type: 'llm',
-        title: 'LLM',
-        subtitle: 'Model',
-        position: { x: 420, y: 158 },
-        width: 266,
+        id: 'node-loop',
+        type: 'loop',
+        variant: 'container',
+        title: 'Enrichment Verification Loop',
+        subtitle: 'Flow Control',
+        position: { x: 356, y: 80 },
+        width: 632,
+        height: 310,
         resizable: true,
+        collapsible: true,
+        tone: 'warning',
+        accentColor: BLOCK_ACCENT_COLORS.loop,
+        icon: getBlockIcon('loop'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('loop', loopData),
+        scopedVariables: [
+          { name: 'index', key: 'loop.index', label: 'loop.index', type: 'number' },
+          {
+            name: 'attempt_log',
+            key: 'loop.attempt_log',
+            label: 'loop.attempt_log',
+            type: 'array'
+          },
+          { name: 'ready', key: 'loop.ready', label: 'loop.ready', type: 'boolean' }
+        ],
+        data: loopData
+      },
+      {
+        id: 'node-loop-code',
+        type: 'code',
+        parentId: 'node-loop',
+        title: 'Build Idempotency Key',
+        subtitle: 'Transform',
+        position: { x: 388, y: 184 },
+        width: 256,
+        collapsible: false,
+        tone: 'info',
+        accentColor: BLOCK_ACCENT_COLORS.code,
+        icon: getBlockIcon('code'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('code', prepCodeData),
+        data: prepCodeData
+      },
+      {
+        id: 'node-loop-assign',
+        type: 'assigner',
+        parentId: 'node-loop',
+        title: 'Update Loop State',
+        subtitle: 'Logic',
+        position: { x: 698, y: 192 },
+        width: 256,
+        collapsible: false,
+        tone: 'warning',
+        accentColor: BLOCK_ACCENT_COLORS.assigner,
+        icon: getBlockIcon('assigner'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('assigner', loopAssignerData),
+        data: loopAssignerData
+      },
+      {
+        id: 'node-http',
+        type: 'http',
+        title: 'Dispatch Alert Webhook',
+        subtitle: 'Utilities',
+        position: { x: 1064, y: 152 },
+        width: 268,
         collapsible: false,
         tone: 'accent',
-        accentColor: BLOCK_ACCENT_COLORS.llm,
-        icon: getBlockIcon('llm'),
+        accentColor: BLOCK_ACCENT_COLORS.http,
+        icon: getBlockIcon('http'),
         inputs: [{ id: 'in', side: 'left', hideLabel: true }],
-        outputs: buildDynamicOutputs('llm', llmData),
-        data: llmData
+        outputs: buildDynamicOutputs('http', httpData),
+        data: httpData
+      },
+      {
+        id: 'node-dlq',
+        type: 'template',
+        title: 'Queue DLQ Fallback',
+        subtitle: 'Transform',
+        position: { x: 1404, y: 294 },
+        width: 248,
+        collapsible: false,
+        tone: 'info',
+        accentColor: BLOCK_ACCENT_COLORS.template,
+        icon: getBlockIcon('template'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('template', fallbackTplData),
+        data: fallbackTplData
+      },
+      {
+        id: 'node-agg',
+        type: 'aggregator',
+        title: 'Merge Outcome',
+        subtitle: 'Logic',
+        position: { x: 1712, y: 168 },
+        width: 252,
+        collapsible: false,
+        tone: 'info',
+        accentColor: BLOCK_ACCENT_COLORS.aggregator,
+        icon: getBlockIcon('aggregator'),
+        inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+        outputs: buildDynamicOutputs('aggregator', aggData),
+        data: aggData
       },
       {
         id: 'node-end',
         type: 'end',
         title: 'End',
         subtitle: 'Output',
-        position: { x: 778, y: 170 },
-        width: 244,
+        position: { x: 2028, y: 176 },
+        width: 248,
         collapsible: false,
         tone: 'warning',
         accentColor: BLOCK_ACCENT_COLORS.end,
@@ -692,8 +1215,25 @@ export function createBlankStarterPreset(): WorkflowPreset {
       }
     ],
     edges: [
-      { id: 'e-1', source: 'node-start', sourcePort: 'out', target: 'node-llm', targetPort: 'in' },
-      { id: 'e-2', source: 'node-llm', sourcePort: 'out', target: 'node-end', targetPort: 'in' }
+      { id: 'e-1', source: 'node-start', sourcePort: 'out', target: 'node-loop', targetPort: 'in' },
+      {
+        id: 'e-2',
+        source: 'node-loop-code',
+        sourcePort: 'out',
+        target: 'node-loop-assign',
+        targetPort: 'in'
+      },
+      { id: 'e-3', source: 'node-loop', sourcePort: 'out', target: 'node-http', targetPort: 'in' },
+      { id: 'e-4', source: 'node-http', sourcePort: 'out', target: 'node-agg', targetPort: 'in' },
+      {
+        id: 'e-5',
+        source: 'node-http',
+        sourcePort: 'fail-branch',
+        target: 'node-dlq',
+        targetPort: 'in'
+      },
+      { id: 'e-6', source: 'node-dlq', sourcePort: 'out', target: 'node-agg', targetPort: 'in' },
+      { id: 'e-7', source: 'node-agg', sourcePort: 'out', target: 'node-end', targetPort: 'in' }
     ],
     envVars: DEFAULT_ENV_VARS,
     convVars: DEFAULT_CONV_VARS
@@ -702,6 +1242,7 @@ export function createBlankStarterPreset(): WorkflowPreset {
 
 export const WORKFLOW_PRESETS: readonly (() => WorkflowPreset)[] = [
   createSupportTriagePreset,
-  createClassifierPipelinePreset,
-  createBlankStarterPreset
+  createBatchInvoicePreset,
+  createIncidentAutoResponderPreset,
+  createWebhookEnrichmentPreset
 ]

@@ -1,67 +1,134 @@
-// Route #/agent: Agent Studio — split-pane AI agent thread + live artifact viewer workspace (playground-only).
+// Route #/agent: Personal AI — Beacon AI assistant workbench with server-side tool pipeline, HITL approvals, Artifact Studio, and TraceViewer (playground-only).
 import {
   AgentThread,
   PromptComposer,
   type AgentArtifactRef,
   type AgentAttachment,
+  type AgentCitation,
   type AgentFollowUpPrompt,
   type AgentMessage,
+  type AgentMessagePart,
   type AgentStarterPrompt,
   type AgentToolCallPart,
   type PromptMentionItem,
-  type PromptSlashCommand
+  type PromptModelOption,
+  type PromptSlashCommand,
+  type ToolCallStatus
 } from '@jeryfan/kumi/ai'
-import { WorkflowOptionSelect } from '@jeryfan/kumi/canvas'
+import { CodeEditor, highlightCodeToHtml, normalizeCodeLanguage } from '@jeryfan/kumi/code-editor'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
+import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
 import { Panel, PanelGroup, PanelHandle } from '@jeryfan/kumi/panel-group'
-import { TraceViewer, type TraceSpan } from '@jeryfan/kumi/trace-viewer'
-import { FileViewer } from '@jeryfan/kumi/viewer'
-import { sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
+import {
+  TraceViewer,
+  type TraceSpan,
+  type TraceSpanKind,
+  type TraceSpanStatus
+} from '@jeryfan/kumi/trace-viewer'
+import { FileViewer, type ViewerResource } from '@jeryfan/kumi/viewer'
+import { SidebarWorkbench, WorkbenchCanvas, WorkbenchSidebar } from '@jeryfan/kumi/workbench'
+import { useNavigate } from '@tanstack/react-router'
 import {
   Activity,
+  BarChart3,
+  BookOpen,
   Bot,
+  Calculator,
   Check,
-  Cloud,
+  Code2,
+  Download,
+  ExternalLink,
+  Eye,
   FileCode2,
   FileSpreadsheet,
   FileText,
+  FolderCode,
   GitBranch,
-  PanelRight,
+  Globe,
+  MessageSquarePlus,
+  PanelLeft,
+  Pencil,
+  PictureInPicture2,
+  Pin,
+  PinOff,
   Plus,
-  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
-  Terminal,
+  Trash2,
   X
 } from 'lucide-react'
-import { Marked } from 'marked'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
-import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
+import { apiRequest } from '../apiClient.js'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
+import { subscribeOwnedCollection } from '../firebase.js'
+import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import { usePlaygroundWorkspace } from '../workspaceContext.js'
-import { createInitialAgentTrace, createTurnTrace } from './agentTraceData.js'
 
-const MODEL_OPTIONS = ['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4.1'] as const
-const MODEL_SELECT_ITEMS = [
-  { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', badge: '200K' },
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', badge: '1M' },
-  { value: 'gpt-4.1', label: 'GPT-4.1', badge: '128K' }
+const LOCAL_SESSIONS_KEY = 'beacon:agent:sessions:v1'
+const LOCAL_ASSISTANTS_KEY = 'beacon:agent:assistants:v1'
+
+const MODEL_OPTIONS: readonly PromptModelOption[] = [
+  {
+    value: 'claude-sonnet-4',
+    label: 'Claude Sonnet 4',
+    description: 'Balanced reasoning, coding, and tool orchestration',
+    badge: '200K'
+  },
+  {
+    value: 'gemini-2.5-pro',
+    label: 'Gemini 2.5 Pro',
+    description: 'Long-context synthesis and analytical workflows',
+    badge: '1M'
+  },
+  {
+    value: 'gpt-4.1',
+    label: 'GPT-4.1',
+    description: 'Fast structured writing and specification drafting',
+    badge: '128K'
+  },
+  {
+    value: 'deepseek-r1',
+    label: 'DeepSeek R1',
+    description: 'Step-by-step mathematical and architectural reasoning',
+    badge: 'Reasoning'
+  }
+]
+
+const AVAILABLE_TOOLS = [
+  {
+    id: 'python_eval',
+    label: 'Python Calculator',
+    description: 'Run exact math, MRR/CAGR growth, and statistics'
+  },
+  {
+    id: 'workspace_search',
+    label: 'Workspace Search',
+    description: 'Search Team Wiki pages, Code Studio files, and Work Studio issues'
+  },
+  {
+    id: 'create_artifact',
+    label: 'Artifact Generator',
+    description: 'Generate Markdown specs, Mermaid diagrams, HTML widgets, CSVs, and code'
+  },
+  {
+    id: 'create_task',
+    label: 'Create Issue (HITL)',
+    description: 'Propose Work Studio tickets requiring explicit approval'
+  },
+  {
+    id: 'save_wiki_page',
+    label: 'Save Wiki Page (HITL)',
+    description: 'Propose Team Wiki pages requiring explicit approval'
+  },
+  {
+    id: 'write_code_file',
+    label: 'Write Code File (HITL)',
+    description: 'Propose Code Studio files requiring explicit approval'
+  }
 ] as const
-const studioMarkdown = new Marked({ gfm: true, breaks: false })
-
-function renderStudioMarkdown(markdown: string): ReactNode {
-  const rendered = studioMarkdown.parse(markdown, { async: false })
-  const safeHtml = sanitizeMarkdownHtml(typeof rendered === 'string' ? rendered : '')
-  return (
-    <div
-      className="kumi-markdown-prose max-w-none text-[13.5px] leading-[1.62] [&_ol:last-child]:mb-0 [&_p:last-child]:mb-0 [&_pre:last-child]:mb-0 [&_ul:last-child]:mb-0"
-      dangerouslySetInnerHTML={{ __html: safeHtml }}
-    />
-  )
-}
 
 const SAFE_IMAGE_MIME_TYPES = new Set([
   'image/png',
@@ -70,6 +137,383 @@ const SAFE_IMAGE_MIME_TYPES = new Set([
   'image/gif',
   'image/avif'
 ])
+
+type ArtifactKind = 'markdown' | 'mermaid' | 'html' | 'csv' | 'code' | 'json'
+
+interface StudioArtifact {
+  readonly id: string
+  readonly title: string
+  readonly kind: ArtifactKind
+  readonly language: string
+  readonly content: string
+  readonly updatedAt: string
+  readonly sourceRoute?: '/docs' | '/ide' | '/workstudio'
+}
+
+interface AssistantProfile {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  readonly icon?: string
+  readonly systemPrompt: string
+  readonly defaultModel: string
+  readonly enabledTools: readonly string[]
+  readonly builtIn?: boolean
+}
+
+const BUILTIN_ASSISTANTS: readonly AssistantProfile[] = [
+  {
+    id: 'general',
+    name: 'General Assistant',
+    description:
+      'Balanced partner for workspace search, calculations, artifacts, and issue drafting.',
+    icon: 'sparkles',
+    systemPrompt:
+      'You are a concise, accurate product & engineering assistant for the Beacon workspace.',
+    defaultModel: 'claude-sonnet-4',
+    enabledTools: [
+      'python_eval',
+      'workspace_search',
+      'create_artifact',
+      'create_task',
+      'save_wiki_page'
+    ],
+    builtIn: true
+  },
+  {
+    id: 'code-partner',
+    name: 'Code Partner',
+    description:
+      'Focused on TypeScript/Python implementation, debugging, and architecture diagrams.',
+    icon: 'code',
+    systemPrompt:
+      'Prioritize strongly typed, minimal, production-ready code and clear failure handling.',
+    defaultModel: 'claude-sonnet-4',
+    enabledTools: ['python_eval', 'workspace_search', 'create_artifact', 'write_code_file'],
+    builtIn: true
+  },
+  {
+    id: 'data-analyst',
+    name: 'Data & Math Analyst',
+    description: 'Verifies metrics, MRR/CAGR growth, cohort tables, and CSV summaries with Python.',
+    icon: 'bar-chart',
+    systemPrompt: 'Always compute exact figures using python_eval before summarizing conclusions.',
+    defaultModel: 'gemini-2.5-pro',
+    enabledTools: ['python_eval', 'workspace_search', 'create_artifact'],
+    builtIn: true
+  },
+  {
+    id: 'tech-writer',
+    name: 'Technical Writer',
+    description: 'Drafts PRDs, incident runbooks, RFCs, and structured Team Wiki documentation.',
+    icon: 'book-open',
+    systemPrompt:
+      'Produce clear, structured Markdown documentation with tables, checklists, and concise headings.',
+    defaultModel: 'gpt-4.1',
+    enabledTools: ['workspace_search', 'create_artifact', 'save_wiki_page'],
+    builtIn: true
+  }
+]
+
+const BUILTIN_ASSISTANT_IDS = new Set(BUILTIN_ASSISTANTS.map((a) => a.id))
+
+const SLASH_COMMANDS: readonly PromptSlashCommand[] = [
+  {
+    id: 'cmd-calc',
+    command: 'calc',
+    label: 'Calculate (python_eval)',
+    description: 'Run exact Python math, MRR/CAGR growth, or statistics',
+    icon: <Calculator size={12.5} aria-hidden="true" />
+  },
+  {
+    id: 'cmd-search',
+    command: 'search',
+    label: 'Search Workspace (workspace_search)',
+    description: 'Query Team Wiki pages, Code Studio files, and Work Studio issues',
+    icon: <Search size={12.5} aria-hidden="true" />
+  },
+  {
+    id: 'cmd-artifact',
+    command: 'artifact',
+    label: 'Create Artifact (create_artifact)',
+    description: 'Generate a Mermaid diagram, HTML widget, CSV table, spec, or code snippet',
+    icon: <Sparkles size={12.5} aria-hidden="true" />
+  },
+  {
+    id: 'cmd-ticket',
+    command: 'ticket',
+    label: 'Draft Issue (create_task · HITL)',
+    description: 'Propose a Work Studio ticket with human-in-the-loop approval',
+    icon: <ShieldCheck size={12.5} aria-hidden="true" />
+  }
+]
+
+const STARTER_PROMPTS: readonly AgentStarterPrompt[] = [
+  {
+    id: 'sp-mrr',
+    title: 'Calculate MRR growth & CAGR',
+    subtitle: 'Runs isolated python_eval on revenue growth from 42k to 58.5k over 4 months',
+    prompt: 'Calculate MRR growth from 42k to 58.5k over 4 months and CAGR',
+    icon: <Calculator size={14} />
+  },
+  {
+    id: 'sp-search',
+    title: 'Search Stripe idempotency',
+    subtitle: 'Queries Beacon Team Wiki pages, Code Studio files, and Work Studio issues',
+    prompt: 'Search my Wiki & Issues for Stripe webhook idempotency',
+    icon: <Search size={14} />
+  },
+  {
+    id: 'sp-mermaid',
+    title: 'Event ingestion sequence diagram',
+    subtitle: 'Creates a live Mermaid artifact rendered in Artifact Studio',
+    prompt: 'Create a Mermaid sequence diagram artifact for event ingestion',
+    icon: <GitBranch size={14} />
+  },
+  {
+    id: 'sp-ticket',
+    title: 'Draft UTC rollup bug ticket',
+    subtitle: 'Prepares a Work Studio issue payload awaiting your explicit approval',
+    prompt: 'Draft a Work Studio bug ticket for UTC rollup timezone fix (requires approval)',
+    icon: <ShieldCheck size={14} />
+  }
+]
+
+const FOLLOW_UP_PROMPTS: readonly AgentFollowUpPrompt[] = [
+  {
+    id: 'fu-html',
+    label: 'Create an interactive HTML overage estimator widget',
+    prompt: '/artifact Create an interactive HTML overage estimator widget',
+    icon: <Globe size={12} aria-hidden="true" />
+  },
+  {
+    id: 'fu-csv',
+    label: 'Generate Beacon monthly growth CSV table',
+    prompt: '/artifact Generate a CSV table of Beacon monthly growth metrics',
+    icon: <FileSpreadsheet size={12} aria-hidden="true" />
+  },
+  {
+    id: 'fu-search-tiers',
+    label: 'Search Cycle 18 pricing tiers & runbooks',
+    prompt: '/search Cycle 18 metering billing pricing tiers and incident runbook',
+    icon: <Search size={12} aria-hidden="true" />
+  }
+]
+
+interface SerializedCitation {
+  readonly id: string
+  readonly label: string
+  readonly title?: string
+  readonly excerpt?: string
+  readonly sourceType?: 'wiki' | 'code' | 'task'
+  readonly sourceId?: string
+  readonly path?: string
+  readonly score?: number
+}
+
+type SerializedMessagePart =
+  | { readonly type: 'text'; readonly id?: string; readonly text: string }
+  | {
+      readonly type: 'reasoning'
+      readonly id?: string
+      readonly title?: string
+      readonly content: string
+      readonly durationMs?: number
+    }
+  | {
+      readonly type: 'tool-call'
+      readonly id: string
+      readonly name: string
+      readonly summary?: string
+      readonly status: ToolCallStatus
+      readonly durationMs?: number
+      readonly input?: unknown
+      readonly output?: unknown
+      readonly error?: string
+      readonly approvalNote?: string
+      readonly artifactId?: string
+      readonly artifactTitle?: string
+      readonly artifactKind?: string
+    }
+  | {
+      readonly type: 'artifact'
+      readonly id?: string
+      readonly artifactId: string
+      readonly title: string
+      readonly kind?: string
+      readonly subtitle?: string
+    }
+
+interface SerializedMessage {
+  readonly id: string
+  readonly role: 'user' | 'assistant'
+  readonly content?: string
+  readonly reasoning?: string
+  readonly parts?: readonly SerializedMessagePart[]
+  readonly citations?: readonly SerializedCitation[]
+  readonly authorLabel?: string
+  readonly timestamp?: string
+  readonly status?: 'complete' | 'error' | 'aborted'
+  readonly errorMessage?: string
+  readonly meta?: {
+    readonly model?: string
+    readonly tokens?: number
+    readonly durationMs?: number
+    readonly cost?: string
+  }
+}
+
+interface StoredAiSession {
+  readonly id: string
+  readonly ownerId?: string
+  readonly title: string
+  readonly assistantId: string
+  readonly model: string
+  readonly pinned: boolean
+  readonly messages: readonly SerializedMessage[]
+  readonly artifacts: readonly StudioArtifact[]
+  readonly traces: readonly TraceSpan[]
+  readonly updatedAt: string
+}
+
+interface BackendCitation {
+  readonly id: string
+  readonly sourceType: 'wiki' | 'code' | 'task'
+  readonly sourceId: string
+  readonly title: string
+  readonly path?: string
+  readonly line?: number
+  readonly snippet: string
+  readonly score: number
+}
+
+interface BackendToolCall {
+  readonly id: string
+  readonly name: string
+  readonly status: 'awaiting-approval' | 'completed' | 'error' | 'rejected'
+  readonly input?: Record<string, unknown>
+  readonly output?: unknown
+  readonly durationMs?: number
+}
+
+interface BackendArtifact {
+  readonly id: string
+  readonly title: string
+  readonly kind: ArtifactKind
+  readonly language: string
+  readonly content: string
+  readonly updatedAt?: string
+}
+
+interface BackendTraceSpan {
+  readonly id: string
+  readonly parentId?: string | null
+  readonly name: string
+  readonly kind?: string
+  readonly status?: string
+  readonly startMs: number
+  readonly durationMs: number
+  readonly tokens?:
+    | number
+    | { readonly input?: number; readonly output?: number; readonly total?: number }
+  readonly costUsd?: number
+  readonly metadata?: Readonly<Record<string, unknown>>
+  readonly attributes?: Readonly<Record<string, unknown>>
+}
+
+interface BackendRespondResponse {
+  readonly id: string
+  readonly role: 'assistant'
+  readonly content: string
+  readonly reasoning?: string
+  readonly parts?: readonly Record<string, unknown>[]
+  readonly toolCalls?: readonly BackendToolCall[]
+  readonly citations?: readonly BackendCitation[]
+  readonly artifacts?: readonly BackendArtifact[]
+  readonly model: string
+  readonly tokens?: number
+  readonly usage?: {
+    readonly promptTokens: number
+    readonly completionTokens: number
+    readonly totalTokens: number
+  }
+  readonly createdAt: string
+  readonly traces?: readonly BackendTraceSpan[]
+}
+
+interface BackendToolApproveResponse {
+  readonly toolCallId: string
+  readonly toolName: string
+  readonly status: 'completed' | 'rejected'
+  readonly targetApp?: 'workstudio' | 'docs' | 'ide'
+  readonly record?: Readonly<Record<string, unknown>>
+  readonly output: Readonly<Record<string, unknown>>
+  readonly trace?: BackendTraceSpan
+}
+
+interface ActionBanner {
+  readonly tone: 'info' | 'success' | 'warning' | 'error'
+  readonly message: string
+  readonly actionLabel?: string
+  readonly onAction?: () => void
+}
+
+interface AssistantEditorDraft {
+  readonly id: string | null
+  readonly name: string
+  readonly description: string
+  readonly systemPrompt: string
+  readonly defaultModel: string
+  readonly enabledTools: readonly string[]
+}
+
+function renderAssistantIcon(icon?: string, size = 13.5): ReactNode {
+  switch (icon) {
+    case 'code':
+      return <Code2 size={size} aria-hidden="true" />
+    case 'bar-chart':
+      return <BarChart3 size={size} aria-hidden="true" />
+    case 'book-open':
+      return <BookOpen size={size} aria-hidden="true" />
+    case 'sparkles':
+      return <Sparkles size={size} aria-hidden="true" />
+    default:
+      return <Bot size={size} aria-hidden="true" />
+  }
+}
+
+function renderArtifactIcon(kind?: string, size = 14): ReactNode {
+  switch (kind) {
+    case 'mermaid':
+      return <GitBranch size={size} aria-hidden="true" />
+    case 'html':
+      return <Globe size={size} aria-hidden="true" />
+    case 'csv':
+      return <FileSpreadsheet size={size} aria-hidden="true" />
+    case 'code':
+    case 'json':
+      return <FileCode2 size={size} aria-hidden="true" />
+    default:
+      return <FileText size={size} aria-hidden="true" />
+  }
+}
+
+function renderToolIcon(toolName: string): ReactNode {
+  switch (toolName) {
+    case 'python_eval':
+      return <Calculator size={12.5} aria-hidden="true" />
+    case 'workspace_search':
+      return <Search size={12.5} aria-hidden="true" />
+    case 'create_artifact':
+      return <Sparkles size={12.5} aria-hidden="true" />
+    case 'create_task':
+    case 'save_wiki_page':
+    case 'write_code_file':
+      return <ShieldCheck size={12.5} aria-hidden="true" />
+    default:
+      return <Activity size={12.5} aria-hidden="true" />
+  }
+}
 
 function renderStudioToolPayload(payload: unknown): ReactNode {
   if (payload !== null && typeof payload === 'object') {
@@ -89,451 +533,999 @@ function renderStudioToolPayload(payload: unknown): ReactNode {
   )
 }
 
-const SLASH_COMMANDS: readonly PromptSlashCommand[] = [
-  {
-    id: 'cmd-review',
-    command: 'review',
-    label: 'Architecture Review',
-    description: 'Audit domain boundaries, portal isolation, and TypeScript invariants',
-    icon: <Search size={12.5} aria-hidden="true" />
-  },
-  {
-    id: 'cmd-deploy',
-    command: 'deploy',
-    label: 'Release Preflight',
-    description: 'Run gated release verification check (requires human approval)',
-    icon: <ShieldCheck size={12.5} aria-hidden="true" />
-  },
-  {
-    id: 'cmd-audit',
-    command: 'audit',
-    label: 'Bundle Budgets',
-    description: 'Inspect bundle-budgets.xlsx and highlight tree-shaking headroom',
-    icon: <FileSpreadsheet size={12.5} aria-hidden="true" />
-  },
-  {
-    id: 'cmd-trace',
-    command: 'trace',
-    label: 'Execution Waterfall',
-    description: 'Open the Run Waterfall inspector and summarize span timings',
-    icon: <Activity size={12.5} aria-hidden="true" />
-  }
-]
-
-const STARTER_PROMPTS: readonly AgentStarterPrompt[] = [
-  {
-    id: 'sp-arch',
-    title: 'Review layout engine',
-    subtitle: 'Trace binary split-tree invariants and inspect layoutEngine.ts',
-    prompt: 'Review layoutEngine.ts and explain how panel split ratios stay balanced.',
-    icon: <FileCode2 size={14} />
-  },
-  {
-    id: 'sp-deploy',
-    title: 'Run release preflight',
-    subtitle: 'Trigger a human-in-the-loop approval gate before executing pack checks',
-    prompt: '/deploy Verify release bundle budgets and pack sandboxes.',
-    icon: <ShieldCheck size={14} />
-  },
-  {
-    id: 'sp-diagram',
-    title: 'Inspect data pipeline',
-    subtitle: 'Open system-flow.mmd and summarize the zero-peer plugin stages',
-    prompt: 'Summarize the file viewer pipeline in system-flow.mmd.',
-    icon: <GitBranch size={14} />
-  }
-]
-
-const FOLLOW_UP_PROMPTS: readonly AgentFollowUpPrompt[] = [
-  {
-    id: 'fu-preflight',
-    label: 'Run release preflight (requires approval)',
-    prompt: '/deploy Verify release bundle budgets and pack sandboxes.',
-    icon: <ShieldCheck size={12} aria-hidden="true" />
-  },
-  {
-    id: 'fu-layout',
-    label: 'Explain layoutEngine.ts split ratios',
-    prompt: 'Review @layoutEngine.ts and explain how panel split ratios stay balanced.',
-    icon: <FileCode2 size={12} aria-hidden="true" />
-  },
-  {
-    id: 'fu-budgets',
-    label: 'Audit bundle-budgets.xlsx',
-    prompt: '/audit Check @bundle-budgets.xlsx and report which chunks have the tightest budget.',
-    icon: <FileSpreadsheet size={12} aria-hidden="true" />
-  }
-]
-
-const ARCHITECTURE_ARTIFACT: AgentArtifactRef = {
-  id: 'file-architecture-notes',
-  title: 'Architecture Notes.md',
-  kind: 'Markdown',
-  subtitle: 'Layering & portal isolation spec',
-  icon: <FileText size={15} />
+function formatTimeLabel(iso?: string): string {
+  const dt = iso ? new Date(iso) : new Date()
+  if (Number.isNaN(dt.getTime())) return ''
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-const SYSTEM_FLOW_ARTIFACT: AgentArtifactRef = {
-  id: 'file-system-flow',
-  title: 'system-flow.mmd',
-  kind: 'Mermaid',
-  subtitle: 'Viewer pipeline diagram',
-  icon: <GitBranch size={15} />
+function formatRelativeDate(iso: string): string {
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return ''
+  const diffMs = Date.now() - dt.getTime()
+  const diffMin = Math.floor(diffMs / 60_000)
+  if (diffMin < 1) return 'Just now'
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return dt.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-const LAYOUT_ENGINE_ARTIFACT: AgentArtifactRef = {
-  id: 'file-layout-engine',
-  title: 'layoutEngine.ts',
-  kind: 'TypeScript',
-  subtitle: 'src/layoutEngine.ts',
-  icon: <FileCode2 size={15} />
-}
-
-function createInitialAssistantBranches(): readonly AgentMessage[] {
-  const version1: AgentMessage = {
-    id: 'msg-a1',
-    role: 'assistant',
-    authorLabel: 'Kumi Agent',
-    timestamp: '09:41',
-    status: 'complete',
-    branchIndex: 0,
-    branchCount: 2,
-    meta: {
-      model: 'claude-sonnet-4',
-      tokens: 418,
-      durationMs: 1800,
-      cost: '$0.004'
-    },
-    citations: [
-      {
-        id: 'cit-arch',
-        label: 'Architecture Notes.md',
-        title: 'L0 → L1 → L2 Portal Isolation',
-        artifact: ARCHITECTURE_ARTIFACT
-      },
-      {
-        id: 'cit-flow',
-        label: 'system-flow.mmd',
-        title: 'Viewer plugin pipeline',
-        artifact: SYSTEM_FLOW_ARTIFACT
-      }
-    ],
-    parts: [
-      {
-        type: 'reasoning',
-        id: 'r-1',
-        durationMs: 1800,
-        status: 'complete',
-        content:
-          '1. Locate KumiProvider portal host creation logic and adapter resolveAdapterPortalTarget.\n2. Confirm nested theme overrides spawn an isolated [data-kumi-portal-host] rather than escaping to document.body.\n3. Verify Architecture Notes.md and system-flow.mmd match the current L0 -> L1 -> L2 layering.'
-      },
-      {
-        type: 'tool-call',
-        id: 'tc-1',
-        name: 'search_workspace',
-        summary: 'internalPortalHostRef · data-kumi-portal-host',
-        status: 'success',
-        durationMs: 64,
-        icon: <Search size={12.5} />,
-        input: {
-          query: 'data-kumi-portal-host',
-          paths: ['src/provider/', 'src/adapters/']
-        },
-        output: {
-          matches: 4,
-          files: ['src/provider/KumiProvider.tsx', 'src/adapters/Portal.tsx']
-        },
-        artifact: ARCHITECTURE_ARTIFACT
-      },
-      {
-        type: 'tool-call',
-        id: 'tc-2',
-        name: 'verify_boundaries',
-        summary: 'check-boundaries.mjs (0 violations)',
-        status: 'success',
-        durationMs: 118,
-        icon: <Terminal size={12.5} />,
-        input: { command: 'pnpm run check:boundaries' },
-        output: { status: 'OK', domains: ['shell', 'viewers', 'editors', 'ai'], violations: 0 }
-      },
-      {
-        type: 'text',
-        id: 't-1',
-        text:
-          'Each `<KumiProvider>` that introduces a visual scope override (`data-theme`, `className`, `style`, `dir`, or `density`) mounts a zero-footprint `[data-kumi-portal-host]` inside that subtree.\n\n' +
-          'All L1 adapters (`DropdownMenu`, `ContextMenu`, `Popover`, `Tooltip`, `ModalOverlay`, `Portal`) resolve through `resolveAdapterPortalTarget` and defer ref mounting until `useLayoutEffect`, ensuring popups never flash on `document.body` under the wrong theme.\n\n' +
-          '```tsx\n<KumiProvider data-theme="dark">\n  <AgentThread messages={messages} groupToolCalls renderToolPayload={renderJson} />\n</KumiProvider>\n```'
-      },
-      {
-        type: 'artifact',
-        id: 'art-part-1',
-        artifact: ARCHITECTURE_ARTIFACT
-      }
-    ]
+function mapToolStatus(status: string): ToolCallStatus {
+  switch (status) {
+    case 'awaiting-approval':
+      return 'awaiting-approval'
+    case 'running':
+      return 'running'
+    case 'pending':
+      return 'pending'
+    case 'completed':
+    case 'success':
+      return 'success'
+    default:
+      return 'error'
   }
-
-  const version2: AgentMessage = {
-    id: 'msg-a1',
-    role: 'assistant',
-    authorLabel: 'Kumi Agent',
-    timestamp: '09:41',
-    status: 'complete',
-    branchIndex: 1,
-    branchCount: 2,
-    meta: {
-      model: 'claude-sonnet-4',
-      tokens: 342,
-      durationMs: 1420,
-      cost: '$0.003'
-    },
-    citations: [
-      {
-        id: 'cit-arch-v2',
-        label: 'Architecture Notes.md',
-        artifact: ARCHITECTURE_ARTIFACT
-      },
-      {
-        id: 'cit-layout-v2',
-        label: 'layoutEngine.ts',
-        artifact: LAYOUT_ENGINE_ARTIFACT
-      }
-    ],
-    parts: [
-      {
-        type: 'tool-call',
-        id: 'tc-v2-1',
-        name: 'verify_boundaries',
-        summary: 'L0 → L1 → L2 portal contract check',
-        status: 'success',
-        durationMs: 92,
-        icon: <Terminal size={12.5} />,
-        input: { scope: 'portals', strict: true },
-        output: { isolatedHost: true, firstFrameEscape: false, violations: 0 }
-      },
-      {
-        type: 'text',
-        id: 't-v2-1',
-        text:
-          'Short checklist for nested dark-mode portal safety in `@jeryfan/kumi`:\n\n' +
-          '1. **Automatic portal host**: Overriding `data-theme`, `dir`, or `density` on `<KumiProvider>` mounts a scoped `[data-kumi-portal-host]`.\n' +
-          '2. **First-frame safety**: `PortalAdapter` waits for `useLayoutEffect` when given an unattached `RefObject`, preventing light-mode flash on `document.body`.\n' +
-          '3. **Zero cross-domain imports**: `ai`, `shell`, `editors`, and `viewers` never import each other directly.'
-      }
-    ]
-  }
-
-  return [version1, version2]
 }
 
-function createInitialThreadState(): {
-  readonly messages: readonly AgentMessage[]
-  readonly branchesByMsgId: Readonly<Record<string, readonly AgentMessage[]>>
-} {
-  const initialBranches = createInitialAssistantBranches()
-  const firstBranch = initialBranches[0]
+function getApprovalNote(toolName: string): string {
+  switch (toolName) {
+    case 'create_task':
+      return 'Persist this proposed issue directly to Work Studio?'
+    case 'save_wiki_page':
+      return 'Save this proposed document to Team Wiki?'
+    case 'write_code_file':
+      return 'Write this proposed source file into Code Studio?'
+    default:
+      return 'Approve this workspace write action?'
+  }
+}
+
+function toRecord(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  // Why: Runtime guard verified a non-null plain JSON object before inspecting string keys.
+  return value as Record<string, unknown>
+}
+
+function summarizeToolCall(tc: {
+  readonly name: string
+  readonly input?: unknown
+  readonly output?: unknown
+  readonly status?: string
+}): string {
+  const inp = toRecord(tc.input)
+  const out = toRecord(tc.output)
+
+  if (tc.name === 'python_eval') {
+    if (out && 'error' in out && out.error) return String(out.error).slice(0, 80)
+    return 'Isolated Python evaluation'
+  }
+  if (tc.name === 'workspace_search') {
+    const count = typeof out?.matchCount === 'number' ? out.matchCount : null
+    const q = typeof inp?.query === 'string' ? inp.query.slice(0, 48) : ''
+    return count !== null ? `${count} matches · ${q}` : q || 'Wiki, Code & Issues'
+  }
+  if (tc.name === 'create_artifact') {
+    const title = typeof inp?.title === 'string' ? inp.title : 'Artifact'
+    const kind = typeof inp?.kind === 'string' ? inp.kind : ''
+    return kind ? `${kind} · ${title}` : title
+  }
+  if (tc.name === 'create_task') {
+    const createdId = typeof out?.createdId === 'string' ? out.createdId : null
+    if (createdId) return `Created ${createdId.toUpperCase()} in Work Studio`
+    const title = typeof inp?.title === 'string' ? inp.title.slice(0, 64) : 'New Work Studio issue'
+    return title
+  }
+  if (tc.name === 'save_wiki_page') {
+    const createdId = typeof out?.createdId === 'string' ? out.createdId : null
+    if (createdId) return `Saved ${createdId} to Team Wiki`
+    const title = typeof inp?.title === 'string' ? inp.title.slice(0, 64) : 'New Wiki page'
+    return title
+  }
+  if (tc.name === 'write_code_file') {
+    const createdId = typeof out?.createdId === 'string' ? out.createdId : null
+    if (createdId) return `Wrote ${createdId} to Code Studio`
+    const path = typeof inp?.path === 'string' ? inp.path : 'Code file'
+    return path
+  }
+  return tc.name
+}
+
+function parseTraceKind(raw?: string): TraceSpanKind {
+  switch (raw) {
+    case 'agent':
+    case 'llm':
+    case 'tool':
+    case 'retrieval':
+    case 'workflow':
+    case 'http':
+    case 'db':
+    case 'guardrail':
+    case 'custom':
+      return raw
+    default:
+      return 'custom'
+  }
+}
+
+function parseTraceStatus(raw?: string): TraceSpanStatus {
+  switch (raw) {
+    case 'ok':
+    case 'running':
+    case 'error':
+    case 'skipped':
+      return raw
+    default:
+      return 'ok'
+  }
+}
+
+function normalizeTraceSpan(raw: BackendTraceSpan): TraceSpan {
+  const kind = parseTraceKind(raw.kind)
+  const status = parseTraceStatus(raw.status)
+  const tokens =
+    typeof raw.tokens === 'number'
+      ? { total: raw.tokens }
+      : raw.tokens && typeof raw.tokens === 'object'
+        ? raw.tokens
+        : undefined
   return {
-    messages: [
-      {
-        id: 'msg-u1',
-        role: 'user',
-        timestamp: '09:41',
-        content:
-          'Audit how Kumi isolates dark-mode portals across nested scopes and link the relevant architecture doc.'
-      },
-      ...(firstBranch ? [firstBranch] : [])
-    ],
-    branchesByMsgId: {
-      'msg-a1': initialBranches
-    }
+    id: raw.id,
+    parentId: raw.parentId ?? null,
+    name: raw.name,
+    kind,
+    status,
+    startMs: Number.isFinite(raw.startMs) ? raw.startMs : 0,
+    durationMs: Math.max(1, Number.isFinite(raw.durationMs) ? raw.durationMs : 1),
+    tokens,
+    costUsd: typeof raw.costUsd === 'number' ? raw.costUsd : undefined,
+    attributes: raw.attributes ?? raw.metadata
   }
 }
 
-interface SavedAiSession {
-  readonly id: string
-  readonly ownerId: string
-  readonly title: string
-  readonly model: string
-  readonly messages: ReadonlyArray<{
-    readonly id: string
-    readonly role: 'user' | 'assistant'
-    readonly authorLabel?: string
-    readonly timestamp?: string
-    readonly content?: string
-  }>
-  readonly traces?: readonly TraceSpan[]
-  readonly updatedAt: string
+function toAgentArtifactRef(artifact: StudioArtifact): AgentArtifactRef {
+  return {
+    id: artifact.id,
+    title: artifact.title,
+    kind: artifact.kind.toUpperCase(),
+    subtitle: artifact.language,
+    icon: renderArtifactIcon(artifact.kind, 15)
+  }
 }
 
-function serializeAgentMessages(list: readonly AgentMessage[]): SavedAiSession['messages'] {
-  return list.map((msg) => {
-    const textParts =
-      msg.parts
-        ?.filter((p): p is Extract<typeof p, { type: 'text' }> => p.type === 'text')
-        .map((p) => p.text)
-        .join('\n\n') ?? ''
+function serializeMessages(list: readonly AgentMessage[]): readonly SerializedMessage[] {
+  return list
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((msg) => {
+      const parts: SerializedMessagePart[] | undefined = msg.parts?.map((p) => {
+        if (p.type === 'text') {
+          return { type: 'text', id: p.id, text: p.text }
+        }
+        if (p.type === 'reasoning') {
+          return {
+            type: 'reasoning',
+            id: p.id,
+            title: p.title,
+            content: p.content,
+            durationMs: p.durationMs
+          }
+        }
+        if (p.type === 'artifact') {
+          return {
+            type: 'artifact',
+            id: p.id,
+            artifactId: p.artifact.id,
+            title: p.artifact.title,
+            kind: p.artifact.kind,
+            subtitle: p.artifact.subtitle
+          }
+        }
+        return {
+          type: 'tool-call',
+          id: p.id,
+          name: p.name,
+          summary: p.summary,
+          status: p.status,
+          durationMs: p.durationMs,
+          input: p.input,
+          output: p.output,
+          error: p.error,
+          approvalNote: p.approvalNote,
+          artifactId: p.artifact?.id,
+          artifactTitle: p.artifact?.title,
+          artifactKind: p.artifact?.kind
+        }
+      })
+
+      const textFallback =
+        msg.content ??
+        msg.parts
+          ?.filter(
+            (p): p is Extract<AgentMessagePart, { readonly type: 'text' }> => p.type === 'text'
+          )
+          .map((p) => p.text)
+          .join('\n\n') ??
+        ''
+
+      const citations: SerializedCitation[] | undefined = msg.citations?.map((c) => {
+        const meta = c.artifact?.meta
+        const sourceType =
+          meta?.sourceType === 'wiki' || meta?.sourceType === 'code' || meta?.sourceType === 'task'
+            ? meta.sourceType
+            : undefined
+        return {
+          id: c.id,
+          label: c.label,
+          title: c.title,
+          excerpt: c.excerpt,
+          sourceType,
+          sourceId: typeof meta?.sourceId === 'string' ? meta.sourceId : undefined,
+          path: typeof meta?.path === 'string' ? meta.path : undefined,
+          score: typeof meta?.score === 'number' ? meta.score : undefined
+        }
+      })
+
+      return {
+        id: msg.id,
+        role: msg.role === 'user' ? 'user' : 'assistant',
+        content: textFallback,
+        parts,
+        citations,
+        authorLabel: msg.authorLabel,
+        timestamp: msg.timestamp,
+        status: msg.status === 'streaming' ? 'complete' : msg.status,
+        errorMessage: msg.errorMessage,
+        meta: msg.meta
+      }
+    })
+}
+
+function hydrateMessages(
+  rawList: readonly SerializedMessage[],
+  artifacts: readonly StudioArtifact[]
+): readonly AgentMessage[] {
+  const artifactById = new Map(artifacts.map((a) => [a.id, a]))
+  return rawList.map((raw) => {
+    const hydratedParts: AgentMessagePart[] | undefined = raw.parts?.map((p): AgentMessagePart => {
+      if (p.type === 'text') {
+        return { type: 'text', id: p.id, text: p.text }
+      }
+      if (p.type === 'reasoning') {
+        return {
+          type: 'reasoning',
+          id: p.id,
+          title: p.title,
+          content: p.content,
+          status: 'complete',
+          durationMs: p.durationMs
+        }
+      }
+      if (p.type === 'artifact') {
+        const found = artifactById.get(p.artifactId)
+        return {
+          type: 'artifact',
+          id: p.id,
+          artifact: found
+            ? toAgentArtifactRef(found)
+            : {
+                id: p.artifactId,
+                title: p.title,
+                kind: p.kind,
+                subtitle: p.subtitle,
+                icon: renderArtifactIcon(p.kind?.toLowerCase(), 15)
+              }
+        }
+      }
+      const linked = p.artifactId ? artifactById.get(p.artifactId) : undefined
+      return {
+        type: 'tool-call',
+        id: p.id,
+        name: p.name,
+        summary: p.summary,
+        status: mapToolStatus(p.status),
+        durationMs: p.durationMs,
+        input: p.input,
+        output: p.output,
+        error: p.error,
+        approvalNote: p.approvalNote,
+        icon: renderToolIcon(p.name),
+        artifact: linked
+          ? toAgentArtifactRef(linked)
+          : p.artifactId
+            ? {
+                id: p.artifactId,
+                title: p.artifactTitle ?? 'Artifact',
+                kind: p.artifactKind,
+                icon: renderArtifactIcon(p.artifactKind?.toLowerCase(), 14)
+              }
+            : undefined
+      }
+    })
+
+    const hydratedCitations: AgentCitation[] | undefined = raw.citations?.map((c) => ({
+      id: c.id,
+      label: c.label,
+      title: c.title,
+      excerpt: c.excerpt,
+      artifact: {
+        id: `cite:${c.sourceType ?? 'wiki'}:${c.sourceId ?? c.id}`,
+        title: c.title ?? c.label,
+        kind: c.sourceType ? c.sourceType.toUpperCase() : 'SOURCE',
+        subtitle: c.path,
+        meta: {
+          sourceType: c.sourceType,
+          sourceId: c.sourceId,
+          path: c.path,
+          score: c.score,
+          excerpt: c.excerpt
+        }
+      }
+    }))
+
     return {
-      id: msg.id,
-      role: msg.role === 'user' ? 'user' : 'assistant',
-      authorLabel: msg.authorLabel,
-      timestamp: msg.timestamp,
-      content: msg.content || textParts
+      id: raw.id,
+      role: raw.role,
+      content: raw.content,
+      parts: hydratedParts,
+      citations: hydratedCitations,
+      authorLabel: raw.authorLabel,
+      timestamp: raw.timestamp,
+      status: raw.status ?? 'complete',
+      errorMessage: raw.errorMessage,
+      meta: raw.meta
     }
   })
 }
 
+function buildArtifactFilename(artifact: StudioArtifact): {
+  readonly filename: string
+  readonly extension: string
+  readonly mimeType: string
+} {
+  const safeBase =
+    artifact.title
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'artifact'
+
+  if (artifact.kind === 'mermaid') {
+    const filename = safeBase.endsWith('.mmd') ? safeBase : `${safeBase}.mmd`
+    return { filename, extension: 'mmd', mimeType: 'text/vnd.mermaid' }
+  }
+  if (artifact.kind === 'html') {
+    const filename = safeBase.endsWith('.html') ? safeBase : `${safeBase}.html`
+    return { filename, extension: 'html', mimeType: 'text/html' }
+  }
+  if (artifact.kind === 'csv') {
+    const filename = safeBase.endsWith('.csv') ? safeBase : `${safeBase}.csv`
+    return { filename, extension: 'csv', mimeType: 'text/csv' }
+  }
+  if (artifact.kind === 'json') {
+    const filename = safeBase.endsWith('.json') ? safeBase : `${safeBase}.json`
+    return { filename, extension: 'json', mimeType: 'application/json' }
+  }
+  if (artifact.kind === 'code') {
+    const lang = artifact.language.toLowerCase()
+    const ext =
+      lang === 'python' || lang === 'py'
+        ? 'py'
+        : lang === 'javascript' || lang === 'js'
+          ? 'js'
+          : lang === 'css'
+            ? 'css'
+            : lang === 'sql'
+              ? 'sql'
+              : 'ts'
+    const filename = safeBase.includes('.') ? safeBase : `${safeBase}.${ext}`
+    return { filename, extension: ext, mimeType: 'text/plain' }
+  }
+  const filename = safeBase.endsWith('.md') ? safeBase : `${safeBase}.md`
+  return { filename, extension: 'md', mimeType: 'text/markdown' }
+}
+
+function loadLocalJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return fallback
+    // Why: Local storage snapshots match the caller's typed session/assistant array format.
+    return JSON.parse(raw) as T
+  } catch {
+    // Why: Corrupted or unavailable localStorage should gracefully fall back to empty defaults.
+    return fallback
+  }
+}
+
+function saveLocalJson(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Why: Ignore quota or private-mode storage errors while keeping in-memory state intact.
+  }
+}
+
+function sortSessions(list: readonly StoredAiSession[]): readonly StoredAiSession[] {
+  return list.toSorted((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+      return a.pinned ? -1 : 1
+    }
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '')
+  })
+}
+
+function extractMentionReferences(
+  prompt: string,
+  attachments: readonly AgentAttachment[]
+): readonly string[] {
+  const refs = new Set<string>()
+  const mentionRe = /@([a-zA-Z0-9._/-]+)/g
+  let match: RegExpExecArray | null = mentionRe.exec(prompt)
+  while (match) {
+    const token = match[1]?.trim()
+    if (token) refs.add(token)
+    match = mentionRe.exec(prompt)
+  }
+  for (const att of attachments) {
+    if (att.name.trim()) refs.add(att.name.trim())
+  }
+  return Array.from(refs)
+}
+
 export function AgentStudioApp(): ReactNode {
-  const { user } = useWorkspaceAuth()
-  const { files, filesById } = usePlaygroundWorkspace()
+  const { user, ensureSignedIn } = useWorkspaceAuth()
+  const { settings } = useStudioSettings()
+  const { files, onPopoutResource } = usePlaygroundWorkspace()
+  const navigate = useNavigate()
   const registry = useMemo(() => getPlaygroundViewerRegistry(), [])
 
-  const initialThread = useMemo(() => createInitialThreadState(), [])
-  const [messages, setMessages] = useState<readonly AgentMessage[]>(() => initialThread.messages)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [threadSearch, setThreadSearch] = useState('')
+
+  // Assistants state (built-ins merged with custom assistants)
+  const [customAssistants, setCustomAssistants] = useState<readonly AssistantProfile[]>(() =>
+    loadLocalJson<readonly AssistantProfile[]>(LOCAL_ASSISTANTS_KEY, [])
+  )
+  const [activeAssistantId, setActiveAssistantId] = useState<string>('general')
+  const [assistantEditor, setAssistantEditor] = useState<AssistantEditorDraft | null>(null)
+  const [savingAssistant, setSavingAssistant] = useState(false)
+
+  // Sessions state
+  const [sessions, setSessions] = useState<readonly StoredAiSession[]>(() =>
+    sortSessions(loadLocalJson<readonly StoredAiSession[]>(LOCAL_SESSIONS_KEY, []))
+  )
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => `session-${Date.now()}`)
+  const [sessionTitle, setSessionTitle] = useState<string>('New Conversation')
+  const [sessionPinned, setSessionPinned] = useState<boolean>(false)
+  const [editingHeaderTitle, setEditingHeaderTitle] = useState(false)
+  const [headerTitleDraft, setHeaderTitleDraft] = useState('')
+  const [renamingSidebarId, setRenamingSidebarId] = useState<string | null>(null)
+  const [sidebarRenameDraft, setSidebarRenameDraft] = useState('')
+
+  // Active thread state
+  const [messages, setMessages] = useState<readonly AgentMessage[]>([])
   const [branchesByMsgId, setBranchesByMsgId] = useState<
     Readonly<Record<string, readonly AgentMessage[]>>
-  >(() => initialThread.branchesByMsgId)
+  >({})
+  const [artifacts, setArtifacts] = useState<readonly StudioArtifact[]>([])
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null)
+  const [artifactViewMode, setArtifactViewMode] = useState<'preview' | 'source'>('preview')
+  const [traceSpans, setTraceSpans] = useState<readonly TraceSpan[]>([])
+  const [selectedTraceSpanId, setSelectedTraceSpanId] = useState<string | null>(null)
+
   const [composerValue, setComposerValue] = useState('')
   const [attachments, setAttachments] = useState<readonly AgentAttachment[]>([])
-  const [model, setModel] = useState<(typeof MODEL_OPTIONS)[number]>('claude-sonnet-4')
-  const [useMarkedRenderer, setUseMarkedRenderer] = useState(false)
+  const [model, setModel] = useState<string>('claude-sonnet-4')
   const [streaming, setStreaming] = useState(false)
-  const [showArtifactPane, setShowArtifactPane] = useState(true)
-  const [rightPaneMode, setRightPaneMode] = useState<'artifact' | 'trace'>('artifact')
-  const [activeArtifactId, setActiveArtifactId] = useState<string>('file-architecture-notes')
-  const [traceSpans, setTraceSpans] = useState<readonly TraceSpan[]>(() =>
-    createInitialAgentTrace('claude-sonnet-4')
-  )
-  const [selectedTraceSpanId, setSelectedTraceSpanId] = useState<string | null>('span-synth')
-  const [savedSessions, setSavedSessions] = useState<readonly SavedAiSession[]>([])
-  const [activeSessionId, setActiveSessionId] = useState<string>('default-session')
-  const [savingSession, setSavingSession] = useState(false)
-  const [sessionSavedFlash, setSessionSavedFlash] = useState(false)
 
-  useEffect(() => {
-    if (!user) {
-      setSavedSessions([])
-      return
-    }
-    return subscribeOwnedCollection<SavedAiSession>(
-      'ai_sessions',
-      user.uid,
-      (items) => {
-        const sorted = items.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        setSavedSessions(sorted)
-      },
-      () => {
-        // Why: structured error is already logged by subscribeOwnedCollection; keep local session usable.
-      }
-    )
-  }, [user])
+  // Right pane state
+  const [showRightPane, setShowRightPane] = useState(true)
+  const [rightPaneTab, setRightPaneTab] = useState<'artifact' | 'trace'>('artifact')
 
-  const handleSaveSession = useCallback(async () => {
-    if (!user || savingSession) return
-    setSavingSession(true)
-    try {
-      const firstUser = messages.find((m) => m.role === 'user')
-      const title = (firstUser?.content?.trim() || 'Personal AI Session').slice(0, 120)
-      const docId =
-        activeSessionId === 'default-session' ? `session-${Date.now()}` : activeSessionId
-      await writeOwnedDocument('ai_sessions', docId, user.uid, {
-        title,
-        model,
-        messages: serializeAgentMessages(messages),
-        traces: traceSpans,
-        updatedAt: new Date().toISOString()
-      })
-      setActiveSessionId(docId)
-      setSessionSavedFlash(true)
-      window.setTimeout(() => setSessionSavedFlash(false), 1800)
-    } catch {
-      // Why: writeOwnedDocument logs structured Firestore error; avoid unhandled rejection in click handler.
-    } finally {
-      setSavingSession(false)
-    }
-  }, [activeSessionId, messages, model, savingSession, traceSpans, user])
+  // Sync & feedback banners
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'local'>('idle')
+  const [banner, setBanner] = useState<ActionBanner | null>(null)
+  const [artifactActionBusy, setArtifactActionBusy] = useState<'wiki' | 'code' | null>(null)
 
-  const handleSelectSavedSession = useCallback(
-    (sessionId: string) => {
-      const match = savedSessions.find((s) => s.id === sessionId)
-      if (!match) return
-      setActiveSessionId(match.id)
-      const matchedModel = MODEL_OPTIONS.find((opt) => opt === match.model)
-      if (matchedModel) setModel(matchedModel)
-      setMessages(
-        match.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          authorLabel: m.authorLabel,
-          timestamp: m.timestamp,
-          status: 'complete',
-          content: m.content ?? ''
-        }))
-      )
-      setBranchesByMsgId({})
-      if (match.traces && match.traces.length > 0) {
-        setTraceSpans(match.traces)
-        setSelectedTraceSpanId(match.traces[0]?.id ?? null)
-      }
-    },
-    [savedSessions]
-  )
-
-  const timersRef = useRef<number[]>([])
-  const activeStreamMsgIdRef = useRef<string | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
   const attachmentSeqRef = useRef(0)
   const attachmentUrlByIdRef = useRef<Map<string, string>>(new Map())
   const messagesRef = useRef(messages)
+  const artifactsRef = useRef(artifacts)
+  const tracesRef = useRef(traceSpans)
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
+  useEffect(() => {
+    artifactsRef.current = artifacts
+  }, [artifacts])
+  useEffect(() => {
+    tracesRef.current = traceSpans
+  }, [traceSpans])
 
-  const clearTimers = useCallback(() => {
-    for (const id of timersRef.current) {
-      window.clearTimeout(id)
-    }
-    timersRef.current = []
-  }, [])
+  const assistants = useMemo<readonly AssistantProfile[]>(() => {
+    const customMap = new Map(customAssistants.map((a) => [a.id, a]))
+    const mergedBuiltins = BUILTIN_ASSISTANTS.map((b) => customMap.get(b.id) ?? b)
+    const extras = customAssistants.filter((a) => !BUILTIN_ASSISTANT_IDS.has(a.id))
+    return [...mergedBuiltins, ...extras]
+  }, [customAssistants])
 
-  const revokeAttachmentUrlById = useCallback((id: string) => {
-    const url = attachmentUrlByIdRef.current.get(id)
-    if (url) {
-      URL.revokeObjectURL(url)
-      attachmentUrlByIdRef.current.delete(id)
-    }
-  }, [])
-
-  const revokeAllPreviewUrls = useCallback(() => {
-    for (const url of attachmentUrlByIdRef.current.values()) {
-      URL.revokeObjectURL(url)
-    }
-    attachmentUrlByIdRef.current.clear()
-  }, [])
-
-  const cleanupRemovedMessages = useCallback(
-    (removed: readonly AgentMessage[]) => {
-      if (removed.length === 0) return
-      const removedIds = new Set<string>()
-      for (const msg of removed) {
-        removedIds.add(msg.id)
-        for (const att of msg.attachments ?? []) {
-          revokeAttachmentUrlById(att.id)
-        }
-      }
-      setBranchesByMsgId((prev) => {
-        let changed = false
-        const next: Record<string, readonly AgentMessage[]> = {}
-        for (const [key, list] of Object.entries(prev)) {
-          if (removedIds.has(key)) {
-            changed = true
-          } else {
-            next[key] = list
-          }
-        }
-        return changed ? next : prev
-      })
-    },
-    [revokeAttachmentUrlById]
+  const activeAssistant = useMemo(
+    () => assistants.find((a) => a.id === activeAssistantId) ?? BUILTIN_ASSISTANTS[0],
+    [activeAssistantId, assistants]
   )
 
+  const activeArtifact = useMemo(
+    () =>
+      artifacts.find((a) => a.id === activeArtifactId) ?? artifacts[artifacts.length - 1] ?? null,
+    [activeArtifactId, artifacts]
+  )
+
+  // Cleanup blob preview URLs and abort pending requests on unmount
+  useEffect(
+    () => () => {
+      abortControllerRef.current?.abort()
+      for (const url of attachmentUrlByIdRef.current.values()) {
+        URL.revokeObjectURL(url)
+      }
+      attachmentUrlByIdRef.current.clear()
+    },
+    []
+  )
+
+  // Hydrate saved sessions & custom assistants from FastAPI + Firestore live sync when signed in
+  useEffect(() => {
+    if (!user) {
+      setSessions(sortSessions(loadLocalJson<readonly StoredAiSession[]>(LOCAL_SESSIONS_KEY, [])))
+      setCustomAssistants(loadLocalJson<readonly AssistantProfile[]>(LOCAL_ASSISTANTS_KEY, []))
+      return
+    }
+
+    let cancelled = false
+    void apiRequest<readonly StoredAiSession[]>('/api/agent/sessions', { requireAuth: true })
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) {
+          setSessions(sortSessions(list))
+        }
+      })
+      .catch(() => {
+        // Why: Firestore subscription below still syncs owned sessions if REST bootstrap fails.
+      })
+
+    void apiRequest<readonly AssistantProfile[]>('/api/agent/assistants', { requireAuth: true })
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) {
+          const customOnly = list.filter((a) => !BUILTIN_ASSISTANT_IDS.has(a.id))
+          setCustomAssistants(customOnly)
+        }
+      })
+      .catch(() => {
+        // Why: Built-in assistants remain immediately available even if backend is offline.
+      })
+
+    const unsubSessions = subscribeOwnedCollection<StoredAiSession>(
+      'ai_sessions',
+      user.uid,
+      (docs) => {
+        setSessions(sortSessions(docs))
+      },
+      () => {
+        // Why: subscribeOwnedCollection logs structured errors; preserve local session view.
+      }
+    )
+
+    const unsubAssistants = subscribeOwnedCollection<AssistantProfile>(
+      'ai_assistants',
+      user.uid,
+      (docs) => {
+        setCustomAssistants(docs)
+      },
+      () => {
+        // Why: subscribeOwnedCollection logs structured errors; keep built-in assistants active.
+      }
+    )
+
+    return () => {
+      cancelled = true
+      unsubSessions()
+      unsubAssistants()
+    }
+  }, [user])
+
+  // Persist session helper (auto-saved via PUT /api/agent/sessions/{id} when signed in, localStorage fallback otherwise)
+  const persistSession = useCallback(
+    async (snapshot: {
+      readonly id: string
+      readonly title: string
+      readonly assistantId: string
+      readonly model: string
+      readonly pinned: boolean
+      readonly messages: readonly AgentMessage[]
+      readonly artifacts: readonly StudioArtifact[]
+      readonly traces: readonly TraceSpan[]
+    }) => {
+      const nowIso = new Date().toISOString()
+      const payload: StoredAiSession = {
+        id: snapshot.id,
+        title: snapshot.title.trim() || 'New Conversation',
+        assistantId: snapshot.assistantId,
+        model: snapshot.model,
+        pinned: snapshot.pinned,
+        messages: serializeMessages(snapshot.messages),
+        artifacts: snapshot.artifacts,
+        traces: snapshot.traces,
+        updatedAt: nowIso
+      }
+
+      setSessions((prev) => {
+        const next = sortSessions([payload, ...prev.filter((s) => s.id !== payload.id)])
+        if (!user) {
+          saveLocalJson(LOCAL_SESSIONS_KEY, next)
+        }
+        return next
+      })
+
+      if (!user) {
+        setSyncState('local')
+        return
+      }
+
+      setSyncState('saving')
+      try {
+        await apiRequest(`/api/agent/sessions/${encodeURIComponent(payload.id)}`, {
+          method: 'PUT',
+          requireAuth: true,
+          body: {
+            id: payload.id,
+            title: payload.title,
+            assistantId: payload.assistantId,
+            model: payload.model,
+            pinned: payload.pinned,
+            messages: payload.messages,
+            artifacts: payload.artifacts,
+            traces: payload.traces
+          }
+        })
+        setSyncState('saved')
+      } catch {
+        // Why: Keep local UI state intact and surface subtle non-blocking local status if cloud save fails.
+        setSyncState('local')
+      }
+    },
+    [user]
+  )
+
+  const handleNewChat = useCallback(() => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setStreaming(false)
+    const nextId = `session-${Date.now()}`
+    setActiveSessionId(nextId)
+    setSessionTitle('New Conversation')
+    setSessionPinned(false)
+    setMessages([])
+    setBranchesByMsgId({})
+    setArtifacts([])
+    setActiveArtifactId(null)
+    setTraceSpans([])
+    setSelectedTraceSpanId(null)
+    setBanner(null)
+    setSyncState('idle')
+  }, [])
+
+  const handleSelectSession = useCallback((session: StoredAiSession) => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setStreaming(false)
+    setActiveSessionId(session.id)
+    setSessionTitle(session.title || 'Untitled Conversation')
+    setSessionPinned(Boolean(session.pinned))
+    setActiveAssistantId(session.assistantId || 'general')
+    setModel(session.model || 'claude-sonnet-4')
+    const loadedArtifacts = Array.isArray(session.artifacts) ? session.artifacts : []
+    setArtifacts(loadedArtifacts)
+    setActiveArtifactId(loadedArtifacts[loadedArtifacts.length - 1]?.id ?? null)
+    const hydrated = hydrateMessages(
+      Array.isArray(session.messages) ? session.messages : [],
+      loadedArtifacts
+    )
+    setMessages(hydrated)
+    setBranchesByMsgId({})
+    const loadedTraces = Array.isArray(session.traces)
+      ? session.traces.map((t) =>
+          normalizeTraceSpan(
+            // Why: Normalize legacy or server-persisted trace entries into TraceSpan shape.
+            t as unknown as BackendTraceSpan
+          )
+        )
+      : []
+    setTraceSpans(loadedTraces)
+    setSelectedTraceSpanId(loadedTraces[0]?.id ?? null)
+    setBanner(null)
+  }, [])
+
+  const handleDeleteSession = useCallback(
+    async (sessionId: string) => {
+      setSessions((prev) => {
+        const next = prev.filter((s) => s.id !== sessionId)
+        if (!user) {
+          saveLocalJson(LOCAL_SESSIONS_KEY, next)
+        }
+        return next
+      })
+      if (activeSessionId === sessionId) {
+        handleNewChat()
+      }
+      if (user) {
+        try {
+          await apiRequest(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
+            method: 'DELETE',
+            requireAuth: true
+          })
+        } catch {
+          // Why: Session was already removed optimistically; ignore stale delete failures.
+        }
+      }
+    },
+    [activeSessionId, handleNewChat, user]
+  )
+
+  const handleTogglePinSession = useCallback(
+    async (session: StoredAiSession) => {
+      const nextPinned = !session.pinned
+      if (session.id === activeSessionId) {
+        setSessionPinned(nextPinned)
+        await persistSession({
+          id: session.id,
+          title: sessionTitle,
+          assistantId: activeAssistantId,
+          model,
+          pinned: nextPinned,
+          messages: messagesRef.current,
+          artifacts: artifactsRef.current,
+          traces: tracesRef.current
+        })
+        return
+      }
+      const updated: StoredAiSession = {
+        ...session,
+        pinned: nextPinned,
+        updatedAt: new Date().toISOString()
+      }
+      setSessions((prev) => {
+        const next = sortSessions([updated, ...prev.filter((s) => s.id !== session.id)])
+        if (!user) saveLocalJson(LOCAL_SESSIONS_KEY, next)
+        return next
+      })
+      if (user) {
+        try {
+          await apiRequest(`/api/agent/sessions/${encodeURIComponent(session.id)}`, {
+            method: 'PUT',
+            requireAuth: true,
+            body: {
+              id: updated.id,
+              title: updated.title,
+              assistantId: updated.assistantId || 'general',
+              model: updated.model || 'claude-sonnet-4',
+              pinned: updated.pinned,
+              messages: updated.messages ?? [],
+              artifacts: updated.artifacts ?? [],
+              traces: updated.traces ?? []
+            }
+          })
+        } catch {
+          // Why: Pin state is updated locally; avoid unhandled rejection on transient network errors.
+        }
+      }
+    },
+    [activeAssistantId, activeSessionId, model, persistSession, sessionTitle, user]
+  )
+
+  const handleRenameSession = useCallback(
+    async (sessionId: string, rawTitle: string) => {
+      const clean = rawTitle.trim().slice(0, 160)
+      if (!clean) return
+      if (sessionId === activeSessionId) {
+        setSessionTitle(clean)
+        await persistSession({
+          id: sessionId,
+          title: clean,
+          assistantId: activeAssistantId,
+          model,
+          pinned: sessionPinned,
+          messages: messagesRef.current,
+          artifacts: artifactsRef.current,
+          traces: tracesRef.current
+        })
+        return
+      }
+      const target = sessions.find((s) => s.id === sessionId)
+      if (!target) return
+      const updated: StoredAiSession = {
+        ...target,
+        title: clean,
+        updatedAt: new Date().toISOString()
+      }
+      setSessions((prev) => {
+        const next = sortSessions([updated, ...prev.filter((s) => s.id !== sessionId)])
+        if (!user) saveLocalJson(LOCAL_SESSIONS_KEY, next)
+        return next
+      })
+      if (user) {
+        try {
+          await apiRequest(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
+            method: 'PUT',
+            requireAuth: true,
+            body: {
+              id: updated.id,
+              title: updated.title,
+              assistantId: updated.assistantId || 'general',
+              model: updated.model || 'claude-sonnet-4',
+              pinned: Boolean(updated.pinned),
+              messages: updated.messages ?? [],
+              artifacts: updated.artifacts ?? [],
+              traces: updated.traces ?? []
+            }
+          })
+        } catch {
+          // Why: Local rename applied optimistically; keep UI responsive on offline failure.
+        }
+      }
+    },
+    [activeAssistantId, activeSessionId, model, persistSession, sessionPinned, sessions, user]
+  )
+
+  // Assistant switching & custom assistant CRUD
+  const handleSelectAssistant = useCallback(
+    (assistant: AssistantProfile) => {
+      setActiveAssistantId(assistant.id)
+      if (assistant.defaultModel) {
+        setModel(assistant.defaultModel)
+      }
+      if (messagesRef.current.length > 0) {
+        void persistSession({
+          id: activeSessionId,
+          title: sessionTitle,
+          assistantId: assistant.id,
+          model: assistant.defaultModel || model,
+          pinned: sessionPinned,
+          messages: messagesRef.current,
+          artifacts: artifactsRef.current,
+          traces: tracesRef.current
+        })
+      }
+    },
+    [activeSessionId, model, persistSession, sessionPinned, sessionTitle]
+  )
+
+  const handleOpenNewAssistantModal = useCallback(() => {
+    setAssistantEditor({
+      id: null,
+      name: '',
+      description: '',
+      systemPrompt:
+        'You are a focused specialist assistant in the Beacon workspace. Give concise, actionable answers backed by tools.',
+      defaultModel: model,
+      enabledTools: ['python_eval', 'workspace_search', 'create_artifact']
+    })
+  }, [model])
+
+  const handleOpenEditAssistantModal = useCallback((assistant: AssistantProfile) => {
+    setAssistantEditor({
+      id: assistant.id,
+      name: assistant.name,
+      description: assistant.description,
+      systemPrompt: assistant.systemPrompt,
+      defaultModel: assistant.defaultModel,
+      enabledTools: assistant.enabledTools
+    })
+  }, [])
+
+  const handleSaveAssistant = useCallback(async () => {
+    if (!assistantEditor || savingAssistant) return
+    const name = assistantEditor.name.trim()
+    const systemPrompt = assistantEditor.systemPrompt.trim()
+    if (!name || !systemPrompt) {
+      setBanner({
+        tone: 'warning',
+        message: 'Assistant name and system prompt are required.'
+      })
+      return
+    }
+    setSavingAssistant(true)
+    const slug =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 36) || 'assistant'
+    const id = assistantEditor.id ?? `custom-${slug}-${Date.now() % 10000}`
+    const nextProfile: AssistantProfile = {
+      id,
+      name: name.slice(0, 80),
+      description: assistantEditor.description.trim().slice(0, 300),
+      icon: 'bot',
+      systemPrompt: systemPrompt.slice(0, 8000),
+      defaultModel: assistantEditor.defaultModel || 'claude-sonnet-4',
+      enabledTools: [...assistantEditor.enabledTools]
+    }
+
+    setCustomAssistants((prev) => {
+      const next = [...prev.filter((a) => a.id !== id), nextProfile]
+      if (!user) saveLocalJson(LOCAL_ASSISTANTS_KEY, next)
+      return next
+    })
+    setActiveAssistantId(id)
+    setModel(nextProfile.defaultModel)
+
+    try {
+      if (user) {
+        await apiRequest(`/api/agent/assistants/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          requireAuth: true,
+          body: {
+            id: nextProfile.id,
+            name: nextProfile.name,
+            description: nextProfile.description,
+            icon: nextProfile.icon,
+            systemPrompt: nextProfile.systemPrompt,
+            defaultModel: nextProfile.defaultModel,
+            enabledTools: nextProfile.enabledTools
+          }
+        })
+        setBanner({
+          tone: 'success',
+          message: `Saved assistant "${nextProfile.name}" to workspace.`
+        })
+      } else {
+        setBanner({
+          tone: 'info',
+          message: `Saved "${nextProfile.name}" locally. Sign in with Google to sync assistants across devices.`,
+          actionLabel: 'Sign in',
+          onAction: () => {
+            void ensureSignedIn()
+          }
+        })
+      }
+      setAssistantEditor(null)
+    } catch (err) {
+      // Why: Surface backend save failure explicitly in the UI banner instead of unhandled rejection.
+      setBanner({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Failed to save custom assistant.'
+      })
+    } finally {
+      setSavingAssistant(false)
+    }
+  }, [assistantEditor, ensureSignedIn, savingAssistant, user])
+
+  const handleDeleteAssistant = useCallback(
+    async (assistantId: string) => {
+      if (BUILTIN_ASSISTANT_IDS.has(assistantId)) return
+      setCustomAssistants((prev) => {
+        const next = prev.filter((a) => a.id !== assistantId)
+        if (!user) saveLocalJson(LOCAL_ASSISTANTS_KEY, next)
+        return next
+      })
+      if (activeAssistantId === assistantId) {
+        setActiveAssistantId('general')
+      }
+      setAssistantEditor((prev) => (prev?.id === assistantId ? null : prev))
+      if (user) {
+        try {
+          await apiRequest(`/api/agent/assistants/${encodeURIComponent(assistantId)}`, {
+            method: 'DELETE',
+            requireAuth: true
+          })
+        } catch {
+          // Why: Assistant was removed locally; ignore stale delete error.
+        }
+      }
+    },
+    [activeAssistantId, user]
+  )
+
+  // Branch synchronization helper
   const syncBranchEntry = useCallback(
     (messageId: string, updated: AgentMessage, fallbackSeed?: AgentMessage) => {
       setBranchesByMsgId((prev) => {
@@ -550,21 +1542,862 @@ export function AgentStudioApp(): ReactNode {
           branchIndex: idx,
           branchCount: nextList.length
         }))
-        return {
-          ...prev,
-          [messageId]: normalized
-        }
+        return { ...prev, [messageId]: normalized }
       })
     },
     []
   )
 
-  useEffect(
-    () => () => {
-      clearTimers()
-      revokeAllPreviewUrls()
+  const handleStop = useCallback(() => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setStreaming(false)
+  }, [])
+
+  // Real server-side agent turn via POST /api/agent/respond
+  const executeAgentTurn = useCallback(
+    async (
+      promptText: string,
+      submittedAttachments: readonly AgentAttachment[],
+      options?: {
+        readonly replaceFromMessageId?: string
+        readonly regenerateMessage?: AgentMessage
+        readonly editedUserMessage?: AgentMessage
+      }
+    ) => {
+      const trimmed = promptText.trim()
+      if (!trimmed && submittedAttachments.length === 0) return
+
+      abortControllerRef.current?.abort()
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+
+      const nowLabel = formatTimeLabel()
+      const stamp = Date.now()
+      const userId = options?.editedUserMessage?.id ?? `msg-u-${stamp}`
+      const regenerating = options?.regenerateMessage
+      const assistantId = regenerating ? regenerating.id : `msg-a-${stamp + 1}`
+
+      const existingBranches = regenerating
+        ? (branchesByMsgId[regenerating.id] ?? [regenerating])
+        : undefined
+      const nextBranchIndex = existingBranches ? existingBranches.length : undefined
+      const nextBranchCount = existingBranches ? existingBranches.length + 1 : undefined
+
+      const placeholderAssistant: AgentMessage = {
+        id: assistantId,
+        role: 'assistant',
+        authorLabel: activeAssistant.name,
+        timestamp: nowLabel,
+        status: 'streaming',
+        branchIndex: nextBranchIndex,
+        branchCount: nextBranchCount,
+        parts: [
+          {
+            type: 'reasoning',
+            id: `${assistantId}-r-pending`,
+            status: 'streaming',
+            content: `Running ${activeAssistant.name} pipeline with ${model}…`
+          }
+        ]
+      }
+
+      let baseHistoryMessages: readonly AgentMessage[]
+      let nextMessagesBeforeResponse: readonly AgentMessage[]
+
+      if (options?.editedUserMessage) {
+        const idx = messagesRef.current.findIndex((m) => m.id === options.editedUserMessage?.id)
+        baseHistoryMessages = idx >= 0 ? messagesRef.current.slice(0, idx) : messagesRef.current
+        const updatedUser: AgentMessage = {
+          ...options.editedUserMessage,
+          content: trimmed,
+          parts: undefined
+        }
+        nextMessagesBeforeResponse = [...baseHistoryMessages, updatedUser, placeholderAssistant]
+      } else if (options?.replaceFromMessageId) {
+        const idx = messagesRef.current.findIndex((m) => m.id === options.replaceFromMessageId)
+        baseHistoryMessages = idx >= 0 ? messagesRef.current.slice(0, idx) : messagesRef.current
+        if (regenerating) {
+          syncBranchEntry(assistantId, placeholderAssistant, regenerating)
+        }
+        nextMessagesBeforeResponse = [...baseHistoryMessages, placeholderAssistant]
+      } else {
+        baseHistoryMessages = messagesRef.current
+        const userMsg: AgentMessage = {
+          id: userId,
+          role: 'user',
+          timestamp: nowLabel,
+          content: trimmed || 'Analyze attached files.',
+          attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined
+        }
+        nextMessagesBeforeResponse = [...baseHistoryMessages, userMsg, placeholderAssistant]
+      }
+
+      setMessages(nextMessagesBeforeResponse)
+      setStreaming(true)
+      setBanner(null)
+
+      const nextTitle =
+        sessionTitle === 'New Conversation' && trimmed
+          ? trimmed.replace(/^\/\w+\s*/, '').slice(0, 72) || 'New Conversation'
+          : sessionTitle
+      if (nextTitle !== sessionTitle) {
+        setSessionTitle(nextTitle)
+      }
+
+      const historyPayload = baseHistoryMessages
+        .filter((m) => m.role === 'user' || m.role === 'assistant')
+        .slice(-12)
+        .map((m) => ({
+          role: m.role,
+          content:
+            m.content ||
+            m.parts
+              ?.filter(
+                (p): p is Extract<AgentMessagePart, { readonly type: 'text' }> => p.type === 'text'
+              )
+              .map((p) => p.text)
+              .join('\n\n') ||
+            ''
+        }))
+
+      const references = extractMentionReferences(trimmed, submittedAttachments)
+
+      try {
+        const response = await apiRequest<BackendRespondResponse>('/api/agent/respond', {
+          method: 'POST',
+          signal: controller.signal,
+          body: {
+            prompt: trimmed || 'Analyze attached files.',
+            model,
+            mode: activeAssistant.id,
+            assistantId: activeAssistant.id,
+            systemPrompt: activeAssistant.systemPrompt,
+            enabledTools: [...activeAssistant.enabledTools],
+            references,
+            history: historyPayload
+          }
+        })
+
+        const nowIso = response.createdAt || new Date().toISOString()
+        const createdArtifacts: StudioArtifact[] = (response.artifacts ?? []).map((art) => ({
+          id: art.id,
+          title: art.title,
+          kind: art.kind,
+          language: art.language,
+          content: art.content,
+          updatedAt: art.updatedAt ?? nowIso
+        }))
+
+        const mergedArtifacts =
+          createdArtifacts.length > 0
+            ? [
+                ...artifactsRef.current.filter(
+                  (existing) => !createdArtifacts.some((created) => created.id === existing.id)
+                ),
+                ...createdArtifacts
+              ]
+            : artifactsRef.current
+
+        if (createdArtifacts.length > 0) {
+          setArtifacts(mergedArtifacts)
+          const newest = createdArtifacts[createdArtifacts.length - 1]
+          if (newest) {
+            setActiveArtifactId(newest.id)
+            setArtifactViewMode('preview')
+            setRightPaneTab('artifact')
+            setShowRightPane(true)
+          }
+        }
+
+        const newTraces = (response.traces ?? []).map(normalizeTraceSpan)
+        const nextTraces = newTraces.length > 0 ? newTraces : tracesRef.current
+        if (newTraces.length > 0) {
+          setTraceSpans(newTraces)
+          setSelectedTraceSpanId(newTraces[0]?.id ?? null)
+        }
+
+        const artifactMap = new Map(createdArtifacts.map((a) => [a.id, a]))
+        const parts: AgentMessagePart[] = []
+
+        if (response.reasoning) {
+          const rootDur = newTraces[0]?.durationMs
+          parts.push({
+            type: 'reasoning',
+            id: `${assistantId}-reason`,
+            status: 'complete',
+            durationMs: rootDur,
+            content: response.reasoning
+          })
+        }
+
+        for (const tc of response.toolCalls ?? []) {
+          const outObj = toRecord(tc.output)
+          const linkedArtId = typeof outObj?.artifactId === 'string' ? outObj.artifactId : undefined
+          const linkedArt = linkedArtId ? artifactMap.get(linkedArtId) : undefined
+          parts.push({
+            type: 'tool-call',
+            id: tc.id,
+            name: tc.name,
+            summary: summarizeToolCall(tc),
+            status: mapToolStatus(tc.status),
+            durationMs: tc.durationMs,
+            input: tc.input,
+            output: tc.output,
+            approvalNote: tc.status === 'awaiting-approval' ? getApprovalNote(tc.name) : undefined,
+            icon: renderToolIcon(tc.name),
+            artifact: linkedArt ? toAgentArtifactRef(linkedArt) : undefined
+          })
+        }
+
+        if (response.content) {
+          parts.push({
+            type: 'text',
+            id: `${assistantId}-text`,
+            text: response.content
+          })
+        }
+
+        for (const art of createdArtifacts) {
+          parts.push({
+            type: 'artifact',
+            id: `${assistantId}-art-${art.id}`,
+            artifact: toAgentArtifactRef(art)
+          })
+        }
+
+        const citations: AgentCitation[] = (response.citations ?? []).map((c) => ({
+          id: c.id,
+          label: c.title,
+          title: c.path ? `${c.title} (${c.path})` : c.title,
+          excerpt: c.snippet,
+          artifact: {
+            id: `cite:${c.sourceType}:${c.sourceId}`,
+            title: c.title,
+            kind: c.sourceType.toUpperCase(),
+            subtitle: c.path,
+            meta: {
+              sourceType: c.sourceType,
+              sourceId: c.sourceId,
+              path: c.path,
+              line: c.line,
+              score: c.score,
+              excerpt: c.snippet
+            }
+          }
+        }))
+
+        const rootSpan = newTraces[0]
+        const totalTokens = response.usage?.totalTokens ?? response.tokens
+        const costStr =
+          typeof rootSpan?.costUsd === 'number' ? `$${rootSpan.costUsd.toFixed(4)}` : undefined
+
+        const finalAssistant: AgentMessage = {
+          id: assistantId,
+          role: 'assistant',
+          authorLabel: activeAssistant.name,
+          timestamp: formatTimeLabel(nowIso),
+          status: 'complete',
+          branchIndex: nextBranchIndex,
+          branchCount: nextBranchCount,
+          content: response.content,
+          parts,
+          citations: citations.length > 0 ? citations : undefined,
+          meta: {
+            model: response.model || model,
+            tokens: totalTokens,
+            durationMs: rootSpan?.durationMs,
+            cost: costStr
+          }
+        }
+
+        const finalMessages = nextMessagesBeforeResponse.map((m) =>
+          m.id === assistantId ? finalAssistant : m
+        )
+        setMessages(finalMessages)
+        if (regenerating) {
+          syncBranchEntry(assistantId, finalAssistant, regenerating)
+        }
+
+        await persistSession({
+          id: activeSessionId,
+          title: nextTitle,
+          assistantId: activeAssistant.id,
+          model,
+          pinned: sessionPinned,
+          messages: finalMessages,
+          artifacts: mergedArtifacts,
+          traces: nextTraces
+        })
+      } catch (err) {
+        // Why: Convert abort or backend failures into explicit message status/error UI state.
+        if (controller.signal.aborted) {
+          const abortedMsg: AgentMessage = {
+            ...placeholderAssistant,
+            status: 'aborted',
+            parts: [
+              {
+                type: 'reasoning',
+                id: `${assistantId}-r-aborted`,
+                status: 'complete',
+                content: 'Request cancelled before completion.'
+              }
+            ]
+          }
+          setMessages((prev) => prev.map((m) => (m.id === assistantId ? abortedMsg : m)))
+        } else {
+          const errorMessage =
+            err instanceof Error
+              ? err.message
+              : 'Failed to reach /api/agent/respond. Check that the backend server is running.'
+          const errorMsg: AgentMessage = {
+            ...placeholderAssistant,
+            status: 'error',
+            errorMessage,
+            parts: []
+          }
+          setMessages((prev) => prev.map((m) => (m.id === assistantId ? errorMsg : m)))
+        }
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null
+        }
+        setStreaming(false)
+      }
     },
-    [clearTimers, revokeAllPreviewUrls]
+    [
+      activeAssistant,
+      activeSessionId,
+      branchesByMsgId,
+      model,
+      persistSession,
+      sessionPinned,
+      sessionTitle,
+      syncBranchEntry
+    ]
+  )
+
+  const handleSubmit = useCallback(
+    (text: string, submittedAttachments: readonly AgentAttachment[]) => {
+      setComposerValue('')
+      setAttachments([])
+      void executeAgentTurn(text, submittedAttachments)
+    },
+    [executeAgentTurn]
+  )
+
+  const handleAttachFiles = useCallback((incoming: readonly File[]) => {
+    const next: AgentAttachment[] = incoming.map((file) => {
+      attachmentSeqRef.current += 1
+      const id = `att-${Date.now()}-${attachmentSeqRef.current}`
+      const previewUrl = SAFE_IMAGE_MIME_TYPES.has(file.type)
+        ? URL.createObjectURL(file)
+        : undefined
+      if (previewUrl) {
+        attachmentUrlByIdRef.current.set(id, previewUrl)
+      }
+      return {
+        id,
+        name: file.name,
+        mimeType: file.type || undefined,
+        size: file.size,
+        previewUrl
+      }
+    })
+    setAttachments((prev) => [...prev, ...next])
+  }, [])
+
+  const handleRemoveAttachment = useCallback((id: string) => {
+    const url = attachmentUrlByIdRef.current.get(id)
+    if (url) {
+      URL.revokeObjectURL(url)
+      attachmentUrlByIdRef.current.delete(id)
+    }
+    setAttachments((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  // Human-in-the-loop tool approval / rejection via POST /api/agent/tools/approve
+  const handleToolDecision = useCallback(
+    async (toolCall: AgentToolCallPart, message: AgentMessage, approved: boolean) => {
+      const validToolName =
+        toolCall.name === 'create_task' ||
+        toolCall.name === 'save_wiki_page' ||
+        toolCall.name === 'write_code_file'
+          ? toolCall.name
+          : null
+
+      if (!validToolName) {
+        setBanner({
+          tone: 'error',
+          message: `Unsupported approval tool "${toolCall.name}".`
+        })
+        return
+      }
+
+      if (!user) {
+        if (!approved) {
+          const nextMessages = messagesRef.current.map((m) =>
+            m.id !== message.id
+              ? m
+              : {
+                  ...m,
+                  parts: m.parts?.map((p) =>
+                    p.type === 'tool-call' && p.id === toolCall.id
+                      ? {
+                          ...p,
+                          status: 'error' as const,
+                          summary: 'Rejected by user',
+                          error: 'Action rejected before execution.',
+                          output: { rejected: true }
+                        }
+                      : p
+                  )
+                }
+          )
+          const rejectSpan: TraceSpan = {
+            id: `span-reject-${Date.now()}`,
+            name: `tool.rejected (${validToolName})`,
+            kind: 'tool',
+            status: 'ok',
+            startMs: 0,
+            durationMs: 1
+          }
+          const nextTraces = [...tracesRef.current, rejectSpan]
+          setMessages(nextMessages)
+          setTraceSpans(nextTraces)
+          await persistSession({
+            id: activeSessionId,
+            title: sessionTitle,
+            assistantId: activeAssistant.id,
+            model,
+            pinned: sessionPinned,
+            messages: nextMessages,
+            artifacts: artifactsRef.current,
+            traces: nextTraces
+          })
+          return
+        }
+
+        setBanner({
+          tone: 'warning',
+          message:
+            'Sign in with Google to approve and persist this action to your Beacon cloud workspace (no local mock write was performed).',
+          actionLabel: 'Sign in with Google',
+          onAction: () => {
+            void ensureSignedIn()
+          }
+        })
+        return
+      }
+
+      // Mark tool call running while server persists
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id !== message.id
+            ? m
+            : {
+                ...m,
+                parts: m.parts?.map((p) =>
+                  p.type === 'tool-call' && p.id === toolCall.id
+                    ? { ...p, status: 'running' as const }
+                    : p
+                )
+              }
+        )
+      )
+
+      const inputPayload = toRecord(toolCall.input) ?? {}
+
+      try {
+        const res = await apiRequest<BackendToolApproveResponse>('/api/agent/tools/approve', {
+          method: 'POST',
+          requireAuth: true,
+          body: {
+            toolCallId: toolCall.id,
+            toolName: validToolName,
+            approved,
+            input: inputPayload
+          }
+        })
+
+        const createdId =
+          typeof res.output.createdId === 'string'
+            ? res.output.createdId
+            : typeof res.record?.identifier === 'string'
+              ? res.record.identifier
+              : null
+        const targetRoute: '/workstudio' | '/docs' | '/ide' | null =
+          res.targetApp === 'workstudio'
+            ? '/workstudio'
+            : res.targetApp === 'docs'
+              ? '/docs'
+              : res.targetApp === 'ide'
+                ? '/ide'
+                : null
+
+        const nextMessages = messagesRef.current.map((m) =>
+          m.id !== message.id
+            ? m
+            : {
+                ...m,
+                parts: m.parts?.map((p) =>
+                  p.type === 'tool-call' && p.id === toolCall.id
+                    ? {
+                        ...p,
+                        status: approved ? ('success' as const) : ('error' as const),
+                        summary: approved
+                          ? summarizeToolCall({
+                              name: validToolName,
+                              input: inputPayload,
+                              output: res.output
+                            })
+                          : 'Rejected by user',
+                        error: approved ? undefined : 'Rejected by user',
+                        output: res.output,
+                        durationMs: res.trace?.durationMs
+                      }
+                    : p
+                )
+              }
+        )
+
+        const appendedSpan = res.trace ? normalizeTraceSpan(res.trace) : null
+        const nextTraces = appendedSpan ? [...tracesRef.current, appendedSpan] : tracesRef.current
+
+        setMessages(nextMessages)
+        if (appendedSpan) {
+          setTraceSpans(nextTraces)
+          setSelectedTraceSpanId(appendedSpan.id)
+        }
+
+        if (approved && createdId) {
+          const targetLabel =
+            targetRoute === '/workstudio'
+              ? 'Work Studio'
+              : targetRoute === '/docs'
+                ? 'Team Wiki'
+                : 'Code Studio'
+          setBanner({
+            tone: 'success',
+            message: `Saved ${createdId.toUpperCase()} to ${targetLabel}.`,
+            actionLabel: targetRoute ? `Open ${targetLabel}` : undefined,
+            onAction: targetRoute
+              ? () => {
+                  void navigate({ to: targetRoute })
+                }
+              : undefined
+          })
+        } else if (!approved) {
+          setBanner({
+            tone: 'info',
+            message: `Rejected "${validToolName}" — no workspace changes were made.`
+          })
+        }
+
+        await persistSession({
+          id: activeSessionId,
+          title: sessionTitle,
+          assistantId: activeAssistant.id,
+          model,
+          pinned: sessionPinned,
+          messages: nextMessages,
+          artifacts: artifactsRef.current,
+          traces: nextTraces
+        })
+      } catch (err) {
+        // Why: Surface tool approval failure in both the tool call card and top error banner.
+        const errText = err instanceof Error ? err.message : 'Approval request failed.'
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id !== message.id
+              ? m
+              : {
+                  ...m,
+                  parts: m.parts?.map((p) =>
+                    p.type === 'tool-call' && p.id === toolCall.id
+                      ? { ...p, status: 'error' as const, error: errText }
+                      : p
+                  )
+                }
+          )
+        )
+        setBanner({ tone: 'error', message: errText })
+      }
+    },
+    [
+      activeAssistant.id,
+      activeSessionId,
+      ensureSignedIn,
+      model,
+      navigate,
+      persistSession,
+      sessionPinned,
+      sessionTitle,
+      user
+    ]
+  )
+
+  const handleOpenArtifact = useCallback((artifactRef: AgentArtifactRef) => {
+    setActiveArtifactId(artifactRef.id)
+    setArtifactViewMode('preview')
+    setRightPaneTab('artifact')
+    setShowRightPane(true)
+  }, [])
+
+  const handleClickCitation = useCallback((citation: AgentCitation) => {
+    const meta = citation.artifact?.meta
+    const sourceType =
+      meta?.sourceType === 'wiki' || meta?.sourceType === 'code' || meta?.sourceType === 'task'
+        ? meta.sourceType
+        : 'wiki'
+    const path = typeof meta?.path === 'string' ? meta.path : (citation.title ?? citation.label)
+    const excerpt =
+      citation.excerpt ??
+      (typeof meta?.excerpt === 'string' ? meta.excerpt : 'Matched workspace excerpt.')
+    const score = typeof meta?.score === 'number' ? meta.score : null
+    const citeArtId = citation.artifact?.id ?? `cite-${citation.id}`
+    const sourceRoute: '/docs' | '/ide' | '/workstudio' =
+      sourceType === 'code' ? '/ide' : sourceType === 'task' ? '/workstudio' : '/docs'
+
+    const previewContent = [
+      `# ${citation.label}`,
+      '',
+      `- **Source**: \`${sourceType}\` · \`${path}\``,
+      ...(score !== null ? [`- **Relevance Score**: ${score.toFixed(2)}`] : []),
+      '',
+      '## Matched Excerpt',
+      '',
+      excerpt
+    ].join('\n')
+
+    const citeArtifact: StudioArtifact = {
+      id: citeArtId,
+      title: `Source: ${citation.label}`,
+      kind: 'markdown',
+      language: 'markdown',
+      content: previewContent,
+      updatedAt: new Date().toISOString(),
+      sourceRoute
+    }
+
+    setArtifacts((prev) => {
+      const exists = prev.some((a) => a.id === citeArtId)
+      return exists
+        ? prev.map((a) => (a.id === citeArtId ? citeArtifact : a))
+        : [...prev, citeArtifact]
+    })
+    setActiveArtifactId(citeArtId)
+    setArtifactViewMode('preview')
+    setRightPaneTab('artifact')
+    setShowRightPane(true)
+  }, [])
+
+  const handleUpdateActiveArtifactContent = useCallback(
+    (nextContent: string) => {
+      if (!activeArtifact) return
+      const nowIso = new Date().toISOString()
+      const nextArtifacts = artifactsRef.current.map((a) =>
+        a.id === activeArtifact.id ? { ...a, content: nextContent, updatedAt: nowIso } : a
+      )
+      setArtifacts(nextArtifacts)
+    },
+    [activeArtifact]
+  )
+
+  const handleSaveArtifactEdits = useCallback(() => {
+    void persistSession({
+      id: activeSessionId,
+      title: sessionTitle,
+      assistantId: activeAssistant.id,
+      model,
+      pinned: sessionPinned,
+      messages: messagesRef.current,
+      artifacts: artifactsRef.current,
+      traces: tracesRef.current
+    })
+  }, [activeAssistant.id, activeSessionId, model, persistSession, sessionPinned, sessionTitle])
+
+  const handleDownloadArtifact = useCallback(() => {
+    if (!activeArtifact) return
+    const { filename, mimeType } = buildArtifactFilename(activeArtifact)
+    const blob = new Blob([activeArtifact.content], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }, [activeArtifact])
+
+  const handleSaveArtifactToWiki = useCallback(async () => {
+    if (!activeArtifact || artifactActionBusy) return
+    if (!user) {
+      setBanner({
+        tone: 'warning',
+        message: 'Sign in with Google to save artifacts into Team Wiki.',
+        actionLabel: 'Sign in with Google',
+        onAction: () => {
+          void ensureSignedIn()
+        }
+      })
+      return
+    }
+    setArtifactActionBusy('wiki')
+    try {
+      const slug =
+        activeArtifact.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48) || 'artifact'
+      const pageId = `wiki-${slug}-${Date.now() % 100000}`
+      const markdownBody =
+        activeArtifact.kind === 'markdown'
+          ? activeArtifact.content
+          : `# ${activeArtifact.title}\n\n\`\`\`${activeArtifact.language}\n${activeArtifact.content}\n\`\`\`\n`
+
+      await apiRequest(`/api/docs/pages/${encodeURIComponent(pageId)}`, {
+        method: 'PUT',
+        requireAuth: true,
+        body: {
+          id: pageId,
+          title: activeArtifact.title.slice(0, 160),
+          category: 'Engineering',
+          icon: 'file-text',
+          tags: ['ai-artifact', activeArtifact.kind],
+          content: markdownBody,
+          starred: false,
+          updatedBy: user.displayName || user.email || 'You'
+        }
+      })
+
+      setBanner({
+        tone: 'success',
+        message: `Saved "${activeArtifact.title}" to Team Wiki.`,
+        actionLabel: 'Open Team Wiki',
+        onAction: () => {
+          void navigate({ to: '/docs' })
+        }
+      })
+    } catch (err) {
+      // Why: Surface Team Wiki save errors explicitly in the status banner.
+      setBanner({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Failed to save artifact to Team Wiki.'
+      })
+    } finally {
+      setArtifactActionBusy(null)
+    }
+  }, [activeArtifact, artifactActionBusy, ensureSignedIn, navigate, user])
+
+  const handleOpenArtifactInCodeStudio = useCallback(async () => {
+    if (!activeArtifact || artifactActionBusy) return
+    if (!user) {
+      setBanner({
+        tone: 'warning',
+        message: 'Sign in with Google to persist this artifact to Code Studio.',
+        actionLabel: 'Sign in with Google',
+        onAction: () => {
+          void ensureSignedIn()
+        }
+      })
+      return
+    }
+    setArtifactActionBusy('code')
+    try {
+      const { filename, extension } = buildArtifactFilename(activeArtifact)
+      const folder =
+        activeArtifact.kind === 'markdown' || activeArtifact.kind === 'mermaid'
+          ? 'docs'
+          : activeArtifact.kind === 'csv' || activeArtifact.kind === 'json'
+            ? 'data'
+            : 'src'
+      const path = `${folder}/${filename}`
+      const fileId = `art-${filename.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now() % 10000}`
+      await apiRequest(`/api/code/files/${encodeURIComponent(fileId)}`, {
+        method: 'PUT',
+        requireAuth: true,
+        body: {
+          id: fileId,
+          path,
+          name: filename,
+          folder,
+          language: activeArtifact.language || extension,
+          content: activeArtifact.content,
+          isEntry: false
+        }
+      })
+      setBanner({
+        tone: 'success',
+        message: `Saved ${path} to Code Studio.`,
+        actionLabel: 'Open Code Studio',
+        onAction: () => {
+          void navigate({ to: '/ide' })
+        }
+      })
+    } catch (err) {
+      // Why: Surface Code Studio save errors explicitly in the status banner.
+      setBanner({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Failed to save artifact to Code Studio.'
+      })
+    } finally {
+      setArtifactActionBusy(null)
+    }
+  }, [activeArtifact, artifactActionBusy, ensureSignedIn, navigate, user])
+
+  const handlePopoutArtifact = useCallback(() => {
+    if (!activeArtifact) return
+    const { filename, extension, mimeType } = buildArtifactFilename(activeArtifact)
+    const resource: ViewerResource = {
+      id: activeArtifact.id,
+      name: filename,
+      extension,
+      mimeType,
+      source: { kind: 'text', text: activeArtifact.content }
+    }
+    onPopoutResource(resource)
+  }, [activeArtifact, onPopoutResource])
+
+  const handleEditMessage = useCallback(
+    (message: AgentMessage, nextContent: string) => {
+      void executeAgentTurn(nextContent, message.attachments ?? [], {
+        editedUserMessage: message
+      })
+    },
+    [executeAgentTurn]
+  )
+
+  const handleRegenerateMessage = useCallback(
+    (message: AgentMessage) => {
+      const idx = messagesRef.current.findIndex((m) => m.id === message.id)
+      let prompt = ''
+      let priorAttachments: readonly AgentAttachment[] = []
+      for (let i = idx - 1; i >= 0; i -= 1) {
+        const prev = messagesRef.current[i]
+        if (prev?.role === 'user') {
+          prompt = prev.content ?? ''
+          priorAttachments = prev.attachments ?? []
+          break
+        }
+      }
+      if (!prompt) return
+      void executeAgentTurn(prompt, priorAttachments, {
+        replaceFromMessageId: message.id,
+        regenerateMessage: message
+      })
+    },
+    [executeAgentTurn]
+  )
+
+  const handleSwitchBranch = useCallback(
+    (message: AgentMessage, nextIndex: number) => {
+      const versions = branchesByMsgId[message.id]
+      const target = versions?.[nextIndex]
+      if (!target) return
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? target : m)))
+    },
+    [branchesByMsgId]
   )
 
   const workspaceMentions = useMemo<readonly PromptMentionItem[]>(
@@ -579,948 +2412,1195 @@ export function AgentStudioApp(): ReactNode {
     [files]
   )
 
-  const activeFile = useMemo(
-    () => filesById.get(activeArtifactId) ?? files[0] ?? null,
-    [filesById, activeArtifactId, files]
-  )
-
-  const handleOpenArtifact = useCallback((artifact: AgentArtifactRef) => {
-    setActiveArtifactId(artifact.id)
-    setRightPaneMode('artifact')
-    setShowArtifactPane(true)
-  }, [])
-
-  const abortActiveStreamMessage = useCallback(
-    (skipMessageId?: string) => {
-      const msgId = activeStreamMsgIdRef.current
-      activeStreamMsgIdRef.current = null
-      if (!msgId || msgId === skipMessageId) return
-      const current = messagesRef.current.find((m) => m.id === msgId)
-      if (!current) return
-      const abortedCopy: AgentMessage = {
-        ...current,
-        status: 'aborted',
-        parts: current.parts?.map((p) =>
-          p.type === 'reasoning' && p.status === 'streaming'
-            ? { ...p, status: 'complete' }
-            : p.type === 'tool-call' && p.status === 'running'
-              ? { ...p, status: 'error', error: 'Cancelled by user' }
-              : p
-        )
-      }
-      setMessages((prev) => prev.map((m) => (m.id === msgId ? abortedCopy : m)))
-      syncBranchEntry(msgId, abortedCopy)
-    },
-    [syncBranchEntry]
-  )
-
-  const handleStop = useCallback(() => {
-    clearTimers()
-    setStreaming(false)
-    setTraceSpans((prev) =>
-      prev.length === 0
-        ? prev
-        : prev.map((span, idx) =>
-            idx === prev.length - 1
-              ? { ...span, status: 'error', errorMessage: 'Cancelled by user' }
-              : span
-          )
-    )
-    abortActiveStreamMessage()
-  }, [clearTimers, abortActiveStreamMessage])
-
-  const runSimulatedTurn = useCallback(
-    (
-      promptText: string,
-      submittedAttachments: readonly AgentAttachment[],
-      options?: {
-        readonly replaceFromMessageId?: string
-        readonly regenerateMessage?: AgentMessage
-        readonly editedUserMessage?: AgentMessage
-      }
-    ) => {
-      clearTimers()
-      const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      const stamp = Date.now()
-      const userId = options?.editedUserMessage?.id ?? `msg-u-${stamp}`
-      const regenerating = options?.regenerateMessage
-      const assistantId = regenerating ? regenerating.id : `msg-a-${stamp + 1}`
-
-      abortActiveStreamMessage(assistantId)
-      activeStreamMsgIdRef.current = assistantId
-
-      const lower = promptText.toLowerCase()
-      const isPreflight =
-        lower.startsWith('/deploy') ||
-        lower.includes('preflight') ||
-        lower.includes('approval') ||
-        lower.includes('release')
-      const wantsTrace = lower.startsWith('/trace')
-
-      if (wantsTrace) {
-        setRightPaneMode('trace')
-        setShowArtifactPane(true)
-      }
-
-      const targetArtifact: AgentArtifactRef =
-        lower.includes('diagram') || lower.includes('flow')
-          ? SYSTEM_FLOW_ARTIFACT
-          : lower.includes('budget') || lower.includes('xlsx') || lower.includes('/audit')
-            ? {
-                id: 'file-bundle-budgets',
-                title: 'bundle-budgets.xlsx',
-                kind: 'Spreadsheet',
-                subtitle: 'Chunk budget audit',
-                icon: <FileSpreadsheet size={15} />
-              }
-            : lower.includes('architecture') || lower.includes('/review')
-              ? ARCHITECTURE_ARTIFACT
-              : LAYOUT_ENGINE_ARTIFACT
-
-      const existingBranches = regenerating
-        ? (branchesByMsgId[regenerating.id] ?? [regenerating])
-        : undefined
-      const nextBranchIndex = existingBranches ? existingBranches.length : undefined
-      const nextBranchCount = existingBranches ? existingBranches.length + 1 : undefined
-
-      const initialAssistant: AgentMessage = {
-        id: assistantId,
-        role: 'assistant',
-        authorLabel: 'Kumi Agent',
-        timestamp: nowLabel,
-        status: 'streaming',
-        branchIndex: nextBranchIndex,
-        branchCount: nextBranchCount,
-        parts: [
-          {
-            type: 'reasoning',
-            id: `${assistantId}-r-${stamp}`,
-            status: 'streaming',
-            content: isPreflight
-              ? 'Preparing workspace preflight command and verifying write-safety before requesting operator approval…'
-              : `Inspecting workspace context for "${promptText.slice(0, 64)}"…`
-          }
-        ]
-      }
-
-      if (options?.editedUserMessage) {
-        const editedId = options.editedUserMessage.id
-        const targetIdx = messages.findIndex((m) => m.id === editedId)
-        if (targetIdx >= 0) {
-          cleanupRemovedMessages(messages.slice(targetIdx + 1))
-        }
-        const updatedUser: AgentMessage = {
-          ...options.editedUserMessage,
-          content: promptText,
-          parts: undefined
-        }
-        setMessages((prev) => {
-          const idx = prev.findIndex((m) => m.id === editedId)
-          const base = idx >= 0 ? prev.slice(0, idx) : prev
-          return [...base, updatedUser, initialAssistant]
-        })
-      } else if (options?.replaceFromMessageId) {
-        const replaceId = options.replaceFromMessageId
-        const targetIdx = messages.findIndex((m) => m.id === replaceId)
-        if (targetIdx >= 0) {
-          cleanupRemovedMessages(messages.slice(targetIdx + 1))
-        }
-        if (regenerating) {
-          syncBranchEntry(assistantId, initialAssistant, regenerating)
-        }
-        setMessages((prev) => {
-          const idx = prev.findIndex((m) => m.id === replaceId)
-          const base = idx >= 0 ? prev.slice(0, idx) : prev
-          return [...base, initialAssistant]
-        })
-      } else {
-        const userMsg: AgentMessage = {
-          id: userId,
-          role: 'user',
-          timestamp: nowLabel,
-          content: promptText || 'Analyze attached files.',
-          attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined
-        }
-        setMessages((prev) => [...prev, userMsg, initialAssistant])
-      }
-
-      setStreaming(true)
-      const runId = String(stamp)
-      setTraceSpans(createTurnTrace(runId, model, promptText, targetArtifact.title))
-      setSelectedTraceSpanId(`span-${runId}-synth`)
-
-      // Human-in-the-loop approval flow (/deploy or release preflight)
-      if (isPreflight) {
-        timersRef.current.push(
-          window.setTimeout(() => {
-            activeStreamMsgIdRef.current = null
-            setStreaming(false)
-            const gatedAssistant: AgentMessage = {
-              id: assistantId,
-              role: 'assistant',
-              authorLabel: 'Kumi Agent',
-              timestamp: nowLabel,
-              status: 'complete',
-              branchIndex: nextBranchIndex,
-              branchCount: nextBranchCount,
-              parts: [
-                {
-                  type: 'reasoning',
-                  id: `${assistantId}-r-${stamp}`,
-                  status: 'complete',
-                  durationMs: 480,
-                  content:
-                    '1. Collected release verification targets (format, boundaries, craft, pack matrix).\n2. Paused execution behind human-in-the-loop approval gate before running workspace scripts.'
-                },
-                {
-                  type: 'tool-call',
-                  id: `${assistantId}-tc-preflight-${stamp}`,
-                  name: 'run_release_preflight',
-                  summary: 'check + verify:pack (12 sandboxes)',
-                  status: 'awaiting-approval',
-                  icon: <ShieldCheck size={12.5} />,
-                  approvalNote:
-                    'Execute full workspace typecheck, boundary check, and tarball pack verification?',
-                  input: {
-                    commands: ['pnpm run check', 'pnpm run verify:pack'],
-                    sandboxes: ['zero-peer', 'node-esm', 'worker', 'tailwind-v4'],
-                    dryRun: true
-                  }
-                }
-              ]
-            }
-            setMessages((prev) => prev.map((m) => (m.id === assistantId ? gatedAssistant : m)))
-            if (regenerating) {
-              syncBranchEntry(assistantId, gatedAssistant, regenerating)
-            }
-          }, 520)
-        )
-        return
-      }
-
-      const reasoningFull =
-        `Inspecting workspace context for "${promptText.slice(0, 64)}".\n` +
-        `Selected ${targetArtifact.title} as primary reference and verified zero cross-domain imports between ai and viewers.`
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    parts: [
-                      {
-                        type: 'reasoning',
-                        id: `${assistantId}-r-${stamp}`,
-                        status: 'complete',
-                        durationMs: 760,
-                        content: reasoningFull
-                      },
-                      {
-                        type: 'tool-call',
-                        id: `${assistantId}-tc-1-${stamp}`,
-                        name: 'inspect_artifact',
-                        summary: targetArtifact.title,
-                        status: 'running',
-                        icon: <Search size={12.5} />,
-                        input: { artifact: targetArtifact.title, model }
-                      }
-                    ]
-                  }
-                : m
-            )
-          )
-        }, 480)
-      )
-
-      const replyChunks = [
-        `Opened **${targetArtifact.title}** via the decoupled \`onOpenArtifact\` bridge without coupling \`@jeryfan/kumi/ai\` to \`@jeryfan/kumi/viewer\`.`,
-        `\n\nKey verified properties:\n- **Domain isolation**: \`ai\` renders pure UI primitives and emits typed \`AgentArtifactRef\` callbacks.\n- **Structured inspection**: tool inputs and outputs render through the host-provided \`JsonViewer\` slot.`,
-        `\n\n\`\`\`ts\n<AgentThread\n  messages={messages}\n  renderToolPayload={(payload) => <JsonViewer value={payload} toolbar={false} />}`,
-        `\n  activeArtifactId="${targetArtifact.id}"\n  onOpenArtifact={(art) => openInViewer(art.id)}\n/>\n\`\`\``
-      ]
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          if (!wantsTrace) {
-            setActiveArtifactId(targetArtifact.id)
-          }
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    parts: [
-                      {
-                        type: 'reasoning',
-                        id: `${assistantId}-r-${stamp}`,
-                        status: 'complete',
-                        durationMs: 760,
-                        content: reasoningFull
-                      },
-                      {
-                        type: 'tool-call',
-                        id: `${assistantId}-tc-1-${stamp}`,
-                        name: 'inspect_artifact',
-                        summary: targetArtifact.title,
-                        status: 'success',
-                        durationMs: 134,
-                        icon: <Search size={12.5} />,
-                        input: { artifact: targetArtifact.title, model },
-                        output: { resolved: true, artifactId: targetArtifact.id },
-                        artifact: targetArtifact
-                      },
-                      {
-                        type: 'tool-call',
-                        id: `${assistantId}-tc-2-${stamp}`,
-                        name: 'verify_invariants',
-                        summary: 'zero cross-domain imports',
-                        status: 'success',
-                        durationMs: 58,
-                        icon: <Terminal size={12.5} />,
-                        input: { domain: 'ai', artifactId: targetArtifact.id },
-                        output: { ok: true, warnings: 0 }
-                      },
-                      {
-                        type: 'text',
-                        id: `${assistantId}-t-${stamp}`,
-                        text: replyChunks[0] ?? ''
-                      }
-                    ]
-                  }
-                : m
-            )
-          )
-        }, 950)
-      )
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    parts: (m.parts ?? []).map((p) =>
-                      p.type === 'text' ? { ...p, text: `${replyChunks[0]}${replyChunks[1]}` } : p
-                    )
-                  }
-                : m
-            )
-          )
-        }, 1350)
-      )
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? {
-                    ...m,
-                    parts: (m.parts ?? []).map((p) =>
-                      p.type === 'text'
-                        ? { ...p, text: `${replyChunks[0]}${replyChunks[1]}${replyChunks[2]}` }
-                        : p
-                    )
-                  }
-                : m
-            )
-          )
-        }, 1720)
-      )
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          activeStreamMsgIdRef.current = null
-          setStreaming(false)
-          const completedMsg: AgentMessage = {
-            id: assistantId,
-            role: 'assistant',
-            authorLabel: 'Kumi Agent',
-            timestamp: nowLabel,
-            status: 'complete',
-            branchIndex: nextBranchIndex,
-            branchCount: nextBranchCount,
-            meta: {
-              model,
-              tokens: 364 + (stamp % 90),
-              durationMs: 1240,
-              cost: '$0.003'
-            },
-            citations: [
-              {
-                id: `${assistantId}-cit-1`,
-                label: targetArtifact.title,
-                artifact: targetArtifact
-              },
-              {
-                id: `${assistantId}-cit-2`,
-                label: 'Architecture Notes.md',
-                artifact: ARCHITECTURE_ARTIFACT
-              }
-            ],
-            parts: [
-              {
-                type: 'reasoning',
-                id: `${assistantId}-r-${stamp}`,
-                status: 'complete',
-                durationMs: 760,
-                content: reasoningFull
-              },
-              {
-                type: 'tool-call',
-                id: `${assistantId}-tc-1-${stamp}`,
-                name: 'inspect_artifact',
-                summary: targetArtifact.title,
-                status: 'success',
-                durationMs: 134,
-                icon: <Search size={12.5} />,
-                input: { artifact: targetArtifact.title, model },
-                output: { resolved: true, artifactId: targetArtifact.id },
-                artifact: targetArtifact
-              },
-              {
-                type: 'tool-call',
-                id: `${assistantId}-tc-2-${stamp}`,
-                name: 'verify_invariants',
-                summary: 'zero cross-domain imports',
-                status: 'success',
-                durationMs: 58,
-                icon: <Terminal size={12.5} />,
-                input: { domain: 'ai', artifactId: targetArtifact.id },
-                output: { ok: true, warnings: 0 }
-              },
-              {
-                type: 'text',
-                id: `${assistantId}-t-${stamp}`,
-                text: replyChunks.join('')
-              },
-              {
-                type: 'artifact',
-                id: `${assistantId}-art-${stamp}`,
-                artifact: targetArtifact
-              }
-            ]
-          }
-
-          setMessages((prev) => prev.map((m) => (m.id === assistantId ? completedMsg : m)))
-          if (regenerating) {
-            syncBranchEntry(assistantId, completedMsg, regenerating)
-          }
-        }, 2120)
-      )
-    },
-    [
-      abortActiveStreamMessage,
-      branchesByMsgId,
-      cleanupRemovedMessages,
-      clearTimers,
-      messages,
-      model,
-      syncBranchEntry
-    ]
-  )
-
-  const handleApproveToolCall = useCallback(
-    (toolCall: AgentToolCallPart, message: AgentMessage) => {
-      clearTimers()
-      abortActiveStreamMessage(message.id)
-      setStreaming(true)
-      activeStreamMsgIdRef.current = message.id
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === message.id
-            ? {
-                ...m,
-                status: 'streaming',
-                parts: (m.parts ?? []).map((p) =>
-                  p.type === 'tool-call' && p.id === toolCall.id
-                    ? { ...p, status: 'running', summary: 'Running verification suite…' }
-                    : p
-                )
-              }
-            : m
-        )
-      )
-
-      timersRef.current.push(
-        window.setTimeout(() => {
-          activeStreamMsgIdRef.current = null
-          setStreaming(false)
-          const latest = messagesRef.current.find((m) => m.id === message.id) ?? message
-          const finalized: AgentMessage = {
-            ...latest,
-            status: 'complete',
-            meta: {
-              model,
-              tokens: 214,
-              durationMs: 680,
-              cost: '$0.002'
-            },
-            citations: [
-              {
-                id: `${message.id}-cit-budgets`,
-                label: 'bundle-budgets.xlsx',
-                artifact: {
-                  id: 'file-bundle-budgets',
-                  title: 'bundle-budgets.xlsx',
-                  kind: 'Spreadsheet',
-                  subtitle: 'Chunk budget audit',
-                  icon: <FileSpreadsheet size={15} />
-                }
-              }
-            ],
-            parts: [
-              ...(latest.parts ?? []).map((p) =>
-                p.type === 'tool-call' && p.id === toolCall.id
-                  ? {
-                      ...p,
-                      status: 'success' as const,
-                      durationMs: 680,
-                      summary: '8 checks · 12 pack sandboxes passed',
-                      output: {
-                        passed: true,
-                        checks: 8,
-                        packSandboxes: 12,
-                        violations: 0,
-                        readyForRelease: true
-                      }
-                    }
-                  : p
-              ),
-              {
-                type: 'text',
-                id: `${message.id}-approved-summary`,
-                text: 'Release preflight completed with **0 boundary violations** and all **12 pack sandboxes** green. Ready for tagging.'
-              }
-            ]
-          }
-          setMessages((prev) => prev.map((m) => (m.id === message.id ? finalized : m)))
-          syncBranchEntry(message.id, finalized)
-        }, 680)
-      )
-    },
-    [abortActiveStreamMessage, clearTimers, model, syncBranchEntry]
-  )
-
-  const handleRejectToolCall = useCallback(
-    (toolCall: AgentToolCallPart, message: AgentMessage) => {
-      const latest = messagesRef.current.find((m) => m.id === message.id) ?? message
-      const rejected: AgentMessage = {
-        ...latest,
-        status: 'complete',
-        parts: [
-          ...(latest.parts ?? []).map((p) =>
-            p.type === 'tool-call' && p.id === toolCall.id
-              ? {
-                  ...p,
-                  status: 'error' as const,
-                  summary: 'Rejected by operator',
-                  error: 'Execution rejected by reviewer before running workspace commands.'
-                }
-              : p
-          ),
-          {
-            type: 'text',
-            id: `${message.id}-rejected-note`,
-            text: 'Preflight execution was **cancelled** before any scripts ran. Use `/deploy` again whenever you want to re-run it.'
-          }
-        ]
-      }
-      setMessages((prev) => prev.map((m) => (m.id === message.id ? rejected : m)))
-      syncBranchEntry(message.id, rejected)
-    },
-    [syncBranchEntry]
-  )
-
-  const handleSwitchBranch = useCallback(
-    (message: AgentMessage, nextIndex: number) => {
-      const variants = branchesByMsgId[message.id]
-      if (!variants) return
-      const target = variants[nextIndex]
-      if (!target) return
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === message.id
-            ? { ...target, branchIndex: nextIndex, branchCount: variants.length }
-            : m
-        )
-      )
-    },
-    [branchesByMsgId]
-  )
-
-  const handleEditMessage = useCallback(
-    (message: AgentMessage, nextContent: string) => {
-      runSimulatedTurn(nextContent, [], { editedUserMessage: message })
-    },
-    [runSimulatedTurn]
-  )
-
-  const handleSubmit = useCallback(
-    (text: string, submittedAttachments: readonly AgentAttachment[]) => {
-      setComposerValue('')
-      setAttachments([])
-      runSimulatedTurn(text, submittedAttachments)
-    },
-    [runSimulatedTurn]
-  )
-
-  const handleAttachFiles = useCallback((incoming: readonly File[]) => {
-    const nextItems: AgentAttachment[] = incoming.map((file) => {
-      attachmentSeqRef.current += 1
-      const id = `att-${attachmentSeqRef.current}`
-      let previewUrl: string | undefined
-      if (SAFE_IMAGE_MIME_TYPES.has(file.type) && typeof URL.createObjectURL === 'function') {
-        previewUrl = URL.createObjectURL(file)
-        attachmentUrlByIdRef.current.set(id, previewUrl)
-      }
-      return {
-        id,
-        name: file.name,
-        mimeType: file.type,
-        size: file.size,
-        previewUrl
-      }
+  const filteredSessions = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase()
+    if (!q) return sessions
+    return sessions.filter((s) => {
+      if (s.title.toLowerCase().includes(q)) return true
+      return (s.messages ?? []).some((m) => (m.content ?? '').toLowerCase().includes(q))
     })
-    setAttachments((prev) => [...prev, ...nextItems])
-  }, [])
+  }, [sessions, threadSearch])
 
-  const handleRemoveAttachment = useCallback(
-    (id: string) => {
-      revokeAttachmentUrlById(id)
-      setAttachments((prev) => prev.filter((a) => a.id !== id))
-    },
-    [revokeAttachmentUrlById]
+  const pinnedSessions = useMemo(() => filteredSessions.filter((s) => s.pinned), [filteredSessions])
+  const recentSessions = useMemo(
+    () => filteredSessions.filter((s) => !s.pinned),
+    [filteredSessions]
   )
 
-  const handleResetThread = useCallback(() => {
-    clearTimers()
-    revokeAllPreviewUrls()
-    activeStreamMsgIdRef.current = null
-    setStreaming(false)
-    setComposerValue('')
-    setAttachments([])
-    setMessages([])
-    setBranchesByMsgId({})
-    setTraceSpans([])
-    setSelectedTraceSpanId(null)
-  }, [clearTimers, revokeAllPreviewUrls])
+  const mermaidViewerResource = useMemo<ViewerResource | null>(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'mermaid') return null
+    return {
+      id: activeArtifact.id,
+      name: `${activeArtifact.title}.mmd`,
+      extension: 'mmd',
+      mimeType: 'text/vnd.mermaid',
+      source: { kind: 'text', text: activeArtifact.content }
+    }
+  }, [activeArtifact])
 
-  const handleLoadSample = useCallback(() => {
-    clearTimers()
-    revokeAllPreviewUrls()
-    activeStreamMsgIdRef.current = null
-    setStreaming(false)
-    setComposerValue('')
-    setAttachments([])
-    const fresh = createInitialThreadState()
-    setMessages(fresh.messages)
-    setBranchesByMsgId(fresh.branchesByMsgId)
-    setActiveArtifactId('file-architecture-notes')
-    setTraceSpans(createInitialAgentTrace(model))
-    setSelectedTraceSpanId('span-synth')
-  }, [clearTimers, revokeAllPreviewUrls, model])
-
-  const handleRegenerateMessage = useCallback(
-    (msg: AgentMessage) => {
-      const idx = messages.findIndex((m) => m.id === msg.id)
-      let prevUser: AgentMessage | undefined
-      for (let i = idx - 1; i >= 0; i -= 1) {
-        if (messages[i]?.role === 'user') {
-          prevUser = messages[i]
-          break
-        }
-      }
-      runSimulatedTurn(prevUser?.content ?? 'Summarize the active artifact.', [], {
-        replaceFromMessageId: msg.id,
-        regenerateMessage: msg
-      })
-    },
-    [messages, runSimulatedTurn]
-  )
-
-  const hasAwaitingApproval = useMemo(
-    () =>
-      messages.some((m) =>
-        m.parts?.some((p) => p.type === 'tool-call' && p.status === 'awaiting-approval')
-      ),
-    [messages]
-  )
-
-  const threadPane = (
-    <AgentThread
-      messages={messages}
-      renderMarkdown={useMarkedRenderer ? renderStudioMarkdown : undefined}
-      renderToolPayload={renderStudioToolPayload}
-      activeArtifactId={
-        showArtifactPane && rightPaneMode === 'artifact' ? activeArtifactId : undefined
-      }
-      onOpenArtifact={handleOpenArtifact}
-      onEditMessage={handleEditMessage}
-      onSwitchBranch={handleSwitchBranch}
-      onApproveToolCall={handleApproveToolCall}
-      onRejectToolCall={handleRejectToolCall}
-      starterPrompts={STARTER_PROMPTS}
-      onSelectStarterPrompt={(item) => runSimulatedTurn(item.prompt, [])}
-      followUpPrompts={hasAwaitingApproval ? undefined : FOLLOW_UP_PROMPTS}
-      onSelectFollowUp={(item) => runSimulatedTurn(item.prompt, [])}
-      onRegenerateMessage={handleRegenerateMessage}
-      composer={
-        <PromptComposer
-          value={composerValue}
-          onValueChange={setComposerValue}
-          onSubmit={handleSubmit}
-          streaming={streaming}
-          onStop={handleStop}
-          attachments={attachments}
-          onAttachFiles={handleAttachFiles}
-          onRemoveAttachment={handleRemoveAttachment}
-          slashCommands={SLASH_COMMANDS}
-          mentions={workspaceMentions}
-          placeholder="Ask anything, type / for commands or @ to mention workspace files…"
-          leadingSlot={
-            <div className="inline-flex items-center gap-1.5">
-              <Bot size={13} className="flex-shrink-0 text-kumi-ring" aria-hidden="true" />
-              <WorkflowOptionSelect
-                ariaLabel="Model"
-                size="sm"
-                value={model}
-                options={MODEL_SELECT_ITEMS}
-                onValueChange={(next) => {
-                  const found = MODEL_OPTIONS.find((opt) => opt === next)
-                  if (found) setModel(found)
-                }}
-                className="min-w-[148px]"
-              />
-            </div>
-          }
-        />
-      }
+  const composerNode = (
+    <PromptComposer
+      value={composerValue}
+      onValueChange={setComposerValue}
+      onSubmit={handleSubmit}
+      streaming={streaming}
+      onStop={handleStop}
+      attachments={attachments}
+      onAttachFiles={handleAttachFiles}
+      onRemoveAttachment={handleRemoveAttachment}
+      slashCommands={SLASH_COMMANDS}
+      mentions={workspaceMentions}
+      modelOptions={MODEL_OPTIONS}
+      modelValue={model}
+      onModelChange={setModel}
+      placeholder={`Message ${activeAssistant.name}… Type / for tools or @ for files`}
     />
   )
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-kumi-surface text-kumi-fg">
-      {/* Compact Header */}
-      <header className="flex h-11 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <TaskViewBackButton compact />
-          <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
-          <Sparkles size={14} className="text-kumi-ring" aria-hidden="true" />
-          <span className="truncate text-[13px] font-semibold tracking-tight text-kumi-fg">
-            Personal AI
-          </span>
-          <span className="hidden rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium text-kumi-fg-muted sm:inline-flex">
-            {model}
-          </span>
-          {savedSessions.length > 0 ? (
-            <WorkflowOptionSelect
-              ariaLabel="Saved sessions"
-              size="sm"
-              value={activeSessionId}
-              placeholder="Saved sessions…"
-              options={savedSessions.map((session) => ({
-                value: session.id,
-                label: session.title,
-                badge: session.model
-              }))}
-              onValueChange={handleSelectSavedSession}
-              className="hidden max-w-[200px] lg:inline-flex"
-            />
-          ) : null}
-        </div>
+    <div className="relative h-full w-full overflow-hidden">
+      <SidebarWorkbench
+        surface={settings.workbenchSurface}
+        className={`h-full ${settings.silkBackdrop ? 'kumi-silk-workbench' : ''}`}
+        sidebar={
+          <WorkbenchSidebar
+            open={sidebarOpen}
+            defaultWidth={272}
+            minWidth={224}
+            maxWidth={360}
+            ariaLabel="Personal AI threads and assistants"
+            header={
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-md bg-kumi-ring/14 text-kumi-ring">
+                      <Sparkles size={13.5} aria-hidden="true" />
+                    </span>
+                    <span className="text-xs font-semibold text-kumi-fg">Personal AI</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    className="inline-flex h-7 items-center gap-1 rounded-kumi-md bg-kumi-accent px-2.5 text-[11px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-92"
+                  >
+                    <MessageSquarePlus size={12} aria-hidden="true" />
+                    <span>New Chat</span>
+                  </button>
+                </div>
 
-        <div className="flex items-center gap-1.5">
-          {user ? (
-            <button
-              type="button"
-              disabled={savingSession}
-              onClick={() => {
-                void handleSaveSession()
-              }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg disabled:opacity-50"
-            >
-              {sessionSavedFlash ? (
-                <Check size={13} className="text-kumi-success" aria-hidden="true" />
-              ) : (
-                <Cloud size={13} aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">
-                {sessionSavedFlash ? 'Saved' : savingSession ? 'Saving…' : 'Save'}
-              </span>
-            </button>
-          ) : null}
-
-          {messages.length === 0 ? (
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              <span>Load sample</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSessionId('default-session')
-                handleResetThread()
-              }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-            >
-              <Plus size={13} aria-hidden="true" />
-              <span>New</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setUseMarkedRenderer((prev) => !prev)}
-            aria-pressed={useMarkedRenderer}
-            aria-label="Toggle Marked markdown renderer"
-            title="Toggle marked + sanitizeMarkdownHtml custom renderMarkdown mode"
-            className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
-              useMarkedRenderer
-                ? 'border-kumi-ring/50 bg-kumi-ring/10 text-kumi-fg'
-                : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-            }`}
-          >
-            <FileText size={13} aria-hidden="true" />
-            <span className="hidden md:inline">Marked</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (showArtifactPane && rightPaneMode === 'trace') {
-                setShowArtifactPane(false)
-              } else {
-                setRightPaneMode('trace')
-                setShowArtifactPane(true)
-              }
-            }}
-            aria-pressed={showArtifactPane && rightPaneMode === 'trace'}
-            aria-label="Toggle execution trace pane"
-            className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
-              showArtifactPane && rightPaneMode === 'trace'
-                ? 'border-kumi-ring/50 bg-kumi-ring/10 text-kumi-fg'
-                : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-            }`}
-          >
-            <Activity size={13} aria-hidden="true" />
-            <span className="hidden sm:inline">Trace</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (showArtifactPane && rightPaneMode === 'artifact') {
-                setShowArtifactPane(false)
-              } else {
-                setRightPaneMode('artifact')
-                setShowArtifactPane(true)
-              }
-            }}
-            aria-pressed={showArtifactPane && rightPaneMode === 'artifact'}
-            aria-label="Toggle artifact pane"
-            className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2 text-[11.5px] font-medium transition-colors ${
-              showArtifactPane && rightPaneMode === 'artifact'
-                ? 'border-kumi-ring/50 bg-kumi-ring/10 text-kumi-fg'
-                : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-            }`}
-          >
-            <PanelRight size={13} aria-hidden="true" />
-            <span className="hidden sm:inline">Artifact</span>
-          </button>
-
-          <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
-          <AccountStatusButton />
-          <QuickThemeControls />
-        </div>
-      </header>
-
-      {/* Split-Pane Agent Thread + Artifact / Execution Trace Pane (AgentThread remains mounted across pane toggles) */}
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <PanelGroup orientation="horizontal" variant="hairline">
-          <Panel id="agent-thread" defaultSize="52%" minSize="32%">
-            <div className="h-full w-full overflow-hidden">{threadPane}</div>
-          </Panel>
-          {showArtifactPane ? (
-            <>
-              <PanelHandle />
-              <Panel id="agent-artifact" defaultSize="48%" minSize="30%">
-                <div className="flex h-full w-full flex-col overflow-hidden bg-kumi-surface">
-                  <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <div className="inline-flex items-center rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
-                        <button
-                          type="button"
-                          aria-pressed={rightPaneMode === 'artifact'}
-                          onClick={() => setRightPaneMode('artifact')}
-                          className={`h-5 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
-                            rightPaneMode === 'artifact'
-                              ? 'bg-kumi-surface-subtle text-kumi-fg'
-                              : 'text-kumi-fg-muted hover:text-kumi-fg'
-                          }`}
-                        >
-                          Artifact
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={rightPaneMode === 'trace'}
-                          onClick={() => setRightPaneMode('trace')}
-                          className={`h-5 rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
-                            rightPaneMode === 'trace'
-                              ? 'bg-kumi-surface-subtle text-kumi-fg'
-                              : 'text-kumi-fg-muted hover:text-kumi-fg'
-                          }`}
-                        >
-                          Trace
-                        </button>
-                      </div>
-                      <span className="truncate text-xs font-semibold text-kumi-fg">
-                        {rightPaneMode === 'trace'
-                          ? 'Run Waterfall'
-                          : (activeFile?.resource.name ?? 'Artifact')}
-                      </span>
-                    </div>
+                <div className="relative">
+                  <Search
+                    size={12}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 start-2.5 -translate-y-1/2 text-kumi-fg-muted"
+                  />
+                  <input
+                    type="text"
+                    value={threadSearch}
+                    onChange={(event) => setThreadSearch(event.target.value)}
+                    placeholder="Search threads…"
+                    aria-label="Search saved threads"
+                    className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
+                  />
+                  {threadSearch ? (
                     <button
                       type="button"
-                      aria-label="Close inspector pane"
-                      onClick={() => setShowArtifactPane(false)}
-                      className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+                      onClick={() => setThreadSearch('')}
+                      aria-label="Clear thread search"
+                      className="absolute top-1/2 end-1.5 inline-flex h-4.5 w-4.5 -translate-y-1/2 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-fg"
                     >
-                      <X size={13} aria-hidden="true" />
+                      <X size={11} aria-hidden="true" />
                     </button>
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-hidden">
-                    {rightPaneMode === 'trace' ? (
-                      <TraceViewer
-                        spans={traceSpans}
-                        selectedSpanId={selectedTraceSpanId}
-                        onSelectedSpanIdChange={setSelectedTraceSpanId}
-                        defaultTreeWidth={236}
-                        renderPayload={(payload) => (
-                          <JsonViewer value={payload} toolbar={false} defaultExpandDepth={2} />
-                        )}
-                      />
-                    ) : activeFile ? (
-                      <FileViewer
-                        resource={activeFile.resource}
-                        registry={registry}
-                        toolbar={false}
-                      />
-                    ) : null}
-                  </div>
+                  ) : null}
                 </div>
-              </Panel>
-            </>
+              </div>
+            }
+          >
+            <div className="flex flex-col gap-4">
+              {/* Assistants Switcher */}
+              <section aria-label="Assistants">
+                <div className="mb-1.5 flex items-center justify-between px-1">
+                  <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                    Assistants
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleOpenNewAssistantModal}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-kumi-ring transition-colors hover:bg-kumi-ring/10"
+                  >
+                    <Plus size={11} aria-hidden="true" />
+                    <span>Custom</span>
+                  </button>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {assistants.map((assistant) => {
+                    const selected = assistant.id === activeAssistant.id
+                    const isCustom = !BUILTIN_ASSISTANT_IDS.has(assistant.id)
+                    return (
+                      <div
+                        key={assistant.id}
+                        className={`group flex items-center gap-1 rounded-kumi-md px-2 py-1.5 transition-colors ${
+                          selected
+                            ? 'bg-kumi-ring/12 text-kumi-fg'
+                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAssistant(assistant)}
+                          title={assistant.description}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-start"
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm ${
+                              selected
+                                ? 'bg-kumi-ring text-kumi-accent-fg'
+                                : 'bg-kumi-surface-subtle text-kumi-fg-muted'
+                            }`}
+                          >
+                            {renderAssistantIcon(assistant.icon, 13)}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-medium text-kumi-fg">
+                              {assistant.name}
+                            </span>
+                            <span className="block truncate text-[10.5px] text-kumi-fg-muted">
+                              {assistant.enabledTools.length} tools · {assistant.defaultModel}
+                            </span>
+                          </span>
+                        </button>
+                        {isCustom ? (
+                          <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditAssistantModal(assistant)}
+                              aria-label={`Edit ${assistant.name}`}
+                              title="Edit assistant"
+                              className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+                            >
+                              <Pencil size={11} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleDeleteAssistant(assistant.id)
+                              }}
+                              aria-label={`Delete ${assistant.name}`}
+                              title="Delete assistant"
+                              className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                            >
+                              <Trash2 size={11} aria-hidden="true" />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              {/* Saved Threads List */}
+              <section aria-label="Saved threads" className="space-y-3">
+                {pinnedSessions.length > 0 ? (
+                  <div>
+                    <div className="mb-1 px-1 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                      Pinned ({pinnedSessions.length})
+                    </div>
+                    <div className="flex flex-col gap-0.5">
+                      {pinnedSessions.map((session) => (
+                        <ThreadListItem
+                          key={session.id}
+                          session={session}
+                          active={session.id === activeSessionId}
+                          isRenaming={renamingSidebarId === session.id}
+                          renameDraft={sidebarRenameDraft}
+                          onRenameDraftChange={setSidebarRenameDraft}
+                          onStartRename={() => {
+                            setRenamingSidebarId(session.id)
+                            setSidebarRenameDraft(session.title)
+                          }}
+                          onCommitRename={() => {
+                            void handleRenameSession(session.id, sidebarRenameDraft)
+                            setRenamingSidebarId(null)
+                          }}
+                          onCancelRename={() => setRenamingSidebarId(null)}
+                          onSelect={() => handleSelectSession(session)}
+                          onTogglePin={() => {
+                            void handleTogglePinSession(session)
+                          }}
+                          onDelete={() => {
+                            void handleDeleteSession(session.id)
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between px-1">
+                    <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                      Recent Threads
+                    </span>
+                    <span className="text-[10px] text-kumi-fg-muted">
+                      {filteredSessions.length}
+                    </span>
+                  </div>
+                  {recentSessions.length === 0 && pinnedSessions.length === 0 ? (
+                    <div className="rounded-kumi-md border border-dashed border-kumi-border px-3 py-4 text-center text-[11px] text-kumi-fg-muted">
+                      {threadSearch
+                        ? 'No matching threads.'
+                        : 'Threads auto-save here after your first message.'}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-0.5">
+                      {recentSessions.map((session) => (
+                        <ThreadListItem
+                          key={session.id}
+                          session={session}
+                          active={session.id === activeSessionId}
+                          isRenaming={renamingSidebarId === session.id}
+                          renameDraft={sidebarRenameDraft}
+                          onRenameDraftChange={setSidebarRenameDraft}
+                          onStartRename={() => {
+                            setRenamingSidebarId(session.id)
+                            setSidebarRenameDraft(session.title)
+                          }}
+                          onCommitRename={() => {
+                            void handleRenameSession(session.id, sidebarRenameDraft)
+                            setRenamingSidebarId(null)
+                          }}
+                          onCancelRename={() => setRenamingSidebarId(null)}
+                          onSelect={() => handleSelectSession(session)}
+                          onTogglePin={() => {
+                            void handleTogglePinSession(session)
+                          }}
+                          onDelete={() => {
+                            void handleDeleteSession(session.id)
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </WorkbenchSidebar>
+        }
+      >
+        <WorkbenchCanvas className="flex flex-col overflow-hidden">
+          {/* Clean Top Header */}
+          <header className="flex h-12 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface px-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <TaskViewBackButton compact />
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((prev) => !prev)}
+                aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <PanelLeft size={14} aria-hidden="true" />
+              </button>
+
+              {editingHeaderTitle ? (
+                <input
+                  type="text"
+                  autoFocus
+                  value={headerTitleDraft}
+                  onChange={(event) => setHeaderTitleDraft(event.target.value)}
+                  onBlur={() => {
+                    if (headerTitleDraft.trim()) {
+                      void handleRenameSession(activeSessionId, headerTitleDraft)
+                    }
+                    setEditingHeaderTitle(false)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      if (headerTitleDraft.trim()) {
+                        void handleRenameSession(activeSessionId, headerTitleDraft)
+                      }
+                      setEditingHeaderTitle(false)
+                    } else if (event.key === 'Escape') {
+                      setEditingHeaderTitle(false)
+                    }
+                  }}
+                  aria-label="Edit thread title"
+                  className="h-7 w-52 max-w-[40vw] rounded-kumi-md border border-kumi-ring/60 bg-kumi-surface px-2 text-xs font-semibold text-kumi-fg outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderTitleDraft(sessionTitle)
+                    setEditingHeaderTitle(true)
+                  }}
+                  title="Click to rename thread"
+                  className="group flex min-w-0 items-center gap-1.5 rounded-kumi-md px-1.5 py-1 text-start transition-colors hover:bg-kumi-surface-hover"
+                >
+                  <span className="max-w-[240px] truncate text-xs font-semibold text-kumi-fg">
+                    {sessionTitle}
+                  </span>
+                  <Pencil
+                    size={11}
+                    aria-hidden="true"
+                    className="flex-shrink-0 text-kumi-fg-muted opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                </button>
+              )}
+
+              <span
+                title={activeAssistant.description}
+                className="hidden items-center gap-1.5 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2.5 py-0.5 text-[11px] font-medium text-kumi-fg-muted md:inline-flex"
+              >
+                <span className="text-kumi-ring">
+                  {renderAssistantIcon(activeAssistant.icon, 11.5)}
+                </span>
+                <span>{activeAssistant.name}</span>
+              </span>
+
+              {syncState === 'saving' ? (
+                <span className="hidden text-[10.5px] text-kumi-fg-muted lg:inline">Saving…</span>
+              ) : syncState === 'saved' ? (
+                <span className="hidden items-center gap-1 text-[10.5px] text-kumi-success lg:inline-flex">
+                  <Check size={11} aria-hidden="true" />
+                  Synced
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (showRightPane && rightPaneTab === 'artifact') {
+                    setShowRightPane(false)
+                  } else {
+                    setRightPaneTab('artifact')
+                    setShowRightPane(true)
+                  }
+                }}
+                aria-pressed={showRightPane && rightPaneTab === 'artifact'}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2.5 text-[11.5px] font-medium transition-colors ${
+                  showRightPane && rightPaneTab === 'artifact'
+                    ? 'border-kumi-ring/45 bg-kumi-ring/10 text-kumi-fg'
+                    : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:text-kumi-fg'
+                }`}
+              >
+                <FileCode2 size={12.5} aria-hidden="true" className="text-kumi-ring" />
+                <span className="hidden sm:inline">Artifact Studio</span>
+                {artifacts.length > 0 ? (
+                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-kumi-ring/15 px-1 text-[10px] font-semibold text-kumi-ring">
+                    {artifacts.length}
+                  </span>
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (showRightPane && rightPaneTab === 'trace') {
+                    setShowRightPane(false)
+                  } else {
+                    setRightPaneTab('trace')
+                    setShowRightPane(true)
+                  }
+                }}
+                aria-pressed={showRightPane && rightPaneTab === 'trace'}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2.5 text-[11.5px] font-medium transition-colors ${
+                  showRightPane && rightPaneTab === 'trace'
+                    ? 'border-kumi-ring/45 bg-kumi-ring/10 text-kumi-fg'
+                    : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:text-kumi-fg'
+                }`}
+              >
+                <Activity size={12.5} aria-hidden="true" className="text-kumi-ring" />
+                <span className="hidden sm:inline">Execution Trace</span>
+                {traceSpans.length > 0 ? (
+                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-kumi-surface-subtle px-1 text-[10px] font-semibold text-kumi-fg-muted">
+                    {traceSpans.length}
+                  </span>
+                ) : null}
+              </button>
+
+              <AccountStatusButton compact />
+              <QuickThemeControls />
+            </div>
+          </header>
+
+          {/* Action Feedback Banner */}
+          {banner ? (
+            <div
+              role="status"
+              className={`flex flex-shrink-0 items-center justify-between gap-3 border-b px-4 py-1.5 text-xs ${
+                banner.tone === 'error'
+                  ? 'border-kumi-danger/30 bg-kumi-danger/8 text-kumi-danger'
+                  : banner.tone === 'warning'
+                    ? 'border-kumi-warning/35 bg-kumi-warning/10 text-kumi-fg'
+                    : banner.tone === 'success'
+                      ? 'border-kumi-success/30 bg-kumi-success/10 text-kumi-fg'
+                      : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg'
+              }`}
+            >
+              <span className="min-w-0 truncate">{banner.message}</span>
+              <div className="flex flex-shrink-0 items-center gap-2">
+                {banner.actionLabel && banner.onAction ? (
+                  <button
+                    type="button"
+                    onClick={banner.onAction}
+                    className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50"
+                  >
+                    <span>{banner.actionLabel}</span>
+                    <ExternalLink size={10.5} aria-hidden="true" />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setBanner(null)}
+                  aria-label="Dismiss notice"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-fg"
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           ) : null}
-        </PanelGroup>
+
+          {/* Main Split Workspace: AgentThread + Artifact Studio / Execution Trace */}
+          <div className="min-h-0 flex-1 overflow-hidden">
+            {showRightPane ? (
+              <PanelGroup orientation="horizontal" className="h-full w-full">
+                <Panel id="agent-thread" defaultSize="54%" minSize="32%">
+                  <AgentThread
+                    messages={messages}
+                    groupToolCalls
+                    highlightCode={highlightCodeToHtml}
+                    renderToolPayload={renderStudioToolPayload}
+                    onEditMessage={handleEditMessage}
+                    onSwitchBranch={handleSwitchBranch}
+                    onRegenerateMessage={handleRegenerateMessage}
+                    onRetryMessage={handleRegenerateMessage}
+                    onApproveToolCall={(tc, msg) => {
+                      void handleToolDecision(tc, msg, true)
+                    }}
+                    onRejectToolCall={(tc, msg) => {
+                      void handleToolDecision(tc, msg, false)
+                    }}
+                    onOpenArtifact={handleOpenArtifact}
+                    onClickCitation={handleClickCitation}
+                    activeArtifactId={activeArtifact?.id}
+                    starterPrompts={STARTER_PROMPTS}
+                    onSelectStarterPrompt={(sp) => {
+                      void executeAgentTurn(sp.prompt, [])
+                    }}
+                    followUpPrompts={
+                      messages.length > 0 && !streaming ? FOLLOW_UP_PROMPTS : undefined
+                    }
+                    onSelectFollowUp={(fu) => {
+                      void executeAgentTurn(fu.prompt, [])
+                    }}
+                    composer={composerNode}
+                    labels={{
+                      emptyTitle: activeAssistant.name,
+                      emptyDescription: activeAssistant.description
+                    }}
+                    className="h-full"
+                  />
+                </Panel>
+
+                <PanelHandle />
+
+                <Panel id="agent-studio-pane" defaultSize="46%" minSize="26%">
+                  <section
+                    aria-label={rightPaneTab === 'artifact' ? 'Artifact Studio' : 'Execution Trace'}
+                    className="flex h-full flex-col overflow-hidden border-s border-kumi-border bg-kumi-surface"
+                  >
+                    {/* Right Pane Tabs & Actions Header */}
+                    <div className="flex h-10 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/50 px-2.5">
+                      <div role="tablist" className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={rightPaneTab === 'artifact'}
+                          onClick={() => setRightPaneTab('artifact')}
+                          className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-sm px-2.5 text-[11.5px] font-medium transition-colors ${
+                            rightPaneTab === 'artifact'
+                              ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
+                              : 'text-kumi-fg-muted hover:text-kumi-fg'
+                          }`}
+                        >
+                          <FileCode2 size={12} aria-hidden="true" />
+                          <span>Artifact Studio</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={rightPaneTab === 'trace'}
+                          onClick={() => setRightPaneTab('trace')}
+                          className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-sm px-2.5 text-[11.5px] font-medium transition-colors ${
+                            rightPaneTab === 'trace'
+                              ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
+                              : 'text-kumi-fg-muted hover:text-kumi-fg'
+                          }`}
+                        >
+                          <Activity size={12} aria-hidden="true" />
+                          <span>Execution Trace</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowRightPane(false)}
+                        aria-label="Close side pane"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {rightPaneTab === 'trace' ? (
+                      <div className="min-h-0 flex-1 overflow-hidden">
+                        <TraceViewer
+                          spans={traceSpans}
+                          selectedSpanId={selectedTraceSpanId}
+                          onSelectedSpanIdChange={setSelectedTraceSpanId}
+                          showMinimap
+                          showDetails
+                          renderPayload={(payload) => renderStudioToolPayload(payload)}
+                          className="h-full border-0"
+                        />
+                      </div>
+                    ) : activeArtifact ? (
+                      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                        {/* Artifact Switcher Strip (if multiple artifacts exist) */}
+                        {artifacts.length > 1 ? (
+                          <div className="flex flex-shrink-0 items-center gap-1 overflow-x-auto border-b border-kumi-border bg-kumi-surface-subtle/30 px-2.5 py-1.5">
+                            {artifacts.map((art) => {
+                              const isCurrent = art.id === activeArtifact.id
+                              return (
+                                <button
+                                  key={art.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveArtifactId(art.id)
+                                    setArtifactViewMode('preview')
+                                  }}
+                                  className={`inline-flex max-w-[180px] flex-shrink-0 items-center gap-1.5 rounded-kumi-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                    isCurrent
+                                      ? 'border-kumi-ring/50 bg-kumi-surface text-kumi-fg'
+                                      : 'border-transparent text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg'
+                                  }`}
+                                >
+                                  {renderArtifactIcon(art.kind, 11.5)}
+                                  <span className="truncate">{art.title}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : null}
+
+                        {/* Artifact Action Bar */}
+                        <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface px-3 py-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm bg-kumi-ring/12 text-kumi-ring">
+                              {renderArtifactIcon(activeArtifact.kind, 13)}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-kumi-fg">
+                                {activeArtifact.title}
+                              </div>
+                              <div className="text-[10px] text-kumi-fg-muted uppercase">
+                                {activeArtifact.kind} · {activeArtifact.language}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1">
+                            {activeArtifact.kind === 'html' || activeArtifact.kind === 'mermaid' ? (
+                              <div
+                                role="group"
+                                aria-label="Artifact display mode"
+                                className="inline-flex rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle p-0.5"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setArtifactViewMode('preview')}
+                                  aria-pressed={artifactViewMode === 'preview'}
+                                  className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium ${
+                                    artifactViewMode === 'preview'
+                                      ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
+                                      : 'text-kumi-fg-muted hover:text-kumi-fg'
+                                  }`}
+                                >
+                                  <Eye size={11} aria-hidden="true" />
+                                  <span>Preview</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setArtifactViewMode('source')}
+                                  aria-pressed={artifactViewMode === 'source'}
+                                  className={`inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium ${
+                                    artifactViewMode === 'source'
+                                      ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
+                                      : 'text-kumi-fg-muted hover:text-kumi-fg'
+                                  }`}
+                                >
+                                  <Code2 size={11} aria-hidden="true" />
+                                  <span>Source</span>
+                                </button>
+                              </div>
+                            ) : null}
+
+                            {activeArtifact.sourceRoute ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (activeArtifact.sourceRoute) {
+                                    void navigate({ to: activeArtifact.sourceRoute })
+                                  }
+                                }}
+                                className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50"
+                              >
+                                <ExternalLink size={11} aria-hidden="true" />
+                                <span>Open Source</span>
+                              </button>
+                            ) : null}
+
+                            <button
+                              type="button"
+                              onClick={handleDownloadArtifact}
+                              title="Download artifact"
+                              className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50"
+                            >
+                              <Download size={11.5} aria-hidden="true" />
+                              <span className="hidden xl:inline">Download</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={artifactActionBusy !== null}
+                              onClick={() => {
+                                void handleSaveArtifactToWiki()
+                              }}
+                              title="Save to Team Wiki"
+                              className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 disabled:opacity-50"
+                            >
+                              <BookOpen size={11.5} aria-hidden="true" className="text-kumi-ring" />
+                              <span className="hidden xl:inline">
+                                {artifactActionBusy === 'wiki' ? 'Saving…' : 'Save to Wiki'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={artifactActionBusy !== null}
+                              onClick={() => {
+                                void handleOpenArtifactInCodeStudio()
+                              }}
+                              title="Save & open in Code Studio"
+                              className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 disabled:opacity-50"
+                            >
+                              <FolderCode
+                                size={11.5}
+                                aria-hidden="true"
+                                className="text-kumi-ring"
+                              />
+                              <span className="hidden xl:inline">
+                                {artifactActionBusy === 'code' ? 'Saving…' : 'Code Studio'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={handlePopoutArtifact}
+                              title="Pop out artifact"
+                              aria-label="Pop out artifact"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
+                            >
+                              <PictureInPicture2 size={12} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Interactive Artifact Body */}
+                        <div className="min-h-0 flex-1 overflow-hidden">
+                          {activeArtifact.kind === 'markdown' ? (
+                            <MarkdownEditor
+                              key={activeArtifact.id}
+                              value={activeArtifact.content}
+                              onValueChange={handleUpdateActiveArtifactContent}
+                              onSave={handleSaveArtifactEdits}
+                              defaultMode="split"
+                              highlightCode={highlightCodeToHtml}
+                              className="h-full border-0"
+                            />
+                          ) : activeArtifact.kind === 'html' ? (
+                            artifactViewMode === 'preview' ? (
+                              <iframe
+                                title={activeArtifact.title}
+                                sandbox="allow-scripts"
+                                srcDoc={activeArtifact.content}
+                                className="h-full w-full border-0 bg-white"
+                              />
+                            ) : (
+                              <CodeEditor
+                                key={`${activeArtifact.id}-src`}
+                                value={activeArtifact.content}
+                                onValueChange={handleUpdateActiveArtifactContent}
+                                onSave={handleSaveArtifactEdits}
+                                language="html"
+                                className="h-full border-0"
+                              />
+                            )
+                          ) : activeArtifact.kind === 'mermaid' ? (
+                            artifactViewMode === 'preview' && mermaidViewerResource ? (
+                              <FileViewer
+                                key={`${activeArtifact.id}-preview`}
+                                resource={mermaidViewerResource}
+                                registry={registry}
+                                toolbar="embedded"
+                                className="h-full border-0"
+                              />
+                            ) : (
+                              <CodeEditor
+                                key={`${activeArtifact.id}-mmd-src`}
+                                value={activeArtifact.content}
+                                onValueChange={handleUpdateActiveArtifactContent}
+                                onSave={handleSaveArtifactEdits}
+                                language="plain"
+                                className="h-full border-0"
+                              />
+                            )
+                          ) : (
+                            <CodeEditor
+                              key={activeArtifact.id}
+                              value={activeArtifact.content}
+                              onValueChange={handleUpdateActiveArtifactContent}
+                              onSave={handleSaveArtifactEdits}
+                              language={normalizeCodeLanguage(activeArtifact.language)}
+                              className="h-full border-0"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      /* Empty Artifact Studio State */
+                      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-kumi-ring/12 text-kumi-ring">
+                          <Sparkles size={18} aria-hidden="true" />
+                        </span>
+                        <div className="space-y-1">
+                          <h3 className="text-xs font-semibold text-kumi-fg">Artifact Studio</h3>
+                          <p className="max-w-xs text-[11.5px] leading-relaxed text-kumi-fg-muted">
+                            Generate live Markdown docs, Mermaid diagrams, interactive HTML widgets,
+                            CSV tables, or TypeScript/Python code artifacts.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void executeAgentTurn(
+                                'Create a Mermaid sequence diagram artifact for event ingestion',
+                                []
+                              )
+                            }}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                          >
+                            <GitBranch size={11.5} aria-hidden="true" className="text-kumi-ring" />
+                            <span>Mermaid Diagram</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void executeAgentTurn(
+                                '/artifact Create an interactive HTML overage estimator widget',
+                                []
+                              )
+                            }}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                          >
+                            <Globe size={11.5} aria-hidden="true" className="text-kumi-ring" />
+                            <span>HTML Widget</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void executeAgentTurn(
+                                '/artifact Generate a CSV table of Beacon monthly growth metrics',
+                                []
+                              )
+                            }}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                          >
+                            <FileSpreadsheet
+                              size={11.5}
+                              aria-hidden="true"
+                              className="text-kumi-ring"
+                            />
+                            <span>CSV Table</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                </Panel>
+              </PanelGroup>
+            ) : (
+              <AgentThread
+                messages={messages}
+                groupToolCalls
+                highlightCode={highlightCodeToHtml}
+                renderToolPayload={renderStudioToolPayload}
+                onEditMessage={handleEditMessage}
+                onSwitchBranch={handleSwitchBranch}
+                onRegenerateMessage={handleRegenerateMessage}
+                onRetryMessage={handleRegenerateMessage}
+                onApproveToolCall={(tc, msg) => {
+                  void handleToolDecision(tc, msg, true)
+                }}
+                onRejectToolCall={(tc, msg) => {
+                  void handleToolDecision(tc, msg, false)
+                }}
+                onOpenArtifact={handleOpenArtifact}
+                onClickCitation={handleClickCitation}
+                activeArtifactId={activeArtifact?.id}
+                starterPrompts={STARTER_PROMPTS}
+                onSelectStarterPrompt={(sp) => {
+                  void executeAgentTurn(sp.prompt, [])
+                }}
+                followUpPrompts={messages.length > 0 && !streaming ? FOLLOW_UP_PROMPTS : undefined}
+                onSelectFollowUp={(fu) => {
+                  void executeAgentTurn(fu.prompt, [])
+                }}
+                composer={composerNode}
+                labels={{
+                  emptyTitle: activeAssistant.name,
+                  emptyDescription: activeAssistant.description
+                }}
+                className="h-full"
+              />
+            )}
+          </div>
+        </WorkbenchCanvas>
+      </SidebarWorkbench>
+
+      {/* Custom Assistant Creator / Editor Modal */}
+      {assistantEditor ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="assistant-editor-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setAssistantEditor(null)
+            }
+          }}
+        >
+          <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-kumi-lg">
+            <div className="flex items-center justify-between border-b border-kumi-border px-4 py-3">
+              <h2 id="assistant-editor-title" className="text-sm font-semibold text-kumi-fg">
+                {assistantEditor.id ? 'Edit Custom Assistant' : 'New Custom Assistant'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAssistantEditor(null)}
+                aria-label="Close modal"
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-4 overflow-y-auto p-4 text-xs">
+              <div className="space-y-1">
+                <label htmlFor="asst-name" className="block font-medium text-kumi-fg">
+                  Name
+                </label>
+                <input
+                  id="asst-name"
+                  type="text"
+                  value={assistantEditor.name}
+                  onChange={(event) =>
+                    setAssistantEditor((prev) =>
+                      prev ? { ...prev, name: event.target.value } : null
+                    )
+                  }
+                  placeholder="e.g. Incident Commander"
+                  className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="asst-desc" className="block font-medium text-kumi-fg">
+                  Description
+                </label>
+                <input
+                  id="asst-desc"
+                  type="text"
+                  value={assistantEditor.description}
+                  onChange={(event) =>
+                    setAssistantEditor((prev) =>
+                      prev ? { ...prev, description: event.target.value } : null
+                    )
+                  }
+                  placeholder="Short summary of when to use this assistant"
+                  className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="asst-prompt" className="block font-medium text-kumi-fg">
+                  System Prompt
+                </label>
+                <textarea
+                  id="asst-prompt"
+                  rows={4}
+                  value={assistantEditor.systemPrompt}
+                  onChange={(event) =>
+                    setAssistantEditor((prev) =>
+                      prev ? { ...prev, systemPrompt: event.target.value } : null
+                    )
+                  }
+                  placeholder="Instructions guiding tone, precision, and tool usage…"
+                  className="w-full resize-y rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-xs leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block font-medium text-kumi-fg">Default Model</span>
+                <div
+                  role="radiogroup"
+                  aria-label="Default Model"
+                  className="grid grid-cols-2 gap-1.5"
+                >
+                  {MODEL_OPTIONS.map((opt) => {
+                    const checked = assistantEditor.defaultModel === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        onClick={() =>
+                          setAssistantEditor((prev) =>
+                            prev ? { ...prev, defaultModel: opt.value } : null
+                          )
+                        }
+                        className={`flex items-center justify-between rounded-kumi-md border px-2.5 py-2 text-start transition-colors ${
+                          checked
+                            ? 'border-kumi-ring bg-kumi-ring/10 text-kumi-fg'
+                            : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                        }`}
+                      >
+                        <span className="truncate font-medium">{opt.label}</span>
+                        {opt.badge ? (
+                          <span className="ms-1 rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] text-kumi-fg-muted">
+                            {opt.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block font-medium text-kumi-fg">Enabled Tools</span>
+                <div className="space-y-1.5">
+                  {AVAILABLE_TOOLS.map((tool) => {
+                    const enabled = assistantEditor.enabledTools.includes(tool.id)
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        onClick={() =>
+                          setAssistantEditor((prev) => {
+                            if (!prev) return null
+                            const nextTools = prev.enabledTools.includes(tool.id)
+                              ? prev.enabledTools.filter((t) => t !== tool.id)
+                              : [...prev.enabledTools, tool.id]
+                            return { ...prev, enabledTools: nextTools }
+                          })
+                        }
+                        className={`flex w-full items-center justify-between gap-3 rounded-kumi-md border px-3 py-2 text-start transition-colors ${
+                          enabled
+                            ? 'border-kumi-ring/50 bg-kumi-ring/8 text-kumi-fg'
+                            : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-[11.5px] font-medium text-kumi-fg">
+                            {tool.label}
+                          </span>
+                          <span className="block text-[10.5px] text-kumi-fg-muted">
+                            {tool.description}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            enabled ? 'justify-end bg-kumi-ring' : 'justify-start bg-kumi-border'
+                          }`}
+                        >
+                          <span className="h-4 w-4 rounded-full bg-white shadow-2xs" />
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-kumi-border bg-kumi-surface-subtle/40 px-4 py-2.5">
+              <div>
+                {assistantEditor.id && !BUILTIN_ASSISTANT_IDS.has(assistantEditor.id) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (assistantEditor.id) {
+                        void handleDeleteAssistant(assistantEditor.id)
+                      }
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-kumi-md px-2.5 text-xs font-medium text-kumi-danger hover:bg-kumi-danger/10"
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssistantEditor(null)}
+                  className="inline-flex h-7 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAssistant}
+                  onClick={() => {
+                    void handleSaveAssistant()
+                  }}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:opacity-50"
+                >
+                  <Check size={12} aria-hidden="true" />
+                  <span>{savingAssistant ? 'Saving…' : 'Save Assistant'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ThreadListItem({
+  session,
+  active,
+  isRenaming,
+  renameDraft,
+  onRenameDraftChange,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onSelect,
+  onTogglePin,
+  onDelete
+}: {
+  readonly session: StoredAiSession
+  readonly active: boolean
+  readonly isRenaming: boolean
+  readonly renameDraft: string
+  readonly onRenameDraftChange: (val: string) => void
+  readonly onStartRename: () => void
+  readonly onCommitRename: () => void
+  readonly onCancelRename: () => void
+  readonly onSelect: () => void
+  readonly onTogglePin: () => void
+  readonly onDelete: () => void
+}): ReactNode {
+  if (isRenaming) {
+    return (
+      <div className="flex items-center gap-1 rounded-kumi-md border border-kumi-ring/60 bg-kumi-surface px-2 py-1">
+        <input
+          type="text"
+          autoFocus
+          value={renameDraft}
+          onChange={(event) => onRenameDraftChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') onCommitRename()
+            if (event.key === 'Escape') onCancelRename()
+          }}
+          onBlur={onCommitRename}
+          aria-label="Rename saved thread"
+          className="min-w-0 flex-1 bg-transparent text-[11.5px] font-medium text-kumi-fg outline-none"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className={`group flex items-center gap-1 rounded-kumi-md px-2 py-1.5 transition-colors ${
+        active
+          ? 'bg-kumi-ring/12 text-kumi-fg'
+          : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        onDoubleClick={onStartRename}
+        className="min-w-0 flex-1 text-start"
+      >
+        <div className="truncate text-[12px] font-medium text-kumi-fg">
+          {session.title || 'Untitled Conversation'}
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-kumi-fg-muted">
+          <span>{formatRelativeDate(session.updatedAt)}</span>
+          {(session.artifacts?.length ?? 0) > 0 ? (
+            <span>· {session.artifacts.length} artifacts</span>
+          ) : null}
+        </div>
+      </button>
+
+      <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <button
+          type="button"
+          onClick={onStartRename}
+          aria-label={`Rename ${session.title}`}
+          title="Rename thread"
+          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+        >
+          <Pencil size={10.5} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={onTogglePin}
+          aria-label={session.pinned ? `Unpin ${session.title}` : `Pin ${session.title}`}
+          title={session.pinned ? 'Unpin thread' : 'Pin thread'}
+          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+        >
+          {session.pinned ? (
+            <PinOff size={10.5} aria-hidden="true" />
+          ) : (
+            <Pin size={10.5} aria-hidden="true" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={`Delete ${session.title}`}
+          title="Delete thread"
+          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+        >
+          <Trash2 size={10.5} aria-hidden="true" />
+        </button>
       </div>
     </div>
   )

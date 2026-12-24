@@ -1,13 +1,14 @@
-// Root route (#/): Win+Tab-style Desktop Task View displaying live-themed miniature window cards for each independent product workspace (playground-only).
+// Root route (#/): Beacon Workspace Task View displaying live-themed miniature window cards for each independent product application (playground-only).
 import { CommandPalette, type CommandItem } from '@jeryfan/kumi/command-palette'
 import { Content } from '@jeryfan/kumi/content'
 import { getThemePreset, KUMI_THEME_PRESET_IDS } from '@jeryfan/kumi/themes'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
   Code2,
-  Globe,
+  FileText,
   Kanban,
   MessageSquare,
   Moon,
@@ -18,11 +19,68 @@ import {
   Sun,
   Workflow
 } from 'lucide-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AccountStatusButton } from './AuthProvider.js'
 import { useStudioSettings } from './studioSettings.js'
 import { WORKSPACE_APPS, type WorkspaceAppRouteId } from './workspaceApps.js'
 import { usePlaygroundWorkspace } from './workspaceContext.js'
+import { renderWorkspaceFileIcon } from './workspaceFiles.js'
+
+const BEACON_APP_DETAILS: Readonly<
+  Record<
+    WorkspaceAppRouteId,
+    {
+      readonly description: string
+      readonly keywords: readonly string[]
+      readonly shortcut: readonly string[]
+    }
+  >
+> = {
+  ide: {
+    description:
+      'TypeScript & Python pricing repository with syntax-highlighted editing, live HTML preview, and output console.',
+    keywords: ['code', 'ide', 'repository', 'pricing', 'python', 'typescript', 'console'],
+    shortcut: ['G', 'C']
+  },
+  workstudio: {
+    description:
+      'Cycle 18 sprint board and filterable table for Beacon metering, Stripe billing, and SSO issues.',
+    keywords: ['work', 'sprint', 'issues', 'kanban', 'table', 'cycle 18', 'eng'],
+    shortcut: ['G', 'W']
+  },
+  canvas: {
+    description:
+      'Visual pipeline studio for support triage, batch invoicing, webhook enrichment, and incident automation.',
+    keywords: ['workflow', 'pipeline', 'orchestration', 'automation', 'nodes', 'runs'],
+    shortcut: ['G', 'F']
+  },
+  agent: {
+    description:
+      'Workspace AI partner with Python math, wiki retrieval, approval-gated actions, and live artifacts.',
+    keywords: ['ai', 'assistant', 'agent', 'artifacts', 'traces', 'python'],
+    shortcut: ['G', 'A']
+  },
+  im: {
+    description:
+      'Real-time team channels, threaded discussions, pinned notes, and shared Beacon reference files.',
+    keywords: ['chat', 'channels', 'messages', 'threads', 'dm', 'incidents'],
+    shortcut: ['G', 'T']
+  },
+  docs: {
+    description:
+      'Hierarchical team knowledge base with nested pages, Markdown & Mermaid authoring, and revision history.',
+    keywords: ['wiki', 'docs', 'knowledge', 'handbook', 'runbooks', 'architecture', 'prd'],
+    shortcut: ['G', 'D']
+  }
+}
+
+const FEATURED_REFERENCE_DOC_IDS = [
+  'file-beacon-q4-deck',
+  'file-beacon-pricing-model',
+  'file-beacon-architecture-spec',
+  'file-beacon-enterprise-memo',
+  'file-beacon-ingest-flow'
+] as const
 
 function WindowDots(): ReactNode {
   return (
@@ -53,7 +111,7 @@ function IdeMiniPreview(): ReactNode {
         <span className="mt-1.5 h-1.5 w-11 rounded-full bg-kumi-fg-muted/30" />
         <span className="h-1.5 w-13 rounded-full bg-kumi-fg-muted/20" />
       </div>
-      {/* Split code + diagram */}
+      {/* Split code + live preview */}
       <div className="grid min-w-0 flex-1 grid-cols-2 divide-x divide-kumi-border">
         <div className="flex flex-col gap-1.5 p-2.5">
           <div className="flex items-center gap-1 border-b border-kumi-border pb-1">
@@ -88,7 +146,7 @@ function WorkStudioMiniPreview(): ReactNode {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
-      {/* Board / Table switcher strip */}
+      {/* Filter & view switcher strip */}
       <div className="flex items-center justify-between gap-1.5 border-b border-kumi-border bg-kumi-surface-subtle/75 px-2 py-1.5">
         <div className="flex items-center gap-1">
           <span className="h-2.5 w-9 rounded-[3px] bg-kumi-ring/20" />
@@ -96,7 +154,7 @@ function WorkStudioMiniPreview(): ReactNode {
         </div>
         <span className="h-2.5 w-10 rounded-full bg-kumi-accent/80" />
       </div>
-      {/* Three Kanban lanes + slim inspector rail */}
+      {/* Three Kanban lanes */}
       <div className="flex min-h-0 flex-1 gap-1.5 bg-kumi-surface-subtle/40 p-2">
         {columns.map((col, idx) => (
           <div
@@ -128,45 +186,38 @@ function WorkStudioMiniPreview(): ReactNode {
 
 function DocsMiniPreview(): ReactNode {
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
-      {/* Top browser-like multi-tab strip */}
-      <div className="flex items-center gap-1 border-b border-kumi-border bg-kumi-surface-subtle px-2 py-1.5">
-        <span className="h-3.5 w-3.5 rounded-[4px] bg-kumi-ring/25" />
-        <span className="flex h-3.5 items-center gap-1 rounded-[4px] border border-kumi-border bg-kumi-surface px-1.5 shadow-2xs">
-          <span className="h-1.5 w-8 rounded-full bg-kumi-ring" />
-        </span>
-        <span className="h-3 w-11 rounded-[4px] bg-kumi-fg-muted/15" />
-        <span className="h-3 w-10 rounded-[4px] bg-kumi-fg-muted/12" />
-        <span className="ms-auto h-2.5 w-2.5 rounded-full bg-kumi-fg-muted/25" />
+    <div className="flex h-full w-full overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface">
+      {/* Left hierarchical wiki tree sidebar */}
+      <div className="flex w-[74px] flex-col gap-1 border-e border-kumi-border bg-kumi-surface-subtle/65 p-2">
+        <span className="h-2.5 w-full rounded-[3px] border border-kumi-border bg-kumi-surface" />
+        <span className="mt-1 h-1.5 w-10 rounded-full bg-kumi-warning/65" />
+        <span className="h-2 w-full rounded-[3px] bg-kumi-ring/18" />
+        <span className="ms-2 h-1.5 w-10 rounded-full bg-kumi-fg-muted/30" />
+        <span className="h-1.5 w-11 rounded-full bg-kumi-fg-muted/25" />
+        <span className="h-1.5 w-12 rounded-full bg-kumi-fg-muted/22" />
       </div>
-      {/* Full-page OKR hub with floating cards */}
-      <div className="flex flex-1 flex-col gap-2 bg-kumi-surface-subtle/35 p-2.5">
-        <div className="flex items-center justify-between">
-          <span className="h-2 w-24 rounded-full bg-kumi-fg/60" />
-          <span className="h-3 w-12 rounded-full bg-kumi-ring/18" />
+      {/* Center rich Markdown & Mermaid canvas */}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-2.5">
+        <div className="flex items-center justify-between gap-1 border-b border-kumi-border/75 pb-1.5">
+          <span className="h-2 w-24 rounded-full bg-kumi-fg/65" />
+          <span className="h-2.5 w-10 rounded-full bg-kumi-ring/20" />
         </div>
-        <div className="grid flex-1 grid-cols-3 gap-1.5">
-          {[0, 1, 2].map((card) => (
-            <div
-              key={card}
-              className="flex flex-col justify-between rounded-[5px] border border-kumi-border bg-kumi-surface p-2 shadow-xs"
-            >
-              <span
-                className={`h-1.5 w-6 rounded-full ${
-                  card === 0
-                    ? 'bg-kumi-ring'
-                    : card === 1
-                      ? 'bg-kumi-success/70'
-                      : 'bg-kumi-info/70'
-                }`}
-              />
-              <div className="space-y-1">
-                <span className="block h-1.5 w-full rounded-full bg-kumi-fg-muted/30" />
-                <span className="block h-1.5 w-2/3 rounded-full bg-kumi-fg-muted/20" />
-              </div>
-            </div>
-          ))}
+        <span className="h-1.5 w-full rounded-full bg-kumi-fg-muted/30" />
+        <span className="h-1.5 w-5/6 rounded-full bg-kumi-fg-muted/22" />
+        <div className="mt-1 flex items-center justify-center gap-1.5 rounded-[4px] border border-kumi-border bg-kumi-surface-subtle/50 p-2">
+          <span className="h-3.5 w-8 rounded-[3px] border border-kumi-ring/50 bg-kumi-ring/12" />
+          <span className="h-px w-3 bg-kumi-border-strong" />
+          <span className="h-3.5 w-8 rounded-[3px] border border-kumi-info/50 bg-kumi-info/12" />
+          <span className="h-px w-3 bg-kumi-border-strong" />
+          <span className="h-3.5 w-8 rounded-[3px] border border-kumi-success/50 bg-kumi-success/12" />
         </div>
+      </div>
+      {/* Right collapsible outline / revision rail */}
+      <div className="flex w-14 flex-col gap-1 border-s border-kumi-border bg-kumi-surface-subtle/40 p-2">
+        <span className="h-1.5 w-8 rounded-full bg-kumi-fg/45" />
+        <span className="mt-1 h-1.5 w-9 rounded-full bg-kumi-ring/65" />
+        <span className="ms-1 h-1.5 w-7 rounded-full bg-kumi-fg-muted/30" />
+        <span className="ms-1 h-1.5 w-8 rounded-full bg-kumi-fg-muted/25" />
       </div>
     </div>
   )
@@ -212,22 +263,12 @@ function TeamChatMiniPreview(): ReactNode {
           <span className="h-1.5 w-20 rounded-full bg-kumi-fg/55" />
         </div>
       </div>
-      {/* Floating multi-tab sub-window overlay */}
-      <div className="absolute end-2.5 bottom-2 flex h-[74%] w-[44%] flex-col overflow-hidden rounded-[6px] border border-kumi-ring/45 bg-kumi-surface shadow-kumi-md">
-        <div className="flex items-center gap-1 border-b border-kumi-border bg-kumi-surface-subtle px-1.5 py-1">
-          <span className="h-2.5 w-10 rounded-[3px] bg-kumi-surface shadow-2xs" />
-          <span className="h-2.5 w-8 rounded-[3px] bg-kumi-fg-muted/15" />
-          <span className="ms-auto h-1.5 w-1.5 rounded-full bg-kumi-fg-muted/45" />
-        </div>
-        <div className="flex flex-1 flex-col gap-1.5 p-2">
-          <span className="h-2 w-3/4 rounded-full bg-kumi-ring/65" />
-          <span className="h-1.5 w-full rounded-full bg-kumi-fg-muted/25" />
-          <span className="h-1.5 w-5/6 rounded-full bg-kumi-fg-muted/20" />
-          <div className="mt-auto grid grid-cols-2 gap-1">
-            <span className="h-5 rounded-[3px] bg-kumi-surface-subtle" />
-            <span className="h-5 rounded-[3px] bg-kumi-ring/15" />
-          </div>
-        </div>
+      {/* Right thread drawer preview */}
+      <div className="flex w-20 flex-col gap-1.5 border-s border-kumi-border bg-kumi-surface-subtle/45 p-2">
+        <span className="h-1.5 w-10 rounded-full bg-kumi-ring/70" />
+        <span className="h-1.5 w-full rounded-full bg-kumi-fg-muted/28" />
+        <span className="h-1.5 w-4/5 rounded-full bg-kumi-fg-muted/20" />
+        <span className="mt-auto h-4 w-full rounded-[4px] border border-kumi-border bg-kumi-surface" />
       </div>
     </div>
   )
@@ -236,7 +277,6 @@ function TeamChatMiniPreview(): ReactNode {
 function FlowCanvasMiniPreview(): ReactNode {
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[6px] border border-kumi-border bg-kumi-surface-subtle/60">
-      {/* Subtle dot grid hint + connected workflow nodes */}
       <svg
         viewBox="0 0 260 130"
         className="h-full w-full"
@@ -301,7 +341,7 @@ function FlowCanvasMiniPreview(): ReactNode {
           fill="var(--kumi-fg-muted)"
           fillOpacity="0.3"
         />
-        {/* LLM branch node (selected highlight) */}
+        {/* Processing branch node */}
         <rect
           x="102"
           y="22"
@@ -409,7 +449,6 @@ function FlowCanvasMiniPreview(): ReactNode {
           fillOpacity="0.3"
         />
       </svg>
-      {/* Floating frosted dock preview */}
       <div className="absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface/95 px-2 py-0.5 shadow-2xs">
         <span className="h-2 w-2 rounded-full bg-kumi-fg-muted/45" />
         <span className="h-2.5 w-6 rounded-full bg-kumi-ring/85" />
@@ -473,7 +512,7 @@ function renderAppIcon(id: WorkspaceAppRouteId): ReactNode {
     case 'workstudio':
       return <Kanban size={14} className="text-kumi-warning" />
     case 'docs':
-      return <Globe size={14} className="text-kumi-info" />
+      return <BookOpen size={14} className="text-kumi-info" />
     case 'im':
       return <MessageSquare size={14} className="text-kumi-success" />
     case 'canvas':
@@ -503,14 +542,27 @@ function renderMiniPreview(id: WorkspaceAppRouteId): ReactNode {
 export function TaskViewLauncher(): ReactNode {
   const navigate = useNavigate()
   const { settings, resolvedTheme, updateSettings } = useStudioSettings()
-  const { files, popoutTabCount } = usePlaygroundWorkspace()
+  const { filesById, popoutTabCount, onPopoutFile } = usePlaygroundWorkspace()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [recentCommandIds, setRecentCommandIds] = useState<readonly string[]>(() => [
-    'app:canvas',
-    'app:workstudio'
+    'app:docs',
+    'app:workstudio',
+    'app:canvas'
   ])
-  const fileCount = files.length
   const activePreset = getThemePreset(settings.themePreset)
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   const recordRecent = useCallback((id: string) => {
     setRecentCommandIds((prev) => [id, ...prev.filter((item) => item !== id)].slice(0, 4))
@@ -518,42 +570,78 @@ export function TaskViewLauncher(): ReactNode {
 
   const getDynamicBadge = useCallback(
     (id: WorkspaceAppRouteId, fallback: string): string => {
-      if (id === 'docs') return `${fileCount} pages · Wiki`
-      if (id === 'im') {
-        return popoutTabCount > 0 ? `Pop-out · ${popoutTabCount} tabs` : fallback
+      if (id === 'im' && popoutTabCount > 0) {
+        return `Channels · ${popoutTabCount} docs`
       }
       return fallback
     },
-    [fileCount, popoutTabCount]
+    [popoutTabCount]
   )
 
   const commandItems = useMemo<readonly CommandItem[]>(() => {
-    const workspaceItems: CommandItem[] = WORKSPACE_APPS.map((app) => ({
-      id: `app:${app.id}`,
-      label: app.name,
-      subtitle: getDynamicBadge(app.id, app.badge),
-      group: 'Workspaces',
-      keywords: [app.id, app.badge],
-      icon: renderAppIcon(app.id),
-      preview: (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            {renderAppIcon(app.id)}
-            <span className="text-xs font-semibold text-kumi-fg">{app.name}</span>
+    const workspaceItems: CommandItem[] = WORKSPACE_APPS.map((app) => {
+      const details = BEACON_APP_DETAILS[app.id]
+      return {
+        id: `app:${app.id}`,
+        label: app.name,
+        subtitle: getDynamicBadge(app.id, app.badge),
+        group: 'Beacon Apps',
+        keywords: [...details.keywords, app.id, app.badge],
+        shortcut: details.shortcut,
+        icon: renderAppIcon(app.id),
+        preview: (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              {renderAppIcon(app.id)}
+              <span className="text-xs font-semibold text-kumi-fg">{app.name}</span>
+            </div>
+            <div className="h-32 w-full overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface p-2">
+              {renderMiniPreview(app.id)}
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-kumi-fg-muted">
+              {details.description}
+            </p>
+            <span className="inline-flex w-fit rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+              {getDynamicBadge(app.id, app.badge)}
+            </span>
           </div>
-          <div className="h-32 w-full overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface p-2">
-            {renderMiniPreview(app.id)}
-          </div>
-          <span className="inline-flex w-fit rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
-            {getDynamicBadge(app.id, app.badge)}
-          </span>
-        </div>
-      ),
-      onSelect: () => {
-        recordRecent(`app:${app.id}`)
-        void navigate({ to: app.to })
+        ),
+        onSelect: () => {
+          recordRecent(`app:${app.id}`)
+          void navigate({ to: app.to })
+        }
       }
-    }))
+    })
+
+    const referenceDocItems: CommandItem[] = FEATURED_REFERENCE_DOC_IDS.flatMap((fileId) => {
+      const file = filesById.get(fileId)
+      if (!file) return []
+      return [
+        {
+          id: `ref:${file.id}`,
+          label: file.name,
+          subtitle: `Open in floating viewer · .${file.extension}`,
+          group: 'Reference Documents',
+          keywords: [file.name, file.extension, 'beacon', 'document', 'viewer'],
+          icon: renderWorkspaceFileIcon(file.extension, file.editable, 14),
+          preview: (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center gap-2">
+                <FileText size={14} className="text-kumi-ring" />
+                <span className="truncate text-xs font-semibold text-kumi-fg">{file.name}</span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-kumi-fg-muted">
+                Opens this Beacon reference artifact inside the floating multi-tab document viewer.
+              </p>
+            </div>
+          ),
+          onSelect: () => {
+            recordRecent(`ref:${file.id}`)
+            onPopoutFile(file.id)
+          }
+        }
+      ]
+    })
 
     const themePresetChildren: CommandItem[] = KUMI_THEME_PRESET_IDS.map((presetId) => {
       const preset = getThemePreset(presetId)
@@ -562,7 +650,7 @@ export function TaskViewLauncher(): ReactNode {
         id: `theme:${presetId}`,
         label: preset.name,
         subtitle: preset.tagline,
-        group: 'Tender Silk Presets',
+        group: 'Color Themes',
         keepOpen: true,
         icon: (
           <span
@@ -602,17 +690,17 @@ export function TaskViewLauncher(): ReactNode {
     const appearanceItems: CommandItem[] = [
       {
         id: 'action:themes',
-        label: 'Switch Theme Preset',
+        label: 'Switch Color Theme',
         subtitle: `Current: ${activePreset.name}`,
         group: 'Appearance',
-        keywords: ['color', 'palette', 'silk', 'preset'],
+        keywords: ['color', 'palette', 'theme', 'preset'],
         icon: <Palette size={14} className="text-kumi-ring" />,
-        pageTitle: 'Theme Presets',
-        pagePlaceholder: 'Filter Tender Silk presets…',
+        pageTitle: 'Color Themes',
+        pagePlaceholder: 'Filter theme palettes…',
         children: themePresetChildren,
         preview: (
           <div className="flex flex-col gap-2.5">
-            <span className="text-xs font-semibold text-kumi-fg">Tender Silk Palettes</span>
+            <span className="text-xs font-semibold text-kumi-fg">Workspace Theme Palettes</span>
             <div className="grid grid-cols-2 gap-2">
               {KUMI_THEME_PRESET_IDS.slice(0, 4).map((id) => {
                 const preset = getThemePreset(id)
@@ -727,11 +815,13 @@ export function TaskViewLauncher(): ReactNode {
       }
     ]
 
-    return [...workspaceItems, ...appearanceItems]
+    return [...workspaceItems, ...referenceDocItems, ...appearanceItems]
   }, [
     activePreset.name,
+    filesById,
     getDynamicBadge,
     navigate,
+    onPopoutFile,
     recordRecent,
     resolvedTheme,
     settings.customAccentColor,
@@ -748,16 +838,16 @@ export function TaskViewLauncher(): ReactNode {
         backgroundColor: 'var(--kumi-surface-subtle)'
       }}
     >
-      {/* Minimal Desktop Top Strip */}
+      {/* Top Workspace Strip */}
       <header className="sticky top-0 z-10 flex h-14 flex-shrink-0 items-center justify-between border-b border-kumi-border/60 bg-kumi-surface/75 px-6 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <span
             aria-hidden="true"
             className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md bg-kumi-ring text-xs font-bold tracking-tight text-kumi-accent-fg shadow-xs"
           >
-            K
+            B
           </span>
-          <span className="text-sm font-semibold tracking-tight text-kumi-fg">Kumi</span>
+          <span className="text-sm font-semibold tracking-tight text-kumi-fg">Beacon</span>
           <span className="h-3.5 w-px bg-kumi-border" aria-hidden="true" />
           <span className="text-xs font-medium text-kumi-fg-muted">Task View</span>
         </div>
@@ -766,11 +856,14 @@ export function TaskViewLauncher(): ReactNode {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            aria-label="Quick search"
+            aria-label="Quick search (Cmd+K)"
             className="inline-flex h-8 items-center gap-2 rounded-full border border-kumi-border bg-kumi-surface/90 px-3 text-xs font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
           >
             <Search size={12.5} aria-hidden="true" />
             <span>Search…</span>
+            <kbd className="hidden rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg-muted sm:inline">
+              ⌘K
+            </kbd>
           </button>
 
           <Link
@@ -805,54 +898,69 @@ export function TaskViewLauncher(): ReactNode {
         </div>
       </header>
 
-      {/* Win+Tab Window Overview Grid */}
+      {/* Window Overview Grid */}
       <main className="mx-auto flex w-full max-w-[1220px] flex-1 flex-col justify-center px-6 py-8">
-        <div className="mb-5">
-          <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Workspaces</h1>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-kumi-fg">Beacon Workspaces</h1>
+            <p className="mt-0.5 text-xs text-kumi-fg-muted">
+              Engineering, billing pipelines, team knowledge, and AI collaboration for Cycle 18.
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {WORKSPACE_APPS.map((app) => (
-            <div key={app.id} className="h-full">
-              <Content
-                surface="default"
-                shadow="md"
-                radius="lg"
-                padding="none"
-                scrollable={false}
-                className="group h-full overflow-hidden border border-kumi-border/90 transition-all duration-200 hover:-translate-y-1 hover:border-kumi-ring/55"
-              >
-                <Link
-                  to={app.to}
-                  className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+          {WORKSPACE_APPS.map((app) => {
+            const details = BEACON_APP_DETAILS[app.id]
+            return (
+              <div key={app.id} className="h-full">
+                <Content
+                  surface="default"
+                  shadow="md"
+                  radius="lg"
+                  padding="none"
+                  scrollable={false}
+                  className="group h-full overflow-hidden border border-kumi-border/90 transition-all duration-200 hover:-translate-y-1 hover:border-kumi-ring/55"
                 >
-                  {/* Miniature Window Titlebar (full untruncated title) */}
-                  <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3 py-2">
-                    <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold tracking-tight text-kumi-fg">
-                      <span className="flex-shrink-0">{renderAppIcon(app.id)}</span>
-                      <span className="truncate">{app.name}</span>
-                    </span>
-                    <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
-                      <ArrowUpRight size={12} />
-                    </span>
-                  </div>
+                  <Link
+                    to={app.to}
+                    className="flex h-full w-full flex-col text-start no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+                  >
+                    {/* Miniature Window Titlebar */}
+                    <div className="flex items-center justify-between gap-2 border-b border-kumi-border/80 bg-kumi-surface-subtle/75 px-3 py-2">
+                      <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold tracking-tight text-kumi-fg">
+                        <span className="flex-shrink-0">{renderAppIcon(app.id)}</span>
+                        <span className="truncate">{app.name}</span>
+                      </span>
+                      <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-kumi-fg-muted transition-colors group-hover:bg-kumi-ring group-hover:text-kumi-accent-fg">
+                        <ArrowUpRight size={12} />
+                      </span>
+                    </div>
 
-                  {/* Live Miniature App Preview (uniform height across all 6 cards) */}
-                  <div className="h-44 w-full flex-shrink-0 bg-kumi-surface-subtle/45 p-3">
-                    {renderMiniPreview(app.id)}
-                  </div>
+                    {/* Live Miniature App Preview */}
+                    <div className="h-40 w-full flex-shrink-0 bg-kumi-surface-subtle/45 p-3">
+                      {renderMiniPreview(app.id)}
+                    </div>
 
-                  {/* Compact Window Status Footer */}
-                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-kumi-border/60 bg-kumi-surface px-3 py-1.5">
-                    <WindowDots />
-                    <span className="truncate rounded-full border border-kumi-border/80 bg-kumi-surface-subtle/60 px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
-                      {getDynamicBadge(app.id, app.badge)}
-                    </span>
-                  </div>
-                </Link>
-              </Content>
-            </div>
-          ))}
+                    {/* Cohesive Beacon Description */}
+                    <div className="border-t border-kumi-border/50 bg-kumi-surface px-3.5 py-2.5">
+                      <p className="line-clamp-2 text-[11.5px] leading-relaxed text-kumi-fg-muted">
+                        {details.description}
+                      </p>
+                    </div>
+
+                    {/* Compact Window Status Footer */}
+                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-kumi-border/60 bg-kumi-surface px-3 py-1.5">
+                      <WindowDots />
+                      <span className="truncate rounded-full border border-kumi-border/80 bg-kumi-surface-subtle/60 px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted">
+                        {getDynamicBadge(app.id, app.badge)}
+                      </span>
+                    </div>
+                  </Link>
+                </Content>
+              </div>
+            )
+          })}
         </div>
       </main>
 
@@ -861,7 +969,7 @@ export function TaskViewLauncher(): ReactNode {
         onOpenChange={setPaletteOpen}
         items={commandItems}
         recentIds={recentCommandIds}
-        labels={{ searchPlaceholder: 'Jump to workspace or change appearance…' }}
+        labels={{ searchPlaceholder: 'Jump to Beacon app, open document, or switch theme…' }}
       />
     </div>
   )

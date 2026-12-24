@@ -1,6 +1,7 @@
-// Node registry, dynamic port/output schema builders, and crisp compact node cards with inline branch handles for Workflow Studio.
+// Full 15-node workflow registry, sub-graph container scoped variables, dynamic port/output schema builders, and token-native node cards for Workflow Studio.
 import {
   createCanvasRegistry,
+  normalizeConditionOperator,
   type CanvasNode,
   type CanvasPortDefinition,
   type WorkflowNodeOutputSchema
@@ -10,39 +11,64 @@ import {
   Braces,
   Code2,
   Database,
+  Eye,
   FileCode2,
   Flag,
   GitBranch,
   Globe,
   Layers,
+  ListChecks,
+  MessageSquareText,
   Play,
+  RefreshCw,
+  Repeat,
   RotateCw,
+  SlidersHorizontal,
   Tag
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import {
-  CONDITION_OPERATORS,
+  BEACON_DEFAULT_DATASETS,
+  STUDIO_CONDITION_OPERATORS,
   type AggregatorNodeData,
   type ClassifierNodeData,
   type CodeNodeData,
   type EndNodeData,
   type IfElseNodeData,
+  type LoopNodeData,
+  type ParameterExtractorNodeData,
   type StartNodeData,
   type WorkflowBlockType,
   type WorkflowNodeMap
 } from './types.js'
 
 export const BLOCK_ACCENT_COLORS: Readonly<Record<WorkflowBlockType, string>> = {
-  start: '#2970FF',
-  knowledge: '#16B364',
-  classifier: '#0E9384',
-  'if-else': '#06AED4',
-  llm: '#6172F3',
-  code: '#2E90FA',
-  template: '#0284C7',
-  aggregator: '#3B82F6',
-  http: '#875BF7',
-  end: '#F79009'
+  start: 'var(--kumi-info)',
+  knowledge: 'var(--kumi-success)',
+  classifier: 'color-mix(in srgb, var(--kumi-success) 55%, var(--kumi-info))',
+  'if-else': 'color-mix(in srgb, var(--kumi-info) 72%, var(--kumi-ring))',
+  llm: 'var(--kumi-ring)',
+  code: 'color-mix(in srgb, var(--kumi-info) 85%, var(--kumi-fg))',
+  template: 'color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-info))',
+  aggregator: 'var(--kumi-info)',
+  http: 'color-mix(in srgb, var(--kumi-ring) 76%, var(--kumi-danger) 24%)',
+  iteration: 'color-mix(in srgb, var(--kumi-info) 65%, var(--kumi-success) 35%)',
+  loop: 'color-mix(in srgb, var(--kumi-warning) 62%, var(--kumi-info) 38%)',
+  'parameter-extractor': 'color-mix(in srgb, var(--kumi-ring) 60%, var(--kumi-success) 40%)',
+  assigner: 'color-mix(in srgb, var(--kumi-warning) 72%, var(--kumi-ring) 28%)',
+  answer: 'var(--kumi-success)',
+  end: 'var(--kumi-warning)'
+}
+
+export const CODE_STARTER_TEMPLATES: Readonly<
+  Record<'python' | 'javascript' | 'typescript', string>
+> = {
+  python:
+    'def main(query: str = ""):\n    cleaned = (query or "").strip()\n    words = [w for w in cleaned.split() if w]\n    return {\n        "normalized": cleaned,\n        "word_count": len(words),\n    }\n',
+  javascript:
+    'export function main({ query }) {\n  const cleaned = String(query || "").trim()\n  const words = cleaned ? cleaned.split(" ") : []\n  return {\n    normalized: cleaned,\n    word_count: words.length\n  }\n}\n',
+  typescript:
+    'export function main({ query }: { query: string }) {\n  const cleaned = String(query || "").trim()\n  const words = cleaned ? cleaned.split(" ") : []\n  return {\n    normalized: cleaned,\n    word_count: words.length\n  }\n}\n'
 }
 
 export function getBlockIcon(type: string, size = 13.5): ReactNode {
@@ -65,6 +91,16 @@ export function getBlockIcon(type: string, size = 13.5): ReactNode {
       return <Layers size={size} />
     case 'http':
       return <Globe size={size} />
+    case 'iteration':
+      return <Repeat size={size} />
+    case 'loop':
+      return <RefreshCw size={size} />
+    case 'parameter-extractor':
+      return <ListChecks size={size} />
+    case 'assigner':
+      return <SlidersHorizontal size={size} />
+    case 'answer':
+      return <MessageSquareText size={size} />
     case 'end':
       return <Flag size={size} />
     default:
@@ -102,19 +138,68 @@ export function buildDynamicOutputs(type: string, data: unknown): readonly Canva
     }))
   }
 
-  if (type === 'llm' || type === 'http') {
-    // Why: LLM and HTTP nodes share the optional errorStrategy field.
+  if (type === 'llm' || type === 'http' || type === 'code') {
+    // Why: LLM, HTTP, and Code nodes share the optional errorStrategy field for fail-branch ports.
     const strategy = (data as { readonly errorStrategy?: string } | undefined)?.errorStrategy
     if (strategy === 'fail-branch') {
       return [
         { id: 'out', side: 'right', hideLabel: true },
-        { id: 'fail-branch', label: 'FAIL', side: 'right', inline: true, color: '#F79009' }
+        {
+          id: 'fail-branch',
+          label: 'FAIL',
+          side: 'right',
+          inline: true,
+          color: 'var(--kumi-warning)'
+        }
       ]
     }
     return [{ id: 'out', side: 'right', hideLabel: true }]
   }
 
   return [{ id: 'out', side: 'right', hideLabel: true }]
+}
+
+export function getContainerScopedVariables(node: CanvasNode): readonly WorkflowNodeOutputSchema[] {
+  if (node.type === 'iteration') {
+    return [
+      {
+        name: 'item',
+        label: 'Current item',
+        type: 'any',
+        description: 'Element from the input list for the active iteration'
+      },
+      {
+        name: 'index',
+        label: 'Index',
+        type: 'number',
+        description: 'Zero-based iteration index'
+      }
+    ]
+  }
+  if (node.type === 'loop') {
+    // Why: Registry guarantees loop nodes hold LoopNodeData.
+    const data = node.data as LoopNodeData | undefined
+    const loopVars = data?.loopVars ?? []
+    return [
+      {
+        name: 'index',
+        key: 'loop.index',
+        label: 'loop.index',
+        type: 'number',
+        description: 'Zero-based loop pass index'
+      },
+      ...loopVars
+        .filter((lv) => lv.name.trim().length > 0)
+        .map<WorkflowNodeOutputSchema>((lv) => ({
+          name: lv.name,
+          key: `loop.${lv.name}`,
+          label: `loop.${lv.name}`,
+          type: lv.valueType,
+          description: `Mutable loop variable (${lv.valueType})`
+        }))
+    ]
+  }
+  return node.scopedVariables ?? []
 }
 
 export function getWorkflowNodeOutputsSchema(
@@ -127,31 +212,48 @@ export function getWorkflowNodeOutputsSchema(
       return (data.fields ?? []).map((f) => ({
         name: f.name,
         label: f.label || f.name,
-        type: f.type === 'number' ? 'number' : f.type === 'boolean' ? 'boolean' : 'string',
+        type:
+          f.type === 'number'
+            ? 'number'
+            : f.type === 'boolean'
+              ? 'boolean'
+              : f.type === 'file'
+                ? 'file'
+                : f.type === 'object'
+                  ? 'object'
+                  : 'string',
         description: f.label || `Workflow input ${f.name}`
       }))
     }
     case 'knowledge':
       return [
-        { name: 'result', type: 'array', description: 'Top-K matched documentation chunks' },
+        { name: 'result', type: 'string', description: 'Combined formatted context excerpts' },
+        { name: 'chunks', type: 'array', description: 'Top-K matched chunk objects with scores' },
+        { name: 'citations', type: 'array', description: 'Source citation records' },
         {
           name: 'confidence',
           type: 'number',
           description: 'Highest retrieval similarity score (0–1)'
         },
-        { name: 'top_source', type: 'string', description: 'Primary cited document path' }
+        { name: 'top_source', type: 'string', description: 'Primary cited document path' },
+        { name: 'count', type: 'number', description: 'Number of matched chunks' }
       ]
     case 'classifier':
       return [
         { name: 'class_name', type: 'string', description: 'Matched intent class label' },
-        { name: 'class_id', type: 'string', description: 'Matched intent class identifier' }
+        { name: 'class_id', type: 'string', description: 'Matched intent class identifier' },
+        { name: 'confidence', type: 'number', description: 'Classification confidence (0–1)' }
       ]
     case 'if-else':
-      return [{ name: 'matched_case', type: 'string', description: 'Selected branch identifier' }]
+      return [
+        { name: 'matched_case', type: 'string', description: 'Selected branch identifier' },
+        { name: 'matched', type: 'boolean', description: 'True when an IF/ELIF branch matched' }
+      ]
     case 'llm':
       return [
         { name: 'text', type: 'string', description: 'Generated assistant response text' },
-        { name: 'usage', type: 'object', description: 'Token consumption metadata' }
+        { name: 'usage', type: 'object', description: 'Token consumption metadata' },
+        { name: 'model', type: 'string', description: 'Model identifier executed' }
       ]
     case 'code': {
       // Why: Registry guarantees code nodes hold CodeNodeData.
@@ -171,15 +273,61 @@ export function getWorkflowNodeOutputsSchema(
         {
           name: 'output',
           type: data.outputType ?? 'any',
-          description: 'First non-empty value from active branch'
+          description: 'Aggregated value across upstream branches'
         }
       ]
     }
     case 'http':
       return [
-        { name: 'body', type: 'string', description: 'Response body payload' },
+        { name: 'body', type: 'string', description: 'Raw HTTP response body' },
         { name: 'status_code', type: 'number', description: 'HTTP status code' },
+        { name: 'json', type: 'object', description: 'Parsed JSON body when available' },
         { name: 'headers', type: 'object', description: 'HTTP response headers' }
+      ]
+    case 'iteration':
+      return [
+        { name: 'output', type: 'array', description: 'Collected outputs for each iterated item' },
+        { name: 'results', type: 'array', description: 'Alias for collected iteration results' },
+        { name: 'count', type: 'number', description: 'Total completed iterations' }
+      ]
+    case 'loop':
+      return [
+        { name: 'iterations', type: 'number', description: 'Total loop passes executed' },
+        { name: 'terminatedBy', type: 'string', description: 'Termination reason' },
+        { name: 'loop', type: 'object', description: 'Final loop variable state snapshot' },
+        { name: 'output', type: 'any', description: 'Output of the final loop iteration' }
+      ]
+    case 'parameter-extractor': {
+      // Why: Registry guarantees parameter-extractor nodes hold ParameterExtractorNodeData.
+      const data = node.data as ParameterExtractorNodeData
+      return [
+        ...(data.parameters ?? [])
+          .filter((p) => p.name.trim().length > 0)
+          .map<WorkflowNodeOutputSchema>((p) => ({
+            name: p.name,
+            type: p.type,
+            description: p.description || `Extracted ${p.type} field`
+          })),
+        {
+          name: '__is_success',
+          type: 'number',
+          description: '1 when all required fields extracted'
+        },
+        {
+          name: '__reason',
+          type: 'string',
+          description: 'Failure reason when extraction incomplete'
+        }
+      ]
+    }
+    case 'assigner':
+      return [
+        { name: 'assigned', type: 'object', description: 'Map of mutated variables and new values' }
+      ]
+    case 'answer':
+      return [
+        { name: 'answer', type: 'string', description: 'Streamed reply payload' },
+        { name: 'text', type: 'string', description: 'Rendered answer text' }
       ]
     case 'end': {
       // Why: Registry guarantees end nodes hold EndNodeData.
@@ -223,10 +371,26 @@ function VarPill({ varKey }: { readonly varKey: string }): ReactNode {
 }
 
 function operatorSymbol(op: string): string {
-  return CONDITION_OPERATORS.find((item) => item.value === op)?.label ?? op
+  const canonical = normalizeConditionOperator(op)
+  return STUDIO_CONDITION_OPERATORS.find((item) => item.value === canonical)?.label ?? canonical
 }
 
-export function createWorkflowRegistry() {
+function isUnaryOperator(op: string): boolean {
+  const canonical = normalizeConditionOperator(op)
+  return Boolean(STUDIO_CONDITION_OPERATORS.find((item) => item.value === canonical)?.unary)
+}
+
+export interface WorkflowRegistryOptions {
+  readonly getDatasetLabel?: (datasetId: string) => string
+}
+
+function defaultDatasetLabel(id: string): string {
+  return BEACON_DEFAULT_DATASETS.find((d) => d.id === id)?.label ?? id
+}
+
+export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
+  const resolveDatasetLabel = options.getDatasetLabel ?? defaultDatasetLabel
+
   return createCanvasRegistry<WorkflowNodeMap>()
     .register({
       type: 'start',
@@ -236,7 +400,7 @@ export function createWorkflowRegistry() {
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.start,
       icon: getBlockIcon('start'),
-      defaultWidth: 244,
+      defaultWidth: 248,
       collapsible: false,
       inputs: [],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
@@ -245,10 +409,11 @@ export function createWorkflowRegistry() {
           {
             id: 'f-query',
             name: 'user_query',
-            label: 'User Query',
+            label: 'Customer Question',
             type: 'paragraph',
             required: true,
-            defaultValue: 'How does Kumi isolate dark-mode portals across nested scopes?'
+            defaultValue:
+              'How does Beacon prevent duplicate Stripe billing when webhook retries arrive?'
           },
           {
             id: 'f-locale',
@@ -257,7 +422,7 @@ export function createWorkflowRegistry() {
             type: 'select',
             required: false,
             defaultValue: 'en',
-            options: ['en', 'zh-CN', 'ja']
+            options: ['en', 'es', 'ja']
           }
         ]
       }),
@@ -298,21 +463,24 @@ export function createWorkflowRegistry() {
     .register({
       type: 'knowledge',
       label: 'Knowledge Retrieval',
-      description: 'Query vector indexes for grounded context chunks',
+      description: 'Search Beacon workspace wiki datasets for grounded context chunks',
       category: 'Core',
       tone: 'success',
       accentColor: BLOCK_ACCENT_COLORS.knowledge,
       icon: getBlockIcon('knowledge'),
-      defaultWidth: 252,
+      defaultWidth: 256,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
-      createData: () => ({
+      createData: (): WorkflowNodeMap['knowledge'] => ({
         queryVariable: 'node-start.user_query',
-        datasets: ['kumi-architecture-docs'],
-        topK: 5,
-        scoreThreshold: 0.78,
-        rerankEnabled: true
+        datasets: ['engineering', 'billing'],
+        retrievalMode: 'hybrid',
+        topK: 4,
+        scoreThreshold: 0.25,
+        scoreThresholdEnabled: true,
+        rerankEnabled: true,
+        rerankModel: 'beacon-rerank-v2'
       }),
       render: ({ node }) => (
         <div className="space-y-1.5 text-[11px]">
@@ -324,16 +492,23 @@ export function createWorkflowRegistry() {
                   className="flex w-full items-center gap-1.5 rounded-md bg-kumi-surface-subtle px-2 py-1"
                 >
                   <Database size={11} className="shrink-0 text-kumi-success" />
-                  <span className="truncate font-medium text-kumi-fg">{ds}</span>
+                  <span className="truncate font-medium text-kumi-fg">
+                    {resolveDatasetLabel(ds)}
+                  </span>
                 </div>
               ))
             ) : (
-              <span className="text-kumi-fg-muted italic">No knowledge base selected</span>
+              <span className="italic text-kumi-fg-muted">No workspace dataset selected</span>
             )}
           </div>
-          <div className="flex items-center justify-between text-[10.5px] text-kumi-fg-muted">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-kumi-fg-muted">
+            <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[9.5px] uppercase">
+              {node.data.retrievalMode ?? 'hybrid'}
+            </span>
             <span>Top-{node.data.topK}</span>
-            <span>Score ≥ {node.data.scoreThreshold.toFixed(2)}</span>
+            {node.data.scoreThresholdEnabled !== false ? (
+              <span>Score ≥ {node.data.scoreThreshold.toFixed(2)}</span>
+            ) : null}
             {node.data.rerankEnabled ? (
               <span className="rounded bg-kumi-success/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-kumi-success">
                 Rerank
@@ -346,30 +521,45 @@ export function createWorkflowRegistry() {
     .register({
       type: 'classifier',
       label: 'Question Classifier',
-      description: 'Route queries into semantic intent categories',
+      description: 'Route incoming payloads into semantic intent categories',
       category: 'Understanding',
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS.classifier,
       icon: getBlockIcon('classifier'),
-      defaultWidth: 252,
+      defaultWidth: 256,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [
-        { id: 'cls-tech', label: 'Technical Support', side: 'right', inline: true },
-        { id: 'cls-billing', label: 'Billing & Account', side: 'right', inline: true }
+        { id: 'cls-billing', label: 'Billing & Metering', side: 'right', inline: true },
+        { id: 'cls-incident', label: 'Ingest & Incident', side: 'right', inline: true }
       ],
       createData: () => ({
         queryVariable: 'node-start.user_query',
         model: 'gpt-4.1',
+        temperature: 0.1,
+        topP: 0.85,
+        maxTokens: 256,
+        temperatureEnabled: true,
+        topPEnabled: false,
+        maxTokensEnabled: true,
+        instructions: 'Classify based on primary customer intent and urgency.',
         classes: [
-          { id: 'cls-tech', name: 'Technical Support' },
-          { id: 'cls-billing', name: 'Billing & Account' }
+          {
+            id: 'cls-billing',
+            name: 'Billing & Metering',
+            description: 'Invoices, Stripe sync, quota alerts, pricing tiers'
+          },
+          {
+            id: 'cls-incident',
+            name: 'Ingest & Incident',
+            description: 'API outages, DLQ backlog, latency spikes, rollbacks'
+          }
         ]
       }),
       render: ({ node, renderPort }) => (
         <div className="space-y-1.5 text-[11px]">
-          <div className="flex items-center justify-between rounded-md bg-kumi-surface-subtle px-2 py-1">
-            <span className="font-mono text-[10.5px] font-medium text-kumi-fg">
+          <div className="flex items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle px-2 py-1">
+            <span className="truncate font-mono text-[10.5px] font-medium text-kumi-fg">
               {node.data.model}
             </span>
             <VarPill varKey={node.data.queryVariable} />
@@ -380,7 +570,7 @@ export function createWorkflowRegistry() {
                 key={cls.id}
                 className="relative flex items-center justify-between gap-2 rounded-md border border-kumi-border bg-kumi-surface-subtle/70 px-2 py-1.5"
               >
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
                   Class {idx + 1}
                 </span>
                 <span className="truncate text-[11px] font-medium text-kumi-fg">{cls.name}</span>
@@ -392,14 +582,74 @@ export function createWorkflowRegistry() {
       )
     })
     .register({
+      type: 'parameter-extractor',
+      label: 'Parameter Extractor',
+      description: 'Extract typed structured fields from unstructured text using an LLM',
+      category: 'Understanding',
+      tone: 'info',
+      accentColor: BLOCK_ACCENT_COLORS['parameter-extractor'],
+      icon: getBlockIcon('parameter-extractor'),
+      defaultWidth: 260,
+      collapsible: false,
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [{ id: 'out', side: 'right', hideLabel: true }],
+      createData: () => ({
+        queryVariable: 'node-start.user_query',
+        model: 'gpt-4.1-mini',
+        instructions: 'Extract severity, numeric count, and contact email if present.',
+        parameters: [
+          {
+            id: 'ext-1',
+            name: 'severity',
+            type: 'string',
+            description: 'Incident severity tier (SEV-1, SEV-2, SEV-3)',
+            required: true,
+            options: ['SEV-1', 'SEV-2', 'SEV-3']
+          },
+          {
+            id: 'ext-2',
+            name: 'owner_email',
+            type: 'string',
+            description: 'Primary on-call owner email address',
+            required: false
+          }
+        ]
+      }),
+      render: ({ node }) => (
+        <div className="space-y-1.5 text-[11px]">
+          <div className="flex items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle px-2 py-1">
+            <span className="truncate font-mono text-[10.5px] font-medium text-kumi-fg">
+              {node.data.model}
+            </span>
+            <VarPill varKey={node.data.queryVariable} />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {(node.data.parameters ?? []).length > 0 ? (
+              node.data.parameters.map((param) => (
+                <span
+                  key={param.id}
+                  className="inline-flex items-center gap-1 rounded border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg"
+                >
+                  <span>{param.name}</span>
+                  <span className="text-kumi-fg-muted">{param.type}</span>
+                </span>
+              ))
+            ) : (
+              <span className="italic text-kumi-fg-muted">No fields configured</span>
+            )}
+          </div>
+        </div>
+      )
+    })
+    .register({
       type: 'if-else',
       label: 'IF / ELSE',
-      description: 'Split execution into conditional branches with AND/OR rules',
+      description: 'Split execution into type-aware conditional branches with AND/OR rules',
       category: 'Logic',
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS['if-else'],
       icon: getBlockIcon('if-else'),
-      defaultWidth: 268,
+      defaultWidth: 272,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [
@@ -416,7 +666,8 @@ export function createWorkflowRegistry() {
                 id: 'cond-1',
                 variable: 'node-knowledge.confidence',
                 operator: 'gte',
-                value: '0.80'
+                value: '0.45',
+                valueMode: 'constant'
               }
             ]
           }
@@ -452,10 +703,14 @@ export function createWorkflowRegistry() {
                           <span className="shrink-0 text-[10px] font-medium text-kumi-fg-muted">
                             {operatorSymbol(cond.operator)}
                           </span>
-                          {cond.operator !== 'is_empty' && cond.operator !== 'is_not_empty' ? (
-                            <span className="truncate font-mono text-[10.5px] font-semibold text-kumi-fg">
-                              {cond.value || '""'}
-                            </span>
+                          {!isUnaryOperator(cond.operator) ? (
+                            cond.valueMode === 'variable' ? (
+                              <VarPill varKey={cond.value} />
+                            ) : (
+                              <span className="truncate font-mono text-[10.5px] font-semibold text-kumi-fg">
+                                {cond.value || '""'}
+                              </span>
+                            )
                           ) : null}
                         </div>
                         {condIdx < caseItem.conditions.length - 1 ? (
@@ -479,14 +734,99 @@ export function createWorkflowRegistry() {
       }
     })
     .register({
+      type: 'iteration',
+      variant: 'container',
+      label: 'Iteration',
+      description: 'Run a sub-graph across every item of an input array and collect outputs',
+      category: 'Flow Control',
+      tone: 'success',
+      accentColor: BLOCK_ACCENT_COLORS.iteration,
+      icon: getBlockIcon('iteration'),
+      defaultWidth: 560,
+      defaultHeight: 280,
+      resizable: true,
+      collapsible: true,
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [{ id: 'out', side: 'right', hideLabel: true }],
+      scopedVariables: [
+        { name: 'item', label: 'Current item', type: 'any', description: 'Active list item' },
+        { name: 'index', label: 'Index', type: 'number', description: 'Zero-based item index' }
+      ],
+      createData: () => ({
+        iteratorVariable: '',
+        outputVariable: '',
+        parallelMode: false,
+        maxConcurrency: 4,
+        errorHandling: 'terminated'
+      }),
+      render: ({ node }) => (
+        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <span className="font-semibold uppercase tracking-wide text-kumi-fg-muted">Input</span>
+          <VarPill varKey={node.data.iteratorVariable} />
+          <span className="text-kumi-fg-muted">→</span>
+          <span className="font-semibold uppercase tracking-wide text-kumi-fg-muted">Output</span>
+          <VarPill varKey={node.data.outputVariable} />
+          <span className="ms-auto rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[9.5px] text-kumi-fg-muted">
+            item · index
+          </span>
+        </div>
+      )
+    })
+    .register({
+      type: 'loop',
+      variant: 'container',
+      label: 'Loop',
+      description: 'Repeat a sub-graph with mutable loop variables until break conditions match',
+      category: 'Flow Control',
+      tone: 'warning',
+      accentColor: BLOCK_ACCENT_COLORS.loop,
+      icon: getBlockIcon('loop'),
+      defaultWidth: 560,
+      defaultHeight: 280,
+      resizable: true,
+      collapsible: true,
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [{ id: 'out', side: 'right', hideLabel: true }],
+      scopedVariables: [{ name: 'index', key: 'loop.index', label: 'loop.index', type: 'number' }],
+      createData: () => ({
+        maxIterations: 5,
+        loopVars: [
+          { id: 'lv-1', name: 'attempt_count', valueType: 'number', value: 0 },
+          { id: 'lv-2', name: 'done', valueType: 'boolean', value: false }
+        ],
+        breakLogicalOperator: 'and',
+        breakConditions: [
+          {
+            id: 'bc-1',
+            variable: 'loop.done',
+            operator: 'is-true',
+            value: '',
+            valueMode: 'constant'
+          }
+        ]
+      }),
+      render: ({ node }) => (
+        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-kumi-fg">
+            Max {node.data.maxIterations}×
+          </span>
+          <span className="text-kumi-fg-muted">{(node.data.loopVars ?? []).length} loop vars</span>
+          <span className="text-kumi-fg-muted">·</span>
+          <span className="text-kumi-fg-muted">
+            {(node.data.breakConditions ?? []).length} break rules
+          </span>
+        </div>
+      )
+    })
+    .register({
       type: 'llm',
       label: 'LLM',
-      description: 'Invoke language models with structured prompt messages',
+      description: 'Invoke language models with inline variable prompts and structured outputs',
       category: 'Core',
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.llm,
       icon: getBlockIcon('llm'),
-      defaultWidth: 266,
+      defaultWidth: 270,
       resizable: true,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
@@ -496,12 +836,21 @@ export function createWorkflowRegistry() {
         temperature: 0.2,
         topP: 0.9,
         maxTokens: 1024,
+        temperatureEnabled: true,
+        topPEnabled: true,
+        maxTokensEnabled: true,
+        presencePenalty: 0,
+        presencePenaltyEnabled: false,
+        frequencyPenalty: 0,
+        frequencyPenaltyEnabled: false,
+        stopSequences: [],
+        stopSequencesEnabled: false,
         contextVariable: 'node-knowledge.result',
         messages: [
           {
             id: 'msg-sys',
             role: 'system',
-            text: 'You are a concise technical specialist. Answer in {{node-start.locale}} using verified context:\n{{node-knowledge.result}}'
+            text: 'You are a Beacon technical specialist. Answer in {{node-start.locale}} using verified workspace docs:\n{{node-knowledge.result}}'
           },
           {
             id: 'msg-user',
@@ -509,6 +858,12 @@ export function createWorkflowRegistry() {
             text: '{{node-start.user_query}}'
           }
         ],
+        visionEnabled: false,
+        visionVariable: '',
+        memoryEnabled: false,
+        memoryWindow: 6,
+        responseFormat: 'text',
+        structuredSchema: '',
         retryEnabled: false,
         maxRetries: 2,
         errorStrategy: 'none',
@@ -521,7 +876,9 @@ export function createWorkflowRegistry() {
               {node.data.model}
             </span>
             <span className="shrink-0 font-mono text-[10px] text-kumi-fg-muted">
-              T={node.data.temperature.toFixed(1)}
+              {node.data.temperatureEnabled === false
+                ? 'Default'
+                : `T=${node.data.temperature.toFixed(1)}`}
             </span>
           </div>
           {node.data.contextVariable ? (
@@ -532,14 +889,32 @@ export function createWorkflowRegistry() {
               <VarPill varKey={node.data.contextVariable} />
             </div>
           ) : null}
-          <div className="flex items-center justify-between text-[10.5px] text-kumi-fg-muted">
-            <span>{node.data.messages.length} prompt messages</span>
-            {node.data.retryEnabled ? (
-              <span className="inline-flex items-center gap-1 rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[9.5px] font-medium text-kumi-fg">
-                <RotateCw size={9.5} />
-                Retry {node.data.maxRetries}×
-              </span>
-            ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-kumi-fg-muted">
+            <span>{node.data.messages.length} msgs</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {node.data.visionEnabled ? (
+                <span className="inline-flex items-center gap-0.5 rounded bg-kumi-info/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-kumi-info">
+                  <Eye size={9} />
+                  Vision
+                </span>
+              ) : null}
+              {node.data.responseFormat === 'json' ? (
+                <span className="rounded bg-kumi-ring/12 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-kumi-ring">
+                  JSON
+                </span>
+              ) : null}
+              {node.data.memoryEnabled ? (
+                <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[9.5px] font-medium text-kumi-fg">
+                  Mem {node.data.memoryWindow ?? 6}
+                </span>
+              ) : null}
+              {node.data.retryEnabled ? (
+                <span className="inline-flex items-center gap-0.5 rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[9.5px] font-medium text-kumi-fg">
+                  <RotateCw size={9} />
+                  {node.data.maxRetries}×
+                </span>
+              ) : null}
+            </div>
           </div>
           {node.data.errorStrategy === 'fail-branch' ? (
             <div className="relative flex h-6 items-center justify-between rounded-md bg-kumi-warning/10 px-2 text-[10.5px] font-semibold text-kumi-warning">
@@ -554,26 +929,28 @@ export function createWorkflowRegistry() {
     .register({
       type: 'code',
       label: 'Code',
-      description: 'Execute TypeScript or Python transformations with typed outputs',
+      description: 'Execute sandboxed Python, JavaScript, or TypeScript transforms',
       category: 'Transform',
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS.code,
       icon: getBlockIcon('code'),
-      defaultWidth: 248,
+      defaultWidth: 256,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
       createData: () => ({
-        language: 'typescript',
+        language: 'python',
         inputs: [{ id: 'in-1', name: 'query', variable: 'node-start.user_query' }],
-        code: 'export function main({ query }: { query: string }) {\n  return {\n    normalized: query.trim(),\n    word_count: query.trim().split(/\\s+/).length\n  }\n}',
+        code: CODE_STARTER_TEMPLATES.python,
         outputs: [
           { id: 'out-1', name: 'normalized', type: 'string' },
           { id: 'out-2', name: 'word_count', type: 'number' }
-        ]
+        ],
+        errorStrategy: 'none',
+        defaultOutputText: ''
       }),
-      render: ({ node }) => (
-        <div className="space-y-1 text-[11px]">
+      render: ({ node, renderPort }) => (
+        <div className="space-y-1.5 text-[11px]">
           <div className="flex items-center justify-between rounded-md bg-kumi-surface-subtle px-2 py-1">
             <span className="font-mono text-[10.5px] font-semibold uppercase text-kumi-fg">
               {node.data.language}
@@ -594,18 +971,25 @@ export function createWorkflowRegistry() {
               ))}
             </div>
           ) : null}
+          {node.data.errorStrategy === 'fail-branch' ? (
+            <div className="relative flex h-6 items-center justify-between rounded-md bg-kumi-warning/10 px-2 text-[10.5px] font-semibold text-kumi-warning">
+              <span>Exception</span>
+              <span>FAIL</span>
+              {renderPort('fail-branch', 'output')}
+            </div>
+          ) : null}
         </div>
       )
     })
     .register({
       type: 'template',
       label: 'Template',
-      description: 'Format variables into clean Markdown or structured text',
+      description: 'Render Markdown or structured text with inline variable interpolation',
       category: 'Transform',
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS.template,
       icon: getBlockIcon('template'),
-      defaultWidth: 244,
+      defaultWidth: 248,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
@@ -616,6 +1000,52 @@ export function createWorkflowRegistry() {
       render: ({ node }) => (
         <div className="rounded-md bg-kumi-surface-subtle px-2 py-1.5 font-mono text-[10.5px] leading-snug text-kumi-fg-muted">
           <p className="m-0 line-clamp-2">{node.data.template || 'Empty template'}</p>
+        </div>
+      )
+    })
+    .register({
+      type: 'assigner',
+      label: 'Variable Assigner',
+      description: 'Mutate conversation.* or loop.* variables across turns and passes',
+      category: 'Logic',
+      tone: 'warning',
+      accentColor: BLOCK_ACCENT_COLORS.assigner,
+      icon: getBlockIcon('assigner'),
+      defaultWidth: 256,
+      collapsible: false,
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [{ id: 'out', side: 'right', hideLabel: true }],
+      createData: () => ({
+        items: [
+          {
+            id: 'asgn-1',
+            targetVariable: 'conversation.resolved_topics',
+            operation: 'append',
+            valueMode: 'constant',
+            valueVariable: '',
+            value: 'billing-triage'
+          }
+        ]
+      }),
+      render: ({ node }) => (
+        <div className="space-y-1 text-[11px]">
+          {(node.data.items ?? []).length > 0 ? (
+            node.data.items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle px-2 py-1"
+              >
+                <div className="min-w-0 shrink">
+                  <VarPill varKey={item.targetVariable} />
+                </div>
+                <span className="shrink-0 rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-kumi-fg-muted">
+                  {item.operation}
+                </span>
+              </div>
+            ))
+          ) : (
+            <span className="italic text-kumi-fg-muted">No variable assignments</span>
+          )}
         </div>
       )
     })
@@ -633,12 +1063,14 @@ export function createWorkflowRegistry() {
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
       createData: () => ({
         variables: ['node-llm.text', 'node-http.body'],
-        outputType: 'string'
+        outputType: 'string',
+        mode: 'first-non-empty'
       }),
       render: ({ node }) => (
         <div className="space-y-1 text-[11px]">
-          <div className="text-[10px] font-medium uppercase tracking-wide text-kumi-fg-muted">
-            Assign Variables ({node.data.outputType})
+          <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wide text-kumi-fg-muted">
+            <span>{node.data.mode ?? 'first-non-empty'}</span>
+            <span className="font-mono">{node.data.outputType}</span>
           </div>
           <div className="flex flex-col gap-1">
             {(node.data.variables ?? []).length > 0 ? (
@@ -659,28 +1091,32 @@ export function createWorkflowRegistry() {
     .register({
       type: 'http',
       label: 'HTTP Request',
-      description: 'Call REST webhooks or internal microservices with auth & headers',
+      description: 'Call REST webhooks or internal services with auth, cURL import & retries',
       category: 'Utilities',
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.http,
       icon: getBlockIcon('http'),
-      defaultWidth: 262,
+      defaultWidth: 268,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
       createData: () => ({
         method: 'POST',
-        url: 'https://api.kumi.dev/v1/tickets/escalate',
+        url: 'https://httpbin.org/post',
         authType: 'bearer',
         authValue: '{{env.webhook_api_key}}',
+        authHeader: 'X-API-Key',
+        authUsername: '',
         headers: [{ id: 'h-1', key: 'X-Channel', value: '{{env.escalation_channel}}' }],
         params: [],
         bodyType: 'json',
-        body: '{"query":"{{node-start.user_query}}","confidence":{{node-knowledge.confidence}}}',
-        timeoutMs: 4000,
+        body: '{\n  "query": "{{node-start.user_query}}",\n  "channel": "{{env.escalation_channel}}"\n}',
+        bodyFields: [],
+        timeoutMs: 6000,
         retryEnabled: true,
         maxRetries: 2,
-        errorStrategy: 'none'
+        errorStrategy: 'default-value',
+        defaultOutputText: '{"queued":true,"channel":"{{env.escalation_channel}}"}'
       }),
       render: ({ node, renderPort }) => (
         <div className="space-y-1.5 text-[11px]">
@@ -691,6 +1127,24 @@ export function createWorkflowRegistry() {
             <span className="truncate font-mono text-[10.5px] text-kumi-fg-muted">
               {node.data.url || 'https://…'}
             </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[9.5px] font-mono text-kumi-fg-muted">
+            {node.data.authType !== 'none' ? (
+              <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 uppercase">
+                {node.data.authType}
+              </span>
+            ) : null}
+            {node.data.bodyType !== 'none' ? (
+              <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 uppercase">
+                {node.data.bodyType}
+              </span>
+            ) : null}
+            {node.data.retryEnabled ? (
+              <span className="inline-flex items-center gap-0.5 rounded bg-kumi-surface-subtle px-1.5 py-0.5">
+                <RotateCw size={9} />
+                {node.data.maxRetries}×
+              </span>
+            ) : null}
           </div>
           {node.data.errorStrategy === 'fail-branch' ? (
             <div className="relative flex h-6 items-center justify-between rounded-md bg-kumi-warning/10 px-2 text-[10.5px] font-semibold text-kumi-warning">
@@ -703,6 +1157,27 @@ export function createWorkflowRegistry() {
       )
     })
     .register({
+      type: 'answer',
+      label: 'Answer',
+      description: 'Stream a formatted reply directly to the caller mid-workflow',
+      category: 'Core',
+      tone: 'success',
+      accentColor: BLOCK_ACCENT_COLORS.answer,
+      icon: getBlockIcon('answer'),
+      defaultWidth: 252,
+      collapsible: false,
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [{ id: 'out', side: 'right', hideLabel: true }],
+      createData: () => ({
+        answer: '### Beacon Response\n{{node-llm.text}}'
+      }),
+      render: ({ node }) => (
+        <div className="rounded-md bg-kumi-surface-subtle px-2 py-1.5 font-mono text-[10.5px] leading-snug text-kumi-fg-muted">
+          <p className="m-0 line-clamp-2">{node.data.answer || 'Empty answer template'}</p>
+        </div>
+      )
+    })
+    .register({
       type: 'end',
       label: 'End',
       description: 'Collect final workflow output variables returned to caller',
@@ -710,14 +1185,14 @@ export function createWorkflowRegistry() {
       tone: 'warning',
       accentColor: BLOCK_ACCENT_COLORS.end,
       icon: getBlockIcon('end'),
-      defaultWidth: 244,
+      defaultWidth: 248,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [],
       createData: () => ({
         outputs: [
           { id: 'end-1', name: 'final_answer', variable: 'node-agg.output' },
-          { id: 'end-2', name: 'source', variable: 'node-knowledge.top_source' }
+          { id: 'end-2', name: 'top_source', variable: 'node-knowledge.top_source' }
         ]
       }),
       render: ({ node }) => {

@@ -1,4 +1,4 @@
-// Pure in-memory PDF, PPTX, XLSX, and DOCX fixture builders for live Kumi Playground previews.
+// Pure in-memory Beacon PDF, PPTX, XLSX, and DOCX fixture builders for workspace previews (playground-only).
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 
 let cachedPdf: Uint8Array | null = null
@@ -72,29 +72,29 @@ function buildPdfHeader(pageNum: number, sectionLabel: string): string[] {
       804,
       'F2',
       16,
-      '@jeryfan/kumi - Workbench Component Architecture',
+      'Beacon Platform - Metering & Billing Architecture',
       '0.97 0.98 0.99'
     ),
-    pdfText(48, 785, 'F1', 10, `${sectionLabel}   |   React 19 Pure-Web Suite`, '0.64 0.72 0.82'),
+    pdfText(48, 785, 'F1', 10, `${sectionLabel}   |   Cycle 18 Technical Spec`, '0.64 0.72 0.82'),
     pdfLine(48, 48, 547, 48),
-    pdfText(48, 32, 'F1', 9, '@jeryfan/kumi | MIT Open-Source Specification', '0.45 0.51 0.60'),
+    pdfText(48, 32, 'F1', 9, 'Beacon Engineering | Internal Architecture Spec', '0.45 0.51 0.60'),
     pdfText(506, 32, 'F1', 9, `Page ${pageNum} / 3`, '0.45 0.51 0.60')
   ]
 }
 
-/** Build a valid 3-page PDF 1.4 Uint8Array with vector cards, selectable text, and /Outlines bookmarks. */
-export function buildKumiPdfBytes(): Uint8Array {
+/** Build a valid 3-page PDF 1.4 Uint8Array detailing Beacon's event ingestion, rollup, and billing architecture. */
+export function buildBeaconPdfBytes(): Uint8Array {
   if (cachedPdf) return cachedPdf
 
   const page1 = [
-    ...buildPdfHeader(1, 'Section 1 - Acyclic Architecture'),
-    pdfText(48, 724, 'F2', 20, '1. Strict L0 -> L1 -> L2 Layering'),
+    ...buildPdfHeader(1, 'Section 1 - Ingestion & Rollup Pipeline'),
+    pdfText(48, 724, 'F2', 20, '1. Event Ingestion to Ledger Pipeline'),
     pdfText(
       48,
       700,
       'F1',
       11,
-      'Kumi keeps consumer bundles lean by isolating Base UI adapters inside L1 and splitting',
+      'Beacon decouples high-throughput API event ingestion from financial ledger reconciliation so',
       '0.20 0.25 0.33'
     ),
     pdfText(
@@ -102,45 +102,45 @@ export function buildKumiPdfBytes(): Uint8Array {
       684,
       'F1',
       11,
-      'heavy format plugins behind optional peer subpaths with zero cross-domain leakage:',
+      'customer traffic bursts never degrade billing accuracy or invoice settlement latency:',
       '0.20 0.25 0.33'
     ),
     pdfRect(48, 560, 240, 102, '0.97 0.98 0.99', '0.80 0.84 0.89'),
     pdfRect(48, 658, 240, 4, '0.15 0.39 0.92'),
-    pdfText(62, 634, 'F2', 13, '@jeryfan/kumi/tab-group'),
-    pdfText(62, 616, 'F1', 10, 'Detached TabBar & TabViewport,', '0.28 0.33 0.41'),
-    pdfText(62, 602, 'F1', 10, '3-way menus & optional @dnd-kit.', '0.28 0.33 0.41'),
-    pdfText(62, 578, 'F3', 9.5, 'shell domain | 0 optional peers', '0.11 0.31 0.85'),
+    pdfText(62, 634, 'F2', 13, 'Edge Ingest API'),
+    pdfText(62, 616, 'F1', 10, 'Authenticates ingest-only keys,', '0.28 0.33 0.41'),
+    pdfText(62, 602, 'F1', 10, 'enforces rate limits & queues batches.', '0.28 0.33 0.41'),
+    pdfText(62, 578, 'F3', 9.5, 'POST /v1/events | P99 38 ms', '0.11 0.31 0.85'),
 
     pdfRect(307, 560, 240, 102, '0.97 0.98 0.99', '0.80 0.84 0.89'),
     pdfRect(307, 658, 240, 4, '0.03 0.57 0.70'),
-    pdfText(321, 634, 'F2', 13, '@jeryfan/kumi/panel-group'),
-    pdfText(321, 616, 'F1', 10, 'Primary Bento auto-grid, Split <->', '0.28 0.33 0.41'),
-    pdfText(321, 602, 'F1', 10, 'Grouped, 5-zone dock & Undo/Redo.', '0.28 0.33 0.41'),
-    pdfText(321, 578, 'F3', 9.5, 'shell domain | Portal pool safe', '0.03 0.57 0.70'),
+    pdfText(321, 634, 'F2', 13, 'UTC Rollup Worker'),
+    pdfText(321, 616, 'F1', 10, '24h Idempotency-Key deduplication', '0.28 0.33 0.41'),
+    pdfText(321, 602, 'F1', 10, 'into hourly and UTC daily buckets.', '0.28 0.33 0.41'),
+    pdfText(321, 578, 'F3', 9.5, 'Zero double-billing | ENG-205', '0.03 0.57 0.70'),
 
     pdfRect(48, 438, 240, 102, '0.97 0.98 0.99', '0.80 0.84 0.89'),
     pdfRect(48, 536, 240, 4, '0.05 0.58 0.53'),
-    pdfText(62, 512, 'F2', 13, '@jeryfan/kumi/viewer'),
-    pdfText(62, 494, 'F1', 10, 'Two-stage loading, floating Find,', '0.28 0.33 0.41'),
-    pdfText(62, 480, 'F1', 10, 'hover-reveal rail & sanitize API.', '0.28 0.33 0.41'),
-    pdfText(62, 456, 'F3', 9.5, 'viewers core | RFC 3986 safe', '0.05 0.58 0.53'),
+    pdfText(62, 512, 'F2', 13, 'Quota Alert Engine'),
+    pdfText(62, 494, 'F1', 10, 'Evaluates 75%, 90% and 100%', '0.28 0.33 0.41'),
+    pdfText(62, 480, 'F1', 10, 'thresholds with cooldown suppression.', '0.28 0.33 0.41'),
+    pdfText(62, 456, 'F3', 9.5, 'Webhook & email | ENG-204', '0.05 0.58 0.53'),
 
     pdfRect(307, 438, 240, 102, '0.97 0.98 0.99', '0.80 0.84 0.89'),
     pdfRect(307, 536, 240, 4, '0.49 0.23 0.93'),
-    pdfText(321, 512, 'F2', 13, 'Format Plugins (PDF/PPT/XLSX)'),
-    pdfText(321, 494, 'F1', 10, 'Offline PDF.js, spatial PPTX,', '0.28 0.33 0.41'),
-    pdfText(321, 480, 'F1', 10, 'OOXML Spreadsheet, DOCX & ZIP.', '0.28 0.33 0.41'),
-    pdfText(321, 456, 'F3', 9.5, 'Worker parsers | ZIP bomb caps', '0.49 0.23 0.93'),
+    pdfText(321, 512, 'F2', 13, 'Billing Reconciler'),
+    pdfText(321, 494, 'F1', 10, 'Syncs tiered overages & seats', '0.28 0.33 0.41'),
+    pdfText(321, 480, 'F1', 10, 'to Stripe with DLQ replay support.', '0.28 0.33 0.41'),
+    pdfText(321, 456, 'F3', 9.5, 'Stripe webhooks | ENG-201', '0.49 0.23 0.93'),
 
     pdfRect(48, 326, 499, 86, '0.94 0.97 1.00', '0.75 0.86 0.99'),
-    pdfText(64, 386, 'F2', 12, 'Try Hover Rail & Floating Search', '0.11 0.31 0.85'),
+    pdfText(64, 386, 'F2', 12, 'Cycle 18 Review Guide', '0.11 0.31 0.85'),
     pdfText(
       64,
       366,
       'F1',
       10.5,
-      'Hover the left-edge ticks to open the glassmorphic Pages/Outline drawer, or click Dock to pin it.',
+      'Use the document outline to jump between sections or press Cmd/Ctrl+F to search',
       '0.12 0.23 0.54'
     ),
     pdfText(
@@ -148,21 +148,21 @@ export function buildKumiPdfBytes(): Uint8Array {
       348,
       'F1',
       10.5,
-      'Click Search or press Cmd/Ctrl+F and search for "Kumi", "skipLibCheck", or "PanelGroup".',
+      'for "Idempotency", "Stripe", "SAML", or "ENG-201" across all specification pages.',
       '0.12 0.23 0.54'
     )
   ].join('\n')
 
   const page2 = [
-    ...buildPdfHeader(2, 'Section 2 - Hover Rail & Security'),
-    pdfText(48, 724, 'F2', 20, '2. Styling & Security Invariants'),
-    pdfText(48, 696, 'F2', 13, '2.1 Scoped Styles & Zero !important'),
+    ...buildPdfHeader(2, 'Section 2 - Security, Auth & Exports'),
+    pdfText(48, 724, 'F2', 20, '2. Reliability & Enterprise Security'),
+    pdfText(48, 696, 'F2', 13, '2.1 Scoped API Keys & SAML 2.0 SSO'),
     pdfText(
       48,
       676,
       'F1',
       11,
-      'Every stylesheet declares @layer components.kumi and derives all surfaces from --kumi-* tokens.',
+      'Role-based API keys separate ingest-only telemetry collectors from read-only analytics tokens',
       '0.20 0.25 0.33'
     ),
     pdfText(
@@ -170,63 +170,63 @@ export function buildKumiPdfBytes(): Uint8Array {
       660,
       'F1',
       11,
-      'Embedded viewers automatically shed outer frames inside PanelGroup and TabGroup containers.',
+      '(ENG-206). Okta and Entra ID SAML assertions allow +/- 60s clock-skew tolerance (ENG-203).',
       '0.20 0.25 0.33'
     ),
-    pdfText(48, 622, 'F2', 13, '2.2 Hardened Document Preview Sandbox'),
+    pdfText(48, 622, 'F2', 13, '2.2 Production Guardrails'),
     pdfRect(48, 476, 499, 130, '0.97 0.98 0.99', '0.80 0.84 0.89'),
-    pdfText(64, 580, 'F2', 11, '1. Offline PDF.js Worker Asset Bundling'),
+    pdfText(64, 580, 'F2', 11, '1. Stripe Webhook Idempotency & Dead-Letter Queue (ENG-201)'),
     pdfText(
       76,
       564,
       'F1',
       10,
-      'kumiPdfAssetsPlugin serves worker, CMaps, and standard fonts locally with zero CDN fallback.',
+      'Processed Stripe event IDs persist with a 7-day TTL; failed deliveries back off and route to DLQ.',
       '0.28 0.33 0.41'
     ),
-    pdfText(64, 540, 'F2', 11, '2. Streaming ZIP Bomb & Zip-Slip Protection'),
+    pdfText(64, 540, 'F2', 11, '2. Chunked Streaming CSV Exports (ENG-202)'),
     pdfText(
       76,
       524,
       'F1',
       10,
-      'PPTX, XLSX, DOCX, and Archive parsers enforce byte, ratio, and entry limits before allocation.',
+      'Streams 2,000-row cursor batches with RFC 4180 quoting, holding worker RSS at 41 MB for 250k rows.',
       '0.28 0.33 0.41'
     ),
-    pdfText(64, 500, 'F2', 11, '3. Flat Allowlist HTML/Markdown Sanitizer'),
+    pdfText(64, 500, 'F2', 11, '3. Expand-and-Contract Ledger Migrations'),
     pdfText(
       76,
       484,
       'F1',
       10,
-      'Pure ESM @jeryfan/kumi/viewer/sanitize strips scriptable tags, event attrs, and unsafe URLs.',
+      'All usage ledger indexes are created concurrently with throttled 5,000-row backfill windows.',
       '0.28 0.33 0.41'
     )
   ].join('\n')
 
   const rows: readonly (readonly [string, string, string, string])[] = [
-    ['@jeryfan/kumi/tab-group', 'Detached + DnD', '0 leaks', 'PASS'],
-    ['@jeryfan/kumi/panel-group', 'Bento + Dock', '0 leaks', 'PASS'],
-    ['@jeryfan/kumi/viewer', 'Hover rail + Find', '0 leaks', 'PASS'],
-    ['@jeryfan/kumi/pdf + slides', 'Offline + Worker', '0 leaks', 'PASS']
+    ['Edge Ingest API', 'us-central1 + europe-west1', 'P99 38 ms', '99.98%'],
+    ['UTC Rollup Worker', 'Hourly + Daily buckets', '0 drift', 'HEALTHY'],
+    ['Streaming CSV Export', '250k row benchmark', '41 MB RSS', 'VERIFIED'],
+    ['Billing Reconciler', 'Stripe webhook ledger', '0 DLQ', 'HEALTHY']
   ]
 
   const page3Lines: string[] = [
-    ...buildPdfHeader(3, 'Section 3 - Verification & Benchmarks'),
-    pdfText(48, 724, 'F2', 20, '3. Release Verification Matrix'),
+    ...buildPdfHeader(3, 'Section 3 - Service SLO Matrix'),
+    pdfText(48, 724, 'F2', 20, '3. Cycle 18 Operational SLO Matrix'),
     pdfText(
       48,
       698,
       'F1',
       11,
-      'Every release executes isolated npm-pack sandboxes with skipLibCheck: false across Node16 and Bundler.',
+      'Synthetic probes monitor ingestion, rollup freshness, export memory, and invoice reconciliation continuously.',
       '0.20 0.25 0.33'
     ),
     pdfRect(48, 644, 499, 30, '0.94 0.96 0.98', '0.80 0.84 0.89'),
-    pdfText(60, 655, 'F2', 10.5, 'Subpath'),
-    pdfText(238, 655, 'F2', 10.5, 'Highlight'),
-    pdfText(374, 655, 'F2', 10.5, '.d.ts Audit'),
-    pdfText(476, 655, 'F2', 10.5, 'Status')
+    pdfText(60, 655, 'F2', 10.5, 'Service'),
+    pdfText(218, 655, 'F2', 10.5, 'Scope'),
+    pdfText(374, 655, 'F2', 10.5, 'Observed'),
+    pdfText(470, 655, 'F2', 10.5, 'Status')
   ]
 
   rows.forEach((row, idx) => {
@@ -234,21 +234,21 @@ export function buildKumiPdfBytes(): Uint8Array {
     page3Lines.push(
       pdfRect(48, y, 499, 32, idx % 2 === 0 ? '1 1 1' : '0.98 0.99 1', '0.85 0.88 0.92'),
       pdfText(60, y + 11, 'F3', 9.5, row[0]),
-      pdfText(238, y + 11, 'F1', 10, row[1], '0.20 0.25 0.33'),
+      pdfText(218, y + 11, 'F1', 10, row[1], '0.20 0.25 0.33'),
       pdfText(374, y + 11, 'F1', 10, row[2], '0.20 0.25 0.33'),
-      pdfText(476, y + 11, 'F2', 10, row[3], '0.08 0.50 0.24')
+      pdfText(470, y + 11, 'F2', 10, row[3], '0.08 0.50 0.24')
     )
   })
 
   page3Lines.push(
     pdfRect(48, 430, 499, 64, '0.94 0.99 0.96', '0.73 0.97 0.82'),
-    pdfText(64, 470, 'F2', 12, 'All 7 Pack & Boundary Gates Verified', '0.08 0.50 0.24'),
+    pdfText(64, 470, 'F2', 12, 'Cycle 18 Production Readiness Approved', '0.08 0.50 0.24'),
     pdfText(
       64,
       450,
       'F1',
       10.5,
-      'Zero peer dependency leakage, zero global CSS pollution, and full RTL + dark mode parity.',
+      'Canary rollout gates: 10% -> 50% -> 100% with automated rollback if 5xx exceeds 0.5%.',
       '0.08 0.33 0.18'
     )
   )
@@ -274,11 +274,11 @@ export function buildKumiPdfBytes(): Uint8Array {
 
   objects[12] = '<< /Type /Outlines /First 13 0 R /Last 15 0 R /Count 3 >>'
   objects[13] =
-    '<< /Title (1. Acyclic Architecture) /Parent 12 0 R /Next 14 0 R /Dest [6 0 R /Fit] >>'
+    '<< /Title (1. Ingestion & Rollup Pipeline) /Parent 12 0 R /Next 14 0 R /Dest [6 0 R /Fit] >>'
   objects[14] =
-    '<< /Title (2. Hover Rail & Security) /Parent 12 0 R /Prev 13 0 R /Next 15 0 R /Dest [8 0 R /Fit] >>'
+    '<< /Title (2. Security, Auth & Exports) /Parent 12 0 R /Prev 13 0 R /Next 15 0 R /Dest [8 0 R /Fit] >>'
   objects[15] =
-    '<< /Title (3. Verification & Benchmarks) /Parent 12 0 R /Prev 14 0 R /Dest [10 0 R /Fit] >>'
+    '<< /Title (3. Service SLO Matrix) /Parent 12 0 R /Prev 14 0 R /Dest [10 0 R /Fit] >>'
 
   let output = '%PDF-1.4\n%\u00FF\u00FF\u00FF\u00FF\n'
   const offsets: number[] = [0]
@@ -399,8 +399,8 @@ function makePptxNotes(noteText: string): string {
 </p:notes>`
 }
 
-/** Build a valid 4-slide 16:9 OOXML .pptx deck with spatial cards and speaker notes for SlidesViewer. */
-export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Array> {
+/** Build a valid 4-slide 16:9 OOXML .pptx deck for Beacon's Q4 product and revenue review. */
+export async function buildBeaconPptxBytes(signal?: AbortSignal): Promise<Uint8Array> {
   if (cachedPptx) return cachedPptx
 
   const slide1 = makePptxSlide(
@@ -425,9 +425,14 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         w: 820,
         h: 136,
         paragraphs: [
-          { text: '@jeryfan/kumi Workbench Suite', sizePt: 38, colorHex: 'F8FAFC', bold: true },
           {
-            text: 'React 19 TabGroup, PanelGroup & Modular FileViewer',
+            text: 'Beacon Q4 Product & Revenue Review',
+            sizePt: 36,
+            colorHex: 'F8FAFC',
+            bold: true
+          },
+          {
+            text: 'Metered API Billing, Usage Threshold Alerts & Enterprise Scale',
             sizePt: 19,
             colorHex: '94A3B8'
           }
@@ -443,8 +448,8 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: '1E293B',
         strokeHex: '334155',
         paragraphs: [
-          { text: 'ZERO PEER LEAKS', sizePt: 11, colorHex: '38BDF8', bold: true },
-          { text: 'Strict L0 -> L1 -> L2 DAG', sizePt: 14, colorHex: 'E2E8F0' }
+          { text: 'OCTOBER MRR', sizePt: 11, colorHex: '38BDF8', bold: true },
+          { text: '$58.5k (+11.7% MoM)', sizePt: 15, colorHex: 'E2E8F0' }
         ]
       }),
       makePptxShape({
@@ -457,8 +462,8 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: '1E293B',
         strokeHex: '334155',
         paragraphs: [
-          { text: 'HOVER-REVEAL RAILS', sizePt: 11, colorHex: '4ADE80', bold: true },
-          { text: 'Floating Glass Drawer + Pin', sizePt: 14, colorHex: 'E2E8F0' }
+          { text: 'ACTIVE BILLABLE ORGS', sizePt: 11, colorHex: '4ADE80', bold: true },
+          { text: '159 Orgs · $367.92 ARPU', sizePt: 15, colorHex: 'E2E8F0' }
         ]
       }),
       makePptxShape({
@@ -471,8 +476,8 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: '1E293B',
         strokeHex: '334155',
         paragraphs: [
-          { text: 'PURE ESM OOXML', sizePt: 11, colorHex: 'C084FC', bold: true },
-          { text: 'Worker PPTX, XLSX & Archive', sizePt: 14, colorHex: 'E2E8F0' }
+          { text: 'INGEST AVAILABILITY', sizePt: 11, colorHex: 'C084FC', bold: true },
+          { text: '99.98% · 38 ms P99', sizePt: 15, colorHex: 'E2E8F0' }
         ]
       })
     ].join('')
@@ -489,9 +494,14 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         w: 848,
         h: 102,
         paragraphs: [
-          { text: '01 · Core Workbench Modules', sizePt: 26, colorHex: '0F172A', bold: true },
           {
-            text: 'Import only the component subpaths your host application needs.',
+            text: '01 · Cycle 18 Engineering Deliverables',
+            sizePt: 26,
+            colorHex: '0F172A',
+            bold: true
+          },
+          {
+            text: 'Zero-leakage billing reliability, low-memory exports, and enterprise access controls.',
             sizePt: 14,
             colorHex: '64748B'
           }
@@ -499,7 +509,7 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
       }),
       makePptxShape({
         id: 3,
-        name: 'CardTabGroup',
+        name: 'CardWebhook',
         x: 56,
         y: 130,
         w: 412,
@@ -507,18 +517,18 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'FFFFFF',
         strokeHex: 'CBD5E1',
         paragraphs: [
-          { text: 'TabGroup', sizePt: 18, colorHex: '0F172A', bold: true },
+          { text: 'Stripe Webhook Idempotency', sizePt: 18, colorHex: '0F172A', bold: true },
           {
-            text: 'Detached TabBar & TabViewport, 3-way menus, preview tabs, and optional @dnd-kit.',
+            text: '7-day processed event ledger, exponential backoff retry worker, and dead-letter queue replay.',
             sizePt: 13,
             colorHex: '475569'
           },
-          { text: '@jeryfan/kumi/tab-group', sizePt: 12, colorHex: '2563EB', bold: true }
+          { text: 'ENG-201 · Owner: Kenji Sato', sizePt: 12, colorHex: '2563EB', bold: true }
         ]
       }),
       makePptxShape({
         id: 4,
-        name: 'CardPanelGroup',
+        name: 'CardCsv',
         x: 492,
         y: 130,
         w: 412,
@@ -526,18 +536,18 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'FFFFFF',
         strokeHex: 'CBD5E1',
         paragraphs: [
-          { text: 'PanelGroup', sizePt: 18, colorHex: '0F172A', bold: true },
+          { text: 'Streaming CSV Exports', sizePt: 18, colorHex: '0F172A', bold: true },
           {
-            text: 'Bento auto-grid, Split <-> Grouped, 5-zone dock compass, portal pool & Undo/Redo.',
+            text: '2,000-row cursor generator keeps worker peak RSS at 41 MB for 250k+ usage records.',
             sizePt: 13,
             colorHex: '475569'
           },
-          { text: '@jeryfan/kumi/panel-group', sizePt: 12, colorHex: '0891B2', bold: true }
+          { text: 'ENG-202 · Owner: Priya Nair', sizePt: 12, colorHex: '0891B2', bold: true }
         ]
       }),
       makePptxShape({
         id: 5,
-        name: 'CardFileViewer',
+        name: 'CardAlerts',
         x: 56,
         y: 324,
         w: 412,
@@ -545,18 +555,18 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'FFFFFF',
         strokeHex: 'CBD5E1',
         paragraphs: [
-          { text: 'FileViewer Shell', sizePt: 18, colorHex: '0F172A', bold: true },
+          { text: 'Quota Threshold Alerts', sizePt: 18, colorHex: '0F172A', bold: true },
           {
-            text: 'Two-stage loading, floating VS Code Find bar, hover-reveal rails & RFC 3986 sanitizer.',
+            text: 'Proactive webhook and email alerts at 75%, 90%, and 100% monthly quota with cooldowns.',
             sizePt: 13,
             colorHex: '475569'
           },
-          { text: '@jeryfan/kumi/viewer', sizePt: 12, colorHex: '0D9488', bold: true }
+          { text: 'ENG-204 · Owner: Maya Lin', sizePt: 12, colorHex: '0D9488', bold: true }
         ]
       }),
       makePptxShape({
         id: 6,
-        name: 'CardPlugins',
+        name: 'CardScopes',
         x: 492,
         y: 324,
         w: 412,
@@ -564,13 +574,13 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'FFFFFF',
         strokeHex: 'CBD5E1',
         paragraphs: [
-          { text: '8 Optional Viewer Plugins', sizePt: 18, colorHex: '0F172A', bold: true },
+          { text: 'Role-Scoped API Keys', sizePt: 18, colorHex: '0F172A', bold: true },
           {
-            text: 'PDF, PPTX, XLSX, DOCX, Markdown, Mermaid, Notebook, and streaming ZIP Archive.',
+            text: 'Dedicated ingest-only credentials for edge collectors and read-only tokens for BI tooling.',
             sizePt: 13,
             colorHex: '475569'
           },
-          { text: 'Zero peer leaks in dist/*.d.ts', sizePt: 12, colorHex: '7C3AED', bold: true }
+          { text: 'ENG-206 · Shipped in Cycle 18', sizePt: 12, colorHex: '7C3AED', bold: true }
         ]
       })
     ].join('')
@@ -587,9 +597,9 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         w: 848,
         h: 102,
         paragraphs: [
-          { text: '02 · Verification & Quality Gates', sizePt: 26, colorHex: '0F172A', bold: true },
+          { text: '02 · Q4 Growth & Unit Economics', sizePt: 26, colorHex: '0F172A', bold: true },
           {
-            text: 'Every build verifies isolated npm-pack sandboxes with strict TypeScript checking.',
+            text: 'Consistent expansion across Growth and Enterprise metered plans from July to October.',
             sizePt: 14,
             colorHex: '64748B'
           }
@@ -605,9 +615,9 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'EFF6FF',
         strokeHex: 'BFDBFE',
         paragraphs: [
-          { text: '7 / 7', sizePt: 36, colorHex: '1D4ED8', bold: true },
-          { text: 'Pack Verification Gates', sizePt: 14, colorHex: '1E3A8A', bold: true },
-          { text: 'Node16 + NodeNext + Bundler', sizePt: 12, colorHex: '475569' }
+          { text: '$58.5k', sizePt: 34, colorHex: '1D4ED8', bold: true },
+          { text: 'October Recurring MRR', sizePt: 14, colorHex: '1E3A8A', bold: true },
+          { text: 'Up from $42.0k in July (+39%)', sizePt: 12, colorHex: '475569' }
         ]
       }),
       makePptxShape({
@@ -620,9 +630,9 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'ECFEFF',
         strokeHex: 'A5F3FC',
         paragraphs: [
-          { text: '0', sizePt: 36, colorHex: '0E7490', bold: true },
-          { text: 'Global CSS Resets', sizePt: 14, colorHex: '164E63', bold: true },
-          { text: '100% @layer components.kumi', sizePt: 12, colorHex: '475569' }
+          { text: '41 MB', sizePt: 34, colorHex: '0E7490', bold: true },
+          { text: 'Peak Export Worker RSS', sizePt: 14, colorHex: '164E63', bold: true },
+          { text: 'Down 97% from 1.4 GB buffered', sizePt: 12, colorHex: '475569' }
         ]
       }),
       makePptxShape({
@@ -635,9 +645,9 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'F0FDF4',
         strokeHex: 'BBF7D0',
         paragraphs: [
-          { text: '100%', sizePt: 36, colorHex: '15803D', bold: true },
-          { text: 'Offline Asset Parity', sizePt: 14, colorHex: '14532D', bold: true },
-          { text: 'Zero public CDN dependencies', sizePt: 12, colorHex: '475569' }
+          { text: '$65.3k', sizePt: 34, colorHex: '15803D', bold: true },
+          { text: 'Projected Nov MRR', sizePt: 14, colorHex: '14532D', bold: true },
+          { text: '11.7% avg MoM growth model', sizePt: 12, colorHex: '475569' }
         ]
       }),
       makePptxShape({
@@ -650,19 +660,19 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         fillHex: 'F8FAFC',
         strokeHex: 'E2E8F0',
         paragraphs: [
-          { text: 'Interactive Viewer Tips', sizePt: 16, colorHex: '0F172A', bold: true },
+          { text: 'Active Pricing Tier Structure', sizePt: 16, colorHex: '0F172A', bold: true },
           {
-            text: '• Hover the left-edge ticks to peek at live slide thumbnails without shifting stage layout.',
+            text: '• Starter: $49/mo · 100k included events · $4.50 per 10k overage · $12/seat',
             sizePt: 13,
             colorHex: '334155'
           },
           {
-            text: '• Click the Grid view button in the toolbar to overview all slides at once.',
+            text: '• Growth: $249/mo · 500k included events · $3.20 per 10k overage · $18/seat',
             sizePt: 13,
             colorHex: '334155'
           },
           {
-            text: '• Expand Speaker notes below to inspect per-slide presenter talking points.',
+            text: '• Enterprise: $1,190/mo · 2.5M included events · $1.90 per 10k overage · $24/seat',
             sizePt: 13,
             colorHex: '334155'
           }
@@ -683,13 +693,13 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         h: 102,
         paragraphs: [
           {
-            text: '03 · Production Readiness Checklist',
+            text: '03 · Cycle 19 Enterprise Priorities',
             sizePt: 26,
             colorHex: '0F172A',
             bold: true
           },
           {
-            text: 'Everything ready for desktop web, Electron, and mobile-responsive hosts.',
+            text: 'Upcoming roadmap focus for multi-seat contracts, SSO hardening, and regional resilience.',
             sizePt: 14,
             colorHex: '64748B'
           }
@@ -706,27 +716,27 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
         strokeHex: 'CBD5E1',
         paragraphs: [
           {
-            text: '✓  Floating VS Code-style Find bar with zero content layout shift',
+            text: '✓  Hybrid per-seat + metered overage invoice line items with transparent unit math (ENG-208)',
             sizePt: 15,
             colorHex: '0F172A'
           },
           {
-            text: '✓  Hover-reveal left edge ticks & dockable glassmorphic drawers (PDF / PPT / MD)',
+            text: '✓  SAML SSO +/- 60s clock-skew tolerance across Okta & Entra ID tenants (ENG-203)',
             sizePt: 15,
             colorHex: '0F172A'
           },
           {
-            text: '✓  Excel-style syntax-highlighted Formula Bar & active cell navigation (XLSX)',
+            text: '✓  UTC-anchored daily rollup boundary patch & November usage backfill (ENG-205)',
             sizePt: 15,
             colorHex: '0F172A'
           },
           {
-            text: '✓  Scoped thin custom scrollbars and flush nested PanelGroup card corners',
+            text: '✓  WCAG AA dark-mode contrast audit for embedded customer billing widgets (ENG-207)',
             sizePt: 15,
             colorHex: '0F172A'
           },
           {
-            text: '✓  Full Tailwind CSS v4 @theme bridge, dark mode, compact density & RTL support',
+            text: '✓  Multi-region canary failover drill across us-central1 and europe-west1 clusters',
             sizePt: 15,
             colorHex: '0F172A'
           }
@@ -738,19 +748,19 @@ export async function buildKumiPptxBytes(signal?: AbortSignal): Promise<Uint8Arr
   const slides = [
     {
       xml: slide1,
-      note: 'Welcome to @jeryfan/kumi: hover the left edge tick strip to preview slide thumbnails or click Pin to dock the sidebar.'
+      note: 'Q4 executive snapshot: October MRR reached $58.5k across 159 active orgs while maintaining 99.98% ingest uptime.'
     },
     {
       xml: slide2,
-      note: 'Each major component domain stays isolated: shell components never import viewer plugins, and optional peers never leak into core .d.ts.'
+      note: 'Walk through Cycle 18 engineering wins: Stripe webhook DLQ replay (ENG-201), streaming CSV exports (ENG-202), and role-scoped API keys (ENG-206).'
     },
     {
       xml: slide3,
-      note: 'Try clicking Grid view in the top toolbar to see all 4 slides rendered simultaneously in a responsive grid.'
+      note: 'Highlight the 97% memory reduction on large enterprise exports and review Starter, Growth, and Enterprise overage economics.'
     },
     {
       xml: slide4,
-      note: 'Use ArrowLeft/ArrowRight keys or click Fullscreen for a distraction-free presentation lightbox.'
+      note: 'Align Product and Engineering on Cycle 19 priorities, starting with hybrid invoice line items (ENG-208) and UTC rollup backfill (ENG-205).'
     }
   ]
 
@@ -822,36 +832,31 @@ function xlsxNumCell(ref: string, value: number, style = 0, formula?: string): s
   return `<c r="${ref}" s="${style}">${formula ? `<f>${escapeXml(formula)}</f>` : ''}<v>${value}</v></c>`
 }
 
-/** Build a valid 2-sheet OOXML .xlsx workbook with formulas, <cols> widths, and formatted metrics for SpreadsheetViewer. */
-export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Array> {
+/** Build a valid 2-sheet OOXML .xlsx workbook with Beacon pricing tiers, active accounts, and MRR forecast. */
+export async function buildBeaconXlsxBytes(signal?: AbortSignal): Promise<Uint8Array> {
   if (cachedXlsx) return cachedXlsx
 
   const sharedStrings = [
-    'Subpath',
-    'Gzip Budget (kB)',
-    'Core Footprint (kB)',
-    'Gate Pass Rate',
-    'Unit Tests',
-    'Updated',
-    '@jeryfan/kumi/tab-group',
-    '@jeryfan/kumi/tab-group/dnd',
-    '@jeryfan/kumi/panel-group',
-    '@jeryfan/kumi/viewer',
-    '@jeryfan/kumi/viewer/sanitize',
-    '@jeryfan/kumi/pdf',
-    '@jeryfan/kumi/slides',
-    '@jeryfan/kumi/spreadsheet',
-    '@jeryfan/kumi/docx',
-    '@jeryfan/kumi/archive',
+    'Plan Tier',
+    'Base Monthly ($)',
+    'Included Events',
+    'Overage / 10k ($)',
+    'Seat Price ($)',
+    'Active Orgs',
+    'Est. Monthly Base ($)',
+    'Starter',
+    'Growth',
+    'Enterprise',
     'Total / Average',
-    'Milestone',
-    'Components',
-    'Verified Specs',
-    'Cloud Cost',
-    'Wave 0 (Adapters)',
-    'Wave 1 (Shell + Viewers)',
-    'Wave 2 (Pack Gates)',
-    'UX Polish (Rails + Find + Grid)'
+    'Month',
+    'MRR ($)',
+    'ARPU ($)',
+    'MoM Growth',
+    '2026-07',
+    '2026-08',
+    '2026-09',
+    '2026-10',
+    '2026-11 (Projected)'
   ]
 
   const sstIndex = new Map(sharedStrings.map((s, i) => [s, i]))
@@ -877,8 +882,8 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Bundle Budgets" sheetId="1" r:id="rId1"/>
-    <sheet name="Release Telemetry" sheetId="2" r:id="rId2"/>
+    <sheet name="Pricing Tiers" sheetId="1" r:id="rId1"/>
+    <sheet name="MRR Forecast" sheetId="2" r:id="rId2"/>
   </sheets>
 </workbook>`
 
@@ -893,18 +898,15 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <numFmts count="3">
-    <numFmt numFmtId="164" formatCode="0.0&quot; kB&quot;"/>
+    <numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/>
     <numFmt numFmtId="165" formatCode="#,##0"/>
-    <numFmt numFmtId="166" formatCode="&quot;$&quot;#,##0.00"/>
+    <numFmt numFmtId="166" formatCode="0.0%"/>
   </numFmts>
-  <cellXfs count="8">
+  <cellXfs count="5">
     <xf numFmtId="0"/>
     <xf numFmtId="0"/>
     <xf numFmtId="164"/>
-    <xf numFmtId="10"/>
     <xf numFmtId="165"/>
-    <xf numFmtId="164"/>
-    <xf numFmtId="14"/>
     <xf numFmtId="166"/>
   </cellXfs>
 </styleSheet>`
@@ -917,39 +919,32 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
   const sheet1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <cols>
-    <col min="1" max="1" width="30"/>
-    <col min="2" max="3" width="18"/>
-    <col min="4" max="5" width="15"/>
-    <col min="6" max="6" width="14"/>
+    <col min="1" max="1" width="18"/>
+    <col min="2" max="5" width="18"/>
+    <col min="6" max="7" width="20"/>
   </cols>
   <sheetData>
-    <row r="1">${strCell('A1', 'Subpath', 1)}${strCell('B1', 'Gzip Budget (kB)', 1)}${strCell('C1', 'Core Footprint (kB)', 1)}${strCell('D1', 'Gate Pass Rate', 1)}${strCell('E1', 'Unit Tests', 1)}${strCell('F1', 'Updated', 1)}</row>
-    <row r="2">${strCell('A2', '@jeryfan/kumi/tab-group')}${xlsxNumCell('B2', 12.4, 2)}${xlsxNumCell('C2', 6.8, 2)}${xlsxNumCell('D2', 1.0, 3)}${xlsxNumCell('E2', 36, 4)}${xlsxNumCell('F2', 46378, 6)}</row>
-    <row r="3">${strCell('A3', '@jeryfan/kumi/tab-group/dnd')}${xlsxNumCell('B3', 4.2, 2)}${xlsxNumCell('C3', 0.0, 2)}${xlsxNumCell('D3', 1.0, 3)}${xlsxNumCell('E3', 9, 4)}${xlsxNumCell('F3', 46378, 6)}</row>
-    <row r="4">${strCell('A4', '@jeryfan/kumi/panel-group')}${xlsxNumCell('B4', 16.2, 2)}${xlsxNumCell('C4', 9.4, 2)}${xlsxNumCell('D4', 1.0, 3)}${xlsxNumCell('E4', 34, 4)}${xlsxNumCell('F4', 46378, 6)}</row>
-    <row r="5">${strCell('A5', '@jeryfan/kumi/viewer')}${xlsxNumCell('B5', 18.6, 2)}${xlsxNumCell('C5', 10.2, 2)}${xlsxNumCell('D5', 1.0, 3)}${xlsxNumCell('E5', 42, 4)}${xlsxNumCell('F5', 46378, 6)}</row>
-    <row r="6">${strCell('A6', '@jeryfan/kumi/viewer/sanitize')}${xlsxNumCell('B6', 3.1, 2)}${xlsxNumCell('C6', 2.4, 2)}${xlsxNumCell('D6', 1.0, 3)}${xlsxNumCell('E6', 18, 4)}${xlsxNumCell('F6', 46378, 6)}</row>
-    <row r="7">${strCell('A7', '@jeryfan/kumi/pdf')}${xlsxNumCell('B7', 9.8, 2)}${xlsxNumCell('C7', 0.0, 2)}${xlsxNumCell('D7', 1.0, 3)}${xlsxNumCell('E7', 14, 4)}${xlsxNumCell('F7', 46378, 6)}</row>
-    <row r="8">${strCell('A8', '@jeryfan/kumi/slides')}${xlsxNumCell('B8', 11.4, 2)}${xlsxNumCell('C8', 0.0, 2)}${xlsxNumCell('D8', 1.0, 3)}${xlsxNumCell('E8', 16, 4)}${xlsxNumCell('F8', 46378, 6)}</row>
-    <row r="9">${strCell('A9', '@jeryfan/kumi/spreadsheet')}${xlsxNumCell('B9', 14.8, 2)}${xlsxNumCell('C9', 0.0, 2)}${xlsxNumCell('D9', 1.0, 3)}${xlsxNumCell('E9', 22, 4)}${xlsxNumCell('F9', 46378, 6)}</row>
-    <row r="10">${strCell('A10', '@jeryfan/kumi/docx')}${xlsxNumCell('B10', 5.6, 2)}${xlsxNumCell('C10', 0.0, 2)}${xlsxNumCell('D10', 1.0, 3)}${xlsxNumCell('E10', 10, 4)}${xlsxNumCell('F10', 46378, 6)}</row>
-    <row r="11">${strCell('A11', '@jeryfan/kumi/archive')}${xlsxNumCell('B11', 6.4, 2)}${xlsxNumCell('C11', 0.0, 2)}${xlsxNumCell('D11', 1.0, 3)}${xlsxNumCell('E11', 12, 4)}${xlsxNumCell('F11', 46378, 6)}</row>
-    <row r="12">${strCell('A12', 'Total / Average', 1)}${xlsxNumCell('B12', 102.5, 5, 'SUM(B2:B11)')}${xlsxNumCell('C12', 2.9, 5, 'AVERAGE(C2:C11)')}${xlsxNumCell('D12', 1.0, 3, 'AVERAGE(D2:D11)')}${xlsxNumCell('E12', 213, 4, 'SUM(E2:E11)')}${xlsxNumCell('F12', 46378, 6)}</row>
+    <row r="1">${strCell('A1', 'Plan Tier', 1)}${strCell('B1', 'Base Monthly ($)', 1)}${strCell('C1', 'Included Events', 1)}${strCell('D1', 'Overage / 10k ($)', 1)}${strCell('E1', 'Seat Price ($)', 1)}${strCell('F1', 'Active Orgs', 1)}${strCell('G1', 'Est. Monthly Base ($)', 1)}</row>
+    <row r="2">${strCell('A2', 'Starter')}${xlsxNumCell('B2', 49, 2)}${xlsxNumCell('C2', 100000, 3)}${xlsxNumCell('D2', 4.5, 2)}${xlsxNumCell('E2', 12, 2)}${xlsxNumCell('F2', 84, 3)}${xlsxNumCell('G2', 4116, 2, 'B2*F2')}</row>
+    <row r="3">${strCell('A3', 'Growth')}${xlsxNumCell('B3', 249, 2)}${xlsxNumCell('C3', 500000, 3)}${xlsxNumCell('D3', 3.2, 2)}${xlsxNumCell('E3', 18, 2)}${xlsxNumCell('F3', 59, 3)}${xlsxNumCell('G3', 14691, 2, 'B3*F3')}</row>
+    <row r="4">${strCell('A4', 'Enterprise')}${xlsxNumCell('B4', 1190, 2)}${xlsxNumCell('C4', 2500000, 3)}${xlsxNumCell('D4', 1.9, 2)}${xlsxNumCell('E4', 24, 2)}${xlsxNumCell('F4', 16, 3)}${xlsxNumCell('G4', 19040, 2, 'B4*F4')}</row>
+    <row r="5">${strCell('A5', 'Total / Average', 1)}${xlsxNumCell('B5', 496, 2, 'AVERAGE(B2:B4)')}${xlsxNumCell('C5', 3100000, 3, 'SUM(C2:C4)')}${xlsxNumCell('D5', 3.2, 2, 'AVERAGE(D2:D4)')}${xlsxNumCell('E5', 18, 2, 'AVERAGE(E2:E4)')}${xlsxNumCell('F5', 159, 3, 'SUM(F2:F4)')}${xlsxNumCell('G5', 37847, 2, 'SUM(G2:G4)')}</row>
   </sheetData>
 </worksheet>`
 
   const sheet2Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <cols>
-    <col min="1" max="1" width="30"/>
-    <col min="2" max="4" width="16"/>
+    <col min="1" max="1" width="22"/>
+    <col min="2" max="5" width="16"/>
   </cols>
   <sheetData>
-    <row r="1">${strCell('A1', 'Milestone', 1)}${strCell('B1', 'Components', 1)}${strCell('C1', 'Verified Specs', 1)}${strCell('D1', 'Cloud Cost', 1)}</row>
-    <row r="2">${strCell('A2', 'Wave 0 (Adapters)')}${xlsxNumCell('B2', 5, 4)}${xlsxNumCell('C2', 24, 4)}${xlsxNumCell('D2', 0, 7)}</row>
-    <row r="3">${strCell('A3', 'Wave 1 (Shell + Viewers)')}${xlsxNumCell('B3', 11, 4)}${xlsxNumCell('C3', 146, 4)}${xlsxNumCell('D3', 0, 7)}</row>
-    <row r="4">${strCell('A4', 'Wave 2 (Pack Gates)')}${xlsxNumCell('B4', 11, 4)}${xlsxNumCell('C4', 155, 4)}${xlsxNumCell('D4', 0, 7)}</row>
-    <row r="5">${strCell('A5', 'UX Polish (Rails + Find + Grid)')}${xlsxNumCell('B5', 11, 4)}${xlsxNumCell('C5', 213, 4)}${xlsxNumCell('D5', 0, 7)}</row>
+    <row r="1">${strCell('A1', 'Month', 1)}${strCell('B1', 'Active Orgs', 1)}${strCell('C1', 'MRR ($)', 1)}${strCell('D1', 'ARPU ($)', 1)}${strCell('E1', 'MoM Growth', 1)}</row>
+    <row r="2">${strCell('A2', '2026-07')}${xlsxNumCell('B2', 118, 3)}${xlsxNumCell('C2', 42000, 2)}${xlsxNumCell('D2', 355.93, 2, 'C2/B2')}${xlsxNumCell('E2', 0, 4)}</row>
+    <row r="3">${strCell('A3', '2026-08')}${xlsxNumCell('B3', 131, 3)}${xlsxNumCell('C3', 46800, 2)}${xlsxNumCell('D3', 357.25, 2, 'C3/B3')}${xlsxNumCell('E3', 0.114, 4, '(C3-C2)/C2')}</row>
+    <row r="4">${strCell('A4', '2026-09')}${xlsxNumCell('B4', 144, 3)}${xlsxNumCell('C4', 51900, 2)}${xlsxNumCell('D4', 360.42, 2, 'C4/B4')}${xlsxNumCell('E4', 0.109, 4, '(C4-C3)/C3')}</row>
+    <row r="5">${strCell('A5', '2026-10')}${xlsxNumCell('B5', 159, 3)}${xlsxNumCell('C5', 58500, 2)}${xlsxNumCell('D5', 367.92, 2, 'C5/B5')}${xlsxNumCell('E5', 0.127, 4, '(C5-C4)/C4')}</row>
+    <row r="6">${strCell('A6', '2026-11 (Projected)')}${xlsxNumCell('B6', 176, 3)}${xlsxNumCell('C6', 65345, 2, 'C5*1.117')}${xlsxNumCell('D6', 371.28, 2, 'C6/B6')}${xlsxNumCell('E6', 0.117, 4, '(C6-C5)/C5')}</row>
   </sheetData>
 </worksheet>`
 
@@ -969,8 +964,8 @@ export async function buildKumiXlsxBytes(signal?: AbortSignal): Promise<Uint8Arr
   return cachedXlsx
 }
 
-/** Build a valid styled OOXML .docx architecture memo for DocxViewer. */
-export async function buildKumiDocxBytes(signal?: AbortSignal): Promise<Uint8Array> {
+/** Build a valid styled OOXML .docx enterprise billing and security memo for Beacon. */
+export async function buildBeaconDocxBytes(signal?: AbortSignal): Promise<Uint8Array> {
   if (cachedDocx) return cachedDocx
 
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1004,12 +999,12 @@ export async function buildKumiDocxBytes(signal?: AbortSignal): Promise<Uint8Arr
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
-    <w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>@jeryfan/kumi Design Specification</w:t></w:r></w:p>
-    <w:p><w:r><w:rPr><w:color w:val="64748B"/><w:sz w:val="20"/></w:rPr><w:t>Shadow DOM Isolated DOCX Preview · External Tracker Stripping Enabled</w:t></w:r></w:p>
-    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>1. Isolation Guarantees</w:t></w:r></w:p>
-    <w:p><w:r><w:t>DocxViewer pre-inspects every ZIP package before passing bytes to docx-preview, strips external image relationships to eliminate tracking pixels, and renders styles strictly inside a Shadow Root so host CSS is never polluted.</w:t></w:r></w:p>
-    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>2. Interactive Shell Integration</w:t></w:r></w:p>
-    <w:p><w:r><w:t>Because FileViewer automatically drops its outer border inside PanelGroup cards, DOCX, PDF, PPTX, and XLSX documents sit completely flush inside resizable Bento panes.</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Beacon Enterprise Billing &amp; Security Memo</w:t></w:r></w:p>
+    <w:p><w:r><w:rPr><w:color w:val="64748B"/><w:sz w:val="20"/></w:rPr><w:t>Cycle 18 Customer Readiness · Prepared by Maya Lin &amp; Kenji Sato</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>1. Hybrid Per-Seat &amp; Metered Invoicing</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Enterprise contracts split monthly statements into three transparent line items: platform base fee ($1,190/mo with 2.5M included events), active team seats ($24/seat), and metered overage units billed at $1.90 per 10,000 events. Every invoice sync is protected by Stripe event-ID idempotency and dead-letter replay (ENG-201).</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>2. Enterprise Identity &amp; Scoped Access</w:t></w:r></w:p>
+    <w:p><w:r><w:t>SAML 2.0 integrations for Okta and Microsoft Entra ID now permit +/- 60 seconds of assertion clock skew (ENG-203) to eliminate intermittent sign-in rejections. Organizations can further isolate telemetry pipelines with dedicated ingest-only API keys alongside read-only analytics tokens (ENG-206).</w:t></w:r></w:p>
     <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>
   </w:body>
 </w:document>`

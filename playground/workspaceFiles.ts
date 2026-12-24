@@ -1,4 +1,4 @@
-// Local-first workspace document catalog, local file import, real browser downloads, and content search helpers (playground-only).
+// Local-first Beacon workspace reference catalog, local file import, browser downloads, and content search helpers (playground-only).
 import { resolveViewerSource, type ViewerResource } from '@jeryfan/kumi/viewer'
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import {
@@ -14,10 +14,10 @@ import {
 } from 'lucide-react'
 import { createElement, type ReactNode } from 'react'
 import {
-  buildKumiDocxBytes,
-  buildKumiPdfBytes,
-  buildKumiPptxBytes,
-  buildKumiXlsxBytes
+  buildBeaconDocxBytes,
+  buildBeaconPdfBytes,
+  buildBeaconPptxBytes,
+  buildBeaconXlsxBytes
 } from './officeFixtures.js'
 
 export type WorkspaceFolderId =
@@ -61,84 +61,102 @@ export const WORKSPACE_FOLDERS: readonly WorkspaceFolderMeta[] = [
   { id: 'imported', label: 'Imported' }
 ]
 
-export const PRODUCT_ROADMAP_CONTENT = `# Q1–Q2 Product Roadmap
+const BEACON_HANDBOOK_CONTENT = `# Beacon Team Handbook
 
-A calm, local-first document workspace for reviewing specifications, spreadsheets, slide decks, diagrams, and working notes side by side.
+Beacon helps API-first engineering teams meter product usage, trigger proactive quota alerts, and reconcile usage-based Stripe billing with zero revenue leakage.
 
-## Active Milestones
+## Operating Principles
 
-| Milestone | Target | Owner | Status |
-| :--- | :--- | :--- | :--- |
-| Multi-pane split & drag docking | Q1 W4 | Workspace Core | Shipped |
-| Local file drop & offline PDF | Q1 W6 | Viewer Engine | Shipped |
-| Live Markdown notes & split preview | Q2 W1 | Authoring | In Progress |
-| Cross-document instant search | Q2 W3 | Knowledge Index | Planned |
+- **Idempotency by default**: Every ingestion and billing mutation must tolerate retries safely.
+- **Observable latency**: Track P50/P99 timings and error budgets across every service boundary.
+- **Tested runbooks**: Every alert that pages an on-call engineer links directly to a verified mitigation checklist.
 
-## Release Checklist
+## Cycle 18 Reference Documents
 
-- [x] Zero-flicker embedded document toolbars
-- [x] Independent pop-out multi-tab window & drag-to-dock multi-pane layouts
-- [x] Curated Tender Silk & Studio themes with harmonized Light and Dark palettes
-- [ ] Export workspace snapshot as portable archive
-
-## Working Notes
-
-> Tip: Edit this note directly in **Split** or **Write** mode, save changes anytime, or pop any document into the floating multi-tab window to read side by side.
+- **Q4 Review Deck**: \`Documents/beacon-q4-deck.pptx\`
+- **Architecture Specification**: \`Documents/beacon-architecture-spec.pdf\`
+- **Enterprise Billing Memo**: \`Documents/beacon-enterprise-memo.docx\`
+- **Pricing Model Workbook**: \`Data/beacon-pricing-model.xlsx\`
+- **Event Ingestion Flow**: \`Diagrams/beacon-ingest-flow.mmd\`
 `
 
-export const ARCHITECTURE_NOTES_CONTENT = `# Architecture Notes
+const CYCLE18_PRD_CONTENT = `# Cycle 18 Metering & Billing PRD
 
-Reference index connecting system diagrams, spreadsheets, and technical specifications stored in this workspace.
+**Owners:** Maya Lin, Kenji Sato, Priya Nair · **Target Ship:** Cycle 18
 
-## Linked Artifacts
+## Goals
 
-- **System Flow**: See \`Diagrams/system-flow.mmd\` for the end-to-end document loading and sanitization pipeline.
-- **Budget Metrics**: See \`Data/bundle-budgets.xlsx\` for module size budgets and target thresholds.
-- **Specification**: See \`Documents/kumi-spec.pdf\` for full architectural contracts and security invariants.
+1. Eliminate duplicate-billing webhook edge cases via durable event idempotency (\`ENG-201\`).
+2. Ship chunked streaming CSV exports for >100k usage rows under 64 MB worker RSS (\`ENG-202\`).
+3. Launch configurable usage threshold alerts at 75%, 90%, and 100% quota (\`ENG-204\`).
+4. Fix UTC day-boundary rollover drift for non-UTC customer accounts (\`ENG-205\`).
 
-## Design Principles
+## Pricing Tiers
 
-1. **Content over chrome** — keep persistent chrome compact so documents breathe.
-2. **Local-first responsiveness** — zero cloud round-trips for reading, writing, searching, or importing local files.
-3. **Predictable pane ergonomics** — split, reorder, tear out, and merge panes without losing scroll position or unsaved drafts.
+| Tier | Base / mo | Included Events | Overage / 10k | Seat Price |
+| :--- | :--- | :--- | :--- | :--- |
+| Starter | $49 | 100,000 | $4.50 | $12 |
+| Growth | $249 | 500,000 | $3.20 | $18 |
+| Enterprise | $1,190 | 2,500,000 | $1.90 | $24 |
 
-\`\`\`ts
-// Open any local document directly in a split pane
-controller.split(activePaneId, 'right', {
-  id: nextPaneId,
-  type: 'pane',
-  params: { paneId: nextPaneId }
-})
-\`\`\`
+## Readiness Checklist
+
+- [x] Persist processed Stripe event IDs with 7-day TTL
+- [x] Benchmark streaming CSV export at 250k usage rows (41 MB peak RSS)
+- [ ] Verify DLQ replay CLI & alert webhook in staging
+- [ ] Backfill November UTC rollover buckets for Pacific-timezone orgs
 `
 
-const SYSTEM_FLOW_MERMAID = `flowchart LR
-  Drop["Local File / Workspace Note"] --> Stage1["Stage 1: Source & Limit Guard"]
-  Stage1 -->|"Resolved Bytes / Text"| Dispatch{"Format Registry"}
-  Dispatch -->|".md"| Markdown["Markdown & Live Notes"]
-  Dispatch -->|".pdf"| Pdf["Offline PDF.js Canvas"]
-  Dispatch -->|".pptx / .xlsx"| Worker["OOXML Web Worker"]
-  Dispatch -->|".mmd"| Mermaid["Mermaid SVG Renderer"]
-  Dispatch -->|".zip"| Archive["Streaming ZIP Explorer"]
-  Markdown & Pdf & Worker & Mermaid & Archive --> Stage["Unified Multi-Pane Canvas"]
+const WEEKLY_SYNC_CONTENT = `# Weekly Product & Engineering Sync
+
+**Facilitator:** Alex Rivera · **Cycle:** Cycle 18
+
+## Key Metrics
+
+- Active billable organizations: **159**
+- October recurring MRR: **$58,500** (+12.7% MoM)
+- P99 edge ingest latency: **38 ms** (99.98% 30-day availability)
+
+## Agenda
+
+1. Walk through Stripe webhook DLQ replay demo (\`ENG-201\`)
+2. Review streaming CSV memory benchmark with enterprise support (\`ENG-202\`)
+3. Align on hybrid seat + metered overage invoice line items for Cycle 19 (\`ENG-208\`)
+
+## Action Items
+
+- [x] Publish Cycle 18 billing runbook in Team Wiki
+- [x] Share Q4 enterprise usage growth snapshot in \`#general\`
+- [ ] Confirm holiday on-call escalation handoff in \`#incidents\`
 `
 
-const SAMPLE_CSV = [
-  'Module,Area,Format,Status,BudgetKB',
-  'Workspace Shell,Navigation,Layout,Shipped,14.2',
-  'Tab Strip,Navigation,Interactive,Shipped,11.8',
-  'Split Panes,Layout,Docking,Shipped,16.4',
-  'Document Viewer,Preview,Core,Shipped,18.9',
-  'Markdown Preview,Preview,GFM,Shipped,9.4',
-  'Mermaid Diagrams,Preview,SVG,Shipped,22.0',
-  'Notebook Preview,Preview,IPYNB,Shipped,8.1',
-  'PDF Renderer,Preview,Offline Worker,Shipped,34.5',
-  'Slides Renderer,Preview,OOXML Worker,Shipped,19.2',
-  'Spreadsheet Grid,Preview,OOXML Worker,Shipped,21.6',
-  'Archive Explorer,Preview,Streaming ZIP,Shipped,10.3'
+const BEACON_INGEST_FLOW_MERMAID = `sequenceDiagram
+    participant Client as Customer API
+    participant Ingest as Edge Ingest API
+    participant Rollup as UTC Rollup Worker
+    participant Alerts as Quota Alert Engine
+    participant Stripe as Stripe Billing
+
+    Client->>Ingest: POST /v1/events (Idempotency-Key)
+    Ingest-->>Client: 202 Accepted (P99 38ms)
+    Ingest->>Rollup: Enqueue validated event batch
+    Rollup->>Rollup: 24h dedupe & UTC daily bucket rollup
+    Rollup->>Alerts: Evaluate 75% / 90% / 100% thresholds
+    Rollup->>Stripe: Sync metered overage & seat line items
+    Stripe-->>Rollup: webhook invoice.finalized (DLQ protected)
+`
+
+const BEACON_USAGE_CSV = [
+  'org_id,plan,events_30d,seats,base_usd,seat_usd,overage_usd,total_usd',
+  'org_northwind,growth,640000,14,249.00,252.00,44.80,545.80',
+  'org_solstice,enterprise,3120000,32,1190.00,768.00,117.80,2075.80',
+  'org_veridian,starter,125000,6,49.00,72.00,13.50,134.50',
+  'org_meridian,growth,488000,11,249.00,198.00,0.00,447.00',
+  'org_halcyon,enterprise,2690000,28,1190.00,672.00,36.10,1898.10',
+  'org_cinder,starter,94000,5,49.00,60.00,0.00,109.00'
 ].join('\n')
 
-const SAMPLE_NOTEBOOK = JSON.stringify(
+const BEACON_FORECAST_NOTEBOOK = JSON.stringify(
   {
     nbformat: 4,
     nbformat_minor: 5,
@@ -149,30 +167,33 @@ const SAMPLE_NOTEBOOK = JSON.stringify(
       {
         cell_type: 'markdown',
         source: [
-          '# Workspace Performance Summary\n',
-          'Quick notebook summarizing latency targets across document formats.'
+          '# Beacon Q4 Revenue & ARPU Forecast\n',
+          'Reproducible notebook matching `scripts/revenue_forecast.py` for July–October recurring MRR.'
         ]
       },
       {
         cell_type: 'code',
         execution_count: 1,
         source: [
-          'budgets_ms = {"markdown": 12, "spreadsheet": 48, "slides": 64, "pdf": 95}\n',
-          'round(sum(budgets_ms.values()) / len(budgets_ms), 1)'
+          'monthly_mrr = [42000, 46800, 51900, 58500]\n',
+          'growth = [(monthly_mrr[i] - monthly_mrr[i-1]) / monthly_mrr[i-1] for i in range(1, len(monthly_mrr))]\n',
+          'avg_growth = sum(growth) / len(growth)\n',
+          'projected = round(monthly_mrr[-1] * (1 + avg_growth), 2)\n',
+          'f"Avg MoM: {avg_growth*100:.2f}% | Projected Nov MRR: ${projected:,.2f}"'
         ],
         outputs: [
           {
             output_type: 'stream',
             name: 'stdout',
-            text: ['Average cold preview render: 54.8 ms\n']
+            text: ['Avg MoM: 11.68% | Projected Nov MRR: $65,332.02\n']
           },
           {
             output_type: 'execute_result',
             execution_count: 1,
             data: {
-              'text/plain': ['54.8'],
+              'text/plain': ['Avg MoM: 11.68% | Projected Nov MRR: $65,332.02'],
               'text/html': [
-                '<div><strong>Mean cold render:</strong> <code>54.8 ms</code> across 4 heavy formats</div>'
+                '<div><strong>Projected Nov MRR:</strong> <code>$65,332.02</code> across <strong>159</strong> active organizations (ARPU <code>$367.92</code>)</div>'
               ]
             }
           }
@@ -184,108 +205,122 @@ const SAMPLE_NOTEBOOK = JSON.stringify(
   2
 )
 
-const SAMPLE_HTML = `<!doctype html>
-<html>
+const BEACON_STATUS_HTML = `<!doctype html>
+<html lang="en">
   <head>
     <style>
-      body { font-family: system-ui, -apple-system, sans-serif; padding: 24px; color: #181a1f; line-height: 1.5; }
-      .card { max-width: 560px; border: 1px solid #d0d7de; border-radius: 10px; padding: 18px 20px; background: #f8fafc; }
+      body { font-family: system-ui, -apple-system, sans-serif; padding: 24px; color: #0f172a; line-height: 1.5; }
+      .card { max-width: 580px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px 20px; background: #f8fafc; }
       h2 { margin: 0 0 8px; font-size: 18px; }
       p { margin: 8px 0; font-size: 14px; color: #334155; }
       code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-      a { color: #2563eb; }
     </style>
   </head>
   <body>
     <div class="card">
-      <h2 id="top">Release Preview Snapshot</h2>
-      <p>Static HTML rendered inside an isolated sandbox with zero script execution and strict CSP.</p>
-      <p>
-        <a href="#top">Jump to top</a> ·
-        <a href="https://example.com">External link (blocked in static mode)</a>
-      </p>
+      <h2>Beacon Cycle 18 Operational Snapshot</h2>
+      <p>Synthetic ingestion probes in <code>us-central1</code> and <code>europe-west1</code> report <strong>99.98%</strong> 30-day availability with <strong>38 ms</strong> P99 latency.</p>
+      <p>Stripe webhook dead-letter queue depth: <code>0</code> · Streaming CSV export RSS: <code>41 MB</code>.</p>
     </div>
   </body>
 </html>`
 
-const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 240" width="420" height="240">
+const BEACON_TOPOLOGY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 240" width="440" height="240">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1e293b" />
-      <stop offset="100%" stop-color="#334155" />
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#6366f1" />
-      <stop offset="100%" stop-color="#06b6d4" />
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#34d399" />
     </linearGradient>
   </defs>
-  <rect width="420" height="240" rx="14" fill="url(#bg)" />
-  <rect x="20" y="20" width="96" height="200" rx="8" fill="rgba(255,255,255,0.09)" stroke="rgba(255,255,255,0.16)" />
-  <rect x="130" y="20" width="132" height="200" rx="8" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.22)" />
-  <rect x="274" y="20" width="126" height="94" rx="8" fill="rgba(255,255,255,0.11)" stroke="rgba(255,255,255,0.18)" />
-  <rect x="274" y="126" width="126" height="94" rx="8" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
-  <rect x="142" y="34" width="64" height="6" rx="3" fill="url(#accent)" />
-  <text x="40" y="124" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">Explorer</text>
-  <text x="164" y="124" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="600">Active Note</text>
-  <text x="306" y="72" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">PDF Spec</text>
-  <text x="304" y="178" fill="#cbd5e1" font-family="sans-serif" font-size="12" font-weight="600">Metrics</text>
+  <rect width="440" height="240" rx="14" fill="url(#bg)" />
+  <rect x="20" y="24" width="112" height="192" rx="8" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" />
+  <rect x="150" y="24" width="132" height="192" rx="8" fill="rgba(255,255,255,0.12)" stroke="rgba(56,189,248,0.45)" />
+  <rect x="300" y="24" width="120" height="88" rx="8" fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.18)" />
+  <rect x="300" y="128" width="120" height="88" rx="8" fill="rgba(255,255,255,0.08)" stroke="rgba(52,211,153,0.4)" />
+  <rect x="164" y="38" width="72" height="5" rx="2.5" fill="url(#accent)" />
+  <text x="36" y="118" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">Edge Ingest</text>
+  <text x="36" y="136" fill="#94a3b8" font-family="sans-serif" font-size="10">us + eu · 38ms</text>
+  <text x="170" y="118" fill="#ffffff" font-family="sans-serif" font-size="12" font-weight="600">UTC Rollup</text>
+  <text x="170" y="136" fill="#94a3b8" font-family="sans-serif" font-size="10">24h idempotency</text>
+  <text x="318" y="66" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">Quota Alerts</text>
+  <text x="318" y="84" fill="#94a3b8" font-family="sans-serif" font-size="10">75 / 90 / 100%</text>
+  <text x="318" y="170" fill="#e2e8f0" font-family="sans-serif" font-size="12" font-weight="600">Stripe Ledger</text>
+  <text x="318" y="188" fill="#94a3b8" font-family="sans-serif" font-size="10">DLQ protected</text>
 </svg>`
 
-const SAMPLE_JSON = JSON.stringify(
+const BEACON_PLANS_JSON = JSON.stringify(
   {
-    workspace: 'Kumi Workspace',
-    version: '0.1.0',
-    storage: 'local-first',
-    strictTypes: true,
-    zeroOptionalCorePeers: true,
-    budgets: {
-      kanbanGzipKb: 8.87,
-      logViewerGzipKb: 9.42,
-      dataGridGzipKb: 10.5,
-      maxVirtualRows: 50000
-    },
-    formats: [
-      'md',
-      'pdf',
-      'docx',
-      'pptx',
-      'xlsx',
-      'csv',
-      'ipynb',
-      'mmd',
-      'svg',
-      'html',
-      'json',
-      'zip'
-    ],
-    themes: ['neutral', 'celadon', 'matcha', 'lavender', 'amber', 'champagne', 'glacier', 'pearl'],
-    shells: ['TabbedWorkbench', 'SidebarWorkbench', 'PanelGroup', 'Content'],
-    legacyBridge: null
+    platform: 'Beacon Metering & Billing',
+    currency: 'USD',
+    billingInterval: 'monthly',
+    regions: ['us-central1', 'europe-west1'],
+    alertThresholdsPct: [75, 90, 100],
+    tiers: [
+      {
+        id: 'starter',
+        name: 'Starter',
+        includedEvents: 100000,
+        baseUsd: 49,
+        overagePer10kUsd: 4.5,
+        seatPriceUsd: 12
+      },
+      {
+        id: 'growth',
+        name: 'Growth',
+        includedEvents: 500000,
+        baseUsd: 249,
+        overagePer10kUsd: 3.2,
+        seatPriceUsd: 18
+      },
+      {
+        id: 'enterprise',
+        name: 'Enterprise',
+        includedEvents: 2500000,
+        baseUsd: 1190,
+        overagePer10kUsd: 1.9,
+        seatPriceUsd: 24
+      }
+    ]
   },
   null,
   2
 )
 
-async function buildSampleArchiveBytes(signal: AbortSignal): Promise<Uint8Array> {
+async function buildBeaconReleaseArchiveBytes(signal: AbortSignal): Promise<Uint8Array> {
   if (signal.aborted) {
     throw new DOMException('Aborted', 'AbortError')
   }
   const writer = new ZipWriter(new BlobWriter('application/zip'))
   await writer.add(
-    'docs/README.md',
+    'docs/RELEASE_NOTES.md',
     new TextReader(
-      '# Bundled Release Notes\n\nExtracted lazily from `release-bundle.zip`. Click any file inside the archive to open it in a tab.\n'
+      '# Beacon Cycle 18 Release Notes\n\n- ENG-201: Stripe webhook idempotency ledger & DLQ replay\n- ENG-202: Streaming CSV exports at 41 MB peak RSS\n- ENG-206: Role-scoped ingest-only and read-only API keys\n'
     )
   )
   await writer.add(
-    'data/benchmarks.csv',
+    'data/slo-benchmarks.csv',
     new TextReader(
-      'Suite,Passed,DurationMs\nNavigation,33,1820\nSplitLayout,28,2110\nDocumentViewers,85,4350\n'
+      'Service,Region,AvailabilityPct,P99Ms\nEdgeIngest,us-central1,99.98,36\nEdgeIngest,europe-west1,99.98,40\nRollupWorker,global,99.99,112\n'
     )
   )
   await writer.add(
-    'config/manifest.json',
-    new TextReader(JSON.stringify({ name: 'release-bundle', files: 3, verified: true }, null, 2))
+    'config/release-manifest.json',
+    new TextReader(
+      JSON.stringify(
+        {
+          release: 'beacon-cycle-18',
+          canaryStagesPct: [10, 50, 100],
+          rollbackMax5xxPct: 0.5,
+          verified: true
+        },
+        null,
+        2
+      )
+    )
   )
   const blob = await writer.close()
   if (signal.aborted) {
@@ -332,356 +367,43 @@ export function extractExtension(filename: string): string {
   return filename.slice(dot + 1).toLowerCase()
 }
 
-const SAMPLE_LAYOUT_TS = `// Binary split-tree layout reconciliation for Kumi multi-pane workspaces.
-export type SplitDirection = 'horizontal' | 'vertical'
-
-export interface PanelLeafNode {
-  readonly kind: 'leaf'
-  readonly id: string
-  readonly itemIds: readonly string[]
-  readonly activeItemId: string
-}
-
-export interface PanelBranchNode {
-  readonly kind: 'branch'
-  readonly id: string
-  readonly direction: SplitDirection
-  readonly sizes: readonly number[]
-  readonly children: readonly PanelNode[]
-}
-
-export type PanelNode = PanelLeafNode | PanelBranchNode
-
-export function equalizeBranchSizes(count: number): readonly number[] {
-  if (count <= 0) return []
-  const base = Math.floor((100 / count) * 100) / 100
-  const sizes = Array.from({ length: count }, () => base)
-  const remainder = Number((100 - base * count).toFixed(2))
-  sizes[count - 1] = Number((base + remainder).toFixed(2))
-  return sizes
-}
-
-export function findLeafByItemId(root: PanelNode, itemId: string): PanelLeafNode | null {
-  if (root.kind === 'leaf') {
-    return root.itemIds.includes(itemId) ? root : null
-  }
-  for (const child of root.children) {
-    const match = findLeafByItemId(child, itemId)
-    if (match) return match
-  }
-  return null
-}
-`
-
-const SAMPLE_TOKENS_CSS = `/* Semantic design tokens shared across all Kumi workspaces */
-:root {
-  --kumi-surface: #ffffff;
-  --kumi-surface-subtle: #f6f8fa;
-  --kumi-surface-elevated: #ffffff;
-  --kumi-fg: #181a1f;
-  --kumi-fg-muted: #5c6370;
-  --kumi-border: rgba(24, 26, 31, 0.1);
-  --kumi-accent: #4b718a;
-  --kumi-ring: #4b718a;
-  --kumi-radius-md: 8px;
-  --kumi-radius-lg: 12px;
-}
-
-[data-theme='dark'] {
-  --kumi-surface: #15171b;
-  --kumi-surface-subtle: #111317;
-  --kumi-surface-elevated: #1c1f25;
-  --kumi-fg: #eef0f4;
-  --kumi-fg-muted: #8b919c;
-  --kumi-border: rgba(255, 255, 255, 0.1);
-  --kumi-accent: #7ba3be;
-  --kumi-ring: #7ba3be;
-}
-`
-
-export const DESIGN_SPEC_CONTENT = `# Visual Language & Interaction Spec
-
-Principles governing surfaces, elevation, typography, and keyboard ergonomics across desktop and web products.
-
-## Elevation Hierarchy
-
-- **Canvas (\`flat\`)**: Recessed reading background for full-bleed editors and side-by-side documents.
-- **Card (\`shadow="md"\`)**: Subtle floating lift for dashboard summaries, embedded notes, and Task View window cards.
-- **Floating Overlay (\`shadow="lg"\`)**: High-contrast layered depth for pop-out multi-tab windows and resizable group panels.
-
-## Focus & Contrast Policy
-
-1. Interactive focus rings bind exclusively to \`--kumi-ring\` (never pure black borders on light surfaces).
-2. Text inputs and search fields transition cleanly to a soft halo ring rather than thick outer outlines.
-3. All dropdown and context menus align icon rails automatically so labels sit on a single vertical axis.
-`
-
-export const WEEKLY_SYNC_CONTENT = `# Weekly Product & Engineering Sync
-
-**Date:** Week 14 · **Facilitator:** Lin Chen · **Status:** Live Notes
-
-## Agenda
-
-1. Finalize multi-workspace routing & Task View overview cards
-2. Review Series A slide deck and Q2 financial projections in Deal Room
-3. Validate sub-window multi-tab ergonomics in Team Chat
-
-## Action Items
-
-- [x] Verify horizontal tab scroll arrows (\`<\` / \`>\`) with 10+ open tabs
-- [x] Ship smart \`moreActionsButton="auto"\` hiding duplicate panel menus
-- [ ] Collect design sign-off on Celadon Breeze & Glacier Rose dark polarity
-`
-
 export function createInitialWorkspaceFiles(): readonly WorkspaceFile[] {
   return [
     {
-      id: 'file-product-roadmap',
-      name: 'Product Roadmap.md',
+      id: 'file-beacon-handbook',
+      name: 'beacon-handbook.md',
       folder: 'notes',
       extension: 'md',
       mimeType: 'text/markdown',
       editable: true,
-      searchableText: PRODUCT_ROADMAP_CONTENT,
+      searchableText: BEACON_HANDBOOK_CONTENT,
       resource: {
-        id: 'file-product-roadmap',
-        name: 'Product Roadmap.md',
+        id: 'file-beacon-handbook',
+        name: 'beacon-handbook.md',
         mimeType: 'text/markdown',
         extension: 'md',
-        source: { kind: 'text', text: PRODUCT_ROADMAP_CONTENT }
+        source: { kind: 'text', text: BEACON_HANDBOOK_CONTENT }
       }
     },
     {
-      id: 'file-architecture-notes',
-      name: 'Architecture Notes.md',
+      id: 'file-cycle18-prd',
+      name: 'Cycle 18 Billing PRD.md',
       folder: 'notes',
       extension: 'md',
       mimeType: 'text/markdown',
       editable: true,
-      searchableText: ARCHITECTURE_NOTES_CONTENT,
+      searchableText: CYCLE18_PRD_CONTENT,
       resource: {
-        id: 'file-architecture-notes',
-        name: 'Architecture Notes.md',
+        id: 'file-cycle18-prd',
+        name: 'Cycle 18 Billing PRD.md',
         mimeType: 'text/markdown',
         extension: 'md',
-        source: { kind: 'text', text: ARCHITECTURE_NOTES_CONTENT }
-      }
-    },
-    {
-      id: 'file-kumi-spec',
-      name: 'kumi-spec.pdf',
-      folder: 'documents',
-      extension: 'pdf',
-      mimeType: 'application/pdf',
-      searchableText:
-        'Acyclic Architecture TabGroup PanelGroup FileViewer Hover Rail Security Offline PDF.js Worker',
-      resource: {
-        id: 'file-kumi-spec',
-        name: 'kumi-spec.pdf',
-        mimeType: 'application/pdf',
-        extension: 'pdf',
-        source: {
-          kind: 'loader',
-          load: async () => ({ kind: 'bytes', bytes: buildKumiPdfBytes() })
-        }
-      }
-    },
-    {
-      id: 'file-design-memo',
-      name: 'design-memo.docx',
-      folder: 'documents',
-      extension: 'docx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      searchableText: 'Design Memo Architecture Document Preview Workbench Typography',
-      resource: {
-        id: 'file-design-memo',
-        name: 'design-memo.docx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        extension: 'docx',
-        source: {
-          kind: 'loader',
-          load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiDocxBytes(signal) })
-        }
-      }
-    },
-    {
-      id: 'file-kumi-deck',
-      name: 'kumi-deck.pptx',
-      folder: 'documents',
-      extension: 'pptx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      searchableText: 'Workbench Suite Presentation Slides Speaker Notes Production Readiness',
-      resource: {
-        id: 'file-kumi-deck',
-        name: 'kumi-deck.pptx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        extension: 'pptx',
-        source: {
-          kind: 'loader',
-          load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiPptxBytes(signal) })
-        }
-      }
-    },
-    {
-      id: 'file-bundle-budgets',
-      name: 'bundle-budgets.xlsx',
-      folder: 'data',
-      extension: 'xlsx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      searchableText: 'Bundle Budgets Spreadsheet Formulas Metrics Performance Targets',
-      resource: {
-        id: 'file-bundle-budgets',
-        name: 'bundle-budgets.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        extension: 'xlsx',
-        source: {
-          kind: 'loader',
-          load: async (signal) => ({ kind: 'bytes', bytes: await buildKumiXlsxBytes(signal) })
-        }
-      }
-    },
-    {
-      id: 'file-metrics-csv',
-      name: 'metrics.csv',
-      folder: 'data',
-      extension: 'csv',
-      mimeType: 'text/csv',
-      searchableText: SAMPLE_CSV,
-      resource: {
-        id: 'file-metrics-csv',
-        name: 'metrics.csv',
-        mimeType: 'text/csv',
-        extension: 'csv',
-        source: { kind: 'text', text: SAMPLE_CSV }
-      }
-    },
-    {
-      id: 'file-analysis-ipynb',
-      name: 'analysis.ipynb',
-      folder: 'data',
-      extension: 'ipynb',
-      mimeType: 'application/x-ipynb+json',
-      searchableText: SAMPLE_NOTEBOOK,
-      resource: {
-        id: 'file-analysis-ipynb',
-        name: 'analysis.ipynb',
-        mimeType: 'application/x-ipynb+json',
-        extension: 'ipynb',
-        source: { kind: 'text', text: SAMPLE_NOTEBOOK }
-      }
-    },
-    {
-      id: 'file-system-flow',
-      name: 'system-flow.mmd',
-      folder: 'diagrams',
-      extension: 'mmd',
-      mimeType: 'text/vnd.mermaid',
-      searchableText: SYSTEM_FLOW_MERMAID,
-      resource: {
-        id: 'file-system-flow',
-        name: 'system-flow.mmd',
-        mimeType: 'text/vnd.mermaid',
-        extension: 'mmd',
-        source: { kind: 'text', text: SYSTEM_FLOW_MERMAID }
-      }
-    },
-    {
-      id: 'file-layout-diagram',
-      name: 'layout-diagram.svg',
-      folder: 'diagrams',
-      extension: 'svg',
-      mimeType: 'image/svg+xml',
-      searchableText: 'Layout Diagram Explorer Active Note PDF Spec Metrics SVG',
-      resource: {
-        id: 'file-layout-diagram',
-        name: 'layout-diagram.svg',
-        mimeType: 'image/svg+xml',
-        extension: 'svg',
-        source: { kind: 'bytes', bytes: new TextEncoder().encode(SAMPLE_SVG) }
-      }
-    },
-    {
-      id: 'file-release-bundle',
-      name: 'release-bundle.zip',
-      folder: 'bundle',
-      extension: 'zip',
-      mimeType: 'application/zip',
-      searchableText: 'Release Bundle ZIP Archive README benchmarks manifest',
-      resource: {
-        id: 'file-release-bundle',
-        name: 'release-bundle.zip',
-        mimeType: 'application/zip',
-        extension: 'zip',
-        source: {
-          kind: 'loader',
-          load: async (signal) => ({ kind: 'bytes', bytes: await buildSampleArchiveBytes(signal) })
-        }
-      }
-    },
-    {
-      id: 'file-preview-html',
-      name: 'preview.html',
-      folder: 'bundle',
-      extension: 'html',
-      mimeType: 'text/html',
-      searchableText: SAMPLE_HTML,
-      resource: {
-        id: 'file-preview-html',
-        name: 'preview.html',
-        mimeType: 'text/html',
-        extension: 'html',
-        source: { kind: 'text', text: SAMPLE_HTML }
-      }
-    },
-    {
-      id: 'file-layout-engine',
-      name: 'layoutEngine.ts',
-      folder: 'code',
-      extension: 'ts',
-      mimeType: 'text/typescript',
-      searchableText: SAMPLE_LAYOUT_TS,
-      resource: {
-        id: 'file-layout-engine',
-        name: 'layoutEngine.ts',
-        mimeType: 'text/typescript',
-        extension: 'ts',
-        source: { kind: 'text', text: SAMPLE_LAYOUT_TS }
-      }
-    },
-    {
-      id: 'file-theme-tokens',
-      name: 'themeTokens.css',
-      folder: 'code',
-      extension: 'css',
-      mimeType: 'text/css',
-      searchableText: SAMPLE_TOKENS_CSS,
-      resource: {
-        id: 'file-theme-tokens',
-        name: 'themeTokens.css',
-        mimeType: 'text/css',
-        extension: 'css',
-        source: { kind: 'text', text: SAMPLE_TOKENS_CSS }
-      }
-    },
-    {
-      id: 'file-design-spec',
-      name: 'Design Spec.md',
-      folder: 'notes',
-      extension: 'md',
-      mimeType: 'text/markdown',
-      editable: true,
-      searchableText: DESIGN_SPEC_CONTENT,
-      resource: {
-        id: 'file-design-spec',
-        name: 'Design Spec.md',
-        mimeType: 'text/markdown',
-        extension: 'md',
-        source: { kind: 'text', text: DESIGN_SPEC_CONTENT }
+        source: { kind: 'text', text: CYCLE18_PRD_CONTENT }
       }
     },
     {
       id: 'file-weekly-sync',
-      name: 'Weekly Sync.md',
+      name: 'Weekly Sync Notes.md',
       folder: 'notes',
       extension: 'md',
       mimeType: 'text/markdown',
@@ -689,26 +411,198 @@ export function createInitialWorkspaceFiles(): readonly WorkspaceFile[] {
       searchableText: WEEKLY_SYNC_CONTENT,
       resource: {
         id: 'file-weekly-sync',
-        name: 'Weekly Sync.md',
+        name: 'Weekly Sync Notes.md',
         mimeType: 'text/markdown',
         extension: 'md',
         source: { kind: 'text', text: WEEKLY_SYNC_CONTENT }
       }
     },
-
     {
-      id: 'file-kumi-config',
-      name: 'kumi.config.json',
+      id: 'file-beacon-architecture-spec',
+      name: 'beacon-architecture-spec.pdf',
+      folder: 'documents',
+      extension: 'pdf',
+      mimeType: 'application/pdf',
+      searchableText:
+        'Beacon Metering Billing Architecture Edge Ingest UTC Rollup Worker Stripe Webhook Idempotency DLQ SAML SSO',
+      resource: {
+        id: 'file-beacon-architecture-spec',
+        name: 'beacon-architecture-spec.pdf',
+        mimeType: 'application/pdf',
+        extension: 'pdf',
+        source: {
+          kind: 'loader',
+          load: async () => ({ kind: 'bytes', bytes: buildBeaconPdfBytes() })
+        }
+      }
+    },
+    {
+      id: 'file-beacon-enterprise-memo',
+      name: 'beacon-enterprise-memo.docx',
+      folder: 'documents',
+      extension: 'docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      searchableText:
+        'Beacon Enterprise Billing Security Memo Hybrid Per-Seat Metered Invoicing SAML SSO Scoped API Keys',
+      resource: {
+        id: 'file-beacon-enterprise-memo',
+        name: 'beacon-enterprise-memo.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        extension: 'docx',
+        source: {
+          kind: 'loader',
+          load: async (signal) => ({ kind: 'bytes', bytes: await buildBeaconDocxBytes(signal) })
+        }
+      }
+    },
+    {
+      id: 'file-beacon-q4-deck',
+      name: 'beacon-q4-deck.pptx',
+      folder: 'documents',
+      extension: 'pptx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      searchableText:
+        'Beacon Q4 Product Revenue Review MRR Active Orgs Cycle 18 Engineering Deliverables Streaming CSV',
+      resource: {
+        id: 'file-beacon-q4-deck',
+        name: 'beacon-q4-deck.pptx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        extension: 'pptx',
+        source: {
+          kind: 'loader',
+          load: async (signal) => ({ kind: 'bytes', bytes: await buildBeaconPptxBytes(signal) })
+        }
+      }
+    },
+    {
+      id: 'file-beacon-pricing-model',
+      name: 'beacon-pricing-model.xlsx',
+      folder: 'data',
+      extension: 'xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      searchableText:
+        'Beacon Pricing Model Plan Tiers Starter Growth Enterprise Overage MRR Forecast ARPU',
+      resource: {
+        id: 'file-beacon-pricing-model',
+        name: 'beacon-pricing-model.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        extension: 'xlsx',
+        source: {
+          kind: 'loader',
+          load: async (signal) => ({ kind: 'bytes', bytes: await buildBeaconXlsxBytes(signal) })
+        }
+      }
+    },
+    {
+      id: 'file-beacon-usage-csv',
+      name: 'usage-metrics.csv',
+      folder: 'data',
+      extension: 'csv',
+      mimeType: 'text/csv',
+      searchableText: BEACON_USAGE_CSV,
+      resource: {
+        id: 'file-beacon-usage-csv',
+        name: 'usage-metrics.csv',
+        mimeType: 'text/csv',
+        extension: 'csv',
+        source: { kind: 'text', text: BEACON_USAGE_CSV }
+      }
+    },
+    {
+      id: 'file-beacon-forecast-ipynb',
+      name: 'revenue-forecast.ipynb',
+      folder: 'data',
+      extension: 'ipynb',
+      mimeType: 'application/x-ipynb+json',
+      searchableText: BEACON_FORECAST_NOTEBOOK,
+      resource: {
+        id: 'file-beacon-forecast-ipynb',
+        name: 'revenue-forecast.ipynb',
+        mimeType: 'application/x-ipynb+json',
+        extension: 'ipynb',
+        source: { kind: 'text', text: BEACON_FORECAST_NOTEBOOK }
+      }
+    },
+    {
+      id: 'file-beacon-ingest-flow',
+      name: 'beacon-ingest-flow.mmd',
+      folder: 'diagrams',
+      extension: 'mmd',
+      mimeType: 'text/vnd.mermaid',
+      searchableText: BEACON_INGEST_FLOW_MERMAID,
+      resource: {
+        id: 'file-beacon-ingest-flow',
+        name: 'beacon-ingest-flow.mmd',
+        mimeType: 'text/vnd.mermaid',
+        extension: 'mmd',
+        source: { kind: 'text', text: BEACON_INGEST_FLOW_MERMAID }
+      }
+    },
+    {
+      id: 'file-beacon-topology-svg',
+      name: 'region-topology.svg',
+      folder: 'diagrams',
+      extension: 'svg',
+      mimeType: 'image/svg+xml',
+      searchableText:
+        'Beacon Region Topology Edge Ingest UTC Rollup Quota Alerts Stripe Ledger SVG',
+      resource: {
+        id: 'file-beacon-topology-svg',
+        name: 'region-topology.svg',
+        mimeType: 'image/svg+xml',
+        extension: 'svg',
+        source: { kind: 'bytes', bytes: new TextEncoder().encode(BEACON_TOPOLOGY_SVG) }
+      }
+    },
+    {
+      id: 'file-beacon-release-notes',
+      name: 'beacon-release-notes.zip',
+      folder: 'bundle',
+      extension: 'zip',
+      mimeType: 'application/zip',
+      searchableText: 'Beacon Release Notes Cycle 18 SLO Benchmarks Manifest ZIP Archive',
+      resource: {
+        id: 'file-beacon-release-notes',
+        name: 'beacon-release-notes.zip',
+        mimeType: 'application/zip',
+        extension: 'zip',
+        source: {
+          kind: 'loader',
+          load: async (signal) => ({
+            kind: 'bytes',
+            bytes: await buildBeaconReleaseArchiveBytes(signal)
+          })
+        }
+      }
+    },
+    {
+      id: 'file-beacon-status-html',
+      name: 'status-snapshot.html',
+      folder: 'bundle',
+      extension: 'html',
+      mimeType: 'text/html',
+      searchableText: BEACON_STATUS_HTML,
+      resource: {
+        id: 'file-beacon-status-html',
+        name: 'status-snapshot.html',
+        mimeType: 'text/html',
+        extension: 'html',
+        source: { kind: 'text', text: BEACON_STATUS_HTML }
+      }
+    },
+    {
+      id: 'file-beacon-plans-json',
+      name: 'plan-tiers.json',
       folder: 'bundle',
       extension: 'json',
       mimeType: 'application/json',
-      searchableText: SAMPLE_JSON,
+      searchableText: BEACON_PLANS_JSON,
       resource: {
-        id: 'file-kumi-config',
-        name: 'kumi.config.json',
+        id: 'file-beacon-plans-json',
+        name: 'plan-tiers.json',
         mimeType: 'application/json',
         extension: 'json',
-        source: { kind: 'text', text: SAMPLE_JSON }
+        source: { kind: 'text', text: BEACON_PLANS_JSON }
       }
     }
   ]

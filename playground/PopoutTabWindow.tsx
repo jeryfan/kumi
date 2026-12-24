@@ -1,4 +1,6 @@
-// WeCom / WeChat-style floating multi-tab sub-window modal built on @jeryfan/kumi/tab-group, @jeryfan/kumi/tab-group/dnd, and @jeryfan/kumi/viewer (playground-only).
+// Floating multi-tab document pop-out window built on @jeryfan/kumi/tab-group, @jeryfan/kumi/markdown-editor, and @jeryfan/kumi/viewer (playground-only).
+import { highlightCodeToHtml } from '@jeryfan/kumi/code-editor'
+import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
 import {
   createTabController,
   createTabRegistry,
@@ -12,6 +14,8 @@ import { SortableTabBar, TabGroupDndProvider } from '@jeryfan/kumi/tab-group/dnd
 import { FileViewer, type ViewerResource } from '@jeryfan/kumi/viewer'
 import {
   BookOpen,
+  Check,
+  Download,
   FilePenLine,
   FileSpreadsheet,
   GitBranch,
@@ -20,6 +24,8 @@ import {
   PictureInPicture2,
   Plus,
   Presentation,
+  Save,
+  Star,
   StickyNote,
   X
 } from 'lucide-react'
@@ -33,7 +39,6 @@ import {
   type ReactNode
 } from 'react'
 import { getPlaygroundViewerRegistry } from './createPlaygroundRegistry.js'
-import { NoteEditorView } from './NoteEditorView.js'
 import {
   downloadWorkspaceResource,
   renderWorkspaceFileIcon,
@@ -75,28 +80,28 @@ export function createPopoutTabController(): PopoutTabController {
     allowCloseLast: true,
     initialTabs: [
       {
-        id: 'popout-file:file-kumi-deck',
+        id: 'popout-file:file-beacon-q4-deck',
         type: 'file',
-        title: 'kumi-deck.pptx',
+        title: 'beacon-q4-deck.pptx',
         icon: renderWorkspaceFileIcon('pptx', false, 13),
-        params: { fileId: 'file-kumi-deck', extension: 'pptx', editable: false }
+        params: { fileId: 'file-beacon-q4-deck', extension: 'pptx', editable: false }
       },
       {
-        id: 'popout-file:file-product-roadmap',
+        id: 'popout-file:file-beacon-handbook',
         type: 'file',
-        title: 'Product Roadmap.md',
+        title: 'beacon-handbook.md',
         icon: renderWorkspaceFileIcon('md', true, 13),
-        params: { fileId: 'file-product-roadmap', extension: 'md', editable: true }
+        params: { fileId: 'file-beacon-handbook', extension: 'md', editable: true }
       },
       {
-        id: 'popout-file:file-bundle-budgets',
+        id: 'popout-file:file-beacon-pricing-model',
         type: 'file',
-        title: 'bundle-budgets.xlsx',
+        title: 'beacon-pricing-model.xlsx',
         icon: renderWorkspaceFileIcon('xlsx', false, 13),
-        params: { fileId: 'file-bundle-budgets', extension: 'xlsx', editable: false }
+        params: { fileId: 'file-beacon-pricing-model', extension: 'xlsx', editable: false }
       }
     ],
-    initialActiveId: 'popout-file:file-kumi-deck'
+    initialActiveId: 'popout-file:file-beacon-q4-deck'
   })
 }
 
@@ -120,31 +125,137 @@ export interface PopoutTabWindowProps {
 
 const QUICK_ADD_FILE_PRESETS = [
   {
-    fileId: 'file-product-roadmap',
-    label: 'Product Roadmap (Markdown)',
+    fileId: 'file-beacon-handbook',
+    label: 'Beacon Handbook (Markdown)',
     icon: <FilePenLine size={13} />
   },
   {
-    fileId: 'file-kumi-deck',
-    label: 'Product Deck (PPTX)',
+    fileId: 'file-beacon-q4-deck',
+    label: 'Q4 Product Deck (PPTX)',
     icon: <Presentation size={13} />
   },
   {
-    fileId: 'file-bundle-budgets',
-    label: 'Budget Sheet (XLSX)',
+    fileId: 'file-beacon-pricing-model',
+    label: 'Pricing Model (XLSX)',
     icon: <FileSpreadsheet size={13} />
   },
   {
-    fileId: 'file-kumi-spec',
+    fileId: 'file-beacon-architecture-spec',
     label: 'Architecture Spec (PDF)',
     icon: <BookOpen size={13} />
   },
   {
-    fileId: 'file-system-flow',
-    label: 'System Flow (Mermaid)',
+    fileId: 'file-beacon-ingest-flow',
+    label: 'Ingest Pipeline (Mermaid)',
     icon: <GitBranch size={13} />
   }
 ] as const
+
+interface PopoutMarkdownEditorPaneProps {
+  readonly fileId: string
+  readonly fileName: string
+  readonly savedContent: string
+  readonly draftContent: string
+  readonly isStarred: boolean
+  readonly onDraftChange: (fileId: string, nextContent: string) => void
+  readonly onSave: (fileId: string, content: string) => void
+  readonly onDirtyChange: (dirty: boolean) => void
+  readonly onToggleStar: (fileId: string) => void
+}
+
+function PopoutMarkdownEditorPane({
+  fileId,
+  fileName,
+  savedContent,
+  draftContent,
+  isStarred,
+  onDraftChange,
+  onSave,
+  onDirtyChange,
+  onToggleStar
+}: PopoutMarkdownEditorPaneProps): ReactNode {
+  const isDirty = draftContent !== savedContent
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
+
+  const handleDownload = useCallback(() => {
+    void downloadWorkspaceResource({
+      id: `popout-download:${fileId}`,
+      name: fileName,
+      mimeType: 'text/markdown',
+      extension: 'md',
+      source: { kind: 'text', text: draftContent }
+    })
+  }, [draftContent, fileId, fileName])
+
+  return (
+    <MarkdownEditor
+      value={draftContent}
+      onValueChange={(next) => onDraftChange(fileId, next)}
+      defaultMode={savedContent.trim().split('\n').length <= 3 ? 'write' : 'split'}
+      onSave={(val) => onSave(fileId, val)}
+      highlightCode={highlightCodeToHtml}
+      data-kumi-density="compact"
+      aria-label={`Edit ${fileName}`}
+      className="h-full rounded-none border-0"
+      toolbarEnd={
+        <div className="flex items-center gap-1">
+          <span
+            title={isDirty ? 'Unsaved changes' : 'All changes saved'}
+            className={`inline-flex items-center gap-1 px-1.5 text-[11px] ${
+              isDirty ? 'font-medium text-kumi-warning' : 'text-kumi-fg-muted'
+            }`}
+          >
+            {isDirty ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-kumi-ring" aria-hidden="true" />
+            ) : (
+              <Check size={11} aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{isDirty ? 'Unsaved' : 'Saved'}</span>
+          </span>
+          <button
+            type="button"
+            disabled={!isDirty}
+            onClick={() => onSave(fileId, draftContent)}
+            title="Save changes (Cmd/Ctrl+S)"
+            aria-label="Save changes"
+            className={`inline-flex h-6 items-center gap-1 rounded-kumi-sm px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              isDirty
+                ? 'bg-kumi-accent text-kumi-accent-fg hover:opacity-90'
+                : 'bg-kumi-surface-subtle text-kumi-fg-muted'
+            }`}
+          >
+            <Save size={11} aria-hidden="true" />
+            <span>Save</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleStar(fileId)}
+            aria-label={isStarred ? 'Remove star' : 'Star document'}
+            aria-pressed={isStarred}
+            title={isStarred ? 'Remove star' : 'Star document'}
+            className={`inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm transition-colors hover:bg-kumi-surface-hover ${
+              isStarred ? 'text-kumi-warning' : 'text-kumi-fg-muted hover:text-kumi-fg'
+            }`}
+          >
+            <Star size={13} fill={isStarred ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            aria-label="Download Markdown"
+            title="Download Markdown"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+          >
+            <Download size={13} />
+          </button>
+        </div>
+      }
+    />
+  )
+}
 
 function QuickScratchpadPanel({
   noteId,
@@ -158,7 +269,7 @@ function QuickScratchpadPanel({
   const [starred, setStarred] = useState(false)
 
   return (
-    <NoteEditorView
+    <PopoutMarkdownEditorPane
       fileId={noteId}
       fileName="Quick Scratchpad.md"
       savedContent={savedContent}
@@ -319,7 +430,7 @@ export function PopoutTabWindow({
             (file.resource.source.kind === 'text' ? file.resource.source.text : '')
           const draft = noteDrafts[file.id] ?? saved
           return (
-            <NoteEditorView
+            <PopoutMarkdownEditorPane
               fileId={file.id}
               fileName={file.name}
               savedContent={saved}
@@ -329,7 +440,6 @@ export function PopoutTabWindow({
               onSave={onSaveNote}
               onDirtyChange={(dirty) => controller.setDirty(tab.id, dirty)}
               onToggleStar={onToggleStar}
-              onOpenResource={openResourceTab}
             />
           )
         }
@@ -414,7 +524,7 @@ export function PopoutTabWindow({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Pop-out Multi-Tab Window"
+        aria-label="Beacon Document Viewer Window"
         tabIndex={-1}
         className={`flex flex-col overflow-hidden border border-kumi-border-strong bg-kumi-surface text-kumi-fg shadow-kumi-md outline-none transition-[width,height,border-radius] duration-150 ${
           maximized
@@ -424,7 +534,7 @@ export function PopoutTabWindow({
       >
         <TabGroupDndProvider>
           <TabGroup.Root controller={controller} allowCloseLast>
-            {/* Detached Desktop Window Titlebar with embedded live multi-tab bar */}
+            {/* Floating Window Titlebar with embedded live multi-tab bar */}
             <div
               onDoubleClick={(event) => {
                 if (event.target === event.currentTarget) {
@@ -434,14 +544,14 @@ export function PopoutTabWindow({
               className="kumi-popout-titlebar flex h-[42px] flex-shrink-0 items-center gap-2 border-b border-kumi-border bg-kumi-surface-subtle px-2.5 select-none"
             >
               <div
-                title="Independent Pop-out Multi-Tab Window"
+                title="Beacon Floating Document Viewer"
                 className="flex flex-shrink-0 items-center gap-1.5 pe-1"
               >
                 <span className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] bg-kumi-ring/14 text-kumi-ring">
                   <PictureInPicture2 size={13} />
                 </span>
                 <span className="hidden text-[11.5px] font-semibold tracking-[-0.01em] text-kumi-fg sm:inline">
-                  Sub-Window
+                  Viewer
                 </span>
               </div>
 
@@ -466,7 +576,7 @@ export function PopoutTabWindow({
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Close pop-out window"
+                  aria-label="Close document window"
                   title="Close window (Esc)"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-danger/12 hover:text-kumi-danger"
                 >
@@ -475,7 +585,7 @@ export function PopoutTabWindow({
               </div>
             </div>
 
-            {/* Sub-Window Multi-Tab Content Viewport */}
+            {/* Multi-Tab Content Viewport */}
             <TabGroup.Viewport
               keepAlive
               className="min-h-0 flex-1"
@@ -485,7 +595,7 @@ export function PopoutTabWindow({
                   <div className="inline-flex h-11 w-11 items-center justify-center rounded-kumi-lg bg-kumi-ring/12 text-kumi-ring">
                     <PictureInPicture2 size={20} />
                   </div>
-                  <h3 className="text-sm font-semibold text-kumi-fg">No open tabs</h3>
+                  <h3 className="text-sm font-semibold text-kumi-fg">No open documents</h3>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"

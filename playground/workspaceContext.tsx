@@ -1,6 +1,7 @@
 // Shared Playground root shell context providing workspace files, live notes, theme variables, and persistent floating PopoutTabWindow across TanStack routes (playground-only).
 import { KumiProvider, type KumiStyle } from '@jeryfan/kumi'
 import { createThemeVariables, getThemePreset, getThemePresetVariables } from '@jeryfan/kumi/themes'
+import type { ViewerResource } from '@jeryfan/kumi/viewer'
 import { useNavigate } from '@tanstack/react-router'
 import {
   createContext,
@@ -44,6 +45,7 @@ export interface PlaygroundWorkspaceContextValue {
   readonly onCreateNote: () => WorkspaceFile
   readonly onImportFiles: (files: readonly File[]) => Promise<readonly WorkspaceFile[]>
   readonly onPopoutFile: (fileId: string) => void
+  readonly onPopoutResource: (resource: ViewerResource) => void
   readonly onOpenPopoutWindow: () => void
 }
 
@@ -89,7 +91,7 @@ export function PlaygroundShellRoot({ children }: { readonly children: ReactNode
   })
   const [noteDrafts, setNoteDrafts] = useState<Readonly<Record<string, string>>>({})
   const [starredIds, setStarredIds] = useState<ReadonlySet<string>>(
-    () => new Set(['file-product-roadmap', 'file-design-spec'])
+    () => new Set(['file-beacon-handbook', 'file-cycle18-prd'])
   )
 
   const filesById = useMemo(() => {
@@ -185,6 +187,19 @@ export function PlaygroundShellRoot({ children }: { readonly children: ReactNode
     [filesById, popoutController]
   )
 
+  const onPopoutResource = useCallback(
+    (resource: ViewerResource) => {
+      popoutController.open({
+        id: `popout-res:${resource.id}`,
+        type: 'resource',
+        title: resource.name,
+        params: { resource }
+      })
+      setPopoutOpen(true)
+    },
+    [popoutController]
+  )
+
   const onOpenPopoutWindow = useCallback(() => {
     setPopoutOpen(true)
   }, [])
@@ -240,6 +255,7 @@ export function PlaygroundShellRoot({ children }: { readonly children: ReactNode
       onCreateNote,
       onImportFiles,
       onPopoutFile,
+      onPopoutResource,
       onOpenPopoutWindow
     }),
     [
@@ -252,6 +268,7 @@ export function PlaygroundShellRoot({ children }: { readonly children: ReactNode
       onImportFiles,
       onOpenPopoutWindow,
       onPopoutFile,
+      onPopoutResource,
       onSaveNote,
       onToggleStar,
       popoutSnapshot.tabs.length,

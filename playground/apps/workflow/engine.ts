@@ -1,11 +1,15 @@
-// Dynamic DAG execution engine, real IF/ELSE condition evaluator, variable extractor, and Start input field builder for Workflow Studio.
+// Workflow variable extraction, graph validation rules, FastAPI payload normalizer, and static-host topological fallback engine for all 15 node types.
 import {
   extractTemplateVariables,
   interpolateTemplateVariables,
+  normalizeConditionOperator,
   type CanvasEdge,
   type CanvasNode,
+  type CanvasSerializedNode,
   type WorkflowEnvVariable,
   type WorkflowRunInputField,
+  type WorkflowRunRecord,
+  type WorkflowRunStep,
   type WorkflowValidationIssue,
   type WorkflowValidationRule,
   type WorkflowVariableDefinition
@@ -13,36 +17,23 @@ import {
 import { SYSTEM_VARIABLES } from './presets.js'
 import type {
   AggregatorNodeData,
+  AnswerNodeData,
+  AssignerNodeData,
   ClassifierNodeData,
   CodeNodeData,
-  ConditionOperator,
   EndNodeData,
   HttpNodeData,
   IfElseCase,
+  IfElseCondition,
   IfElseNodeData,
+  IterationNodeData,
   KnowledgeNodeData,
   LlmNodeData,
+  LoopNodeData,
+  ParameterExtractorNodeData,
   StartNodeData,
   TemplateNodeData
 } from './types.js'
-
-export interface NodeExecutionResult {
-  readonly status: 'success' | 'error'
-  readonly durationMs: number
-  readonly tokens?: number
-  readonly inputs: Readonly<Record<string, unknown>>
-  readonly processData?: Readonly<Record<string, unknown>>
-  readonly outputs: Readonly<Record<string, unknown>>
-  readonly variablePatch: Readonly<Record<string, unknown>>
-  readonly branchPort?: string
-  readonly error?: string
-}
-
-export interface PlannedExecutionStep {
-  readonly node: CanvasNode
-  readonly incomingEdgeId?: string
-  readonly result: NodeExecutionResult
-}
 
 export function buildGlobalWorkflowVariables(
   envVars: readonly WorkflowEnvVariable[],
@@ -89,8 +80,11 @@ export function buildStartRunInputFields(
             ? 'boolean'
             : field.type === 'select'
               ? 'select'
-              : 'text',
+              : field.type === 'object'
+                ? 'json'
+                : 'text',
     required: field.required,
+    placeholder: field.placeholder,
     defaultValue: field.defaultValue,
     options: field.options?.map((opt) => ({ value: opt, label: opt }))
   }))
@@ -121,6 +115,14 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
       // Why: Registry guarantees classifier nodes store ClassifierNodeData.
       const d = node.data as ClassifierNodeData
       addBound(d.queryVariable)
+      scanString(d.instructions)
+      break
+    }
+    case 'parameter-extractor': {
+      // Why: Registry guarantees parameter-extractor nodes store ParameterExtractorNodeData.
+      const d = node.data as ParameterExtractorNodeData
+      addBound(d.queryVariable)
+      scanString(d.instructions)
       break
     }
     case 'if-else': {
@@ -129,7 +131,11 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
       for (const c of d.cases ?? []) {
         for (const cond of c.conditions ?? []) {
           addBound(cond.variable)
-          scanString(cond.value)
+          if (cond.valueMode === 'variable') {
+            addBound(cond.value)
+          } else {
+            scanString(cond.value)
+          }
         }
       }
       break
@@ -138,6 +144,7 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
       // Why: Registry guarantees llm nodes store LlmNodeData.
       const d = node.data as LlmNodeData
       addBound(d.contextVariable)
+      if (d.visionEnabled) addBound(d.visionVariable)
       for (const msg of d.messages ?? []) {
         scanString(msg.text)
       }
@@ -160,8 +167,21 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
         }
       }
       if (typeof d.template === 'string') {
+        const forLoopRe = /\{%-?\s*for\s+([A-Za-z_][\w]*(?:\s*,\s*[A-Za-z_][\w]*)*)\s+in\b/g
+        for (const match of d.template.matchAll(forLoopRe)) {
+          for (const rawName of (match[1] ?? '').split(',')) {
+            const name = rawName.trim()
+            if (name) localAliases.add(name)
+          }
+        }
+        const setVarRe = /\{%-?\s*set\s+([A-Za-z_][\w]*)\s*=/g
+        for (const match of d.template.matchAll(setVarRe)) {
+          const name = match[1]?.trim()
+          if (name) localAliases.add(name)
+        }
         for (const key of extractTemplateVariables(d.template)) {
-          if (!localAliases.has(key)) {
+          const rootKey = key.split('.')[0] ?? key
+          if (!localAliases.has(key) && !localAliases.has(rootKey)) {
             refs.add(key)
           }
         }
@@ -179,9 +199,51 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
       const d = node.data as HttpNodeData
       scanString(d.url)
       scanString(d.authValue)
+      scanString(d.authUsername)
       scanString(d.body)
       for (const row of d.headers ?? []) scanString(row.value)
       for (const row of d.params ?? []) scanString(row.value)
+      for (const row of d.bodyFields ?? []) scanString(row.value)
+      break
+    }
+    case 'iteration': {
+      // Why: Registry guarantees iteration nodes store IterationNodeData.
+      const d = node.data as IterationNodeData
+      addBound(d.iteratorVariable)
+      break
+    }
+    case 'loop': {
+      // Why: Registry guarantees loop nodes store LoopNodeData.
+      const d = node.data as LoopNodeData
+      for (const cond of d.breakConditions ?? []) {
+        if (cond.variable && !cond.variable.startsWith('loop.')) {
+          addBound(cond.variable)
+        }
+        if (cond.valueMode === 'variable' && cond.value && !cond.value.startsWith('loop.')) {
+          addBound(cond.value)
+        } else {
+          scanString(cond.value)
+        }
+      }
+      break
+    }
+    case 'assigner': {
+      // Why: Registry guarantees assigner nodes store AssignerNodeData.
+      const d = node.data as AssignerNodeData
+      for (const item of d.items ?? []) {
+        if (item.operation === 'clear') continue
+        if (item.valueMode === 'variable') {
+          addBound(item.valueVariable)
+        } else {
+          scanString(item.value)
+        }
+      }
+      break
+    }
+    case 'answer': {
+      // Why: Registry guarantees answer nodes store AnswerNodeData.
+      const d = node.data as AnswerNodeData
+      scanString(d.answer)
       break
     }
     case 'end': {
@@ -196,12 +258,135 @@ export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[]
   return Array.from(refs)
 }
 
+/** Builds a reverse index mapping canonical variable keys to every node that reads or mutates them. */
+export function collectAllVariableUsages(
+  nodes: readonly CanvasNode[]
+): ReadonlyMap<string, readonly CanvasNode[]> {
+  const usage = new Map<string, CanvasNode[]>()
+  const addUse = (key: string, node: CanvasNode) => {
+    const clean = key.trim()
+    if (!clean) return
+    const list = usage.get(clean) ?? []
+    if (!list.some((n) => n.id === node.id)) {
+      list.push(node)
+      usage.set(clean, list)
+    }
+  }
+
+  for (const node of nodes) {
+    if (node.variant === 'note') continue
+    for (const ref of extractWorkflowVariableRefs(node)) {
+      addUse(ref, node)
+    }
+    if (node.type === 'iteration') {
+      // Why: Registry guarantees iteration nodes store IterationNodeData.
+      const d = node.data as IterationNodeData
+      if (d.outputVariable) addUse(d.outputVariable, node)
+    } else if (node.type === 'assigner') {
+      // Why: Registry guarantees assigner nodes store AssignerNodeData.
+      const d = node.data as AssignerNodeData
+      for (const item of d.items ?? []) {
+        if (item.targetVariable) addUse(item.targetVariable, node)
+      }
+    } else if (node.type === 'loop') {
+      // Why: Registry guarantees loop nodes store LoopNodeData.
+      const d = node.data as LoopNodeData
+      for (const cond of d.breakConditions ?? []) {
+        if (cond.variable) addUse(cond.variable, node)
+        if (cond.valueMode === 'variable' && cond.value) addUse(cond.value, node)
+      }
+    }
+  }
+  return usage
+}
+
+export function serializeNodesForBackend(
+  nodes: readonly CanvasSerializedNode[]
+): readonly Record<string, unknown>[] {
+  return nodes.map((node) => {
+    let normalizedData: unknown = node.data
+    if (node.type === 'if-else' && typeof node.data === 'object' && node.data !== null) {
+      // Why: Narrow if-else node data to sync valueMode -> rhsMode expected by FastAPI workflow_runner.py.
+      const d = node.data as IfElseNodeData
+      normalizedData = {
+        ...d,
+        cases: (d.cases ?? []).map((c) => ({
+          ...c,
+          conditions: (c.conditions ?? []).map((cond) => ({
+            ...cond,
+            operator: normalizeConditionOperator(cond.operator),
+            rhsMode: cond.valueMode ?? 'constant',
+            valueType: cond.valueMode ?? 'constant'
+          }))
+        }))
+      }
+    } else if (node.type === 'loop' && typeof node.data === 'object' && node.data !== null) {
+      // Why: Narrow loop node data to sync breakConditions valueMode -> rhsMode for backend execution.
+      const d = node.data as LoopNodeData
+      normalizedData = {
+        ...d,
+        breakConditions: (d.breakConditions ?? []).map((cond) => ({
+          ...cond,
+          operator: normalizeConditionOperator(cond.operator),
+          rhsMode: cond.valueMode ?? 'constant',
+          valueType: cond.valueMode ?? 'constant'
+        }))
+      }
+    }
+    return {
+      id: node.id,
+      type: node.type,
+      variant: node.variant ?? 'default',
+      parentId: node.parentId,
+      title: node.title,
+      subtitle: node.subtitle,
+      description: node.description,
+      position: node.position,
+      width: node.width,
+      height: node.height,
+      inputs: node.inputs,
+      outputs: node.outputs,
+      scopedVariables: node.scopedVariables,
+      data: normalizedData
+    }
+  })
+}
+
 export const WORKFLOW_VALIDATION_RULES: readonly WorkflowValidationRule[] = [
   ({ nodes }) => {
     const issues: WorkflowValidationIssue[] = []
     for (const node of nodes) {
       if (node.variant === 'note') continue
-      if (node.type === 'if-else') {
+
+      if (node.type === 'start') {
+        // Why: Registry guarantees start nodes store StartNodeData.
+        const d = node.data as StartNodeData
+        const seen = new Set<string>()
+        for (const field of d.fields ?? []) {
+          const cleanName = field.name.trim()
+          if (!cleanName) {
+            issues.push({
+              id: `wf-start-empty-name-${node.id}-${field.id}`,
+              severity: 'error',
+              nodeId: node.id,
+              nodeTitle: node.title,
+              message: 'Start input field is missing a variable key',
+              hint: 'Assign a unique snake_case key to each Start input field.'
+            })
+          } else if (seen.has(cleanName)) {
+            issues.push({
+              id: `wf-start-dup-${node.id}-${field.id}`,
+              severity: 'error',
+              nodeId: node.id,
+              nodeTitle: node.title,
+              message: `Duplicate Start input key "${cleanName}"`,
+              hint: 'Each Start input field must have a unique variable name.'
+            })
+          } else {
+            seen.add(cleanName)
+          }
+        }
+      } else if (node.type === 'if-else') {
         // Why: Registry guarantees if-else nodes store IfElseNodeData.
         const d = node.data as IfElseNodeData
         const cases = d.cases ?? []
@@ -242,7 +427,7 @@ export const WORKFLOW_VALIDATION_RULES: readonly WorkflowValidationRule[] = [
             severity: 'warning',
             nodeId: node.id,
             nodeTitle: node.title,
-            message: 'No knowledge base dataset selected',
+            message: 'No Beacon knowledge dataset selected',
             hint: 'Enable at least one dataset so retrieval returns grounded context.'
           })
         }
@@ -258,6 +443,82 @@ export const WORKFLOW_VALIDATION_RULES: readonly WorkflowValidationRule[] = [
             message: 'HTTP request URL is required',
             hint: 'Enter an endpoint URL or template expression.'
           })
+        }
+      } else if (node.type === 'iteration') {
+        // Why: Registry guarantees iteration nodes store IterationNodeData.
+        const d = node.data as IterationNodeData
+        const children = nodes.filter((n) => n.parentId === node.id && n.variant !== 'note')
+        if (!d.iteratorVariable || !d.iteratorVariable.trim()) {
+          issues.push({
+            id: `wf-iter-input-${node.id}`,
+            severity: 'error',
+            nodeId: node.id,
+            nodeTitle: node.title,
+            message: 'Iteration container is missing an input list variable',
+            hint: 'Bind an array or list variable in the Iteration node settings.'
+          })
+        }
+        if (children.length === 0) {
+          issues.push({
+            id: `wf-iter-children-${node.id}`,
+            severity: 'warning',
+            nodeId: node.id,
+            nodeTitle: node.title,
+            message: 'Iteration container has no child nodes inside it',
+            hint: 'Click + inside the Iteration frame to add child transformation steps.'
+          })
+        }
+      } else if (node.type === 'loop') {
+        // Why: Registry guarantees loop nodes store LoopNodeData.
+        const d = node.data as LoopNodeData
+        const children = nodes.filter((n) => n.parentId === node.id && n.variant !== 'note')
+        if (children.length === 0) {
+          issues.push({
+            id: `wf-loop-children-${node.id}`,
+            severity: 'warning',
+            nodeId: node.id,
+            nodeTitle: node.title,
+            message: 'Loop container has no child nodes inside it',
+            hint: 'Click + inside the Loop frame to add child steps.'
+          })
+        }
+        if (!d.maxIterations || d.maxIterations < 1) {
+          issues.push({
+            id: `wf-loop-max-${node.id}`,
+            severity: 'error',
+            nodeId: node.id,
+            nodeTitle: node.title,
+            message: 'Loop maxIterations must be at least 1',
+            hint: 'Configure a positive iteration limit to prevent unbounded loops.'
+          })
+        }
+      } else if (node.type === 'parameter-extractor') {
+        // Why: Registry guarantees parameter-extractor nodes store ParameterExtractorNodeData.
+        const d = node.data as ParameterExtractorNodeData
+        if (!d.parameters || d.parameters.length === 0) {
+          issues.push({
+            id: `wf-pe-empty-${node.id}`,
+            severity: 'warning',
+            nodeId: node.id,
+            nodeTitle: node.title,
+            message: 'Parameter Extractor has no extraction fields defined',
+            hint: 'Add at least one structured parameter to extract.'
+          })
+        }
+      } else if (node.type === 'assigner') {
+        // Why: Registry guarantees assigner nodes store AssignerNodeData.
+        const d = node.data as AssignerNodeData
+        for (const item of d.items ?? []) {
+          if (!item.targetVariable.trim()) {
+            issues.push({
+              id: `wf-assign-target-${node.id}-${item.id}`,
+              severity: 'error',
+              nodeId: node.id,
+              nodeTitle: node.title,
+              message: 'Variable Assigner rule is missing a target variable',
+              hint: 'Select a conversation.* or loop.* variable to mutate.'
+            })
+          }
         }
       } else if (node.type === 'end') {
         // Why: Registry guarantees end nodes store EndNodeData.
@@ -291,15 +552,50 @@ export const WORKFLOW_VALIDATION_RULES: readonly WorkflowValidationRule[] = [
   }
 ]
 
+function resolveVar(key: string, vars: Readonly<Record<string, unknown>>): unknown {
+  const clean = key.trim()
+  if (!clean) return undefined
+  if (Object.hasOwn(vars, clean)) return vars[clean]
+  if (clean.includes('.')) {
+    const parts = clean.split('.')
+    for (let splitIdx = parts.length - 1; splitIdx >= 1; splitIdx -= 1) {
+      const prefix = parts.slice(0, splitIdx).join('.')
+      if (Object.hasOwn(vars, prefix)) {
+        let cur: unknown = vars[prefix]
+        for (let i = splitIdx; i < parts.length; i += 1) {
+          const seg = parts[i]
+          if (seg === undefined) return undefined
+          if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+            // Why: Narrow verified non-array object to traverse nested dotted path safely.
+            cur = (cur as Record<string, unknown>)[seg]
+          } else if (Array.isArray(cur) && /^\d+$/.test(seg)) {
+            cur = cur[Number(seg)]
+          } else {
+            return undefined
+          }
+        }
+        return cur
+      }
+    }
+  }
+  return undefined
+}
+
 export function evaluateCondition(
-  actual: unknown,
-  operator: ConditionOperator,
-  expectedRaw: string,
+  cond: IfElseCondition,
   vars: Readonly<Record<string, unknown>>
 ): boolean {
-  const expected = expectedRaw.includes('{{')
-    ? interpolateTemplateVariables(expectedRaw, vars)
-    : expectedRaw
+  const op = normalizeConditionOperator(cond.operator)
+  const actual = resolveVar(cond.variable, vars)
+  const expectedVal =
+    cond.valueMode === 'variable'
+      ? resolveVar(cond.value, vars)
+      : cond.value.includes('{{')
+        ? interpolateTemplateVariables(cond.value, vars)
+        : cond.value
+
+  const actualStr = actual === undefined || actual === null ? '' : String(actual)
+  const expectedStr = expectedVal === undefined || expectedVal === null ? '' : String(expectedVal)
 
   const isEmpty =
     actual === undefined ||
@@ -307,45 +603,77 @@ export function evaluateCondition(
     (typeof actual === 'string' && actual.trim() === '') ||
     (Array.isArray(actual) && actual.length === 0)
 
-  if (operator === 'is_empty') return isEmpty
-  if (operator === 'is_not_empty') return !isEmpty
+  if (op === 'empty') return isEmpty
+  if (op === 'not-empty') return !isEmpty
+  if (op === 'is-true') return actual === true || actualStr.trim().toLowerCase() === 'true'
+  if (op === 'is-false') return actual === false || actualStr.trim().toLowerCase() === 'false'
 
-  const actualStr = actual === undefined || actual === null ? '' : String(actual)
   const actualNum = Number(actual)
-  const expectedNum = Number(expected)
+  const expectedNum = Number(expectedVal)
   const bothNumeric =
     actual !== '' &&
     actual !== null &&
     actual !== undefined &&
-    expected.trim() !== '' &&
+    expectedStr.trim() !== '' &&
     Number.isFinite(actualNum) &&
     Number.isFinite(expectedNum)
 
-  switch (operator) {
-    case 'equals':
+  switch (op) {
+    case 'is':
       return bothNumeric
         ? actualNum === expectedNum
-        : actualStr.toLowerCase() === expected.toLowerCase()
-    case 'not_equals':
+        : actualStr.toLowerCase() === expectedStr.toLowerCase()
+    case 'is-not':
       return bothNumeric
         ? actualNum !== expectedNum
-        : actualStr.toLowerCase() !== expected.toLowerCase()
+        : actualStr.toLowerCase() !== expectedStr.toLowerCase()
     case 'contains':
-      return actualStr.toLowerCase().includes(expected.toLowerCase())
-    case 'not_contains':
-      return !actualStr.toLowerCase().includes(expected.toLowerCase())
-    case 'starts_with':
-      return actualStr.toLowerCase().startsWith(expected.toLowerCase())
-    case 'ends_with':
-      return actualStr.toLowerCase().endsWith(expected.toLowerCase())
+      return Array.isArray(actual)
+        ? actual.map(String).includes(expectedStr)
+        : actualStr.toLowerCase().includes(expectedStr.toLowerCase())
+    case 'not-contains':
+      return Array.isArray(actual)
+        ? !actual.map(String).includes(expectedStr)
+        : !actualStr.toLowerCase().includes(expectedStr.toLowerCase())
+    case 'starts-with':
+      return actualStr.toLowerCase().startsWith(expectedStr.toLowerCase())
+    case 'ends-with':
+      return actualStr.toLowerCase().endsWith(expectedStr.toLowerCase())
+    case 'in': {
+      const list = Array.isArray(expectedVal)
+        ? expectedVal.map(String)
+        : expectedStr
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+      return list.includes(actualStr)
+    }
+    case 'not-in': {
+      const list = Array.isArray(expectedVal)
+        ? expectedVal.map(String)
+        : expectedStr
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+      return !list.includes(actualStr)
+    }
+    case 'regex':
+      try {
+        return new RegExp(expectedStr).test(actualStr)
+      } catch {
+        // Why: Invalid user regex evaluates safely to false instead of crashing execution.
+        return false
+      }
     case 'gt':
-      return bothNumeric ? actualNum > expectedNum : actualStr > expected
+      return bothNumeric ? actualNum > expectedNum : actualStr > expectedStr
     case 'gte':
-      return bothNumeric ? actualNum >= expectedNum : actualStr >= expected
+      return bothNumeric ? actualNum >= expectedNum : actualStr >= expectedStr
     case 'lt':
-      return bothNumeric ? actualNum < expectedNum : actualStr < expected
+      return bothNumeric ? actualNum < expectedNum : actualStr < expectedStr
     case 'lte':
-      return bothNumeric ? actualNum <= expectedNum : actualStr <= expected
+      return bothNumeric ? actualNum <= expectedNum : actualStr <= expectedStr
+    default:
+      return false
   }
 }
 
@@ -355,467 +683,657 @@ function evaluateIfElseCase(
 ): boolean {
   const conds = caseItem.conditions ?? []
   if (conds.length === 0) return false
-  if (caseItem.logicalOperator === 'or') {
-    return conds.some((c) => evaluateCondition(vars[c.variable], c.operator, c.value, vars))
-  }
-  return conds.every((c) => evaluateCondition(vars[c.variable], c.operator, c.value, vars))
+  return caseItem.logicalOperator === 'or'
+    ? conds.some((c) => evaluateCondition(c, vars))
+    : conds.every((c) => evaluateCondition(c, vars))
 }
 
-export function executeWorkflowNode(
-  node: CanvasNode,
-  vars: Readonly<Record<string, unknown>>,
-  formInputs?: Readonly<Record<string, unknown>>
-): NodeExecutionResult {
-  switch (node.type) {
-    case 'start': {
-      // Why: Registry guarantees start nodes hold StartNodeData.
-      const data = node.data as StartNodeData
-      const outputs: Record<string, unknown> = {}
-      const patch: Record<string, unknown> = {}
-      for (const field of data.fields ?? []) {
-        const val =
-          formInputs && Object.hasOwn(formInputs, field.name)
-            ? formInputs[field.name]
-            : Object.hasOwn(vars, `${node.id}.${field.name}`)
-              ? vars[`${node.id}.${field.name}`]
-              : (field.defaultValue ?? '')
-        outputs[field.name] = val
-        patch[`${node.id}.${field.name}`] = val
-      }
-      return {
-        status: 'success',
-        durationMs: 14,
-        inputs: outputs,
-        outputs,
-        variablePatch: patch
-      }
+function coerceIterable(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw
+  if (typeof raw === 'string') {
+    const clean = raw.trim()
+    if (!clean) return []
+    try {
+      const parsed: unknown = JSON.parse(clean)
+      if (Array.isArray(parsed)) return parsed
+    } catch {
+      // Why: Fall back to newline or comma-delimited parsing for plain-text batch inputs.
     }
-
-    case 'knowledge': {
-      // Why: Registry guarantees knowledge nodes hold KnowledgeNodeData.
-      const data = node.data as KnowledgeNodeData
-      const query = String(vars[data.queryVariable] ?? vars['node-start.user_query'] ?? '')
-      const simulateLow = Boolean(
-        vars['node-start.simulate_low_confidence'] ?? formInputs?.simulate_low_confidence
-      )
-      const existingConfidence = vars[`${node.id}.confidence`]
-      const confidence =
-        typeof existingConfidence === 'number' && Number.isFinite(existingConfidence)
-          ? existingConfidence
-          : simulateLow
-            ? 0.64
-            : 0.94
-      const primaryDataset = data.datasets[0] ?? 'kumi-architecture-docs'
-      const chunks = [
-        {
-          dataset: primaryDataset,
-          doc: 'docs/architecture/styling-and-theming.md',
-          score: confidence,
-          excerpt: `Matched "${query.slice(0, 60)}" across ${primaryDataset} (Top-${data.topK}).`
-        },
-        {
-          dataset: data.datasets[1] ?? primaryDataset,
-          doc: 'src/adapters/Portal.tsx',
-          score: Number(Math.max(0.45, confidence - 0.05).toFixed(2)),
-          excerpt:
-            'Deferred portal target mounting prevents light/dark scope flash on initial frame.'
-        }
-      ]
-      return {
-        status: 'success',
-        durationMs: 118,
-        inputs: { query, datasets: data.datasets, topK: data.topK, rerank: data.rerankEnabled },
-        processData: { threshold: data.scoreThreshold, matchedCount: chunks.length },
-        outputs: {
-          result: chunks,
-          confidence,
-          top_source: chunks[0]?.doc ?? primaryDataset
-        },
-        variablePatch: {
-          [`${node.id}.result`]: chunks,
-          [`${node.id}.confidence`]: confidence,
-          [`${node.id}.top_source`]: chunks[0]?.doc ?? primaryDataset
-        }
-      }
-    }
-
-    case 'classifier': {
-      // Why: Registry guarantees classifier nodes hold ClassifierNodeData.
-      const data = node.data as ClassifierNodeData
-      const query = String(vars[data.queryVariable] ?? '').toLowerCase()
-      const classes = data.classes ?? []
-      let matched = classes[0]
-      for (const cls of classes) {
-        const keywords = cls.name
-          .toLowerCase()
-          .split(/[^a-z0-9]+/)
-          .filter((w) => w.length >= 3)
-        if (keywords.some((kw) => query.includes(kw))) {
-          matched = cls
-          break
-        }
-      }
-      const classId = matched?.id ?? 'cls-default'
-      const className = matched?.name ?? 'Default'
-      return {
-        status: 'success',
-        durationMs: 92,
-        tokens: 64,
-        inputs: { query, model: data.model, classes: classes.map((c) => c.name) },
-        outputs: { class_name: className, class_id: classId },
-        branchPort: classId,
-        variablePatch: {
-          [`${node.id}.class_name`]: className,
-          [`${node.id}.class_id`]: classId
-        }
-      }
-    }
-
-    case 'if-else': {
-      // Why: Registry guarantees if-else nodes hold IfElseNodeData.
-      const data = node.data as IfElseNodeData
-      let matchedCaseId = 'else'
-      let matchedLabel = 'ELSE'
-      const evaluations: Array<{ readonly case: string; readonly passed: boolean }> = []
-      for (let idx = 0; idx < (data.cases ?? []).length; idx += 1) {
-        const caseItem = data.cases[idx]
-        if (!caseItem) continue
-        const label = idx === 0 ? 'IF' : `ELIF ${idx}`
-        const passed = evaluateIfElseCase(caseItem, vars)
-        evaluations.push({ case: label, passed })
-        if (passed && matchedCaseId === 'else') {
-          matchedCaseId = caseItem.id
-          matchedLabel = label
-        }
-      }
-      return {
-        status: 'success',
-        durationMs: 24,
-        inputs: { evaluatedCases: data.cases.length },
-        processData: { evaluations, selectedBranch: matchedLabel },
-        outputs: { matched_case: matchedLabel },
-        branchPort: matchedCaseId,
-        variablePatch: {
-          [`${node.id}.matched_case`]: matchedLabel
-        }
-      }
-    }
-
-    case 'llm': {
-      // Why: Registry guarantees llm nodes hold LlmNodeData.
-      const data = node.data as LlmNodeData
-      const renderedMessages = (data.messages ?? []).map((msg) => ({
-        role: msg.role,
-        content: interpolateTemplateVariables(msg.text, vars)
-      }))
-      const userText =
-        renderedMessages.find((m) => m.role === 'user')?.content ??
-        renderedMessages[0]?.content ??
-        ''
-      const shouldFail =
-        data.errorStrategy !== 'none' && userText.toLowerCase().includes('simulate_error')
-      if (shouldFail) {
-        if (data.errorStrategy === 'default-value') {
-          const fallback = data.defaultOutputText || 'Default fallback response.'
-          return {
-            status: 'success',
-            durationMs: 140,
-            inputs: { model: data.model, temperature: data.temperature },
-            processData: { renderedMessages, handledBy: 'default-value' },
-            outputs: { text: fallback, usage: { prompt_tokens: 42, completion_tokens: 12 } },
-            variablePatch: {
-              [`${node.id}.text`]: fallback,
-              [`${node.id}.usage`]: { prompt_tokens: 42, completion_tokens: 12 }
-            }
-          }
-        }
-        return {
-          status: 'error',
-          durationMs: 120,
-          inputs: { model: data.model, temperature: data.temperature },
-          processData: { renderedMessages, handledBy: 'fail-branch' },
-          outputs: { error: 'Simulated LLM timeout routed to FAIL branch.' },
-          branchPort: 'fail-branch',
-          error: 'Simulated LLM timeout routed to FAIL branch.',
-          variablePatch: {}
-        }
-      }
-
-      const contextPreview = data.contextVariable ? vars[data.contextVariable] : undefined
-      const text =
-        `[${data.model}] ${userText ? `Response for "${userText.slice(0, 72)}": ` : ''}` +
-        (contextPreview
-          ? 'Grounded using retrieved Kumi architecture context — nested KumiProvider overrides isolate portal hosts so light/dark tokens stay consistent.'
-          : 'Synthesized structured response with zero unresolved template variables.')
-      const usage = { prompt_tokens: 128, completion_tokens: 86, total_tokens: 214 }
-      return {
-        status: 'success',
-        durationMs: 342,
-        tokens: usage.total_tokens,
-        inputs: {
-          model: data.model,
-          temperature: data.temperature,
-          topP: data.topP,
-          maxTokens: data.maxTokens
-        },
-        processData: { messages: renderedMessages },
-        outputs: { text, usage },
-        variablePatch: {
-          [`${node.id}.text`]: text,
-          [`${node.id}.usage`]: usage
-        }
-      }
-    }
-
-    case 'code': {
-      // Why: Registry guarantees code nodes hold CodeNodeData.
-      const data = node.data as CodeNodeData
-      const boundInputs: Record<string, unknown> = {}
-      for (const inp of data.inputs ?? []) {
-        boundInputs[inp.name] = vars[inp.variable]
-      }
-      const firstInputStr = String(Object.values(boundInputs)[0] ?? '')
-      const outputs: Record<string, unknown> = {}
-      const patch: Record<string, unknown> = {}
-      for (const out of data.outputs ?? []) {
-        const val =
-          out.type === 'number'
-            ? Math.max(1, firstInputStr.trim().split(/\s+/).filter(Boolean).length)
-            : out.type === 'boolean'
-              ? firstInputStr.length > 0
-              : out.type === 'array'
-                ? firstInputStr.trim().split(/\s+/).filter(Boolean).slice(0, 6)
-                : out.type === 'object'
-                  ? { runtime: data.language, inputKeys: Object.keys(boundInputs), ok: true }
-                  : `[${data.language}] Transformed: ${firstInputStr.slice(0, 88)}`
-        outputs[out.name] = val
-        patch[`${node.id}.${out.name}`] = val
-      }
-      return {
-        status: 'success',
-        durationMs: 38,
-        inputs: boundInputs,
-        processData: { language: data.language, code: data.code },
-        outputs,
-        variablePatch: patch
-      }
-    }
-
-    case 'template': {
-      // Why: Registry guarantees template nodes hold TemplateNodeData.
-      const data = node.data as TemplateNodeData
-      const localVars: Record<string, unknown> = { ...vars }
-      const boundInputs: Record<string, unknown> = {}
-      for (const inp of data.inputs ?? []) {
-        localVars[inp.name] = vars[inp.variable]
-        boundInputs[inp.name] = vars[inp.variable]
-      }
-      const output = interpolateTemplateVariables(data.template, localVars)
-      return {
-        status: 'success',
-        durationMs: 18,
-        inputs: boundInputs,
-        outputs: { output },
-        variablePatch: { [`${node.id}.output`]: output }
-      }
-    }
-
-    case 'aggregator': {
-      // Why: Registry guarantees aggregator nodes hold AggregatorNodeData.
-      const data = node.data as AggregatorNodeData
-      let chosenValue: unknown = null
-      let chosenKey = ''
-      for (const varKey of data.variables ?? []) {
-        const val = vars[varKey]
-        if (val !== undefined && val !== null && val !== '') {
-          chosenValue = val
-          chosenKey = varKey
-          break
-        }
-      }
-      return {
-        status: 'success',
-        durationMs: 12,
-        inputs: { candidates: data.variables },
-        processData: { selectedSource: chosenKey || '(none)' },
-        outputs: { output: chosenValue },
-        variablePatch: { [`${node.id}.output`]: chosenValue }
-      }
-    }
-
-    case 'http': {
-      // Why: Registry guarantees http nodes hold HttpNodeData.
-      const data = node.data as HttpNodeData
-      const resolvedUrl = interpolateTemplateVariables(data.url, vars)
-      const resolvedBody = interpolateTemplateVariables(data.body, vars)
-      const resolvedHeaders: Record<string, string> = {}
-      for (const h of data.headers ?? []) {
-        if (h.key.trim()) {
-          resolvedHeaders[h.key.trim()] = interpolateTemplateVariables(h.value, vars)
-        }
-      }
-      if (data.errorStrategy !== 'none' && resolvedUrl.includes('fail')) {
-        if (data.errorStrategy === 'default-value') {
-          const fallbackBody = JSON.stringify({
-            fallback: true,
-            status: 'degraded',
-            url: resolvedUrl
-          })
-          return {
-            status: 'success',
-            durationMs: 140,
-            inputs: { method: data.method, url: resolvedUrl, headers: resolvedHeaders },
-            processData: { handledBy: 'default-value' },
-            outputs: {
-              body: fallbackBody,
-              status_code: 200,
-              headers: { 'content-type': 'application/json', 'x-kumi-fallback': '1' }
-            },
-            variablePatch: {
-              [`${node.id}.body`]: fallbackBody,
-              [`${node.id}.status_code`]: 200,
-              [`${node.id}.headers`]: { 'content-type': 'application/json', 'x-kumi-fallback': '1' }
-            }
-          }
-        }
-        return {
-          status: 'error',
-          durationMs: 180,
-          inputs: { method: data.method, url: resolvedUrl, headers: resolvedHeaders },
-          outputs: { status_code: 503, body: 'Upstream service unavailable' },
-          branchPort: 'fail-branch',
-          error: 'HTTP 503 routed to FAIL branch',
-          variablePatch: {}
-        }
-      }
-      const channel = String(vars['env.escalation_channel'] ?? '#support-tier2')
-      const body = `Escalated to ${channel} via ${data.method} ${resolvedUrl} · Ticket TKT-2048`
-      return {
-        status: 'success',
-        durationMs: 174,
-        inputs: {
-          method: data.method,
-          url: resolvedUrl,
-          authType: data.authType,
-          headers: resolvedHeaders
-        },
-        processData: { requestBody: resolvedBody },
-        outputs: {
-          body,
-          status_code: 201,
-          headers: { 'content-type': 'application/json', 'x-request-id': 'req_kumi_91a' }
-        },
-        variablePatch: {
-          [`${node.id}.body`]: body,
-          [`${node.id}.status_code`]: 201,
-          [`${node.id}.headers`]: { 'content-type': 'application/json' }
-        }
-      }
-    }
-
-    case 'end': {
-      // Why: Registry guarantees end nodes hold EndNodeData.
-      const data = node.data as EndNodeData
-      const outputs: Record<string, unknown> = {}
-      const patch: Record<string, unknown> = {}
-      for (const out of data.outputs ?? []) {
-        const val = vars[out.variable]
-        outputs[out.name] = val
-        patch[`${node.id}.${out.name}`] = val
-      }
-      return {
-        status: 'success',
-        durationMs: 10,
-        inputs: { bindings: data.outputs },
-        outputs,
-        variablePatch: patch
-      }
-    }
-
-    default:
-      return {
-        status: 'success',
-        durationMs: 15,
-        inputs: {},
-        outputs: {},
-        variablePatch: {}
-      }
+    return clean.includes('\n')
+      ? clean
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : clean
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
   }
+  return raw === undefined || raw === null ? [] : [raw]
 }
 
-export function buildWorkflowExecutionPlan(
+function topologicalOrder(
   nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  initialVars: Readonly<Record<string, unknown>>,
-  overriddenKeys: ReadonlySet<string>,
-  formInputs: Readonly<Record<string, unknown>>
-): {
-  readonly steps: readonly PlannedExecutionStep[]
-  readonly skippedNodeIds: readonly string[]
-  readonly takenEdgeIds: ReadonlySet<string>
-  readonly skippedEdgeIds: readonly string[]
-} {
-  const executableNodes = nodes.filter((n) => n.variant !== 'note')
-  const nodeMap = new Map(executableNodes.map((n) => [n.id, n]))
-  const workingVars: Record<string, unknown> = { ...initialVars }
-
-  // Clear previous non-overridden node runtime outputs so branch aggregators only see values produced in THIS run.
-  for (const node of executableNodes) {
-    const prefix = `${node.id}.`
-    for (const key of Object.keys(workingVars)) {
-      if (key.startsWith(prefix) && !overriddenKeys.has(key)) {
-        delete workingVars[key]
-      }
+  edges: readonly CanvasEdge[]
+): readonly CanvasNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const inDegree = new Map<string, number>()
+  const adj = new Map<string, string[]>()
+  for (const n of nodes) {
+    inDegree.set(n.id, 0)
+    adj.set(n.id, [])
+  }
+  for (const e of edges) {
+    if (byId.has(e.source) && byId.has(e.target)) {
+      adj.get(e.source)?.push(e.target)
+      inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1)
     }
   }
-
-  const entries = executableNodes.filter((n) => n.type === 'start')
-  const startNodes =
-    entries.length > 0
-      ? entries
-      : executableNodes.filter((n) => !edges.some((e) => e.target === n.id))
-
-  const queue: Array<{ readonly nodeId: string; readonly edgeId?: string }> = startNodes.map(
-    (n) => ({ nodeId: n.id })
-  )
-  const visited = new Set<string>()
-  const takenEdgeIds = new Set<string>()
-  const steps: PlannedExecutionStep[] = []
-
+  const queue = Array.from(inDegree.entries())
+    .filter(([, deg]) => deg === 0)
+    .map(([id]) => id)
+  const ordered: CanvasNode[] = []
+  const seen = new Set<string>()
   while (queue.length > 0) {
-    const next = queue.shift()
-    if (!next || visited.has(next.nodeId)) continue
-    const node = nodeMap.get(next.nodeId)
-    if (!node) continue
-    visited.add(node.id)
-    if (next.edgeId) takenEdgeIds.add(next.edgeId)
-
-    const result = executeWorkflowNode(node, workingVars, formInputs)
-    for (const [k, v] of Object.entries(result.variablePatch)) {
-      if (!overriddenKeys.has(k)) {
-        workingVars[k] = v
-      }
+    const id = queue.shift()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const node = byId.get(id)
+    if (node) ordered.push(node)
+    for (const next of adj.get(id) ?? []) {
+      const nextDeg = (inDegree.get(next) ?? 1) - 1
+      inDegree.set(next, nextDeg)
+      if (nextDeg <= 0) queue.push(next)
     }
-    steps.push({ node, incomingEdgeId: next.edgeId, result })
+  }
+  for (const n of nodes) {
+    if (!seen.has(n.id)) ordered.push(n)
+  }
+  return ordered
+}
 
-    const outgoing = edges.filter((e) => e.source === node.id)
-    let edgesToFollow: readonly CanvasEdge[]
-    if (result.branchPort) {
-      edgesToFollow = outgoing.filter((e) => e.sourcePort === result.branchPort)
-    } else if (result.status === 'error') {
-      edgesToFollow = outgoing.filter((e) => e.sourcePort === 'fail-branch')
+function collectReachable(startId: string, edges: readonly CanvasEdge[]): ReadonlySet<string> {
+  const adj = new Map<string, string[]>()
+  for (const e of edges) {
+    const list = adj.get(e.source) ?? []
+    list.push(e.target)
+    adj.set(e.source, list)
+  }
+  const visited = new Set<string>()
+  const stack = [startId]
+  while (stack.length > 0) {
+    const cur = stack.pop()
+    if (!cur || visited.has(cur)) continue
+    visited.add(cur)
+    for (const next of adj.get(cur) ?? []) stack.push(next)
+  }
+  return visited
+}
+
+export interface LocalFallbackExecutionResult {
+  readonly run: WorkflowRunRecord
+  readonly runtimeValues: Readonly<Record<string, unknown>>
+  readonly nodeStatuses: Readonly<Record<string, WorkflowRunStep['status']>>
+  readonly nodeDurations: Readonly<Record<string, number>>
+  readonly edgeStatuses: Readonly<Record<string, 'success' | 'error' | 'skipped'>>
+}
+
+/** Static-host fallback execution used ONLY when FastAPI `/api/workflows/run-stream` is unreachable. */
+export function executeWorkflowLocally(options: {
+  readonly nodes: readonly CanvasNode[]
+  readonly edges: readonly CanvasEdge[]
+  readonly envVars: readonly WorkflowEnvVariable[]
+  readonly convVars: readonly WorkflowEnvVariable[]
+  readonly inputs: Readonly<Record<string, unknown>>
+  readonly overriddenRuntimeValues: Readonly<Record<string, unknown>>
+  readonly targetNodeId?: string
+  readonly startFromNodeId?: string
+}): LocalFallbackExecutionResult {
+  const startedAt = new Date().toISOString()
+  const runId = `run-local-${Date.now()}`
+  const mode = options.targetNodeId ? 'single-step' : 'workflow'
+  const runtime: Record<string, unknown> = {
+    'sys.workflow_run_id': runId,
+    'sys.app_env': 'static-fallback',
+    'sys.timestamp': startedAt
+  }
+  for (const env of options.envVars) runtime[`env.${env.name}`] = env.value
+  for (const conv of options.convVars) runtime[`conversation.${conv.name}`] = conv.value
+  for (const [k, v] of Object.entries(options.inputs)) runtime[k] = v
+  for (const [k, v] of Object.entries(options.overriddenRuntimeValues)) runtime[k] = v
+
+  const executable = options.nodes.filter((n) => n.variant !== 'note')
+  const childrenByParent = new Map<string, CanvasNode[]>()
+  const topNodes: CanvasNode[] = []
+  for (const n of executable) {
+    if (n.parentId) {
+      const list = childrenByParent.get(n.parentId) ?? []
+      list.push(n)
+      childrenByParent.set(n.parentId, list)
     } else {
-      edgesToFollow = outgoing.filter((e) => e.sourcePort !== 'fail-branch')
+      topNodes.push(n)
     }
+  }
 
-    for (const edge of edgesToFollow) {
-      if (!visited.has(edge.target)) {
-        queue.push({ nodeId: edge.target, edgeId: edge.id })
+  const steps: WorkflowRunStep[] = []
+  const nodeStatuses: Record<string, WorkflowRunStep['status']> = {}
+  const nodeDurations: Record<string, number> = {}
+  const edgeStatuses: Record<string, 'success' | 'error' | 'skipped'> = {}
+  let cursorMs = 0
+  let totalTokens = 0
+  let finalOutputs: Record<string, unknown> = {}
+  let runError: string | undefined
+
+  const executeList = (
+    list: readonly CanvasNode[],
+    parentStepId?: string,
+    iterationIndex?: number,
+    checkActivation = true
+  ): void => {
+    const activePorts = new Map<string, ReadonlySet<string>>()
+    const scopeIds = new Set(list.map((n) => n.id))
+
+    for (const node of list) {
+      const stepId =
+        parentStepId !== undefined && iterationIndex !== undefined
+          ? `${parentStepId}--iter-${iterationIndex}--${node.id}`
+          : `step-${node.id}`
+      const incoming = options.edges.filter((e) => e.target === node.id && scopeIds.has(e.source))
+
+      if (checkActivation && incoming.length > 0) {
+        const activated = incoming.some((e) => {
+          const ports = activePorts.get(e.source)
+          return !ports || ports.has(e.sourcePort || 'out')
+        })
+        if (!activated) {
+          for (const e of incoming) edgeStatuses[e.id] = 'skipped'
+          nodeStatuses[node.id] = 'skipped'
+          activePorts.set(node.id, new Set())
+          steps.push({
+            id: stepId,
+            nodeId: node.id,
+            title: node.title,
+            nodeType: node.type,
+            icon: node.icon,
+            status: 'skipped',
+            startOffsetMs: cursorMs,
+            durationMs: 0,
+            inputs: {},
+            processData: { skipped: true, reason: 'Upstream branch not activated' },
+            outputs: {},
+            parentStepId
+          })
+          continue
+        }
+      }
+
+      const startOffsetMs = cursorMs
+      let durationMs = 24
+      let stepTokens: number | undefined
+      let stepInputs: Record<string, unknown> = {}
+      let processData: Record<string, unknown> = { engine: 'static-fallback' }
+      let outputs: Record<string, unknown> = {}
+      let chosenPorts: ReadonlySet<string> = new Set(['out'])
+      let stepError: string | undefined
+
+      switch (node.type) {
+        case 'start': {
+          // Why: Registry guarantees start nodes store StartNodeData.
+          const d = node.data as StartNodeData
+          durationMs = 12
+          for (const field of d.fields ?? []) {
+            const fullKey = `${node.id}.${field.name}`
+            const val = Object.hasOwn(options.overriddenRuntimeValues, fullKey)
+              ? options.overriddenRuntimeValues[fullKey]
+              : Object.hasOwn(options.inputs, field.name)
+                ? options.inputs[field.name]
+                : (field.defaultValue ?? '')
+            stepInputs[field.name] = val
+            outputs[field.name] = val
+            runtime[fullKey] = val
+          }
+          break
+        }
+        case 'knowledge': {
+          // Why: Registry guarantees knowledge nodes store KnowledgeNodeData.
+          const d = node.data as KnowledgeNodeData
+          durationMs = 85
+          const query = String(
+            resolveVar(d.queryVariable, runtime) ?? options.inputs.user_query ?? ''
+          )
+          const existingConf = runtime[`${node.id}.confidence`]
+          const confidence = typeof existingConf === 'number' ? existingConf : 0.86
+          const ds = d.datasets[0] ?? 'engineering'
+          const chunks = [
+            {
+              id: `beacon-${ds}#1`,
+              title: 'Beacon Metering & Billing Handbook',
+              category: ds,
+              score: confidence,
+              excerpt: `Matched "${query.slice(0, 80)}" in Beacon ${ds} workspace docs (Top-${d.topK}).`,
+              citation: `Beacon Wiki (${ds})`
+            }
+          ]
+          stepInputs = {
+            query,
+            datasets: d.datasets,
+            topK: d.topK,
+            mode: d.retrievalMode ?? 'hybrid'
+          }
+          outputs = {
+            result: chunks.map((c) => `[${c.citation}] ${c.excerpt}`).join('\n'),
+            chunks,
+            citations: chunks.map((c) => ({
+              title: c.title,
+              citation: c.citation,
+              score: c.score
+            })),
+            confidence,
+            top_source: chunks[0]?.citation ?? ds,
+            count: chunks.length
+          }
+          break
+        }
+        case 'if-else': {
+          // Why: Registry guarantees if-else nodes store IfElseNodeData.
+          const d = node.data as IfElseNodeData
+          durationMs = 16
+          let matchedPort = 'else'
+          for (const branch of d.cases ?? []) {
+            if (evaluateIfElseCase(branch, runtime) && matchedPort === 'else') {
+              matchedPort = branch.id
+            }
+          }
+          chosenPorts = new Set([matchedPort])
+          outputs = { matched_case: matchedPort, matched: matchedPort !== 'else' }
+          processData = { selectedBranch: matchedPort }
+          break
+        }
+        case 'classifier': {
+          // Why: Registry guarantees classifier nodes store ClassifierNodeData.
+          const d = node.data as ClassifierNodeData
+          durationMs = 68
+          const query = String(resolveVar(d.queryVariable, runtime) ?? '').toLowerCase()
+          const picked =
+            (d.classes ?? []).find((cls) =>
+              `${cls.name} ${cls.description ?? ''}`
+                .toLowerCase()
+                .split(/[^a-z0-9]+/)
+                .some((w) => w.length > 2 && query.includes(w))
+            ) ?? d.classes[0]
+          const pickedId = picked?.id ?? 'cls-1'
+          chosenPorts = new Set([pickedId])
+          outputs = { class_id: pickedId, class_name: picked?.name ?? 'General', confidence: 0.84 }
+          stepInputs = { query, model: d.model }
+          break
+        }
+        case 'parameter-extractor': {
+          // Why: Registry guarantees parameter-extractor nodes store ParameterExtractorNodeData.
+          const d = node.data as ParameterExtractorNodeData
+          durationMs = 74
+          const text = String(resolveVar(d.queryVariable, runtime) ?? '')
+          stepInputs = { text: text.slice(0, 300) }
+          const extracted: Record<string, unknown> = {}
+          for (const p of d.parameters ?? []) {
+            if (p.options && p.options.length > 0) {
+              const hit = p.options.find((opt) => text.toLowerCase().includes(opt.toLowerCase()))
+              extracted[p.name] = hit ?? p.options[0]
+            } else if (p.name.toLowerCase().includes('email')) {
+              const m = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)
+              extracted[p.name] = m ? m[0] : ''
+            } else if (p.type === 'number') {
+              const m = text.match(/\d+(?:\.\d+)?/)
+              extracted[p.name] = m ? Number(m[0]) : 0
+            } else {
+              extracted[p.name] = text.slice(0, 60)
+            }
+          }
+          outputs = { ...extracted, __is_success: 1, __reason: '' }
+          break
+        }
+        case 'llm': {
+          // Why: Registry guarantees llm nodes store LlmNodeData.
+          const d = node.data as LlmNodeData
+          durationMs = 190
+          stepTokens = 186
+          totalTokens += stepTokens
+          const rendered = (d.messages ?? []).map((m) => ({
+            role: m.role,
+            text: interpolateTemplateVariables(m.text, runtime)
+          }))
+          const userMsg = rendered.find((m) => m.role === 'user')?.text ?? ''
+          stepInputs = { model: d.model, messages: rendered }
+          outputs = {
+            text: `[${d.model} · offline fallback] Beacon response prepared for "${userMsg.slice(0, 96)}". Connect FastAPI backend for live provider generation.`,
+            usage: { promptTokens: 112, completionTokens: 74, totalTokens: 186 },
+            model: d.model
+          }
+          break
+        }
+        case 'code': {
+          // Why: Registry guarantees code nodes store CodeNodeData.
+          const d = node.data as CodeNodeData
+          durationMs = 34
+          for (const inp of d.inputs ?? []) {
+            stepInputs[inp.name] = resolveVar(inp.variable, runtime)
+          }
+          const rawFirst = String(Object.values(stepInputs)[0] ?? '')
+          for (const out of d.outputs ?? []) {
+            outputs[out.name] =
+              out.type === 'number'
+                ? Math.max(1, rawFirst.length)
+                : out.type === 'boolean'
+                  ? true
+                  : out.type === 'array'
+                    ? [rawFirst]
+                    : out.type === 'object'
+                      ? { ok: true, language: d.language }
+                      : rawFirst || `${d.language}:${out.name}`
+          }
+          processData = { language: d.language, engine: 'static-fallback' }
+          break
+        }
+        case 'template': {
+          // Why: Registry guarantees template nodes store TemplateNodeData.
+          const d = node.data as TemplateNodeData
+          durationMs = 14
+          const localMap: Record<string, unknown> = { ...runtime }
+          for (const inp of d.inputs ?? []) {
+            const val = resolveVar(inp.variable, runtime)
+            localMap[inp.name] = val
+            stepInputs[inp.name] = val
+          }
+          outputs = { output: interpolateTemplateVariables(d.template, localMap) }
+          break
+        }
+        case 'assigner': {
+          // Why: Registry guarantees assigner nodes store AssignerNodeData.
+          const d = node.data as AssignerNodeData
+          durationMs = 12
+          const assigned: Record<string, unknown> = {}
+          for (const item of d.items ?? []) {
+            const key = item.targetVariable.trim()
+            if (!key) continue
+            const rhs =
+              item.valueMode === 'variable'
+                ? resolveVar(item.valueVariable, runtime)
+                : interpolateTemplateVariables(item.value, runtime)
+            const before = runtime[key]
+            let after: unknown = rhs
+            if (item.operation === 'clear') {
+              after = Array.isArray(before) ? [] : ''
+            } else if (item.operation === 'append') {
+              after = Array.isArray(before) ? [...before, rhs] : [rhs]
+            } else if (item.operation === 'add') {
+              after = Number(before ?? 0) + Number(rhs ?? 0)
+            }
+            runtime[key] = after
+            assigned[key] = after
+          }
+          outputs = { assigned }
+          break
+        }
+        case 'aggregator': {
+          // Why: Registry guarantees aggregator nodes store AggregatorNodeData.
+          const d = node.data as AggregatorNodeData
+          durationMs = 12
+          const vals = (d.variables ?? [])
+            .map((k) => resolveVar(k, runtime))
+            .filter((v) => v !== undefined && v !== null && v !== '')
+          outputs = {
+            output:
+              d.mode === 'merge-list'
+                ? vals
+                : d.mode === 'concat'
+                  ? vals.map(String).join('\n')
+                  : (vals[0] ?? '')
+          }
+          break
+        }
+        case 'http': {
+          // Why: Registry guarantees http nodes store HttpNodeData.
+          const d = node.data as HttpNodeData
+          durationMs = 95
+          const url = interpolateTemplateVariables(d.url, runtime)
+          stepInputs = { method: d.method, url }
+          if (d.errorStrategy === 'default-value') {
+            outputs = {
+              status_code: 0,
+              body: interpolateTemplateVariables(d.defaultOutputText ?? '{}', runtime),
+              headers: {}
+            }
+          } else if (d.errorStrategy === 'fail-branch') {
+            stepError = 'Backend unreachable in static mode; routed to FAIL branch.'
+            chosenPorts = new Set(['fail-branch'])
+            outputs = { status_code: 0, body: '', error: stepError }
+          } else {
+            stepError = 'HTTP execution requires the FastAPI backend server.'
+            chosenPorts = new Set()
+            outputs = { status_code: 0, error: stepError }
+          }
+          break
+        }
+        case 'answer': {
+          // Why: Registry guarantees answer nodes store AnswerNodeData.
+          const d = node.data as AnswerNodeData
+          durationMs = 16
+          const rendered = interpolateTemplateVariables(d.answer, runtime)
+          outputs = { answer: rendered, text: rendered }
+          finalOutputs.answer = rendered
+          break
+        }
+        case 'end': {
+          // Why: Registry guarantees end nodes store EndNodeData.
+          const d = node.data as EndNodeData
+          durationMs = 10
+          for (const out of d.outputs ?? []) {
+            outputs[out.name] = resolveVar(out.variable, runtime)
+          }
+          finalOutputs = { ...outputs }
+          break
+        }
+        case 'iteration': {
+          // Why: Registry guarantees iteration nodes store IterationNodeData.
+          const d = node.data as IterationNodeData
+          const items = coerceIterable(resolveVar(d.iteratorVariable, runtime)).slice(0, 20)
+          const childNodes = topologicalOrder(childrenByParent.get(node.id) ?? [], options.edges)
+          const placeholderIdx = steps.length
+          steps.push({
+            id: stepId,
+            nodeId: node.id,
+            title: node.title,
+            nodeType: node.type,
+            icon: node.icon,
+            status: 'running',
+            startOffsetMs,
+            durationMs: 0,
+            parentStepId
+          })
+          const collected: unknown[] = []
+          for (let i = 0; i < items.length; i += 1) {
+            runtime[`${node.id}.item`] = items[i]
+            runtime[`${node.id}.index`] = i
+            runtime.item = items[i]
+            runtime.index = i
+            executeList(childNodes, stepId, i, true)
+            collected.push(d.outputVariable ? resolveVar(d.outputVariable, runtime) : items[i])
+          }
+          outputs = { output: collected, results: collected, count: collected.length }
+          durationMs = Math.max(12, cursorMs - startOffsetMs)
+          for (const [k, v] of Object.entries(outputs)) runtime[`${node.id}.${k}`] = v
+          activePorts.set(node.id, chosenPorts)
+          nodeStatuses[node.id] = 'success'
+          nodeDurations[node.id] = durationMs
+          for (const e of incoming) edgeStatuses[e.id] = 'success'
+          steps[placeholderIdx] = {
+            id: stepId,
+            nodeId: node.id,
+            title: node.title,
+            nodeType: node.type,
+            icon: node.icon,
+            status: 'success',
+            startOffsetMs,
+            durationMs,
+            inputs: { iteratorVariable: d.iteratorVariable, itemCount: items.length },
+            processData: { completedItems: collected.length, childNodeCount: childNodes.length },
+            outputs,
+            parentStepId
+          }
+          continue
+        }
+        case 'loop': {
+          // Why: Registry guarantees loop nodes store LoopNodeData.
+          const d = node.data as LoopNodeData
+          const maxIters = Math.max(1, Math.min(20, d.maxIterations || 3))
+          const childNodes = topologicalOrder(childrenByParent.get(node.id) ?? [], options.edges)
+          const placeholderIdx = steps.length
+          steps.push({
+            id: stepId,
+            nodeId: node.id,
+            title: node.title,
+            nodeType: node.type,
+            icon: node.icon,
+            status: 'running',
+            startOffsetMs,
+            durationMs: 0,
+            parentStepId
+          })
+          for (const lv of d.loopVars ?? []) {
+            runtime[`loop.${lv.name}`] = lv.value
+            runtime[`${node.id}.${lv.name}`] = lv.value
+          }
+          let completed = 0
+          let terminatedBy = 'max-iterations'
+          for (let i = 0; i < maxIters; i += 1) {
+            runtime['loop.index'] = i
+            runtime[`${node.id}.index`] = i
+            executeList(childNodes, stepId, i, true)
+            completed += 1
+            if ((d.breakConditions ?? []).length > 0) {
+              const hit =
+                d.breakLogicalOperator === 'or'
+                  ? d.breakConditions.some((c) => evaluateCondition(c, runtime))
+                  : d.breakConditions.every((c) => evaluateCondition(c, runtime))
+              if (hit) {
+                terminatedBy = 'break-condition'
+                break
+              }
+            }
+          }
+          const loopSnapshot: Record<string, unknown> = {}
+          for (const lv of d.loopVars ?? []) loopSnapshot[lv.name] = runtime[`loop.${lv.name}`]
+          outputs = {
+            iterations: completed,
+            terminatedBy,
+            loop: loopSnapshot,
+            output: loopSnapshot
+          }
+          durationMs = Math.max(12, cursorMs - startOffsetMs)
+          for (const [k, v] of Object.entries(outputs)) runtime[`${node.id}.${k}`] = v
+          activePorts.set(node.id, chosenPorts)
+          nodeStatuses[node.id] = 'success'
+          nodeDurations[node.id] = durationMs
+          for (const e of incoming) edgeStatuses[e.id] = 'success'
+          steps[placeholderIdx] = {
+            id: stepId,
+            nodeId: node.id,
+            title: node.title,
+            nodeType: node.type,
+            icon: node.icon,
+            status: 'success',
+            startOffsetMs,
+            durationMs,
+            inputs: { maxIterations: maxIters },
+            processData: { completedIterations: completed, terminatedBy },
+            outputs,
+            parentStepId
+          }
+          continue
+        }
+        default:
+          break
+      }
+
+      cursorMs += durationMs
+      for (const [k, v] of Object.entries(outputs)) {
+        if (!Object.hasOwn(options.overriddenRuntimeValues, `${node.id}.${k}`)) {
+          runtime[`${node.id}.${k}`] = v
+        }
+      }
+      activePorts.set(node.id, chosenPorts)
+      const status: WorkflowRunStep['status'] = stepError ? 'error' : 'success'
+      nodeStatuses[node.id] = status
+      nodeDurations[node.id] = durationMs
+      for (const e of incoming) edgeStatuses[e.id] = status === 'error' ? 'error' : 'success'
+
+      steps.push({
+        id: stepId,
+        nodeId: node.id,
+        title: node.title,
+        nodeType: node.type,
+        icon: node.icon,
+        status,
+        startOffsetMs,
+        durationMs,
+        tokens: stepTokens,
+        inputs: stepInputs,
+        processData,
+        outputs,
+        error: stepError,
+        startedAt,
+        parentStepId
+      })
+
+      if (stepError && chosenPorts.size === 0) {
+        runError = stepError
+        break
       }
     }
   }
 
-  const skippedNodeIds = executableNodes.filter((n) => !visited.has(n.id)).map((n) => n.id)
-  const skippedEdgeIds = edges.filter((e) => !takenEdgeIds.has(e.id)).map((e) => e.id)
-  return { steps, skippedNodeIds, takenEdgeIds, skippedEdgeIds }
+  if (options.targetNodeId) {
+    const target = executable.filter((n) => n.id === options.targetNodeId)
+    executeList(target, undefined, undefined, false)
+  } else {
+    let orderedTop = topologicalOrder(topNodes, options.edges)
+    if (options.startFromNodeId) {
+      const reachable = collectReachable(options.startFromNodeId, options.edges)
+      orderedTop = orderedTop.filter((n) => reachable.has(n.id))
+    }
+    executeList(orderedTop, undefined, undefined, true)
+  }
+
+  if (Object.keys(finalOutputs).length === 0 && steps.length > 0) {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      const s = steps[i]
+      if (s && s.status === 'success' && s.outputs && typeof s.outputs === 'object') {
+        // Why: Narrow verified non-null object output to populate fallback final outputs.
+        finalOutputs = s.outputs as Record<string, unknown>
+        break
+      }
+    }
+  }
+
+  return {
+    run: {
+      id: runId,
+      mode,
+      status: runError ? 'error' : 'success',
+      targetNodeId: options.targetNodeId,
+      targetNodeTitle: options.targetNodeId
+        ? executable.find((n) => n.id === options.targetNodeId)?.title
+        : undefined,
+      startedAt,
+      durationMs: Math.max(1, cursorMs),
+      totalTokens: totalTokens > 0 ? totalTokens : undefined,
+      inputs: options.inputs,
+      outputs: finalOutputs,
+      error: runError,
+      steps
+    },
+    runtimeValues: runtime,
+    nodeStatuses,
+    nodeDurations,
+    edgeStatuses
+  }
 }
