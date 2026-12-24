@@ -1,8 +1,14 @@
 // Unit tests for internal L0 utilities.
 import { describe, expect, it, vi } from 'vitest'
-import { clamp, cx, hasRenderableNode, mergeRefs } from './index.js'
+import { clamp, cx, hasRenderableNode, mergeRefs, sanitizeDomId } from './index.js'
 
 describe('internal utils', () => {
+  it('sanitizes React 19 useId strings into valid CSS and SVG url(#...) safe IDs', () => {
+    expect(sanitizeDomId('kumi-slide', '«r0»')).toBe('kumi-slide-r0')
+    expect(sanitizeDomId('kumi-md', ':r12:')).toBe('kumi-md-r12')
+    expect(sanitizeDomId('kumi-id', ':::')).toBe('kumi-id-id')
+  })
+
   it('joins non-empty string classes with cx', () => {
     expect(cx('a', false, null, undefined, '', 'b')).toBe('a b')
   })

@@ -6,11 +6,13 @@
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     -webkit-font-smoothing: antialiased;
+    --_kumi-focus-outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    --_kumi-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
   }
 
   :where([data-kumi-scope], [data-kumi-scope] *),
-  :where([data-kumi-scope] *)::before,
-  :where([data-kumi-scope] *)::after {
+  :where([data-kumi-scope], [data-kumi-scope] *)::before,
+  :where([data-kumi-scope], [data-kumi-scope] *)::after {
     box-sizing: border-box;
   }
 
@@ -185,7 +187,9 @@
     padding: 4px;
     border: 1px solid var(--kumi-border-strong);
     border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface);
+    background-color: color-mix(in srgb, var(--kumi-surface) 96%, transparent);
+    backdrop-filter: blur(16px) saturate(1.3);
+    -webkit-backdrop-filter: blur(16px) saturate(1.3);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     font-size: 12.5px;
@@ -343,7 +347,9 @@
     gap: 6px;
     width: 100%;
     min-height: 30px;
-    padding: 4px 8px 4px 9px;
+    padding-block: 4px;
+    padding-inline-start: 9px;
+    padding-inline-end: 8px;
     border: 1px solid var(--kumi-border);
     border-radius: var(--kumi-radius-md);
     background-color: var(--kumi-surface);
@@ -362,7 +368,9 @@
 
   .kumi-select-trigger[data-size='sm'] {
     min-height: 26px;
-    padding: 2px 7px 2px 8px;
+    padding-block: 2px;
+    padding-inline-start: 8px;
+    padding-inline-end: 7px;
     font-size: 11.5px;
   }
 
@@ -608,7 +616,9 @@
     border-radius: 999px;
     background-color: #ffffff;
     box-shadow: 0 1px 2px color-mix(in srgb, #000000 22%, transparent);
-    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 140ms ease;
   }
 
   .kumi-switch-root[data-size='sm'] .kumi-switch-thumb {
@@ -617,11 +627,20 @@
   }
 
   .kumi-switch-root[data-checked] .kumi-switch-thumb {
+    background-color: var(--kumi-accent-fg);
     transform: translateX(14px);
+  }
+
+  .kumi-switch-root[data-checked]:dir(rtl) .kumi-switch-thumb {
+    transform: translateX(-14px);
   }
 
   .kumi-switch-root[data-size='sm'][data-checked] .kumi-switch-thumb {
     transform: translateX(12px);
+  }
+
+  .kumi-switch-root[data-size='sm'][data-checked]:dir(rtl) .kumi-switch-thumb {
+    transform: translateX(-12px);
   }
 
   /* Private Base UI SliderAdapter styles */
@@ -681,5 +700,55 @@
   .kumi-slider-thumb:focus-visible,
   .kumi-slider-thumb[data-dragging] {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+  }
+
+  /* Compact density scaling for shared private adapters */
+  [data-kumi-density='compact'] .kumi-icon-btn {
+    width: 22px;
+    height: 22px;
+  }
+
+  [data-kumi-density='compact'] .kumi-select-trigger {
+    min-height: 26px;
+    padding-block: 2px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-select-trigger[data-size='sm'] {
+    min-height: 22px;
+    font-size: 11px;
+  }
+
+  [data-kumi-density='compact'] .kumi-menu-item,
+  [data-kumi-density='compact'] .kumi-select-item {
+    padding-block: 3px;
+    font-size: 11.5px;
+  }
+
+  /* High-contrast focus fallbacks where box-shadow rings are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-select-trigger:focus-visible,
+    .kumi-switch-root:focus-visible,
+    .kumi-slider-thumb:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kumi-icon-btn,
+    .kumi-menu-item,
+    .kumi-select-trigger,
+    .kumi-select-trigger-chevron,
+    .kumi-select-item,
+    .kumi-switch-root,
+    .kumi-switch-thumb,
+    .kumi-slider-thumb {
+      transition: none;
+    }
+
+    .kumi-slider-thumb:hover {
+      transform: none;
+    }
   }
 }

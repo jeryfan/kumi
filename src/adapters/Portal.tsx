@@ -1,18 +1,10 @@
 // Internal-only scoped portal adapter wrapping react-dom createPortal (L1 private — never export publicly).
-import {
-  useEffect,
-  useLayoutEffect,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject
-} from 'react'
+import { useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../utils/index.js'
+import { useIsomorphicLayoutEffect } from './clientUtils.js'
 import { useAdapterDirection } from './Direction.js'
 import { useAdapterPortalContainer, type AdapterPortalContainer } from './PortalContext.js'
-
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 export interface PortalAdapterProps {
   readonly children: ReactNode

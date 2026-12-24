@@ -41,5 +41,8 @@
     --kumi-accent-fg: var(--primary-foreground);
     --kumi-ring: var(--ring, var(--primary));
     --kumi-danger: var(--destructive);
+    --kumi-radius-sm: max(0px, calc(var(--radius, 0.5rem) - 3px));
+    --kumi-radius-md: var(--radius, 0.5rem);
+    --kumi-radius-lg: calc(var(--radius, 0.5rem) + 3px);
   }
 }

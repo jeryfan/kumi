@@ -1,7 +1,8 @@
 // Internal-only modal overlay adapter wrapping @base-ui/react/dialog (L1 private — never export publicly).
 import { Dialog } from '@base-ui/react/dialog'
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cx } from '../utils/index.js'
+import { VISUALLY_HIDDEN_STYLE } from './clientUtils.js'
 import { useAdapterDirection } from './Direction.js'
 import type { AdapterFocusTarget } from './menuTypes.js'
 import {
@@ -33,18 +34,6 @@ export interface ModalOverlayAdapterProps {
   readonly children: ReactNode
 }
 
-const VISUALLY_HIDDEN_STYLE: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  borderWidth: 0
-}
-
 export function ModalOverlayAdapter({
   open,
   onOpenChange,
@@ -63,7 +52,7 @@ export function ModalOverlayAdapter({
   children
 }: ModalOverlayAdapterProps): ReactNode {
   const adapterDir = useAdapterDirection()
-  const portalDir = adapterDir === 'rtl' ? 'rtl' : 'ltr'
+  const portalDir = adapterDir === 'rtl' ? 'rtl' : undefined
   const contextContainer = useAdapterPortalContainer()
   const portalTarget = resolveAdapterPortalTarget(container, contextContainer)
   const useCustomAccessibleName = Boolean(ariaLabel || ariaLabelledBy)

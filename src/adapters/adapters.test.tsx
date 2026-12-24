@@ -419,3 +419,56 @@ describe('SelectAdapter, SwitchAdapter, and SliderAdapter', () => {
     expect(onSliderChange).toHaveBeenCalledWith(0.7)
   })
 })
+
+describe('clientUtils & ModalOverlayAdapter RTL', () => {
+  it('copyTextToClipboard returns false when clipboard is missing or rejects, and true only on resolve', async () => {
+    const { copyTextToClipboard } = await import('./index.js')
+    const origClipboard = navigator.clipboard
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: undefined,
+        configurable: true
+      })
+      expect(await copyTextToClipboard('hello')).toBe(false)
+
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+        configurable: true
+      })
+      expect(await copyTextToClipboard('hello')).toBe(false)
+
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      })
+      expect(await copyTextToClipboard('hello')).toBe(true)
+      expect(writeText).toHaveBeenCalledWith('hello')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: origClipboard,
+        configurable: true
+      })
+    }
+  })
+
+  it('ModalOverlayAdapter does not force dir="ltr" when adapter direction is unset, preserving host RTL', async () => {
+    const host = document.createElement('div')
+    host.setAttribute('dir', 'rtl')
+    document.body.appendChild(host)
+    try {
+      render(
+        <ModalOverlayAdapter open onOpenChange={vi.fn()} title="RTL Dialog" container={host}>
+          <span data-testid="rtl-dialog-body">Content</span>
+        </ModalOverlayAdapter>
+      )
+      const body = await screen.findByTestId('rtl-dialog-body')
+      const portalEl = body.closest('[data-kumi-scope]')
+      expect(portalEl).not.toBeNull()
+      expect(portalEl?.getAttribute('dir')).toBeNull()
+      expect(portalEl?.closest('[dir="rtl"]')).toBe(host)
+    } finally {
+      host.remove()
+    }
+  })
+})

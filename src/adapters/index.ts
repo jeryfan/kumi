@@ -1,5 +1,11 @@
 // Private barrel for internal third-party UI adapters (never re-export from src/index.ts or package.json).
 export {
+  copyTextToClipboard,
+  prefersReducedMotion,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE
+} from './clientUtils.js'
+export {
   ContextMenuAdapter,
   type AdapterVirtualAnchor,
   type ContextMenuAdapterProps

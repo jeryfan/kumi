@@ -1,4 +1,4 @@
-// Pure, server-safe class-name, numeric clamping, ref-merging, and node-presence helpers (internal L0, never exported publicly).
+// Pure, server-safe class-name, numeric clamping, DOM ID sanitization, ref-merging, and node-presence helpers (internal L0, never exported publicly).
 
 export type RefCallbackLike<T> = {
   bivarianceHack(instance: T | null): void | (() => unknown)
@@ -9,6 +9,14 @@ export interface RefObjectLike<T> {
 }
 
 export type MergeableRef<T> = RefCallbackLike<T> | RefObjectLike<T> | null | undefined
+
+/**
+ * Sanitizes React 19 `useId()` output (e.g. `«r0»`, `:r1:`) into a CSS-selector & SVG `url(#...)` safe `[a-zA-Z0-9_-]` ID.
+ */
+export function sanitizeDomId(prefix: string, rawId: string): string {
+  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/^-+|-+$/g, '')
+  return `${prefix}-${cleaned || 'id'}`
+}
 
 export function cx(...classes: ReadonlyArray<string | false | null | undefined>): string {
   const result: string[] = []
