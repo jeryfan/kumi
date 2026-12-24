@@ -1,12 +1,20 @@
-// Schema builders and value mappers connecting FlowCanvasApp workflow nodes to PropertyInspector (playground-only).
-import type { CanvasController, CanvasNode } from '@jeryfan/kumi/canvas'
+// Schema builders, output schemas, and value mappers connecting FlowCanvasApp nodes to PropertyInspector (playground-only).
+import type { CanvasController, CanvasNode, WorkflowNodeOutputSchema } from '@jeryfan/kumi/canvas'
 import type {
   InspectorChangeDetail,
   InspectorSection,
-  InspectorValues
+  InspectorValues,
+  InspectorVariableOption
 } from '@jeryfan/kumi/inspector'
 
-export const DEFAULT_LLM_SYSTEM_PROMPT = 'Synthesize concise answers with verified doc citations.'
+export const DEFAULT_LLM_SYSTEM_PROMPT =
+  'Answer {{node-start.user_query}} in {{node-start.locale}} using verified chunks:\n{{node-knowledge.chunks}}'
+
+export const DEFAULT_WEBHOOK_PAYLOAD =
+  '{"channel":"{{env.escalation_channel}}","query":"{{node-start.user_query}}","confidence":{{node-knowledge.confidence}}}'
+
+export const DEFAULT_OUTPUT_TEMPLATE =
+  '{{node-llm.answer}}\n\n— Cited from {{node-knowledge.top_source}}'
 
 const INITIAL_NODE_TITLES: Readonly<Record<string, string>> = {
   'node-start': 'Start',
@@ -23,12 +31,14 @@ export interface FlowTriggerData {
 }
 
 export interface FlowKnowledgeData {
+  readonly queryVariable: string
   readonly dataset: string
   readonly topK: number
   readonly threshold: number
 }
 
 export interface FlowConditionData {
+  readonly scoreVariable: string
   readonly expression: string
   readonly branches: readonly string[]
 }
@@ -43,16 +53,60 @@ export interface FlowHttpData {
   readonly method: 'GET' | 'POST'
   readonly endpoint: string
   readonly timeoutMs: number
+  readonly payloadTemplate: string
 }
 
 export interface FlowCodeData {
   readonly runtime: string
   readonly summary: string
+  readonly expressionTemplate: string
 }
 
 export interface FlowOutputData {
   readonly format: string
   readonly stream: boolean
+  readonly responseTemplate: string
+}
+
+export function getFlowNodeOutputsSchema(node: CanvasNode): readonly WorkflowNodeOutputSchema[] {
+  switch (node.type) {
+    case 'trigger':
+      return [
+        { name: 'user_query', type: 'string', description: 'Incoming end-user support question' },
+        { name: 'locale', type: 'string', description: 'BCP-47 response locale (e.g. en, zh-CN)' }
+      ]
+    case 'knowledge':
+      return [
+        { name: 'chunks', type: 'array', description: 'Top-K retrieved documentation passages' },
+        {
+          name: 'confidence',
+          type: 'number',
+          description: 'Highest cosine similarity score (0–1)'
+        },
+        { name: 'top_source', type: 'string', description: 'Primary matched document path' }
+      ]
+    case 'condition':
+      return [
+        { name: 'branch', type: 'string', description: 'Selected routing branch identifier' },
+        { name: 'matched', type: 'boolean', description: 'Whether the technical threshold passed' }
+      ]
+    case 'llm':
+      return [
+        { name: 'answer', type: 'string', description: 'Synthesized grounded response markdown' },
+        { name: 'citations', type: 'array', description: 'Referenced architecture documents' }
+      ]
+    case 'http':
+      return [
+        { name: 'ticket_id', type: 'string', description: 'Created escalation ticket ID' },
+        { name: 'status_code', type: 'number', description: 'Upstream HTTP status code' }
+      ]
+    case 'code':
+      return [{ name: 'transformed', type: 'object', description: 'Normalized structured payload' }]
+    case 'output':
+      return [{ name: 'reply', type: 'string', description: 'Final delivered client response' }]
+    default:
+      return []
+  }
 }
 
 function readString(value: unknown, fallback: string): string {
@@ -82,7 +136,8 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
 
 export function buildNodeInspectorSections(
   nodeId: string,
-  nodeType: string
+  nodeType: string,
+  upstreamVariables: readonly InspectorVariableOption[] = []
 ): readonly InspectorSection[] {
   const defaultTitle = INITIAL_NODE_TITLES[nodeId]
   const identitySection: InspectorSection = {
@@ -110,7 +165,7 @@ export function buildNodeInspectorSections(
     ]
   }
 
-  const parameterSection = buildNodeParameterSection(nodeType)
+  const parameterSection = buildNodeParameterSection(nodeType, upstreamVariables)
 
   const geometrySection: InspectorSection = {
     id: 'geometry',
@@ -139,7 +194,10 @@ export function buildNodeInspectorSections(
     : [identitySection, geometrySection]
 }
 
-function buildNodeParameterSection(nodeType: string): InspectorSection | null {
+function buildNodeParameterSection(
+  nodeType: string,
+  upstreamVariables: readonly InspectorVariableOption[]
+): InspectorSection | null {
   switch (nodeType) {
     case 'llm':
       return {
@@ -169,11 +227,12 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
           },
           {
             key: 'systemPrompt',
-            label: 'System prompt',
-            kind: 'textarea',
-            rows: 4,
+            label: 'Prompt template',
+            kind: 'template',
+            rows: 5,
             defaultValue: DEFAULT_LLM_SYSTEM_PROMPT,
-            placeholder: 'Enter system instructions…'
+            variables: upstreamVariables,
+            placeholder: 'Write instructions or type / to insert upstream variables…'
           }
         ]
       }
@@ -182,6 +241,13 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
         id: 'retrieval',
         title: 'Retrieval',
         fields: [
+          {
+            key: 'queryVariable',
+            label: 'Query variable',
+            kind: 'variable',
+            defaultValue: 'node-start.user_query',
+            variables: upstreamVariables
+          },
           {
             key: 'dataset',
             label: 'Index',
@@ -214,6 +280,13 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
         id: 'logic',
         title: 'Routing',
         fields: [
+          {
+            key: 'scoreVariable',
+            label: 'Score input',
+            kind: 'variable',
+            defaultValue: 'node-knowledge.confidence',
+            variables: upstreamVariables
+          },
           {
             key: 'expression',
             label: 'Expression',
@@ -261,6 +334,14 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
             step: 250,
             unit: 'ms',
             defaultValue: 4000
+          },
+          {
+            key: 'payloadTemplate',
+            label: 'JSON body',
+            kind: 'template',
+            rows: 3,
+            defaultValue: DEFAULT_WEBHOOK_PAYLOAD,
+            variables: upstreamVariables
           }
         ]
       }
@@ -306,9 +387,16 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
           {
             key: 'summary',
             label: 'Summary',
-            kind: 'textarea',
-            rows: 3,
+            kind: 'text',
             defaultValue: 'Normalize citations and redact PII'
+          },
+          {
+            key: 'expressionTemplate',
+            label: 'Template input',
+            kind: 'template',
+            rows: 3,
+            defaultValue: 'return normalize({{node-start.user_query}})',
+            variables: upstreamVariables
           }
         ]
       }
@@ -333,6 +421,14 @@ function buildNodeParameterSection(nodeType: string): InspectorSection | null {
             label: 'Stream response',
             kind: 'boolean',
             defaultValue: true
+          },
+          {
+            key: 'responseTemplate',
+            label: 'Reply template',
+            kind: 'template',
+            rows: 3,
+            defaultValue: DEFAULT_OUTPUT_TEMPLATE,
+            variables: upstreamVariables
           }
         ]
       }
@@ -401,27 +497,34 @@ export function applyNodeInspectorValues(
       break
     case 'knowledge':
       controller.updateNodeData<FlowKnowledgeData>(node.id, (prev) => {
+        const queryVariable = readString(nextValues.queryVariable, prev.queryVariable)
         const dataset = readString(nextValues.dataset, prev.dataset)
         const topK = readNumber(nextValues.topK, prev.topK)
         const threshold = readNumber(nextValues.threshold, prev.threshold)
         if (
+          queryVariable === prev.queryVariable &&
           dataset === prev.dataset &&
           Object.is(topK, prev.topK) &&
           Object.is(threshold, prev.threshold)
         ) {
           return prev
         }
-        return { dataset, topK, threshold }
+        return { queryVariable, dataset, topK, threshold }
       })
       break
     case 'condition':
       controller.updateNodeData<FlowConditionData>(node.id, (prev) => {
+        const scoreVariable = readString(nextValues.scoreVariable, prev.scoreVariable)
         const expression = readString(nextValues.expression, prev.expression)
         const branches = readStrings(nextValues.branches, prev.branches)
-        if (expression === prev.expression && sameStringArray(branches, prev.branches)) {
+        if (
+          scoreVariable === prev.scoreVariable &&
+          expression === prev.expression &&
+          sameStringArray(branches, prev.branches)
+        ) {
           return prev
         }
-        return { expression, branches }
+        return { scoreVariable, expression, branches }
       })
       break
     case 'http':
@@ -432,14 +535,16 @@ export function applyNodeInspectorValues(
             : prev.method
         const endpoint = readString(nextValues.endpoint, prev.endpoint)
         const timeoutMs = readNumber(nextValues.timeoutMs, prev.timeoutMs)
+        const payloadTemplate = readString(nextValues.payloadTemplate, prev.payloadTemplate)
         if (
           method === prev.method &&
           endpoint === prev.endpoint &&
-          Object.is(timeoutMs, prev.timeoutMs)
+          Object.is(timeoutMs, prev.timeoutMs) &&
+          payloadTemplate === prev.payloadTemplate
         ) {
           return prev
         }
-        return { method, endpoint, timeoutMs }
+        return { method, endpoint, timeoutMs, payloadTemplate }
       })
       break
     case 'trigger':
@@ -456,16 +561,33 @@ export function applyNodeInspectorValues(
       controller.updateNodeData<FlowCodeData>(node.id, (prev) => {
         const runtime = readString(nextValues.runtime, prev.runtime)
         const summary = readString(nextValues.summary, prev.summary)
-        if (runtime === prev.runtime && summary === prev.summary) return prev
-        return { runtime, summary }
+        const expressionTemplate = readString(
+          nextValues.expressionTemplate,
+          prev.expressionTemplate
+        )
+        if (
+          runtime === prev.runtime &&
+          summary === prev.summary &&
+          expressionTemplate === prev.expressionTemplate
+        ) {
+          return prev
+        }
+        return { runtime, summary, expressionTemplate }
       })
       break
     case 'output':
       controller.updateNodeData<FlowOutputData>(node.id, (prev) => {
         const format = readString(nextValues.format, prev.format)
         const stream = readBoolean(nextValues.stream, prev.stream)
-        if (format === prev.format && stream === prev.stream) return prev
-        return { format, stream }
+        const responseTemplate = readString(nextValues.responseTemplate, prev.responseTemplate)
+        if (
+          format === prev.format &&
+          stream === prev.stream &&
+          responseTemplate === prev.responseTemplate
+        ) {
+          return prev
+        }
+        return { format, stream, responseTemplate }
       })
       break
   }
