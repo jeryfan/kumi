@@ -1,18 +1,22 @@
 rules_version = '2';
 
 // Assumed Data Model (all document IDs are owner-namespaced as "${ownerId}__${localId}" to eliminate cross-user keyspace collisions and ID squatting):
-// - Collection workflows/{workflowId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), name (string 1..120, required), description (string <= 500, optional), nodes (list <= 200, required), edges (list <= 400, required), envVars (list <= 100, optional), convVars (list <= 100, optional), versions (list <= 50, optional), runs (list <= 50, optional), updatedAt (string 1..64, required)
-// - Collection tasks/{taskId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), identifier (string 1..32 matching ^[A-Z]+-[0-9]+$, required, immutable), title (string 1..200, required), description (string <= 4000, optional), status (enum backlog|todo|in-progress|review|done, required), priority (enum urgent|high|medium|low, required), assignee (string <= 80, optional), sprint (string <= 64, optional), estimate (number 0..100, optional), tags (list <= 20, optional), updatedAt (string 1..64, required)
-// - Collection code_files/{fileId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), path (string 1..240, required), name (string 1..120, required), language (string 1..32, required), content (string <= 200000, required), updatedAt (string 1..64, required)
-// - Collection ai_sessions/{sessionId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), title (string 1..160, required), model (string 1..80, required), messages (list <= 500, required), traces (list <= 500, optional), updatedAt (string 1..64, required)
-// - Collection chat_messages/{messageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), channelId (string 1..64, required, immutable), authorName (string 1..80, required), authorInitials (string <= 4, optional), body (string 1..4000, required), attachmentId (string <= 120, optional), replies (list <= 200, optional), reactions (list <= 50, optional), createdAt (string 1..64, required, immutable)
-// - Collection wiki_pages/{pageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), title (string 1..160, required), category (string 1..64, required), content (string <= 200000, required), starred (bool, optional), updatedBy (string <= 80, optional), updatedAt (string 1..64, required)
+// - Collection workflows/{workflowId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), name (string 1..120, required), description (string <= 500, optional/nullable), nodes (list <= 200, required), edges (list <= 400, required), envVars (list <= 100, optional/nullable), convVars (list <= 100, optional/nullable), versions (list <= 50, optional/nullable), runs (list <= 50, optional/nullable), updatedAt (string 1..64, required)
+// - Collection workflow_runs/{runId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), workflowId (string 1..96, required, immutable), workflowName (string <= 120, optional/nullable), mode (enum workflow|single-step, required, immutable), status (enum running|success|error|cancelled, required), startedAt (string 1..64, required, immutable), finishedAt (string <= 64, optional/nullable), durationMs (number >= 0, required), totalTokens (number >= 0, required), inputs (map <= 100 keys, optional/nullable), outputs (map <= 100 keys, optional/nullable), runtimeValues (map <= 200 keys, optional/nullable), steps (list <= 500, required), error (string <= 2000, optional/nullable), updatedAt (string 1..64, required)
+// - Collection tasks/{taskId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), identifier (string 1..32 matching ^[A-Z]+-[0-9]+$, required, immutable), title (string 1..200, required), description (string <= 4000, optional/nullable), issueType (enum feature|bug|chore, optional/nullable), status (enum backlog|todo|in-progress|review|done, required), priority (enum urgent|high|medium|low, required), assignee (string <= 80, optional/nullable), sprint (string <= 64, optional/nullable), estimate (number 0..100, optional/nullable), dueDate (string <= 32, optional/nullable), order (number, optional/nullable), tags (list <= 20, optional/nullable), subtasks (list <= 50, optional/nullable), comments (list <= 100, optional/nullable), updatedAt (string 1..64, required)
+// - Collection code_files/{fileId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), path (string 1..240, required), name (string 1..120, required), folder (string <= 200, optional/nullable), language (string 1..32, required), content (string <= 200000, required), isEntry (bool, optional/nullable), updatedAt (string 1..64, required)
+// - Collection ai_sessions/{sessionId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), title (string 1..160, required), assistantId (string <= 96, optional/nullable), model (string 1..80, required), pinned (bool, optional/nullable), messages (list <= 500, required), artifacts (list <= 100, optional/nullable), traces (list <= 500, optional/nullable), updatedAt (string 1..64, required)
+// - Collection ai_assistants/{assistantId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), name (string 1..80, required), description (string <= 300, optional/nullable), icon (string <= 32, optional/nullable), systemPrompt (string 1..8000, required), defaultModel (string <= 80, optional/nullable), enabledTools (list <= 20, optional/nullable), updatedAt (string 1..64, required)
+// - Collection chat_channels/{channelId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), name (string 1..80, required), kind (enum channel|dm, required, immutable), description (string <= 300, optional/nullable), topic (string <= 240, optional/nullable), members (list <= 100, optional/nullable), pinnedNote (map with title/lines, optional/nullable), createdAt (string 1..64, required, immutable), updatedAt (string 1..64, required)
+// - Collection chat_messages/{messageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), channelId (string 1..64, required, immutable), authorId (string <= 128, optional/nullable, immutable), authorName (string 1..80, required), authorInitials (string <= 4, optional/nullable), body (string 1..4000, required), attachmentId (string <= 120, optional/nullable), attachment (map, optional/nullable), pinned (bool, optional/nullable), editedAt (string <= 64, optional/nullable), replies (list <= 200, optional/nullable), reactions (list <= 50, optional/nullable), createdAt (string 1..64, required, immutable)
+// - Collection wiki_pages/{pageId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), parentId (string <= 96, optional/nullable), order (number, optional/nullable), title (string 1..160, required), icon (string <= 32, optional/nullable), category (string 1..64, required), tags (list <= 20, optional/nullable), content (string <= 200000, required), starred (bool, optional/nullable), revisions (list <= 20, optional/nullable), updatedBy (string <= 80, optional/nullable), updatedAt (string 1..64, required)
+// - Collection workspace_meta/{metaId} (ID: "${uid}__${localId}"): ownerId (string <= 128, required, immutable), bootstrapped (map of known app keys tasks|code|chat|docs|workflows|agent -> bool, required), updatedAt (string 1..64, required)
 //
 // Access Matrix:
-// - All 6 collections are strictly owner-scoped (ownerId == request.auth.uid) for get, list, create, update, and delete.
+// - All 10 collections are strictly owner-scoped (ownerId == request.auth.uid) for get, list, create, update, and delete.
 // - Document creation requires owner-prefixed IDs ("${request.auth.uid}__<localId>", max 256 chars) and ownerId == request.auth.uid.
 // - Unauthenticated access is denied everywhere; unknown collections are denied by default.
-// - Immutable fields: ownerId on all collections; identifier on tasks; channelId and createdAt on chat_messages.
+// - Immutable fields: ownerId on all 10 collections; workflowId, mode, startedAt on workflow_runs; identifier on tasks; kind and createdAt on chat_channels; channelId, authorId, and createdAt on chat_messages.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -70,11 +74,23 @@ service cloud.firestore {
     }
 
     function isOptionalString(data, key, maxLen) {
-      return !(key in data) || isBoundedString(data[key], maxLen);
+      return !(key in data) || data[key] == null || isBoundedString(data[key], maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
     }
 
     function isOptionalList(data, key, maxLen) {
-      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+      return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isOptionalMap(data, key, maxKeys) {
+      return !(key in data) || data[key] == null || (data[key] is map && data[key].keys().size() <= maxKeys);
     }
 
     function isValidWorkflow(data) {
@@ -95,60 +111,160 @@ service cloud.firestore {
         && isNonEmptyString(data.updatedAt, 64);
     }
 
+    function isValidWorkflowRun(data) {
+      return hasRequiredFields([
+          'ownerId', 'workflowId', 'mode', 'status', 'startedAt',
+          'durationMs', 'totalTokens', 'steps', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'workflowId', 'workflowName', 'mode', 'status',
+          'startedAt', 'finishedAt', 'durationMs', 'totalTokens',
+          'inputs', 'outputs', 'runtimeValues', 'steps', 'error', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.workflowId, 96)
+        && isOptionalString(data, 'workflowName', 120)
+        && data.mode in ['workflow', 'single-step']
+        && data.status in ['running', 'success', 'error', 'cancelled']
+        && isNonEmptyString(data.startedAt, 64)
+        && isOptionalString(data, 'finishedAt', 64)
+        && data.durationMs is number && data.durationMs >= 0
+        && data.totalTokens is number && data.totalTokens >= 0
+        && isOptionalMap(data, 'inputs', 100)
+        && isOptionalMap(data, 'outputs', 100)
+        && isOptionalMap(data, 'runtimeValues', 200)
+        && data.steps is list && data.steps.size() <= 500
+        && isOptionalString(data, 'error', 2000)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
     function isValidWorkTask(data) {
       return hasRequiredFields(['ownerId', 'identifier', 'title', 'status', 'priority', 'updatedAt'])
         && hasOnlyAllowedFields([
-          'ownerId', 'identifier', 'title', 'description', 'status', 'priority',
-          'assignee', 'sprint', 'estimate', 'tags', 'updatedAt'
+          'ownerId', 'identifier', 'title', 'description', 'issueType', 'status',
+          'priority', 'assignee', 'sprint', 'estimate', 'dueDate', 'order',
+          'tags', 'subtasks', 'comments', 'updatedAt'
         ])
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.identifier, 32)
         && data.identifier.matches('^[A-Z]+-[0-9]+$')
         && isNonEmptyString(data.title, 200)
         && isOptionalString(data, 'description', 4000)
+        && (!('issueType' in data) || data.issueType == null || data.issueType in ['feature', 'bug', 'chore'])
         && data.status in ['backlog', 'todo', 'in-progress', 'review', 'done']
         && data.priority in ['urgent', 'high', 'medium', 'low']
         && isOptionalString(data, 'assignee', 80)
         && isOptionalString(data, 'sprint', 64)
-        && (!('estimate' in data) || (data.estimate is number && data.estimate >= 0 && data.estimate <= 100))
+        && (!('estimate' in data) || data.estimate == null || (data.estimate is number && data.estimate >= 0 && data.estimate <= 100))
+        && isOptionalString(data, 'dueDate', 32)
+        && isOptionalNumber(data, 'order')
         && isOptionalList(data, 'tags', 20)
+        && isOptionalList(data, 'subtasks', 50)
+        && isOptionalList(data, 'comments', 100)
         && isNonEmptyString(data.updatedAt, 64);
     }
 
     function isValidCodeFile(data) {
       return hasRequiredFields(['ownerId', 'path', 'name', 'language', 'content', 'updatedAt'])
-        && hasOnlyAllowedFields(['ownerId', 'path', 'name', 'language', 'content', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'path', 'name', 'folder', 'language', 'content', 'isEntry', 'updatedAt'
+        ])
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.path, 240)
         && isNonEmptyString(data.name, 120)
+        && isOptionalString(data, 'folder', 200)
         && isNonEmptyString(data.language, 32)
         && isBoundedString(data.content, 200000)
+        && isOptionalBool(data, 'isEntry')
         && isNonEmptyString(data.updatedAt, 64);
     }
 
     function isValidAiSession(data) {
       return hasRequiredFields(['ownerId', 'title', 'model', 'messages', 'updatedAt'])
-        && hasOnlyAllowedFields(['ownerId', 'title', 'model', 'messages', 'traces', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'title', 'assistantId', 'model', 'pinned',
+          'messages', 'artifacts', 'traces', 'updatedAt'
+        ])
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.title, 160)
+        && isOptionalString(data, 'assistantId', 96)
         && isNonEmptyString(data.model, 80)
+        && isOptionalBool(data, 'pinned')
         && data.messages is list && data.messages.size() <= 500
+        && isOptionalList(data, 'artifacts', 100)
         && isOptionalList(data, 'traces', 500)
         && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidAiAssistant(data) {
+      return hasRequiredFields(['ownerId', 'name', 'systemPrompt', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'name', 'description', 'icon', 'systemPrompt',
+          'defaultModel', 'enabledTools', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 80)
+        && isOptionalString(data, 'description', 300)
+        && isOptionalString(data, 'icon', 32)
+        && isNonEmptyString(data.systemPrompt, 8000)
+        && isOptionalString(data, 'defaultModel', 80)
+        && isOptionalList(data, 'enabledTools', 20)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidPinnedNote(note) {
+      return note is map
+        && note.keys().hasOnly(['title', 'lines'])
+        && isOptionalString(note, 'title', 120)
+        && isOptionalList(note, 'lines', 100);
+    }
+
+    function isValidChatChannel(data) {
+      return hasRequiredFields(['ownerId', 'name', 'kind', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'ownerId', 'name', 'kind', 'description', 'topic',
+          'members', 'pinnedNote', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 80)
+        && data.kind in ['channel', 'dm']
+        && isOptionalString(data, 'description', 300)
+        && isOptionalString(data, 'topic', 240)
+        && isOptionalList(data, 'members', 100)
+        && (!('pinnedNote' in data) || data.pinnedNote == null || isValidPinnedNote(data.pinnedNote))
+        && isNonEmptyString(data.createdAt, 64)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidChatAttachment(att) {
+      return att is map
+        && att.keys().hasAll(['id', 'name'])
+        && att.keys().hasOnly(['id', 'name', 'kind', 'mimeType', 'previewText', 'targetApp', 'targetId'])
+        && isNonEmptyString(att.id, 120)
+        && isNonEmptyString(att.name, 160)
+        && isOptionalString(att, 'kind', 32)
+        && isOptionalString(att, 'mimeType', 120)
+        && isOptionalString(att, 'previewText', 8000)
+        && isOptionalString(att, 'targetApp', 32)
+        && isOptionalString(att, 'targetId', 120);
     }
 
     function isValidChatMessage(data) {
       return hasRequiredFields(['ownerId', 'channelId', 'authorName', 'body', 'createdAt'])
         && hasOnlyAllowedFields([
-          'ownerId', 'channelId', 'authorName', 'authorInitials', 'body',
-          'attachmentId', 'replies', 'reactions', 'createdAt'
+          'ownerId', 'channelId', 'authorId', 'authorName', 'authorInitials', 'body',
+          'attachmentId', 'attachment', 'pinned', 'editedAt', 'replies', 'reactions', 'createdAt'
         ])
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.channelId, 64)
+        && isOptionalString(data, 'authorId', 128)
         && isNonEmptyString(data.authorName, 80)
         && isOptionalString(data, 'authorInitials', 4)
         && isNonEmptyString(data.body, 4000)
         && isOptionalString(data, 'attachmentId', 120)
+        && (!('attachment' in data) || data.attachment == null || isValidChatAttachment(data.attachment))
+        && isOptionalBool(data, 'pinned')
+        && isOptionalString(data, 'editedAt', 64)
         && isOptionalList(data, 'replies', 200)
         && isOptionalList(data, 'reactions', 50)
         && isNonEmptyString(data.createdAt, 64);
@@ -157,14 +273,39 @@ service cloud.firestore {
     function isValidWikiPage(data) {
       return hasRequiredFields(['ownerId', 'title', 'category', 'content', 'updatedAt'])
         && hasOnlyAllowedFields([
-          'ownerId', 'title', 'category', 'content', 'starred', 'updatedBy', 'updatedAt'
+          'ownerId', 'parentId', 'order', 'title', 'icon', 'category',
+          'tags', 'content', 'starred', 'revisions', 'updatedBy', 'updatedAt'
         ])
         && isNonEmptyString(data.ownerId, 128)
+        && isOptionalString(data, 'parentId', 96)
+        && isOptionalNumber(data, 'order')
         && isNonEmptyString(data.title, 160)
+        && isOptionalString(data, 'icon', 32)
         && isNonEmptyString(data.category, 64)
+        && isOptionalList(data, 'tags', 20)
         && isBoundedString(data.content, 200000)
-        && (!('starred' in data) || data.starred is bool)
+        && isOptionalBool(data, 'starred')
+        && isOptionalList(data, 'revisions', 20)
         && isOptionalString(data, 'updatedBy', 80)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isNonNullOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidWorkspaceMeta(data) {
+      return hasRequiredFields(['ownerId', 'bootstrapped', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'bootstrapped', 'updatedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && data.bootstrapped is map
+        && data.bootstrapped.keys().hasOnly(['tasks', 'code', 'chat', 'docs', 'workflows', 'agent'])
+        && isNonNullOptionalBool(data.bootstrapped, 'tasks')
+        && isNonNullOptionalBool(data.bootstrapped, 'code')
+        && isNonNullOptionalBool(data.bootstrapped, 'chat')
+        && isNonNullOptionalBool(data.bootstrapped, 'docs')
+        && isNonNullOptionalBool(data.bootstrapped, 'workflows')
+        && isNonNullOptionalBool(data.bootstrapped, 'agent')
         && isNonEmptyString(data.updatedAt, 64);
     }
 
@@ -177,6 +318,17 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidWorkflow(request.resource.data);
       allow delete: if isOwnerOrMissingOwnedDoc(workflowId);
+    }
+
+    match /workflow_runs/{runId} {
+      allow get: if isOwnerOrMissingOwnedDoc(runId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(runId) && isRequestOwner() && isValidWorkflowRun(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(runId)
+        && areImmutableFieldsUnchanged(['ownerId', 'workflowId', 'mode', 'startedAt'])
+        && isValidWorkflowRun(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(runId);
     }
 
     match /tasks/{taskId} {
@@ -212,13 +364,35 @@ service cloud.firestore {
       allow delete: if isOwnerOrMissingOwnedDoc(sessionId);
     }
 
+    match /ai_assistants/{assistantId} {
+      allow get: if isOwnerOrMissingOwnedDoc(assistantId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(assistantId) && isRequestOwner() && isValidAiAssistant(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(assistantId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidAiAssistant(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(assistantId);
+    }
+
+    match /chat_channels/{channelId} {
+      allow get: if isOwnerOrMissingOwnedDoc(channelId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(channelId) && isRequestOwner() && isValidChatChannel(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(channelId)
+        && areImmutableFieldsUnchanged(['ownerId', 'kind', 'createdAt'])
+        && isValidChatChannel(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(channelId);
+    }
+
     match /chat_messages/{messageId} {
       allow get: if isOwnerOrMissingOwnedDoc(messageId);
       allow list: if isListOwner();
       allow create: if isOwnedDocId(messageId) && isRequestOwner() && isValidChatMessage(request.resource.data);
       allow update: if isExistingResourceOwner()
         && isOwnedDocId(messageId)
-        && areImmutableFieldsUnchanged(['ownerId', 'channelId', 'createdAt'])
+        && areImmutableFieldsUnchanged(['ownerId', 'channelId', 'authorId', 'authorName', 'authorInitials', 'createdAt'])
         && isValidChatMessage(request.resource.data);
       allow delete: if isOwnerOrMissingOwnedDoc(messageId);
     }
@@ -232,6 +406,17 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidWikiPage(request.resource.data);
       allow delete: if isOwnerOrMissingOwnedDoc(pageId);
+    }
+
+    match /workspace_meta/{metaId} {
+      allow get: if isOwnerOrMissingOwnedDoc(metaId);
+      allow list: if isListOwner();
+      allow create: if isOwnedDocId(metaId) && isRequestOwner() && isValidWorkspaceMeta(request.resource.data);
+      allow update: if isExistingResourceOwner()
+        && isOwnedDocId(metaId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWorkspaceMeta(request.resource.data);
+      allow delete: if isOwnerOrMissingOwnedDoc(metaId);
     }
 
     match /{document=**} {

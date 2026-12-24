@@ -13,7 +13,7 @@ from .routers import agent, chat, code, docs, tasks, workflows
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Kumi Workspace API", version="0.1.0")
+    app = FastAPI(title="Beacon Workspace API", version="0.2.0")
 
     app.add_middleware(
         CORSMiddleware,
@@ -33,6 +33,7 @@ def create_app() -> FastAPI:
     app.include_router(code.router)
     app.include_router(agent.router)
     app.include_router(chat.router)
+    app.include_router(chat.ws_router)
     app.include_router(docs.router)
 
     static_dir: Path = settings.static_dir

@@ -56,7 +56,7 @@ def verify_firebase_token(token: str) -> AuthenticatedUser:
     )
 
 
-def require_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser:
+def get_current_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser:
     token = _extract_bearer(authorization)
     if not token:
         raise HTTPException(
@@ -66,12 +66,14 @@ def require_user(authorization: str | None = Header(default=None)) -> Authentica
     return verify_firebase_token(token)
 
 
-def optional_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser | None:
+def get_optional_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser | None:
     token = _extract_bearer(authorization)
     if not token:
         return None
     return verify_firebase_token(token)
 
 
-CurrentUser = Depends(require_user)
-OptionalUser = Depends(optional_user)
+require_user = get_current_user
+optional_user = get_optional_user
+CurrentUser = Depends(get_current_user)
+OptionalUser = Depends(get_optional_user)

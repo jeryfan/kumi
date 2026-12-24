@@ -2,21 +2,37 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
-from google.cloud import firestore
 
 from .auth import ensure_firebase_app
 from .config import get_settings
+
+if TYPE_CHECKING:
+    from google.cloud import firestore
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _strip_nested(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _strip_nested(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_strip_nested(item) for item in value]
+    return value
+
+
+def strip_none_fields(data: dict[str, Any]) -> dict[str, Any]:
+    return {k: _strip_nested(v) for k, v in data.items() if v is not None}
+
+
 @lru_cache(maxsize=1)
 def get_db() -> firestore.Client:
+    from google.cloud import firestore
+
     ensure_firebase_app()
     settings = get_settings()
     return firestore.Client(
@@ -53,15 +69,21 @@ class FirestoreRepo:
         items.sort(key=lambda x: str(x.get("updatedAt") or x.get("createdAt") or ""), reverse=True)
         return items
 
-    def get_owned(self, doc_id: str, owner_id: str) -> dict[str, Any]:
+    def get_owned_or_none(self, doc_id: str, owner_id: str) -> dict[str, Any] | None:
         snap = self._ref().document(self._scoped_id(owner_id, doc_id)).get()
         if not snap.exists:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found.")
+            return None
         data = snap.to_dict() or {}
         if data.get("ownerId") != owner_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
         data["id"] = self._unscope_id(owner_id, snap.id)
         return data
+
+    def get_owned(self, doc_id: str, owner_id: str) -> dict[str, Any]:
+        doc = self.get_owned_or_none(doc_id, owner_id)
+        if doc is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found.")
+        return doc
 
     def upsert_owned(self, doc_id: str, owner_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         scoped = self._scoped_id(owner_id, doc_id)
@@ -71,7 +93,7 @@ class FirestoreRepo:
             current = existing.to_dict() or {}
             if current.get("ownerId") != owner_id:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
-        body = {**payload, "ownerId": owner_id}
+        body = strip_none_fields({**payload, "ownerId": owner_id})
         body.pop("id", None)
         doc_ref.set(body)
         return {"id": self._unscope_id(owner_id, scoped), **body}
@@ -85,3 +107,25 @@ class FirestoreRepo:
         if current.get("ownerId") != owner_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
         doc_ref.delete()
+
+
+_workspace_meta_repo = FirestoreRepo("workspace_meta")
+
+
+def is_app_bootstrapped(owner_id: str, app_key: str) -> bool:
+    doc = _workspace_meta_repo.get_owned_or_none("init", owner_id)
+    if not doc:
+        return False
+    flags = doc.get("bootstrapped")
+    return isinstance(flags, dict) and bool(flags.get(app_key))
+
+
+def mark_app_bootstrapped(owner_id: str, app_key: str) -> dict[str, Any]:
+    existing = _workspace_meta_repo.get_owned_or_none("init", owner_id) or {}
+    flags = dict(existing.get("bootstrapped") or {}) if isinstance(existing.get("bootstrapped"), dict) else {}
+    flags[app_key] = True
+    return _workspace_meta_repo.upsert_owned(
+        "init",
+        owner_id,
+        {"bootstrapped": flags, "updatedAt": utc_now_iso()},
+    )

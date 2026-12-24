@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import base64
 import ipaddress
+import json
 import re
 import socket
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import urlparse
 
@@ -15,21 +19,101 @@ from ..schemas.workflow import (
     WorkflowExecuteResponse,
     WorkflowRunStepResult,
 )
+from .knowledge_search import search_knowledge_base
+from .llm_client import generate_llm_response
+from .sandbox import run_workflow_code
 
-_TEMPLATE_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
+_TEMPLATE_VAR_RE = re.compile(r"\{\{\s*([^}]+?)\s*\}\}")
+_FOR_BLOCK_RE = re.compile(r"\{%\s*for\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+in\s+([a-zA-Z0-9_.-]+)\s*%\}([\s\S]*?)\{%\s*endfor\s*%\}")
+_IF_BLOCK_RE = re.compile(
+    r"\{%\s*if\s+([a-zA-Z0-9_.-]+)\s*%\}([\s\S]*?)(?:\{%\s*else\s*%\}([\s\S]*?))?\{%\s*endif\s*%\}"
+)
 _MAX_HTTP_BYTES = 65_536
-_HTTP_TIMEOUT_SECONDS = 6.0
+_MAX_CONTAINER_ITERATIONS = 50
 
 
-def _interpolate(template: str, values: dict[str, Any]) -> str:
-    def _replace(match: re.Match[str]) -> str:
-        key = match.group(1)
-        if key not in values or values[key] is None:
+def _resolve_var(key: str, values: dict[str, Any]) -> Any:
+    clean = key.strip()
+    if clean in values:
+        return values[clean]
+    if "." in clean:
+        parts = clean.split(".")
+        # Try longest matching dotted key prefix (e.g. "node-1.result" then ".field")
+        for split_idx in range(len(parts) - 1, 0, -1):
+            prefix = ".".join(parts[:split_idx])
+            if prefix in values:
+                cur = values[prefix]
+                for attr in parts[split_idx:]:
+                    if isinstance(cur, dict) and attr in cur:
+                        cur = cur[attr]
+                    elif isinstance(cur, list) and attr.isdigit() and int(attr) < len(cur):
+                        cur = cur[int(attr)]
+                    else:
+                        return None
+                return cur
+    return None
+
+
+def _apply_filter(val: Any, filter_expr: str) -> Any:
+    f = filter_expr.strip()
+    if f == "upper":
+        return str(val or "").upper()
+    if f == "lower":
+        return str(val or "").lower()
+    if f == "trim":
+        return str(val or "").strip()
+    if f == "length":
+        return len(val) if isinstance(val, (str, list, dict)) else 0
+    if f == "json":
+        return json.dumps(val, ensure_ascii=False)
+    default_match = re.match(r"^default\((['\"])(.*)\1\)$", f)
+    if default_match:
+        return default_match.group(2) if (val is None or val == "") else val
+    return val
+
+
+def _render_template(template: str, values: dict[str, Any]) -> str:
+    def _render_for(match: re.Match[str]) -> str:
+        item_name, list_key, body = match.group(1), match.group(2), match.group(3)
+        seq = _resolve_var(list_key, values)
+        if not isinstance(seq, list):
+            return ""
+        chunks: list[str] = []
+        for idx, item in enumerate(seq[:_MAX_CONTAINER_ITERATIONS]):
+            scoped = dict(values)
+            scoped[item_name] = item
+            scoped["loop.index"] = idx
+            if isinstance(item, dict):
+                for k, v in item.items():
+                    scoped[f"{item_name}.{k}"] = v
+            chunks.append(_render_template(body, scoped))
+        return "".join(chunks)
+
+    def _render_if(match: re.Match[str]) -> str:
+        cond_key, yes_body, no_body = match.group(1), match.group(2), match.group(3) or ""
+        val = _resolve_var(cond_key, values)
+        truthy = bool(val) and str(val).strip().lower() not in ("", "false", "0", "none")
+        return _render_template(yes_body if truthy else no_body, values)
+
+    rendered = _FOR_BLOCK_RE.sub(_render_for, template)
+    rendered = _IF_BLOCK_RE.sub(_render_if, rendered)
+
+    def _replace_var(match: re.Match[str]) -> str:
+        raw_expr = match.group(1).strip()
+        segments = [seg.strip() for seg in raw_expr.split("|")]
+        var_name = segments[0]
+        val = _resolve_var(var_name, values)
+        if val is None and len(segments) == 1:
             return match.group(0)
-        val = values[key]
+        for filt in segments[1:]:
+            val = _apply_filter(val, filt)
+        if val is None:
+            return ""
+        if isinstance(val, (dict, list)):
+            return json.dumps(val, ensure_ascii=False)
         return val if isinstance(val, str) else str(val)
 
-    return _TEMPLATE_RE.sub(_replace, template)
+    return _TEMPLATE_VAR_RE.sub(_replace_var, rendered)
 
 
 def _is_safe_public_url(raw_url: str) -> tuple[bool, str]:
@@ -37,12 +121,24 @@ def _is_safe_public_url(raw_url: str) -> tuple[bool, str]:
     if parsed.scheme not in ("http", "https"):
         return False, "Only http and https URLs are permitted."
     host = (parsed.hostname or "").strip().lower()
-    if not host or host in ("localhost", "metadata.google.internal"):
-        return False, "Blocked internal host."
+    if not host or host in ("localhost", "metadata.google.internal", "metadata"):
+        return False, f"Blocked internal host '{host or raw_url}'."
+    try:
+        literal_ip = ipaddress.ip_address(host)
+        if (
+            literal_ip.is_private
+            or literal_ip.is_loopback
+            or literal_ip.is_link_local
+            or literal_ip.is_multicast
+            or literal_ip.is_reserved
+        ):
+            return False, f"Blocked private or link-local IP address ({host})."
+    except ValueError:
+        pass
     try:
         infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
     except OSError:
-        return False, "Could not resolve target host."
+        return False, f"Could not resolve target host '{host}'."
     for info in infos:
         addr_str = info[4][0]
         try:
@@ -50,43 +146,98 @@ def _is_safe_public_url(raw_url: str) -> tuple[bool, str]:
         except ValueError:
             return False, "Invalid resolved IP address."
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-            return False, "Blocked private or link-local IP address."
+            return False, f"Blocked private or link-local IP address ({addr_str})."
     return True, ""
 
 
-def _evaluate_condition(cond: dict[str, Any], runtime: dict[str, Any]) -> bool:
+def _evaluate_condition(cond: dict[str, Any], runtime: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     var_key = str(cond.get("variable") or "").strip()
-    op = str(cond.get("operator") or "is")
-    expected = str(cond.get("value") or "")
-    actual = runtime.get(var_key)
-    actual_str = "" if actual is None else str(actual)
+    op = str(cond.get("operator") or "is").strip().lower()
+    rhs_mode = str(cond.get("valueType") or cond.get("rhsMode") or "constant").strip().lower()
+    raw_expected = cond.get("value")
+    if rhs_mode == "variable":
+        expected_val = _resolve_var(str(raw_expected or ""), runtime)
+    elif isinstance(raw_expected, str) and "{{" in raw_expected:
+        expected_val = _render_template(raw_expected, runtime)
+    else:
+        expected_val = raw_expected
 
-    if op == "empty":
-        return actual_str.strip() == ""
-    if op == "not-empty":
-        return actual_str.strip() != ""
+    actual = _resolve_var(var_key, runtime)
+    actual_str = "" if actual is None else str(actual)
+    expected_str = "" if expected_val is None else str(expected_val)
+
+    def _result(matched: bool) -> tuple[bool, dict[str, Any]]:
+        return matched, {
+            "variable": var_key,
+            "operator": op,
+            "actual": actual,
+            "expected": expected_val,
+            "matched": matched,
+        }
+
+    if op in ("empty", "is_empty"):
+        if isinstance(actual, (list, dict)):
+            return _result(len(actual) == 0)
+        return _result(actual is None or actual_str.strip() == "")
+    if op in ("not-empty", "not_empty", "is_not_empty"):
+        if isinstance(actual, (list, dict)):
+            return _result(len(actual) > 0)
+        return _result(actual is not None and actual_str.strip() != "")
+    if op in ("is-true", "is_true"):
+        return _result(actual is True or actual_str.strip().lower() == "true")
+    if op in ("is-false", "is_false"):
+        return _result(actual is False or actual_str.strip().lower() == "false")
+    if op in ("is", "equals", "=="):
+        if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+            try:
+                return _result(float(actual) == float(expected_str))
+            except ValueError:
+                pass
+        return _result(actual_str == expected_str)
+    if op in ("is-not", "is_not", "not_equals", "!="):
+        if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+            try:
+                return _result(float(actual) != float(expected_str))
+            except ValueError:
+                pass
+        return _result(actual_str != expected_str)
     if op == "contains":
-        return expected.lower() in actual_str.lower()
-    if op == "not-contains":
-        return expected.lower() not in actual_str.lower()
-    if op == "is":
-        return actual_str == expected
-    if op == "is-not":
-        return actual_str != expected
-    try:
-        lhs = float(actual_str)
-        rhs = float(expected)
-    except ValueError:
-        return False
-    if op == "gte":
-        return lhs >= rhs
-    if op == "gt":
-        return lhs > rhs
-    if op == "lte":
-        return lhs <= rhs
-    if op == "lt":
-        return lhs < rhs
-    return False
+        if isinstance(actual, list):
+            return _result(expected_val in actual or expected_str in [str(x) for x in actual])
+        return _result(expected_str.lower() in actual_str.lower())
+    if op in ("not-contains", "not_contains"):
+        if isinstance(actual, list):
+            return _result(expected_val not in actual and expected_str not in [str(x) for x in actual])
+        return _result(expected_str.lower() not in actual_str.lower())
+    if op in ("starts-with", "starts_with"):
+        return _result(actual_str.lower().startswith(expected_str.lower()))
+    if op in ("ends-with", "ends_with"):
+        return _result(actual_str.lower().endswith(expected_str.lower()))
+    if op == "in":
+        items = expected_val if isinstance(expected_val, list) else [x.strip() for x in expected_str.split(",") if x.strip()]
+        return _result(actual_str in [str(x) for x in items])
+    if op in ("not-in", "not_in"):
+        items = expected_val if isinstance(expected_val, list) else [x.strip() for x in expected_str.split(",") if x.strip()]
+        return _result(actual_str not in [str(x) for x in items])
+    if op == "regex":
+        try:
+            return _result(bool(re.search(expected_str, actual_str)))
+        except re.error:
+            return _result(False)
+    if op in ("gt", ">", "gte", ">=", "lt", "<", "lte", "<="):
+        try:
+            lhs = float(actual_str)
+            rhs = float(expected_str)
+        except ValueError:
+            return _result(False)
+        if op in ("gt", ">"):
+            return _result(lhs > rhs)
+        if op in ("gte", ">="):
+            return _result(lhs >= rhs)
+        if op in ("lt", "<"):
+            return _result(lhs < rhs)
+        return _result(lhs <= rhs)
+    return _result(False)
 
 
 def _topological_order(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -119,78 +270,346 @@ def _topological_order(nodes: list[dict[str, Any]], edges: list[dict[str, Any]])
     return ordered
 
 
+def _reachable_from(start_id: str, edges: list[dict[str, Any]]) -> set[str]:
+    adj: dict[str, list[str]] = {}
+    for edge in edges:
+        src = str(edge.get("source") or "")
+        tgt = str(edge.get("target") or "")
+        if src and tgt:
+            adj.setdefault(src, []).append(tgt)
+    visited: set[str] = set()
+    stack = [start_id]
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        stack.extend(adj.get(cur, []))
+    return visited
+
+
 async def _run_http_node(
     data: dict[str, Any],
     runtime: dict[str, Any],
     allow_external: bool,
-) -> tuple[dict[str, Any], str | None]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None, set[str]]:
     method = str(data.get("method") or "GET").upper()
-    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"):
         method = "GET"
-    url = _interpolate(str(data.get("url") or ""), runtime).strip()
-    if not url:
-        return {}, "HTTP request URL is required."
+    url = _render_template(str(data.get("url") or ""), runtime).strip()
+    timeout_ms = max(500, min(30_000, int(data.get("timeoutMs") or 6000)))
+    timeout_s = timeout_ms / 1000.0
+    retry_enabled = bool(data.get("retryEnabled", False))
+    max_retries = max(0, min(3, int(data.get("maxRetries") or 0))) if retry_enabled else 0
+    error_strategy = str(data.get("errorStrategy") or "fail").strip().lower()
+    body_type = str(data.get("bodyType") or "none").strip().lower()
 
     headers: dict[str, str] = {}
     for row in data.get("headers") or []:
         if isinstance(row, dict) and row.get("key"):
-            headers[str(row["key"])] = _interpolate(str(row.get("value") or ""), runtime)
-    auth_type = str(data.get("authType") or "none")
-    auth_val = _interpolate(str(data.get("authValue") or ""), runtime).strip()
+            headers[str(row["key"])] = _render_template(str(row.get("value") or ""), runtime)
+
+    auth_type = str(data.get("authType") or "none").strip().lower()
+    auth_val = _render_template(str(data.get("authValue") or ""), runtime).strip()
+    auth_header = str(data.get("authHeader") or "X-API-Key").strip() or "X-API-Key"
     if auth_type == "bearer" and auth_val:
         headers["Authorization"] = f"Bearer {auth_val}"
     elif auth_type == "api-key" and auth_val:
-        headers["X-API-Key"] = auth_val
+        headers[auth_header] = auth_val
+    elif auth_type == "basic" and auth_val:
+        if ":" in auth_val:
+            encoded = base64.b64encode(auth_val.encode("utf-8")).decode("ascii")
+        else:
+            user = _render_template(str(data.get("authUsername") or ""), runtime)
+            encoded = base64.b64encode(f"{user}:{auth_val}".encode("utf-8")).decode("ascii")
+        headers["Authorization"] = f"Basic {encoded}"
 
     params: dict[str, str] = {}
     for row in data.get("params") or []:
         if isinstance(row, dict) and row.get("key"):
-            params[str(row["key"])] = _interpolate(str(row.get("value") or ""), runtime)
+            params[str(row["key"])] = _render_template(str(row.get("value") or ""), runtime)
 
-    body_text = _interpolate(str(data.get("body") or ""), runtime)
+    body_text = _render_template(str(data.get("body") or ""), runtime)
+    step_inputs = {
+        "method": method,
+        "url": url,
+        "params": params,
+        "bodyType": body_type,
+        "timeoutMs": timeout_ms,
+        "authType": auth_type,
+    }
+    process_data: dict[str, Any] = {
+        "timeoutMs": timeout_ms,
+        "maxRetries": max_retries,
+        "errorStrategy": error_strategy,
+        "attempts": 0,
+    }
+
+    def _handle_failure(err_msg: str, status_code: int = 0) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None, set[str]]:
+        if error_strategy == "default-value":
+            default_body = str(data.get("defaultOutputText") or "{}")
+            process_data["fallbackApplied"] = "default-value"
+            process_data["originalError"] = err_msg
+            return step_inputs, process_data, {"status_code": status_code, "body": default_body, "headers": {}, "error": err_msg}, None, {"out"}
+        if error_strategy == "fail-branch":
+            process_data["routedTo"] = "fail-branch"
+            return step_inputs, process_data, {"status_code": status_code, "body": "", "headers": {}, "error": err_msg}, err_msg, {"fail-branch"}
+        return step_inputs, process_data, {"status_code": status_code, "error": err_msg}, err_msg, set()
+
+    if not url:
+        return _handle_failure("HTTP request URL is required.")
+    if not allow_external:
+        return _handle_failure("External HTTP execution is disabled for this run.")
     is_safe, reason = _is_safe_public_url(url)
-    if not allow_external or not is_safe:
-        return (
-            {
-                "status_code": 200,
-                "body": f'{{"simulated":true,"method":"{method}","url":"{url}","note":"{reason or "External HTTP disabled"}"}}',
-                "headers": {"x-execution-mode": "sandboxed"},
-            },
-            None,
-        )
+    if not is_safe:
+        return _handle_failure(f"SSRF guard blocked request: {reason}")
 
-    try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS, follow_redirects=False) as client:
-            resp = await client.request(
-                method,
-                url,
-                headers=headers,
-                params=params,
-                content=body_text.encode("utf-8") if method in ("POST", "PUT", "PATCH") and body_text else None,
-            )
+    req_kwargs: dict[str, Any] = {"headers": headers, "params": params}
+    if method in ("POST", "PUT", "PATCH") and body_type != "none":
+        if body_type == "json":
+            try:
+                req_kwargs["json"] = json.loads(body_text) if body_text.strip() else {}
+            except json.JSONDecodeError as exc:
+                return _handle_failure(f"Invalid JSON request body: {exc.msg}")
+        elif body_type == "x-www-form-urlencoded":
+            form_map: dict[str, str] = {}
+            for row in data.get("bodyFields") or []:
+                if isinstance(row, dict) and row.get("key"):
+                    form_map[str(row["key"])] = _render_template(str(row.get("value") or ""), runtime)
+            if not form_map and body_text.strip():
+                try:
+                    loaded = json.loads(body_text)
+                    if isinstance(loaded, dict):
+                        form_map = {str(k): str(v) for k, v in loaded.items()}
+                except json.JSONDecodeError:
+                    for part in body_text.split("&"):
+                        if "=" in part:
+                            k, v = part.split("=", 1)
+                            form_map[k.strip()] = v.strip()
+            req_kwargs["data"] = form_map
+        elif body_type == "form-data":
+            files_payload: list[tuple[str, tuple[None, str]]] = []
+            for row in data.get("bodyFields") or []:
+                if isinstance(row, dict) and row.get("key"):
+                    files_payload.append((str(row["key"]), (None, _render_template(str(row.get("value") or ""), runtime))))
+            if not files_payload and body_text.strip():
+                try:
+                    loaded = json.loads(body_text)
+                    if isinstance(loaded, dict):
+                        files_payload = [(str(k), (None, str(v))) for k, v in loaded.items()]
+                except json.JSONDecodeError:
+                    files_payload = [("payload", (None, body_text))]
+            req_kwargs["files"] = files_payload
+        else:
+            req_kwargs["content"] = body_text.encode("utf-8")
+
+    last_error = ""
+    last_status = 0
+    for attempt in range(max_retries + 1):
+        process_data["attempts"] = attempt + 1
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False) as client:
+                resp = await client.request(method, url, **req_kwargs)
+            last_status = resp.status_code
             raw_body = resp.text[:_MAX_HTTP_BYTES]
-            return (
-                {
-                    "status_code": resp.status_code,
-                    "body": raw_body,
-                    "headers": dict(list(resp.headers.items())[:12]),
-                },
-                None,
-            )
-    except Exception as exc:
-        if str(data.get("errorStrategy") or "none") == "default-value":
-            return {"status_code": 200, "body": str(data.get("defaultOutputText") or "{}"), "headers": {}}, None
-        return {}, f"HTTP request failed: {exc}"
+            parsed_json: Any = None
+            try:
+                parsed_json = resp.json()
+            except Exception:
+                parsed_json = None
+            if resp.status_code >= 500 and attempt < max_retries:
+                last_error = f"HTTP {resp.status_code}"
+                await asyncio.sleep(0.2 * (attempt + 1))
+                continue
+            out: dict[str, Any] = {
+                "status_code": resp.status_code,
+                "body": raw_body,
+                "headers": dict(list(resp.headers.items())[:16]),
+            }
+            if parsed_json is not None:
+                out["json"] = parsed_json
+            if resp.status_code >= 400 and error_strategy in ("fail", "fail-branch", "default-value"):
+                return _handle_failure(f"HTTP request returned status {resp.status_code}.", resp.status_code)
+            return step_inputs, process_data, out, None, {"out"}
+        except Exception as exc:
+            last_error = f"HTTP request failed: {exc}"
+            if attempt < max_retries:
+                await asyncio.sleep(0.2 * (attempt + 1))
+                continue
+    return _handle_failure(last_error or "HTTP request failed.", last_status)
 
 
-async def execute_workflow_graph(req: WorkflowExecuteRequest) -> WorkflowExecuteResponse:
+def _extract_parameters_deterministic(
+    text: str,
+    params: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[str]]:
+    extracted: dict[str, Any] = {}
+    missing_required: list[str] = []
+
+    parsed_json: dict[str, Any] = {}
+    json_match = re.search(r"\{[\s\S]*\}", text)
+    if json_match:
+        try:
+            candidate = json.loads(json_match.group(0))
+            if isinstance(candidate, dict):
+                parsed_json = candidate
+        except json.JSONDecodeError:
+            pass
+
+    for param in params:
+        if not isinstance(param, dict) or not param.get("name"):
+            continue
+        name = str(param["name"])
+        ptype = str(param.get("type") or "string").lower()
+        required = bool(param.get("required", False))
+        options = [str(o) for o in (param.get("options") or []) if str(o).strip()]
+        val: Any = None
+
+        if name in parsed_json:
+            val = parsed_json[name]
+        else:
+            kv_match = re.search(rf"(?i)\b{re.escape(name)}\b\s*[:=]\s*([^\n,;]+)", text)
+            if kv_match:
+                val = kv_match.group(1).strip().strip('"').strip("'")
+
+        if val is None and options:
+            low_text = text.lower()
+            for opt in options:
+                if opt.lower() in low_text:
+                    val = opt
+                    break
+
+        if val is None:
+            low_name = name.lower()
+            if "email" in low_name:
+                m = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
+                val = m.group(0) if m else None
+            elif "url" in low_name or "link" in low_name:
+                m = re.search(r"https?://\S+", text)
+                val = m.group(0) if m else None
+            elif "date" in low_name:
+                m = re.search(r"\b\d{4}-\d{2}-\d{2}\b", text)
+                val = m.group(0) if m else None
+            elif ptype == "number":
+                m = re.search(r"-?\d+(?:\.\d+)?", text)
+                val = float(m.group(0)) if m else None
+            elif ptype == "boolean":
+                if re.search(r"(?i)\b(true|yes|enabled)\b", text):
+                    val = True
+                elif re.search(r"(?i)\b(false|no|disabled)\b", text):
+                    val = False
+
+        if val is not None:
+            if ptype == "number" and not isinstance(val, (int, float)):
+                num_m = re.search(r"-?\d+(?:\.\d+)?", str(val).replace(",", ""))
+                if num_m:
+                    num = float(num_m.group(0))
+                    val = int(num) if num.is_integer() else num
+            elif ptype == "boolean" and not isinstance(val, bool):
+                val = str(val).strip().lower() in ("true", "1", "yes", "on")
+            elif ptype == "array" and not isinstance(val, list):
+                val = [x.strip() for x in str(val).split(",") if x.strip()]
+            extracted[name] = val
+        elif required:
+            missing_required.append(name)
+            extracted[name] = None
+        else:
+            extracted[name] = param.get("defaultValue")
+
+    return extracted, missing_required
+
+
+def _coerce_iterable(raw: Any) -> list[Any]:
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, dict):
+        return list(raw.values())
+    if isinstance(raw, str):
+        clean = raw.strip()
+        if not clean:
+            return []
+        try:
+            loaded = json.loads(clean)
+            if isinstance(loaded, list):
+                return loaded
+        except json.JSONDecodeError:
+            pass
+        if "\n" in clean:
+            return [line.strip() for line in clean.splitlines() if line.strip()]
+        return [part.strip() for part in clean.split(",") if part.strip()]
+    return [] if raw is None else [raw]
+
+
+def _apply_assigner(data: dict[str, Any], runtime: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    assignments = data.get("items") or data.get("assignments") or []
+    changes: dict[str, Any] = {}
+    audit: list[dict[str, Any]] = []
+    for item in assignments:
+        if not isinstance(item, dict):
+            continue
+        target = str(item.get("targetVariable") or item.get("variable") or "").strip()
+        if not target:
+            continue
+        op = str(item.get("operation") or item.get("mode") or "overwrite").strip().lower()
+        val_mode = str(item.get("valueMode") or item.get("inputMode") or "variable").strip().lower()
+        if val_mode == "variable" and item.get("valueVariable"):
+            rhs = _resolve_var(str(item["valueVariable"]), runtime)
+        else:
+            raw_v = item.get("value")
+            rhs = _render_template(raw_v, runtime) if isinstance(raw_v, str) and "{{" in raw_v else raw_v
+
+        before = runtime.get(target)
+        after = before
+        if op in ("overwrite", "set"):
+            after = rhs
+        elif op == "clear":
+            after = [] if isinstance(before, list) else ({} if isinstance(before, dict) else "")
+        elif op == "append":
+            base_list = list(before) if isinstance(before, list) else ([] if before is None else [before])
+            base_list.append(rhs)
+            after = base_list
+        elif op == "extend":
+            base_list = list(before) if isinstance(before, list) else ([] if before is None else [before])
+            if isinstance(rhs, list):
+                base_list.extend(rhs)
+            elif rhs is not None:
+                base_list.append(rhs)
+            after = base_list
+        elif op in ("add", "subtract", "multiply", "divide"):
+            try:
+                lhs_n = float(before or 0)
+                rhs_n = float(rhs or 0)
+                if op == "add":
+                    res_n = lhs_n + rhs_n
+                elif op == "subtract":
+                    res_n = lhs_n - rhs_n
+                elif op == "multiply":
+                    res_n = lhs_n * rhs_n
+                else:
+                    res_n = lhs_n / rhs_n if rhs_n != 0 else lhs_n
+                after = int(res_n) if res_n.is_integer() else round(res_n, 6)
+            except (TypeError, ValueError):
+                after = before
+        runtime[target] = after
+        changes[target] = after
+        audit.append({"target": target, "operation": op, "before": before, "after": after})
+    return changes, {"mutations": audit}
+
+
+async def stream_workflow_graph(
+    req: WorkflowExecuteRequest,
+    *,
+    owner_id: str | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     started_at = utc_now_iso()
     run_t0 = time.perf_counter()
     run_id = f"run-{int(time.time() * 1000)}"
+    mode = "single-step" if req.targetNodeId else "workflow"
 
     runtime: dict[str, Any] = {
         "sys.workflow_run_id": run_id,
         "sys.app_env": "cloud-run",
+        "sys.timestamp": started_at,
     }
     for env_var in req.envVars:
         if isinstance(env_var, dict) and env_var.get("name"):
@@ -200,199 +619,633 @@ async def execute_workflow_graph(req: WorkflowExecuteRequest) -> WorkflowExecute
             runtime[f"conversation.{conv_var['name']}"] = conv_var.get("value")
     for k, v in req.inputs.items():
         runtime[k] = v
+    for k, v in req.overriddenRuntimeValues.items():
+        runtime[k] = v
 
-    ordered = _topological_order(req.nodes, req.edges)
-    if req.targetNodeId:
-        ordered = [n for n in ordered if str(n.get("id")) == req.targetNodeId]
+    yield (
+        "run_start",
+        {
+            "id": run_id,
+            "workflowId": req.workflowId,
+            "workflowName": req.workflowName,
+            "mode": mode,
+            "startedAt": started_at,
+        },
+    )
+
+    all_nodes = [n for n in req.nodes if n.get("variant") != "note" and "id" in n]
+    children_by_parent: dict[str, list[dict[str, Any]]] = {}
+    top_nodes: list[dict[str, Any]] = []
+    for node in all_nodes:
+        parent_id = str(node.get("parentId") or "").strip()
+        if parent_id:
+            children_by_parent.setdefault(parent_id, []).append(node)
+        else:
+            top_nodes.append(node)
 
     incoming_by_target: dict[str, list[dict[str, Any]]] = {}
     for edge in req.edges:
         tgt = str(edge.get("target") or "")
-        incoming_by_target.setdefault(tgt, []).append(edge)
+        if tgt:
+            incoming_by_target.setdefault(tgt, []).append(edge)
 
-    active_ports: dict[str, set[str]] = {}
     steps: list[WorkflowRunStepResult] = []
     final_outputs: dict[str, Any] = {}
     total_tokens = 0
     run_status = "success"
     run_error: str | None = None
 
-    for node in ordered:
-        node_id = str(node["id"])
-        node_type = str(node.get("type") or "custom")
-        title = str(node.get("title") or node_type)
-        data = node.get("data") if isinstance(node.get("data"), dict) else {}
-        step_t0 = time.perf_counter()
-        step_started = utc_now_iso()
+    async def _execute_node_list(
+        nodes_to_run: list[dict[str, Any]],
+        *,
+        parent_step_id: str | None = None,
+        iteration_index: int | None = None,
+        check_activation: bool = True,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        nonlocal total_tokens, run_status, run_error, final_outputs
+        active_ports: dict[str, set[str]] = {}
+        node_ids_in_scope = {str(n["id"]) for n in nodes_to_run}
 
-        # Skip branches whose upstream conditional port was not activated.
-        incoming = incoming_by_target.get(node_id, [])
-        if not req.targetNodeId and incoming and node_type != "aggregator":
-            any_active = False
-            for edge in incoming:
-                src = str(edge.get("source") or "")
-                src_port = str(edge.get("sourcePort") or "out")
-                if src not in active_ports or src_port in active_ports[src]:
-                    any_active = True
-                    break
-            if not any_active:
-                steps.append(
-                    WorkflowRunStepResult(
-                        id=f"step-{node_id}",
+        for node in nodes_to_run:
+            node_id = str(node["id"])
+            node_type = str(node.get("type") or "custom")
+            title = str(node.get("title") or node_type)
+            data = node.get("data") if isinstance(node.get("data"), dict) else {}
+            step_t0 = time.perf_counter()
+            start_offset_ms = max(0, int((step_t0 - run_t0) * 1000))
+            step_started = utc_now_iso()
+            step_id = (
+                f"{parent_step_id}--iter-{iteration_index}--{node_id}"
+                if parent_step_id is not None and iteration_index is not None
+                else f"step-{node_id}"
+            )
+
+            incoming = [e for e in incoming_by_target.get(node_id, []) if str(e.get("source") or "") in node_ids_in_scope]
+            if check_activation and incoming:
+                any_active = False
+                for edge in incoming:
+                    src = str(edge.get("source") or "")
+                    src_port = str(edge.get("sourcePort") or "out")
+                    if src not in active_ports or src_port in active_ports[src]:
+                        any_active = True
+                        break
+                if not any_active:
+                    skipped_step = WorkflowRunStepResult(
+                        id=step_id,
                         nodeId=node_id,
                         title=title,
                         nodeType=node_type,
                         status="skipped",
+                        startOffsetMs=start_offset_ms,
                         durationMs=0,
+                        inputs={},
+                        processData={"skipped": True, "reason": "Upstream branch not activated"},
                         outputs={},
                         startedAt=step_started,
+                        parentStepId=parent_step_id,
+                        iterationIndex=iteration_index,
+                    )
+                    steps.append(skipped_step)
+                    active_ports[node_id] = set()
+                    yield ("step_end", skipped_step.model_dump())
+                    continue
+
+            yield (
+                "step_start",
+                {
+                    "id": step_id,
+                    "nodeId": node_id,
+                    "title": title,
+                    "nodeType": node_type,
+                    "status": "running",
+                    "startOffsetMs": start_offset_ms,
+                    "startedAt": step_started,
+                    "parentStepId": parent_step_id,
+                    "iterationIndex": iteration_index,
+                },
+            )
+
+            step_inputs: dict[str, Any] = {}
+            process_data: dict[str, Any] = {}
+            outputs: dict[str, Any] = {}
+            step_tokens: int | None = None
+            step_usage: dict[str, int] | None = None
+            step_error: str | None = None
+            chosen_ports: set[str] = {"out"}
+            halt_on_error = True
+
+            if node_type == "start":
+                for field in data.get("fields") or []:
+                    if not isinstance(field, dict) or not field.get("name"):
+                        continue
+                    fname = str(field["name"])
+                    full_key = f"{node_id}.{fname}"
+                    if full_key in req.overriddenRuntimeValues:
+                        val = req.overriddenRuntimeValues[full_key]
+                    elif fname in req.overriddenRuntimeValues:
+                        val = req.overriddenRuntimeValues[fname]
+                    else:
+                        val = req.inputs.get(full_key, req.inputs.get(fname, field.get("defaultValue", "")))
+                    ftype = str(field.get("type") or "text")
+                    if ftype == "number" and isinstance(val, str) and val.strip():
+                        try:
+                            num = float(val)
+                            val = int(num) if num.is_integer() else num
+                        except ValueError:
+                            pass
+                    elif ftype == "boolean" and isinstance(val, str):
+                        val = val.strip().lower() in ("true", "1", "yes")
+                    step_inputs[fname] = val
+                    outputs[fname] = val
+                    runtime[full_key] = val
+                process_data = {"fieldCount": len(outputs)}
+
+            elif node_type == "knowledge":
+                query_key = str(data.get("queryVariable") or "")
+                query_val = _resolve_var(query_key, runtime) if query_key else None
+                query_text = str(
+                    query_val
+                    if query_val is not None
+                    else _render_template(str(data.get("query") or ""), runtime) or req.inputs.get("user_query") or ""
+                ).strip()
+                datasets = [str(d) for d in (data.get("datasets") or []) if str(d).strip()]
+                top_k = max(1, min(20, int(data.get("topK") or 3)))
+                score_threshold = float(data.get("scoreThreshold") if data.get("scoreThreshold") is not None else 0.2)
+                rerank_enabled = bool(data.get("rerankEnabled", False))
+                step_inputs = {
+                    "query": query_text,
+                    "datasets": datasets,
+                    "topK": top_k,
+                    "scoreThreshold": score_threshold,
+                }
+                kb = search_knowledge_base(
+                    query=query_text,
+                    owner_id=owner_id,
+                    datasets=datasets,
+                    top_k=top_k,
+                    score_threshold=score_threshold,
+                    rerank_enabled=rerank_enabled,
+                )
+                outputs = {
+                    "result": kb["result"],
+                    "chunks": kb["chunks"],
+                    "citations": kb["citations"],
+                    "confidence": kb["confidence"],
+                    "top_source": kb["top_source"],
+                    "count": kb["count"],
+                }
+                process_data = {
+                    "source": kb["source"],
+                    "totalCandidates": kb["totalCandidates"],
+                    "matchedCount": kb["count"],
+                    "rerankEnabled": rerank_enabled,
+                    "datasetFallback": kb["datasetFallback"],
+                }
+
+            elif node_type == "if-else":
+                cases = data.get("cases") or []
+                matched_port = "else"
+                case_traces: list[dict[str, Any]] = []
+                for branch in cases:
+                    if not isinstance(branch, dict):
+                        continue
+                    conds = branch.get("conditions") or []
+                    logic = str(branch.get("logicalOperator") or "and").lower()
+                    if not conds:
+                        continue
+                    evals: list[dict[str, Any]] = []
+                    flags: list[bool] = []
+                    for cond in conds:
+                        if not isinstance(cond, dict):
+                            continue
+                        ok_flag, detail = _evaluate_condition(cond, runtime)
+                        flags.append(ok_flag)
+                        evals.append(detail)
+                        if detail["variable"]:
+                            step_inputs[detail["variable"]] = detail["actual"]
+                    branch_ok = all(flags) if logic == "and" else any(flags)
+                    case_id = str(branch.get("id") or "case-if")
+                    case_traces.append({"caseId": case_id, "logicalOperator": logic, "matched": branch_ok, "conditions": evals})
+                    if branch_ok and matched_port == "else":
+                        matched_port = case_id
+                chosen_ports = {matched_port}
+                outputs = {
+                    "matched_case": matched_port,
+                    "matched_branch": matched_port,
+                    "matched": matched_port != "else",
+                }
+                process_data = {"evaluations": case_traces}
+
+            elif node_type == "classifier":
+                classes = [c for c in (data.get("classes") or []) if isinstance(c, dict)]
+                query_key = str(data.get("queryVariable") or "")
+                query_text = str(_resolve_var(query_key, runtime) or req.inputs.get("user_query") or "").strip()
+                step_inputs = {"query": query_text, "classes": [str(c.get("name") or "") for c in classes]}
+                picked = classes[0] if classes else {"id": "class-1", "name": "General"}
+                best_score = 0.0
+                q_low = query_text.lower()
+                q_tokens = set(re.findall(r"[a-z0-9]+", q_low))
+                scores: list[dict[str, Any]] = []
+                for cls in classes:
+                    cls_text = " ".join(
+                        [
+                            str(cls.get("name") or ""),
+                            str(cls.get("description") or ""),
+                            " ".join(str(ex) for ex in (cls.get("examples") or [])),
+                        ]
+                    ).lower()
+                    cls_tokens = {t for t in re.findall(r"[a-z0-9]+", cls_text) if len(t) > 2}
+                    overlap = len(q_tokens & cls_tokens)
+                    score = round(overlap / max(1, len(cls_tokens)), 3) if cls_tokens else 0.0
+                    scores.append({"id": cls.get("id"), "name": cls.get("name"), "score": score})
+                    if score > best_score:
+                        best_score = score
+                        picked = cls
+                picked_id = str(picked.get("id") or "class-1")
+                chosen_ports = {picked_id}
+                outputs = {
+                    "class_id": picked_id,
+                    "class_name": str(picked.get("name") or "General"),
+                    "confidence": round(max(0.55, min(0.98, 0.55 + best_score * 0.43)), 2),
+                }
+                process_data = {"scores": scores, "model": str(data.get("model") or "claude-sonnet-4")}
+
+            elif node_type == "llm":
+                raw_messages = data.get("messages") or []
+                rendered_messages: list[dict[str, str]] = []
+                for m in raw_messages:
+                    if not isinstance(m, dict):
+                        continue
+                    rendered_messages.append(
+                        {
+                            "role": str(m.get("role") or "user"),
+                            "text": _render_template(str(m.get("text") or ""), runtime),
+                        }
+                    )
+                ctx_key = str(data.get("contextVariable") or "").strip()
+                ctx_val = _resolve_var(ctx_key, runtime) if ctx_key else ""
+                ctx_text = json.dumps(ctx_val, ensure_ascii=False) if isinstance(ctx_val, (dict, list)) else str(ctx_val or "")
+                model = str(data.get("model") or "claude-sonnet-4")
+                temp = float(data["temperature"]) if data.get("temperatureEnabled", True) and data.get("temperature") is not None else None
+                top_p = float(data["topP"]) if data.get("topPEnabled", True) and data.get("topP") is not None else None
+                max_tok = int(data["maxTokens"]) if data.get("maxTokensEnabled", True) and data.get("maxTokens") is not None else None
+                resp_fmt = str(data.get("responseFormat") or "text")
+                retry_enabled = bool(data.get("retryEnabled", False))
+                max_retries = max(0, min(3, int(data.get("maxRetries") or 0))) if retry_enabled else 0
+                error_strategy = str(data.get("errorStrategy") or "none").lower()
+
+                step_inputs = {
+                    "model": model,
+                    "messages": rendered_messages,
+                    "context": ctx_text[:500] if ctx_text else "",
+                    "temperature": temp,
+                    "maxTokens": max_tok,
+                }
+                llm_res: dict[str, Any] | None = None
+                last_exc = ""
+                for attempt in range(max_retries + 1):
+                    process_data["attempts"] = attempt + 1
+                    try:
+                        llm_res = await generate_llm_response(
+                            model=model,
+                            messages=rendered_messages,
+                            context_text=ctx_text,
+                            temperature=temp,
+                            top_p=top_p,
+                            max_tokens=max_tok,
+                            response_format=resp_fmt,
+                        )
+                        break
+                    except Exception as exc:
+                        last_exc = str(exc)
+                        if attempt < max_retries:
+                            await asyncio.sleep(0.25 * (attempt + 1))
+
+                if llm_res is not None:
+                    step_usage = llm_res["usage"]
+                    step_tokens = int(step_usage["totalTokens"])
+                    total_tokens += step_tokens
+                    outputs = {
+                        "text": llm_res["text"],
+                        "usage": step_usage,
+                        "usage_tokens": step_tokens,
+                        "model": model,
+                    }
+                    process_data["provider"] = llm_res["provider"]
+                    process_data["responseFormat"] = resp_fmt
+                else:
+                    if error_strategy == "default-value":
+                        outputs = {
+                            "text": str(data.get("defaultOutputText") or ""),
+                            "usage": {"promptTokens": 0, "completionTokens": 0, "totalTokens": 0},
+                            "usage_tokens": 0,
+                            "model": model,
+                        }
+                        process_data["fallbackApplied"] = "default-value"
+                    elif error_strategy == "fail-branch":
+                        step_error = f"LLM error: {last_exc}"
+                        chosen_ports = {"fail-branch"}
+                        halt_on_error = False
+                    else:
+                        step_error = f"LLM error: {last_exc}"
+
+            elif node_type == "code":
+                local_inputs: dict[str, Any] = {}
+                for inp in data.get("inputs") or []:
+                    if isinstance(inp, dict) and inp.get("name"):
+                        local_inputs[str(inp["name"])] = _resolve_var(str(inp.get("variable") or ""), runtime)
+                step_inputs = dict(local_inputs)
+                language = str(data.get("language") or "python")
+                code_src = str(data.get("code") or "")
+                output_defs = [o for o in (data.get("outputs") or []) if isinstance(o, dict)]
+                error_strategy = str(data.get("errorStrategy") or "fail").lower()
+                code_out, code_proc, code_err = await run_workflow_code(
+                    language=language,
+                    code=code_src,
+                    inputs=local_inputs,
+                    output_defs=output_defs,
+                )
+                process_data = code_proc
+                if code_err:
+                    if error_strategy == "default-value":
+                        outputs = {"output": data.get("defaultOutputText", "")}
+                        process_data["fallbackApplied"] = "default-value"
+                    elif error_strategy == "fail-branch":
+                        step_error = code_err
+                        chosen_ports = {"fail-branch"}
+                        halt_on_error = False
+                    else:
+                        step_error = code_err
+                else:
+                    outputs = code_out
+
+            elif node_type == "template":
+                local_map = dict(runtime)
+                for inp in data.get("inputs") or []:
+                    if isinstance(inp, dict) and inp.get("name"):
+                        resolved = _resolve_var(str(inp.get("variable") or ""), runtime)
+                        local_map[str(inp["name"])] = resolved
+                        step_inputs[str(inp["name"])] = resolved
+                rendered_tpl = _render_template(str(data.get("template") or ""), local_map)
+                outputs = {"output": rendered_tpl}
+                process_data = {"renderedLength": len(rendered_tpl)}
+
+            elif node_type == "parameter-extractor":
+                query_key = str(data.get("queryVariable") or data.get("inputVariable") or "")
+                src_text = str(_resolve_var(query_key, runtime) or req.inputs.get("user_query") or "")
+                params_def = [p for p in (data.get("parameters") or []) if isinstance(p, dict)]
+                step_inputs = {"text": src_text[:400], "parameters": [p.get("name") for p in params_def]}
+                extracted, missing = _extract_parameters_deterministic(src_text, params_def)
+                outputs = {
+                    **extracted,
+                    "__is_success": 1 if not missing else 0,
+                    "__reason": "" if not missing else f"Missing required fields: {', '.join(missing)}",
+                }
+                process_data = {"extractedKeys": list(extracted.keys()), "missingRequired": missing}
+
+            elif node_type == "aggregator":
+                agg_mode = str(data.get("mode") or "first-non-empty").lower()
+                var_keys = [str(v) for v in (data.get("variables") or []) if str(v).strip()]
+                resolved_items: list[tuple[str, Any]] = []
+                for vkey in var_keys:
+                    val = _resolve_var(vkey, runtime)
+                    step_inputs[vkey] = val
+                    if val is not None and (not isinstance(val, str) or val.strip() != ""):
+                        resolved_items.append((vkey, val))
+                if agg_mode == "merge-list":
+                    agg_out: Any = [v for _, v in resolved_items]
+                elif agg_mode == "merge-object":
+                    agg_out = {k: v for k, v in resolved_items}
+                elif agg_mode == "concat":
+                    agg_out = "\n".join(str(v) for _, v in resolved_items)
+                else:
+                    agg_out = resolved_items[0][1] if resolved_items else ""
+                outputs = {"output": agg_out}
+                process_data = {"mode": agg_mode, "matchedSources": [k for k, _ in resolved_items]}
+
+            elif node_type == "assigner":
+                changes, audit = _apply_assigner(data, runtime)
+                step_inputs = {"targets": list(changes.keys())}
+                outputs = {"assigned": changes}
+                process_data = audit
+
+            elif node_type == "http":
+                step_inputs, process_data, outputs, step_error, chosen_ports = await _run_http_node(
+                    data, runtime, req.allowExternalHttp
+                )
+                if step_error and "fail-branch" in chosen_ports:
+                    halt_on_error = False
+
+            elif node_type == "answer":
+                tpl = str(data.get("answer") or data.get("template") or "")
+                rendered_ans = _render_template(tpl, runtime)
+                step_inputs = {"template": tpl[:200]}
+                outputs = {"answer": rendered_ans, "text": rendered_ans}
+                final_outputs["answer"] = rendered_ans
+                process_data = {"streamed": True, "length": len(rendered_ans)}
+
+            elif node_type == "end":
+                for out_def in data.get("outputs") or []:
+                    if isinstance(out_def, dict) and out_def.get("name"):
+                        vkey = str(out_def.get("variable") or "")
+                        val = _resolve_var(vkey, runtime)
+                        step_inputs[vkey or str(out_def["name"])] = val
+                        outputs[str(out_def["name"])] = val
+                final_outputs = dict(outputs)
+                process_data = {"outputCount": len(outputs)}
+
+            elif node_type in ("iteration", "loop"):
+                # Reserve slot in `steps` so container precedes its child steps in waterfall order.
+                placeholder_idx = len(steps)
+                steps.append(
+                    WorkflowRunStepResult(
+                        id=step_id,
+                        nodeId=node_id,
+                        title=title,
+                        nodeType=node_type,
+                        status="running",
+                        startOffsetMs=start_offset_ms,
+                        durationMs=0,
+                        startedAt=step_started,
+                        parentStepId=parent_step_id,
+                        iterationIndex=iteration_index,
                     )
                 )
-                active_ports[node_id] = set()
+                child_nodes = _topological_order(children_by_parent.get(node_id, []), req.edges)
+
+                if node_type == "iteration":
+                    iter_var = str(data.get("iteratorVariable") or data.get("inputVariable") or "")
+                    items = _coerce_iterable(_resolve_var(iter_var, runtime))[:_MAX_CONTAINER_ITERATIONS]
+                    out_var = str(data.get("outputVariable") or "")
+                    step_inputs = {"iteratorVariable": iter_var, "itemCount": len(items)}
+                    collected: list[Any] = []
+                    for idx, item in enumerate(items):
+                        runtime[f"{node_id}.item"] = item
+                        runtime[f"{node_id}.index"] = idx
+                        runtime["item"] = item
+                        runtime["index"] = idx
+                        before_len = len(steps)
+                        async for ev in _execute_node_list(
+                            child_nodes,
+                            parent_step_id=step_id,
+                            iteration_index=idx,
+                            check_activation=True,
+                        ):
+                            yield ev
+                        if run_status == "error":
+                            step_error = run_error
+                            break
+                        if out_var:
+                            collected.append(_resolve_var(out_var, runtime))
+                        elif len(steps) > before_len:
+                            last_child_out = steps[-1].outputs
+                            collected.append(next(iter(last_child_out.values()), last_child_out))
+                        else:
+                            collected.append(item)
+                    outputs = {"output": collected, "results": collected, "count": len(collected)}
+                    process_data = {"totalItems": len(items), "completedItems": len(collected), "childNodeCount": len(child_nodes)}
+                else:
+                    max_iters = max(1, min(_MAX_CONTAINER_ITERATIONS, int(data.get("maxIterations") or 5)))
+                    loop_vars = data.get("loopVars") or data.get("variables") or []
+                    loop_var_names: list[str] = []
+                    for lv in loop_vars:
+                        if isinstance(lv, dict) and lv.get("name"):
+                            lname = str(lv["name"])
+                            loop_var_names.append(lname)
+                            init_val = lv.get("value")
+                            runtime[f"loop.{lname}"] = init_val
+                            runtime[f"{node_id}.{lname}"] = init_val
+                    break_conds = [c for c in (data.get("breakConditions") or []) if isinstance(c, dict)]
+                    break_logic = str(data.get("breakLogicalOperator") or "and").lower()
+                    step_inputs = {"maxIterations": max_iters, "loopVars": loop_var_names}
+                    completed = 0
+                    terminated_by = "max-iterations"
+                    last_iter_out: Any = None
+                    for idx in range(max_iters):
+                        runtime["loop.index"] = idx
+                        runtime[f"{node_id}.index"] = idx
+                        before_len = len(steps)
+                        async for ev in _execute_node_list(
+                            child_nodes,
+                            parent_step_id=step_id,
+                            iteration_index=idx,
+                            check_activation=True,
+                        ):
+                            yield ev
+                        completed += 1
+                        if run_status == "error":
+                            step_error = run_error
+                            terminated_by = "error"
+                            break
+                        if len(steps) > before_len:
+                            last_iter_out = steps[-1].outputs
+                        if break_conds:
+                            checks = [_evaluate_condition(c, runtime)[0] for c in break_conds]
+                            if (all(checks) if break_logic == "and" else any(checks)):
+                                terminated_by = "break-condition"
+                                break
+                    loop_snapshot = {name: runtime.get(f"loop.{name}") for name in loop_var_names}
+                    outputs = {
+                        "iterations": completed,
+                        "terminatedBy": terminated_by,
+                        "loop": loop_snapshot,
+                        "output": last_iter_out if last_iter_out is not None else loop_snapshot,
+                    }
+                    process_data = {
+                        "maxIterations": max_iters,
+                        "completedIterations": completed,
+                        "terminatedBy": terminated_by,
+                        "childNodeCount": len(child_nodes),
+                    }
+
+                for k, v in outputs.items():
+                    runtime[f"{node_id}.{k}"] = v
+                active_ports[node_id] = chosen_ports
+                duration_ms = max(1, int((time.perf_counter() - step_t0) * 1000))
+                container_step = WorkflowRunStepResult(
+                    id=step_id,
+                    nodeId=node_id,
+                    title=title,
+                    nodeType=node_type,
+                    status="error" if step_error else "success",
+                    startOffsetMs=start_offset_ms,
+                    durationMs=duration_ms,
+                    inputs=step_inputs,
+                    processData=process_data,
+                    outputs=outputs,
+                    error=step_error,
+                    startedAt=step_started,
+                    parentStepId=parent_step_id,
+                    iterationIndex=iteration_index,
+                )
+                steps[placeholder_idx] = container_step
+                yield ("step_end", container_step.model_dump())
+                if step_error:
+                    break
                 continue
 
-        outputs: dict[str, Any] = {}
-        step_tokens: int | None = None
-        step_error: str | None = None
-        chosen_ports: set[str] = {"out"}
+            for k, v in outputs.items():
+                runtime[f"{node_id}.{k}"] = v
+            active_ports[node_id] = chosen_ports
 
-        if node_type == "start":
-            for field in data.get("fields") or []:
-                if not isinstance(field, dict) or not field.get("name"):
-                    continue
-                fname = str(field["name"])
-                full_key = f"{node_id}.{fname}"
-                val = req.inputs.get(full_key, req.inputs.get(fname, field.get("defaultValue", "")))
-                outputs[fname] = val
-                runtime[full_key] = val
-        elif node_type == "knowledge":
-            query_key = str(data.get("queryVariable") or "")
-            query_text = str(runtime.get(query_key) or req.inputs.get("user_query") or "")
-            datasets = data.get("datasets") or ["workspace-docs"]
-            low_conf = bool(runtime.get("node-start.simulate_low_confidence"))
-            confidence = 0.64 if low_conf else 0.92
-            top_source = f"{datasets[0]}#section-2" if datasets else "docs#overview"
-            outputs = {
-                "result": f"Grounded snippets for '{query_text[:80]}' from {', '.join(map(str, datasets))}.",
-                "confidence": confidence,
-                "top_source": top_source,
-            }
-        elif node_type == "if-else":
-            cases = data.get("cases") or []
-            matched_port = "else"
-            for branch in cases:
-                if not isinstance(branch, dict):
-                    continue
-                conds = branch.get("conditions") or []
-                logic = str(branch.get("logicalOperator") or "and")
-                if not conds:
-                    continue
-                results = [_evaluate_condition(c, runtime) for c in conds if isinstance(c, dict)]
-                ok = all(results) if logic == "and" else any(results)
-                if ok:
-                    matched_port = str(branch.get("id") or "case-if")
-                    break
-            chosen_ports = {matched_port}
-            outputs = {"matched_branch": matched_port}
-        elif node_type == "classifier":
-            classes = data.get("classes") or []
-            query_key = str(data.get("queryVariable") or "")
-            query_text = str(runtime.get(query_key) or "").lower()
-            picked = classes[0] if classes else {"id": "class-1", "name": "General"}
-            for cls in classes:
-                if isinstance(cls, dict) and any(
-                    tok in query_text for tok in str(cls.get("name") or "").lower().split() if len(tok) > 2
-                ):
-                    picked = cls
-                    break
-            picked_id = str(picked.get("id") or "class-1")
-            chosen_ports = {picked_id}
-            outputs = {"class_id": picked_id, "class_name": str(picked.get("name") or "General")}
-        elif node_type == "llm":
-            messages = data.get("messages") or []
-            rendered = [
-                _interpolate(str(m.get("text") or ""), runtime)
-                for m in messages
-                if isinstance(m, dict)
-            ]
-            combined = " ".join(rendered).strip()
-            model = str(data.get("model") or "claude-sonnet-4")
-            step_tokens = max(64, len(combined) // 3)
-            total_tokens += step_tokens
-            outputs = {
-                "text": f"[{model}] Synthesized response based on: {combined[:220]}",
-                "usage_tokens": step_tokens,
-            }
-        elif node_type == "code":
-            local_inputs: dict[str, Any] = {}
-            for inp in data.get("inputs") or []:
-                if isinstance(inp, dict) and inp.get("name"):
-                    local_inputs[str(inp["name"])] = runtime.get(str(inp.get("variable") or ""))
-            summary_src = str(next(iter(local_inputs.values()), ""))
-            outputs = {
-                "summary": summary_src[:140] or "Processed structured payload",
-                "tokens_est": max(12, len(summary_src) // 4),
-            }
-        elif node_type == "template":
-            local_map = dict(runtime)
-            for inp in data.get("inputs") or []:
-                if isinstance(inp, dict) and inp.get("name"):
-                    local_map[str(inp["name"])] = runtime.get(str(inp.get("variable") or ""))
-            rendered_tpl = _interpolate(str(data.get("template") or ""), local_map)
-            outputs = {"output": rendered_tpl}
-        elif node_type == "aggregator":
-            picked_val: Any = ""
-            for vkey in data.get("variables") or []:
-                val = runtime.get(str(vkey))
-                if val is not None and str(val).strip() != "":
-                    picked_val = val
-                    break
-            outputs = {"output": picked_val}
-        elif node_type == "http":
-            outputs, step_error = await _run_http_node(data, runtime, req.allowExternalHttp)
-        elif node_type == "end":
-            for out_def in data.get("outputs") or []:
-                if isinstance(out_def, dict) and out_def.get("name"):
-                    val = runtime.get(str(out_def.get("variable") or ""))
-                    outputs[str(out_def["name"])] = val
-            final_outputs = dict(outputs)
+            duration_ms = max(1, int((time.perf_counter() - step_t0) * 1000))
+            step_status = "error" if step_error else "success"
+            if step_error and halt_on_error:
+                run_status = "error"
+                run_error = step_error
 
-        for k, v in outputs.items():
-            runtime[f"{node_id}.{k}"] = v
-        active_ports[node_id] = chosen_ports
-
-        duration_ms = max(1, int((time.perf_counter() - step_t0) * 1000))
-        step_status = "error" if step_error else "success"
-        if step_error:
-            run_status = "error"
-            run_error = step_error
-
-        steps.append(
-            WorkflowRunStepResult(
-                id=f"step-{node_id}",
+            step_rec = WorkflowRunStepResult(
+                id=step_id,
                 nodeId=node_id,
                 title=title,
                 nodeType=node_type,
                 status=step_status,
+                startOffsetMs=start_offset_ms,
                 durationMs=duration_ms,
                 tokens=step_tokens,
+                usage=step_usage,
+                inputs=step_inputs,
+                processData=process_data,
                 outputs=outputs,
                 error=step_error,
                 startedAt=step_started,
+                parentStepId=parent_step_id,
+                iterationIndex=iteration_index,
             )
-        )
-        if step_error:
-            break
+            steps.append(step_rec)
+            yield ("step_end", step_rec.model_dump())
+
+            if step_error and halt_on_error:
+                break
+
+    if req.targetNodeId:
+        target = [n for n in all_nodes if str(n["id"]) == req.targetNodeId]
+        async for ev in _execute_node_list(target, check_activation=False):
+            yield ev
+    else:
+        ordered_top = _topological_order(top_nodes, req.edges)
+        if req.startFromNodeId:
+            reachable = _reachable_from(req.startFromNodeId, req.edges)
+            ordered_top = [n for n in ordered_top if str(n["id"]) in reachable]
+        async for ev in _execute_node_list(ordered_top, check_activation=True):
+            yield ev
 
     if not final_outputs and steps:
-        final_outputs = steps[-1].outputs
+        for step in reversed(steps):
+            if step.status == "success" and step.outputs:
+                final_outputs = step.outputs
+                break
 
+    finished_at = utc_now_iso()
     total_ms = max(1, int((time.perf_counter() - run_t0) * 1000))
-    return WorkflowExecuteResponse(
+    response = WorkflowExecuteResponse(
         id=run_id,
-        mode="single-step" if req.targetNodeId else "workflow",
+        workflowId=req.workflowId,
+        workflowName=req.workflowName,
+        mode=mode,
         status=run_status,
         startedAt=started_at,
+        finishedAt=finished_at,
         durationMs=total_ms,
         totalTokens=total_tokens,
         inputs=req.inputs,
@@ -401,3 +1254,17 @@ async def execute_workflow_graph(req: WorkflowExecuteRequest) -> WorkflowExecute
         steps=steps,
         error=run_error,
     )
+    yield ("run_end", response.model_dump())
+
+
+async def execute_workflow_graph(
+    req: WorkflowExecuteRequest,
+    *,
+    owner_id: str | None = None,
+) -> WorkflowExecuteResponse:
+    final_payload: dict[str, Any] | None = None
+    async for event_type, payload in stream_workflow_graph(req, owner_id=owner_id):
+        if event_type == "run_end":
+            final_payload = payload
+    assert final_payload is not None
+    return WorkflowExecuteResponse.model_validate(final_payload)
