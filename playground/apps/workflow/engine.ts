@@ -90,6 +90,20 @@ export function buildStartRunInputFields(
   }))
 }
 
+export function buildDefaultStartInputs(nodes: readonly CanvasNode[]): Record<string, unknown> {
+  const startNode = nodes.find((n) => n.type === 'start')
+  if (!startNode) return {}
+  // Why: Registry guarantees start nodes store StartNodeData.
+  const data = startNode.data as StartNodeData
+  const defaults: Record<string, unknown> = {}
+  for (const field of data.fields ?? []) {
+    if (field.defaultValue !== undefined) {
+      defaults[field.name] = field.defaultValue
+    }
+  }
+  return defaults
+}
+
 export function extractWorkflowVariableRefs(node: CanvasNode): readonly string[] {
   const refs = new Set<string>()
   const scanString = (str: unknown) => {
@@ -847,6 +861,9 @@ export function executeWorkflowLocally(options: {
         })
         if (!activated) {
           for (const e of incoming) edgeStatuses[e.id] = 'skipped'
+          for (const outEdge of options.edges) {
+            if (outEdge.source === node.id) edgeStatuses[outEdge.id] = 'skipped'
+          }
           nodeStatuses[node.id] = 'skipped'
           activePorts.set(node.id, new Set())
           steps.push({
@@ -859,9 +876,14 @@ export function executeWorkflowLocally(options: {
             startOffsetMs: cursorMs,
             durationMs: 0,
             inputs: {},
-            processData: { skipped: true, reason: 'Upstream branch not activated' },
+            processData: {
+              skipped: true,
+              reason: 'Upstream branch not activated',
+              activePorts: []
+            },
             outputs: {},
-            parentStepId
+            parentStepId,
+            iterationIndex
           })
           continue
         }
@@ -1164,7 +1186,11 @@ export function executeWorkflowLocally(options: {
           activePorts.set(node.id, chosenPorts)
           nodeStatuses[node.id] = 'success'
           nodeDurations[node.id] = durationMs
-          for (const e of incoming) edgeStatuses[e.id] = 'success'
+          for (const e of incoming) {
+            const srcPorts = activePorts.get(e.source)
+            const chosen = !srcPorts || srcPorts.has(e.sourcePort || 'out')
+            edgeStatuses[e.id] = chosen ? 'success' : 'skipped'
+          }
           steps[placeholderIdx] = {
             id: stepId,
             nodeId: node.id,
@@ -1175,9 +1201,14 @@ export function executeWorkflowLocally(options: {
             startOffsetMs,
             durationMs,
             inputs: { iteratorVariable: d.iteratorVariable, itemCount: items.length },
-            processData: { completedItems: collected.length, childNodeCount: childNodes.length },
+            processData: {
+              completedItems: collected.length,
+              childNodeCount: childNodes.length,
+              activePorts: Array.from(chosenPorts)
+            },
             outputs,
-            parentStepId
+            parentStepId,
+            iterationIndex
           }
           continue
         }
@@ -1196,7 +1227,8 @@ export function executeWorkflowLocally(options: {
             status: 'running',
             startOffsetMs,
             durationMs: 0,
-            parentStepId
+            parentStepId,
+            iterationIndex
           })
           for (const lv of d.loopVars ?? []) {
             runtime[`loop.${lv.name}`] = lv.value
@@ -1233,7 +1265,11 @@ export function executeWorkflowLocally(options: {
           activePorts.set(node.id, chosenPorts)
           nodeStatuses[node.id] = 'success'
           nodeDurations[node.id] = durationMs
-          for (const e of incoming) edgeStatuses[e.id] = 'success'
+          for (const e of incoming) {
+            const srcPorts = activePorts.get(e.source)
+            const chosen = !srcPorts || srcPorts.has(e.sourcePort || 'out')
+            edgeStatuses[e.id] = chosen ? 'success' : 'skipped'
+          }
           steps[placeholderIdx] = {
             id: stepId,
             nodeId: node.id,
@@ -1244,9 +1280,14 @@ export function executeWorkflowLocally(options: {
             startOffsetMs,
             durationMs,
             inputs: { maxIterations: maxIters },
-            processData: { completedIterations: completed, terminatedBy },
+            processData: {
+              completedIterations: completed,
+              terminatedBy,
+              activePorts: Array.from(chosenPorts)
+            },
             outputs,
-            parentStepId
+            parentStepId,
+            iterationIndex
           }
           continue
         }
@@ -1264,7 +1305,16 @@ export function executeWorkflowLocally(options: {
       const status: WorkflowRunStep['status'] = stepError ? 'error' : 'success'
       nodeStatuses[node.id] = status
       nodeDurations[node.id] = durationMs
-      for (const e of incoming) edgeStatuses[e.id] = status === 'error' ? 'error' : 'success'
+      for (const e of incoming) {
+        const srcPorts = activePorts.get(e.source)
+        const chosen = !srcPorts || srcPorts.has(e.sourcePort || 'out')
+        edgeStatuses[e.id] = chosen ? (status === 'error' ? 'error' : 'success') : 'skipped'
+      }
+      for (const outEdge of options.edges) {
+        if (outEdge.source === node.id && !chosenPorts.has(outEdge.sourcePort || 'out')) {
+          edgeStatuses[outEdge.id] = 'skipped'
+        }
+      }
 
       steps.push({
         id: stepId,
@@ -1277,11 +1327,12 @@ export function executeWorkflowLocally(options: {
         durationMs,
         tokens: stepTokens,
         inputs: stepInputs,
-        processData,
+        processData: { ...processData, activePorts: Array.from(chosenPorts) },
         outputs,
         error: stepError,
         startedAt,
-        parentStepId
+        parentStepId,
+        iterationIndex
       })
 
       if (stepError && chosenPorts.size === 0) {

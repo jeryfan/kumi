@@ -1,4 +1,4 @@
-// Route #/docs: Beacon Team Wiki — hierarchical knowledge base built on SidebarWorkbench, TreeView, MarkdownEditor, MarkdownViewer + MermaidViewer, OutlinePanel, and FilterBar (playground-only).
+// Route #/docs: Beacon Team Wiki — hierarchical knowledge base built on SidebarWorkbench, TreeView, MarkdownEditor, MermaidViewer, OutlinePanel, and FilterBar (playground-only).
 import { highlightCodeToHtml } from '@jeryfan/kumi/code-editor'
 import { Content } from '@jeryfan/kumi/content'
 import {
@@ -10,13 +10,15 @@ import {
   type FilterSortOption,
   type FilterSortValue
 } from '@jeryfan/kumi/filter-bar'
-import { MarkdownViewer } from '@jeryfan/kumi/markdown'
 import {
   computeMarkdownStats,
   DEFAULT_MARKDOWN_EDITOR_LABELS,
   extractMarkdownHeadings,
   MarkdownEditor,
   OutlinePanel,
+  renderMarkdownBlocks,
+  toggleMarkdownTaskAtLine,
+  type MarkdownEditorCodeBlockContext,
   type MarkdownEditorMode,
   type MarkdownHeadingItem
 } from '@jeryfan/kumi/markdown-editor'
@@ -173,7 +175,7 @@ const QUICK_TEMPLATES: readonly QuickTemplate[] = [
     category: 'Engineering',
     tags: ['draft'],
     title: 'Untitled Page',
-    content: '# Untitled Page\n\nWrite your notes here, or type `/` to insert blocks.\n'
+    content: ''
   },
   {
     id: 'tpl-rfc',
@@ -184,9 +186,7 @@ const QUICK_TEMPLATES: readonly QuickTemplate[] = [
     category: 'Engineering',
     tags: ['rfc', 'architecture'],
     title: 'RFC: Service Design Proposal',
-    content: `# RFC: Service Design Proposal
-
-**Status:** Draft · **Author:** You · **Reviewers:** Engineering
+    content: `**Status:** Draft · **Author:** You · **Reviewers:** Engineering
 
 ## 1. Context & Problem Statement
 
@@ -223,9 +223,7 @@ flowchart LR
     category: 'Company',
     tags: ['meeting', 'notes'],
     title: 'Team Sync Notes',
-    content: `# Team Sync Notes
-
-**Date:** ${new Date().toISOString().slice(0, 10)} · **Facilitator:** You
+    content: `**Date:** ${new Date().toISOString().slice(0, 10)} · **Facilitator:** You
 
 ## 1. Metrics Check-in
 - Active billable organizations:
@@ -248,9 +246,7 @@ flowchart LR
     category: 'Operations',
     tags: ['incident', 'postmortem', 'runbook'],
     title: 'Incident Postmortem',
-    content: `# Incident Postmortem
-
-**Severity:** SEV-2 · **Incident Commander:** You · **Status:** Mitigated
+    content: `**Severity:** SEV-2 · **Incident Commander:** You · **Status:** Mitigated
 
 ## 1. Executive Summary
 
@@ -278,7 +274,8 @@ Explain the underlying trigger and any monitoring or guardrail gaps.
 ]
 
 function createStarterWikiPages(): readonly WikiPage[] {
-  const nowIso = new Date().toISOString()
+  const nowMs = Date.now()
+  const hoursAgo = (hours: number): string => new Date(nowMs - hours * 3_600_000).toISOString()
   return [
     {
       id: 'wiki-welcome',
@@ -289,9 +286,7 @@ function createStarterWikiPages(): readonly WikiPage[] {
       category: 'Company',
       tags: ['handbook', 'onboarding'],
       starred: true,
-      content: `# Welcome to Beacon
-
-Beacon helps API-first engineering teams meter product usage, alert on quota spikes, and reconcile usage-based billing with zero revenue leakage.
+      content: `Beacon helps API-first engineering teams meter product usage, alert on quota spikes, and reconcile usage-based billing with zero revenue leakage.
 
 ## Operating Principles
 
@@ -303,13 +298,13 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
         {
           id: 'rev-welcome-1',
           summary: 'Initial handbook version',
-          content: '# Welcome to Beacon\n\nInitial operating principles.',
+          content: 'Initial operating principles for the Beacon engineering handbook.',
           savedBy: 'Maya Lin',
-          savedAt: nowIso
+          savedAt: hoursAgo(168)
         }
       ],
       updatedBy: 'Maya Lin',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(2.5)
     },
     {
       id: 'wiki-weekly-sync',
@@ -320,9 +315,7 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
       category: 'Company',
       tags: ['meeting', 'template'],
       starred: false,
-      content: `# Weekly Product & Engineering Sync
-
-## 1. Key Metrics
+      content: `## 1. Key Metrics
 - Active billable organizations:
 - 7-day ingested events:
 - P99 ingestion latency:
@@ -335,7 +328,7 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
 `,
       revisions: [],
       updatedBy: 'Alex Rivera',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(5.5)
     },
     {
       id: 'wiki-architecture',
@@ -346,9 +339,7 @@ Beacon helps API-first engineering teams meter product usage, alert on quota spi
       category: 'Engineering',
       tags: ['architecture', 'metering', 'billing'],
       starred: true,
-      content: `# System Architecture Overview
-
-Beacon separates high-throughput event ingestion from financial ledger reconciliation so traffic bursts never degrade billing accuracy.
+      content: `Beacon separates high-throughput event ingestion from financial ledger reconciliation so traffic bursts never degrade billing accuracy.
 
 ## Core Services
 
@@ -357,8 +348,10 @@ Beacon separates high-throughput event ingestion from financial ledger reconcili
 3. **Alert Engine**: Evaluates 75%, 90%, and 100% quota thresholds and dispatches webhook/email alerts.
 4. **Billing Reconciler**: Syncs tiered overages and active seats to Stripe with full webhook replay protection.
 
+## Dataflow Topology
+
 \`\`\`mermaid
-flowchart LR
+flowchart TD
     API[Edge Ingest API] --> Queue[Event Stream]
     Queue --> Rollup[UTC Rollup Worker]
     Rollup --> Alerts[Threshold Alerts]
@@ -370,14 +363,13 @@ flowchart LR
         {
           id: 'rev-arch-1',
           summary: 'Added Mermaid dataflow diagram',
-          content:
-            '# System Architecture Overview\n\nCore ingestion and billing services overview.',
+          content: 'Core ingestion and billing services overview.',
           savedBy: 'Kenji Sato',
-          savedAt: nowIso
+          savedAt: hoursAgo(48)
         }
       ],
       updatedBy: 'Kenji Sato',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(14)
     },
     {
       id: 'wiki-db-migration',
@@ -388,9 +380,7 @@ flowchart LR
       category: 'Engineering',
       tags: ['architecture', 'runbook', 'database'],
       starred: false,
-      content: `# Database Migration Checklist
-
-All schema migrations against the usage ledger must follow expand-and-contract deployment steps.
+      content: `All schema migrations against the usage ledger must follow expand-and-contract deployment steps.
 
 ## Pre-Flight Checks
 - [ ] Migration is strictly backward-compatible with the currently running release
@@ -400,7 +390,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 `,
       revisions: [],
       updatedBy: 'Priya Nair',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(29)
     },
     {
       id: 'wiki-api-versioning',
@@ -411,9 +401,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
       category: 'Engineering',
       tags: ['api', 'standards'],
       starred: false,
-      content: `# API Design & Versioning Guide
-
-## Key Conventions
+      content: `## Key Conventions
 - Prefix public endpoints with \`/v1/\` and never introduce breaking response changes within a major version.
 - Require \`Idempotency-Key\` headers on all mutation endpoints (\`POST /v1/events\`, \`POST /v1/invoices/preview\`).
 - Support role-scoped keys: \`ingest-only\` tokens may only write events; \`read-only\` tokens may only read rollups and exports.
@@ -421,7 +409,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 `,
       revisions: [],
       updatedBy: 'Kenji Sato',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(52)
     },
     {
       id: 'wiki-incident-runbook',
@@ -432,9 +420,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
       category: 'Engineering',
       tags: ['runbook', 'incidents', 'on-call'],
       starred: true,
-      content: `# Incident Response Runbook
-
-## Severity Matrix
+      content: `## Severity Matrix
 
 | Severity | Definition | Target Ack | Update Cadence |
 | --- | --- | --- | --- |
@@ -450,7 +436,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 `,
       revisions: [],
       updatedBy: 'Priya Nair',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(76)
     },
     {
       id: 'wiki-cycle18-prd',
@@ -461,9 +447,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
       category: 'Product',
       tags: ['prd', 'billing', 'cycle-18'],
       starred: false,
-      content: `# Cycle 18 Metering & Billing PRD
-
-## Goals
+      content: `## Goals
 1. Eliminate webhook duplicate-billing edge cases via durable event idempotency (\`ENG-201\`).
 2. Enable streaming CSV exports for >100k usage rows without OOM errors (\`ENG-202\`).
 3. Ship proactive usage threshold alerts at 75%, 90%, and 100% quota (\`ENG-204\`).
@@ -476,7 +460,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 `,
       revisions: [],
       updatedBy: 'Maya Lin',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(102)
     },
     {
       id: 'wiki-release-playbook',
@@ -487,9 +471,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
       category: 'Operations',
       tags: ['runbook', 'release'],
       starred: false,
-      content: `# Release & Rollback Playbook
-
-## Canary Rollout
+      content: `## Canary Rollout
 1. Deploy revision with 10% traffic split and monitor P99 latency + 5xx rate for 10 minutes.
 2. Promote to 50% and confirm webhook DLQ remains at zero.
 3. Promote to 100% and tag release commit.
@@ -499,7 +481,7 @@ All schema migrations against the usage ledger must follow expand-and-contract d
 `,
       revisions: [],
       updatedBy: 'Alex Rivera',
-      updatedAt: nowIso
+      updatedAt: hoursAgo(134)
     }
   ]
 }
@@ -600,7 +582,10 @@ function formatRelativeTime(iso: string): string {
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`
   const days = Math.floor(diffSec / 86400)
   if (days < 7) return `${days}d ago`
-  return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric'
+  })
 }
 
 function formatTimestamp(iso: string): string {
@@ -615,13 +600,36 @@ function formatTimestamp(iso: string): string {
 }
 
 function extractPlainExcerpt(markdown: string): string {
-  const cleaned = markdown
-    .replace(/```[\s\S]*?```/g, ' [diagram/code] ')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/[*_`>#|[\]]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return cleaned.length > 150 ? `${cleaned.slice(0, 148).trimEnd()}…` : cleaned || 'Empty page.'
+  const withoutBlocks = markdown.replace(/```[\s\S]*?```/g, ' ')
+  const lines: string[] = []
+  for (const rawLine of withoutBlocks.split(/\r\n|\n|\r/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    // Skip markdown table divider rows (e.g. | --- | --- |)
+    if (/^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed)) continue
+    let line = trimmed
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*+]\s+\[[ xX]\]\s+/, '')
+      .replace(/^[-*+]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+    if (line.includes('|')) {
+      line = line
+        .replace(/^\|+|\|+$/g, '')
+        .split('|')
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join(' · ')
+    }
+    line = line.replace(/[*_`>#[\]]/g, '').trim()
+    if (line) lines.push(line)
+  }
+  const cleaned = lines.join(' · ').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return 'Empty page.'
+  if (cleaned.length <= 150) return cleaned
+  const cut = cleaned.slice(0, 148)
+  const lastSpace = cut.lastIndexOf(' ')
+  const safe = lastSpace > 80 ? cut.slice(0, lastSpace) : cut
+  return `${safe.replace(/[\s·,;:.]+$/, '')}…`
 }
 
 function isDescendantOrSelfPage(
@@ -777,41 +785,90 @@ function computeSimpleLineDiff(beforeText: string, afterText: string): readonly 
   return diff
 }
 
+function stripDuplicateLeadingH1(
+  markdown: string,
+  pageTitle?: string
+): { readonly body: string; readonly strippedLines: number } {
+  const normalizedTitle = (pageTitle ?? '').trim().toLowerCase()
+  if (!normalizedTitle) return { body: markdown, strippedLines: 0 }
+  const lines = markdown.split(/\r\n|\n|\r/)
+  let idx = 0
+  while (idx < lines.length && (lines[idx] ?? '').trim() === '') {
+    idx += 1
+  }
+  const firstLine = lines[idx] ?? ''
+  const match = /^ {0,3}#\s+(.+?)\s*#*\s*$/.exec(firstLine)
+  if (!match) return { body: markdown, strippedLines: 0 }
+  const headingText = (match[1] ?? '').trim().toLowerCase()
+  if (headingText !== normalizedTitle) return { body: markdown, strippedLines: 0 }
+  let nextIdx = idx + 1
+  while (nextIdx < lines.length && (lines[nextIdx] ?? '').trim() === '') {
+    nextIdx += 1
+  }
+  return {
+    body: lines.slice(nextIdx).join('\n'),
+    strippedLines: nextIdx
+  }
+}
+
+function renderWikiCodeBlock({ code, language }: MarkdownEditorCodeBlockContext): ReactNode {
+  if (language.toLowerCase() === 'mermaid') {
+    const isHorizontal = /^\s*(?:flowchart|graph)\s+(?:LR|RL)\b/im.test(code)
+    return (
+      <div
+        className={`my-4 overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface ${
+          isHorizontal ? 'h-[240px] min-h-[220px]' : 'h-[380px] min-h-[340px]'
+        }`}
+      >
+        <MermaidViewer
+          source={{ kind: 'text', text: code }}
+          toolbar="embedded"
+          className="h-full rounded-none border-0"
+        />
+      </div>
+    )
+  }
+  return null
+}
+
 const WikiMarkdownPreview = memo(function WikiMarkdownPreview({
-  content
+  content,
+  title,
+  onToggleTask,
+  readOnly = false
 }: {
   readonly content: string
+  readonly title?: string
+  readonly onToggleTask?: (lineIndex: number, checked: boolean) => void
+  readonly readOnly?: boolean
 }): ReactNode {
-  const source = useMemo(() => ({ kind: 'text' as const, text: content }), [content])
+  const { body, strippedLines } = useMemo(
+    () => stripDuplicateLeadingH1(content, title),
+    [content, title]
+  )
 
-  const renderCodeBlock = useCallback(
-    ({ code, lang }: { readonly code: string; readonly lang: string }) => {
-      if (lang.toLowerCase() === 'mermaid') {
-        return (
-          <div className="my-4 h-[290px] overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface">
-            <MermaidViewer
-              source={{ kind: 'text', text: code }}
-              toolbar="embedded"
-              className="h-full rounded-none border-0"
-            />
-          </div>
-        )
-      }
-      return null
+  const handleToggle = useCallback(
+    (lineIndex: number, checked: boolean) => {
+      onToggleTask?.(lineIndex + strippedLines, checked)
     },
-    []
+    [onToggleTask, strippedLines]
   )
 
-  return (
-    <MarkdownViewer
-      source={source}
-      toolbar={false}
-      rail={false}
-      highlightCode={highlightCodeToHtml}
-      renderCodeBlock={renderCodeBlock}
-      className="h-full rounded-none border-0"
-    />
+  const rendered = useMemo(
+    () =>
+      renderMarkdownBlocks(body, {
+        highlightCode: highlightCodeToHtml,
+        renderCodeBlock: renderWikiCodeBlock,
+        onToggleTask: onToggleTask ? handleToggle : undefined,
+        readOnly: readOnly || !onToggleTask,
+        labels: {
+          emptyPreview: 'Start typing in Write or Split mode, or type / for blocks.'
+        }
+      }),
+    [body, handleToggle, onToggleTask, readOnly]
   )
+
+  return <div className="kumi-md-prose mx-auto max-w-[78ch] px-6 py-5 sm:px-8">{rendered}</div>
 })
 
 export function KnowledgeBrowserApp(): ReactNode {
@@ -826,9 +883,9 @@ export function KnowledgeBrowserApp(): ReactNode {
   const [activePageId, setActivePageId] = useState<string | null>(() => search.tab ?? null)
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(() => ['wiki-architecture'])
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [rightPanelOpen, setRightPanelOpen] = useState(true)
+  const [rightPanelOpen, setRightPanelOpen] = useState(false)
   const [rightPanelTab, setRightPanelTab] = useState<'outline' | 'history'>('outline')
-  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>('split')
+  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>('preview')
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
 
   const [draftContentById, setDraftContentById] = useState<Readonly<Record<string, string>>>({})
@@ -841,11 +898,12 @@ export function KnowledgeBrowserApp(): ReactNode {
   const [searchResults, setSearchResults] = useState<readonly WikiSearchHit[]>([])
   const [isSearching, setIsSearching] = useState(false)
 
-  // Metadata header inline controls
+  // Metadata header & tree delete confirmation controls
   const [addingTag, setAddingTag] = useState(false)
   const [newTagInput, setNewTagInput] = useState('')
   const [spacePickerOpen, setSpacePickerOpen] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [pendingTreeDeletePageId, setPendingTreeDeletePageId] = useState<string | null>(null)
 
   // Revision history controls
   const [snapshotSummary, setSnapshotSummary] = useState('')
@@ -864,6 +922,8 @@ export function KnowledgeBrowserApp(): ReactNode {
 
   const editorContainerRef = useRef<HTMLDivElement | null>(null)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
+  const spacePickerRef = useRef<HTMLDivElement | null>(null)
+  const directorySectionRef = useRef<HTMLElement | null>(null)
   const autosaveTimerRef = useRef<number | null>(null)
   const bootstrapSettledUidRef = useRef<string | null>(null)
   const pagesRef = useRef(pages)
@@ -884,6 +944,9 @@ export function KnowledgeBrowserApp(): ReactNode {
   }, [pages])
 
   const activePage = activePageId ? (pagesById.get(activePageId) ?? null) : null
+  const pendingTreeDeletePage = pendingTreeDeletePageId
+    ? (pagesById.get(pendingTreeDeletePageId) ?? null)
+    : null
   const currentDraftContent = activePage
     ? (draftContentById[activePage.id] ?? activePage.content)
     : ''
@@ -913,6 +976,36 @@ export function KnowledgeBrowserApp(): ReactNode {
     setCompareRevision(null)
     setActiveHeadingId(null)
   }, [activePageId])
+
+  // Dismiss Compare Revision modal, Tree Delete confirm modal, and Space Picker on Escape / outside click
+  useEffect(() => {
+    if (!compareRevision && !pendingTreeDeletePageId && !spacePickerOpen) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (pendingTreeDeletePageId) {
+        event.preventDefault()
+        setPendingTreeDeletePageId(null)
+      } else if (compareRevision) {
+        event.preventDefault()
+        setCompareRevision(null)
+      } else if (spacePickerOpen) {
+        event.preventDefault()
+        setSpacePickerOpen(false)
+      }
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!spacePickerOpen) return
+      const target = event.target
+      if (target instanceof Node && spacePickerRef.current?.contains(target)) return
+      setSpacePickerOpen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [compareRevision, pendingTreeDeletePageId, spacePickerOpen])
 
   // Cloud bootstrap + Firestore live subscription when signed in
   useEffect(() => {
@@ -1092,6 +1185,7 @@ export function KnowledgeBrowserApp(): ReactNode {
 
   const openPage = useCallback((pageId: string) => {
     setActivePageId(pageId)
+    setEditorMode('preview')
     setPages((prev) => {
       const map = new Map(prev.map((p) => [p.id, p]))
       const target = map.get(pageId)
@@ -1114,6 +1208,7 @@ export function KnowledgeBrowserApp(): ReactNode {
       readonly tags?: readonly string[]
       readonly content?: string
       readonly focusTitle?: boolean
+      readonly mode?: MarkdownEditorMode
     }) => {
       const parentId = opts?.parentId ?? null
       const parent = parentId ? pagesRef.current.find((p) => p.id === parentId) : null
@@ -1122,6 +1217,7 @@ export function KnowledgeBrowserApp(): ReactNode {
       const now = new Date().toISOString()
       const id = `wiki-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       const title = opts?.title?.trim() || 'Untitled Page'
+      const initialContent = opts?.content ?? ''
       const created: WikiPage = {
         id,
         parentId,
@@ -1130,7 +1226,7 @@ export function KnowledgeBrowserApp(): ReactNode {
         icon: opts?.icon ?? 'file-text',
         category: opts?.category ?? parent?.category ?? 'Engineering',
         tags: opts?.tags ?? [],
-        content: opts?.content ?? `# ${title}\n\n`,
+        content: initialContent,
         starred: false,
         revisions: [],
         updatedBy: actorName,
@@ -1142,6 +1238,7 @@ export function KnowledgeBrowserApp(): ReactNode {
         setExpandedIds((prev) => (prev.includes(parentId) ? prev : [...prev, parentId]))
       }
       setActivePageId(created.id)
+      setEditorMode(opts?.mode ?? (initialContent.trim().length > 0 ? 'split' : 'write'))
       setSaveState('saving')
       void persistPageToBackend(created, { includeRevisions: true }).finally(() => {
         setSaveState('saved')
@@ -1167,7 +1264,8 @@ export function KnowledgeBrowserApp(): ReactNode {
         icon: tpl.icon,
         tags: tpl.tags,
         content: tpl.content,
-        focusTitle: tpl.id === 'tpl-blank'
+        focusTitle: tpl.id === 'tpl-blank',
+        mode: tpl.id === 'tpl-blank' ? 'write' : 'split'
       })
     },
     [handleCreatePage]
@@ -1193,6 +1291,7 @@ export function KnowledgeBrowserApp(): ReactNode {
       }
       setPages((prev) => sortWikiPages([...prev, duplicate]))
       setActivePageId(duplicate.id)
+      setEditorMode('preview')
       void persistPageToBackend(duplicate, { includeRevisions: true })
     },
     [actorName, persistPageToBackend]
@@ -1227,6 +1326,7 @@ export function KnowledgeBrowserApp(): ReactNode {
         return next
       })
       setConfirmDeleteId(null)
+      setPendingTreeDeletePageId(null)
       if (activePageId === pageId) {
         setActivePageId(parentFallback ?? null)
       }
@@ -1366,7 +1466,10 @@ export function KnowledgeBrowserApp(): ReactNode {
       delete next[activePage.id]
       return next
     })
-    return commitPagePatch(activePage.id, { title: nextTitle, content: nextContent })
+    return commitPagePatch(activePage.id, {
+      title: nextTitle,
+      content: nextContent
+    })
   }, [activePage, commitPagePatch, draftContentById, draftTitleById])
 
   const handleSaveSnapshot = useCallback(
@@ -1545,7 +1648,9 @@ export function KnowledgeBrowserApp(): ReactNode {
 
   const handleRemoveTag = useCallback(
     (page: WikiPage, tagToRemove: string) => {
-      commitPagePatch(page.id, { tags: page.tags.filter((t) => t !== tagToRemove) })
+      commitPagePatch(page.id, {
+        tags: page.tags.filter((t) => t !== tagToRemove)
+      })
     },
     [commitPagePatch]
   )
@@ -1724,19 +1829,40 @@ export function KnowledgeBrowserApp(): ReactNode {
         id: 'preset-starred',
         label: 'Starred',
         icon: <Star size={12} />,
-        rules: [{ id: 'rule-starred', facetId: 'starred', operator: 'is', values: ['true'] }]
+        rules: [
+          {
+            id: 'rule-starred',
+            facetId: 'starred',
+            operator: 'is',
+            values: ['true']
+          }
+        ]
       },
       {
         id: 'preset-engineering',
         label: 'Engineering',
         icon: <Layers size={12} />,
-        rules: [{ id: 'rule-eng', facetId: 'space', operator: 'is', values: ['Engineering'] }]
+        rules: [
+          {
+            id: 'rule-eng',
+            facetId: 'space',
+            operator: 'is',
+            values: ['Engineering']
+          }
+        ]
       },
       {
         id: 'preset-runbooks',
         label: 'Runbooks',
         icon: <ShieldAlert size={12} />,
-        rules: [{ id: 'rule-runbook', facetId: 'tag', operator: 'includes', values: ['runbook'] }]
+        rules: [
+          {
+            id: 'rule-runbook',
+            facetId: 'tag',
+            operator: 'includes',
+            values: ['runbook']
+          }
+        ]
       }
     ],
     []
@@ -1793,10 +1919,14 @@ export function KnowledgeBrowserApp(): ReactNode {
     [homeFilterRules, homeSearchQuery, homeSort, pages]
   )
 
-  const activeHeadings = useMemo(
-    () => (activePage ? extractMarkdownHeadings(currentDraftContent) : []),
-    [activePage, currentDraftContent]
-  )
+  const activeHeadings = useMemo<readonly MarkdownHeadingItem[]>(() => {
+    if (!activePage) return []
+    const { body, strippedLines } = stripDuplicateLeadingH1(currentDraftContent, currentDraftTitle)
+    return extractMarkdownHeadings(body).map((h) => ({
+      ...h,
+      line: h.line + strippedLines
+    }))
+  }, [activePage, currentDraftContent, currentDraftTitle])
 
   const activeStats = useMemo(
     () => (activePage ? computeMarkdownStats(currentDraftContent) : null),
@@ -1808,10 +1938,140 @@ export function KnowledgeBrowserApp(): ReactNode {
     [activePage, pagesById]
   )
 
-  const renderWikiPreview = useCallback(
-    (markdown: string): ReactNode => <WikiMarkdownPreview content={markdown} />,
-    []
+  // Scroll-spy for OutlinePanel while reading in Preview or Split mode
+  useEffect(() => {
+    if (!activePage || editorMode === 'write') return
+    const root = editorContainerRef.current
+    if (!root) return
+    const pane = root.querySelector<HTMLElement>('.kumi-md-preview-pane')
+    if (!pane) return
+
+    let rafId = 0
+    const syncActiveHeading = () => {
+      rafId = 0
+      const headingEls = Array.from(
+        pane.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')
+      )
+      if (headingEls.length === 0) return
+      const paneTop = pane.getBoundingClientRect().top
+      let currentId: string | null = headingEls[0]?.id ?? null
+      for (const el of headingEls) {
+        if (el.getBoundingClientRect().top - paneTop <= 84) {
+          currentId = el.id
+        } else {
+          break
+        }
+      }
+      if (currentId) {
+        setActiveHeadingId((prev) => (prev === currentId ? prev : currentId))
+      }
+    }
+
+    const onScroll = () => {
+      if (rafId !== 0) return
+      rafId = window.requestAnimationFrame(syncActiveHeading)
+    }
+
+    syncActiveHeading()
+    pane.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      pane.removeEventListener('scroll', onScroll)
+      if (rafId !== 0) window.cancelAnimationFrame(rafId)
+    }
+  }, [activeHeadings, activePage, editorMode])
+
+  const handleTogglePreviewTask = useCallback(
+    (lineIndex: number, checked: boolean) => {
+      if (!activePage) return
+      const current = draftContentById[activePage.id] ?? activePage.content
+      const next = toggleMarkdownTaskAtLine(current, lineIndex, checked)
+      if (next !== current) {
+        handleDraftContentChange(activePage.id, next)
+      }
+    },
+    [activePage, draftContentById, handleDraftContentChange]
   )
+
+  const renderWikiPreview = useCallback(
+    (markdown: string): ReactNode => (
+      <WikiMarkdownPreview
+        content={markdown}
+        title={currentDraftTitle}
+        onToggleTask={handleTogglePreviewTask}
+      />
+    ),
+    [currentDraftTitle, handleTogglePreviewTask]
+  )
+
+  const activeSpaceFilter = useMemo<WikiSpace | null>(() => {
+    const rule = homeFilterRules.find((r) => r.facetId === 'space' && r.values.length === 1)
+    const val = rule?.values[0]
+    if (val === 'Company' || val === 'Engineering' || val === 'Product' || val === 'Operations') {
+      return val
+    }
+    return null
+  }, [homeFilterRules])
+
+  const isStarredFilterActive = useMemo(
+    () => homeFilterRules.some((r) => r.facetId === 'starred' && r.values.includes('true')),
+    [homeFilterRules]
+  )
+
+  const scrollToDirectory = useCallback(() => {
+    directorySectionRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    })
+  }, [])
+
+  const handleFilterBySpace = useCallback(
+    (space: WikiSpace) => {
+      setHomeFilterRules((prev) => {
+        const alreadyActive = prev.some(
+          (r) => r.facetId === 'space' && r.values.length === 1 && r.values[0] === space
+        )
+        const withoutSpace = prev.filter((r) => r.facetId !== 'space')
+        return alreadyActive
+          ? withoutSpace
+          : [
+              ...withoutSpace,
+              {
+                id: `rule-space-${space}`,
+                facetId: 'space',
+                operator: 'is',
+                values: [space]
+              }
+            ]
+      })
+      scrollToDirectory()
+    },
+    [scrollToDirectory]
+  )
+
+  const handleFilterStarred = useCallback(() => {
+    setHomeFilterRules((prev) => {
+      const alreadyActive = prev.some((r) => r.facetId === 'starred' && r.values.includes('true'))
+      const withoutStar = prev.filter((r) => r.facetId !== 'starred')
+      return alreadyActive
+        ? withoutStar
+        : [
+            ...withoutStar,
+            {
+              id: 'rule-starred',
+              facetId: 'starred',
+              operator: 'is',
+              values: ['true']
+            }
+          ]
+    })
+    scrollToDirectory()
+  }, [scrollToDirectory])
+
+  const handleResetHomeFilters = useCallback(() => {
+    setHomeFilterRules([])
+    setHomeSearchQuery('')
+    scrollToDirectory()
+  }, [scrollToDirectory])
 
   const getTreeContextMenuItems = useCallback(
     (
@@ -1827,7 +2087,10 @@ export function KnowledgeBrowserApp(): ReactNode {
           icon: <Plus size={13} />,
           onSelect: () => {
             setExpandedIds((prev) => (prev.includes(page.id) ? prev : [...prev, page.id]))
-            helpers.startCreate({ parentId: page.id, placeholder: 'Sub-page title…' })
+            helpers.startCreate({
+              parentId: page.id,
+              placeholder: 'Sub-page title…'
+            })
           }
         },
         {
@@ -1852,14 +2115,14 @@ export function KnowledgeBrowserApp(): ReactNode {
         { type: 'separator', id: 'wiki-ctx-sep' },
         {
           id: 'wiki-ctx-delete',
-          label: 'Delete',
+          label: 'Delete…',
           icon: <Trash2 size={13} />,
           danger: true,
-          onSelect: () => handleDeletePage(page.id)
+          onSelect: () => setPendingTreeDeletePageId(page.id)
         }
       ]
     },
-    [handleDeletePage, handleDuplicatePage, handleToggleStar]
+    [handleDuplicatePage, handleToggleStar]
   )
 
   const renderTreeRowActions = useCallback(
@@ -1913,15 +2176,6 @@ export function KnowledgeBrowserApp(): ReactNode {
                 <span className="truncate">Team Wiki</span>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => handleCreatePage({ focusTitle: true })}
-              title="New wiki page"
-              aria-label="New wiki page"
-              className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
-            >
-              <Plus size={13} />
-            </button>
           </div>
 
           {/* Full-text search input backed by POST /api/docs/search + local fallback */}
@@ -1969,7 +2223,9 @@ export function KnowledgeBrowserApp(): ReactNode {
                 {syncNotice ?? (user ? 'Cloud synced' : 'Local workspace')}
               </span>
             </span>
-            <span className="tabular-nums">{pages.length} pages</span>
+            <span className="tabular-nums">
+              {pages.length} {pages.length === 1 ? 'page' : 'pages'}
+            </span>
           </div>
         </div>
       }
@@ -2079,15 +2335,6 @@ export function KnowledgeBrowserApp(): ReactNode {
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 text-[10.5px] font-semibold uppercase tracking-wider text-kumi-fg-muted">
             <span>Pages</span>
-            <button
-              type="button"
-              onClick={() => handleCreatePage({ focusTitle: true })}
-              title="Create root page"
-              aria-label="Create root page"
-              className="inline-flex h-4 w-4 items-center justify-center rounded hover:bg-kumi-surface-hover hover:text-kumi-fg"
-            >
-              <Plus size={11} />
-            </button>
           </div>
           <TreeView<WikiPage>
             nodes={treeNodes}
@@ -2101,7 +2348,9 @@ export function KnowledgeBrowserApp(): ReactNode {
               if (nextId) openPage(nextId)
             }}
             onActivate={(node) => openPage(node.id)}
+            expandOnClick="chevron"
             allowDrag
+            allowDropInsideLeaf
             onMoveNode={handleMovePage}
             onRename={(node, nextLabel) => handleRenamePage(node.id, nextLabel)}
             onCreate={(parentId, label) => {
@@ -2244,7 +2493,7 @@ export function KnowledgeBrowserApp(): ReactNode {
     activePage && rightPanelOpen ? (
       <aside
         aria-label="Page outline and revision history"
-        className="flex h-full w-[292px] flex-shrink-0 flex-col border-s border-kumi-border bg-kumi-surface"
+        className="flex h-full w-[292px] flex-shrink-0 flex-col border-s border-kumi-border bg-kumi-surface max-lg:absolute max-lg:inset-y-0 max-lg:end-0 max-lg:z-20 max-lg:shadow-kumi-lg"
       >
         {/* Tab switch: Outline | History */}
         <div className="flex items-center justify-between gap-2 border-b border-kumi-border px-2.5 py-2">
@@ -2348,7 +2597,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                 outlineTitle: DEFAULT_MARKDOWN_EDITOR_LABELS.outlineTitle,
                 outlineEmpty: 'Add # or ## headings to build an outline.'
               }}
-              className="w-full border-0 bg-transparent p-0"
+              className="w-full overflow-visible border-0 bg-transparent p-0"
             />
           </div>
         ) : (
@@ -2472,67 +2721,76 @@ export function KnowledgeBrowserApp(): ReactNode {
             /* Computed Wiki Home Dashboard (Zero Fake OKR Metrics) */
             <div className="h-full overflow-y-auto px-6 py-7">
               <div className="mx-auto flex max-w-5xl flex-col gap-7">
-                {/* Header */}
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-xl font-semibold tracking-tight text-kumi-fg">
-                      Beacon Team Wiki
-                    </h1>
-                    <p className="mt-1 text-xs text-kumi-fg-muted">
-                      Living architecture specifications, runbooks, and Cycle 18 product decisions.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCreatePage({ focusTitle: true })}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3.5 text-xs font-medium text-kumi-accent-fg shadow-xs transition-opacity hover:opacity-90"
-                  >
-                    <Plus size={13} />
-                    <span>New Page</span>
-                  </button>
+                {/* Calm Hero Header (primary New Page CTA lives cleanly in sidebar footer) */}
+                <div>
+                  <h1 className="text-xl font-semibold tracking-tight text-kumi-fg">
+                    Beacon Team Wiki
+                  </h1>
+                  <p className="mt-1 text-xs text-kumi-fg-muted">
+                    Living architecture specifications, runbooks, and Cycle 18 product decisions.
+                  </p>
                 </div>
 
-                {/* Real Computed Knowledge Metrics */}
+                {/* Real Computed Knowledge Metrics (Clickable Filters) */}
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                   <Content
                     surface="default"
                     shadow="sm"
                     radius="lg"
-                    padding="md"
+                    padding="none"
                     scrollable={false}
-                    className="border border-kumi-border/85"
+                    className="border border-kumi-border/85 transition-all hover:border-kumi-ring/50"
                   >
-                    <div className="flex items-center justify-between text-[11px] font-medium text-kumi-fg-muted">
-                      <span>Total Pages</span>
-                      <FileText size={13} className="text-kumi-ring" />
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tabular-nums text-kumi-fg">
-                      {wikiMetrics.totalPages}
-                    </div>
-                    <div className="mt-1 text-[11px] text-kumi-fg-muted">
-                      {wikiMetrics.nestedCount} nested sub-page
-                      {wikiMetrics.nestedCount === 1 ? '' : 's'}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetHomeFilters}
+                      className="flex h-full w-full flex-col p-4 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+                    >
+                      <div className="flex w-full items-center justify-between text-[11px] font-medium text-kumi-fg-muted">
+                        <span>Total Pages</span>
+                        <FileText size={13} className="text-kumi-ring" />
+                      </div>
+                      <div className="mt-2 text-2xl font-semibold tabular-nums text-kumi-fg">
+                        {wikiMetrics.totalPages}
+                      </div>
+                      <div className="mt-1 text-[11px] text-kumi-fg-muted">
+                        {wikiMetrics.nestedCount} nested sub-page
+                        {wikiMetrics.nestedCount === 1 ? '' : 's'}
+                      </div>
+                    </button>
                   </Content>
 
                   <Content
                     surface="default"
                     shadow="sm"
                     radius="lg"
-                    padding="md"
+                    padding="none"
                     scrollable={false}
-                    className="border border-kumi-border/85"
+                    className={`border transition-all hover:border-kumi-ring/50 ${
+                      isStarredFilterActive
+                        ? 'border-kumi-ring/70 ring-1 ring-kumi-ring/30'
+                        : 'border-kumi-border/85'
+                    }`}
                   >
-                    <div className="flex items-center justify-between text-[11px] font-medium text-kumi-fg-muted">
-                      <span>Starred Pages</span>
-                      <Star size={13} className="text-kumi-warning" />
-                    </div>
-                    <div className="mt-2 text-2xl font-semibold tabular-nums text-kumi-fg">
-                      {wikiMetrics.starredCount}
-                    </div>
-                    <div className="mt-1 text-[11px] text-kumi-fg-muted">
-                      Pinned in sidebar favorites
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleFilterStarred}
+                      aria-pressed={isStarredFilterActive}
+                      className="flex h-full w-full flex-col p-4 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+                    >
+                      <div className="flex w-full items-center justify-between text-[11px] font-medium text-kumi-fg-muted">
+                        <span>Starred Pages</span>
+                        <Star size={13} className="text-kumi-warning" />
+                      </div>
+                      <div className="mt-2 text-2xl font-semibold tabular-nums text-kumi-fg">
+                        {wikiMetrics.starredCount}
+                      </div>
+                      <div className="mt-1 text-[11px] text-kumi-fg-muted">
+                        {isStarredFilterActive
+                          ? 'Filtering starred · click to clear'
+                          : 'Click to filter favorites'}
+                      </div>
+                    </button>
                   </Content>
 
                   <Content
@@ -2548,17 +2806,27 @@ export function KnowledgeBrowserApp(): ReactNode {
                       <FolderOpen size={13} className="text-kumi-info" />
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {WIKI_SPACES.map((space) => (
-                        <span
-                          key={space}
-                          className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted"
-                        >
-                          <span>{space}</span>
-                          <strong className="tabular-nums text-kumi-fg">
-                            {wikiMetrics.spaceCounts[space]}
-                          </strong>
-                        </span>
-                      ))}
+                      {WIKI_SPACES.map((space) => {
+                        const selected = activeSpaceFilter === space
+                        return (
+                          <button
+                            key={space}
+                            type="button"
+                            onClick={() => handleFilterBySpace(space)}
+                            aria-pressed={selected}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                              selected
+                                ? `${getSpaceBadgeClass(space)} ring-1 ring-kumi-ring/30`
+                                : 'border-kumi-border bg-kumi-surface-subtle text-kumi-fg-muted hover:border-kumi-ring/45 hover:text-kumi-fg'
+                            }`}
+                          >
+                            <span>{space}</span>
+                            <strong className="tabular-nums text-kumi-fg">
+                              {wikiMetrics.spaceCounts[space]}
+                            </strong>
+                          </button>
+                        )
+                      })}
                     </div>
                   </Content>
 
@@ -2589,7 +2857,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                     <Sparkles size={13} className="text-kumi-ring" />
                     <span>Quick Templates</span>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {QUICK_TEMPLATES.map((tpl) => (
                       <Content
                         key={tpl.id}
@@ -2598,15 +2866,15 @@ export function KnowledgeBrowserApp(): ReactNode {
                         radius="lg"
                         padding="none"
                         scrollable={false}
-                        className="group border border-kumi-border/85 transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
+                        className="group h-full border border-kumi-border/85 transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
                       >
                         <button
                           type="button"
                           onClick={() => handleCreateFromTemplate(tpl)}
-                          className="flex h-full w-full flex-col items-start gap-2 p-3.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
+                          className="flex h-full w-full flex-col justify-between gap-3 p-3.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumi-ring/60"
                         >
-                          <div className="flex w-full items-center justify-between">
-                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md bg-kumi-surface-subtle">
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-surface-subtle">
                               {tpl.id === 'tpl-blank' ? (
                                 <FilePlus2 size={14} className="text-kumi-ring" />
                               ) : (
@@ -2614,14 +2882,16 @@ export function KnowledgeBrowserApp(): ReactNode {
                               )}
                             </span>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${getSpaceBadgeClass(tpl.category)}`}
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${getSpaceBadgeClass(tpl.category)}`}
                             >
                               {tpl.category}
                             </span>
                           </div>
-                          <div>
-                            <div className="text-xs font-semibold text-kumi-fg">{tpl.name}</div>
-                            <p className="mt-0.5 text-[11px] leading-relaxed text-kumi-fg-muted">
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-kumi-fg group-hover:text-kumi-ring">
+                              {tpl.name}
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-kumi-fg-muted">
                               {tpl.description}
                             </p>
                           </div>
@@ -2632,7 +2902,11 @@ export function KnowledgeBrowserApp(): ReactNode {
                 </section>
 
                 {/* FilterBar + Recently Updated Pages Grid */}
-                <section aria-label="Wiki pages directory" className="flex flex-col gap-3.5">
+                <section
+                  ref={directorySectionRef}
+                  aria-label="Wiki pages directory"
+                  className="flex flex-col gap-3.5"
+                >
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-kumi-fg">Pages Directory</h2>
                   </div>
@@ -2655,7 +2929,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                       setHomeSearchQuery('')
                     }}
                     labels={{
-                      searchPlaceholder: 'Filter pages by title, tag, or content…'
+                      searchPlaceholder: 'Filter pages…'
                     }}
                   />
 
@@ -2683,7 +2957,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                       </button>
                     </Content>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid auto-rows-fr grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                       {filteredHomePages.map((page) => {
                         const parentPage = page.parentId ? pagesById.get(page.parentId) : null
                         return (
@@ -2694,7 +2968,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                             radius="lg"
                             padding="none"
                             scrollable={false}
-                            className="group border border-kumi-border/85 transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
+                            className="group h-full border border-kumi-border/85 transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
                           >
                             <div className="flex h-full flex-col p-4">
                               <div className="flex items-center justify-between gap-2">
@@ -2722,15 +2996,15 @@ export function KnowledgeBrowserApp(): ReactNode {
                               <button
                                 type="button"
                                 onClick={() => openPage(page.id)}
-                                className="mt-2.5 flex flex-1 flex-col text-start focus-visible:outline-none"
+                                className="mt-2.5 flex flex-1 flex-col rounded-kumi-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
                               >
                                 {parentPage ? (
                                   <span className="mb-0.5 inline-flex items-center gap-1 text-[10.5px] text-kumi-fg-muted">
-                                    <span>{parentPage.title}</span>
-                                    <ChevronRight size={10} />
+                                    <span className="truncate">{parentPage.title}</span>
+                                    <ChevronRight size={10} className="flex-shrink-0" />
                                   </span>
                                 ) : null}
-                                <span className="text-sm font-semibold text-kumi-fg group-hover:text-kumi-ring">
+                                <span className="text-sm font-semibold text-kumi-fg transition-colors group-hover:text-kumi-ring">
                                   {page.title}
                                 </span>
                                 <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-kumi-fg-muted">
@@ -2739,15 +3013,20 @@ export function KnowledgeBrowserApp(): ReactNode {
                               </button>
 
                               {page.tags.length > 0 ? (
-                                <div className="mt-3 flex flex-wrap gap-1">
-                                  {page.tags.slice(0, 4).map((tag) => (
+                                <div className="mt-3 flex flex-wrap items-center gap-1">
+                                  {page.tags.slice(0, 3).map((tag) => (
                                     <span
                                       key={tag}
-                                      className="rounded-full bg-kumi-surface-subtle px-2 py-0.5 text-[10px] font-medium text-kumi-fg-muted"
+                                      className="max-w-[120px] truncate rounded-full bg-kumi-surface-subtle px-2 py-0.5 text-[10px] font-medium text-kumi-fg-muted"
                                     >
                                       #{tag}
                                     </span>
                                   ))}
+                                  {page.tags.length > 3 ? (
+                                    <span className="rounded-full bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-fg-muted">
+                                      +{page.tags.length - 3}
+                                    </span>
+                                  ) : null}
                                 </div>
                               ) : null}
 
@@ -2772,60 +3051,108 @@ export function KnowledgeBrowserApp(): ReactNode {
               </div>
             </div>
           ) : (
-            /* Active Page View: Metadata Header + MarkdownEditor */
+            /* Active Page View: Compact Metadata Header + Reading-First MarkdownEditor */
             <div className="flex h-full min-h-0 flex-col bg-kumi-surface">
-              {/* Editable Page Metadata Header */}
-              <div className="flex flex-shrink-0 flex-col gap-2.5 border-b border-kumi-border bg-kumi-surface px-5 py-3.5">
+              {/* Compact Calm Metadata Header */}
+              <div className="flex flex-shrink-0 flex-col gap-2 border-b border-kumi-border bg-kumi-surface px-5 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {/* Space / Category interactive pill selector */}
-                  <div className="relative flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSpacePickerOpen((prev) => !prev)}
-                      aria-expanded={spacePickerOpen}
-                      aria-label="Change page space"
-                      className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-opacity hover:opacity-85 ${getSpaceBadgeClass(activePage.category)}`}
-                    >
-                      {renderPageIcon(activePage.icon, 11)}
-                      <span>{activePage.category}</span>
-                    </button>
-
-                    {spacePickerOpen ? (
-                      <div
-                        role="group"
-                        aria-label="Select wiki space"
-                        className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle p-0.5"
+                  {/* Single calm metadata row: Space, Updated info, Inline Tags */}
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <div ref={spacePickerRef} className="relative inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSpacePickerOpen((prev) => !prev)}
+                        aria-expanded={spacePickerOpen}
+                        aria-label="Change page space"
+                        className={`inline-flex h-5.5 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium transition-opacity hover:opacity-85 ${getSpaceBadgeClass(activePage.category)}`}
                       >
-                        {WIKI_SPACES.map((space) => {
-                          const selected = activePage.category === space
-                          return (
-                            <button
-                              key={space}
-                              type="button"
-                              onClick={() => {
-                                commitPagePatch(activePage.id, { category: space })
-                                setSpacePickerOpen(false)
-                              }}
-                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-                                selected
-                                  ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
-                                  : 'text-kumi-fg-muted hover:text-kumi-fg'
-                              }`}
-                            >
-                              {space}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : null}
+                        {renderPageIcon(activePage.icon, 11)}
+                        <span>{activePage.category}</span>
+                      </button>
+
+                      {spacePickerOpen ? (
+                        <div
+                          role="group"
+                          aria-label="Select wiki space"
+                          className="inline-flex items-center gap-0.5 rounded-full border border-kumi-border bg-kumi-surface-subtle p-0.5 shadow-2xs"
+                        >
+                          {WIKI_SPACES.map((space) => {
+                            const selected = activePage.category === space
+                            return (
+                              <button
+                                key={space}
+                                type="button"
+                                onClick={() => {
+                                  commitPagePatch(activePage.id, {
+                                    category: space
+                                  })
+                                  setSpacePickerOpen(false)
+                                }}
+                                className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                  selected
+                                    ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
+                                    : 'text-kumi-fg-muted hover:text-kumi-fg'
+                                }`}
+                              >
+                                {space}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
 
                     <span className="text-[11px] text-kumi-fg-muted">
-                      Updated by {activePage.updatedBy} · {formatRelativeTime(activePage.updatedAt)}
+                      {activePage.updatedBy} · {formatRelativeTime(activePage.updatedAt)}
                     </span>
+
+                    <span className="text-kumi-border" aria-hidden="true">
+                      ·
+                    </span>
+
+                    {activePage.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex h-5 items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 text-[10.5px] font-medium text-kumi-fg-muted"
+                      >
+                        <span>#{tag}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(activePage, tag)}
+                          aria-label={`Remove tag ${tag}`}
+                          className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                        >
+                          <X size={9.5} />
+                        </button>
+                      </span>
+                    ))}
+
+                    {addingTag ? (
+                      <input
+                        type="text"
+                        value={newTagInput}
+                        onChange={(event) => setNewTagInput(event.target.value)}
+                        onKeyDown={(event) => handleTagInputKeyDown(event, activePage)}
+                        onBlur={() => handleAddTag(activePage, newTagInput)}
+                        autoFocus
+                        placeholder="tag-name"
+                        aria-label="New tag name"
+                        className="h-5 w-24 rounded-full border border-kumi-ring/60 bg-kumi-surface px-2 text-[10.5px] text-kumi-fg outline-none"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddingTag(true)}
+                        className="inline-flex h-5 items-center gap-0.5 rounded-full border border-dashed border-kumi-border px-1.5 text-[10.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
+                      >
+                        <Plus size={9.5} />
+                        <span>Tag</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Page Metadata Actions */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Quiet Delete Action (Two-Step Confirm) */}
+                  <div className="flex flex-shrink-0 items-center gap-1.5">
                     {confirmDeleteId === activePage.id ? (
                       <div className="inline-flex items-center gap-1 rounded-kumi-md border border-kumi-danger/40 bg-kumi-danger/8 px-2 py-0.5">
                         <span className="text-[11px] font-medium text-kumi-danger">
@@ -2861,7 +3188,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                   </div>
                 </div>
 
-                {/* Inline-Editable H1 Page Title */}
+                {/* Single Clean Inline-Editable H1 Page Title */}
                 <input
                   ref={titleInputRef}
                   type="text"
@@ -2881,52 +3208,9 @@ export function KnowledgeBrowserApp(): ReactNode {
                   placeholder="Untitled Page"
                   className="w-full border-0 bg-transparent p-0 text-xl font-semibold tracking-tight text-kumi-fg outline-none placeholder:text-kumi-fg-muted/60 focus:ring-0"
                 />
-
-                {/* Interactive Tag Chips */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activePage.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 text-[11px] font-medium text-kumi-fg-muted"
-                    >
-                      <span>#{tag}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveTag(activePage, tag)}
-                        aria-label={`Remove tag ${tag}`}
-                        className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                      >
-                        <X size={10} />
-                      </button>
-                    </span>
-                  ))}
-
-                  {addingTag ? (
-                    <input
-                      type="text"
-                      value={newTagInput}
-                      onChange={(event) => setNewTagInput(event.target.value)}
-                      onKeyDown={(event) => handleTagInputKeyDown(event, activePage)}
-                      onBlur={() => handleAddTag(activePage, newTagInput)}
-                      autoFocus
-                      placeholder="tag-name"
-                      aria-label="New tag name"
-                      className="h-6 w-28 rounded-full border border-kumi-ring/60 bg-kumi-surface px-2.5 text-[11px] text-kumi-fg outline-none"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setAddingTag(true)}
-                      className="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-kumi-border px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
-                    >
-                      <Plus size={10} />
-                      <span>Add tag</span>
-                    </button>
-                  )}
-                </div>
               </div>
 
-              {/* Rich MarkdownEditor with MarkdownViewer + MermaidViewer Preview */}
+              {/* Reading-First MarkdownEditor with MermaidViewer Preview & Hidden Redundant Outline Toggle */}
               <div ref={editorContainerRef} className="min-h-0 flex-1 overflow-hidden">
                 <MarkdownEditor
                   key={activePage.id}
@@ -2935,10 +3219,7 @@ export function KnowledgeBrowserApp(): ReactNode {
                   mode={editorMode}
                   onModeChange={setEditorMode}
                   showOutline={false}
-                  onShowOutlineChange={() => {
-                    setRightPanelTab('outline')
-                    setRightPanelOpen((prev) => !prev)
-                  }}
+                  showOutlineToggle={false}
                   onSave={() => {
                     void handleSaveSnapshot('Saved via shortcut')
                   }}
@@ -2946,8 +3227,8 @@ export function KnowledgeBrowserApp(): ReactNode {
                   highlightCode={highlightCodeToHtml}
                   className="h-full rounded-none border-0"
                   classNames={{
-                    previewPane: 'flex flex-col overflow-hidden p-0',
-                    previewContent: 'min-h-0 flex-1 h-full'
+                    previewPane: 'overflow-y-auto p-0',
+                    previewContent: 'min-h-full'
                   }}
                   toolbarEnd={
                     <div className="flex items-center gap-1.5">
@@ -3043,8 +3324,12 @@ export function KnowledgeBrowserApp(): ReactNode {
                 <div className="border-b border-kumi-border bg-kumi-surface-subtle/50 px-3 py-1.5 text-[11px] font-semibold text-kumi-fg-muted">
                   Snapshot Rendered Preview
                 </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  <WikiMarkdownPreview content={compareRevision.content} />
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <WikiMarkdownPreview
+                    content={compareRevision.content}
+                    title={activePage.title}
+                    readOnly
+                  />
                 </div>
               </div>
 
@@ -3075,6 +3360,69 @@ export function KnowledgeBrowserApp(): ReactNode {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Two-Step Confirmation Dialog for TreeView Context Menu Delete */}
+      {pendingTreeDeletePage ? (
+        <div
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setPendingTreeDeletePageId(null)
+            }
+          }}
+          className="fixed inset-0 z-[var(--kumi-z-modal)] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="wiki-tree-delete-title"
+            className="w-full max-w-sm overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface text-kumi-fg shadow-kumi-lg"
+          >
+            <div className="flex items-center justify-between border-b border-kumi-border px-4 py-3">
+              <h2 id="wiki-tree-delete-title" className="text-sm font-semibold text-kumi-fg">
+                Delete Wiki Page?
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPendingTreeDeletePageId(null)}
+                aria-label="Cancel delete"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <X size={13.5} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="space-y-2 px-4 py-3.5 text-xs text-kumi-fg-muted">
+              <p>
+                Delete{' '}
+                <strong className="font-semibold text-kumi-fg">
+                  {pendingTreeDeletePage.title}
+                </strong>
+                ?
+                {pages.some((p) => p.parentId === pendingTreeDeletePage.id)
+                  ? ' Any nested sub-pages will be kept and moved up one level.'
+                  : ' This action cannot be undone.'}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-kumi-border bg-kumi-surface-subtle/40 px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingTreeDeletePageId(null)}
+                className="inline-flex h-7 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg-muted hover:text-kumi-fg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => handleDeletePage(pendingTreeDeletePage.id)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-danger px-3 text-xs font-semibold text-white transition-opacity hover:opacity-92"
+              >
+                <Trash2 size={12} aria-hidden="true" />
+                <span>Delete Page</span>
+              </button>
             </div>
           </div>
         </div>

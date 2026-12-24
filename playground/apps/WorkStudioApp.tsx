@@ -6,7 +6,7 @@ import {
 } from '@jeryfan/kumi/chat-thread'
 import { highlightCodeToHtml } from '@jeryfan/kumi/code-editor'
 import { Content } from '@jeryfan/kumi/content'
-import { DataGrid, type DataGridColumn } from '@jeryfan/kumi/data-grid'
+import { DataGrid, type DataGridColumn, type DataGridSortItem } from '@jeryfan/kumi/data-grid'
 import {
   applyFilterBarRules,
   FilterBar,
@@ -33,11 +33,11 @@ import {
   AlertTriangle,
   Bug,
   Check,
-  CheckCircle2,
   Cloud,
   KanbanSquare,
   ListChecks,
   MessageSquare,
+  PanelRightOpen,
   Plus,
   Sparkles,
   Table2,
@@ -272,14 +272,14 @@ function createStarterBeaconIssues(): readonly WorkIssue[] {
           authorName: 'Kenji Sato',
           authorInitials: 'KS',
           body: 'Idempotency store is live in staging. Running replay tests against duplicate webhook bursts next.',
-          createdAt: nowIso
+          createdAt: '2026-12-23T15:18:00Z'
         },
         {
           id: 'cmt-201-2',
           authorName: 'Maya Lin',
           authorInitials: 'ML',
           body: "Let's surface DLQ count on the Operations status card once the metric endpoint lands.",
-          createdAt: nowIso
+          createdAt: '2026-12-24T09:42:00Z'
         }
       ],
       updatedAt: nowIso
@@ -578,6 +578,101 @@ function buildIssuePayload(issue: WorkIssue): Record<string, unknown> {
   }
 }
 
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
+] as const
+
+const INSPECTOR_LABELS = {
+  addTagPlaceholder: 'Add tag…'
+} as const
+
+const SORTABLE_FILTER_FIELDS = new Set(['priority', 'estimate', 'dueDate'])
+
+function stripMarkdownForPreview(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/```[^\n]*\n?|```/g, ' '))
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/(^|\n)[ \t]*#{1,6}[ \t]+/g, '$1')
+    .replace(/(^|\n)[ \t]*>[ \t]?/g, '$1')
+    .replace(/(^|\n)[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+/g, '$1')
+    .replace(/(^|\n)[ \t]*[-*+][ \t]+/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(^|[\s(])(\*|_)([^*_]+)\2(?=[\s).,!?:;]|$)/g, '$1$3')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function formatCompactDueDate(isoDate?: string): string | undefined {
+  if (!isoDate) return undefined
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim())
+  if (!match) return isoDate.trim() || undefined
+  const monthIdx = Number(match[2]) - 1
+  const day = Number(match[3])
+  const monthName = MONTH_SHORT_NAMES[monthIdx]
+  if (!monthName || !Number.isFinite(day)) return isoDate
+  return `${monthName} ${day}`
+}
+
+function formatCommentTimestamp(createdAt: string | Date): string {
+  const date = createdAt instanceof Date ? createdAt : new Date(createdAt)
+  if (Number.isNaN(date.getTime())) {
+    return typeof createdAt === 'string' ? createdAt : ''
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  }).format(date)
+}
+
+function extractFilterDefaults(rules: readonly FilterRule[]): {
+  readonly sprint?: string
+  readonly priority?: KanbanPriority
+  readonly issueType?: IssueType
+} {
+  let sprint: string | undefined
+  let priority: KanbanPriority | undefined
+  let issueType: IssueType | undefined
+
+  for (const rule of rules) {
+    if (rule.operator !== 'is' && rule.operator !== 'includes') continue
+    const firstVal = rule.values[0]
+    if (!firstVal) continue
+    if (rule.facetId === 'sprint' && !sprint) {
+      sprint = firstVal
+    } else if (rule.facetId === 'priority' && !priority && isPriority(firstVal)) {
+      priority = firstVal
+    } else if (rule.facetId === 'issueType' && !issueType && isIssueType(firstVal)) {
+      issueType = firstVal
+    }
+  }
+  return { sprint, priority, issueType }
+}
+
+function hasOpenFloatingPopup(): boolean {
+  if (typeof document === 'undefined') return false
+  return Boolean(
+    document.querySelector(
+      '[role="listbox"], [role="menu"], [data-slot="select-popup"], .kumi-md-slash-menu, .kumi-chat-composer-suggestions'
+    )
+  )
+}
+
 function renderIssueTypeIcon(type: IssueType, size = 12): ReactNode {
   switch (type) {
     case 'bug':
@@ -591,18 +686,19 @@ function renderIssueTypeIcon(type: IssueType, size = 12): ReactNode {
 
 function buildInspectorSections(
   assigneeOptions: readonly string[],
-  cycleOptions: readonly string[]
+  cycleOptions: readonly string[],
+  collapseSecondary: boolean
 ): readonly InspectorSection[] {
   return [
     {
       id: 'properties',
       title: 'Properties',
       fields: [
-        { key: 'title', label: 'Title', kind: 'text', placeholder: 'Issue summary…' },
         {
           key: 'status',
           label: 'Status',
           kind: 'select',
+          layout: 'row',
           options: [
             { value: 'backlog', label: 'Backlog' },
             { value: 'todo', label: 'Todo' },
@@ -615,6 +711,7 @@ function buildInspectorSections(
           key: 'priority',
           label: 'Priority',
           kind: 'select',
+          layout: 'row',
           options: [
             { value: 'urgent', label: 'Urgent' },
             { value: 'high', label: 'High' },
@@ -626,18 +723,28 @@ function buildInspectorSections(
           key: 'assignee',
           label: 'Assignee',
           kind: 'select',
+          layout: 'row',
           options: assigneeOptions.map((name) => ({ value: name, label: name }))
         },
         {
           key: 'sprint',
           label: 'Cycle',
           kind: 'select',
+          layout: 'row',
           options: cycleOptions.map((cycle) => ({ value: cycle, label: cycle }))
-        },
+        }
+      ]
+    },
+    {
+      id: 'details',
+      title: 'Details & Schedule',
+      defaultCollapsed: collapseSecondary,
+      fields: [
         {
           key: 'issueType',
           label: 'Type',
           kind: 'select',
+          layout: 'row',
           options: [
             { value: 'feature', label: 'Feature' },
             { value: 'bug', label: 'Bug' },
@@ -648,6 +755,7 @@ function buildInspectorSections(
           key: 'estimate',
           label: 'Points',
           kind: 'number',
+          layout: 'row',
           min: 0,
           max: 100,
           step: 1,
@@ -657,6 +765,7 @@ function buildInspectorSections(
           key: 'dueDate',
           label: 'Due Date',
           kind: 'custom',
+          layout: 'row',
           render: ({ id, labelId, value, onChange, disabled, readOnly }) => (
             <input
               id={id}
@@ -670,7 +779,12 @@ function buildInspectorSections(
             />
           )
         },
-        { key: 'tags', label: 'Tags', kind: 'tags' }
+        {
+          key: 'tags',
+          label: 'Tags',
+          kind: 'tags',
+          layout: 'row'
+        }
       ]
     }
   ]
@@ -684,20 +798,24 @@ export function WorkStudioApp(): ReactNode {
 
   const [issues, setIssues] = useState<readonly WorkIssue[]>(createStarterBeaconIssues)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [syncLabel, setSyncLabel] = useState<'local' | 'saving' | 'synced' | 'error'>('local')
   const [syncError, setSyncError] = useState<string | null>(null)
 
-  // FilterBar controlled state
+  // FilterBar & DataGrid synchronized sorting/filter state
   const [filterRules, setFilterRules] = useState<readonly FilterRule[]>([])
   const [filterQuery, setFilterQuery] = useState('')
   const [filterSort, setFilterSort] = useState<FilterSortValue | null>({
     field: 'order',
     direction: 'asc'
   })
+  const [gridSorting, setGridSorting] = useState<readonly DataGridSortItem[]>([])
   const [activePresetId, setActivePresetId] = useState<string | null>('all')
 
-  // Quick-Create Issue modal state
+  // Quick-Create Issue modal state + focus management
   const [createOpen, setCreateOpen] = useState(false)
+  const createModalRef = useRef<HTMLDivElement | null>(null)
+  const createReturnFocusRef = useRef<HTMLElement | null>(null)
   const [createDraft, setCreateDraft] = useState<CreateIssueDraft>({
     title: '',
     description: '',
@@ -711,7 +829,8 @@ export function WorkStudioApp(): ReactNode {
     tags: []
   })
 
-  // Issue detail drawer local state (subtask input & markdown description draft)
+  // Issue detail drawer local state (title draft, subtask input & markdown description draft)
+  const [titleDraft, setTitleDraft] = useState('')
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
   const [descriptionDraft, setDescriptionDraft] = useState('')
   const descriptionSaveTimerRef = useRef<number | null>(null)
@@ -742,36 +861,98 @@ export function WorkStudioApp(): ReactNode {
     return [...set]
   }, [issues])
 
-  const inspectorSections = useMemo(
-    () => buildInspectorSections(assigneeOptions, cycleOptions),
+  const drawerInspectorSections = useMemo(
+    () => buildInspectorSections(assigneeOptions, cycleOptions, true),
     [assigneeOptions, cycleOptions]
   )
 
+  const createInspectorSections = useMemo(
+    () => buildInspectorSections(assigneeOptions, cycleOptions, false),
+    [assigneeOptions, cycleOptions]
+  )
+
+  const syncGridSortFromFilter = useCallback((nextSort: FilterSortValue | null) => {
+    if (nextSort && SORTABLE_FILTER_FIELDS.has(nextSort.field)) {
+      setGridSorting([{ columnId: nextSort.field, direction: nextSort.direction }])
+    } else {
+      setGridSorting([])
+    }
+  }, [])
+
+  const handleFilterSortChange = useCallback(
+    (nextSort: FilterSortValue | null) => {
+      setFilterSort(nextSort)
+      syncGridSortFromFilter(nextSort)
+    },
+    [syncGridSortFromFilter]
+  )
+
+  const handleGridSortingChange = useCallback((nextSorting: readonly DataGridSortItem[]) => {
+    setGridSorting(nextSorting)
+    const primary = nextSorting[0]
+    if (!primary) {
+      setFilterSort({ field: 'order', direction: 'asc' })
+      return
+    }
+    if (SORTABLE_FILTER_FIELDS.has(primary.columnId)) {
+      setFilterSort({ field: primary.columnId, direction: primary.direction })
+    } else {
+      setFilterSort(null)
+    }
+  }, [])
+
+  const closeCreateModal = useCallback(() => {
+    setCreateOpen(false)
+    const returnEl = createReturnFocusRef.current
+    createReturnFocusRef.current = null
+    if (returnEl && returnEl.isConnected) {
+      window.requestAnimationFrame(() => returnEl.focus())
+    }
+  }, [])
+
   const openCreateModal = useCallback(
     (initialStatus: IssueStatus = 'todo') => {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        createReturnFocusRef.current = document.activeElement
+      }
+      const inherited = extractFilterDefaults(filterRules)
       setCreateDraft({
         title: '',
         description: '',
-        issueType: 'feature',
+        issueType: inherited.issueType ?? 'feature',
         status: initialStatus,
-        priority: 'medium',
+        priority: inherited.priority ?? 'medium',
         assignee: user?.displayName || 'Kenji Sato',
-        sprint: 'Cycle 18',
+        sprint: inherited.sprint ?? 'Cycle 18',
         estimate: 3,
         dueDate: '',
         tags: []
       })
       setCreateOpen(true)
     },
-    [user?.displayName]
+    [filterRules, user?.displayName]
   )
 
-  // Global `C` shortcut to open Quick-Create Issue modal & `Escape` to close
+  // Global `C` shortcut to open Quick-Create Issue modal & `Escape` to close modal/drawer
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && createOpen) {
-        event.preventDefault()
-        setCreateOpen(false)
+      if (event.key === 'Escape') {
+        if (hasOpenFloatingPopup()) return
+        if (createOpen) {
+          event.preventDefault()
+          closeCreateModal()
+          return
+        }
+        if (confirmDeleteId) {
+          event.preventDefault()
+          setConfirmDeleteId(null)
+          return
+        }
+        if (selectedId) {
+          event.preventDefault()
+          setSelectedId(null)
+          return
+        }
         return
       }
       if (
@@ -798,7 +979,35 @@ export function WorkStudioApp(): ReactNode {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [createOpen, openCreateModal])
+  }, [closeCreateModal, confirmDeleteId, createOpen, openCreateModal, selectedId])
+
+  // Focus trap inside Quick-Create modal
+  useEffect(() => {
+    if (!createOpen) return
+    const dialogEl = createModalRef.current
+    if (!dialogEl) return
+    const onTrapKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return
+      const focusables = Array.from(
+        dialogEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null)
+      if (focusables.length === 0) return
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (!first || !last) return
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    dialogEl.addEventListener('keydown', onTrapKeyDown)
+    return () => dialogEl.removeEventListener('keydown', onTrapKeyDown)
+  }, [createOpen])
 
   // Signed-in bootstrap via POST /api/tasks/bootstrap + Firestore subscription (supports empty task list!)
   useEffect(() => {
@@ -910,6 +1119,7 @@ export function WorkStudioApp(): ReactNode {
 
   const handleDeleteIssue = useCallback(
     async (id: string) => {
+      setConfirmDeleteId(null)
       setIssues((prev) => prev.filter((item) => item.id !== id))
       setSelectedId((prev) => (prev === id ? null : prev))
       if (!user) return
@@ -935,7 +1145,7 @@ export function WorkStudioApp(): ReactNode {
     [issues, selectedId]
   )
 
-  // Keep description draft synced and flush pending debounced edits when switching issues
+  // Keep title & description drafts synced and flush pending debounced edits when switching issues
   const lastSelectedIdRef = useRef<string | null>(null)
   const flushPendingDescriptionRef = useRef<() => void>(() => {})
   useEffect(() => {
@@ -945,8 +1155,13 @@ export function WorkStudioApp(): ReactNode {
       lastSelectedIdRef.current = nextId
       setDescriptionDraft(selectedIssue?.description ?? '')
       setNewSubtaskTitle('')
+      setConfirmDeleteId(null)
     }
   }, [selectedIssue])
+
+  useEffect(() => {
+    setTitleDraft(selectedIssue?.title ?? '')
+  }, [selectedIssue?.id, selectedIssue?.title])
 
   useEffect(
     () => () => {
@@ -1140,7 +1355,7 @@ export function WorkStudioApp(): ReactNode {
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
 
-  // Build Kanban cards with real subtasks progress & commentCount badges
+  // Build Kanban cards with clean plain-text previews, compact due dates, and story-point tag badges
   const kanbanCards = useMemo<readonly KanbanCardData[]>(
     () =>
       sortedAllIssues.map((issue) => ({
@@ -1148,12 +1363,10 @@ export function WorkStudioApp(): ReactNode {
         columnId: issue.status,
         identifier: issue.identifier,
         title: issue.title,
-        description: issue.description,
+        description: stripMarkdownForPreview(issue.description),
         priority: issue.priority,
         assignee: issue.assignee,
-        dueDate: issue.dueDate
-          ? `${issue.dueDate} · ${issue.estimate}pt`
-          : `${issue.estimate}pt · ${issue.sprint}`,
+        dueDate: formatCompactDueDate(issue.dueDate),
         overdue: Boolean(issue.dueDate && issue.status !== 'done' && issue.dueDate < todayIso),
         subtasks:
           issue.subtasks.length > 0
@@ -1165,6 +1378,7 @@ export function WorkStudioApp(): ReactNode {
         commentCount: issue.comments.length,
         tags: [
           { id: `type:${issue.issueType}`, label: ISSUE_TYPE_META[issue.issueType].label },
+          { id: `pts:${issue.estimate}`, label: `${issue.estimate}pt` },
           ...issue.tags.map((t) => ({ id: t, label: t }))
         ]
       })),
@@ -1253,20 +1467,21 @@ export function WorkStudioApp(): ReactNode {
   const handleKanbanCreate = useCallback(
     (event: KanbanCardCreateEvent) => {
       const status = isIssueStatus(event.columnId) ? event.columnId : 'todo'
+      const inherited = extractFilterDefaults(filterRules)
       createIssueRecord({
         title: event.title,
         description: '',
-        issueType: 'feature',
+        issueType: inherited.issueType ?? 'feature',
         status,
-        priority: 'medium',
+        priority: inherited.priority ?? 'medium',
         assignee: currentAuthorName,
-        sprint: 'Cycle 18',
+        sprint: inherited.sprint ?? 'Cycle 18',
         estimate: 2,
         dueDate: '',
         tags: []
       })
     },
-    [createIssueRecord, currentAuthorName]
+    [createIssueRecord, currentAuthorName, filterRules]
   )
 
   const handleSubmitCreateModal = useCallback(
@@ -1274,9 +1489,9 @@ export function WorkStudioApp(): ReactNode {
       event?.preventDefault()
       if (!createDraft.title.trim()) return
       createIssueRecord(createDraft)
-      setCreateOpen(false)
+      closeCreateModal()
     },
-    [createDraft, createIssueRecord]
+    [closeCreateModal, createDraft, createIssueRecord]
   )
 
   // Mutate and persist an existing issue
@@ -1299,15 +1514,23 @@ export function WorkStudioApp(): ReactNode {
     [persistIssue]
   )
 
+  const handleCommitTitleDraft = useCallback(() => {
+    if (!selectedIssue) return
+    const trimmed = titleDraft.trim()
+    if (!trimmed) {
+      setTitleDraft(selectedIssue.title)
+      return
+    }
+    if (trimmed !== selectedIssue.title) {
+      updateIssue(selectedIssue.id, (prev) => ({ ...prev, title: trimmed }))
+    }
+  }, [selectedIssue, titleDraft, updateIssue])
+
   const handleInspectorChange = useCallback(
     (key: string, nextValue: unknown) => {
       if (!selectedIssue) return
       updateIssue(selectedIssue.id, (prev) => ({
         ...prev,
-        title:
-          key === 'title' && typeof nextValue === 'string' && nextValue.trim().length > 0
-            ? nextValue
-            : prev.title,
         status: key === 'status' && isIssueStatus(nextValue) ? nextValue : prev.status,
         priority: key === 'priority' && isPriority(nextValue) ? nextValue : prev.priority,
         assignee: key === 'assignee' && typeof nextValue === 'string' ? nextValue : prev.assignee,
@@ -1472,6 +1695,29 @@ export function WorkStudioApp(): ReactNode {
     [currentAuthorName, selectedIssue, user]
   )
 
+  const handleEditComment = useCallback(
+    (commentId: string, nextBody: string) => {
+      const trimmed = nextBody.trim()
+      if (!selectedIssue || !trimmed) return
+      updateIssue(selectedIssue.id, (prev) => ({
+        ...prev,
+        comments: prev.comments.map((c) => (c.id === commentId ? { ...c, body: trimmed } : c))
+      }))
+    },
+    [selectedIssue, updateIssue]
+  )
+
+  const handleDeleteComment = useCallback(
+    (commentId: string) => {
+      if (!selectedIssue) return
+      updateIssue(selectedIssue.id, (prev) => ({
+        ...prev,
+        comments: prev.comments.filter((c) => c.id !== commentId)
+      }))
+    },
+    [selectedIssue, updateIssue]
+  )
+
   const commentMessages = useMemo<readonly ChatMessageItem[]>(() => {
     if (!selectedIssue) return []
     return selectedIssue.comments.map((comment) => ({
@@ -1511,9 +1757,17 @@ export function WorkStudioApp(): ReactNode {
         pinned: 'left',
         sortable: true,
         cell: ({ row }) => (
-          <span className="font-mono text-[11px] font-semibold text-kumi-fg-muted">
-            {row.identifier}
-          </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              setSelectedId(row.id)
+            }}
+            title={`Open ${row.identifier} details`}
+            className="inline-flex items-center gap-1 rounded-kumi-sm font-mono text-[11px] font-semibold text-kumi-fg-muted transition-colors hover:text-kumi-ring hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+          >
+            <span>{row.identifier}</span>
+          </button>
         )
       },
       {
@@ -1545,16 +1799,35 @@ export function WorkStudioApp(): ReactNode {
         id: 'title',
         header: 'Issue',
         accessorKey: 'title',
-        width: 310,
+        width: 360,
+        minWidth: 240,
         sortable: true,
         editable: true,
-        editKind: 'text'
+        editKind: 'text',
+        cell: ({ row }) => (
+          <div className="group/title flex w-full min-w-0 items-center justify-between gap-2">
+            <span className="truncate font-medium text-kumi-fg">{row.title}</span>
+            <button
+              type="button"
+              aria-label={`Inspect ${row.identifier}`}
+              title={`Open ${row.identifier} details`}
+              onClick={(event) => {
+                event.stopPropagation()
+                setSelectedId(row.id)
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+              className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted opacity-0 transition-opacity group-hover/title:opacity-100 hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:opacity-100"
+            >
+              <PanelRightOpen size={12} aria-hidden="true" />
+            </button>
+          </div>
+        )
       },
       {
         id: 'status',
         header: 'Status',
         accessorKey: 'status',
-        width: 122,
+        width: 120,
         sortable: true,
         editable: true,
         editKind: 'select',
@@ -1575,7 +1848,7 @@ export function WorkStudioApp(): ReactNode {
         id: 'priority',
         header: 'Priority',
         accessorKey: 'priority',
-        width: 100,
+        width: 96,
         sortable: true,
         editable: true,
         editKind: 'select',
@@ -1598,7 +1871,7 @@ export function WorkStudioApp(): ReactNode {
         id: 'assignee',
         header: 'Assignee',
         accessorKey: 'assignee',
-        width: 136,
+        width: 132,
         sortable: true,
         editable: true,
         editKind: 'select',
@@ -1608,7 +1881,7 @@ export function WorkStudioApp(): ReactNode {
         id: 'sprint',
         header: 'Cycle',
         accessorKey: 'sprint',
-        width: 108,
+        width: 100,
         sortable: true,
         editable: true,
         editKind: 'select',
@@ -1618,7 +1891,7 @@ export function WorkStudioApp(): ReactNode {
         id: 'estimate',
         header: 'Points',
         accessorKey: 'estimate',
-        width: 82,
+        width: 78,
         align: 'end',
         numeric: true,
         sortable: true,
@@ -1631,27 +1904,28 @@ export function WorkStudioApp(): ReactNode {
         id: 'dueDate',
         header: 'Due',
         accessorKey: 'dueDate',
-        width: 110,
+        width: 96,
         sortable: true,
         editable: true,
         editKind: 'text',
         editValue: (row) => row.dueDate ?? '',
         cell: ({ row }) => (
           <span
+            title={row.dueDate ?? undefined}
             className={`font-mono text-[11px] ${
               row.dueDate && row.status !== 'done' && row.dueDate < todayIso
                 ? 'font-semibold text-kumi-danger'
                 : 'text-kumi-fg-muted'
             }`}
           >
-            {row.dueDate ?? '—'}
+            {formatCompactDueDate(row.dueDate) ?? '—'}
           </span>
         )
       },
       {
         id: 'activity',
         header: 'Progress',
-        width: 108,
+        width: 100,
         accessorFn: (row) => row.subtasks.length + row.comments.length,
         cell: ({ row }) => {
           const doneSub = row.subtasks.filter((s) => s.done).length
@@ -1689,7 +1963,7 @@ export function WorkStudioApp(): ReactNode {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-kumi-surface text-kumi-fg">
-      {/* Top Studio Bar */}
+      {/* Top Studio Bar with Integrated Sprint Velocity & WIP Pill */}
       <header className="flex h-11.5 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <TaskViewBackButton compact />
@@ -1697,10 +1971,43 @@ export function WorkStudioApp(): ReactNode {
           <span className="truncate text-[13px] font-semibold tracking-tight text-kumi-fg">
             Beacon — Cycle 18
           </span>
+
+          {/* Compact Integrated Sprint Velocity & WIP Status */}
+          <span className="hidden h-4 w-px bg-kumi-border md:inline-block" aria-hidden="true" />
+          <div className="hidden items-center gap-2 md:flex">
+            <span className="font-mono text-[11px] text-kumi-fg-muted">
+              {velocityMetrics.donePts}/{velocityMetrics.totalPts} pts · {velocityMetrics.pct}%
+            </span>
+            <div
+              role="progressbar"
+              aria-label="Cycle story points completion"
+              aria-valuenow={velocityMetrics.pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1.5 w-16 overflow-hidden rounded-full bg-kumi-border/70"
+            >
+              <div
+                className="h-full rounded-full bg-kumi-success transition-[width] duration-200"
+                style={{ width: `${velocityMetrics.pct}%` }}
+              />
+            </div>
+            {velocityMetrics.wipAlerts.length > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-kumi-warning/40 bg-kumi-warning/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-kumi-warning">
+                <AlertTriangle size={10.5} aria-hidden="true" />
+                <span>WIP exceeded: {velocityMetrics.wipAlerts.join(', ')}</span>
+              </span>
+            ) : (
+              <span className="hidden items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle/60 px-2 py-0.5 font-mono text-[10px] text-kumi-fg-muted lg:inline-flex">
+                <Check size={10} className="text-kumi-success" aria-hidden="true" />
+                <span>WIP healthy</span>
+              </span>
+            )}
+          </div>
+
           {syncLabel !== 'local' ? (
             <span
               title={syncError ?? undefined}
-              className={`hidden items-center gap-1 font-mono text-[10px] md:inline-flex ${
+              className={`hidden items-center gap-1 font-mono text-[10px] xl:inline-flex ${
                 syncLabel === 'error' ? 'text-kumi-danger' : 'text-kumi-fg-muted'
               }`}
             >
@@ -1714,7 +2021,7 @@ export function WorkStudioApp(): ReactNode {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => openCreateModal('todo')}
@@ -1722,7 +2029,7 @@ export function WorkStudioApp(): ReactNode {
           >
             <Plus size={12.5} aria-hidden="true" />
             <span>New Issue</span>
-            <kbd className="hidden rounded bg-black/15 px-1 font-mono text-[9.5px] sm:inline">
+            <kbd className="hidden rounded border border-current/25 bg-current/10 px-1 font-mono text-[9.5px] sm:inline">
               C
             </kbd>
           </button>
@@ -1732,58 +2039,6 @@ export function WorkStudioApp(): ReactNode {
           <QuickThemeControls />
         </div>
       </header>
-
-      {/* Sprint Velocity Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface-subtle/55 px-3 py-1.5 text-[11.5px]">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-medium text-kumi-fg">
-            <CheckCircle2 size={13} className="text-kumi-success" aria-hidden="true" />
-            <span className="font-mono text-[11px]">
-              {filteredIssues.length === issues.length
-                ? `${issues.length} issues`
-                : `${filteredIssues.length} / ${issues.length} issues`}
-            </span>
-          </span>
-
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] text-kumi-fg-muted">
-              {velocityMetrics.donePts}/{velocityMetrics.totalPts} pts ({velocityMetrics.pct}%)
-            </span>
-            <div
-              role="progressbar"
-              aria-label="Cycle story points completion"
-              aria-valuenow={velocityMetrics.pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-1.5 w-24 overflow-hidden rounded-full bg-kumi-border/70"
-            >
-              <div
-                className="h-full rounded-full bg-kumi-success transition-[width] duration-200"
-                style={{ width: `${velocityMetrics.pct}%` }}
-              />
-            </div>
-          </div>
-
-          <span className="hidden font-mono text-[10.5px] text-kumi-fg-muted sm:inline">
-            In Progress: {velocityMetrics.inProgressCount} · Review: {velocityMetrics.reviewCount} ·
-            Done: {velocityMetrics.doneCount}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {velocityMetrics.wipAlerts.length > 0 ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-kumi-warning/40 bg-kumi-warning/12 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-kumi-warning">
-              <AlertTriangle size={11} aria-hidden="true" />
-              <span>WIP exceeded: {velocityMetrics.wipAlerts.join(', ')}</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface px-2 py-0.5 font-mono text-[10.5px] text-kumi-fg-muted">
-              <Check size={10.5} className="text-kumi-success" aria-hidden="true" />
-              <span>WIP healthy</span>
-            </span>
-          )}
-        </div>
-      </div>
 
       {/* Unified FilterBar (Facets, Presets, Sort, and Native Board | Table View Switcher) */}
       <div className="flex-shrink-0 border-b border-kumi-border bg-kumi-surface px-3 py-2">
@@ -1801,10 +2056,13 @@ export function WorkStudioApp(): ReactNode {
           }}
           sortOptions={SORT_OPTIONS}
           sort={filterSort}
-          onSortChange={setFilterSort}
+          onSortChange={handleFilterSortChange}
           presets={FILTER_PRESETS}
-          activePresetId={activePresetId}
-          onApplyPreset={(preset) => setActivePresetId(preset.id)}
+          activePresetId={activePresetId === 'all' ? null : activePresetId}
+          onApplyPreset={(preset) => {
+            setActivePresetId(preset.id)
+            syncGridSortFromFilter(preset.sort ?? { field: 'order', direction: 'asc' })
+          }}
           views={VIEW_OPTIONS}
           activeView={viewMode}
           onActiveViewChange={(nextView) => {
@@ -1815,12 +2073,14 @@ export function WorkStudioApp(): ReactNode {
           onClearAll={() => {
             setFilterRules([])
             setFilterQuery('')
+            setFilterSort({ field: 'order', direction: 'asc' })
+            setGridSorting([])
             setActivePresetId('all')
           }}
           resultCount={filteredIssues.length}
           totalCount={issues.length}
           density="compact"
-          labels={{ searchPlaceholder: 'Search ENG issues, tags, assignees…' }}
+          labels={{ searchPlaceholder: 'Search issues…' }}
           className="border-0 bg-transparent p-0"
         />
       </div>
@@ -1833,8 +2093,20 @@ export function WorkStudioApp(): ReactNode {
               columns={COLUMNS}
               cards={kanbanCards}
               toolbar={false}
+              allowCreate={false}
               selectedCardId={selectedId}
               filterCard={hasActiveFilters ? (card) => filteredIdSet.has(card.id) : undefined}
+              renderColumnHeaderActions={(column) => (
+                <button
+                  type="button"
+                  aria-label={`Add issue to ${column.title}`}
+                  title={`New issue in ${column.title}`}
+                  onClick={() => openCreateModal(isIssueStatus(column.id) ? column.id : 'todo')}
+                  className="kumi-kanban-icon-btn"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                </button>
+              )}
               onMoveCard={handleCardMove}
               onCreateCard={handleKanbanCreate}
               onCardClick={(card) => setSelectedId(card.id)}
@@ -1849,11 +2121,12 @@ export function WorkStudioApp(): ReactNode {
               columns={gridColumns}
               getRowId={(row) => row.id}
               toolbar={false}
+              sorting={gridSorting}
+              onSortingChange={handleGridSortingChange}
               filterRow={hasActiveFilters ? (row) => filteredIdSet.has(row.id) : undefined}
               selectionMode="single"
               selectedRowIds={selectedId ? [selectedId] : []}
               onSelectedRowIdsChange={(ids) => setSelectedId(ids[0] ?? null)}
-              onRowClick={(row) => setSelectedId(row.id)}
               onCellCommit={(row, columnId, nextValue) => {
                 updateIssue(row.id, (prev) => {
                   switch (columnId) {
@@ -1892,16 +2165,17 @@ export function WorkStudioApp(): ReactNode {
           <Content
             surface="default"
             shadow="none"
+            scrollable={false}
             resizable={['left']}
-            defaultWidth={432}
-            minWidth={336}
-            maxResizeWidth={640}
+            defaultWidth={480}
+            minWidth={380}
+            maxResizeWidth={680}
             padding="none"
             className="h-full flex-shrink-0 border-s border-kumi-border bg-kumi-surface"
           >
             <div className="flex h-full flex-col overflow-hidden">
               {/* Drawer Header */}
-              <div className="flex h-10 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border px-3">
+              <div className="flex h-10 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border px-3.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-kumi-fg">
                     {selectedIssue.identifier}
@@ -1913,22 +2187,42 @@ export function WorkStudioApp(): ReactNode {
                     <span>{ISSUE_TYPE_META[selectedIssue.issueType].label}</span>
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Delete issue"
-                    title="Delete issue"
-                    onClick={() => {
-                      void handleDeleteIssue(selectedIssue.id)
-                    }}
-                    className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                <div className="flex items-center gap-1.5">
+                  {confirmDeleteId === selectedIssue.id ? (
+                    <div className="inline-flex items-center gap-1 rounded-kumi-sm border border-kumi-danger/40 bg-kumi-danger/10 px-1.5 py-0.5">
+                      <span className="text-[10.5px] font-medium text-kumi-danger">Delete?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleDeleteIssue(selectedIssue.id)
+                        }}
+                        className="rounded-[3px] bg-kumi-danger px-1.5 py-0.5 text-[10px] font-semibold text-kumi-bg transition-opacity hover:opacity-90"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-[3px] px-1 py-0.5 text-[10px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="Delete issue"
+                      title="Delete issue"
+                      onClick={() => setConfirmDeleteId(selectedIssue.id)}
+                      className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label="Close issue details"
-                    title="Close issue details"
+                    title="Close issue details (Esc)"
                     onClick={() => setSelectedId(null)}
                     className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
                   >
@@ -1939,13 +2233,32 @@ export function WorkStudioApp(): ReactNode {
 
               {/* Drawer Scroll Body */}
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {/* 1. Structured Properties */}
+                {/* Hoisted Full-Width Editable Issue Title */}
+                <div className="border-b border-kumi-border px-3.5 py-2.5">
+                  <textarea
+                    value={titleDraft}
+                    rows={Math.max(1, Math.min(3, Math.ceil(titleDraft.trim().length / 62)))}
+                    aria-label="Issue title"
+                    placeholder="Issue summary…"
+                    onChange={(event) => setTitleDraft(event.target.value)}
+                    onBlur={handleCommitTitleDraft}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey) {
+                        event.preventDefault()
+                        handleCommitTitleDraft()
+                        event.currentTarget.blur()
+                      }
+                    }}
+                    className="w-full resize-none rounded-kumi-sm border border-transparent bg-transparent px-1 py-0.5 text-[15px] leading-snug font-semibold tracking-tight text-kumi-fg outline-none transition-colors hover:border-kumi-border focus:border-kumi-ring/60 focus:bg-kumi-surface-subtle/40"
+                  />
+                </div>
+
+                {/* 1. Structured Properties (Primary open, Secondary collapsed cleanly) */}
                 <div className="border-b border-kumi-border">
                   <PropertyInspector
                     key={selectedIssue.id}
-                    sections={inspectorSections}
+                    sections={drawerInspectorSections}
                     values={{
-                      title: selectedIssue.title,
                       status: selectedIssue.status,
                       priority: selectedIssue.priority,
                       assignee: selectedIssue.assignee,
@@ -1958,13 +2271,14 @@ export function WorkStudioApp(): ReactNode {
                     onChange={(_nextValues, detail) =>
                       handleInspectorChange(detail.key, detail.value)
                     }
+                    labels={INSPECTOR_LABELS}
                     searchable={false}
-                    className="border-0 rounded-none"
+                    className="rounded-none border-0"
                   />
                 </div>
 
                 {/* 2. Markdown Specification Editor */}
-                <section className="flex flex-col gap-2 border-b border-kumi-border p-3">
+                <section className="flex flex-col gap-2 border-b border-kumi-border p-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
                       Specification
@@ -1973,23 +2287,25 @@ export function WorkStudioApp(): ReactNode {
                       Markdown · Cmd/Ctrl+S
                     </span>
                   </div>
-                  <div className="h-[224px] overflow-hidden">
+                  <div className="h-[232px]">
                     <MarkdownEditor
                       key={`spec-${selectedIssue.id}`}
                       value={descriptionDraft}
                       onValueChange={handleDescriptionChange}
                       onSave={handleDescriptionSaveNow}
+                      density="compact"
+                      showOutlineToggle={false}
                       defaultMode="write"
                       statusBar={false}
                       highlightCode={highlightCodeToHtml}
                       placeholder="Write technical specification, acceptance criteria, or / for blocks…"
-                      className="h-full min-h-[200px] w-full"
+                      className="h-full w-full"
                     />
                   </div>
                 </section>
 
                 {/* 3. Sub-tasks Checklist */}
-                <section className="flex flex-col gap-2.5 border-b border-kumi-border p-3">
+                <section className="flex flex-col gap-2.5 border-b border-kumi-border p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <ListChecks size={13} className="text-kumi-ring" aria-hidden="true" />
@@ -2038,7 +2354,7 @@ export function WorkStudioApp(): ReactNode {
                               onClick={() => handleToggleSubtask(subtask.id)}
                               className={`inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
                                 subtask.done
-                                  ? 'border-kumi-success bg-kumi-success text-white'
+                                  ? 'border-kumi-success bg-kumi-success text-kumi-bg'
                                   : 'border-kumi-border-strong bg-kumi-surface text-transparent hover:border-kumi-ring'
                               }`}
                             >
@@ -2090,7 +2406,7 @@ export function WorkStudioApp(): ReactNode {
                 </section>
 
                 {/* 4. Comments Thread powered by @jeryfan/kumi/chat-thread */}
-                <section className="flex flex-col gap-2 p-3">
+                <section className="flex flex-col gap-2 p-3.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <MessageSquare size={13} className="text-kumi-ring" aria-hidden="true" />
@@ -2102,16 +2418,19 @@ export function WorkStudioApp(): ReactNode {
                       {selectedIssue.comments.length}
                     </span>
                   </div>
-                  <div className="h-[296px] overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface">
+                  <div className="h-[296px] rounded-kumi-md border border-kumi-border bg-kumi-surface">
                     <ChatThread
                       variant="comments"
                       messages={commentMessages}
                       currentUserId={currentAuthorName.toLowerCase().replace(/\s+/g, '-')}
                       mentions={mentionCandidates}
+                      formatTimestamp={formatCommentTimestamp}
                       composerPlaceholder={`Comment on ${selectedIssue.identifier}…`}
                       onSendMessage={(text) => {
                         void handleAddComment(text)
                       }}
+                      onEditMessage={handleEditComment}
+                      onDeleteMessage={handleDeleteComment}
                       className="h-full"
                     />
                   </div>
@@ -2125,17 +2444,19 @@ export function WorkStudioApp(): ReactNode {
       {/* Quick-Create Issue Modal (`C` shortcut or `+ New Issue`) */}
       {createOpen ? (
         <div
+          ref={createModalRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="beacon-create-issue-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setCreateOpen(false)
+            if (event.target === event.currentTarget) closeCreateModal()
           }}
         >
           <Content
             surface="default"
             shadow="lg"
+            scrollable={false}
             padding="none"
             className="flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface"
           >
@@ -2154,7 +2475,7 @@ export function WorkStudioApp(): ReactNode {
               <button
                 type="button"
                 aria-label="Close create issue modal"
-                onClick={() => setCreateOpen(false)}
+                onClick={closeCreateModal}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
               >
                 <X size={14} />
@@ -2172,11 +2493,25 @@ export function WorkStudioApp(): ReactNode {
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className="border-b border-kumi-border px-4 py-3">
+                  <input
+                    type="text"
+                    autoFocus
+                    required
+                    value={createDraft.title}
+                    onChange={(event) =>
+                      setCreateDraft((prev) => ({ ...prev, title: event.target.value }))
+                    }
+                    placeholder="Issue summary…"
+                    aria-label="Issue title"
+                    className="h-9 w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2.5 text-sm font-semibold text-kumi-fg outline-none placeholder:font-normal placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60"
+                  />
+                </div>
+
                 <div className="border-b border-kumi-border">
                   <PropertyInspector
-                    sections={inspectorSections}
+                    sections={createInspectorSections}
                     values={{
-                      title: createDraft.title,
                       status: createDraft.status,
                       priority: createDraft.priority,
                       assignee: createDraft.assignee,
@@ -2190,7 +2525,6 @@ export function WorkStudioApp(): ReactNode {
                       const { key, value } = detail
                       setCreateDraft((prev) => ({
                         ...prev,
-                        title: key === 'title' && typeof value === 'string' ? value : prev.title,
                         status: key === 'status' && isIssueStatus(value) ? value : prev.status,
                         priority: key === 'priority' && isPriority(value) ? value : prev.priority,
                         assignee:
@@ -2210,26 +2544,29 @@ export function WorkStudioApp(): ReactNode {
                             : prev.tags
                       }))
                     }}
+                    labels={INSPECTOR_LABELS}
                     searchable={false}
-                    className="border-0 rounded-none"
+                    className="rounded-none border-0"
                   />
                 </div>
 
-                <div className="flex flex-col gap-2 p-3">
+                <div className="flex flex-col gap-2 p-3.5">
                   <div className="text-[11px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
                     Description (Markdown)
                   </div>
-                  <div className="h-[196px] overflow-hidden">
+                  <div className="h-[196px]">
                     <MarkdownEditor
                       value={createDraft.description}
                       onValueChange={(next) =>
                         setCreateDraft((prev) => ({ ...prev, description: next }))
                       }
+                      density="compact"
+                      showOutlineToggle={false}
                       defaultMode="write"
                       statusBar={false}
                       highlightCode={highlightCodeToHtml}
                       placeholder="Describe context, impact, and acceptance criteria…"
-                      className="h-full min-h-[180px] w-full"
+                      className="h-full w-full"
                     />
                   </div>
                 </div>
@@ -2242,7 +2579,7 @@ export function WorkStudioApp(): ReactNode {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setCreateOpen(false)}
+                    onClick={closeCreateModal}
                     className="inline-flex h-8 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg hover:bg-kumi-surface-hover"
                   >
                     Cancel

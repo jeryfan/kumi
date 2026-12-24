@@ -355,17 +355,22 @@ function formatVarChip(refKey: string): { readonly scope: string; readonly field
 function VarPill({ varKey }: { readonly varKey: string }): ReactNode {
   if (!varKey) {
     return (
-      <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[10.5px] italic text-kumi-fg-muted">
+      <span className="inline-flex shrink-0 rounded bg-kumi-surface-subtle px-1.5 py-0.5 text-[10.5px] italic text-kumi-fg-muted">
         Unbound
       </span>
     )
   }
   const { scope, field } = formatVarChip(varKey)
   return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-kumi-ring/25 bg-kumi-ring/8 px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-kumi-fg">
+    <span
+      title={`{{${varKey}}}`}
+      className="inline-flex min-w-0 max-w-full shrink items-center gap-1 rounded-md border border-kumi-ring/25 bg-kumi-ring/8 px-1.5 py-0.5 font-mono text-[10.5px] leading-tight text-kumi-fg"
+    >
       <Braces size={10} className="shrink-0 text-kumi-ring" />
-      {scope ? <span className="truncate text-kumi-fg-muted">{scope} /</span> : null}
-      <span className="truncate font-semibold text-kumi-ring">{field}</span>
+      {scope ? (
+        <span className="max-w-[104px] shrink-0 truncate text-kumi-fg-muted">{scope} /</span>
+      ) : null}
+      <span className="min-w-0 truncate font-semibold text-kumi-ring">{field}</span>
     </span>
   )
 }
@@ -400,7 +405,7 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
       tone: 'accent',
       accentColor: BLOCK_ACCENT_COLORS.start,
       icon: getBlockIcon('start'),
-      defaultWidth: 248,
+      defaultWidth: 256,
       collapsible: false,
       inputs: [],
       outputs: [{ id: 'out', side: 'right', hideLabel: true }],
@@ -440,17 +445,20 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Braces size={11} className="shrink-0 text-kumi-ring" />
-                  <span className="truncate font-mono text-[11px] font-medium text-kumi-fg">
+                  <span
+                    title={field.name}
+                    className="truncate font-mono text-[11px] font-medium text-kumi-fg"
+                  >
                     {field.name}
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1.5">
                   {field.required ? (
-                    <span className="text-[9.5px] font-semibold uppercase text-kumi-fg-muted">
-                      req
+                    <span className="rounded bg-kumi-ring/10 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-kumi-ring">
+                      REQ
                     </span>
                   ) : null}
-                  <span className="rounded bg-kumi-surface px-1 py-0.5 font-mono text-[9.5px] uppercase text-kumi-fg-muted">
+                  <span className="rounded border border-kumi-border/80 bg-kumi-surface px-1.5 py-0.5 font-mono text-[9px] uppercase text-kumi-fg-muted">
                     {field.type}
                   </span>
                 </div>
@@ -649,7 +657,7 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
       tone: 'info',
       accentColor: BLOCK_ACCENT_COLORS['if-else'],
       icon: getBlockIcon('if-else'),
-      defaultWidth: 272,
+      defaultWidth: 288,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [
@@ -694,32 +702,44 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
                       Condition not set
                     </div>
                   ) : (
-                    caseItem.conditions.map((cond, condIdx) => (
-                      <div key={cond.id} className="relative">
-                        <div className="flex items-center gap-1 rounded-md bg-kumi-surface-subtle px-1.5 py-1">
-                          <div className="min-w-0 shrink">
-                            <VarPill varKey={cond.variable} />
-                          </div>
-                          <span className="shrink-0 text-[10px] font-medium text-kumi-fg-muted">
-                            {operatorSymbol(cond.operator)}
-                          </span>
-                          {!isUnaryOperator(cond.operator) ? (
-                            cond.valueMode === 'variable' ? (
-                              <VarPill varKey={cond.value} />
-                            ) : (
-                              <span className="truncate font-mono text-[10.5px] font-semibold text-kumi-fg">
-                                {cond.value || '""'}
+                    caseItem.conditions.map((cond, condIdx) => {
+                      const unary = isUnaryOperator(cond.operator)
+                      const rhsIsVariable = !unary && cond.valueMode === 'variable'
+                      return (
+                        <div key={cond.id} className="relative">
+                          {rhsIsVariable ? (
+                            <div className="flex flex-col gap-1 rounded-md bg-kumi-surface-subtle px-2 py-1.5">
+                              <div className="flex min-w-0 items-center">
+                                <VarPill varKey={cond.variable} />
+                              </div>
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="shrink-0 rounded border border-kumi-border/80 bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-kumi-fg-muted">
+                                  {operatorSymbol(cond.operator)}
+                                </span>
+                                <VarPill varKey={cond.value} />
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1 rounded-md bg-kumi-surface-subtle px-2 py-1.5">
+                              <VarPill varKey={cond.variable} />
+                              <span className="shrink-0 rounded border border-kumi-border/80 bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-kumi-fg-muted">
+                                {operatorSymbol(cond.operator)}
                               </span>
-                            )
+                              {!unary ? (
+                                <span className="min-w-0 truncate font-mono text-[10.5px] font-semibold text-kumi-fg">
+                                  {cond.value || '""'}
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+                          {condIdx < caseItem.conditions.length - 1 ? (
+                            <div className="flex justify-end pe-1 pt-0.5 text-[9.5px] font-bold uppercase text-kumi-ring">
+                              {caseItem.logicalOperator}
+                            </div>
                           ) : null}
                         </div>
-                        {condIdx < caseItem.conditions.length - 1 ? (
-                          <div className="flex justify-end pe-1 pt-0.5 text-[9.5px] font-bold uppercase text-kumi-ring">
-                            {caseItem.logicalOperator}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))
+                      )
+                    })
                   )}
                 </div>
               </div>
@@ -805,18 +825,24 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
           }
         ]
       }),
-      render: ({ node }) => (
-        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-          <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-kumi-fg">
-            Max {node.data.maxIterations}×
-          </span>
-          <span className="text-kumi-fg-muted">{(node.data.loopVars ?? []).length} loop vars</span>
-          <span className="text-kumi-fg-muted">·</span>
-          <span className="text-kumi-fg-muted">
-            {(node.data.breakConditions ?? []).length} break rules
-          </span>
-        </div>
-      )
+      render: ({ node }) => {
+        const varCount = (node.data.loopVars ?? []).length
+        const ruleCount = (node.data.breakConditions ?? []).length
+        return (
+          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-kumi-fg">
+              Max {node.data.maxIterations}×
+            </span>
+            <span className="text-kumi-fg-muted">
+              {varCount} {varCount === 1 ? 'loop var' : 'loop vars'}
+            </span>
+            <span className="text-kumi-fg-muted">·</span>
+            <span className="text-kumi-fg-muted">
+              {ruleCount} {ruleCount === 1 ? 'break rule' : 'break rules'}
+            </span>
+          </div>
+        )
+      }
     })
     .register({
       type: 'llm',
@@ -1185,7 +1211,7 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
       tone: 'warning',
       accentColor: BLOCK_ACCENT_COLORS.end,
       icon: getBlockIcon('end'),
-      defaultWidth: 248,
+      defaultWidth: 268,
       collapsible: false,
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
       outputs: [],
@@ -1205,12 +1231,17 @@ export function createWorkflowRegistry(options: WorkflowRegistryOptions = {}) {
               outputs.map((out) => (
                 <div
                   key={out.id}
-                  className="flex items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle px-2 py-1"
+                  className="flex flex-col gap-1 rounded-md bg-kumi-surface-subtle px-2 py-1.5"
                 >
-                  <span className="truncate font-mono text-[10.5px] font-semibold text-kumi-fg">
+                  <span
+                    title={out.name}
+                    className="truncate font-mono text-[10.5px] font-semibold text-kumi-fg"
+                  >
                     {out.name}
                   </span>
-                  <VarPill varKey={out.variable} />
+                  <div className="flex min-w-0 items-center">
+                    <VarPill varKey={out.variable} />
+                  </div>
                 </div>
               ))
             )}

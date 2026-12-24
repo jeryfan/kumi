@@ -98,12 +98,21 @@ export function useWorkspaceAuth(): WorkspaceAuthContextValue {
 }
 
 export function AccountStatusButton({
-  compact = false
+  compact = false,
+  size = 'sm',
+  rounded = 'md'
 }: {
   readonly compact?: boolean
+  readonly size?: 'sm' | 'md'
+  readonly rounded?: 'md' | 'full'
 }): ReactNode {
   const { user, signInBusy, needsExternalBrowser, standaloneUrl, ensureSignedIn, signOut } =
     useWorkspaceAuth()
+
+  const heightClass = size === 'md' ? 'h-8' : 'h-7'
+  const iconBtnSizeClass = size === 'md' ? 'h-8 w-8' : 'h-7 w-7'
+  const radiusClass = rounded === 'full' ? 'rounded-full' : 'rounded-kumi-md'
+  const textClass = size === 'md' ? 'text-xs' : 'text-[11.5px]'
 
   if (needsExternalBrowser) {
     return (
@@ -111,10 +120,11 @@ export function AccountStatusButton({
         href={standaloneUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring/45 bg-kumi-ring/10 px-2.5 text-[11.5px] font-medium text-kumi-ring no-underline transition-colors hover:bg-kumi-ring/18"
+        className={`inline-flex ${heightClass} items-center gap-1.5 ${radiusClass} border border-kumi-ring/45 bg-kumi-ring/10 px-2.5 ${textClass} font-medium text-kumi-ring no-underline transition-colors hover:bg-kumi-ring/18`}
       >
         <ExternalLink size={12} aria-hidden="true" />
-        <span>Open in Browser to Sign In</span>
+        <span className="hidden sm:inline">Open in Browser to Sign In</span>
+        <span className="sm:hidden">Sign In</span>
       </a>
     )
   }
@@ -126,12 +136,14 @@ export function AccountStatusButton({
       <div className="inline-flex items-center gap-1.5">
         <span
           title={label}
-          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] font-medium text-kumi-fg"
+          className={`inline-flex ${heightClass} items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2.5 ${textClass} font-medium text-kumi-fg`}
         >
-          <span className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full bg-kumi-ring text-[10px] font-semibold text-white">
+          <span className="inline-flex h-4.5 w-4.5 flex-shrink-0 items-center justify-center rounded-full bg-kumi-accent text-[10px] font-semibold text-kumi-accent-fg">
             {initials}
           </span>
-          {!compact ? <span className="max-w-[96px] truncate">{label}</span> : null}
+          {!compact ? (
+            <span className="hidden max-w-[96px] truncate sm:inline">{label}</span>
+          ) : null}
         </span>
         <button
           type="button"
@@ -140,7 +152,7 @@ export function AccountStatusButton({
           }}
           title="Sign out"
           aria-label="Sign out"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+          className={`inline-flex ${iconBtnSizeClass} items-center justify-center ${radiusClass} text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg`}
         >
           <LogOut size={13} aria-hidden="true" />
         </button>
@@ -155,10 +167,19 @@ export function AccountStatusButton({
       onClick={() => {
         void ensureSignedIn()
       }}
-      className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover disabled:opacity-50"
+      className={`inline-flex ${heightClass} flex-shrink-0 items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2.5 ${textClass} font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover disabled:opacity-50`}
     >
       <LogIn size={12.5} aria-hidden="true" />
-      <span>{signInBusy ? 'Signing in…' : compact ? 'Sign in' : 'Sign in with Google'}</span>
+      {signInBusy ? (
+        <span>Signing in…</span>
+      ) : compact ? (
+        <span>Sign in</span>
+      ) : (
+        <>
+          <span className="hidden sm:inline">Sign in with Google</span>
+          <span className="sm:hidden">Sign in</span>
+        </>
+      )}
     </button>
   )
 }

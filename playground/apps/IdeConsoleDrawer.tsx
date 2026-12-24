@@ -1,7 +1,8 @@
-// Collapsible Code Studio Output Console backed by @jeryfan/kumi/log-viewer displaying real execution stdout, stderr, and preview logs (playground-only).
+// Collapsible, top-resizable Code Studio Output Console backed by @jeryfan/kumi/content and @jeryfan/kumi/log-viewer displaying real execution stdout, stderr, and preview logs (playground-only).
+import { Content } from '@jeryfan/kumi/content'
 import { LogViewer, type LogEntry } from '@jeryfan/kumi/log-viewer'
 import { CheckCircle2, Loader2, Play, Square, Terminal, X, XCircle } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 export type IdeConsoleRunStatus = 'idle' | 'running' | 'passed' | 'failed'
 
@@ -24,6 +25,10 @@ const CONSOLE_LABELS = {
   emptyLogs: 'Run a file or open Live Preview to inspect stdout, stderr, and diagnostics.'
 } as const
 
+const CONSOLE_CLASS_NAMES = {
+  viewport: 'pt-1'
+} as const
+
 export function IdeConsoleDrawer({
   open,
   entries,
@@ -37,6 +42,8 @@ export function IdeConsoleDrawer({
   onEntryClick,
   onClose
 }: IdeConsoleDrawerProps): ReactNode {
+  const [drawerHeight, setDrawerHeight] = useState(220)
+
   const toolbarStart = useMemo(
     () => (
       <div className="inline-flex min-w-0 items-center gap-2 pe-1">
@@ -104,10 +111,21 @@ export function IdeConsoleDrawer({
     [isRunning, onClose, onRunActive, onStop]
   )
 
+  if (!open) return null
+
   return (
-    <div
-      hidden={!open}
-      className={open ? 'h-[232px] shrink-0 border-t border-kumi-border bg-kumi-surface' : 'hidden'}
+    <Content
+      surface="default"
+      shadow="none"
+      padding="none"
+      scrollable={false}
+      resizable={['top']}
+      height={drawerHeight}
+      defaultHeight={220}
+      minHeight={120}
+      maxResizeHeight={420}
+      onHeightChange={setDrawerHeight}
+      className="w-full shrink-0 border-t border-kumi-border bg-kumi-surface"
     >
       <LogViewer
         entries={entries}
@@ -117,9 +135,10 @@ export function IdeConsoleDrawer({
         onClear={onClear}
         onEntryClick={onEntryClick}
         labels={CONSOLE_LABELS}
+        classNames={CONSOLE_CLASS_NAMES}
         aria-label="Code Studio Output Console"
         className="h-full w-full rounded-none border-0"
       />
-    </div>
+    </Content>
   )
 }

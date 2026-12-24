@@ -328,6 +328,8 @@ export interface WorkflowSyncMeta {
   readonly convVars: readonly WorkflowEnvVariable[]
 }
 
+export type WorkflowRunOrigin = 'cloud' | 'server' | 'local'
+
 export const STUDIO_MODELS: readonly WorkflowModelOption[] = [
   {
     id: 'claude-sonnet-4',

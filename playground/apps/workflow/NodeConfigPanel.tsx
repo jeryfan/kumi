@@ -1,4 +1,4 @@
-// Floating right-side Workflow Node Configuration & Single-Step Last Run drawer covering all 15 node types using @jeryfan/kumi/canvas + @jeryfan/kumi/code-editor + @jeryfan/kumi/trace-viewer (zero native select/checkbox/range/radio).
+// Floating right-side Workflow Node Configuration & Single-Step Last Run drawer covering all 15 node types using @jeryfan/kumi/canvas + @jeryfan/kumi/code-editor (zero native select/checkbox/range/radio).
 import {
   normalizeConditionOperator,
   WorkflowConditionBuilder,
@@ -27,7 +27,6 @@ import {
 } from '@jeryfan/kumi/canvas'
 import { CodeEditor, type CodeEditorDiagnostic } from '@jeryfan/kumi/code-editor'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
-import { TraceViewer } from '@jeryfan/kumi/trace-viewer'
 import {
   AlertCircle,
   ArrowDown,
@@ -35,20 +34,21 @@ import {
   Check,
   Copy,
   Database,
+  Info,
   Plus,
   RotateCcw,
   Terminal,
   Trash2,
   X
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   BLOCK_ACCENT_COLORS,
   CODE_STARTER_TEMPLATES,
   getBlockIcon,
   getWorkflowNodeOutputsSchema
 } from './nodeRegistry.js'
-import { parseCurlCommand, workflowRunToTraceSpans } from './traceUtils.js'
+import { parseCurlCommand } from './traceUtils.js'
 import {
   BEACON_DEFAULT_DATASETS,
   STUDIO_CONDITION_OPERATORS,
@@ -93,6 +93,7 @@ export interface NodeConfigPanelProps {
   readonly onSingleStepRunTabChange: (tab: WorkflowRunTab) => void
   readonly lastRun: WorkflowRunRecord | null
   readonly singleStepInputFields: readonly WorkflowRunInputField[]
+  readonly singleStepInputHint?: string | null
   readonly headerMenuItems?: readonly CanvasMenuItem[]
   readonly onUpdateTitle: (title: string) => void
   readonly onUpdateDescription: (description: string) => void
@@ -134,12 +135,20 @@ const ERROR_STRATEGY_OPTIONS: readonly WorkflowOptionItem[] = [
 ]
 
 const HTTP_METHOD_OPTIONS: readonly WorkflowOptionItem[] = [
-  { value: 'GET', label: 'GET', badge: 'READ' },
-  { value: 'POST', label: 'POST', badge: 'WRITE' },
-  { value: 'PUT', label: 'PUT', badge: 'UPDATE' },
-  { value: 'PATCH', label: 'PATCH', badge: 'PATCH' },
-  { value: 'DELETE', label: 'DELETE', badge: 'DEL' }
+  { value: 'GET', label: 'GET' },
+  { value: 'POST', label: 'POST' },
+  { value: 'PUT', label: 'PUT' },
+  { value: 'PATCH', label: 'PATCH' },
+  { value: 'DELETE', label: 'DELETE' }
 ]
+
+const HTTP_METHOD_COLORS: Readonly<Record<HttpMethod, string>> = {
+  GET: 'text-kumi-success',
+  POST: 'text-kumi-info',
+  PUT: 'text-kumi-warning',
+  PATCH: 'text-kumi-ring',
+  DELETE: 'text-kumi-danger'
+}
 
 const HTTP_AUTH_OPTIONS: readonly WorkflowOptionItem[] = [
   { value: 'none', label: 'No authentication' },
@@ -332,6 +341,36 @@ function computeJsonDiagnostics(raw: string): readonly CodeEditorDiagnostic[] {
   }
 }
 
+function AutoGrowDescriptionInput({
+  value,
+  onChange
+}: {
+  readonly value: string
+  readonly onChange: (next: string) => void
+}): ReactNode {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.max(24, el.scrollHeight)}px`
+  }, [value])
+
+  return (
+    <textarea
+      ref={textareaRef}
+      rows={1}
+      value={value}
+      title={value || 'Add description…'}
+      aria-label="Node description"
+      placeholder="Add description…"
+      onChange={(event) => onChange(event.target.value)}
+      className="mt-0 min-h-[26px] w-full shrink-0 resize-none overflow-hidden rounded-kumi-md border border-transparent bg-transparent px-2 py-1 text-[11.5px] leading-snug text-kumi-fg-muted outline-none transition-colors hover:bg-kumi-surface-subtle focus:border-kumi-ring/55 focus:bg-kumi-surface focus:text-kumi-fg"
+    />
+  )
+}
+
 export function NodeConfigPanel({
   node,
   upstreamGroups,
@@ -343,6 +382,7 @@ export function NodeConfigPanel({
   onSingleStepRunTabChange,
   lastRun,
   singleStepInputFields,
+  singleStepInputHint,
   headerMenuItems,
   onUpdateTitle,
   onUpdateDescription,
@@ -364,8 +404,7 @@ export function NodeConfigPanel({
       appearance="floating"
       title={node.title}
       onTitleChange={onUpdateTitle}
-      description={node.description ?? ''}
-      onDescriptionChange={onUpdateDescription}
+      description={activeTab === 'last-run' ? node.description : undefined}
       icon={icon}
       accentColor={accentColor}
       headerMenuItems={headerMenuItems}
@@ -393,39 +432,44 @@ export function NodeConfigPanel({
       className="h-full w-full"
     >
       {activeTab === 'last-run' ? (
-        <WorkflowRunPanel
-          key={node.id}
-          mode="single-step"
-          targetNode={{ id: node.id, title: node.title, icon }}
-          inputFields={singleStepInputFields}
-          run={lastRun}
-          activeTab={singleStepRunTab}
-          onActiveTabChange={onSingleStepRunTabChange}
-          onRun={(inputs) => onRunStep(inputs)}
-          onStop={onStopStep}
-          onClearRun={onClearLastRun}
-          onFocusNode={onFocusNode}
-          onRerunFromStep={onRerunFromStep}
-          renderPayload={renderJsonPayload}
-          renderTrace={(runRecord) => (
-            <TraceViewer
-              spans={workflowRunToTraceSpans(runRecord)}
-              showMinimap={false}
-              toolbar
-              defaultTreeWidth={165}
-              className="h-72 rounded-kumi-md border border-kumi-border"
-            />
-          )}
-          className="h-full border-0"
-        />
+        <div className="flex h-full min-h-0 flex-col">
+          {singleStepInputHint && singleStepRunTab === 'input' ? (
+            <div
+              role="status"
+              className="mx-3 mt-2.5 flex items-start gap-2 rounded-kumi-md border border-kumi-info/35 bg-kumi-info/10 px-2.5 py-2 text-[11px] leading-snug text-kumi-fg"
+            >
+              <Info size={13} className="mt-0.5 shrink-0 text-kumi-info" aria-hidden="true" />
+              <span>{singleStepInputHint}</span>
+            </div>
+          ) : null}
+          <WorkflowRunPanel
+            key={node.id}
+            mode="single-step"
+            targetNode={{ id: node.id, title: node.title, icon }}
+            inputFields={singleStepInputFields}
+            run={lastRun}
+            activeTab={singleStepRunTab}
+            onActiveTabChange={onSingleStepRunTabChange}
+            onRun={(inputs) => onRunStep(inputs)}
+            onStop={onStopStep}
+            onClearRun={onClearLastRun}
+            onFocusNode={onFocusNode}
+            onRerunFromStep={onRerunFromStep}
+            renderPayload={renderJsonPayload}
+            className="min-h-0 flex-1 border-0"
+          />
+        </div>
       ) : (
-        <NodeSettingsBody
-          node={node}
-          upstreamGroups={upstreamGroups}
-          containerChildGroups={containerChildGroups}
-          availableDatasets={availableDatasets}
-          onUpdateData={onUpdateData}
-        />
+        <>
+          <AutoGrowDescriptionInput value={node.description ?? ''} onChange={onUpdateDescription} />
+          <NodeSettingsBody
+            node={node}
+            upstreamGroups={upstreamGroups}
+            containerChildGroups={containerChildGroups}
+            availableDatasets={availableDatasets}
+            onUpdateData={onUpdateData}
+          />
+        </>
       )}
     </WorkflowNodeDrawer>
   )
@@ -661,7 +705,7 @@ function StartSettings({
           return (
             <div
               key={field.id}
-              className="flex flex-col gap-2 rounded-[9px] border border-kumi-border/85 bg-kumi-surface-subtle/45 p-2.5"
+              className="flex flex-col gap-2 rounded-kumi-lg border border-kumi-border/85 bg-kumi-surface-subtle/45 p-2.5"
             >
               <div className="flex items-center gap-1">
                 <input
@@ -948,7 +992,7 @@ function StartSettings({
                             )
                           })
                         }
-                        className="h-6.5 min-w-0 flex-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+                        className="h-7 min-w-0 flex-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
                       />
                       {options.length > 1 ? (
                         <button
@@ -963,7 +1007,7 @@ function StartSettings({
                               )
                             })
                           }
-                          className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:text-kumi-danger"
                         >
                           <Trash2 size={11} />
                         </button>
@@ -1025,14 +1069,14 @@ function KnowledgeSettings({
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleDataset(ds.id)}
-                className={`flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-start transition-colors ${
+                className={`flex items-center gap-2.5 rounded-kumi-md border px-2.5 py-2 text-start transition-colors ${
                   active
                     ? 'border-kumi-ring/45 bg-kumi-ring/8 text-kumi-fg'
                     : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
                 }`}
               >
                 <span
-                  className={`inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[6px] ${
+                  className={`inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm ${
                     active
                       ? 'bg-kumi-ring text-kumi-accent-fg'
                       : 'bg-kumi-surface-subtle text-kumi-fg-muted'
@@ -1207,7 +1251,7 @@ function ClassifierSettings({
           {classes.map((cls, idx) => (
             <div
               key={cls.id}
-              className="flex flex-col gap-1.5 rounded-[8px] border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2"
+              className="flex flex-col gap-1.5 rounded-kumi-md border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2.5"
             >
               <div className="flex items-center gap-2">
                 <span className="w-12 flex-shrink-0 font-mono text-[10.5px] font-semibold text-kumi-fg-muted">
@@ -1234,7 +1278,7 @@ function ClassifierSettings({
                     onClick={() =>
                       onUpdate({ ...data, classes: classes.filter((c) => c.id !== cls.id) })
                     }
-                    className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                    className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
                   >
                     <Trash2 size={12} aria-hidden="true" />
                   </button>
@@ -1253,7 +1297,7 @@ function ClassifierSettings({
                     )
                   })
                 }
-                className="h-6.5 w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+                className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
               />
             </div>
           ))}
@@ -1335,7 +1379,7 @@ function ParameterExtractorSettings({
           {params.map((param) => (
             <div
               key={param.id}
-              className="flex flex-col gap-1.5 rounded-[8px] border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2"
+              className="flex flex-col gap-1.5 rounded-kumi-md border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2.5"
             >
               <div className="flex items-center gap-1.5">
                 <input
@@ -1378,7 +1422,7 @@ function ParameterExtractorSettings({
                   onClick={() =>
                     onUpdate({ ...data, parameters: params.filter((p) => p.id !== param.id) })
                   }
-                  className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:text-kumi-danger"
+                  className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -1396,7 +1440,7 @@ function ParameterExtractorSettings({
                     )
                   })
                 }
-                className="h-6.5 w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+                className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
               />
               <WorkflowToggleRow
                 label="Required field"
@@ -1851,6 +1895,13 @@ function AggregatorSettings({
   readonly onUpdate: (next: AggregatorNodeData) => void
 }): ReactNode {
   const vars = data.variables ?? []
+  const rowIdsRef = useRef<string[]>([])
+  while (rowIdsRef.current.length < vars.length) {
+    rowIdsRef.current.push(makeUid('agg-row'))
+  }
+  if (rowIdsRef.current.length > vars.length) {
+    rowIdsRef.current = rowIdsRef.current.slice(0, vars.length)
+  }
 
   return (
     <>
@@ -1874,7 +1925,10 @@ function AggregatorSettings({
         action={
           <button
             type="button"
-            onClick={() => onUpdate({ ...data, variables: [...vars, ''] })}
+            onClick={() => {
+              rowIdsRef.current.push(makeUid('agg-row'))
+              onUpdate({ ...data, variables: [...vars, ''] })
+            }}
             className="inline-flex h-6 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
           >
             <Plus size={11.5} aria-hidden="true" />
@@ -1884,7 +1938,10 @@ function AggregatorSettings({
       >
         <div className="flex flex-col gap-1.5">
           {vars.map((varKey, idx) => (
-            <div key={`agg-${idx}-${varKey}`} className="flex items-center gap-1.5">
+            <div
+              key={rowIdsRef.current[idx] ?? `agg-row-${idx}`}
+              className="flex items-center gap-1.5"
+            >
               <WorkflowVariableSelect
                 value={varKey}
                 groups={upstreamGroups}
@@ -1899,8 +1956,11 @@ function AggregatorSettings({
                 <button
                   type="button"
                   aria-label="Remove variable"
-                  onClick={() => onUpdate({ ...data, variables: vars.filter((_, i) => i !== idx) })}
-                  className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                  onClick={() => {
+                    rowIdsRef.current = rowIdsRef.current.filter((_, i) => i !== idx)
+                    onUpdate({ ...data, variables: vars.filter((_, i) => i !== idx) })
+                  }}
+                  className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
                 >
                   <Trash2 size={12} aria-hidden="true" />
                 </button>
@@ -1990,14 +2050,14 @@ function HttpSettings({
         }
       >
         {curlOpen ? (
-          <div className="mb-2 flex flex-col gap-1.5 rounded-[8px] border border-kumi-ring/40 bg-kumi-surface-subtle p-2">
+          <div className="mb-2 flex flex-col gap-1.5 rounded-kumi-md border border-kumi-ring/40 bg-kumi-surface-subtle p-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-kumi-fg">Import cURL Command</span>
               <button
                 type="button"
                 aria-label="Close cURL import"
                 onClick={() => setCurlOpen(false)}
-                className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-fg"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:text-kumi-fg"
               >
                 <X size={11} />
               </button>
@@ -2014,21 +2074,21 @@ function HttpSettings({
                 setCurlDraft(event.target.value)
                 setCurlError(null)
               }}
-              className="w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface p-2 font-mono text-[10.5px] text-kumi-fg outline-none focus:border-kumi-ring"
+              className="w-full rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 font-mono text-[10.5px] text-kumi-fg outline-none focus:border-kumi-ring"
             />
             {curlError ? <div className="text-[10.5px] text-kumi-danger">{curlError}</div> : null}
             <div className="flex justify-end gap-1.5">
               <button
                 type="button"
                 onClick={() => setCurlOpen(false)}
-                className="h-6 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] text-kumi-fg-muted hover:text-kumi-fg"
+                className="h-7 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11px] text-kumi-fg-muted hover:text-kumi-fg"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleImportCurl}
-                className="h-6 rounded-kumi-sm bg-kumi-accent px-2.5 text-[10.5px] font-semibold text-kumi-accent-fg hover:opacity-90"
+                className="h-7 rounded-kumi-md bg-kumi-accent px-2.5 text-[11px] font-semibold text-kumi-accent-fg hover:opacity-90"
               >
                 Apply cURL
               </button>
@@ -2036,12 +2096,13 @@ function HttpSettings({
           </div>
         ) : null}
 
-        <div className="grid grid-cols-[96px_1fr] items-start gap-1.5">
+        <div className="grid grid-cols-[88px_1fr] items-start gap-1.5">
           <WorkflowOptionSelect
             value={data.method}
             options={HTTP_METHOD_OPTIONS}
             size="sm"
             ariaLabel="HTTP method"
+            className={`font-mono font-semibold ${HTTP_METHOD_COLORS[data.method]}`}
             onValueChange={(method) => {
               if (isHttpMethod(method)) onUpdate({ ...data, method })
             }}
@@ -2052,6 +2113,7 @@ function HttpSettings({
             multiline={false}
             placeholder="https://api.beacon.io/v1/…"
             ariaLabel="Request URL"
+            className="[&_.kumi-wf-tpl-backdrop]:pe-8 [&_.kumi-wf-tpl-input]:pe-8"
             onChange={(url) => onUpdate({ ...data, url })}
           />
         </div>
@@ -2083,6 +2145,7 @@ function HttpSettings({
             keyPlaceholder="Header"
             valuePlaceholder="Value or {{env.key}}"
             addLabel="Add header"
+            className="[&_.kumi-wf-kv-row]:gap-2 [&_.kumi-wf-tpl-backdrop]:pe-9 [&_.kumi-wf-tpl-input]:pe-9"
             onChange={(headers) =>
               onUpdate({
                 ...data,
@@ -2098,6 +2161,7 @@ function HttpSettings({
             keyPlaceholder="Param"
             valuePlaceholder="Value or {{var}}"
             addLabel="Add query param"
+            className="[&_.kumi-wf-kv-row]:gap-2 [&_.kumi-wf-tpl-backdrop]:pe-9 [&_.kumi-wf-tpl-input]:pe-9"
             onChange={(params) =>
               onUpdate({
                 ...data,
@@ -2176,6 +2240,7 @@ function HttpSettings({
                 keyPlaceholder="field_name"
                 valuePlaceholder="Value or {{var}}"
                 addLabel="Add form field"
+                className="[&_.kumi-wf-kv-row]:gap-2 [&_.kumi-wf-tpl-backdrop]:pe-9 [&_.kumi-wf-tpl-input]:pe-9"
                 onChange={(rows) =>
                   onUpdate({
                     ...data,
@@ -2495,7 +2560,7 @@ function LoopSettings({
           {loopVars.map((lv) => (
             <div
               key={lv.id}
-              className="flex flex-col gap-1.5 rounded-[8px] border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2"
+              className="flex flex-col gap-1.5 rounded-kumi-md border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2.5"
             >
               <div className="flex items-center gap-1.5">
                 <input
@@ -2554,7 +2619,7 @@ function LoopSettings({
                   onClick={() =>
                     onUpdate({ ...data, loopVars: loopVars.filter((item) => item.id !== lv.id) })
                   }
-                  className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:text-kumi-danger"
+                  className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -2574,37 +2639,16 @@ function LoopSettings({
                   }
                 />
               ) : (
-                <input
-                  type="text"
-                  value={
-                    typeof lv.value === 'object' && lv.value !== null
-                      ? JSON.stringify(lv.value)
-                      : String(lv.value ?? '')
-                  }
-                  placeholder="Initial value…"
-                  aria-label={`Initial value for ${lv.name}`}
-                  onChange={(event) => {
-                    const raw = event.target.value
-                    let nextVal: unknown = raw
-                    if (lv.valueType === 'number') {
-                      const n = Number(raw)
-                      nextVal = Number.isFinite(n) ? n : 0
-                    } else if (lv.valueType === 'array' || lv.valueType === 'object') {
-                      try {
-                        nextVal = JSON.parse(raw)
-                      } catch {
-                        // Why: Keep draft string until user finishes typing valid JSON.
-                        nextVal = raw
-                      }
-                    }
+                <LoopVarValueInput
+                  variable={lv}
+                  onCommit={(nextVal) =>
                     onUpdate({
                       ...data,
                       loopVars: loopVars.map((item) =>
                         item.id === lv.id ? { ...item, value: nextVal } : item
                       )
                     })
-                  }}
-                  className="h-6.5 w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65"
+                  }
                 />
               )}
             </div>
@@ -2620,10 +2664,10 @@ function LoopSettings({
           branches={breakBranch}
           operators={STUDIO_CONDITION_OPERATORS}
           variableGroups={breakGroups}
+          allowMultipleBranches={false}
+          showElse={false}
           labels={{
-            branchIf: 'BREAK WHEN',
-            branchElse: 'CONTINUE',
-            branchElseDescription: 'Proceed to next pass until maxIterations is reached'
+            branchIf: 'BREAK WHEN'
           }}
           onChange={(nextBranches) => {
             const first = nextBranches[0]
@@ -2643,6 +2687,122 @@ function LoopSettings({
         />
       </WorkflowSection>
     </>
+  )
+}
+
+function serializeLoopVarDraft(variable: LoopVariableDefinition): string {
+  if (typeof variable.value === 'object' && variable.value !== null) {
+    try {
+      return JSON.stringify(variable.value)
+    } catch {
+      // Why: Guard circular or non-serializable initial values cleanly.
+      return ''
+    }
+  }
+  return String(variable.value ?? '')
+}
+
+function LoopVarValueInput({
+  variable,
+  onCommit
+}: {
+  readonly variable: LoopVariableDefinition
+  readonly onCommit: (nextValue: unknown) => void
+}): ReactNode {
+  const [draft, setDraft] = useState(() => serializeLoopVarDraft(variable))
+  const [focused, setFocused] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(serializeLoopVarDraft(variable))
+      setError(null)
+    }
+  }, [variable.valueType, variable.value, focused])
+
+  const commitDraft = (raw: string) => {
+    if (variable.valueType === 'string') {
+      setError(null)
+      onCommit(raw)
+      return
+    }
+    if (variable.valueType === 'number') {
+      const trimmed = raw.trim()
+      if (!trimmed) {
+        setError('Enter a finite number.')
+        return
+      }
+      const parsed = Number(trimmed)
+      if (!Number.isFinite(parsed)) {
+        setError('Enter a valid finite number.')
+        return
+      }
+      setError(null)
+      onCommit(parsed)
+      return
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (variable.valueType === 'array' && !Array.isArray(parsed)) {
+        setError('Expected a JSON array (e.g. ["a", "b"]).')
+        return
+      }
+      if (
+        variable.valueType === 'object' &&
+        (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+      ) {
+        setError('Expected a JSON object (e.g. {"key": "value"}).')
+        return
+      }
+      setError(null)
+      onCommit(parsed)
+    } catch {
+      // Why: Validation error feedback is rendered inline when JSON syntax is incomplete.
+      setError(`Enter valid JSON ${variable.valueType}.`)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <input
+        type="text"
+        value={draft}
+        placeholder={
+          variable.valueType === 'array'
+            ? '[]'
+            : variable.valueType === 'object'
+              ? '{}'
+              : variable.valueType === 'number'
+                ? '0'
+                : 'Initial value…'
+        }
+        aria-label={`Initial value for ${variable.name}`}
+        aria-invalid={error !== null || undefined}
+        onFocus={() => setFocused(true)}
+        onChange={(event) => {
+          const next = event.target.value
+          setDraft(next)
+          setError(null)
+          if (variable.valueType === 'string') {
+            onCommit(next)
+          }
+        }}
+        onBlur={() => {
+          setFocused(false)
+          commitDraft(draft)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commitDraft(draft)
+          }
+        }}
+        className={`h-7 w-full rounded-kumi-md border bg-kumi-surface px-2 font-mono text-[11px] text-kumi-fg outline-none focus:border-kumi-ring/65 ${
+          error ? 'border-kumi-danger' : 'border-kumi-border'
+        }`}
+      />
+      {error ? <span className="text-[10.5px] text-kumi-danger">{error}</span> : null}
+    </div>
   )
 }
 
@@ -2703,7 +2863,7 @@ function AssignerSettings({
         {items.map((item) => (
           <div
             key={item.id}
-            className="flex flex-col gap-2 rounded-[9px] border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2.5"
+            className="flex flex-col gap-2 rounded-kumi-lg border border-kumi-border/80 bg-kumi-surface-subtle/50 p-2.5"
           >
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">

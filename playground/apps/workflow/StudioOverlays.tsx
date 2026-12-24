@@ -1,5 +1,10 @@
-// Top-bar Online Collaborators popover, Publish popover (with checklist error gate & DSL export/import), Version History drawer (with Draft-vs-Version structural diff & restore confirmation), and DSL modal for Workflow Studio.
-import type { CanvasCollaborator, CanvasPoint, CanvasSerializedState } from '@jeryfan/kumi/canvas'
+// Top-bar Online Collaborators popover (with explicit Share Room link), Publish popover (with checklist error gate & DSL export/import), Version History drawer (with Draft-vs-Version structural & variable diff), and DSL modal for Workflow Studio.
+import type {
+  CanvasCollaborator,
+  CanvasPoint,
+  CanvasSerializedState,
+  WorkflowEnvVariable
+} from '@jeryfan/kumi/canvas'
 import { CodeEditor } from '@jeryfan/kumi/code-editor'
 import {
   AlertTriangle,
@@ -13,6 +18,8 @@ import {
   FileJson,
   GitCompare,
   History,
+  Link2,
+  LogOut,
   Rocket,
   RotateCcw,
   Tag,
@@ -56,63 +63,129 @@ export function useDismissibleLayer(
   }, [ref, open])
 }
 
+export type CollabRoomMode = 'private' | 'account' | 'shared'
+
 export function OnlineUsersBar({
   collaborators,
   lastSyncedAt,
+  roomMode = 'private',
   onJumpToPeer,
-  onOpenSecondTab
+  onCopyShareLink,
+  onOpenSecondTab,
+  onLeaveSharedRoom
 }: {
   readonly collaborators: readonly CanvasCollaborator[]
   readonly lastSyncedAt: number | null
+  readonly roomMode?: CollabRoomMode
   readonly onJumpToPeer: (peer: CanvasCollaborator) => void
+  readonly onCopyShareLink: () => void
   readonly onOpenSecondTab: () => void
+  readonly onLeaveSharedRoom?: () => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const remoteCount = collaborators.filter((c) => !c.isSelf).length
 
   useDismissibleLayer(containerRef, open, () => setOpen(false))
 
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    },
+    []
+  )
+
+  const roomBadgeLabel =
+    roomMode === 'shared'
+      ? 'Shared Room'
+      : roomMode === 'account'
+        ? 'Account Sync'
+        : 'Private Session'
+
+  const handleCopy = () => {
+    onCopyShareLink()
+    setLinkCopied(true)
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null
+      setLinkCopied(false)
+    }, 1800)
+  }
+
   return (
     <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        title="Online collaborators & real-time sync"
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
-      >
-        <span className="flex -space-x-1.5">
-          {collaborators.slice(0, 3).map((peer) => (
+      {remoteCount > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+          title={`${collaborators.length} active collaborators (${roomBadgeLabel})`}
+          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
+        >
+          <span className="flex -space-x-1.5">
+            {collaborators.slice(0, 3).map((peer) => (
+              <span
+                key={peer.id}
+                className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-kumi-surface text-[9px] font-bold text-kumi-accent-fg"
+                style={{ backgroundColor: peer.color }}
+              >
+                {peer.name.slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+          </span>
+          <span className="font-mono text-[10.5px] text-kumi-fg-muted">
+            {collaborators.length} live
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label="Collaborate & share room"
+          onClick={() => setOpen((prev) => !prev)}
+          title={`Collaboration · ${roomBadgeLabel}`}
+          className="relative inline-flex h-7 w-7 items-center justify-center rounded-kumi-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+        >
+          <Users size={13.5} aria-hidden="true" />
+          {roomMode === 'shared' ? (
             <span
-              key={peer.id}
-              className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-kumi-surface text-[9px] font-bold text-kumi-accent-fg"
-              style={{ backgroundColor: peer.color }}
-            >
-              {peer.name.slice(0, 1).toUpperCase()}
-            </span>
-          ))}
-        </span>
-        <span className="hidden font-mono text-[10.5px] text-kumi-fg-muted xl:inline">
-          {remoteCount > 0 ? `${collaborators.length} live` : 'Sync'}
-        </span>
-      </button>
+              aria-hidden="true"
+              className="absolute end-1 top-1 h-1.5 w-1.5 rounded-full bg-kumi-success"
+            />
+          ) : null}
+        </button>
+      )}
 
       {open ? (
-        <div className="absolute end-0 top-full z-50 mt-1.5 w-68 rounded-xl border border-kumi-border bg-kumi-surface p-2.5 shadow-lg">
-          <div className="mb-2 flex items-center justify-between">
+        <div className="absolute end-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-kumi-border-strong bg-kumi-surface p-2.5 shadow-xl">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[12px] font-semibold text-kumi-fg">
               <Users size={13} />
               <span>Collaborators ({collaborators.length})</span>
             </div>
-            <button
-              type="button"
-              aria-label="Close collaborators popover"
-              onClick={() => setOpen(false)}
-              className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover"
-            >
-              <X size={12} />
-            </button>
+            <div className="flex items-center gap-1">
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${
+                  roomMode === 'shared'
+                    ? 'bg-kumi-success/14 text-kumi-success'
+                    : roomMode === 'account'
+                      ? 'bg-kumi-info/14 text-kumi-info'
+                      : 'bg-kumi-surface-subtle text-kumi-fg-muted'
+                }`}
+              >
+                {roomBadgeLabel}
+              </span>
+              <button
+                type="button"
+                aria-label="Close collaborators popover"
+                onClick={() => setOpen(false)}
+                className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover"
+              >
+                <X size={12} />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -162,21 +235,54 @@ export function OnlineUsersBar({
             })}
           </div>
 
-          <div className="mt-2.5 border-t border-kumi-border pt-2">
+          <div className="mt-2.5 flex flex-col gap-1.5 border-t border-kumi-border pt-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="flex h-7.5 w-full items-center justify-center gap-1.5 rounded-kumi-md border border-kumi-border-strong bg-kumi-surface text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+            >
+              {linkCopied ? (
+                <>
+                  <Check size={12} className="text-kumi-success" />
+                  <span>Share Room Link Copied</span>
+                </>
+              ) : (
+                <>
+                  <Link2 size={12} />
+                  <span>Copy Share Room Link</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {
                 onOpenSecondTab()
                 setOpen(false)
               }}
-              className="flex h-7.5 w-full items-center justify-center gap-1.5 rounded-lg border border-kumi-border bg-kumi-surface-subtle text-[11.5px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+              className="flex h-7.5 w-full items-center justify-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle text-[11.5px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
             >
               <ExternalLink size={12} />
-              <span>Open 2nd Tab to Test Live Sync</span>
+              <span>Open 2nd Tab (Same Room)</span>
             </button>
-            <p className="mt-1.5 mb-0 text-[10px] leading-snug text-kumi-fg-muted">
-              Graph edits, cursors, and variables sync automatically via WebSocket &amp;
-              BroadcastChannel.
+            {roomMode === 'shared' && onLeaveSharedRoom ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onLeaveSharedRoom()
+                  setOpen(false)
+                }}
+                className="flex h-7 w-full items-center justify-center gap-1.5 rounded-kumi-md text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-danger/10 hover:text-kumi-danger"
+              >
+                <LogOut size={11.5} />
+                <span>Leave Shared Room</span>
+              </button>
+            ) : null}
+            <p className="mt-0.5 mb-0 text-[10px] leading-snug text-kumi-fg-muted">
+              {roomMode === 'shared'
+                ? 'Anyone with this room link syncs live graph edits and cursors.'
+                : roomMode === 'account'
+                  ? 'Scoped privately to your account across your tabs and devices.'
+                  : 'Isolated to your session so other visitors never overwrite your canvas. Share a room link to collaborate live.'}
               {lastSyncedAt ? ` Last sync ${new Date(lastSyncedAt).toLocaleTimeString()}.` : ''}
             </p>
           </div>
@@ -186,14 +292,7 @@ export function OnlineUsersBar({
   )
 }
 
-function DiffBadges({ diff }: { readonly diff: GraphStructuralDiff }): ReactNode {
-  if (!diff.hasChanges) {
-    return (
-      <span className="rounded bg-kumi-success/12 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-kumi-success">
-        Matches Draft
-      </span>
-    )
-  }
+function DiffChangePills({ diff }: { readonly diff: GraphStructuralDiff }): ReactNode {
   return (
     <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px]">
       {diff.addedNodes.length > 0 ? (
@@ -216,13 +315,30 @@ function DiffBadges({ diff }: { readonly diff: GraphStructuralDiff }): ReactNode
           edges +{diff.addedEdgeCount}/-{diff.removedEdgeCount}
         </span>
       ) : null}
+      {diff.variablesChanged ? (
+        <span className="rounded bg-kumi-info/14 px-1.5 py-0.5 font-semibold text-kumi-info">
+          ~vars
+        </span>
+      ) : null}
     </div>
   )
+}
+
+function SnapshotDiffBadges({ diff }: { readonly diff: GraphStructuralDiff }): ReactNode {
+  if (!diff.hasChanges) {
+    return (
+      <span className="rounded bg-kumi-success/12 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-kumi-success">
+        Matches Draft
+      </span>
+    )
+  }
+  return <DiffChangePills diff={diff} />
 }
 
 export function PublishPopover({
   versions,
   hasUnpublishedChanges,
+  isDirty = false,
   errorIssueCount,
   isPublishing,
   saveState,
@@ -235,6 +351,7 @@ export function PublishPopover({
 }: {
   readonly versions: readonly WorkflowVersionSnapshot[]
   readonly hasUnpublishedChanges: boolean
+  readonly isDirty?: boolean
   readonly errorIssueCount: number
   readonly isPublishing: boolean
   readonly saveState: 'idle' | 'saving' | 'saved'
@@ -254,6 +371,17 @@ export function PublishPopover({
   const nextDefaultTag = `v1.${versions.length}`
   const latestVersion = versions[0] ?? null
   const blocked = errorIssueCount > 0
+
+  const draftStatusText =
+    saveState === 'saving'
+      ? 'Saving…'
+      : saveState === 'saved'
+        ? 'Saved'
+        : isSignedIn
+          ? isDirty
+            ? 'Unsaved'
+            : 'Synced'
+          : 'Sign in'
 
   return (
     <div ref={containerRef} className="relative">
@@ -281,11 +409,13 @@ export function PublishPopover({
         <div className="absolute end-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-kumi-border-strong bg-kumi-surface p-3 shadow-xl">
           <div className="mb-2.5 flex items-center justify-between">
             <div>
-              <div className="text-[12.5px] font-semibold text-kumi-fg">Publish Workflow</div>
+              <div className="text-[12.5px] font-semibold text-kumi-fg">
+                {isSignedIn ? 'Publish Version' : 'Save Snapshot'}
+              </div>
               <div className="text-[10.5px] text-kumi-fg-muted">
                 {latestVersion
                   ? `Latest: ${latestVersion.label} · ${latestVersion.createdAt}`
-                  : 'No published versions yet'}
+                  : 'No snapshots yet'}
               </div>
             </div>
             <button
@@ -319,7 +449,7 @@ export function PublishPopover({
                   setOpen(false)
                   onOpenChecklist()
                 }}
-                className="self-start rounded-md border border-kumi-danger/40 bg-kumi-surface px-2 py-1 text-[10.5px] font-semibold text-kumi-danger hover:bg-kumi-danger/10"
+                className="self-start rounded-kumi-md border border-kumi-danger/40 bg-kumi-surface px-2 py-1 text-[10.5px] font-semibold text-kumi-danger hover:bg-kumi-danger/10"
               >
                 Open Checklist
               </button>
@@ -334,7 +464,7 @@ export function PublishPopover({
               placeholder={nextDefaultTag}
               aria-label="Publish version tag"
               onChange={(event) => setLabel(event.target.value)}
-              className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface-subtle px-2.5 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
+              className="h-7.5 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-2.5 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
             />
             <input
               type="text"
@@ -343,7 +473,7 @@ export function PublishPopover({
               placeholder="Release notes (optional)…"
               aria-label="Publish release notes"
               onChange={(event) => setNotes(event.target.value)}
-              className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface-subtle px-2.5 text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
+              className="h-7.5 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-2.5 text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
             />
             <button
               type="button"
@@ -356,15 +486,11 @@ export function PublishPopover({
                   setOpen(false)
                 })
               }}
-              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-kumi-accent text-[11.5px] font-semibold text-kumi-accent-fg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-kumi-md bg-kumi-accent text-[11.5px] font-semibold text-kumi-accent-fg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Rocket size={12} aria-hidden="true" />
               <span>
-                {isPublishing
-                  ? 'Publishing…'
-                  : isSignedIn
-                    ? 'Publish to Cloud'
-                    : 'Save Local Snapshot'}
+                {isPublishing ? 'Publishing…' : isSignedIn ? 'Publish Version' : 'Save Snapshot'}
               </span>
             </button>
           </div>
@@ -376,15 +502,13 @@ export function PublishPopover({
               onClick={() => {
                 void onSaveDraft()
               }}
-              className="flex h-7.5 w-full items-center justify-between rounded-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+              className="flex h-7.5 w-full items-center justify-between rounded-kumi-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Cloud size={12.5} className="text-kumi-fg-muted" />
                 <span>Save Cloud Draft</span>
               </span>
-              <span className="font-mono text-[10px] text-kumi-fg-muted">
-                {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'PUT'}
-              </span>
+              <span className="font-mono text-[10px] text-kumi-fg-muted">{draftStatusText}</span>
             </button>
             <button
               type="button"
@@ -392,7 +516,7 @@ export function PublishPopover({
                 setOpen(false)
                 onOpenVersions()
               }}
-              className="flex h-7.5 w-full items-center justify-between rounded-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+              className="flex h-7.5 w-full items-center justify-between rounded-kumi-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
             >
               <span className="inline-flex items-center gap-1.5">
                 <History size={12.5} className="text-kumi-fg-muted" />
@@ -406,7 +530,7 @@ export function PublishPopover({
                 setOpen(false)
                 onOpenDsl()
               }}
-              className="flex h-7.5 w-full items-center justify-between rounded-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+              className="flex h-7.5 w-full items-center justify-between rounded-kumi-md px-2 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
             >
               <span className="inline-flex items-center gap-1.5">
                 <FileJson size={12.5} className="text-kumi-fg-muted" />
@@ -424,8 +548,12 @@ export function PublishPopover({
 export function VersionHistoryDrawer({
   versions,
   currentGraph,
+  envVars,
+  convVars,
   errorIssueCount,
   isPublishing = false,
+  isSignedIn = false,
+  isDirty = false,
   onOpenChecklist,
   onPublish,
   onRestore,
@@ -434,8 +562,12 @@ export function VersionHistoryDrawer({
 }: {
   readonly versions: readonly WorkflowVersionSnapshot[]
   readonly currentGraph: CanvasSerializedState
+  readonly envVars: readonly WorkflowEnvVariable[]
+  readonly convVars: readonly WorkflowEnvVariable[]
   readonly errorIssueCount: number
   readonly isPublishing?: boolean
+  readonly isSignedIn?: boolean
+  readonly isDirty?: boolean
   readonly onOpenChecklist?: () => void
   readonly onPublish: (label: string, notes: string) => Promise<void> | void
   readonly onRestore: (snapshot: WorkflowVersionSnapshot) => void
@@ -447,9 +579,18 @@ export function VersionHistoryDrawer({
   const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null)
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null)
 
+  const latestVersion = versions[0] ?? null
   const latestDiff = useMemo(
-    () => (versions[0] ? computeGraphDiff(currentGraph, versions[0].graph) : null),
-    [currentGraph, versions]
+    () =>
+      latestVersion
+        ? computeGraphDiff(currentGraph, latestVersion.graph, {
+            draftEnvVars: envVars,
+            draftConvVars: convVars,
+            baseEnvVars: latestVersion.envVars,
+            baseConvVars: latestVersion.convVars
+          })
+        : null,
+    [currentGraph, envVars, convVars, latestVersion]
   )
 
   const blocked = errorIssueCount > 0
@@ -478,7 +619,7 @@ export function VersionHistoryDrawer({
       <div className="space-y-2 border-b border-kumi-border bg-kumi-surface-subtle/60 p-3">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
-            Publish Snapshot
+            {isSignedIn ? 'Publish Version' : 'Save Snapshot'}
           </span>
           {blocked ? (
             <button
@@ -498,7 +639,7 @@ export function VersionHistoryDrawer({
           placeholder={`v1.${versions.length}`}
           aria-label="Version tag"
           onChange={(e) => setLabel(e.target.value)}
-          className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface px-2 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
+          className="h-7.5 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 font-mono text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
         />
         <input
           type="text"
@@ -507,7 +648,7 @@ export function VersionHistoryDrawer({
           placeholder="Release notes (optional)…"
           aria-label="Release notes"
           onChange={(e) => setNotes(e.target.value)}
-          className="h-7.5 w-full rounded-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
+          className="h-7.5 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-[11.5px] text-kumi-fg outline-none focus:border-kumi-ring disabled:opacity-50"
         />
         <button
           type="button"
@@ -519,41 +660,64 @@ export function VersionHistoryDrawer({
               setNotes('')
             })
           }}
-          className="flex h-7.5 w-full items-center justify-center gap-1.5 rounded-md bg-kumi-accent text-[11.5px] font-semibold text-kumi-accent-fg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+          className="flex h-7.5 w-full items-center justify-center gap-1.5 rounded-kumi-md bg-kumi-accent text-[11.5px] font-semibold text-kumi-accent-fg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Tag size={11.5} />
-          <span>{isPublishing ? 'Publishing…' : 'Publish New Version'}</span>
+          <span>
+            {isPublishing ? 'Publishing…' : isSignedIn ? 'Publish Version' : 'Save Snapshot'}
+          </span>
         </button>
       </div>
 
       {/* Snapshot List with Draft-vs-Version Diff */}
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        <div className="space-y-1.5 rounded-lg border border-kumi-ring/40 bg-kumi-ring/8 p-2.5">
-          <div className="flex items-center justify-between">
+        <div className="space-y-1.5 rounded-kumi-lg border border-kumi-ring/40 bg-kumi-ring/8 p-2.5">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-semibold text-kumi-fg">Current Working Draft</span>
-            <span className="rounded-full bg-kumi-ring/20 px-2 py-0.5 text-[10px] font-semibold text-kumi-ring">
-              Active
-            </span>
+            <div className="flex items-center gap-1">
+              {isSignedIn && isDirty ? (
+                <span className="rounded-full bg-kumi-warning/18 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-kumi-warning">
+                  Unsaved
+                </span>
+              ) : null}
+              <span className="rounded-full bg-kumi-ring/20 px-2 py-0.5 text-[10px] font-semibold text-kumi-ring">
+                Active
+              </span>
+            </div>
           </div>
           <div className="font-mono text-[10px] text-kumi-fg-muted">
             {currentGraph.nodes.length} nodes · {currentGraph.edges.length} edges
           </div>
-          {latestDiff ? (
-            <div className="pt-0.5">
-              <DiffBadges diff={latestDiff} />
-            </div>
+          {latestVersion && latestDiff ? (
+            latestDiff.hasChanges ? (
+              <div className="space-y-1 pt-0.5">
+                <div className="text-[10.5px] font-medium text-kumi-fg-muted">
+                  Unpublished changes vs {latestVersion.label}
+                </div>
+                <DiffChangePills diff={latestDiff} />
+              </div>
+            ) : (
+              <div className="text-[10.5px] font-medium text-kumi-success">
+                Up to date with {latestVersion.label}
+              </div>
+            )
           ) : null}
         </div>
 
         {versions.map((ver) => {
-          const diff = computeGraphDiff(currentGraph, ver.graph)
+          const diff = computeGraphDiff(currentGraph, ver.graph, {
+            draftEnvVars: envVars,
+            draftConvVars: convVars,
+            baseEnvVars: ver.envVars,
+            baseConvVars: ver.convVars
+          })
           const diffExpanded = expandedDiffId === ver.id
           const confirmingRestore = confirmRestoreId === ver.id
 
           return (
             <div
               key={ver.id}
-              className="space-y-1.5 rounded-lg border border-kumi-border bg-kumi-surface-subtle p-2.5"
+              className="space-y-1.5 rounded-kumi-lg border border-kumi-border bg-kumi-surface-subtle p-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[12px] font-semibold text-kumi-fg">
@@ -565,7 +729,7 @@ export function VersionHistoryDrawer({
               </div>
               {ver.notes ? <p className="m-0 text-[11px] text-kumi-fg-muted">{ver.notes}</p> : null}
 
-              <DiffBadges diff={diff} />
+              <SnapshotDiffBadges diff={diff} />
 
               <div className="flex items-center justify-between pt-1">
                 <span className="font-mono text-[10px] text-kumi-fg-muted">
@@ -576,7 +740,7 @@ export function VersionHistoryDrawer({
                     type="button"
                     aria-expanded={diffExpanded}
                     onClick={() => setExpandedDiffId((prev) => (prev === ver.id ? null : ver.id))}
-                    className="inline-flex h-6 items-center gap-1 rounded border border-kumi-border bg-kumi-surface px-1.5 text-[10.5px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                    className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 text-[10.5px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
                   >
                     <GitCompare size={10.5} />
                     <span>Diff</span>
@@ -587,7 +751,7 @@ export function VersionHistoryDrawer({
                       setConfirmRestoreId((prev) => (prev === ver.id ? null : ver.id))
                       setExpandedDiffId(ver.id)
                     }}
-                    className="inline-flex h-6 items-center gap-1 rounded border border-kumi-border bg-kumi-surface px-2 text-[10.5px] font-medium text-kumi-fg hover:border-kumi-ring"
+                    className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] font-medium text-kumi-fg hover:border-kumi-ring"
                   >
                     <RotateCcw size={10.5} />
                     <span>Restore</span>
@@ -596,7 +760,7 @@ export function VersionHistoryDrawer({
                     type="button"
                     aria-label={`Delete ${ver.label}`}
                     onClick={() => onDelete(ver.id)}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-danger"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:text-kumi-danger"
                   >
                     <Trash2 size={11} />
                   </button>
@@ -604,13 +768,13 @@ export function VersionHistoryDrawer({
               </div>
 
               {diffExpanded ? (
-                <div className="mt-1.5 space-y-1.5 rounded-md border border-kumi-border bg-kumi-surface p-2 text-[10.5px]">
+                <div className="mt-1.5 space-y-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-[10.5px]">
                   <div className="font-semibold text-kumi-fg">
                     Draft vs {ver.label} Structural Diff
                   </div>
                   {!diff.hasChanges ? (
                     <div className="text-kumi-fg-muted">
-                      No structural or configuration differences from Draft.
+                      No structural, configuration, or variable differences from Draft.
                     </div>
                   ) : (
                     <div className="space-y-1 font-mono text-[10px]">
@@ -635,13 +799,18 @@ export function VersionHistoryDrawer({
                           removed
                         </div>
                       ) : null}
+                      {diff.variablesChanged ? (
+                        <div className="text-kumi-info">
+                          ~ Environment or conversation variables changed
+                        </div>
+                      ) : null}
                     </div>
                   )}
                 </div>
               ) : null}
 
               {confirmingRestore ? (
-                <div className="mt-1.5 flex flex-col gap-1.5 rounded-md border border-kumi-warning/45 bg-kumi-warning/10 p-2 text-[11px]">
+                <div className="mt-1.5 flex flex-col gap-1.5 rounded-kumi-md border border-kumi-warning/45 bg-kumi-warning/10 p-2 text-[11px]">
                   <div className="font-semibold text-kumi-fg">
                     Replace current draft with {ver.label}?
                   </div>
@@ -653,7 +822,7 @@ export function VersionHistoryDrawer({
                     <button
                       type="button"
                       onClick={() => setConfirmRestoreId(null)}
-                      className="h-6 rounded border border-kumi-border bg-kumi-surface px-2 text-[10.5px] text-kumi-fg-muted hover:text-kumi-fg"
+                      className="h-6 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] text-kumi-fg-muted hover:text-kumi-fg"
                     >
                       Cancel
                     </button>
@@ -663,7 +832,7 @@ export function VersionHistoryDrawer({
                         onRestore(ver)
                         setConfirmRestoreId(null)
                       }}
-                      className="h-6 rounded bg-kumi-accent px-2.5 text-[10.5px] font-semibold text-kumi-accent-fg hover:opacity-90"
+                      className="h-6 rounded-kumi-sm bg-kumi-accent px-2.5 text-[10.5px] font-semibold text-kumi-accent-fg hover:opacity-90"
                     >
                       Confirm Restore
                     </button>

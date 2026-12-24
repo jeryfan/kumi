@@ -2,6 +2,7 @@
 import type {
   CanvasSerializedNode,
   CanvasSerializedState,
+  WorkflowEnvVariable,
   WorkflowRunRecord,
   WorkflowRunStep
 } from '@jeryfan/kumi/canvas'
@@ -63,6 +64,8 @@ export function workflowRunToTraceSpans(run: WorkflowRunRecord): readonly TraceS
   const rootStatus: TraceSpanStatus =
     run.status === 'error' ? 'error' : run.status === 'running' ? 'running' : 'ok'
 
+  const hasStepTokens = run.steps.some((step) => typeof step.tokens === 'number' && step.tokens > 0)
+
   const rootSpan: TraceSpan = {
     id: rootId,
     parentId: null,
@@ -72,12 +75,14 @@ export function workflowRunToTraceSpans(run: WorkflowRunRecord): readonly TraceS
     status: rootStatus,
     startMs: 0,
     durationMs: totalDuration,
-    tokens: run.totalTokens !== undefined ? { total: run.totalTokens } : undefined,
+    tokens:
+      !hasStepTokens && run.totalTokens !== undefined ? { total: run.totalTokens } : undefined,
     errorMessage: run.error,
     attributes: {
       runId: run.id,
       mode: run.mode,
       stepCount: run.steps.length,
+      ...(run.totalTokens !== undefined ? { totalTokens: run.totalTokens } : {}),
       startedAt: run.startedAt ?? ''
     },
     input: run.inputs,
@@ -100,16 +105,22 @@ export function workflowRunToTraceSpans(run: WorkflowRunRecord): readonly TraceS
       nodeId: step.nodeId,
       nodeType: step.nodeType ?? 'custom'
     }
+    if (step.iterationIndex !== undefined) {
+      attrs.iterationIndex = step.iterationIndex
+    }
     if (step.processData && typeof step.processData === 'object') {
       for (const [k, v] of Object.entries(step.processData)) {
         attrs[k] = v
       }
     }
 
+    const spanName =
+      step.iterationIndex !== undefined ? `${step.title} (#${step.iterationIndex + 1})` : step.title
+
     return {
       id: step.id,
       parentId,
-      name: step.title,
+      name: spanName,
       service: step.nodeType ?? 'node',
       kind: mapNodeTypeToTraceKind(step.nodeType),
       status: mapStepStatusToTraceStatus(step.status),
@@ -399,7 +410,15 @@ export interface GraphStructuralDiff {
   readonly modifiedNodes: readonly GraphDiffNodeEntry[]
   readonly addedEdgeCount: number
   readonly removedEdgeCount: number
+  readonly variablesChanged: boolean
   readonly hasChanges: boolean
+}
+
+export interface ComputeGraphDiffOptions {
+  readonly draftEnvVars?: readonly WorkflowEnvVariable[]
+  readonly draftConvVars?: readonly WorkflowEnvVariable[]
+  readonly baseEnvVars?: readonly WorkflowEnvVariable[]
+  readonly baseConvVars?: readonly WorkflowEnvVariable[]
 }
 
 function stableNodeSignature(node: CanvasSerializedNode): string {
@@ -411,6 +430,18 @@ function stableNodeSignature(node: CanvasSerializedNode): string {
     description: node.description ?? '',
     data: node.data ?? null
   })
+}
+
+function stableVarsSignature(vars?: readonly WorkflowEnvVariable[]): string {
+  if (!vars || vars.length === 0) return '[]'
+  return JSON.stringify(
+    vars.map((v) => ({
+      name: v.name,
+      valueType: v.valueType,
+      value: v.value,
+      description: v.description ?? ''
+    }))
+  )
 }
 
 function edgeKey(e: {
@@ -425,7 +456,8 @@ function edgeKey(e: {
 /** Compares `draft` against `baseline` (e.g. a published version snapshot). */
 export function computeGraphDiff(
   draft: CanvasSerializedState,
-  baseline: CanvasSerializedState
+  baseline: CanvasSerializedState,
+  options?: ComputeGraphDiffOptions
 ): GraphStructuralDiff {
   const draftNodes = new Map(draft.nodes.map((n) => [n.id, n]))
   const baseNodes = new Map(baseline.nodes.map((n) => [n.id, n]))
@@ -461,12 +493,19 @@ export function computeGraphDiff(
     if (!draftEdges.has(k)) removedEdgeCount += 1
   }
 
+  const variablesChanged = Boolean(
+    options &&
+    (stableVarsSignature(options.draftEnvVars) !== stableVarsSignature(options.baseEnvVars) ||
+      stableVarsSignature(options.draftConvVars) !== stableVarsSignature(options.baseConvVars))
+  )
+
   const hasChanges =
     addedNodes.length > 0 ||
     removedNodes.length > 0 ||
     modifiedNodes.length > 0 ||
     addedEdgeCount > 0 ||
-    removedEdgeCount > 0
+    removedEdgeCount > 0 ||
+    variablesChanged
 
   return {
     addedNodes,
@@ -474,6 +513,7 @@ export function computeGraphDiff(
     modifiedNodes,
     addedEdgeCount,
     removedEdgeCount,
+    variablesChanged,
     hasChanges
   }
 }

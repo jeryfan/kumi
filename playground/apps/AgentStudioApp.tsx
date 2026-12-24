@@ -17,7 +17,7 @@ import {
 } from '@jeryfan/kumi/ai'
 import { CodeEditor, highlightCodeToHtml, normalizeCodeLanguage } from '@jeryfan/kumi/code-editor'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
-import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
+import { MarkdownEditor, renderMarkdownBlocks } from '@jeryfan/kumi/markdown-editor'
 import { Panel, PanelGroup, PanelHandle } from '@jeryfan/kumi/panel-group'
 import {
   TraceViewer,
@@ -35,6 +35,7 @@ import {
   Bot,
   Calculator,
   Check,
+  ChevronDown,
   Code2,
   Download,
   ExternalLink,
@@ -221,28 +222,28 @@ const SLASH_COMMANDS: readonly PromptSlashCommand[] = [
   {
     id: 'cmd-calc',
     command: 'calc',
-    label: 'Calculate (python_eval)',
+    label: 'Calculate',
     description: 'Run exact Python math, MRR/CAGR growth, or statistics',
     icon: <Calculator size={12.5} aria-hidden="true" />
   },
   {
     id: 'cmd-search',
     command: 'search',
-    label: 'Search Workspace (workspace_search)',
+    label: 'Search Workspace',
     description: 'Query Team Wiki pages, Code Studio files, and Work Studio issues',
     icon: <Search size={12.5} aria-hidden="true" />
   },
   {
     id: 'cmd-artifact',
     command: 'artifact',
-    label: 'Create Artifact (create_artifact)',
+    label: 'Create Artifact',
     description: 'Generate a Mermaid diagram, HTML widget, CSV table, spec, or code snippet',
     icon: <Sparkles size={12.5} aria-hidden="true" />
   },
   {
     id: 'cmd-ticket',
     command: 'ticket',
-    label: 'Draft Issue (create_task · HITL)',
+    label: 'Create Issue (Approval)',
     description: 'Propose a Work Studio ticket with human-in-the-loop approval',
     icon: <ShieldCheck size={12.5} aria-hidden="true" />
   }
@@ -252,29 +253,29 @@ const STARTER_PROMPTS: readonly AgentStarterPrompt[] = [
   {
     id: 'sp-mrr',
     title: 'Calculate MRR growth & CAGR',
-    subtitle: 'Runs isolated python_eval on revenue growth from 42k to 58.5k over 4 months',
+    subtitle: 'Run exact Python calculations on revenue growth from 42k to 58.5k over 4 months',
     prompt: 'Calculate MRR growth from 42k to 58.5k over 4 months and CAGR',
     icon: <Calculator size={14} />
   },
   {
     id: 'sp-search',
     title: 'Search Stripe idempotency',
-    subtitle: 'Queries Beacon Team Wiki pages, Code Studio files, and Work Studio issues',
+    subtitle: 'Search Beacon Team Wiki pages, Code Studio files, and Work Studio issues',
     prompt: 'Search my Wiki & Issues for Stripe webhook idempotency',
     icon: <Search size={14} />
   },
   {
     id: 'sp-mermaid',
     title: 'Event ingestion sequence diagram',
-    subtitle: 'Creates a live Mermaid artifact rendered in Artifact Studio',
+    subtitle: 'Generate a live Mermaid diagram rendered in Artifact Studio',
     prompt: 'Create a Mermaid sequence diagram artifact for event ingestion',
     icon: <GitBranch size={14} />
   },
   {
     id: 'sp-ticket',
-    title: 'Draft UTC rollup bug ticket',
+    title: 'Create UTC rollup bug ticket',
     subtitle: 'Prepares a Work Studio issue payload awaiting your explicit approval',
-    prompt: 'Draft a Work Studio bug ticket for UTC rollup timezone fix (requires approval)',
+    prompt: 'Create a Work Studio bug ticket for UTC rollup timezone fix (requires approval)',
     icon: <ShieldCheck size={14} />
   }
 ]
@@ -344,12 +345,21 @@ type SerializedMessagePart =
       readonly subtitle?: string
     }
 
+interface SerializedAttachment {
+  readonly id: string
+  readonly name: string
+  readonly mimeType?: string
+  readonly size?: number
+  readonly previewUrl?: string
+}
+
 interface SerializedMessage {
   readonly id: string
   readonly role: 'user' | 'assistant'
   readonly content?: string
   readonly reasoning?: string
   readonly parts?: readonly SerializedMessagePart[]
+  readonly attachments?: readonly SerializedAttachment[]
   readonly citations?: readonly SerializedCitation[]
   readonly authorLabel?: string
   readonly timestamp?: string
@@ -415,8 +425,14 @@ interface BackendTraceSpan {
   readonly durationMs: number
   readonly tokens?:
     | number
-    | { readonly input?: number; readonly output?: number; readonly total?: number }
+    | {
+        readonly input?: number
+        readonly output?: number
+        readonly total?: number
+      }
   readonly costUsd?: number
+  readonly input?: unknown
+  readonly output?: unknown
   readonly metadata?: Readonly<Record<string, unknown>>
   readonly attributes?: Readonly<Record<string, unknown>>
 }
@@ -659,6 +675,27 @@ function parseTraceStatus(raw?: string): TraceSpanStatus {
   }
 }
 
+const MODEL_LABEL_BY_ID = new Map(MODEL_OPTIONS.map((opt) => [opt.value, opt.label]))
+
+function getModelLabel(modelId: string): string {
+  return MODEL_LABEL_BY_ID.get(modelId) ?? modelId
+}
+
+function injectThemeIntoHtml(html: string, theme: 'light' | 'dark'): string {
+  const colorSchemeStyle = `<style data-kumi-iframe-theme>:root{color-scheme:${theme};}</style>`
+  if (/<html\b[^>]*>/i.test(html)) {
+    const withThemeAttr = html.replace(/<html\b([^>]*)>/i, (_full, attrs: string) => {
+      const cleaned = attrs.replace(/\sdata-theme=(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      return `<html data-theme="${theme}"${cleaned}>`
+    })
+    if (/<head\b[^>]*>/i.test(withThemeAttr)) {
+      return withThemeAttr.replace(/<head\b([^>]*)>/i, `<head$1>${colorSchemeStyle}`)
+    }
+    return `${colorSchemeStyle}${withThemeAttr}`
+  }
+  return `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="UTF-8" />${colorSchemeStyle}</head><body data-theme="${theme}">${html}</body></html>`
+}
+
 function normalizeTraceSpan(raw: BackendTraceSpan): TraceSpan {
   const kind = parseTraceKind(raw.kind)
   const status = parseTraceStatus(raw.status)
@@ -678,8 +715,36 @@ function normalizeTraceSpan(raw: BackendTraceSpan): TraceSpan {
     durationMs: Math.max(1, Number.isFinite(raw.durationMs) ? raw.durationMs : 1),
     tokens,
     costUsd: typeof raw.costUsd === 'number' ? raw.costUsd : undefined,
+    input: raw.input,
+    output: raw.output,
     attributes: raw.attributes ?? raw.metadata
   }
+}
+
+function spanHasTokens(span: TraceSpan): boolean {
+  if (!span.tokens) return false
+  const total =
+    typeof span.tokens.total === 'number'
+      ? span.tokens.total
+      : (span.tokens.input ?? 0) + (span.tokens.output ?? 0)
+  return total > 0
+}
+
+function normalizeTraceSpans(rawSpans: readonly BackendTraceSpan[]): readonly TraceSpan[] {
+  const normalized = rawSpans.map(normalizeTraceSpan)
+  // Avoid double-counting rolled-up parent tokens when child LLM spans already carry token totals.
+  const parentIdsWithTokenChildren = new Set<string>()
+  for (const span of normalized) {
+    if (span.parentId && spanHasTokens(span)) {
+      parentIdsWithTokenChildren.add(span.parentId)
+    }
+  }
+  if (parentIdsWithTokenChildren.size === 0) return normalized
+  return normalized.map((span) =>
+    parentIdsWithTokenChildren.has(span.id) && spanHasTokens(span)
+      ? { ...span, tokens: undefined }
+      : span
+  )
 }
 
 function toAgentArtifactRef(artifact: StudioArtifact): AgentArtifactRef {
@@ -687,7 +752,10 @@ function toAgentArtifactRef(artifact: StudioArtifact): AgentArtifactRef {
     id: artifact.id,
     title: artifact.title,
     kind: artifact.kind.toUpperCase(),
-    subtitle: artifact.language,
+    subtitle:
+      artifact.language && artifact.language.toLowerCase() !== artifact.kind.toLowerCase()
+        ? artifact.language
+        : undefined,
     icon: renderArtifactIcon(artifact.kind, 15)
   }
 }
@@ -746,6 +814,18 @@ function serializeMessages(list: readonly AgentMessage[]): readonly SerializedMe
           .join('\n\n') ??
         ''
 
+      const attachments: SerializedAttachment[] | undefined =
+        msg.attachments && msg.attachments.length > 0
+          ? msg.attachments.map((att) => ({
+              id: att.id,
+              name: att.name,
+              mimeType: att.mimeType,
+              size: att.size,
+              previewUrl:
+                att.previewUrl && !att.previewUrl.startsWith('blob:') ? att.previewUrl : undefined
+            }))
+          : undefined
+
       const citations: SerializedCitation[] | undefined = msg.citations?.map((c) => {
         const meta = c.artifact?.meta
         const sourceType =
@@ -769,6 +849,7 @@ function serializeMessages(list: readonly AgentMessage[]): readonly SerializedMe
         role: msg.role === 'user' ? 'user' : 'assistant',
         content: textFallback,
         parts,
+        attachments,
         citations,
         authorLabel: msg.authorLabel,
         timestamp: msg.timestamp,
@@ -785,61 +866,81 @@ function hydrateMessages(
 ): readonly AgentMessage[] {
   const artifactById = new Map(artifacts.map((a) => [a.id, a]))
   return rawList.map((raw) => {
-    const hydratedParts: AgentMessagePart[] | undefined = raw.parts?.map((p): AgentMessagePart => {
-      if (p.type === 'text') {
-        return { type: 'text', id: p.id, text: p.text }
+    const toolLinkedArtifactIds = new Set<string>()
+    for (const p of raw.parts ?? []) {
+      if (p.type === 'tool-call' && p.artifactId) {
+        toolLinkedArtifactIds.add(p.artifactId)
       }
-      if (p.type === 'reasoning') {
-        return {
-          type: 'reasoning',
-          id: p.id,
-          title: p.title,
-          content: p.content,
-          status: 'complete',
-          durationMs: p.durationMs
+    }
+
+    const hydratedParts: AgentMessagePart[] | undefined = raw.parts
+      ?.filter((p) => !(p.type === 'artifact' && toolLinkedArtifactIds.has(p.artifactId)))
+      .map((p): AgentMessagePart => {
+        if (p.type === 'text') {
+          return { type: 'text', id: p.id, text: p.text }
         }
-      }
-      if (p.type === 'artifact') {
-        const found = artifactById.get(p.artifactId)
-        return {
-          type: 'artifact',
-          id: p.id,
-          artifact: found
-            ? toAgentArtifactRef(found)
-            : {
-                id: p.artifactId,
-                title: p.title,
-                kind: p.kind,
-                subtitle: p.subtitle,
-                icon: renderArtifactIcon(p.kind?.toLowerCase(), 15)
-              }
+        if (p.type === 'reasoning') {
+          return {
+            type: 'reasoning',
+            id: p.id,
+            title: p.title,
+            content: p.content,
+            status: 'complete',
+            durationMs: p.durationMs
+          }
         }
-      }
-      const linked = p.artifactId ? artifactById.get(p.artifactId) : undefined
-      return {
-        type: 'tool-call',
-        id: p.id,
-        name: p.name,
-        summary: p.summary,
-        status: mapToolStatus(p.status),
-        durationMs: p.durationMs,
-        input: p.input,
-        output: p.output,
-        error: p.error,
-        approvalNote: p.approvalNote,
-        icon: renderToolIcon(p.name),
-        artifact: linked
-          ? toAgentArtifactRef(linked)
-          : p.artifactId
-            ? {
-                id: p.artifactId,
-                title: p.artifactTitle ?? 'Artifact',
-                kind: p.artifactKind,
-                icon: renderArtifactIcon(p.artifactKind?.toLowerCase(), 14)
-              }
-            : undefined
-      }
-    })
+        if (p.type === 'artifact') {
+          const found = artifactById.get(p.artifactId)
+          return {
+            type: 'artifact',
+            id: p.id,
+            artifact: found
+              ? toAgentArtifactRef(found)
+              : {
+                  id: p.artifactId,
+                  title: p.title,
+                  kind: p.kind,
+                  subtitle: p.subtitle,
+                  icon: renderArtifactIcon(p.kind?.toLowerCase(), 15)
+                }
+          }
+        }
+        const linked = p.artifactId ? artifactById.get(p.artifactId) : undefined
+        return {
+          type: 'tool-call',
+          id: p.id,
+          name: p.name,
+          summary: p.summary,
+          status: mapToolStatus(p.status),
+          durationMs: p.durationMs,
+          input: p.input,
+          output: p.output,
+          error: p.error,
+          approvalNote: p.approvalNote,
+          icon: renderToolIcon(p.name),
+          artifact: linked
+            ? toAgentArtifactRef(linked)
+            : p.artifactId
+              ? {
+                  id: p.artifactId,
+                  title: p.artifactTitle ?? 'Artifact',
+                  kind: p.artifactKind,
+                  icon: renderArtifactIcon(p.artifactKind?.toLowerCase(), 14)
+                }
+              : undefined
+        }
+      })
+
+    const hydratedAttachments: AgentAttachment[] | undefined =
+      Array.isArray(raw.attachments) && raw.attachments.length > 0
+        ? raw.attachments.map((att) => ({
+            id: att.id,
+            name: att.name,
+            mimeType: att.mimeType,
+            size: att.size,
+            previewUrl: att.previewUrl
+          }))
+        : undefined
 
     const hydratedCitations: AgentCitation[] | undefined = raw.citations?.map((c) => ({
       id: c.id,
@@ -866,6 +967,7 @@ function hydrateMessages(
       role: raw.role,
       content: raw.content,
       parts: hydratedParts,
+      attachments: hydratedAttachments,
       citations: hydratedCitations,
       authorLabel: raw.authorLabel,
       timestamp: raw.timestamp,
@@ -974,7 +1076,7 @@ function extractMentionReferences(
 
 export function AgentStudioApp(): ReactNode {
   const { user, ensureSignedIn } = useWorkspaceAuth()
-  const { settings } = useStudioSettings()
+  const { settings, resolvedTheme } = useStudioSettings()
   const { files, onPopoutResource } = usePlaygroundWorkspace()
   const navigate = useNavigate()
   const registry = useMemo(() => getPlaygroundViewerRegistry(), [])
@@ -987,8 +1089,12 @@ export function AgentStudioApp(): ReactNode {
     loadLocalJson<readonly AssistantProfile[]>(LOCAL_ASSISTANTS_KEY, [])
   )
   const [activeAssistantId, setActiveAssistantId] = useState<string>('general')
+  const [assistantMenuOpen, setAssistantMenuOpen] = useState(false)
   const [assistantEditor, setAssistantEditor] = useState<AssistantEditorDraft | null>(null)
+  const [assistantEditorError, setAssistantEditorError] = useState<string | null>(null)
   const [savingAssistant, setSavingAssistant] = useState(false)
+  const [confirmDeleteAssistantId, setConfirmDeleteAssistantId] = useState<string | null>(null)
+  const [confirmDeleteModalAssistant, setConfirmDeleteModalAssistant] = useState(false)
 
   // Sessions state
   const [sessions, setSessions] = useState<readonly StoredAiSession[]>(() =>
@@ -1001,6 +1107,7 @@ export function AgentStudioApp(): ReactNode {
   const [headerTitleDraft, setHeaderTitleDraft] = useState('')
   const [renamingSidebarId, setRenamingSidebarId] = useState<string | null>(null)
   const [sidebarRenameDraft, setSidebarRenameDraft] = useState('')
+  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null)
 
   // Active thread state
   const [messages, setMessages] = useState<readonly AgentMessage[]>([])
@@ -1018,8 +1125,8 @@ export function AgentStudioApp(): ReactNode {
   const [model, setModel] = useState<string>('claude-sonnet-4')
   const [streaming, setStreaming] = useState(false)
 
-  // Right pane state
-  const [showRightPane, setShowRightPane] = useState(true)
+  // Right pane state (default closed for calm initial thread; auto-opens when an artifact arrives)
+  const [showRightPane, setShowRightPane] = useState(false)
   const [rightPaneTab, setRightPaneTab] = useState<'artifact' | 'trace'>('artifact')
 
   // Sync & feedback banners
@@ -1027,6 +1134,7 @@ export function AgentStudioApp(): ReactNode {
   const [banner, setBanner] = useState<ActionBanner | null>(null)
   const [artifactActionBusy, setArtifactActionBusy] = useState<'wiki' | 'code' | null>(null)
 
+  const assistantMenuRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const attachmentSeqRef = useRef(0)
   const attachmentUrlByIdRef = useRef<Map<string, string>>(new Map())
@@ -1073,6 +1181,44 @@ export function AgentStudioApp(): ReactNode {
     []
   )
 
+  // Dismiss Custom Assistant modal via document-level Escape key even before clicking inside
+  useEffect(() => {
+    if (!assistantEditor) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setAssistantEditor(null)
+        setAssistantEditorError(null)
+        setConfirmDeleteModalAssistant(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [assistantEditor])
+
+  // Dismiss compact assistant switcher popover on outside click or Escape
+  useEffect(() => {
+    if (!assistantMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && assistantMenuRef.current?.contains(target)) return
+      setAssistantMenuOpen(false)
+      setConfirmDeleteAssistantId(null)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAssistantMenuOpen(false)
+        setConfirmDeleteAssistantId(null)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [assistantMenuOpen])
+
   // Hydrate saved sessions & custom assistants from FastAPI + Firestore live sync when signed in
   useEffect(() => {
     if (!user) {
@@ -1082,7 +1228,9 @@ export function AgentStudioApp(): ReactNode {
     }
 
     let cancelled = false
-    void apiRequest<readonly StoredAiSession[]>('/api/agent/sessions', { requireAuth: true })
+    void apiRequest<readonly StoredAiSession[]>('/api/agent/sessions', {
+      requireAuth: true
+    })
       .then((list) => {
         if (!cancelled && Array.isArray(list)) {
           setSessions(sortSessions(list))
@@ -1092,7 +1240,9 @@ export function AgentStudioApp(): ReactNode {
         // Why: Firestore subscription below still syncs owned sessions if REST bootstrap fails.
       })
 
-    void apiRequest<readonly AssistantProfile[]>('/api/agent/assistants', { requireAuth: true })
+    void apiRequest<readonly AssistantProfile[]>('/api/agent/assistants', {
+      requireAuth: true
+    })
       .then((list) => {
         if (!cancelled && Array.isArray(list)) {
           const customOnly = list.filter((a) => !BUILTIN_ASSISTANT_IDS.has(a.id))
@@ -1209,6 +1359,8 @@ export function AgentStudioApp(): ReactNode {
     setActiveArtifactId(null)
     setTraceSpans([])
     setSelectedTraceSpanId(null)
+    setShowRightPane(false)
+    setConfirmDeleteSessionId(null)
     setBanner(null)
     setSyncState('idle')
   }, [])
@@ -1232,20 +1384,20 @@ export function AgentStudioApp(): ReactNode {
     setMessages(hydrated)
     setBranchesByMsgId({})
     const loadedTraces = Array.isArray(session.traces)
-      ? session.traces.map((t) =>
-          normalizeTraceSpan(
-            // Why: Normalize legacy or server-persisted trace entries into TraceSpan shape.
-            t as unknown as BackendTraceSpan
-          )
+      ? normalizeTraceSpans(
+          // Why: Normalize legacy or server-persisted trace entries into deduplicated TraceSpan shape.
+          session.traces as unknown as readonly BackendTraceSpan[]
         )
       : []
     setTraceSpans(loadedTraces)
     setSelectedTraceSpanId(loadedTraces[0]?.id ?? null)
+    setConfirmDeleteSessionId(null)
     setBanner(null)
   }, [])
 
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
+      setConfirmDeleteSessionId(null)
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId)
         if (!user) {
@@ -1379,6 +1531,8 @@ export function AgentStudioApp(): ReactNode {
   const handleSelectAssistant = useCallback(
     (assistant: AssistantProfile) => {
       setActiveAssistantId(assistant.id)
+      setAssistantMenuOpen(false)
+      setConfirmDeleteAssistantId(null)
       if (assistant.defaultModel) {
         setModel(assistant.defaultModel)
       }
@@ -1399,6 +1553,10 @@ export function AgentStudioApp(): ReactNode {
   )
 
   const handleOpenNewAssistantModal = useCallback(() => {
+    setAssistantMenuOpen(false)
+    setConfirmDeleteAssistantId(null)
+    setConfirmDeleteModalAssistant(false)
+    setAssistantEditorError(null)
     setAssistantEditor({
       id: null,
       name: '',
@@ -1411,6 +1569,10 @@ export function AgentStudioApp(): ReactNode {
   }, [model])
 
   const handleOpenEditAssistantModal = useCallback((assistant: AssistantProfile) => {
+    setAssistantMenuOpen(false)
+    setConfirmDeleteAssistantId(null)
+    setConfirmDeleteModalAssistant(false)
+    setAssistantEditorError(null)
     setAssistantEditor({
       id: assistant.id,
       name: assistant.name,
@@ -1421,17 +1583,27 @@ export function AgentStudioApp(): ReactNode {
     })
   }, [])
 
+  const handleCloseAssistantModal = useCallback(() => {
+    setAssistantEditor(null)
+    setAssistantEditorError(null)
+    setConfirmDeleteModalAssistant(false)
+  }, [])
+
   const handleSaveAssistant = useCallback(async () => {
     if (!assistantEditor || savingAssistant) return
     const name = assistantEditor.name.trim()
     const systemPrompt = assistantEditor.systemPrompt.trim()
     if (!name || !systemPrompt) {
-      setBanner({
-        tone: 'warning',
-        message: 'Assistant name and system prompt are required.'
-      })
+      setAssistantEditorError(
+        !name && !systemPrompt
+          ? 'Assistant name and system prompt are required.'
+          : !name
+            ? 'Please enter an assistant name.'
+            : 'Please provide a system prompt.'
+      )
       return
     }
+    setAssistantEditorError(null)
     setSavingAssistant(true)
     const slug =
       name
@@ -1488,12 +1660,13 @@ export function AgentStudioApp(): ReactNode {
         })
       }
       setAssistantEditor(null)
+      setAssistantEditorError(null)
+      setConfirmDeleteModalAssistant(false)
     } catch (err) {
-      // Why: Surface backend save failure explicitly in the UI banner instead of unhandled rejection.
-      setBanner({
-        tone: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save custom assistant.'
-      })
+      // Why: Surface backend save failure explicitly inside the open modal rather than behind the backdrop.
+      setAssistantEditorError(
+        err instanceof Error ? err.message : 'Failed to save custom assistant.'
+      )
     } finally {
       setSavingAssistant(false)
     }
@@ -1502,6 +1675,8 @@ export function AgentStudioApp(): ReactNode {
   const handleDeleteAssistant = useCallback(
     async (assistantId: string) => {
       if (BUILTIN_ASSISTANT_IDS.has(assistantId)) return
+      setConfirmDeleteAssistantId(null)
+      setConfirmDeleteModalAssistant(false)
       setCustomAssistants((prev) => {
         const next = prev.filter((a) => a.id !== assistantId)
         if (!user) saveLocalJson(LOCAL_ASSISTANTS_KEY, next)
@@ -1511,6 +1686,7 @@ export function AgentStudioApp(): ReactNode {
         setActiveAssistantId('general')
       }
       setAssistantEditor((prev) => (prev?.id === assistantId ? null : prev))
+      setAssistantEditorError(null)
       if (user) {
         try {
           await apiRequest(`/api/agent/assistants/${encodeURIComponent(assistantId)}`, {
@@ -1710,7 +1886,7 @@ export function AgentStudioApp(): ReactNode {
           }
         }
 
-        const newTraces = (response.traces ?? []).map(normalizeTraceSpan)
+        const newTraces = normalizeTraceSpans(response.traces ?? [])
         const nextTraces = newTraces.length > 0 ? newTraces : tracesRef.current
         if (newTraces.length > 0) {
           setTraceSpans(newTraces)
@@ -1718,6 +1894,7 @@ export function AgentStudioApp(): ReactNode {
         }
 
         const artifactMap = new Map(createdArtifacts.map((a) => [a.id, a]))
+        const linkedArtifactIds = new Set<string>()
         const parts: AgentMessagePart[] = []
 
         if (response.reasoning) {
@@ -1735,6 +1912,9 @@ export function AgentStudioApp(): ReactNode {
           const outObj = toRecord(tc.output)
           const linkedArtId = typeof outObj?.artifactId === 'string' ? outObj.artifactId : undefined
           const linkedArt = linkedArtId ? artifactMap.get(linkedArtId) : undefined
+          if (linkedArt) {
+            linkedArtifactIds.add(linkedArt.id)
+          }
           parts.push({
             type: 'tool-call',
             id: tc.id,
@@ -1758,7 +1938,9 @@ export function AgentStudioApp(): ReactNode {
           })
         }
 
+        // Avoid duplicating an inline artifact card when ToolCallCard already links to it cleanly.
         for (const art of createdArtifacts) {
+          if (linkedArtifactIds.has(art.id)) continue
           parts.push({
             type: 'artifact',
             id: `${assistantId}-art-${art.id}`,
@@ -1845,6 +2027,9 @@ export function AgentStudioApp(): ReactNode {
             ]
           }
           setMessages((prev) => prev.map((m) => (m.id === assistantId ? abortedMsg : m)))
+          if (regenerating) {
+            syncBranchEntry(assistantId, abortedMsg, regenerating)
+          }
         } else {
           const errorMessage =
             err instanceof Error
@@ -1857,6 +2042,9 @@ export function AgentStudioApp(): ReactNode {
             parts: []
           }
           setMessages((prev) => prev.map((m) => (m.id === assistantId ? errorMsg : m)))
+          if (regenerating) {
+            syncBranchEntry(assistantId, errorMsg, regenerating)
+          }
         }
       } finally {
         if (abortControllerRef.current === controller) {
@@ -1934,6 +2122,14 @@ export function AgentStudioApp(): ReactNode {
         return
       }
 
+      const inputPayload = toRecord(toolCall.input) ?? {}
+      const tcMatch = /^tc-(\d+)-approve$/.exec(toolCall.id)
+      const matchedRootSpan =
+        (tcMatch ? tracesRef.current.find((s) => s.id === `span-root-${tcMatch[1]}`) : undefined) ??
+        tracesRef.current.find((s) => !s.parentId) ??
+        null
+      const parentSpanId = matchedRootSpan?.id ?? null
+
       if (!user) {
         if (!approved) {
           const nextMessages = messagesRef.current.map((m) =>
@@ -1956,11 +2152,18 @@ export function AgentStudioApp(): ReactNode {
           )
           const rejectSpan: TraceSpan = {
             id: `span-reject-${Date.now()}`,
+            parentId: parentSpanId,
             name: `tool.rejected (${validToolName})`,
             kind: 'tool',
             status: 'ok',
-            startMs: 0,
-            durationMs: 1
+            startMs: matchedRootSpan ? matchedRootSpan.startMs + matchedRootSpan.durationMs : 0,
+            durationMs: 1,
+            input: inputPayload,
+            output: {
+              rejected: true,
+              toolCallId: toolCall.id,
+              toolName: validToolName
+            }
           }
           const nextTraces = [...tracesRef.current, rejectSpan]
           setMessages(nextMessages)
@@ -2006,8 +2209,6 @@ export function AgentStudioApp(): ReactNode {
         )
       )
 
-      const inputPayload = toRecord(toolCall.input) ?? {}
-
       try {
         const res = await apiRequest<BackendToolApproveResponse>('/api/agent/tools/approve', {
           method: 'POST',
@@ -2016,7 +2217,8 @@ export function AgentStudioApp(): ReactNode {
             toolCallId: toolCall.id,
             toolName: validToolName,
             approved,
-            input: inputPayload
+            input: inputPayload,
+            parentSpanId
           }
         })
 
@@ -2061,7 +2263,17 @@ export function AgentStudioApp(): ReactNode {
               }
         )
 
-        const appendedSpan = res.trace ? normalizeTraceSpan(res.trace) : null
+        const rawAppended = res.trace ? normalizeTraceSpan(res.trace) : null
+        const appendedSpan = rawAppended
+          ? {
+              ...rawAppended,
+              parentId: rawAppended.parentId ?? parentSpanId,
+              startMs:
+                rawAppended.startMs === 0 && matchedRootSpan
+                  ? matchedRootSpan.startMs + matchedRootSpan.durationMs
+                  : rawAppended.startMs
+            }
+          : null
         const nextTraces = appendedSpan ? [...tracesRef.current, appendedSpan] : tracesRef.current
 
         setMessages(nextMessages)
@@ -2218,15 +2430,21 @@ export function AgentStudioApp(): ReactNode {
   }, [activeAssistant.id, activeSessionId, model, persistSession, sessionPinned, sessionTitle])
 
   const handleDownloadArtifact = useCallback(() => {
-    if (!activeArtifact) return
+    if (!activeArtifact || typeof document === 'undefined') return
     const { filename, mimeType } = buildArtifactFilename(activeArtifact)
     const blob = new Blob([activeArtifact.content], { type: mimeType })
     const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = filename
-    anchor.click()
-    URL.revokeObjectURL(url)
+    try {
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      anchor.style.display = 'none'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
   }, [activeArtifact])
 
   const handleSaveArtifactToWiki = useCallback(async () => {
@@ -2395,9 +2613,28 @@ export function AgentStudioApp(): ReactNode {
       const versions = branchesByMsgId[message.id]
       const target = versions?.[nextIndex]
       if (!target) return
-      setMessages((prev) => prev.map((m) => (m.id === message.id ? target : m)))
+      const nextMessages = messagesRef.current.map((m) => (m.id === message.id ? target : m))
+      setMessages(nextMessages)
+      void persistSession({
+        id: activeSessionId,
+        title: sessionTitle,
+        assistantId: activeAssistant.id,
+        model,
+        pinned: sessionPinned,
+        messages: nextMessages,
+        artifacts: artifactsRef.current,
+        traces: tracesRef.current
+      })
     },
-    [branchesByMsgId]
+    [
+      activeAssistant.id,
+      activeSessionId,
+      branchesByMsgId,
+      model,
+      persistSession,
+      sessionPinned,
+      sessionTitle
+    ]
   )
 
   const workspaceMentions = useMemo<readonly PromptMentionItem[]>(
@@ -2437,6 +2674,32 @@ export function AgentStudioApp(): ReactNode {
       source: { kind: 'text', text: activeArtifact.content }
     }
   }, [activeArtifact])
+
+  const csvViewerResource = useMemo<ViewerResource | null>(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'csv') return null
+    const { filename } = buildArtifactFilename(activeArtifact)
+    return {
+      id: activeArtifact.id,
+      name: filename,
+      extension: 'csv',
+      mimeType: 'text/csv',
+      source: { kind: 'text', text: activeArtifact.content }
+    }
+  }, [activeArtifact])
+
+  const themedHtmlSrcDoc = useMemo(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'html') return ''
+    return injectThemeIntoHtml(activeArtifact.content, resolvedTheme)
+  }, [activeArtifact, resolvedTheme])
+
+  const renderAgentMarkdown = useCallback(
+    (md: string) => (
+      <div className="kumi-md-prose max-w-none text-[13.5px] leading-relaxed [&>*:last-child]:mb-0">
+        {renderMarkdownBlocks(md, { highlightCode: highlightCodeToHtml })}
+      </div>
+    ),
+    []
+  )
 
   const composerNode = (
     <PromptComposer
@@ -2516,87 +2779,157 @@ export function AgentStudioApp(): ReactNode {
               </div>
             }
           >
-            <div className="flex flex-col gap-4">
-              {/* Assistants Switcher */}
-              <section aria-label="Assistants">
-                <div className="mb-1.5 flex items-center justify-between px-1">
+            <div className="flex flex-col gap-3">
+              {/* Compact Assistant Switcher */}
+              <section aria-label="Assistants" ref={assistantMenuRef} className="relative">
+                <div className="mb-1 flex items-center justify-between px-1">
                   <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                    Assistants
+                    Assistant
                   </span>
                   <button
                     type="button"
                     onClick={handleOpenNewAssistantModal}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-kumi-ring transition-colors hover:bg-kumi-ring/10"
+                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-kumi-ring transition-colors hover:bg-kumi-ring/10"
                   >
                     <Plus size={11} aria-hidden="true" />
-                    <span>Custom</span>
+                    <span>New</span>
                   </button>
                 </div>
-                <div className="flex flex-col gap-0.5">
-                  {assistants.map((assistant) => {
-                    const selected = assistant.id === activeAssistant.id
-                    const isCustom = !BUILTIN_ASSISTANT_IDS.has(assistant.id)
-                    return (
-                      <div
-                        key={assistant.id}
-                        className={`group flex items-center gap-1 rounded-kumi-md px-2 py-1.5 transition-colors ${
-                          selected
-                            ? 'bg-kumi-ring/12 text-kumi-fg'
-                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSelectAssistant(assistant)}
-                          title={assistant.description}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-start"
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssistantMenuOpen((prev) => !prev)
+                    setConfirmDeleteAssistantId(null)
+                  }}
+                  aria-expanded={assistantMenuOpen}
+                  aria-haspopup="listbox"
+                  title={activeAssistant.description}
+                  className="flex w-full items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 py-1.5 text-start transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover"
+                >
+                  <span className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm bg-kumi-ring/14 text-kumi-ring">
+                    {renderAssistantIcon(activeAssistant.icon, 13)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-medium text-kumi-fg">
+                      {activeAssistant.name}
+                    </span>
+                    <span className="block truncate text-[10.5px] text-kumi-fg-muted">
+                      {getModelLabel(activeAssistant.defaultModel)} ·{' '}
+                      {activeAssistant.enabledTools.length}{' '}
+                      {activeAssistant.enabledTools.length === 1 ? 'tool' : 'tools'}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className={`flex-shrink-0 text-kumi-fg-muted transition-transform ${
+                      assistantMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {assistantMenuOpen ? (
+                  <div
+                    role="listbox"
+                    aria-label="Choose assistant"
+                    className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-kumi-md border border-kumi-border bg-kumi-surface p-1 shadow-kumi-lg"
+                  >
+                    {assistants.map((assistant) => {
+                      const selected = assistant.id === activeAssistant.id
+                      const isCustom = !BUILTIN_ASSISTANT_IDS.has(assistant.id)
+                      const isConfirmingDelete = confirmDeleteAssistantId === assistant.id
+                      return (
+                        <div
+                          key={assistant.id}
+                          role="option"
+                          aria-selected={selected}
+                          className={`group flex items-center gap-1 rounded-kumi-sm px-1.5 py-1.5 transition-colors ${
+                            selected
+                              ? 'bg-kumi-ring/12 text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                          }`}
                         >
-                          <span
-                            className={`inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm ${
-                              selected
-                                ? 'bg-kumi-ring text-kumi-accent-fg'
-                                : 'bg-kumi-surface-subtle text-kumi-fg-muted'
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectAssistant(assistant)}
+                            title={assistant.description}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-start"
                           >
-                            {renderAssistantIcon(assistant.icon, 13)}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[12px] font-medium text-kumi-fg">
-                              {assistant.name}
-                            </span>
-                            <span className="block truncate text-[10.5px] text-kumi-fg-muted">
-                              {assistant.enabledTools.length} tools · {assistant.defaultModel}
-                            </span>
-                          </span>
-                        </button>
-                        {isCustom ? (
-                          <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditAssistantModal(assistant)}
-                              aria-label={`Edit ${assistant.name}`}
-                              title="Edit assistant"
-                              className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+                            <span
+                              className={`inline-flex h-5.5 w-5.5 flex-shrink-0 items-center justify-center rounded-kumi-sm ${
+                                selected
+                                  ? 'bg-kumi-ring text-kumi-accent-fg'
+                                  : 'bg-kumi-surface-subtle text-kumi-fg-muted'
+                              }`}
                             >
-                              <Pencil size={11} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void handleDeleteAssistant(assistant.id)
-                              }}
-                              aria-label={`Delete ${assistant.name}`}
-                              title="Delete assistant"
-                              className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-                            >
-                              <Trash2 size={11} aria-hidden="true" />
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    )
-                  })}
-                </div>
+                              {renderAssistantIcon(assistant.icon, 12)}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[11.5px] font-medium text-kumi-fg">
+                                {assistant.name}
+                              </span>
+                              <span className="block truncate text-[10px] text-kumi-fg-muted">
+                                {getModelLabel(assistant.defaultModel)} ·{' '}
+                                {assistant.enabledTools.length}{' '}
+                                {assistant.enabledTools.length === 1 ? 'tool' : 'tools'}
+                              </span>
+                            </span>
+                          </button>
+                          {isCustom ? (
+                            isConfirmingDelete ? (
+                              <div className="flex flex-shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void handleDeleteAssistant(assistant.id)
+                                  }}
+                                  className="inline-flex h-5 items-center rounded bg-kumi-danger px-1.5 text-[10px] font-semibold text-kumi-accent-fg hover:opacity-90"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteAssistantId(null)}
+                                  className="inline-flex h-5 items-center rounded border border-kumi-border bg-kumi-surface px-1.5 text-[10px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-shrink-0 items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditAssistantModal(assistant)}
+                                  aria-label={`Edit ${assistant.name}`}
+                                  title="Edit assistant"
+                                  className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+                                >
+                                  <Pencil size={10.5} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteAssistantId(assistant.id)}
+                                  aria-label={`Delete ${assistant.name}`}
+                                  title="Delete assistant"
+                                  className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+                                >
+                                  <Trash2 size={10.5} aria-hidden="true" />
+                                </button>
+                              </div>
+                            )
+                          ) : selected ? (
+                            <Check
+                              size={12}
+                              aria-hidden="true"
+                              className="me-1 flex-shrink-0 text-kumi-ring"
+                            />
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : null}
               </section>
 
               {/* Saved Threads List */}
@@ -2613,9 +2946,11 @@ export function AgentStudioApp(): ReactNode {
                           session={session}
                           active={session.id === activeSessionId}
                           isRenaming={renamingSidebarId === session.id}
+                          isConfirmingDelete={confirmDeleteSessionId === session.id}
                           renameDraft={sidebarRenameDraft}
                           onRenameDraftChange={setSidebarRenameDraft}
                           onStartRename={() => {
+                            setConfirmDeleteSessionId(null)
                             setRenamingSidebarId(session.id)
                             setSidebarRenameDraft(session.title)
                           }}
@@ -2628,7 +2963,9 @@ export function AgentStudioApp(): ReactNode {
                           onTogglePin={() => {
                             void handleTogglePinSession(session)
                           }}
-                          onDelete={() => {
+                          onRequestDelete={() => setConfirmDeleteSessionId(session.id)}
+                          onCancelDelete={() => setConfirmDeleteSessionId(null)}
+                          onConfirmDelete={() => {
                             void handleDeleteSession(session.id)
                           }}
                         />
@@ -2660,9 +2997,11 @@ export function AgentStudioApp(): ReactNode {
                           session={session}
                           active={session.id === activeSessionId}
                           isRenaming={renamingSidebarId === session.id}
+                          isConfirmingDelete={confirmDeleteSessionId === session.id}
                           renameDraft={sidebarRenameDraft}
                           onRenameDraftChange={setSidebarRenameDraft}
                           onStartRename={() => {
+                            setConfirmDeleteSessionId(null)
                             setRenamingSidebarId(session.id)
                             setSidebarRenameDraft(session.title)
                           }}
@@ -2675,7 +3014,9 @@ export function AgentStudioApp(): ReactNode {
                           onTogglePin={() => {
                             void handleTogglePinSession(session)
                           }}
-                          onDelete={() => {
+                          onRequestDelete={() => setConfirmDeleteSessionId(session.id)}
+                          onCancelDelete={() => setConfirmDeleteSessionId(null)}
+                          onConfirmDelete={() => {
                             void handleDeleteSession(session.id)
                           }}
                         />
@@ -2865,92 +3206,92 @@ export function AgentStudioApp(): ReactNode {
             </div>
           ) : null}
 
-          {/* Main Split Workspace: AgentThread + Artifact Studio / Execution Trace */}
+          {/* Main Split Workspace: AgentThread stays mounted inside a stable PanelGroup tree */}
           <div className="min-h-0 flex-1 overflow-hidden">
-            {showRightPane ? (
-              <PanelGroup orientation="horizontal" className="h-full w-full">
-                <Panel id="agent-thread" defaultSize="54%" minSize="32%">
-                  <AgentThread
-                    messages={messages}
-                    groupToolCalls
-                    highlightCode={highlightCodeToHtml}
-                    renderToolPayload={renderStudioToolPayload}
-                    onEditMessage={handleEditMessage}
-                    onSwitchBranch={handleSwitchBranch}
-                    onRegenerateMessage={handleRegenerateMessage}
-                    onRetryMessage={handleRegenerateMessage}
-                    onApproveToolCall={(tc, msg) => {
-                      void handleToolDecision(tc, msg, true)
-                    }}
-                    onRejectToolCall={(tc, msg) => {
-                      void handleToolDecision(tc, msg, false)
-                    }}
-                    onOpenArtifact={handleOpenArtifact}
-                    onClickCitation={handleClickCitation}
-                    activeArtifactId={activeArtifact?.id}
-                    starterPrompts={STARTER_PROMPTS}
-                    onSelectStarterPrompt={(sp) => {
-                      void executeAgentTurn(sp.prompt, [])
-                    }}
-                    followUpPrompts={
-                      messages.length > 0 && !streaming ? FOLLOW_UP_PROMPTS : undefined
-                    }
-                    onSelectFollowUp={(fu) => {
-                      void executeAgentTurn(fu.prompt, [])
-                    }}
-                    composer={composerNode}
-                    labels={{
-                      emptyTitle: activeAssistant.name,
-                      emptyDescription: activeAssistant.description
-                    }}
-                    className="h-full"
-                  />
-                </Panel>
+            <PanelGroup orientation="horizontal" className="h-full w-full">
+              <Panel id="agent-thread" defaultSize={showRightPane ? '54%' : '100%'} minSize="32%">
+                <AgentThread
+                  messages={messages}
+                  groupToolCalls
+                  renderMarkdown={renderAgentMarkdown}
+                  highlightCode={highlightCodeToHtml}
+                  renderToolPayload={renderStudioToolPayload}
+                  onEditMessage={handleEditMessage}
+                  onSwitchBranch={handleSwitchBranch}
+                  onRegenerateMessage={handleRegenerateMessage}
+                  onRetryMessage={handleRegenerateMessage}
+                  onApproveToolCall={(tc, msg) => {
+                    void handleToolDecision(tc, msg, true)
+                  }}
+                  onRejectToolCall={(tc, msg) => {
+                    void handleToolDecision(tc, msg, false)
+                  }}
+                  onOpenArtifact={handleOpenArtifact}
+                  onClickCitation={handleClickCitation}
+                  activeArtifactId={activeArtifact?.id}
+                  starterPrompts={STARTER_PROMPTS}
+                  onSelectStarterPrompt={(sp) => {
+                    void executeAgentTurn(sp.prompt, [])
+                  }}
+                  followUpPrompts={
+                    messages.length > 0 && !streaming ? FOLLOW_UP_PROMPTS : undefined
+                  }
+                  onSelectFollowUp={(fu) => {
+                    void executeAgentTurn(fu.prompt, [])
+                  }}
+                  composer={composerNode}
+                  labels={{
+                    emptyTitle: activeAssistant.name,
+                    emptyDescription: activeAssistant.description
+                  }}
+                  className="h-full"
+                />
+              </Panel>
 
-                <PanelHandle />
+              {showRightPane ? <PanelHandle /> : null}
 
+              {showRightPane ? (
                 <Panel id="agent-studio-pane" defaultSize="46%" minSize="26%">
                   <section
                     aria-label={rightPaneTab === 'artifact' ? 'Artifact Studio' : 'Execution Trace'}
                     className="flex h-full flex-col overflow-hidden border-s border-kumi-border bg-kumi-surface"
                   >
-                    {/* Right Pane Tabs & Actions Header */}
-                    <div className="flex h-10 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/50 px-2.5">
-                      <div role="tablist" className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={rightPaneTab === 'artifact'}
-                          onClick={() => setRightPaneTab('artifact')}
-                          className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-sm px-2.5 text-[11.5px] font-medium transition-colors ${
-                            rightPaneTab === 'artifact'
-                              ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
-                              : 'text-kumi-fg-muted hover:text-kumi-fg'
-                          }`}
-                        >
-                          <FileCode2 size={12} aria-hidden="true" />
-                          <span>Artifact Studio</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={rightPaneTab === 'trace'}
-                          onClick={() => setRightPaneTab('trace')}
-                          className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-sm px-2.5 text-[11.5px] font-medium transition-colors ${
-                            rightPaneTab === 'trace'
-                              ? 'bg-kumi-surface text-kumi-fg shadow-2xs'
-                              : 'text-kumi-fg-muted hover:text-kumi-fg'
-                          }`}
-                        >
-                          <Activity size={12} aria-hidden="true" />
-                          <span>Execution Trace</span>
-                        </button>
+                    {/* Compact Right Pane Header (header toggles handle switching without duplicate tabs) */}
+                    <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/40 px-3">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {rightPaneTab === 'artifact' ? (
+                          <FileCode2
+                            size={12.5}
+                            aria-hidden="true"
+                            className="flex-shrink-0 text-kumi-ring"
+                          />
+                        ) : (
+                          <Activity
+                            size={12.5}
+                            aria-hidden="true"
+                            className="flex-shrink-0 text-kumi-ring"
+                          />
+                        )}
+                        <span className="truncate text-[11.5px] font-semibold text-kumi-fg">
+                          {rightPaneTab === 'artifact' ? 'Artifact Studio' : 'Execution Trace'}
+                        </span>
+                        {rightPaneTab === 'artifact' && artifacts.length > 0 ? (
+                          <span className="rounded-full bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-fg-muted">
+                            {artifacts.length} {artifacts.length === 1 ? 'artifact' : 'artifacts'}
+                          </span>
+                        ) : null}
+                        {rightPaneTab === 'trace' && traceSpans.length > 0 ? (
+                          <span className="rounded-full bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-fg-muted">
+                            {traceSpans.length} {traceSpans.length === 1 ? 'span' : 'spans'}
+                          </span>
+                        ) : null}
                       </div>
 
                       <button
                         type="button"
                         onClick={() => setShowRightPane(false)}
                         aria-label="Close side pane"
+                        title="Close side pane"
                         className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
                       >
                         <X size={13} aria-hidden="true" />
@@ -2963,6 +3304,7 @@ export function AgentStudioApp(): ReactNode {
                           spans={traceSpans}
                           selectedSpanId={selectedTraceSpanId}
                           onSelectedSpanIdChange={setSelectedTraceSpanId}
+                          defaultTreeWidth={190}
                           showMinimap
                           showDetails
                           renderPayload={(payload) => renderStudioToolPayload(payload)}
@@ -3009,13 +3351,19 @@ export function AgentStudioApp(): ReactNode {
                                 {activeArtifact.title}
                               </div>
                               <div className="text-[10px] text-kumi-fg-muted uppercase">
-                                {activeArtifact.kind} · {activeArtifact.language}
+                                {activeArtifact.language &&
+                                activeArtifact.language.toLowerCase() !==
+                                  activeArtifact.kind.toLowerCase()
+                                  ? `${activeArtifact.kind} · ${activeArtifact.language}`
+                                  : activeArtifact.kind}
                               </div>
                             </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1">
-                            {activeArtifact.kind === 'html' || activeArtifact.kind === 'mermaid' ? (
+                            {activeArtifact.kind === 'html' ||
+                            activeArtifact.kind === 'mermaid' ||
+                            activeArtifact.kind === 'csv' ? (
                               <div
                                 role="group"
                                 aria-label="Artifact display mode"
@@ -3055,7 +3403,9 @@ export function AgentStudioApp(): ReactNode {
                                 type="button"
                                 onClick={() => {
                                   if (activeArtifact.sourceRoute) {
-                                    void navigate({ to: activeArtifact.sourceRoute })
+                                    void navigate({
+                                      to: activeArtifact.sourceRoute
+                                    })
                                   }
                                 }}
                                 className="inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50"
@@ -3129,7 +3479,9 @@ export function AgentStudioApp(): ReactNode {
                               value={activeArtifact.content}
                               onValueChange={handleUpdateActiveArtifactContent}
                               onSave={handleSaveArtifactEdits}
-                              defaultMode="split"
+                              defaultMode="preview"
+                              density="compact"
+                              showOutlineToggle={false}
                               highlightCode={highlightCodeToHtml}
                               className="h-full border-0"
                             />
@@ -3138,8 +3490,8 @@ export function AgentStudioApp(): ReactNode {
                               <iframe
                                 title={activeArtifact.title}
                                 sandbox="allow-scripts"
-                                srcDoc={activeArtifact.content}
-                                className="h-full w-full border-0 bg-white"
+                                srcDoc={themedHtmlSrcDoc}
+                                className="h-full w-full border-0 bg-kumi-surface"
                               />
                             ) : (
                               <CodeEditor
@@ -3163,6 +3515,25 @@ export function AgentStudioApp(): ReactNode {
                             ) : (
                               <CodeEditor
                                 key={`${activeArtifact.id}-mmd-src`}
+                                value={activeArtifact.content}
+                                onValueChange={handleUpdateActiveArtifactContent}
+                                onSave={handleSaveArtifactEdits}
+                                language="plain"
+                                className="h-full border-0"
+                              />
+                            )
+                          ) : activeArtifact.kind === 'csv' ? (
+                            artifactViewMode === 'preview' && csvViewerResource ? (
+                              <FileViewer
+                                key={`${activeArtifact.id}-csv-preview`}
+                                resource={csvViewerResource}
+                                registry={registry}
+                                toolbar="embedded"
+                                className="h-full border-0"
+                              />
+                            ) : (
+                              <CodeEditor
+                                key={`${activeArtifact.id}-csv-src`}
                                 value={activeArtifact.content}
                                 onValueChange={handleUpdateActiveArtifactContent}
                                 onSave={handleSaveArtifactEdits}
@@ -3244,42 +3615,8 @@ export function AgentStudioApp(): ReactNode {
                     )}
                   </section>
                 </Panel>
-              </PanelGroup>
-            ) : (
-              <AgentThread
-                messages={messages}
-                groupToolCalls
-                highlightCode={highlightCodeToHtml}
-                renderToolPayload={renderStudioToolPayload}
-                onEditMessage={handleEditMessage}
-                onSwitchBranch={handleSwitchBranch}
-                onRegenerateMessage={handleRegenerateMessage}
-                onRetryMessage={handleRegenerateMessage}
-                onApproveToolCall={(tc, msg) => {
-                  void handleToolDecision(tc, msg, true)
-                }}
-                onRejectToolCall={(tc, msg) => {
-                  void handleToolDecision(tc, msg, false)
-                }}
-                onOpenArtifact={handleOpenArtifact}
-                onClickCitation={handleClickCitation}
-                activeArtifactId={activeArtifact?.id}
-                starterPrompts={STARTER_PROMPTS}
-                onSelectStarterPrompt={(sp) => {
-                  void executeAgentTurn(sp.prompt, [])
-                }}
-                followUpPrompts={messages.length > 0 && !streaming ? FOLLOW_UP_PROMPTS : undefined}
-                onSelectFollowUp={(fu) => {
-                  void executeAgentTurn(fu.prompt, [])
-                }}
-                composer={composerNode}
-                labels={{
-                  emptyTitle: activeAssistant.name,
-                  emptyDescription: activeAssistant.description
-                }}
-                className="h-full"
-              />
-            )}
+              ) : null}
+            </PanelGroup>
           </div>
         </WorkbenchCanvas>
       </SidebarWorkbench>
@@ -3291,20 +3628,26 @@ export function AgentStudioApp(): ReactNode {
           aria-modal="true"
           aria-labelledby="assistant-editor-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setAssistantEditor(null)
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              handleCloseAssistantModal()
             }
           }}
         >
-          <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-kumi-lg">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleSaveAssistant()
+            }}
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-kumi-lg"
+          >
             <div className="flex items-center justify-between border-b border-kumi-border px-4 py-3">
               <h2 id="assistant-editor-title" className="text-sm font-semibold text-kumi-fg">
                 {assistantEditor.id ? 'Edit Custom Assistant' : 'New Custom Assistant'}
               </h2>
               <button
                 type="button"
-                onClick={() => setAssistantEditor(null)}
+                onClick={handleCloseAssistantModal}
                 aria-label="Close modal"
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
               >
@@ -3313,6 +3656,15 @@ export function AgentStudioApp(): ReactNode {
             </div>
 
             <div className="space-y-4 overflow-y-auto p-4 text-xs">
+              {assistantEditorError ? (
+                <div
+                  role="alert"
+                  className="rounded-kumi-md border border-kumi-danger/35 bg-kumi-danger/10 px-3 py-2 text-[11.5px] font-medium text-kumi-danger"
+                >
+                  {assistantEditorError}
+                </div>
+              ) : null}
+
               <div className="space-y-1">
                 <label htmlFor="asst-name" className="block font-medium text-kumi-fg">
                   Name
@@ -3320,12 +3672,14 @@ export function AgentStudioApp(): ReactNode {
                 <input
                   id="asst-name"
                   type="text"
+                  autoFocus
                   value={assistantEditor.name}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    if (assistantEditorError) setAssistantEditorError(null)
                     setAssistantEditor((prev) =>
                       prev ? { ...prev, name: event.target.value } : null
                     )
-                  }
+                  }}
                   placeholder="e.g. Incident Commander"
                   className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
                 />
@@ -3357,11 +3711,12 @@ export function AgentStudioApp(): ReactNode {
                   id="asst-prompt"
                   rows={4}
                   value={assistantEditor.systemPrompt}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    if (assistantEditorError) setAssistantEditorError(null)
                     setAssistantEditor((prev) =>
                       prev ? { ...prev, systemPrompt: event.target.value } : null
                     )
-                  }
+                  }}
                   placeholder="Instructions guiding tone, precision, and tool usage…"
                   className="w-full resize-y rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-xs leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring"
                 />
@@ -3457,34 +3812,51 @@ export function AgentStudioApp(): ReactNode {
             <div className="flex items-center justify-between border-t border-kumi-border bg-kumi-surface-subtle/40 px-4 py-2.5">
               <div>
                 {assistantEditor.id && !BUILTIN_ASSISTANT_IDS.has(assistantEditor.id) ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (assistantEditor.id) {
-                        void handleDeleteAssistant(assistantEditor.id)
-                      }
-                    }}
-                    className="inline-flex h-7 items-center gap-1 rounded-kumi-md px-2.5 text-xs font-medium text-kumi-danger hover:bg-kumi-danger/10"
-                  >
-                    <Trash2 size={12} aria-hidden="true" />
-                    <span>Delete</span>
-                  </button>
+                  confirmDeleteModalAssistant ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (assistantEditor.id) {
+                            void handleDeleteAssistant(assistantEditor.id)
+                          }
+                        }}
+                        className="inline-flex h-7 items-center gap-1 rounded-kumi-md bg-kumi-danger px-2.5 text-xs font-semibold text-kumi-accent-fg hover:opacity-92"
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                        <span>Confirm Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteModalAssistant(false)}
+                        className="inline-flex h-7 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-xs font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteModalAssistant(true)}
+                      className="inline-flex h-7 items-center gap-1 rounded-kumi-md px-2.5 text-xs font-medium text-kumi-danger hover:bg-kumi-danger/10"
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  )
                 ) : null}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setAssistantEditor(null)}
+                  onClick={handleCloseAssistantModal}
                   className="inline-flex h-7 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg-muted hover:text-kumi-fg"
                 >
                   Cancel
                 </button>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={savingAssistant}
-                  onClick={() => {
-                    void handleSaveAssistant()
-                  }}
                   className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:opacity-50"
                 >
                   <Check size={12} aria-hidden="true" />
@@ -3492,7 +3864,7 @@ export function AgentStudioApp(): ReactNode {
                 </button>
               </div>
             </div>
-          </div>
+          </form>
         </div>
       ) : null}
     </div>
@@ -3503,6 +3875,7 @@ function ThreadListItem({
   session,
   active,
   isRenaming,
+  isConfirmingDelete,
   renameDraft,
   onRenameDraftChange,
   onStartRename,
@@ -3510,11 +3883,14 @@ function ThreadListItem({
   onCancelRename,
   onSelect,
   onTogglePin,
-  onDelete
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete
 }: {
   readonly session: StoredAiSession
   readonly active: boolean
   readonly isRenaming: boolean
+  readonly isConfirmingDelete: boolean
   readonly renameDraft: string
   readonly onRenameDraftChange: (val: string) => void
   readonly onStartRename: () => void
@@ -3522,7 +3898,9 @@ function ThreadListItem({
   readonly onCancelRename: () => void
   readonly onSelect: () => void
   readonly onTogglePin: () => void
-  readonly onDelete: () => void
+  readonly onRequestDelete: () => void
+  readonly onCancelDelete: () => void
+  readonly onConfirmDelete: () => void
 }): ReactNode {
   if (isRenaming) {
     return (
@@ -3544,6 +3922,8 @@ function ThreadListItem({
     )
   }
 
+  const artifactCount = session.artifacts?.length ?? 0
+
   return (
     <div
       className={`group flex items-center gap-1 rounded-kumi-md px-2 py-1.5 transition-colors ${
@@ -3563,45 +3943,68 @@ function ThreadListItem({
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-kumi-fg-muted">
           <span>{formatRelativeDate(session.updatedAt)}</span>
-          {(session.artifacts?.length ?? 0) > 0 ? (
-            <span>· {session.artifacts.length} artifacts</span>
+          {artifactCount > 0 ? (
+            <span>
+              · {artifactCount} {artifactCount === 1 ? 'artifact' : 'artifacts'}
+            </span>
           ) : null}
         </div>
       </button>
 
-      <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        <button
-          type="button"
-          onClick={onStartRename}
-          aria-label={`Rename ${session.title}`}
-          title="Rename thread"
-          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
-        >
-          <Pencil size={10.5} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={onTogglePin}
-          aria-label={session.pinned ? `Unpin ${session.title}` : `Pin ${session.title}`}
-          title={session.pinned ? 'Unpin thread' : 'Pin thread'}
-          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
-        >
-          {session.pinned ? (
-            <PinOff size={10.5} aria-hidden="true" />
-          ) : (
-            <Pin size={10.5} aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label={`Delete ${session.title}`}
-          title="Delete thread"
-          className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
-        >
-          <Trash2 size={10.5} aria-hidden="true" />
-        </button>
-      </div>
+      {isConfirmingDelete ? (
+        <div className="flex flex-shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onConfirmDelete}
+            aria-label={`Confirm delete ${session.title}`}
+            className="inline-flex h-5 items-center rounded bg-kumi-danger px-1.5 text-[10px] font-semibold text-kumi-accent-fg hover:opacity-90"
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            onClick={onCancelDelete}
+            aria-label="Cancel delete"
+            className="inline-flex h-5 items-center rounded border border-kumi-border bg-kumi-surface px-1.5 text-[10px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={onStartRename}
+            aria-label={`Rename ${session.title}`}
+            title="Rename thread"
+            className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+          >
+            <Pencil size={10.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePin}
+            aria-label={session.pinned ? `Unpin ${session.title}` : `Pin ${session.title}`}
+            title={session.pinned ? 'Unpin thread' : 'Pin thread'}
+            className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface hover:text-kumi-fg"
+          >
+            {session.pinned ? (
+              <PinOff size={10.5} aria-hidden="true" />
+            ) : (
+              <Pin size={10.5} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onRequestDelete}
+            aria-label={`Delete ${session.title}`}
+            title="Delete thread"
+            className="inline-flex h-5.5 w-5.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-danger/10 hover:text-kumi-danger"
+          >
+            <Trash2 size={10.5} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

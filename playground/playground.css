@@ -44,7 +44,9 @@
     background-color: var(--kumi-surface-subtle);
   }
 
-  .kumi-silk-workbench[data-surface='framed'] > .kumi-workbench-topbar-slot .kumi-workbench-topbar {
+  .kumi-silk-workbench[data-surface='framed'] > .kumi-workbench-topbar-slot .kumi-workbench-topbar,
+  .kumi-silk-workbench[data-surface='framed'] .kumi-workbench-rail,
+  .kumi-silk-workbench[data-surface='framed'] .kumi-workbench-sidebar {
     background-color: transparent;
   }
 

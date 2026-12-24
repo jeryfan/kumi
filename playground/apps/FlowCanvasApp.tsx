@@ -1,4 +1,4 @@
-// Route #/canvas: Studio-grade Beacon Workflow Studio combining @jeryfan/kumi/canvas (15 nodes + Iteration/Loop containers + floating drawers + real-time collaboration), real FastAPI SSE execution (/api/workflows/run-stream), Run Logs (@jeryfan/kumi/filter-bar + @jeryfan/kumi/data-grid), and @jeryfan/kumi/trace-viewer (playground-only).
+// Route #/canvas: Studio-grade Beacon Workflow Studio combining @jeryfan/kumi/canvas (15 nodes + Iteration/Loop containers + floating drawers + scoped real-time collaboration), real FastAPI SSE execution (/api/workflows/run-stream), and Run Logs (@jeryfan/kumi/filter-bar + @jeryfan/kumi/data-grid + @jeryfan/kumi/trace-viewer) (playground-only).
 import {
   Canvas,
   createCanvasCollaboration,
@@ -19,6 +19,8 @@ import {
   type CanvasNode,
   type CanvasNodeCatalogItem,
   type CanvasNodeIssueSummary,
+  type CanvasSerializedState,
+  type CanvasViewportPadding,
   type WorkflowEnvValueType,
   type WorkflowEnvVariable,
   type WorkflowRunInputField,
@@ -30,19 +32,16 @@ import {
 } from '@jeryfan/kumi/canvas'
 import { Content } from '@jeryfan/kumi/content'
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
-import { TraceViewer } from '@jeryfan/kumi/trace-viewer'
 import {
   AlertTriangle,
   Braces,
   CheckCircle2,
   ChevronDown,
-  Clock,
   Copy,
   GitBranch,
   History,
   KeyRound,
   Layers,
-  MessageSquare,
   Play,
   RotateCw,
   ScrollText,
@@ -63,6 +62,7 @@ import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
 import { subscribeOwnedCollection, writeOwnedDocument } from '../firebase.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import {
+  buildDefaultStartInputs,
   buildGlobalWorkflowVariables,
   buildStartRunInputFields,
   collectAllVariableUsages,
@@ -84,26 +84,35 @@ import {
   WORKFLOW_PRESETS,
   type WorkflowPreset
 } from './workflow/presets.js'
-import { RunLogsView, type WorkflowLogRow } from './workflow/RunLogsView.js'
+import { OriginBadge, RunLogsView, type WorkflowLogRow } from './workflow/RunLogsView.js'
 import {
   DslDialog,
   getPeerJumpTarget,
   OnlineUsersBar,
   PublishPopover,
   useDismissibleLayer,
-  VersionHistoryDrawer
+  VersionHistoryDrawer,
+  type CollabRoomMode
 } from './workflow/StudioOverlays.js'
-import { computeGraphDiff, workflowRunToTraceSpans } from './workflow/traceUtils.js'
+import { computeGraphDiff } from './workflow/traceUtils.js'
 import {
   BEACON_DEFAULT_DATASETS,
   type KnowledgeDatasetOption,
+  type StartNodeData,
   type WorkflowDslDocument,
+  type WorkflowRunOrigin,
   type WorkflowSyncMeta,
   type WorkflowVersionSnapshot
 } from './workflow/types.js'
 
 type StudioMode = 'orchestrate' | 'logs'
-type RightDrawerMode = 'closed' | 'node' | 'run' | 'checklist' | 'env' | 'conv' | 'versions'
+type RightDrawerMode = 'closed' | 'node' | 'run' | 'checklist' | 'variables' | 'versions'
+
+interface ScopedSessionRun {
+  readonly workflowId: string
+  readonly origin: WorkflowRunOrigin
+  readonly record: WorkflowRunRecord
+}
 
 interface SavedWorkflowRecord {
   readonly id: string
@@ -140,6 +149,7 @@ interface BackendRunStepPayload {
   readonly error?: string | null
   readonly startedAt?: string
   readonly parentStepId?: string | null
+  readonly iterationIndex?: number | null
 }
 
 interface BackendRunPayload {
@@ -154,9 +164,12 @@ interface BackendRunPayload {
   readonly runtimeValues?: Readonly<Record<string, unknown>>
   readonly steps?: readonly BackendRunStepPayload[]
   readonly error?: string | null
+  readonly persisted?: boolean | null
+  readonly origin?: string | null
 }
 
 const COLLABORATOR_NAMES = ['Alex', 'Maya', 'Kenji', 'Priya', 'Noah', 'Chloe'] as const
+const SESSION_NONCE_STORAGE_KEY = 'kumi-wf-session-nonce'
 
 const PRESET_SUMMARIES = WORKFLOW_PRESETS.map((factory) => {
   const sample = factory()
@@ -167,6 +180,102 @@ const PRESET_SUMMARIES = WORKFLOW_PRESETS.map((factory) => {
     factory
   }
 })
+
+function createSessionNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 10)
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(0, 10)
+}
+
+function getOrCreateSessionNonce(): string {
+  if (typeof window === 'undefined') return createSessionNonce()
+  try {
+    const existing = window.sessionStorage.getItem(SESSION_NONCE_STORAGE_KEY)
+    if (existing && /^[a-zA-Z0-9_-]{4,24}$/.test(existing)) return existing
+    const fresh = createSessionNonce()
+    window.sessionStorage.setItem(SESSION_NONCE_STORAGE_KEY, fresh)
+    return fresh
+  } catch {
+    // Why: Restricted storage modes (incognito/sandboxed iframes) fall back to an in-memory per-tab nonce.
+    return createSessionNonce()
+  }
+}
+
+function sanitizeRoomParam(raw: string | null): string | null {
+  if (!raw) return null
+  const clean = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '')
+  if (clean.length < 4) return null
+  return clean.slice(0, 64)
+}
+
+function readSharedRoomFromUrl(): string | null {
+  if (typeof window === 'undefined') return null
+  const fromSearch = sanitizeRoomParam(new URLSearchParams(window.location.search).get('room'))
+  if (fromSearch) return fromSearch
+  const hashQueryIdx = window.location.hash.indexOf('?')
+  if (hashQueryIdx >= 0) {
+    const hashParams = new URLSearchParams(window.location.hash.slice(hashQueryIdx + 1))
+    return sanitizeRoomParam(hashParams.get('room'))
+  }
+  return null
+}
+
+function buildRoomShareUrl(roomId: string): string {
+  if (typeof window === 'undefined') return ''
+  const url = new URL(window.location.href)
+  url.searchParams.set('room', roomId)
+  return url.toString()
+}
+
+function normalizeSerializedGraph(raw: Partial<CanvasSerializedState>): CanvasSerializedState {
+  return {
+    version: 1,
+    nodes: Array.isArray(raw.nodes) ? raw.nodes : [],
+    edges: Array.isArray(raw.edges) ? raw.edges : [],
+    viewport: raw.viewport ?? { x: 0, y: 0, zoom: 1 }
+  }
+}
+
+function extractStepActivePorts(step: WorkflowRunStep): readonly string[] | null {
+  if (
+    !step.processData ||
+    typeof step.processData !== 'object' ||
+    Array.isArray(step.processData)
+  ) {
+    return null
+  }
+  // Why: Narrow verified non-array processData record to inspect optional activePorts array.
+  const pd = step.processData as Record<string, unknown>
+  if (!Array.isArray(pd.activePorts)) return null
+  return pd.activePorts.filter((p): p is string => typeof p === 'string' && p.length > 0)
+}
+
+function buildStartRuntimeDefaults(nodes: readonly CanvasNode[]): Record<string, unknown> {
+  const startNode = nodes.find((n) => n.type === 'start')
+  if (!startNode) return {}
+  // Why: Registry guarantees start nodes store StartNodeData.
+  const data = startNode.data as StartNodeData
+  const map: Record<string, unknown> = {}
+  for (const field of data.fields ?? []) {
+    if (field.defaultValue !== undefined) {
+      map[`${startNode.id}.${field.name}`] = field.defaultValue
+    }
+  }
+  return map
+}
+
+function extractRunStepRuntimeValues(run: WorkflowRunRecord): Record<string, unknown> {
+  const map: Record<string, unknown> = {}
+  for (const step of run.steps) {
+    if (step.outputs && typeof step.outputs === 'object' && !Array.isArray(step.outputs)) {
+      for (const [k, v] of Object.entries(step.outputs)) {
+        map[`${step.nodeId}.${k}`] = v
+      }
+    }
+  }
+  return map
+}
 
 function isEnvValueType(value: unknown): value is WorkflowEnvValueType {
   return (
@@ -288,7 +397,8 @@ function mapBackendStep(
     error: typeof raw.error === 'string' && raw.error ? raw.error : undefined,
     startedAt: raw.startedAt,
     parentStepId:
-      typeof raw.parentStepId === 'string' && raw.parentStepId ? raw.parentStepId : undefined
+      typeof raw.parentStepId === 'string' && raw.parentStepId ? raw.parentStepId : undefined,
+    iterationIndex: typeof raw.iterationIndex === 'number' ? raw.iterationIndex : undefined
   }
 }
 
@@ -415,8 +525,10 @@ export function FlowCanvasApp(): ReactNode {
   const [envVars, setEnvVars] = useState<readonly WorkflowEnvVariable[]>(initialPreset.envVars)
   const [convVars, setConvVars] = useState<readonly WorkflowEnvVariable[]>(initialPreset.convVars)
   const [rightDrawer, setRightDrawer] = useState<RightDrawerMode>('closed')
+  const [varsDrawerTab, setVarsDrawerTab] = useState<'env' | 'conversation'>('env')
   const [nodeDrawerTab, setNodeDrawerTab] = useState<'settings' | 'last-run'>('settings')
   const [singleStepRunTab, setSingleStepRunTab] = useState<WorkflowRunTab>('input')
+  const [singleStepInputHint, setSingleStepInputHint] = useState<string | null>(null)
   const [workflowRunTab, setWorkflowRunTab] = useState<WorkflowRunTab>('input')
   const [varsOpen, setVarsOpen] = useState(false)
   const [selectedVarKey, setSelectedVarKey] = useState<string | null>(null)
@@ -431,7 +543,7 @@ export function FlowCanvasApp(): ReactNode {
   )
   const [overriddenKeys, setOverriddenKeys] = useState<ReadonlySet<string>>(() => new Set())
   const [workflowRun, setWorkflowRun] = useState<WorkflowRunRecord | null>(null)
-  const [sessionRuns, setSessionRuns] = useState<readonly WorkflowRunRecord[]>([])
+  const [sessionRuns, setSessionRuns] = useState<readonly ScopedSessionRun[]>([])
   const [cloudRuns, setCloudRuns] = useState<readonly WorkflowRunRecord[]>([])
   const [cloudRunsLoading, setCloudRunsLoading] = useState(false)
   const [nodeLastRuns, setNodeLastRuns] = useState<Readonly<Record<string, WorkflowRunRecord>>>({})
@@ -580,8 +692,13 @@ export function FlowCanvasApp(): ReactNode {
   const hasUnpublishedChanges = useMemo(() => {
     const latest = versions[0]
     if (!latest) return true
-    return computeGraphDiff(currentSerializedGraph, latest.graph).hasChanges
-  }, [currentSerializedGraph, versions])
+    return computeGraphDiff(currentSerializedGraph, latest.graph, {
+      draftEnvVars: envVars,
+      draftConvVars: convVars,
+      baseEnvVars: latest.envVars,
+      baseConvVars: latest.convVars
+    }).hasChanges
+  }, [currentSerializedGraph, envVars, convVars, versions])
 
   const persistWorkflowToCloud = useCallback(
     async (options?: {
@@ -593,6 +710,10 @@ export function FlowCanvasApp(): ReactNode {
       setSaveState('saving')
       const serialized = controller.serialize()
       const nextVersions = options?.overrideVersions ?? versions
+      const scopedRuns = sessionRuns
+        .filter((entry) => entry.workflowId === docId)
+        .map((entry) => entry.record)
+        .slice(0, 15)
       const payload = {
         name: workflowName.trim() || 'Untitled Workflow',
         description: `${serialized.nodes.filter((n) => n.variant !== 'note').length} nodes`,
@@ -601,7 +722,7 @@ export function FlowCanvasApp(): ReactNode {
         envVars,
         convVars,
         versions: nextVersions,
-        runs: sessionRuns.slice(0, 15),
+        runs: scopedRuns,
         updatedAt: new Date().toISOString()
       }
       try {
@@ -661,8 +782,54 @@ export function FlowCanvasApp(): ReactNode {
     []
   )
 
-  // Cross-device real-time collaboration via WebSocket + BroadcastChannel.
+  // Scoped real-time collaboration: isolate anonymous sessions per browser sessionNonce;
+  // scope authenticated sessions to user.uid; allow explicit multi-user sync via ?room= share link.
   const [peerIdentity] = useState(() => createLocalPeerIdentity())
+  const [sessionNonce] = useState(() => getOrCreateSessionNonce())
+  const [sharedRoomId, setSharedRoomId] = useState<string | null>(() => readSharedRoomFromUrl())
+
+  const collabRoomMode: CollabRoomMode = sharedRoomId ? 'shared' : user?.uid ? 'account' : 'private'
+
+  const collabRoomId = useMemo(() => {
+    if (sharedRoomId) return sharedRoomId
+    const shortDoc = docId.slice(0, 28)
+    if (user?.uid) {
+      return `wf-${user.uid.slice(0, 18)}-${shortDoc}`
+    }
+    return `local-${sessionNonce}-${shortDoc}`
+  }, [sharedRoomId, user?.uid, sessionNonce, docId])
+
+  const handleCopyShareLink = useCallback(() => {
+    const shareUrl = buildRoomShareUrl(collabRoomId)
+    setSharedRoomId(collabRoomId)
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && shareUrl) {
+      void navigator.clipboard.writeText(shareUrl).catch(() => {
+        // Why: Clipboard permission may be restricted in non-secure or headless contexts.
+      })
+    }
+  }, [collabRoomId])
+
+  const handleOpenSecondTab = useCallback(() => {
+    const shareUrl = buildRoomShareUrl(collabRoomId)
+    setSharedRoomId(collabRoomId)
+    if (shareUrl) {
+      window.open(shareUrl, '_blank', 'noopener')
+    }
+  }, [collabRoomId])
+
+  const handleLeaveSharedRoom = useCallback(() => {
+    setSharedRoomId(null)
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('room')
+        window.history.replaceState(null, '', url.toString())
+      } catch {
+        // Why: Ignore history mutation failures in restricted browsing contexts.
+      }
+    }
+  }, [])
+
   const collabRef = useRef<CanvasCollaborationHandle | null>(null)
   const [collabSnapshot, setCollabSnapshot] = useState<CanvasCollaborationSnapshot>(() => ({
     selfId: peerIdentity.id,
@@ -681,7 +848,7 @@ export function FlowCanvasApp(): ReactNode {
   const editingNodeIdRef = useRef<string | null>(null)
 
   useEffect(() => {
-    const transport = createHybridCollabTransport(`beacon-wf-${docId}`)
+    const transport = createHybridCollabTransport(collabRoomId)
     const effectiveUser = user?.displayName
       ? { id: peerIdentity.id, name: user.displayName }
       : peerIdentity
@@ -714,7 +881,7 @@ export function FlowCanvasApp(): ReactNode {
       if (collabRef.current === instance) collabRef.current = null
       instance.destroy()
     }
-  }, [controller, docId, registry, peerIdentity, user?.displayName])
+  }, [controller, collabRoomId, registry, peerIdentity, user?.displayName])
 
   // Keep ENV & CONV variables mirrored in baseline + runtime values unless mocked.
   useEffect(() => {
@@ -900,7 +1067,12 @@ export function FlowCanvasApp(): ReactNode {
 
   const startInputFields = useMemo(() => buildStartRunInputFields(snapshot.nodes), [snapshot.nodes])
 
-  // Derive singleStepInputFields strictly from extractWorkflowVariableRefs(selectedNode) without truncation.
+  const startRuntimeDefaults = useMemo(
+    () => buildStartRuntimeDefaults(snapshot.nodes),
+    [snapshot.nodes]
+  )
+
+  // Derive singleStepInputFields strictly from extractWorkflowVariableRefs(selectedNode) with Start default prefill.
   const singleStepInputFields = useMemo<readonly WorkflowRunInputField[]>(() => {
     if (!selectedNode) return []
     if (selectedNode.type === 'start') {
@@ -918,7 +1090,11 @@ export function FlowCanvasApp(): ReactNode {
       .filter((key) => !knownDefs.get(key)?.secret)
       .map<WorkflowRunInputField>((key) => {
         const def = knownDefs.get(key)
-        const currentVal = Object.hasOwn(runtimeValues, key) ? runtimeValues[key] : def?.value
+        const currentVal = Object.hasOwn(runtimeValues, key)
+          ? runtimeValues[key]
+          : Object.hasOwn(startRuntimeDefaults, key)
+            ? startRuntimeDefaults[key]
+            : def?.value
         return {
           name: key,
           label: def?.nodeTitle ? `${def.nodeTitle} · ${def.name}` : key,
@@ -939,25 +1115,56 @@ export function FlowCanvasApp(): ReactNode {
     selectedUpstreamGroups,
     selectedContainerChildGroups,
     globalVariables,
-    runtimeValues
+    runtimeValues,
+    startRuntimeDefaults
   ])
+
+  const activeWorkflowSessionRuns = useMemo(
+    () => sessionRuns.filter((entry) => entry.workflowId === docId),
+    [sessionRuns, docId]
+  )
+
+  const activeWorkflowRunHistory = useMemo(
+    () => activeWorkflowSessionRuns.map((entry) => entry.record),
+    [activeWorkflowSessionRuns]
+  )
 
   const mergedRunLogs = useMemo<readonly WorkflowLogRow[]>(() => {
     const byId = new Map<string, WorkflowLogRow>()
-    for (const rec of sessionRuns) {
-      byId.set(rec.id, { record: rec, source: 'session' })
+    for (const entry of activeWorkflowSessionRuns) {
+      byId.set(entry.record.id, { record: entry.record, source: entry.origin })
     }
     for (const rec of cloudRuns) {
-      if (!byId.has(rec.id)) {
-        byId.set(rec.id, { record: rec, source: 'cloud' })
-      } else {
-        byId.set(rec.id, { record: rec, source: 'cloud' })
-      }
+      byId.set(rec.id, { record: rec, source: 'cloud' })
     }
     return Array.from(byId.values()).toSorted((a, b) =>
       String(b.record.startedAt ?? '').localeCompare(String(a.record.startedAt ?? ''))
     )
-  }, [sessionRuns, cloudRuns])
+  }, [activeWorkflowSessionRuns, cloudRuns])
+
+  const activeRunOrigin = useMemo<WorkflowRunOrigin | null>(() => {
+    if (!workflowRun) return null
+    const found = mergedRunLogs.find((row) => row.record.id === workflowRun.id)
+    if (found) return found.source
+    return workflowRun.status === 'running' ? 'server' : null
+  }, [mergedRunLogs, workflowRun])
+
+  const hasRightDrawerContent =
+    rightDrawer !== 'closed' &&
+    (rightDrawer !== 'node' || (selectedNode !== null && selectedNode.variant !== 'note'))
+
+  // Reactive unobstructed safe area for <Canvas>, focusNode, and fitView.
+  // VariableInspector is docked below canvasWrapRef (already shrinking clientHeight),
+  // so bottom padding clears the bottom controls/pill without double-counting inspector height.
+  const canvasViewportPadding = useMemo<CanvasViewportPadding>(
+    () => ({
+      top: 16,
+      left: 68,
+      bottom: varsOpen ? 48 : 64,
+      right: hasRightDrawerContent ? 440 : 24
+    }),
+    [hasRightDrawerContent, varsOpen]
+  )
 
   const broadcastStudioMeta = useCallback((patch: Partial<WorkflowSyncMeta>) => {
     const nextMeta: WorkflowSyncMeta = {
@@ -969,20 +1176,64 @@ export function FlowCanvasApp(): ReactNode {
     collabRef.current?.broadcastMeta(nextMeta)
   }, [])
 
+  const ensureNodeVisibleWithDrawer = useCallback(
+    (node: CanvasNode) => {
+      const wrap = canvasWrapRef.current
+      if (!wrap || wrap.clientWidth <= 0 || wrap.clientHeight <= 0) return
+      const vp = controller.getSnapshot().viewport
+      const nodeWidth = node.width ?? (node.variant === 'container' ? 560 : 260)
+      const nodeHeight = node.height ?? (node.variant === 'container' ? 306 : 160)
+      const screenRight = (node.position.x + nodeWidth) * vp.zoom + vp.x
+      const screenLeft = node.position.x * vp.zoom + vp.x
+      const screenTop = node.position.y * vp.zoom + vp.y
+      const screenBottom = (node.position.y + nodeHeight) * vp.zoom + vp.y
+      const drawerSafeRight = wrap.clientWidth - 440
+      const railSafeLeft = 68
+      const bottomSafe = varsOpen ? 48 : 64
+      if (
+        screenRight > drawerSafeRight ||
+        screenLeft < railSafeLeft ||
+        screenTop < 16 ||
+        screenBottom > wrap.clientHeight - bottomSafe
+      ) {
+        controller.focusNode(node.id, {
+          containerSize: { width: wrap.clientWidth, height: wrap.clientHeight },
+          viewportPadding: {
+            top: 16,
+            left: 68,
+            bottom: bottomSafe,
+            right: 440
+          }
+        })
+      }
+    },
+    [controller, varsOpen]
+  )
+
   const focusAndFlashNode = useCallback(
     (nodeId: string, openEditor = true) => {
       setStudioMode('orchestrate')
       controller.selectNodes([nodeId], 'replace')
+      const targetPadding: CanvasViewportPadding = {
+        top: 16,
+        left: 68,
+        bottom: varsOpen ? 48 : 64,
+        right: openEditor || hasRightDrawerContent ? 440 : 24
+      }
       window.requestAnimationFrame(() => {
         const wrap = canvasWrapRef.current
         if (wrap && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
-          controller.focusNode(nodeId, { width: wrap.clientWidth, height: wrap.clientHeight })
+          controller.focusNode(nodeId, {
+            containerSize: { width: wrap.clientWidth, height: wrap.clientHeight },
+            viewportPadding: targetPadding
+          })
         }
       })
       if (openEditor) {
         lastOpenedNodeIdRef.current = nodeId
         setRightDrawer('node')
         setNodeDrawerTab('settings')
+        setSingleStepInputHint(null)
       }
       setHighlightedNodeIds([nodeId])
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current)
@@ -991,7 +1242,7 @@ export function FlowCanvasApp(): ReactNode {
         setHighlightedNodeIds([])
       }, 1800)
     },
-    [controller]
+    [controller, hasRightDrawerContent, varsOpen]
   )
 
   const handleUpdateSelectedNodeData = useCallback(
@@ -1055,6 +1306,21 @@ export function FlowCanvasApp(): ReactNode {
     []
   )
 
+  const recordCompletedRun = useCallback(
+    (workflowDocId: string, record: WorkflowRunRecord, origin: WorkflowRunOrigin) => {
+      setSessionRuns((prev) =>
+        [
+          { workflowId: workflowDocId, origin, record },
+          ...prev.filter((entry) => entry.record.id !== record.id)
+        ].slice(0, 60)
+      )
+      if (origin === 'cloud') {
+        setCloudRuns((prev) => [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 50))
+      }
+    },
+    []
+  )
+
   const mergeRealStepOutputs = useCallback((nodeId: string, outputs: unknown) => {
     if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) return
     const entries = Object.entries(outputs)
@@ -1081,19 +1347,30 @@ export function FlowCanvasApp(): ReactNode {
       lastOpenedNodeIdRef.current = node.id
       setRightDrawer('node')
       setNodeDrawerTab('last-run')
+      ensureNodeVisibleWithDrawer(node)
+
+      const snap = controller.getSnapshot()
+      const startDefaultsMap = buildStartRuntimeDefaults(snap.nodes)
 
       // When triggered from Play button without explicit overrides, inspect missing referenced inputs first.
       if (inputOverrides === undefined && node.type !== 'start') {
         const refs = extractWorkflowVariableRefs(node)
-        const missing = refs.some((refKey) => {
-          const val = runtimeValuesRef.current[refKey]
+        const missingRefs = refs.filter((refKey) => {
+          const val = Object.hasOwn(runtimeValuesRef.current, refKey)
+            ? runtimeValuesRef.current[refKey]
+            : startDefaultsMap[refKey]
           return val === undefined || val === ''
         })
-        if (missing) {
+        if (missingRefs.length > 0) {
+          setSingleStepInputHint(
+            `This step reads ${missingRefs.length === 1 ? 'an upstream variable' : `${missingRefs.length} upstream variables`} without cached outputs yet. Fill the inputs below (or run the full workflow first) to test it in isolation.`
+          )
           setSingleStepRunTab('input')
           return
         }
       }
+
+      setSingleStepInputHint(null)
 
       const prevAbort = stepAbortRefs.current.get(node.id)
       prevAbort?.abort()
@@ -1105,7 +1382,6 @@ export function FlowCanvasApp(): ReactNode {
 
       const tempRunId = `step-${Date.now()}`
       const startedAt = new Date().toISOString()
-      const snap = controller.getSnapshot()
       const currentNodesMap = new Map(snap.nodes.map((n) => [n.id, n]))
 
       setNodeLastRuns((prev) => ({
@@ -1134,14 +1410,23 @@ export function FlowCanvasApp(): ReactNode {
       }))
 
       const serialized = controller.serialize()
-      const overriddenRuntimeValues = collectOverriddenRuntimeValues(inputOverrides)
+      const overriddenRuntimeValues: Record<string, unknown> = {
+        ...startDefaultsMap,
+        ...lastRealRuntimeValuesRef.current,
+        ...collectOverriddenRuntimeValues(inputOverrides)
+      }
+      const effectiveInputs =
+        node.type === 'start' && inputOverrides
+          ? inputOverrides
+          : Object.keys(lastFormInputsRef.current).length > 0
+            ? lastFormInputsRef.current
+            : buildDefaultStartInputs(snap.nodes)
       const requestBody = {
         workflowId: docId,
         workflowName,
         nodes: serializeNodesForBackend(serialized.nodes),
         edges: serialized.edges,
-        inputs:
-          node.type === 'start' && inputOverrides ? inputOverrides : lastFormInputsRef.current,
+        inputs: effectiveInputs,
         envVars,
         convVars,
         overriddenRuntimeValues,
@@ -1199,10 +1484,10 @@ export function FlowCanvasApp(): ReactNode {
               // Why: FastAPI run_end event carries WorkflowExecuteResponse JSON matching BackendRunPayload.
               const payload = data as BackendRunPayload
               const finalRec = mapBackendRun(payload, currentNodesMap, node.id)
+              const persisted = payload.persisted === true || payload.origin === 'cloud'
+              const runOrigin: WorkflowRunOrigin = persisted ? 'cloud' : 'server'
               setNodeLastRuns((prev) => ({ ...prev, [node.id]: finalRec }))
-              setSessionRuns((prev) =>
-                [finalRec, ...prev.filter((r) => r.id !== finalRec.id)].slice(0, 30)
-              )
+              recordCompletedRun(docId, finalRec, runOrigin)
               if (payload.runtimeValues && typeof payload.runtimeValues === 'object') {
                 for (const [k, v] of Object.entries(payload.runtimeValues)) {
                   lastRealRuntimeValuesRef.current[k] = v
@@ -1227,8 +1512,7 @@ export function FlowCanvasApp(): ReactNode {
             edges: snap.edges,
             envVars,
             convVars,
-            inputs:
-              node.type === 'start' && inputOverrides ? inputOverrides : lastFormInputsRef.current,
+            inputs: effectiveInputs,
             overriddenRuntimeValues,
             targetNodeId: node.id
           })
@@ -1248,7 +1532,7 @@ export function FlowCanvasApp(): ReactNode {
             return next
           })
           setNodeLastRuns((prev) => ({ ...prev, [node.id]: fallback.run }))
-          setSessionRuns((prev) => [fallback.run, ...prev].slice(0, 30))
+          recordCompletedRun(docId, fallback.run, 'local')
         } else {
           const errMsg = err instanceof Error ? err.message : 'Single-step execution failed.'
           controller.setNodeStatus(node.id, 'error', { statusText: 'Failed' })
@@ -1277,8 +1561,10 @@ export function FlowCanvasApp(): ReactNode {
       controller,
       convVars,
       docId,
+      ensureNodeVisibleWithDrawer,
       envVars,
       mergeRealStepOutputs,
+      recordCompletedRun,
       workflowName
     ]
   )
@@ -1302,32 +1588,45 @@ export function FlowCanvasApp(): ReactNode {
   const handleStartWorkflowRun = useCallback(
     async (
       formInputs: Record<string, unknown>,
-      options?: { readonly startFromNodeId?: string }
+      options?: {
+        readonly startFromNodeId?: string
+        readonly seedRuntimeValues?: Readonly<Record<string, unknown>>
+      }
     ) => {
       workflowAbortRef.current?.abort()
       const abortCtrl = new AbortController()
       workflowAbortRef.current = abortCtrl
 
-      lastFormInputsRef.current = formInputs
+      const snap = controller.getSnapshot()
+      const effectiveInputs =
+        Object.keys(formInputs).length > 0 ? formInputs : buildDefaultStartInputs(snap.nodes)
+      lastFormInputsRef.current = effectiveInputs
       resetCanvasRunVisuals()
       setStudioMode('orchestrate')
       setRightDrawer('run')
       setWorkflowRunTab('tracing')
 
-      const snap = controller.getSnapshot()
       const currentNodesMap = new Map(snap.nodes.map((n) => [n.id, n]))
       const serialized = controller.serialize()
-      const overriddenRuntimeValues = collectOverriddenRuntimeValues()
+      const overriddenRuntimeValues: Record<string, unknown> = options?.startFromNodeId
+        ? {
+            ...buildStartRuntimeDefaults(snap.nodes),
+            ...lastRealRuntimeValuesRef.current,
+            ...options.seedRuntimeValues,
+            ...collectOverriddenRuntimeValues()
+          }
+        : collectOverriddenRuntimeValues()
       const tempRunId = `run-${Date.now()}`
       const startedAt = new Date().toISOString()
       const completedNodeIds = new Set<string>()
+      const activePortsByNodeId = new Map<string, ReadonlySet<string>>()
 
       setWorkflowRun({
         id: tempRunId,
         mode: 'workflow',
         status: 'running',
         startedAt,
-        inputs: formInputs,
+        inputs: effectiveInputs,
         steps: []
       })
 
@@ -1336,7 +1635,7 @@ export function FlowCanvasApp(): ReactNode {
         workflowName,
         nodes: serializeNodesForBackend(serialized.nodes),
         edges: serialized.edges,
-        inputs: formInputs,
+        inputs: effectiveInputs,
         envVars,
         convVars,
         overriddenRuntimeValues,
@@ -1372,7 +1671,13 @@ export function FlowCanvasApp(): ReactNode {
               })
               for (const edge of snap.edges) {
                 if (edge.target === step.nodeId && completedNodeIds.has(edge.source)) {
-                  controller.updateEdge(edge.id, { status: 'running', animated: true })
+                  const sourcePorts = activePortsByNodeId.get(edge.source)
+                  const isChosen = !sourcePorts || sourcePorts.has(edge.sourcePort || 'out')
+                  if (isChosen) {
+                    controller.updateEdge(edge.id, { status: 'running', animated: true })
+                  } else {
+                    controller.updateEdge(edge.id, { status: 'skipped', animated: false })
+                  }
                 }
               }
               setWorkflowRun((prev) =>
@@ -1386,6 +1691,15 @@ export function FlowCanvasApp(): ReactNode {
             } else if (eventName === 'step_end') {
               // Why: FastAPI step_end event carries WorkflowRunStepResult payload.
               const step = mapBackendStep(data as BackendRunStepPayload, currentNodesMap)
+              const activePorts = extractStepActivePorts(step)
+              if (step.status === 'skipped') {
+                activePortsByNodeId.set(step.nodeId, new Set())
+              } else if (activePorts !== null) {
+                activePortsByNodeId.set(step.nodeId, new Set(activePorts))
+              } else if (step.status === 'success') {
+                activePortsByNodeId.set(step.nodeId, new Set(['out']))
+              }
+
               if (step.status === 'success') completedNodeIds.add(step.nodeId)
               controller.setNodeStatus(step.nodeId, step.status, {
                 statusText:
@@ -1396,13 +1710,33 @@ export function FlowCanvasApp(): ReactNode {
                       : 'Skipped',
                 durationMs: step.durationMs
               })
+
+              // Mark outgoing edges from non-chosen branch ports or skipped nodes immediately.
+              const nodeChosenPorts = activePortsByNodeId.get(step.nodeId)
+              if (nodeChosenPorts) {
+                for (const outEdge of snap.edges) {
+                  if (outEdge.source === step.nodeId) {
+                    if (!nodeChosenPorts.has(outEdge.sourcePort || 'out')) {
+                      controller.updateEdge(outEdge.id, { status: 'skipped', animated: false })
+                    }
+                  }
+                }
+              }
+
+              // Update incoming edges honoring the source node's activePorts (fixes fan-in Classifier/IF-ELSE).
               for (const edge of snap.edges) {
                 if (edge.target === step.nodeId) {
                   if (step.status === 'skipped') {
                     controller.updateEdge(edge.id, { status: 'skipped', animated: false })
                   } else if (completedNodeIds.has(edge.source) || edge.source === step.nodeId) {
+                    const sourcePorts = activePortsByNodeId.get(edge.source)
+                    const isChosen = !sourcePorts || sourcePorts.has(edge.sourcePort || 'out')
                     controller.updateEdge(edge.id, {
-                      status: step.status === 'error' ? 'error' : 'success',
+                      status: isChosen
+                        ? step.status === 'error'
+                          ? 'error'
+                          : 'success'
+                        : 'skipped',
                       animated: false
                     })
                   }
@@ -1439,11 +1773,11 @@ export function FlowCanvasApp(): ReactNode {
               // Why: FastAPI run_end event carries final WorkflowExecuteResponse payload.
               const payload = data as BackendRunPayload
               const finalRec = mapBackendRun(payload, currentNodesMap)
+              const persisted = payload.persisted === true || payload.origin === 'cloud'
+              const runOrigin: WorkflowRunOrigin = persisted ? 'cloud' : 'server'
               setWorkflowRun(finalRec)
               setWorkflowRunTab('result')
-              setSessionRuns((prev) =>
-                [finalRec, ...prev.filter((r) => r.id !== finalRec.id)].slice(0, 30)
-              )
+              recordCompletedRun(docId, finalRec, runOrigin)
               if (payload.runtimeValues && typeof payload.runtimeValues === 'object') {
                 for (const [k, v] of Object.entries(payload.runtimeValues)) {
                   lastRealRuntimeValuesRef.current[k] = v
@@ -1468,7 +1802,7 @@ export function FlowCanvasApp(): ReactNode {
             edges: snap.edges,
             envVars,
             convVars,
-            inputs: formInputs,
+            inputs: effectiveInputs,
             overriddenRuntimeValues,
             startFromNodeId: options?.startFromNodeId
           })
@@ -1493,7 +1827,7 @@ export function FlowCanvasApp(): ReactNode {
           })
           setWorkflowRun(fallback.run)
           setWorkflowRunTab('result')
-          setSessionRuns((prev) => [fallback.run, ...prev].slice(0, 30))
+          recordCompletedRun(docId, fallback.run, 'local')
         } else {
           const errMsg = err instanceof Error ? err.message : 'Workflow execution failed.'
           setWorkflowRun((prev) =>
@@ -1504,7 +1838,7 @@ export function FlowCanvasApp(): ReactNode {
                   mode: 'workflow',
                   status: 'error',
                   startedAt,
-                  inputs: formInputs,
+                  inputs: effectiveInputs,
                   error: errMsg,
                   steps: []
                 }
@@ -1523,6 +1857,7 @@ export function FlowCanvasApp(): ReactNode {
       docId,
       envVars,
       mergeRealStepOutputs,
+      recordCompletedRun,
       resetCanvasRunVisuals,
       workflowName
     ]
@@ -1573,7 +1908,9 @@ export function FlowCanvasApp(): ReactNode {
               }
             }
           ).catch(() => null)
-          const published = res?.version ?? localSnapshot
+          const published = res?.version
+            ? { ...res.version, graph: normalizeSerializedGraph(res.version.graph) }
+            : localSnapshot
           setVersions((prev) => [published, ...prev.filter((v) => v.id !== published.id)])
         } else {
           setVersions((prev) => [localSnapshot, ...prev])
@@ -1598,10 +1935,13 @@ export function FlowCanvasApp(): ReactNode {
       setConvVars(preset.convVars)
       const baseline = buildBaselineRuntimeValues(preset.envVars, preset.convVars)
       lastRealRuntimeValuesRef.current = { ...baseline }
+      lastFormInputsRef.current = {}
       setRuntimeValues(baseline)
       setOverriddenKeys(new Set())
       setWorkflowRun(null)
+      setCloudRuns([])
       setNodeLastRuns({})
+      setSingleStepInputHint(null)
       setVersions([
         {
           id: `ver-base-${preset.id}`,
@@ -1618,19 +1958,31 @@ export function FlowCanvasApp(): ReactNode {
       setPresetMenuOpen(false)
       setIsDirty(false)
       lastSavedSignatureRef.current = ''
+      if (user) {
+        void fetchCloudRuns(preset.id)
+      }
       broadcastStudioMeta({
         workflowName: preset.name,
         envVars: preset.envVars,
         convVars: preset.convVars
       })
+      const fitPadding: CanvasViewportPadding = {
+        top: 16,
+        left: 68,
+        bottom: varsOpen ? 48 : 64,
+        right: 24
+      }
       window.requestAnimationFrame(() => {
         const wrap = canvasWrapRef.current
         if (wrap && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
-          controller.fitView({ width: wrap.clientWidth, height: wrap.clientHeight })
+          controller.fitView(
+            { width: wrap.clientWidth, height: wrap.clientHeight },
+            { viewportPadding: fitPadding }
+          )
         }
       })
     },
-    [controller, broadcastStudioMeta]
+    [controller, broadcastStudioMeta, fetchCloudRuns, user, varsOpen]
   )
 
   const loadSavedWorkflow = useCallback(
@@ -1655,10 +2007,16 @@ export function FlowCanvasApp(): ReactNode {
       setConvVars(nextConv)
       const baseline = buildBaselineRuntimeValues(nextEnv, nextConv)
       lastRealRuntimeValuesRef.current = { ...baseline }
+      lastFormInputsRef.current = {}
       setRuntimeValues(baseline)
       setOverriddenKeys(new Set())
       if (Array.isArray(wf.versions) && wf.versions.length > 0) {
-        setVersions(wf.versions)
+        setVersions(
+          wf.versions.map((ver) => ({
+            ...ver,
+            graph: normalizeSerializedGraph(ver.graph)
+          }))
+        )
       } else {
         setVersions([
           {
@@ -1680,23 +2038,35 @@ export function FlowCanvasApp(): ReactNode {
             mapBackendRun(r as unknown as BackendRunPayload, loadedMap)
           )
         )
+      } else {
+        setCloudRuns([])
       }
       void fetchCloudRuns(wf.id)
       setWorkflowRun(null)
       setNodeLastRuns({})
+      setSingleStepInputHint(null)
       setRightDrawer('closed')
       setPresetMenuOpen(false)
       setIsDirty(false)
       lastSavedSignatureRef.current = ''
       broadcastStudioMeta({ workflowName: wf.name, envVars: nextEnv, convVars: nextConv })
+      const fitPadding: CanvasViewportPadding = {
+        top: 16,
+        left: 68,
+        bottom: varsOpen ? 48 : 64,
+        right: 24
+      }
       window.requestAnimationFrame(() => {
         const wrap = canvasWrapRef.current
         if (wrap && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
-          controller.fitView({ width: wrap.clientWidth, height: wrap.clientHeight })
+          controller.fitView(
+            { width: wrap.clientWidth, height: wrap.clientHeight },
+            { viewportPadding: fitPadding }
+          )
         }
       })
     },
-    [broadcastStudioMeta, controller, convVars, envVars, fetchCloudRuns]
+    [broadcastStudioMeta, controller, convVars, envVars, fetchCloudRuns, varsOpen]
   )
 
   const handleJumpToPeer = useCallback(
@@ -1705,17 +2075,26 @@ export function FlowCanvasApp(): ReactNode {
       const wrap = canvasWrapRef.current
       if (!wrap || wrap.clientWidth <= 0 || wrap.clientHeight <= 0) return
       if (target.nodeId) {
-        controller.focusNode(target.nodeId, { width: wrap.clientWidth, height: wrap.clientHeight })
+        controller.focusNode(target.nodeId, {
+          containerSize: { width: wrap.clientWidth, height: wrap.clientHeight },
+          viewportPadding: canvasViewportPadding
+        })
       } else if (target.cursor) {
         const zoom = controller.getSnapshot().viewport.zoom
+        const safeLeft = canvasViewportPadding.left ?? 0
+        const safeRight = canvasViewportPadding.right ?? 0
+        const safeTop = canvasViewportPadding.top ?? 0
+        const safeBottom = canvasViewportPadding.bottom ?? 0
+        const centerX = safeLeft + Math.max(80, wrap.clientWidth - safeLeft - safeRight) / 2
+        const centerY = safeTop + Math.max(80, wrap.clientHeight - safeTop - safeBottom) / 2
         controller.setViewport({
-          x: wrap.clientWidth / 2 - target.cursor.x * zoom,
-          y: wrap.clientHeight / 2 - target.cursor.y * zoom,
+          x: centerX - target.cursor.x * zoom,
+          y: centerY - target.cursor.y * zoom,
           zoom
         })
       }
     },
-    [controller]
+    [controller, canvasViewportPadding]
   )
 
   const dslJson = useMemo(() => {
@@ -1752,10 +2131,11 @@ export function FlowCanvasApp(): ReactNode {
           return 'Invalid DSL payload: malformed "convVars" list.'
         }
 
-        controller.deserialize(doc.graph)
+        controller.deserialize(normalizeSerializedGraph(doc.graph))
         workflowAbortRef.current?.abort()
         setWorkflowRun(null)
         setNodeLastRuns({})
+        setSingleStepInputHint(null)
         lastOpenedNodeIdRef.current = null
         setRightDrawer('closed')
 
@@ -1822,9 +2202,40 @@ export function FlowCanvasApp(): ReactNode {
   }, [controller, handleRunSingleNode, handleStartWorkflowRun, selectedNode])
 
   const isRunning = workflowRun?.status === 'running'
-  const hasRightDrawerContent =
-    rightDrawer !== 'closed' &&
-    (rightDrawer !== 'node' || (selectedNode !== null && selectedNode.variant !== 'note'))
+  const isCompactUtilityDrawer = rightDrawer === 'checklist' || rightDrawer === 'variables'
+
+  const statusToneClass =
+    saveState === 'saving'
+      ? 'animate-pulse bg-kumi-info'
+      : saveState === 'saved'
+        ? 'bg-kumi-success'
+        : isDirty || hasUnpublishedChanges
+          ? 'bg-kumi-warning'
+          : 'bg-kumi-success'
+
+  const statusShortLabel =
+    saveState === 'saving'
+      ? 'Saving…'
+      : saveState === 'saved'
+        ? 'Saved'
+        : isDirty || hasUnpublishedChanges
+          ? 'Draft'
+          : 'Synced'
+
+  const statusTooltip =
+    saveState === 'saving'
+      ? 'Autosaving workflow draft to Cloud…'
+      : saveState === 'saved'
+        ? 'Workflow draft saved to Cloud'
+        : isDirty
+          ? user
+            ? 'Unsaved edits in working draft (autosaves to Cloud)'
+            : 'Working draft modified locally · Sign in to sync to Cloud'
+          : hasUnpublishedChanges
+            ? 'Working draft has unpublished changes vs latest snapshot'
+            : user
+              ? 'Draft synced to Cloud and matches latest published snapshot'
+              : 'Matches baseline snapshot · Sign in to sync drafts to Cloud'
 
   const variableTriggerPill = (
     <button
@@ -1848,69 +2259,43 @@ export function FlowCanvasApp(): ReactNode {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-kumi-bg text-kumi-fg">
-      {/* Translucent Studio Top Bar */}
+      {/* Calm 3-Zone Studio Top Bar */}
       <header className="z-40 flex h-12 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface/92 px-3 backdrop-blur-md">
-        {/* Left: Back, Title, Autosave/Dirty Dot, Templates Switcher */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        {/* Left Zone: Back · Editable Title · Subtle Status Dot · Templates Ghost Pill */}
+        <div className="flex min-w-0 items-center gap-1.5">
           <TaskViewBackButton compact />
           <span className="h-4 w-px flex-shrink-0 bg-kumi-border" aria-hidden="true" />
 
           <input
             type="text"
             value={workflowName}
+            title={workflowName}
             aria-label="Workflow name"
             onChange={(e) => {
               const next = e.target.value
               setWorkflowName(next)
               broadcastStudioMeta({ workflowName: next })
             }}
-            className="w-36 truncate rounded-md px-1.5 py-0.5 text-[13px] font-semibold tracking-tight text-kumi-fg outline-none hover:bg-kumi-surface-hover focus:bg-kumi-surface-subtle focus:ring-1 focus:ring-kumi-ring sm:w-48"
+            className="min-w-[140px] max-w-[260px] truncate rounded-kumi-md px-1.5 py-0.5 text-[13px] font-semibold tracking-tight text-kumi-fg outline-none hover:bg-kumi-surface-hover focus:bg-kumi-surface-subtle focus:ring-1 focus:ring-kumi-ring sm:min-w-[210px]"
           />
 
-          {/* Live Autosave / Dirty / Unpublished Status Indicator */}
           <span
-            title={
-              saveState === 'saving'
-                ? 'Autosaving workflow draft to cloud…'
-                : isDirty
-                  ? 'Unsaved edits in working draft'
-                  : hasUnpublishedChanges
-                    ? 'Draft differs from latest published snapshot'
-                    : 'All changes saved and published'
-            }
-            className="hidden items-center gap-1.5 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10px] text-kumi-fg-muted xl:inline-flex"
+            title={statusTooltip}
+            className="hidden shrink-0 items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium text-kumi-fg-muted xl:inline-flex"
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                saveState === 'saving'
-                  ? 'animate-pulse bg-kumi-info'
-                  : isDirty || hasUnpublishedChanges
-                    ? 'bg-kumi-warning'
-                    : 'bg-kumi-success'
-              }`}
-            />
-            <span>
-              {saveState === 'saving'
-                ? 'Saving…'
-                : saveState === 'saved'
-                  ? 'Saved'
-                  : isDirty
-                    ? 'Unsaved'
-                    : hasUnpublishedChanges
-                      ? 'Unpublished'
-                      : 'Synced'}
-            </span>
+            <span className={`h-1.5 w-1.5 rounded-full ${statusToneClass}`} aria-hidden="true" />
+            <span>{statusShortLabel}</span>
           </span>
 
-          {/* Always-Accessible Templates & Saved Workflows Switcher */}
-          <div ref={presetMenuRef} className="relative">
+          {/* Templates Ghost Pill */}
+          <div ref={presetMenuRef} className="relative shrink-0">
             <button
               type="button"
               aria-expanded={presetMenuOpen}
               onClick={() => setPresetMenuOpen((prev) => !prev)}
-              className="inline-flex h-7 items-center gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+              className="inline-flex h-7 items-center gap-1 rounded-kumi-md px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
             >
-              <Layers size={12} aria-hidden="true" />
+              <Layers size={12.5} aria-hidden="true" />
               <span className="hidden sm:inline">Templates</span>
               <ChevronDown size={11} aria-hidden="true" />
             </button>
@@ -1963,7 +2348,7 @@ export function FlowCanvasApp(): ReactNode {
           </div>
         </div>
 
-        {/* Center: Orchestrate | Run Logs Mode Switcher */}
+        {/* Center Zone: Orchestrate | Run Logs Mode Switcher */}
         <div className="flex-shrink-0">
           <WorkflowSegmentedControl
             value={studioMode}
@@ -1983,87 +2368,46 @@ export function FlowCanvasApp(): ReactNode {
           />
         </div>
 
-        {/* Right: Collaborators, Split Test Run | Logs, ENV/CONV/Checklist/History, Publish Popover */}
-        <div className="flex items-center gap-1.5">
+        {/* Right Zone: Collaborators · [Variables | Checklist | History] · Outlined Test Run · Primary Publish · Account · Theme */}
+        <div className="flex flex-shrink-0 items-center gap-1.5">
           <OnlineUsersBar
             collaborators={collabSnapshot.collaborators}
             lastSyncedAt={collabSnapshot.lastSyncedAt}
+            roomMode={collabRoomMode}
             onJumpToPeer={handleJumpToPeer}
-            onOpenSecondTab={() => window.open(window.location.href, '_blank', 'noopener')}
+            onCopyShareLink={handleCopyShareLink}
+            onOpenSecondTab={handleOpenSecondTab}
+            onLeaveSharedRoom={collabRoomMode === 'shared' ? handleLeaveSharedRoom : undefined}
           />
 
-          {/* Split Test Run | Run Logs Trigger */}
-          <div className="inline-flex items-center overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface shadow-2xs">
-            <button
-              type="button"
-              aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'run'}
-              onClick={() => {
-                setStudioMode('orchestrate')
-                setRightDrawer((prev) => (prev === 'run' ? 'closed' : 'run'))
-              }}
-              className="inline-flex h-7 items-center gap-1.5 bg-kumi-accent px-2.5 text-[11.5px] font-semibold text-kumi-accent-fg transition-opacity hover:opacity-90"
-            >
-              <Play size={11} fill="currentColor" />
-              <span className="hidden sm:inline">{isRunning ? 'Running…' : 'Test Run'}</span>
-            </button>
-            <button
-              type="button"
-              title="Open Run Logs"
-              aria-label="Open Run Logs"
-              aria-pressed={studioMode === 'logs'}
-              onClick={() => setStudioMode((prev) => (prev === 'logs' ? 'orchestrate' : 'logs'))}
-              className={`inline-flex h-7 items-center gap-1 border-l border-kumi-border px-2 text-[11px] font-medium transition-colors ${
-                studioMode === 'logs'
-                  ? 'bg-kumi-ring/12 text-kumi-fg'
-                  : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-              }`}
-            >
-              <Clock size={12} />
-              {mergedRunLogs.length > 0 ? (
-                <span className="font-mono text-[10px]">{mergedRunLogs.length}</span>
-              ) : null}
-            </button>
-          </div>
-
-          {/* Context Drawer Group: ENV | CONV | Checklist | Version History */}
+          {/* Unified Utility Group: Variables | Checklist | History */}
           <div className="inline-flex items-center overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface">
             <button
               type="button"
-              title="Environment variables"
-              aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'env'}
+              title="Environment & conversation variables"
+              aria-label="Variables"
+              aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'variables'}
               onClick={() => {
                 setStudioMode('orchestrate')
-                setRightDrawer((prev) => (prev === 'env' ? 'closed' : 'env'))
+                setRightDrawer((prev) => (prev === 'variables' ? 'closed' : 'variables'))
               }}
-              className={`inline-flex h-7 items-center gap-1 px-2 text-[11px] font-medium transition-colors ${
-                rightDrawer === 'env' && studioMode === 'orchestrate'
+              className={`inline-flex h-7 items-center gap-1.5 px-2 text-[11px] font-medium transition-colors ${
+                rightDrawer === 'variables' && studioMode === 'orchestrate'
                   ? 'bg-kumi-ring/12 text-kumi-fg'
                   : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
               }`}
             >
-              <KeyRound size={12} />
-              <span className="hidden lg:inline">ENV</span>
+              <KeyRound size={12} aria-hidden="true" />
+              <span className="hidden lg:inline">Variables</span>
             </button>
             <button
               type="button"
-              title="Conversation variables"
-              aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'conv'}
-              onClick={() => {
-                setStudioMode('orchestrate')
-                setRightDrawer((prev) => (prev === 'conv' ? 'closed' : 'conv'))
-              }}
-              className={`inline-flex h-7 items-center gap-1 border-l border-kumi-border px-2 text-[11px] font-medium transition-colors ${
-                rightDrawer === 'conv' && studioMode === 'orchestrate'
-                  ? 'bg-kumi-ring/12 text-kumi-fg'
-                  : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-              }`}
-            >
-              <MessageSquare size={12} />
-              <span className="hidden lg:inline">CONV</span>
-            </button>
-            <button
-              type="button"
-              title="Pre-flight checklist"
+              title={
+                validationIssues.length === 0
+                  ? 'Checklist · All checks passed'
+                  : `Checklist · ${validationIssues.length} issue${validationIssues.length === 1 ? '' : 's'}`
+              }
+              aria-label="Pre-flight checklist"
               aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'checklist'}
               onClick={() => {
                 setStudioMode('orchestrate')
@@ -2080,11 +2424,10 @@ export function FlowCanvasApp(): ReactNode {
               }`}
             >
               {validationIssues.length === 0 ? (
-                <CheckCircle2 size={12.5} className="text-kumi-success" />
+                <CheckCircle2 size={12.5} className="text-kumi-success" aria-hidden="true" />
               ) : (
-                <AlertTriangle size={12.5} />
+                <AlertTriangle size={12.5} aria-hidden="true" />
               )}
-              <span className="hidden lg:inline">Checklist</span>
               {validationIssues.length > 0 ? (
                 <span className="rounded-full bg-current/15 px-1.5 font-mono text-[10px] font-semibold">
                   {validationIssues.length}
@@ -2100,20 +2443,44 @@ export function FlowCanvasApp(): ReactNode {
                 setStudioMode('orchestrate')
                 setRightDrawer((prev) => (prev === 'versions' ? 'closed' : 'versions'))
               }}
-              className={`inline-flex h-7 items-center gap-1 border-l border-kumi-border px-2 text-[11px] font-medium transition-colors ${
+              className={`inline-flex h-7 items-center justify-center border-l border-kumi-border px-2 text-[11px] font-medium transition-colors ${
                 rightDrawer === 'versions' && studioMode === 'orchestrate'
                   ? 'bg-kumi-ring/12 text-kumi-fg'
                   : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
               }`}
             >
-              <History size={12} />
+              <History size={12.5} aria-hidden="true" />
             </button>
           </div>
 
-          {/* Publish Popover */}
+          {/* Secondary CTA: Crisp Outlined Test Run */}
+          <button
+            type="button"
+            aria-pressed={studioMode === 'orchestrate' && rightDrawer === 'run'}
+            onClick={() => {
+              setStudioMode('orchestrate')
+              setRightDrawer((prev) => (prev === 'run' ? 'closed' : 'run'))
+            }}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2.5 text-[11.5px] font-medium transition-colors ${
+              studioMode === 'orchestrate' && rightDrawer === 'run'
+                ? 'border-kumi-ring/60 bg-kumi-ring/10 text-kumi-fg'
+                : 'border-kumi-border-strong bg-kumi-surface text-kumi-fg hover:bg-kumi-surface-hover'
+            }`}
+          >
+            <Play
+              size={10.5}
+              fill="currentColor"
+              className={isRunning ? 'animate-pulse text-kumi-info' : 'text-kumi-ring'}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">{isRunning ? 'Running…' : 'Test Run'}</span>
+          </button>
+
+          {/* Single Primary CTA: Publish Popover */}
           <PublishPopover
             versions={versions}
             hasUnpublishedChanges={hasUnpublishedChanges}
+            isDirty={isDirty}
             errorIssueCount={errorIssueCount}
             isPublishing={isPublishing}
             saveState={saveState}
@@ -2135,7 +2502,7 @@ export function FlowCanvasApp(): ReactNode {
 
           <span className="h-4 w-px bg-kumi-border" aria-hidden="true" />
           <AccountStatusButton compact />
-          <QuickThemeControls />
+          <QuickThemeControls showAppearanceLink={false} />
         </div>
       </header>
 
@@ -2153,7 +2520,11 @@ export function FlowCanvasApp(): ReactNode {
               runRecord.inputs && typeof runRecord.inputs === 'object'
                 ? { ...runRecord.inputs }
                 : lastFormInputsRef.current
-            void handleStartWorkflowRun(inputs, { startFromNodeId: step.nodeId })
+            const seedRuntimeValues = extractRunStepRuntimeValues(runRecord)
+            void handleStartWorkflowRun(inputs, {
+              startFromNodeId: step.nodeId,
+              seedRuntimeValues
+            })
           }}
           onFocusNodeInCanvas={(nodeId) => focusAndFlashNode(nodeId, true)}
           onRunNow={() => {
@@ -2174,6 +2545,7 @@ export function FlowCanvasApp(): ReactNode {
               portLabels={false}
               nodeIconStyle="solid"
               enableNotes
+              viewportPadding={canvasViewportPadding}
               collaborators={collabSnapshot.collaborators}
               onCursorMove={(pt) => collabRef.current?.setCursor(pt)}
               highlightedNodeIds={highlightedNodeIds}
@@ -2189,7 +2561,9 @@ export function FlowCanvasApp(): ReactNode {
                 setRightDrawer('node')
                 if (switchedNode) {
                   setNodeDrawerTab('settings')
+                  setSingleStepInputHint(null)
                 }
+                ensureNodeVisibleWithDrawer(node)
               }}
               onNodeDoubleClick={(node) => {
                 if (node.variant === 'note') return
@@ -2197,6 +2571,8 @@ export function FlowCanvasApp(): ReactNode {
                 lastOpenedNodeIdRef.current = node.id
                 setRightDrawer('node')
                 setNodeDrawerTab('settings')
+                setSingleStepInputHint(null)
+                ensureNodeVisibleWithDrawer(node)
               }}
               onPaneClick={() => {
                 setPresetMenuOpen(false)
@@ -2204,9 +2580,13 @@ export function FlowCanvasApp(): ReactNode {
               }}
             />
 
-            {/* Floating Layered Right Drawer Overlay (Does NOT shrink <Canvas> width) */}
+            {/* Floating Layered Right Drawer Overlay (Full-height for Node/Run/Versions; compact auto-height for Checklist/Variables) */}
             {hasRightDrawerContent ? (
-              <div className="pointer-events-auto absolute inset-y-3 end-3 z-30 flex w-[416px] max-w-[calc(100%-24px)] flex-col">
+              <div
+                className={`pointer-events-auto absolute end-3 z-30 flex w-[416px] max-w-[calc(100%-24px)] flex-col ${
+                  isCompactUtilityDrawer ? 'top-3 max-h-[calc(100%-24px)]' : 'inset-y-3'
+                }`}
+              >
                 {rightDrawer === 'node' && selectedNode && selectedNode.variant !== 'note' ? (
                   <NodeConfigPanel
                     key={selectedNode.id}
@@ -2220,6 +2600,7 @@ export function FlowCanvasApp(): ReactNode {
                     onSingleStepRunTabChange={setSingleStepRunTab}
                     lastRun={nodeLastRuns[selectedNode.id] ?? null}
                     singleStepInputFields={singleStepInputFields}
+                    singleStepInputHint={singleStepInputHint}
                     headerMenuItems={selectedNodeHeaderMenuItems}
                     onUpdateTitle={(title) => controller.updateNode(selectedNode.id, { title })}
                     onUpdateDescription={(description) =>
@@ -2255,12 +2636,14 @@ export function FlowCanvasApp(): ReactNode {
                     run={workflowRun}
                     activeTab={workflowRunTab}
                     onActiveTabChange={setWorkflowRunTab}
-                    history={sessionRuns}
+                    history={activeWorkflowRunHistory}
                     onSelectHistoryRun={(record) => {
                       setWorkflowRun(record)
                       setWorkflowRunTab('result')
                     }}
-                    onClearHistory={() => setSessionRuns([])}
+                    onClearHistory={() =>
+                      setSessionRuns((prev) => prev.filter((entry) => entry.workflowId !== docId))
+                    }
                     onRun={(inputs) => {
                       void handleStartWorkflowRun(inputs)
                     }}
@@ -2271,38 +2654,36 @@ export function FlowCanvasApp(): ReactNode {
                     }}
                     onFocusNode={(id) => focusAndFlashNode(id, true)}
                     onRerunFromStep={(step) => {
-                      void handleStartWorkflowRun(lastFormInputsRef.current, {
-                        startFromNodeId: step.nodeId
+                      const runInputs =
+                        workflowRun?.inputs && typeof workflowRun.inputs === 'object'
+                          ? { ...workflowRun.inputs }
+                          : lastFormInputsRef.current
+                      const seedRuntimeValues = workflowRun
+                        ? extractRunStepRuntimeValues(workflowRun)
+                        : undefined
+                      void handleStartWorkflowRun(runInputs, {
+                        startFromNodeId: step.nodeId,
+                        seedRuntimeValues
                       })
                     }}
                     renderPayload={renderJsonPayload}
-                    renderTrace={(runRecord) => (
-                      <TraceViewer
-                        spans={workflowRunToTraceSpans(runRecord)}
-                        showMinimap={false}
-                        toolbar
-                        defaultTreeWidth={165}
-                        onSelectedSpanIdChange={(spanId) => {
-                          const hit = runRecord.steps.find((s) => s.id === spanId)
-                          if (hit) focusAndFlashNode(hit.nodeId, false)
-                        }}
-                        className="h-80 rounded-kumi-md border border-kumi-border"
-                      />
-                    )}
                     headerExtra={
-                      <button
-                        type="button"
-                        aria-label="Close test run"
-                        onClick={() => setRightDrawer('closed')}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                      >
-                        <X size={13} />
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {activeRunOrigin ? <OriginBadge source={activeRunOrigin} /> : null}
+                        <button
+                          type="button"
+                          aria-label="Close test run"
+                          onClick={() => setRightDrawer('closed')}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
                     }
                     className="h-full w-full"
                   />
                 ) : rightDrawer === 'checklist' ? (
-                  <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface shadow-lg">
+                  <div className="flex h-auto max-h-full min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface shadow-lg">
                     <WorkflowChecklist
                       issues={validationIssues}
                       onSelectIssue={(issue) => {
@@ -2318,50 +2699,66 @@ export function FlowCanvasApp(): ReactNode {
                           <X size={13} />
                         </button>
                       }
-                      className="h-full border-0"
+                      className="h-auto max-h-full border-0"
                     />
                   </div>
-                ) : rightDrawer === 'env' ? (
-                  <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface shadow-lg">
+                ) : rightDrawer === 'variables' ? (
+                  <div className="flex h-auto max-h-full min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface shadow-lg">
+                    <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border bg-kumi-surface-subtle/60 px-3 py-2">
+                      <WorkflowSegmentedControl
+                        value={varsDrawerTab}
+                        size="sm"
+                        ariaLabel="Variable scope"
+                        options={[
+                          { value: 'env', label: `Environment (${envVars.length})` },
+                          { value: 'conversation', label: `Conversation (${convVars.length})` }
+                        ]}
+                        onValueChange={(next) => {
+                          if (next === 'env' || next === 'conversation') setVarsDrawerTab(next)
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Close variables"
+                        onClick={() => setRightDrawer('closed')}
+                        className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
                     <WorkflowEnvPanel
-                      key="env"
-                      scope="env"
-                      variables={envVars}
+                      scope={varsDrawerTab}
+                      variables={varsDrawerTab === 'env' ? envVars : convVars}
                       onVariablesChange={(next) => {
-                        setEnvVars(next)
-                        broadcastStudioMeta({ envVars: next })
+                        if (varsDrawerTab === 'env') {
+                          setEnvVars(next)
+                          broadcastStudioMeta({ envVars: next })
+                        } else {
+                          setConvVars(next)
+                          broadcastStudioMeta({ convVars: next })
+                        }
                       }}
-                      onClose={() => setRightDrawer('closed')}
-                      className="h-full border-0"
-                    />
-                  </div>
-                ) : rightDrawer === 'conv' ? (
-                  <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface shadow-lg">
-                    <WorkflowEnvPanel
-                      key="conv"
-                      scope="conversation"
-                      variables={convVars}
-                      onVariablesChange={(next) => {
-                        setConvVars(next)
-                        broadcastStudioMeta({ convVars: next })
-                      }}
-                      onClose={() => setRightDrawer('closed')}
-                      className="h-full border-0"
+                      className="h-auto min-h-0 flex-1 border-0"
                     />
                   </div>
                 ) : rightDrawer === 'versions' ? (
                   <VersionHistoryDrawer
                     versions={versions}
                     currentGraph={currentSerializedGraph}
+                    envVars={envVars}
+                    convVars={convVars}
                     errorIssueCount={errorIssueCount}
                     isPublishing={isPublishing}
+                    isSignedIn={Boolean(user)}
+                    isDirty={isDirty}
                     onOpenChecklist={() => setRightDrawer('checklist')}
                     onPublish={handlePublishVersion}
                     onRestore={(ver) => {
                       workflowAbortRef.current?.abort()
-                      controller.deserialize(ver.graph)
+                      controller.deserialize(normalizeSerializedGraph(ver.graph))
                       setWorkflowRun(null)
                       setNodeLastRuns({})
+                      setSingleStepInputHint(null)
                       setEnvVars(ver.envVars)
                       setConvVars(ver.convVars)
                       broadcastStudioMeta({ envVars: ver.envVars, convVars: ver.convVars })

@@ -43,7 +43,7 @@ function RouteSuspenseFallback(): ReactNode {
 }
 
 export const ideSearchSchema = z.object({
-  section: z.enum(['explorer', 'search', 'architecture']).optional().catch(undefined)
+  section: z.enum(['explorer', 'search', 'run']).optional().catch(undefined)
 })
 
 export const workStudioSearchSchema = z.object({

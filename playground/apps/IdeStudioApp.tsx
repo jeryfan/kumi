@@ -2,13 +2,20 @@
 import {
   CodeEditor,
   highlightCodeToHtml,
-  normalizeCodeLanguage,
   type CodeEditorDiagnostic,
-  type CodeLanguage
+  type CodeEditorHandle
 } from '@jeryfan/kumi/code-editor'
-import type { LogEntry, LogLevel } from '@jeryfan/kumi/log-viewer'
+import type { LogEntry } from '@jeryfan/kumi/log-viewer'
 import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
-import { createPanelController, PanelGroup, type PanelNode } from '@jeryfan/kumi/panel-group'
+import { MermaidViewer } from '@jeryfan/kumi/mermaid'
+import {
+  createPanelController,
+  createPanelRegistry,
+  PanelGroup,
+  type PanelItem,
+  type PanelLeafNode,
+  type PanelNode
+} from '@jeryfan/kumi/panel-group'
 import {
   TreeView,
   type TreeContextMenuItem,
@@ -28,6 +35,7 @@ import {
   AlertCircle,
   Check,
   ChevronsDownUp,
+  ChevronsUpDown,
   Cloud,
   Columns2,
   Copy,
@@ -78,105 +86,44 @@ import { useStudioSettings } from '../studioSettings.js'
 import { QuickThemeControls, TaskViewBackButton } from '../WorkspaceChrome.js'
 import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import { downloadWorkspaceResource, renderWorkspaceFileIcon } from '../workspaceFiles.js'
+import {
+  buildLivePreviewSrcDoc,
+  buildTsSandboxRunnerSrcDoc,
+  formatWorkspaceCode,
+  isPreviewRelevantFile,
+  searchFilesLocally,
+  toDiagnosticSeverity,
+  toLogLevel,
+  validateJsonDiagnostics
+} from './ide/previewBundler.js'
+import {
+  createStarterBeaconCodeFiles,
+  createTemplateContent,
+  deriveFolderFromPath,
+  deriveNameFromPath,
+  detectLanguageFromName,
+  getFileExtension,
+  normalizeStoredCodeFile,
+  resolveEditorLanguage,
+  RUNNABLE_EXTENSIONS,
+  TEXT_EXTENSIONS
+} from './ide/starterFiles.js'
+import type {
+  BackendCodeRunResponse,
+  BackendSearchHit,
+  BootstrapCodeResponse,
+  CodeWorkspaceFile,
+  ExplorerNodeMeta,
+  IdePanelMap,
+  IdePaneParams,
+  IdeRailSection,
+  PendingDeleteTarget,
+  PendingJumpTarget,
+  PreviewTargetMode,
+  SandboxRunRequest,
+  StoredCodeFileDoc
+} from './ide/types.js'
 import { IdeConsoleDrawer, type IdeConsoleRunStatus } from './IdeConsoleDrawer.js'
-
-type IdeRailSection = 'explorer' | 'search' | 'run'
-type PreviewTargetMode = 'app' | 'active-html' | 'active-mmd' | 'active-csv'
-
-interface CodeWorkspaceFile {
-  readonly id: string
-  readonly path: string
-  readonly name: string
-  readonly folder: string
-  readonly language: string
-  readonly content: string
-  readonly isEntry: boolean
-  readonly updatedAt: string
-  readonly binaryResource?: ViewerResource
-}
-
-interface StoredCodeFileDoc {
-  readonly id: string
-  readonly ownerId?: string
-  readonly path?: string
-  readonly name?: string
-  readonly folder?: string
-  readonly language?: string
-  readonly content?: string
-  readonly isEntry?: boolean
-  readonly updatedAt?: string
-}
-
-interface BootstrapCodeResponse {
-  readonly bootstrapped: boolean
-  readonly files: readonly StoredCodeFileDoc[]
-}
-
-interface BackendSearchHit {
-  readonly fileId: string
-  readonly path: string
-  readonly line: number
-  readonly col: number
-  readonly matchLength: number
-  readonly preview: string
-}
-
-interface BackendRunDiagnostic {
-  readonly line?: number
-  readonly col?: number
-  readonly severity?: string
-  readonly message?: string
-}
-
-interface BackendRunLog {
-  readonly id?: string
-  readonly timestamp?: string
-  readonly level?: string
-  readonly source?: string
-  readonly message?: string
-}
-
-interface BackendCodeRunResponse {
-  readonly command: string
-  readonly language: string
-  readonly filePath: string
-  readonly status: 'passed' | 'failed'
-  readonly exitCode: number
-  readonly durationMs: number
-  readonly logs: readonly BackendRunLog[]
-  readonly diagnostics: readonly BackendRunDiagnostic[]
-}
-
-interface IdePaneParams {
-  readonly kind: 'file' | 'preview' | 'extracted'
-  readonly fileId?: string
-  readonly extractedResource?: ViewerResource
-}
-
-interface IdePanelMap {
-  editor: IdePaneParams
-}
-
-interface ExplorerNodeMeta {
-  readonly kind: 'folder' | 'file'
-  readonly folderPath: string
-  readonly fileId?: string
-}
-
-interface PendingJumpTarget {
-  readonly fileId: string
-  readonly line: number
-  readonly col: number
-  readonly length: number
-  readonly nonce: number
-}
-
-interface SandboxRunRequest {
-  readonly token: string
-  readonly fileId: string
-  readonly filePath: string
-  readonly srcDoc: string
-}
 
 const EXPLORER_TREE_LABELS = {
   treeLabel: 'Beacon workspace files',
@@ -184,884 +131,20 @@ const EXPLORER_TREE_LABELS = {
   createPlaceholder: 'filename.ts…'
 } as const
 
-const TEXT_EXTENSIONS = new Set([
-  'ts',
-  'tsx',
-  'mts',
-  'js',
-  'jsx',
-  'mjs',
-  'json',
-  'html',
-  'htm',
-  'css',
-  'scss',
-  'py',
-  'md',
-  'markdown',
-  'mmd',
-  'mermaid',
-  'csv',
-  'sql',
-  'yaml',
-  'yml',
-  'sh',
-  'bash',
-  'txt',
-  'xml',
-  'svg'
-])
-
-const RUNNABLE_EXTENSIONS = new Set([
-  'py',
-  'ts',
-  'tsx',
-  'js',
-  'jsx',
-  'json',
-  'csv',
-  'md',
-  'html',
-  'css'
-])
-
-function createStarterBeaconCodeFiles(): readonly CodeWorkspaceFile[] {
-  const nowIso = '2026-12-24T08:00:00Z'
-  return [
-    {
-      id: 'beacon-index-html',
-      path: 'index.html',
-      name: 'index.html',
-      folder: '',
-      language: 'html',
-      isEntry: true,
-      content: `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Beacon — Usage Pricing Calculator</title>
-    <link rel="stylesheet" href="styles/app.css" />
-  </head>
-  <body>
-    <main class="calc-shell">
-      <header class="calc-header">
-        <span class="badge">Beacon Billing</span>
-        <h1>Metered API Pricing Estimator</h1>
-        <p>Model monthly invoice totals across Starter, Growth, and Enterprise volume tiers.</p>
-      </header>
-      <section class="calc-card">
-        <label class="field">
-          <span>Monthly API Events</span>
-          <input id="events-input" type="number" value="420000" min="0" step="10000" />
-        </label>
-        <label class="field">
-          <span>Active Team Seats</span>
-          <input id="seats-input" type="number" value="12" min="1" step="1" />
-        </label>
-        <div class="summary" id="summary-output">Calculating estimate...</div>
-      </section>
-    </main>
-    <script type="module" src="src/pricing.ts"></script>
-  </body>
-</html>
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-pricing-ts',
-      path: 'src/pricing.ts',
-      name: 'pricing.ts',
-      folder: 'src',
-      language: 'ts',
-      isEntry: false,
-      content: `import { formatCompactNumber, formatUsd } from './formatter'
-
-export interface PricingTier {
-  readonly name: 'Starter' | 'Growth' | 'Enterprise'
-  readonly includedEvents: number
-  readonly baseMonthlyUsd: number
-  readonly overagePer10kUsd: number
-  readonly seatPriceUsd: number
+function renderPaneIcon(params?: Partial<IdePaneParams>): ReactNode {
+  if (params?.kind === 'preview') {
+    return <Globe size={13} className="text-kumi-ring" />
+  }
+  return renderWorkspaceFileIcon(params?.extension ?? '', false, 13)
 }
 
-export const BEACON_TIERS: readonly PricingTier[] = [
-  { name: 'Starter', includedEvents: 100_000, baseMonthlyUsd: 49, overagePer10kUsd: 4.5, seatPriceUsd: 12 },
-  { name: 'Growth', includedEvents: 500_000, baseMonthlyUsd: 249, overagePer10kUsd: 3.2, seatPriceUsd: 18 },
-  { name: 'Enterprise', includedEvents: 2_500_000, baseMonthlyUsd: 1190, overagePer10kUsd: 1.9, seatPriceUsd: 24 },
-]
-
-export interface InvoiceBreakdown {
-  readonly tier: PricingTier['name']
-  readonly baseUsd: number
-  readonly seatUsd: number
-  readonly overageUsd: number
-  readonly totalUsd: number
-}
-
-export function estimateMonthlyInvoice(events: number, seats: number): InvoiceBreakdown {
-  const safeEvents = Math.max(0, Math.floor(events))
-  const safeSeats = Math.max(1, Math.floor(seats))
-  const candidates = BEACON_TIERS.map((tier) => {
-    const billableOverage = Math.max(0, safeEvents - tier.includedEvents)
-    const overageUnits = Math.ceil(billableOverage / 10_000)
-    const overageUsd = Number((overageUnits * tier.overagePer10kUsd).toFixed(2))
-    const seatUsd = safeSeats * tier.seatPriceUsd
-    const totalUsd = Number((tier.baseMonthlyUsd + seatUsd + overageUsd).toFixed(2))
-    return { tier: tier.name, baseUsd: tier.baseMonthlyUsd, seatUsd, overageUsd, totalUsd }
+function createIdePanelRegistry() {
+  return createPanelRegistry<IdePanelMap>().register('editor', {
+    title: (params) => (params.kind === 'preview' ? 'Live Preview' : (params.fileId ?? 'Editor')),
+    icon: (params) => renderPaneIcon(params),
+    closable: true,
+    render: () => null
   })
-  return candidates.reduce((best, cur) => (cur.totalUsd < best.totalUsd ? cur : best))
-}
-
-export function renderSummaryText(events: number, seats: number): string {
-  const quote = estimateMonthlyInvoice(events, seats)
-  return \`Recommended \${quote.tier}: \${formatUsd(quote.totalUsd)}/mo for \${formatCompactNumber(events)} events & \${seats} seats\`
-}
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-formatter-ts',
-      path: 'src/formatter.ts',
-      name: 'formatter.ts',
-      folder: 'src',
-      language: 'ts',
-      isEntry: false,
-      content: `export function formatUsd(amount: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
-
-export function formatCompactNumber(value: number): string {
-  return new Intl.NumberFormat('en-US', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(value)
-}
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-styles-css',
-      path: 'styles/app.css',
-      name: 'app.css',
-      folder: 'styles',
-      language: 'css',
-      isEntry: false,
-      content: `:root {
-  color-scheme: light dark;
-  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-}
-
-body {
-  margin: 0;
-  padding: 2rem;
-  background: #f8fafc;
-  color: #0f172a;
-}
-
-.calc-shell {
-  max-width: 640px;
-  margin: 0 auto;
-  display: grid;
-  gap: 1.25rem;
-}
-
-.badge {
-  display: inline-block;
-  padding: 0.25rem 0.6rem;
-  border-radius: 999px;
-  background: #e0e7ff;
-  color: #3730a3;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.calc-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 1.25rem;
-  display: grid;
-  gap: 1rem;
-}
-
-.field {
-  display: grid;
-  gap: 0.35rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.field input {
-  padding: 0.55rem 0.75rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  font-size: 0.95rem;
-}
-
-.summary {
-  padding: 0.85rem 1rem;
-  border-radius: 8px;
-  background: #f1f5f9;
-  font-weight: 600;
-}
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-forecast-py',
-      path: 'scripts/revenue_forecast.py',
-      name: 'revenue_forecast.py',
-      folder: 'scripts',
-      language: 'python',
-      isEntry: true,
-      content: `import json
-import statistics
-
-monthly_mrr = [
-    {"month": "2026-07", "mrr": 42000, "active_orgs": 118},
-    {"month": "2026-08", "mrr": 46800, "active_orgs": 131},
-    {"month": "2026-09", "mrr": 51900, "active_orgs": 144},
-    {"month": "2026-10", "mrr": 58500, "active_orgs": 159},
-]
-
-growth_rates = [
-    (monthly_mrr[i]["mrr"] - monthly_mrr[i - 1]["mrr"]) / monthly_mrr[i - 1]["mrr"]
-    for i in range(1, len(monthly_mrr))
-]
-avg_growth = statistics.mean(growth_rates)
-projected_next = round(monthly_mrr[-1]["mrr"] * (1 + avg_growth), 2)
-arpu = round(monthly_mrr[-1]["mrr"] / monthly_mrr[-1]["active_orgs"], 2)
-
-report = {
-    "latestMonth": monthly_mrr[-1]["month"],
-    "latestMrrUsd": monthly_mrr[-1]["mrr"],
-    "avgMonthlyGrowthPct": round(avg_growth * 100, 2),
-    "projectedNextMonthMrrUsd": projected_next,
-    "latestArpuUsd": arpu,
-}
-print(json.dumps(report, indent=2))
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-arch-md',
-      path: 'docs/architecture.md',
-      name: 'architecture.md',
-      folder: 'docs',
-      language: 'markdown',
-      isEntry: false,
-      content: `# Beacon Metering Architecture
-
-Beacon ingests high-volume API usage events from customer gateways, rolls them up into hourly/daily usage buckets, and reconciles Stripe invoices at cycle close.
-
-## Ingestion Pipeline
-
-1. **Edge Collector**: Validates API key scopes (\`ingest-only\` vs \`read-only\`) and rejects malformed payloads.
-2. **Deduplication Window**: Uses \`idempotency_key\` over a 24-hour sliding window so retries never double-bill.
-3. **Rollup Aggregator**: Compacts raw events into UTC daily aggregates and publishes alert threshold events.
-4. **Billing Sync**: Converts metered overages + active seats into Stripe invoice line items.
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-checkout-mmd',
-      path: 'docs/checkout-flow.mmd',
-      name: 'checkout-flow.mmd',
-      folder: 'docs',
-      language: 'mermaid',
-      isEntry: false,
-      content: `sequenceDiagram
-    participant Client as Customer API
-    participant Ingest as Beacon Ingest
-    participant Rollup as Usage Rollup
-    participant Stripe as Stripe Billing
-
-    Client->>Ingest: POST /v1/events (idempotency_key)
-    Ingest-->>Client: 202 Accepted
-    Ingest->>Rollup: Enqueue validated usage batch
-    Rollup->>Rollup: Deduplicate & compute UTC rollup
-    Rollup->>Stripe: Sync metered invoice items
-    Stripe-->>Rollup: webhook invoice.finalized
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-plans-json',
-      path: 'data/plan-tiers.json',
-      name: 'plan-tiers.json',
-      folder: 'data',
-      language: 'json',
-      isEntry: false,
-      content: `{
-  "currency": "USD",
-  "billingInterval": "monthly",
-  "tiers": [
-    { "id": "starter", "name": "Starter", "includedEvents": 100000, "baseUsd": 49, "overagePer10kUsd": 4.5 },
-    { "id": "growth", "name": "Growth", "includedEvents": 500000, "baseUsd": 249, "overagePer10kUsd": 3.2 },
-    { "id": "enterprise", "name": "Enterprise", "includedEvents": 2500000, "baseUsd": 1190, "overagePer10kUsd": 1.9 }
-  ]
-}
-`,
-      updatedAt: nowIso
-    },
-    {
-      id: 'beacon-usage-csv',
-      path: 'data/usage-sample.csv',
-      name: 'usage-sample.csv',
-      folder: 'data',
-      language: 'csv',
-      isEntry: false,
-      content: `org_id,plan,events_30d,seats,overage_usd
-org_northwind,growth,640000,14,44.80
-org_solstice,enterprise,3120000,32,117.80
-org_veridian,starter,125000,6,13.50
-org_meridian,growth,488000,11,0.00
-`,
-      updatedAt: nowIso
-    }
-  ]
-}
-
-function getFileExtension(nameOrPath: string): string {
-  const base = nameOrPath.split('/').pop() ?? nameOrPath
-  const dot = base.lastIndexOf('.')
-  return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
-}
-
-function deriveFolderFromPath(path: string): string {
-  const clean = path.replace(/^\/+|\/+$/g, '')
-  const slash = clean.lastIndexOf('/')
-  return slash >= 0 ? clean.slice(0, slash) : ''
-}
-
-function deriveNameFromPath(path: string): string {
-  const clean = path.replace(/^\/+|\/+$/g, '')
-  const slash = clean.lastIndexOf('/')
-  return slash >= 0 ? clean.slice(slash + 1) : clean
-}
-
-function detectLanguageFromName(name: string, explicit?: string): string {
-  if (explicit && explicit.trim().length > 0) return explicit.trim().toLowerCase()
-  const ext = getFileExtension(name)
-  switch (ext) {
-    case 'ts':
-    case 'mts':
-      return 'ts'
-    case 'tsx':
-      return 'tsx'
-    case 'js':
-    case 'mjs':
-      return 'js'
-    case 'jsx':
-      return 'jsx'
-    case 'py':
-      return 'python'
-    case 'md':
-    case 'markdown':
-      return 'markdown'
-    case 'mmd':
-    case 'mermaid':
-      return 'mermaid'
-    case 'json':
-      return 'json'
-    case 'html':
-    case 'htm':
-      return 'html'
-    case 'css':
-    case 'scss':
-      return 'css'
-    case 'csv':
-      return 'csv'
-    case 'sql':
-      return 'sql'
-    case 'yaml':
-    case 'yml':
-      return 'yaml'
-    case 'sh':
-    case 'bash':
-      return 'bash'
-    default:
-      return ext || 'plain'
-  }
-}
-
-function resolveEditorLanguage(language: string, name: string): CodeLanguage {
-  const ext = getFileExtension(name)
-  if (ext === 'mmd' || ext === 'mermaid' || ext === 'csv') return 'plain'
-  return normalizeCodeLanguage(language || ext || 'plain')
-}
-
-function normalizeStoredCodeFile(raw: StoredCodeFileDoc): CodeWorkspaceFile | null {
-  if (!raw.id || typeof raw.id !== 'string') return null
-  const rawPath = (raw.path ?? raw.name ?? raw.id).replace(/^\/+/, '')
-  const name = raw.name?.trim() || deriveNameFromPath(rawPath) || raw.id
-  const folder =
-    typeof raw.folder === 'string'
-      ? raw.folder.replace(/^\/+|\/+$/g, '')
-      : deriveFolderFromPath(rawPath)
-  const path = folder ? `${folder}/${name}` : name
-  return {
-    id: raw.id,
-    path,
-    name,
-    folder,
-    language: detectLanguageFromName(name, raw.language),
-    content: typeof raw.content === 'string' ? raw.content : '',
-    isEntry: Boolean(raw.isEntry),
-    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString()
-  }
-}
-
-function createTemplateContent(fileName: string): string {
-  const ext = getFileExtension(fileName)
-  const stem = fileName.replace(/\.[^.]+$/, '')
-  switch (ext) {
-    case 'ts':
-    case 'tsx':
-      return `// ${fileName}\nexport function computeMetric(value: number): number {\n  return Number((value * 1.1).toFixed(2))\n}\n`
-    case 'js':
-    case 'jsx':
-      return `// ${fileName}\nexport function computeMetric(value) {\n  return Number((value * 1.1).toFixed(2))\n}\n`
-    case 'py':
-      return `import json\n\nresult = {"module": "${stem}", "status": "ok"}\nprint(json.dumps(result, indent=2))\n`
-    case 'json':
-      return `{\n  "name": "${stem}",\n  "enabled": true\n}\n`
-    case 'md':
-      return `# ${stem}\n\nDocument notes and technical specifications.\n`
-    case 'html':
-      return `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <title>${stem}</title>\n  </head>\n  <body>\n    <main>\n      <h1>${stem}</h1>\n      <p>Live Beacon preview document.</p>\n    </main>\n  </body>\n</html>\n`
-    case 'css':
-      return `/* ${fileName} */\n.section {\n  display: grid;\n  gap: 1rem;\n}\n`
-    case 'mmd':
-      return `flowchart LR\n    A[Request] --> B[Beacon API]\n    B --> C[Response]\n`
-    case 'csv':
-      return `id,name,value\n1,sample,100\n`
-    default:
-      return ''
-  }
-}
-
-function validateJsonDiagnostics(content: string): readonly CodeEditorDiagnostic[] {
-  if (!content.trim()) {
-    return [
-      { line: 1, column: 1, severity: 'warning', message: 'JSON file is empty.', source: 'JSON' }
-    ]
-  }
-  try {
-    JSON.parse(content)
-    return []
-  } catch (err) {
-    // Why: Surface real JSON syntax error locations inside CodeEditor's diagnostics gutter.
-    const message = err instanceof Error ? err.message : 'Invalid JSON syntax'
-    let line = 1
-    let column = 1
-    const lineColMatch = /line\s+(\d+)\s+column\s+(\d+)/i.exec(message)
-    if (lineColMatch) {
-      line = Math.max(1, Number(lineColMatch[1]))
-      column = Math.max(1, Number(lineColMatch[2]))
-    } else {
-      const posMatch = /position\s+(\d+)/i.exec(message)
-      if (posMatch) {
-        const pos = Math.min(content.length, Math.max(0, Number(posMatch[1])))
-        const prefix = content.slice(0, pos)
-        const lines = prefix.split('\n')
-        line = lines.length
-        column = (lines[lines.length - 1]?.length ?? 0) + 1
-      }
-    }
-    return [{ line, column, severity: 'error', message, source: 'JSON' }]
-  }
-}
-
-function formatWorkspaceCode(content: string, language: string, name: string): string {
-  const ext = getFileExtension(name)
-  if (language === 'json' || ext === 'json') {
-    const parsed: unknown = JSON.parse(content)
-    return `${JSON.stringify(parsed, null, 2)}\n`
-  }
-  const normalized = content
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+$/g, ''))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trimEnd()
-  return normalized.length > 0 ? `${normalized}\n` : ''
-}
-
-function stripParamTypes(rawParams: string): string {
-  if (!rawParams.trim()) return ''
-  return rawParams
-    .split(',')
-    .map((chunk) => {
-      const trimmed = chunk.trim()
-      if (!trimmed) return ''
-      const eqIdx = trimmed.indexOf('=')
-      if (eqIdx >= 0) {
-        const left = trimmed.slice(0, eqIdx).trim()
-        const right = trimmed.slice(eqIdx + 1).trim()
-        const namePart = left.split(':')[0]?.replace(/\?$/, '').trim() ?? left
-        return `${namePart} = ${right}`
-      }
-      return trimmed.split(':')[0]?.replace(/\?$/, '').trim() ?? trimmed
-    })
-    .filter((p) => p.length > 0)
-    .join(', ')
-}
-
-function removeInterfaceBlocks(source: string): string {
-  const out: string[] = []
-  let idx = 0
-  const len = source.length
-  const ifaceRe = /(?:^|\n)[ \t]*(?:export[ \t]+)?interface[ \t]+[A-Za-z_$][\w$]*(?:[^{]*)\{/g
-  let match = ifaceRe.exec(source)
-  while (match) {
-    const start = match.index
-    out.push(source.slice(idx, start))
-    let braceDepth = 1
-    let cursor = ifaceRe.lastIndex
-    while (cursor < len && braceDepth > 0) {
-      const ch = source[cursor]
-      if (ch === '{') braceDepth += 1
-      else if (ch === '}') braceDepth -= 1
-      cursor += 1
-    }
-    idx = cursor
-    ifaceRe.lastIndex = cursor
-    match = ifaceRe.exec(source)
-  }
-  out.push(source.slice(idx))
-  return out.join('')
-}
-
-function stripTypeScriptToJs(source: string): string {
-  let code = source.replace(/\r\n/g, '\n')
-  // Remove import statements (single and multi-line)
-  code = code.replace(/^[ \t]*import[\s\S]*?from[ \t]+['"][^'"]+['"][ \t]*;?[ \t]*$/gm, '')
-  code = code.replace(/^[ \t]*import[ \t]+['"][^'"]+['"][ \t]*;?[ \t]*$/gm, '')
-  // Remove interface blocks and type aliases
-  code = removeInterfaceBlocks(code)
-  code = code.replace(/^[ \t]*(?:export[ \t]+)?type[ \t]+[A-Za-z_$][\w$]*[ \t]*=[^\n]+$/gm, '')
-  // Strip export keywords
-  code = code.replace(/^[ \t]*export[ \t]+default[ \t]+/gm, '')
-  code = code.replace(
-    /^[ \t]*export[ \t]+(?=(?:async[ \t]+)?(?:function|const|let|var|class)\b)/gm,
-    ''
-  )
-  // Strip variable declaration type annotations before '='
-  code = code.replace(
-    /\b(const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*:[ \t]*[^=\n]+(?=[ \t]*=)/g,
-    '$1 $2'
-  )
-  // Strip function parameter types & return types
-  code = code.replace(
-    /\b(async[ \t]+)?function[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^)]*)\)(?:[ \t]*:[ \t]*[^{]+)?[ \t]*\{/g,
-    (_m, asyncPrefix: string | undefined, fnName: string, params: string) =>
-      `${asyncPrefix ?? ''}function ${fnName}(${stripParamTypes(params)}) {`
-  )
-  // Strip arrow parameter types `(a: number, b: string) =>`
-  code = code.replace(
-    /\(([^()]*:[ \t]*[^()]+)\)(?:[ \t]*:[ \t]*[^=\n]+)?[ \t]*=>/g,
-    (_m, params: string) => `(${stripParamTypes(params)}) =>`
-  )
-  // Strip `as const` and numeric underscores remain valid ES2021+ JS
-  code = code.replace(/\s+as\s+const\b/g, '')
-  return code
-}
-
-function escapeScriptClose(code: string): string {
-  return code.replace(/<\/script>/gi, '<\\/script>')
-}
-
-function buildConsoleBridgeScript(token: string, channelSource: string): string {
-  return `(function () {
-  var TOKEN = ${JSON.stringify(token)};
-  var SOURCE = ${JSON.stringify(channelSource)};
-  function fmt(arg) {
-    if (typeof arg === 'string') return arg;
-    if (arg instanceof Error) return arg.stack || arg.message;
-    try { return JSON.stringify(arg); } catch (_) { return String(arg); }
-  }
-  function emit(level, args) {
-    try {
-      window.parent.postMessage({
-        source: SOURCE,
-        token: TOKEN,
-        level: level,
-        message: Array.prototype.map.call(args, fmt).join(' ')
-      }, '*');
-    } catch (_) {}
-  }
-  ['log', 'info', 'warn', 'error'].forEach(function (method) {
-    var orig = console[method];
-    console[method] = function () {
-      emit(method === 'log' ? 'info' : method, arguments);
-      if (orig) orig.apply(console, arguments);
-    };
-  });
-  window.addEventListener('error', function (ev) {
-    emit('error', [ev.message + (ev.lineno ? ' (line ' + ev.lineno + ')' : '')]);
-  });
-  window.addEventListener('unhandledrejection', function (ev) {
-    emit('error', ['Unhandled rejection:', ev.reason]);
-  });
-})();`
-}
-
-function buildLivePreviewSrcDoc(
-  files: readonly CodeWorkspaceFile[],
-  drafts: Readonly<Record<string, string>>,
-  previewToken: string,
-  overrideHtmlFile?: CodeWorkspaceFile
-): string {
-  const getLiveContent = (file: CodeWorkspaceFile): string => drafts[file.id] ?? file.content
-  const byPath = new Map<string, CodeWorkspaceFile>()
-  for (const f of files) {
-    byPath.set(f.path, f)
-  }
-
-  const htmlFile =
-    overrideHtmlFile ??
-    byPath.get('index.html') ??
-    files.find((f) => getFileExtension(f.name) === 'html')
-
-  const rawHtml = htmlFile
-    ? getLiveContent(htmlFile)
-    : `<!doctype html><html><body style="font-family:system-ui;padding:24px;"><h3>No index.html found</h3><p>Create an <code>index.html</code> file to launch Live Preview.</p></body></html>`
-
-  // Inline referenced stylesheets from the workspace
-  let bundledHtml = rawHtml.replace(
-    /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*\/?>/gi,
-    (fullMatch, href: string) => {
-      const normalizedHref = href.replace(/^\.\//, '').replace(/^\/+/, '')
-      const cssFile = byPath.get(normalizedHref)
-      if (!cssFile) return fullMatch
-      return `<style data-source="${normalizedHref}">\n${getLiveContent(cssFile)}\n</style>`
-    }
-  )
-
-  // Gather JS/TS bundle (formatter first so pricing imports resolve cleanly)
-  const formatterFile = byPath.get('src/formatter.ts')
-  const pricingFile = byPath.get('src/pricing.ts')
-  const scriptParts: string[] = []
-  const includedIds = new Set<string>()
-  if (formatterFile) {
-    scriptParts.push(
-      `// ${formatterFile.path}\n${stripTypeScriptToJs(getLiveContent(formatterFile))}`
-    )
-    includedIds.add(formatterFile.id)
-  }
-  if (pricingFile) {
-    scriptParts.push(`// ${pricingFile.path}\n${stripTypeScriptToJs(getLiveContent(pricingFile))}`)
-    includedIds.add(pricingFile.id)
-  }
-
-  // Inline any local script tags referencing workspace .ts/.js files
-  bundledHtml = bundledHtml.replace(
-    /<script\b[^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi,
-    (fullMatch, src: string) => {
-      const normalizedSrc = src.replace(/^\.\//, '').replace(/^\/+/, '')
-      const target = byPath.get(normalizedSrc)
-      if (!target) return fullMatch
-      if (!includedIds.has(target.id)) {
-        scriptParts.push(`// ${target.path}\n${stripTypeScriptToJs(getLiveContent(target))}`)
-        includedIds.add(target.id)
-      }
-      return ''
-    }
-  )
-
-  const calculatorGlue = `
-(function wireBeaconCalculator() {
-  var eventsEl = document.getElementById('events-input');
-  var seatsEl = document.getElementById('seats-input');
-  var summaryEl = document.getElementById('summary-output');
-  if (!eventsEl || !seatsEl || !summaryEl || typeof renderSummaryText !== 'function') return;
-  function renderEstimate(shouldLog) {
-    var events = Number(eventsEl.value || 0);
-    var seats = Number(seatsEl.value || 1);
-    try {
-      var text = renderSummaryText(events, seats);
-      var quote = typeof estimateMonthlyInvoice === 'function' ? estimateMonthlyInvoice(events, seats) : null;
-      summaryEl.textContent = text;
-      if (quote) {
-        var meta = document.createElement('div');
-        meta.style.cssText = 'margin-top:6px;font-size:12px;font-weight:500;opacity:0.75;';
-        meta.textContent = 'Base $' + quote.baseUsd + ' + Seats $' + quote.seatUsd + ' + Overage $' + quote.overageUsd + ' = $' + quote.totalUsd + '/mo';
-        summaryEl.appendChild(meta);
-      }
-      if (shouldLog) {
-        console.log('[Preview]', text);
-      }
-    } catch (err) {
-      summaryEl.textContent = 'Error: ' + (err && err.message ? err.message : String(err));
-      console.error(err);
-    }
-  }
-  eventsEl.addEventListener('input', function () { renderEstimate(true); });
-  seatsEl.addEventListener('input', function () { renderEstimate(true); });
-  renderEstimate(true);
-})();`
-
-  const consoleBridge = `<script>${escapeScriptClose(buildConsoleBridgeScript(previewToken, 'beacon-preview-console'))}</script>`
-  const appScript =
-    scriptParts.length > 0
-      ? `<script>\n${escapeScriptClose(scriptParts.join('\n\n'))}\n${escapeScriptClose(calculatorGlue)}\n</script>`
-      : ''
-
-  if (/<head\b[^>]*>/i.test(bundledHtml)) {
-    bundledHtml = bundledHtml.replace(/<head\b[^>]*>/i, (match) => `${match}\n${consoleBridge}`)
-  } else {
-    bundledHtml = `${consoleBridge}\n${bundledHtml}`
-  }
-
-  if (appScript) {
-    if (/<\/body>/i.test(bundledHtml)) {
-      bundledHtml = bundledHtml.replace(/<\/body>/i, () => `${appScript}\n</body>`)
-    } else {
-      bundledHtml = `${bundledHtml}\n${appScript}`
-    }
-  }
-
-  return bundledHtml
-}
-
-function buildTsSandboxRunnerSrcDoc(
-  file: CodeWorkspaceFile,
-  liveContent: string,
-  allFiles: readonly CodeWorkspaceFile[],
-  drafts: Readonly<Record<string, string>>,
-  token: string
-): string {
-  const deps: string[] = []
-  const byPath = new Map(allFiles.map((f) => [f.path, f]))
-  if (file.path === 'src/pricing.ts') {
-    const formatter = byPath.get('src/formatter.ts')
-    if (formatter) {
-      deps.push(stripTypeScriptToJs(drafts[formatter.id] ?? formatter.content))
-    }
-  }
-  const strippedTarget = stripTypeScriptToJs(liveContent)
-  const combinedCode = [...deps, strippedTarget].join('\n\n')
-
-  const runnerScript = `(function () {
-  var TOKEN = ${JSON.stringify(token)};
-  var t0 = performance.now();
-  var captured = [];
-  function fmt(arg) {
-    if (typeof arg === 'string') return arg;
-    if (arg instanceof Error) return arg.stack || arg.message;
-    try { return JSON.stringify(arg, null, 2); } catch (_) { return String(arg); }
-  }
-  ['log', 'info', 'warn', 'error'].forEach(function (method) {
-    console[method] = function () {
-      captured.push({
-        level: method === 'log' ? 'info' : method,
-        source: method === 'error' ? 'stderr' : 'stdout',
-        message: Array.prototype.map.call(arguments, fmt).join(' ')
-      });
-    };
-  });
-  try {
-${combinedCode}
-    if (captured.length === 0) {
-      if (typeof renderSummaryText === 'function' && typeof estimateMonthlyInvoice === 'function') {
-        var breakdown = estimateMonthlyInvoice(420000, 12);
-        console.log(renderSummaryText(420000, 12));
-        console.log(JSON.stringify(breakdown, null, 2));
-      } else if (typeof formatUsd === 'function' && typeof formatCompactNumber === 'function') {
-        console.log('formatUsd(1248.5) =>', formatUsd(1248.5));
-        console.log('formatCompactNumber(420000) =>', formatCompactNumber(420000));
-      } else if (typeof main === 'function') {
-        var res = main();
-        if (res !== undefined) console.log(res);
-      } else {
-        console.info('Module evaluated cleanly (no console output emitted).');
-      }
-    }
-    var elapsed = Math.max(1, Math.round(performance.now() - t0));
-    window.parent.postMessage({
-      source: 'beacon-code-runner',
-      token: TOKEN,
-      ok: true,
-      exitCode: 0,
-      durationMs: elapsed,
-      logs: captured
-    }, '*');
-  } catch (err) {
-    var elapsedErr = Math.max(1, Math.round(performance.now() - t0));
-    var errMsg = err && err.message ? err.message : String(err);
-    captured.push({ level: 'error', source: 'stderr', message: errMsg });
-    window.parent.postMessage({
-      source: 'beacon-code-runner',
-      token: TOKEN,
-      ok: false,
-      exitCode: 1,
-      durationMs: elapsedErr,
-      error: errMsg,
-      logs: captured
-    }, '*');
-  }
-})();`
-
-  return `<!doctype html><html><body><script>${escapeScriptClose(runnerScript)}</script></body></html>`
-}
-
-function searchFilesLocally(
-  files: readonly CodeWorkspaceFile[],
-  drafts: Readonly<Record<string, string>>,
-  query: string,
-  useRegex: boolean,
-  caseSensitive: boolean
-): { readonly hits: readonly BackendSearchHit[]; readonly error: string | null } {
-  if (!query) return { hits: [], error: null }
-  let regex: RegExp
-  try {
-    const flags = caseSensitive ? 'g' : 'gi'
-    const pattern = useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    regex = new RegExp(pattern, flags)
-  } catch (err) {
-    // Why: Surface invalid regular expression feedback cleanly in the Search rail.
-    return {
-      hits: [],
-      error: err instanceof Error ? err.message : 'Invalid regular expression'
-    }
-  }
-
-  const hits: BackendSearchHit[] = []
-  const sorted = files.toSorted((a, b) => a.path.localeCompare(b.path))
-  for (const file of sorted) {
-    if (file.binaryResource) continue
-    const content = drafts[file.id] ?? file.content
-    const lines = content.split('\n')
-    for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i] ?? ''
-      regex.lastIndex = 0
-      let match = regex.exec(line)
-      while (match) {
-        const matchLen = Math.max(1, match[0].length)
-        hits.push({
-          fileId: file.id,
-          path: file.path,
-          line: i + 1,
-          col: match.index + 1,
-          matchLength: matchLen,
-          preview: line.trim().slice(0, 180)
-        })
-        if (hits.length >= 200) return { hits, error: null }
-        if (match[0].length === 0) {
-          regex.lastIndex += 1
-        }
-        match = regex.exec(line)
-      }
-    }
-  }
-  return { hits, error: null }
 }
 
 function buildExplorerTree(
@@ -1185,7 +268,11 @@ function createInitialIdeRoot(): PanelNode {
             title: 'pricing.ts',
             icon: renderWorkspaceFileIcon('ts', false, 13),
             closable: true,
-            params: { kind: 'file', fileId: 'beacon-pricing-ts' } satisfies IdePaneParams
+            params: {
+              kind: 'file',
+              fileId: 'beacon-pricing-ts',
+              extension: 'ts'
+            } satisfies IdePaneParams
           },
           {
             id: 'ide-pane:beacon-index-html',
@@ -1193,7 +280,11 @@ function createInitialIdeRoot(): PanelNode {
             title: 'index.html',
             icon: renderWorkspaceFileIcon('html', false, 13),
             closable: true,
-            params: { kind: 'file', fileId: 'beacon-index-html' } satisfies IdePaneParams
+            params: {
+              kind: 'file',
+              fileId: 'beacon-index-html',
+              extension: 'html'
+            } satisfies IdePaneParams
           },
           {
             id: 'ide-pane:beacon-forecast-py',
@@ -1201,7 +292,11 @@ function createInitialIdeRoot(): PanelNode {
             title: 'revenue_forecast.py',
             icon: renderWorkspaceFileIcon('py', false, 13),
             closable: true,
-            params: { kind: 'file', fileId: 'beacon-forecast-py' } satisfies IdePaneParams
+            params: {
+              kind: 'file',
+              fileId: 'beacon-forecast-py',
+              extension: 'py'
+            } satisfies IdePaneParams
           }
         ],
         activeItemId: 'ide-pane:beacon-pricing-ts'
@@ -1224,7 +319,11 @@ function createInitialIdeRoot(): PanelNode {
             title: 'architecture.md',
             icon: renderWorkspaceFileIcon('md', false, 13),
             closable: true,
-            params: { kind: 'file', fileId: 'beacon-arch-md' } satisfies IdePaneParams
+            params: {
+              kind: 'file',
+              fileId: 'beacon-arch-md',
+              extension: 'md'
+            } satisfies IdePaneParams
           }
         ],
         activeItemId: 'ide-pane:live-preview'
@@ -1233,87 +332,178 @@ function createInitialIdeRoot(): PanelNode {
   }
 }
 
-function findFirstLeafId(node: PanelNode | null): string | null {
-  if (!node) return null
-  if (node.type === 'leaf') return node.id
+function collectLeafNodes(node: PanelNode | null): readonly PanelLeafNode[] {
+  if (!node) return []
+  if (node.type === 'leaf') return [node]
+  const out: PanelLeafNode[] = []
   for (const child of node.children) {
-    const found = findFirstLeafId(child)
-    if (found) return found
+    out.push(...collectLeafNodes(child))
   }
-  return null
+  return out
+}
+
+function findFirstLeafId(node: PanelNode | null): string | null {
+  return collectLeafNodes(node)[0]?.id ?? null
 }
 
 function findPaneByPredicate(
   node: PanelNode | null,
   predicate: (params: Partial<IdePaneParams>) => boolean
 ): { readonly panelId: string; readonly itemId: string } | null {
-  if (!node) return null
-  if (node.type === 'leaf') {
-    for (const item of node.items) {
+  for (const leaf of collectLeafNodes(node)) {
+    for (const item of leaf.items) {
       // Why: PanelItem.params is untyped in tree snapshots.
       const params = item.params as Partial<IdePaneParams> | undefined
       if (params && predicate(params)) {
-        return { panelId: node.id, itemId: item.id }
+        return { panelId: leaf.id, itemId: item.id }
       }
     }
-    return null
-  }
-  for (const child of node.children) {
-    const match = findPaneByPredicate(child, predicate)
-    if (match) return match
   }
   return null
 }
 
 function collectItemIdsByFileId(node: PanelNode | null, fileId: string): readonly string[] {
   const result: string[] = []
-  const visit = (n: PanelNode | null) => {
-    if (!n) return
-    if (n.type === 'leaf') {
-      for (const item of n.items) {
-        // Why: PanelItem.params is untyped in tree snapshots.
-        const params = item.params as Partial<IdePaneParams> | undefined
-        if (params?.kind === 'file' && params.fileId === fileId) {
-          result.push(item.id)
-        }
+  for (const leaf of collectLeafNodes(node)) {
+    for (const item of leaf.items) {
+      // Why: PanelItem.params is untyped in tree snapshots.
+      const params = item.params as Partial<IdePaneParams> | undefined
+      if (params?.kind === 'file' && params.fileId === fileId) {
+        result.push(item.id)
       }
-      return
     }
-    for (const child of n.children) visit(child)
   }
-  visit(node)
   return result
 }
 
-function toLogLevel(raw?: string): LogLevel {
-  switch (raw) {
-    case 'debug':
-    case 'info':
-    case 'warn':
-    case 'error':
-    case 'success':
-      return raw
-    case 'warning':
-      return 'warn'
-    default:
-      return 'info'
+function stripItemForSerialization(item: PanelItem<unknown>): Record<string, unknown> {
+  return {
+    id: item.id,
+    title: item.title,
+    ...(item.type !== undefined ? { type: item.type } : {}),
+    ...(item.closable !== undefined ? { closable: item.closable } : {}),
+    ...(item.status !== undefined ? { status: item.status } : {}),
+    ...(item.loadingOverlay !== undefined ? { loadingOverlay: item.loadingOverlay } : {}),
+    ...(item.params !== undefined ? { params: item.params } : {})
   }
 }
 
-function toDiagnosticSeverity(raw?: string): 'error' | 'warning' | 'info' {
-  if (raw === 'warning' || raw === 'info') return raw
-  return 'error'
+function patchRenamedFileInSerializedNode(
+  node: Record<string, unknown>,
+  fileId: string,
+  nextName: string,
+  nextExt: string
+): boolean {
+  if (node.type === 'leaf' && Array.isArray(node.items)) {
+    let changed = false
+    for (const rawItem of node.items) {
+      if (!rawItem || typeof rawItem !== 'object') continue
+      // Why: Iterating freshly parsed JSON items from controller.serialize() to update renamed tab titles in-place.
+      const item = rawItem as Record<string, unknown>
+      // Why: PanelItem.params serialized JSON object holds { kind, fileId, extension }.
+      const params = item.params as Record<string, unknown> | undefined
+      if (params?.kind === 'file' && params.fileId === fileId) {
+        item.title = nextName
+        params.extension = nextExt
+        changed = true
+      }
+    }
+    return changed
+  }
+  if (node.type === 'branch' && Array.isArray(node.children)) {
+    let changed = false
+    for (const child of node.children) {
+      if (child && typeof child === 'object') {
+        // Why: Recursively updating serialized branch children parsed from controller.serialize().
+        if (
+          patchRenamedFileInSerializedNode(
+            child as Record<string, unknown>,
+            fileId,
+            nextName,
+            nextExt
+          )
+        ) {
+          changed = true
+        }
+      }
+    }
+    return changed
+  }
+  return false
+}
+
+function renderHighlightedHitPreview(
+  preview: string,
+  query: string,
+  useRegex: boolean,
+  caseSensitive: boolean
+): ReactNode {
+  const trimmed = query.trim()
+  if (!trimmed) return preview
+  try {
+    const flags = caseSensitive ? 'g' : 'gi'
+    const pattern = useRegex ? trimmed : trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(pattern, flags)
+    const parts: ReactNode[] = []
+    let lastIndex = 0
+    let match = re.exec(preview)
+    let keyIdx = 0
+    while (match && parts.length < 24) {
+      const text = match[0]
+      if (text.length === 0) {
+        re.lastIndex += 1
+        match = re.exec(preview)
+        continue
+      }
+      if (match.index > lastIndex) {
+        parts.push(preview.slice(lastIndex, match.index))
+      }
+      parts.push(
+        <mark
+          key={keyIdx}
+          className="rounded-[2px] bg-kumi-ring/22 px-0.5 font-semibold text-kumi-fg"
+        >
+          {text}
+        </mark>
+      )
+      keyIdx += 1
+      lastIndex = match.index + text.length
+      match = re.exec(preview)
+    }
+    if (parts.length === 0) return preview
+    if (lastIndex < preview.length) {
+      parts.push(preview.slice(lastIndex))
+    }
+    return parts
+  } catch {
+    // Why: Fallback to raw preview text if user regex is temporarily malformed while typing.
+    return preview
+  }
+}
+
+function InlineMermaidCodeBlock({ code }: { readonly code: string }): ReactNode {
+  const source = useMemo(() => ({ kind: 'text' as const, text: code }), [code])
+  return (
+    <div className="my-2 h-[240px] overflow-hidden rounded-kumi-md border border-kumi-border bg-kumi-surface">
+      <MermaidViewer
+        source={source}
+        name="diagram.mmd"
+        toolbar={false}
+        className="h-full w-full border-0"
+      />
+    </div>
+  )
 }
 
 export function IdeStudioApp(): ReactNode {
   const { user } = useWorkspaceAuth()
-  const { settings } = useStudioSettings()
+  const { settings, resolvedTheme } = useStudioSettings()
   const { onPopoutResource } = usePlaygroundWorkspace()
   const routeSearch = useSearch({ from: '/ide' })
   const navigate = useNavigate({ from: '/ide' })
 
-  const [railSection, setRailSection] = useState<IdeRailSection>(() =>
-    routeSearch.section === 'search' ? 'search' : 'explorer'
+  const [railSection, setRailSection] = useState<IdeRailSection>(
+    () => routeSearch.section ?? 'explorer'
   )
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [consoleOpen, setConsoleOpen] = useState(false)
@@ -1332,9 +522,10 @@ export function IdeStudioApp(): ReactNode {
     'dir:data'
   ])
 
-  // Header quick-create bar state (new file / new folder)
+  // Header quick-create & two-step delete confirmation state
   const [quickCreateMode, setQuickCreateMode] = useState<'file' | 'folder' | null>(null)
   const [quickCreateValue, setQuickCreateValue] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null)
   const treeCreateModeRef = useRef<'file' | 'folder'>('file')
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -1346,6 +537,10 @@ export function IdeStudioApp(): ReactNode {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searchBusy, setSearchBusy] = useState(false)
   const [pendingJump, setPendingJump] = useState<PendingJumpTarget | null>(null)
+
+  // Imperative CodeEditor handles keyed by pane item.id for exact revealRange jumps
+  const editorHandlesByItemRef = useRef<Map<string, CodeEditorHandle>>(new Map())
+  const extractedResourcesRef = useRef<Map<string, ViewerResource>>(new Map())
 
   // Console + runner + diagnostics state
   const [consoleEntries, setConsoleEntries] = useState<readonly LogEntry[]>([])
@@ -1365,6 +560,7 @@ export function IdeStudioApp(): ReactNode {
   const [previewNonce, setPreviewNonce] = useState(1)
   const previewTokenRef = useRef(`preview-${Math.random().toString(36).slice(2)}`)
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null)
+  const lastExplicitReloadNonceRef = useRef(1)
 
   const paneCounterRef = useRef(1)
   const bootstrapDoneRef = useRef(false)
@@ -1372,10 +568,15 @@ export function IdeStudioApp(): ReactNode {
   draftsRef.current = drafts
   const filesRef = useRef(files)
   filesRef.current = files
+  const rememberedRightItemIdsRef = useRef<ReadonlySet<string>>(
+    new Set(['ide-pane:live-preview', 'ide-pane:beacon-arch-md'])
+  )
   const viewerRegistry = useMemo(() => getPlaygroundViewerRegistry(), [])
+  const panelRegistry = useMemo(() => createIdePanelRegistry(), [])
 
   const [controller, setController] = useState(() =>
     createPanelController<IdePanelMap>({
+      registry: panelRegistry,
       initialRoot: createInitialIdeRoot(),
       initialActivePanelId: 'ide-leaf-left'
     })
@@ -1386,6 +587,33 @@ export function IdeStudioApp(): ReactNode {
     controller.getSnapshot,
     controller.getSnapshot
   )
+
+  // Sync URL ?section= changes cleanly
+  useEffect(() => {
+    const urlSection = routeSearch.section ?? 'explorer'
+    setRailSection(urlSection)
+  }, [routeSearch.section])
+
+  const panelLeaves = useMemo(() => collectLeafNodes(snapshot.root), [snapshot.root])
+  const leafCount = panelLeaves.length
+  const isSplitLayout = leafCount > 1
+  const isGroupedLayout = leafCount === 1
+
+  // Remember right-hand pane membership whenever the workspace is split
+  useEffect(() => {
+    if (panelLeaves.length < 2) return
+    const rightIds = new Set<string>()
+    for (let i = 1; i < panelLeaves.length; i += 1) {
+      const leaf = panelLeaves[i]
+      if (!leaf) continue
+      for (const item of leaf.items) {
+        rightIds.add(item.id)
+      }
+    }
+    if (rightIds.size > 0) {
+      rememberedRightItemIdsRef.current = rightIds
+    }
+  }, [panelLeaves])
 
   const filesById = useMemo(() => {
     const map = new Map<string, CodeWorkspaceFile>()
@@ -1408,32 +636,23 @@ export function IdeStudioApp(): ReactNode {
 
   const activePaneInfo = useMemo<{
     readonly fileId: string | null
+    readonly itemId: string | null
     readonly isPreview: boolean
   }>(() => {
     const activePanelId = snapshot.activePanelId
-    if (!activePanelId) return { fileId: null, isPreview: false }
-    const findActive = (
-      node: PanelNode | null
-    ): { readonly fileId: string | null; readonly isPreview: boolean } | null => {
-      if (!node) return null
-      if (node.type === 'leaf') {
-        if (node.id !== activePanelId) return null
-        const activeItem = node.items.find((it) => it.id === node.activeItemId) ?? node.items[0]
-        // Why: PanelItem.params is untyped in PanelGroup snapshots.
-        const params = activeItem?.params as Partial<IdePaneParams> | undefined
-        return {
-          fileId: params?.kind === 'file' ? (params.fileId ?? null) : null,
-          isPreview: params?.kind === 'preview'
-        }
-      }
-      for (const child of node.children) {
-        const res = findActive(child)
-        if (res) return res
-      }
-      return null
+    if (!activePanelId) return { fileId: null, itemId: null, isPreview: false }
+    const activeLeaf = panelLeaves.find((leaf) => leaf.id === activePanelId)
+    if (!activeLeaf) return { fileId: null, itemId: null, isPreview: false }
+    const activeItem =
+      activeLeaf.items.find((it) => it.id === activeLeaf.activeItemId) ?? activeLeaf.items[0]
+    // Why: PanelItem.params is untyped in PanelGroup snapshots.
+    const params = activeItem?.params as Partial<IdePaneParams> | undefined
+    return {
+      fileId: params?.kind === 'file' ? (params.fileId ?? null) : null,
+      itemId: activeItem?.id ?? null,
+      isPreview: params?.kind === 'preview'
     }
-    return findActive(snapshot.root) ?? { fileId: null, isPreview: false }
-  }, [snapshot])
+  }, [panelLeaves, snapshot.activePanelId])
 
   const activeFileId = activePaneInfo.fileId
   const activeFile = activeFileId ? (filesById.get(activeFileId) ?? null) : null
@@ -1455,6 +674,19 @@ export function IdeStudioApp(): ReactNode {
       return next.slice(-500)
     })
   }, [])
+
+  // Dismiss inline delete confirmation on Escape
+  useEffect(() => {
+    if (!pendingDelete) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setPendingDelete(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pendingDelete])
 
   // Signed-in bootstrap via POST /api/code/bootstrap + Firestore live subscription merging ALL owned docs
   useEffect(() => {
@@ -1690,13 +922,14 @@ export function IdeStudioApp(): ReactNode {
       const targetPanelId = snap.activePanelId ?? findFirstLeafId(snap.root)
       const nextId = `ide-pane:${fileId}:${paneCounterRef.current}`
       paneCounterRef.current += 1
+      const ext = getFileExtension(file.name)
       const itemSpec = {
         id: nextId,
         type: 'editor' as const,
         title: file.name,
-        icon: renderWorkspaceFileIcon(getFileExtension(file.name), false, 13),
+        icon: renderWorkspaceFileIcon(ext, false, 13),
         closable: true,
-        params: { kind: 'file', fileId: file.id } satisfies IdePaneParams
+        params: { kind: 'file', fileId: file.id, extension: ext } satisfies IdePaneParams
       }
 
       if (!targetPanelId) {
@@ -1752,6 +985,7 @@ export function IdeStudioApp(): ReactNode {
       const targetPanelId = snap.activePanelId ?? findFirstLeafId(snap.root)
       const nextId = `ide-extracted:${paneCounterRef.current}`
       paneCounterRef.current += 1
+      extractedResourcesRef.current.set(nextId, resource)
       const itemSpec = {
         id: nextId,
         type: 'editor' as const,
@@ -1761,7 +995,8 @@ export function IdeStudioApp(): ReactNode {
         params: {
           kind: 'extracted',
           fileId: resource.id ?? resource.name,
-          extractedResource: resource
+          extension: resource.extension,
+          extractedId: nextId
         } satisfies IdePaneParams
       }
       if (targetPanelId) {
@@ -1773,29 +1008,179 @@ export function IdeStudioApp(): ReactNode {
     [controller]
   )
 
-  // Refresh open tab title after file rename while preserving panel position
-  const refreshOpenPaneTitle = useCallback(
+  // Update ALL open tabs for a renamed file in-place (preserving exact tab order, splits, and scroll/cursor)
+  const refreshOpenPaneTitleInPlace = useCallback(
     (file: CodeWorkspaceFile) => {
-      const existing = findPaneByPredicate(
-        controller.getSnapshot().root,
-        (p) => p.kind === 'file' && p.fileId === file.id
+      const raw = controller.serialize()
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        // Why: Skip in-place update safely if serialized layout cannot be parsed.
+        return
+      }
+      if (!parsed || typeof parsed !== 'object') return
+      // Why: Mutating freshly parsed layout snapshot object before re-hydrating via controller.deserialize().
+      const record = parsed as Record<string, unknown>
+      if (!record.root || typeof record.root !== 'object') return
+      const ext = getFileExtension(file.name)
+      const changed = patchRenamedFileInSerializedNode(
+        // Why: Root layout node was verified as an object above.
+        record.root as Record<string, unknown>,
+        file.id,
+        file.name,
+        ext
       )
-      if (!existing) return
-      const nextId = `ide-pane:${file.id}:${paneCounterRef.current}`
-      paneCounterRef.current += 1
-      controller.focusPanel(existing.panelId)
-      controller.open({
-        id: nextId,
-        type: 'editor',
-        title: file.name,
-        icon: renderWorkspaceFileIcon(getFileExtension(file.name), false, 13),
-        closable: true,
-        params: { kind: 'file', fileId: file.id } satisfies IdePaneParams
-      })
-      controller.closeItem(existing.itemId)
+      if (changed) {
+        controller.deserialize(JSON.stringify(record))
+      }
     },
     [controller]
   )
+
+  // Deterministic 2-pane Split <-> 1-pane Grouped toggle (never explodes into N tiny panes!)
+  const handleSelectGroupedLayout = useCallback(() => {
+    const snap = controller.getSnapshot()
+    const leaves = collectLeafNodes(snap.root)
+    if (leaves.length <= 1) return
+    const rightIds = new Set<string>()
+    for (let i = 1; i < leaves.length; i += 1) {
+      const leaf = leaves[i]
+      if (!leaf) continue
+      for (const item of leaf.items) {
+        rightIds.add(item.id)
+      }
+    }
+    if (rightIds.size > 0) {
+      rememberedRightItemIdsRef.current = rightIds
+    }
+    controller.setLayoutMode('grouped')
+  }, [controller])
+
+  const handleSelectSplitLayout = useCallback(() => {
+    const snap = controller.getSnapshot()
+    const leaves = collectLeafNodes(snap.root)
+    if (leaves.length > 1) return
+    if (leaves.length === 0) {
+      setController(
+        createPanelController<IdePanelMap>({
+          registry: panelRegistry,
+          initialRoot: createInitialIdeRoot(),
+          initialActivePanelId: 'ide-leaf-left'
+        })
+      )
+      return
+    }
+    const onlyLeaf = leaves[0]
+    if (!onlyLeaf) return
+
+    // If only 1 tab is open, pair it with Live Preview (or pricing.ts) into a clean 2-pane split
+    if (onlyLeaf.items.length <= 1) {
+      const single = onlyLeaf.items[0]
+      // Why: PanelItem.params is untyped in tree snapshots.
+      const singleParams = single?.params as Partial<IdePaneParams> | undefined
+      if (singleParams?.kind === 'preview') {
+        const entryFile =
+          filesRef.current.find((f) => f.path === 'src/pricing.ts') ?? filesRef.current[0]
+        if (entryFile) {
+          openFileInIde(entryFile.id, true, entryFile)
+        }
+      } else {
+        openOrToggleLivePreview('app', true)
+      }
+      return
+    }
+
+    const rememberedRight = rememberedRightItemIdsRef.current
+    const leftItems: PanelItem<unknown>[] = []
+    const rightItems: PanelItem<unknown>[] = []
+
+    for (const item of onlyLeaf.items) {
+      // Why: PanelItem.params is untyped in tree snapshots.
+      const params = item.params as Partial<IdePaneParams> | undefined
+      if (
+        rememberedRight.has(item.id) ||
+        params?.kind === 'preview' ||
+        params?.kind === 'extracted'
+      ) {
+        rightItems.push(item)
+      } else {
+        leftItems.push(item)
+      }
+    }
+
+    if (rightItems.length === 0) {
+      const mdIdx = leftItems.findIndex((it) => {
+        // Why: PanelItem.params is untyped in tree snapshots.
+        const p = it.params as Partial<IdePaneParams> | undefined
+        return p?.extension === 'md' || p?.extension === 'markdown'
+      })
+      const moveIdx =
+        mdIdx >= 0
+          ? mdIdx
+          : Math.max(
+              0,
+              leftItems.findIndex((it) => it.id !== onlyLeaf.activeItemId)
+            )
+      const [moved] = leftItems.splice(moveIdx >= 0 ? moveIdx : leftItems.length - 1, 1)
+      if (moved) rightItems.push(moved)
+    }
+
+    if (leftItems.length === 0 && rightItems.length >= 2) {
+      const moved = rightItems.shift()
+      if (moved) leftItems.push(moved)
+    }
+
+    if (leftItems.length === 0 || rightItems.length === 0) return
+
+    const activeItemId = onlyLeaf.activeItemId
+    const leftActiveId =
+      activeItemId && leftItems.some((it) => it.id === activeItemId)
+        ? activeItemId
+        : (leftItems[0]?.id ?? null)
+    const rightActiveId =
+      activeItemId && rightItems.some((it) => it.id === activeItemId)
+        ? activeItemId
+        : (rightItems.find((it) => {
+            // Why: PanelItem.params is untyped in tree snapshots.
+            const p = it.params as Partial<IdePaneParams> | undefined
+            return p?.kind === 'preview'
+          })?.id ??
+          rightItems[0]?.id ??
+          null)
+    const activePanelId =
+      activeItemId && rightItems.some((it) => it.id === activeItemId)
+        ? 'ide-leaf-right'
+        : 'ide-leaf-left'
+
+    const payload = {
+      version: 1 as const,
+      root: {
+        type: 'branch' as const,
+        id: 'ide-root',
+        orientation: 'horizontal' as const,
+        sizes: [56, 44],
+        children: [
+          {
+            type: 'leaf' as const,
+            id: 'ide-leaf-left',
+            activeItemId: leftActiveId,
+            items: leftItems.map(stripItemForSerialization)
+          },
+          {
+            type: 'leaf' as const,
+            id: 'ide-leaf-right',
+            activeItemId: rightActiveId,
+            items: rightItems.map(stripItemForSerialization)
+          }
+        ]
+      },
+      activePanelId,
+      maximizedPanelId: null
+    }
+
+    controller.deserialize(JSON.stringify(payload))
+  }, [controller, openFileInIde, openOrToggleLivePreview, panelRegistry])
 
   // Create new file or folder
   const createFileAtPath = useCallback(
@@ -1942,6 +1327,31 @@ export function IdeStudioApp(): ReactNode {
     [controller, deletePersistedCodeFile]
   )
 
+  const requestDeleteFile = useCallback((fileId: string) => {
+    const target = filesRef.current.find((f) => f.id === fileId)
+    if (!target) return
+    setPendingDelete({ kind: 'file', fileId: target.id, label: target.path })
+  }, [])
+
+  const requestDeleteFolder = useCallback((folderPath: string) => {
+    const prefix = `${folderPath}/`
+    const fileCount = filesRef.current.filter(
+      (f) => f.folder === folderPath || f.folder.startsWith(prefix)
+    ).length
+    setPendingDelete({ kind: 'folder', folderPath, label: folderPath, fileCount })
+  }, [])
+
+  const confirmPendingDelete = useCallback(() => {
+    if (!pendingDelete) return
+    const target = pendingDelete
+    setPendingDelete(null)
+    if (target.kind === 'file') {
+      handleDeleteFile(target.fileId)
+    } else {
+      handleDeleteFolder(target.folderPath)
+    }
+  }, [handleDeleteFile, handleDeleteFolder, pendingDelete])
+
   // Real TreeView rename (files & folders)
   const handleTreeRename = useCallback(
     (node: TreeNodeData<ExplorerNodeMeta>, rawNextLabel: string) => {
@@ -1965,7 +1375,7 @@ export function IdeStudioApp(): ReactNode {
             .map((f) => (f.id === existing.id ? updated : f))
             .toSorted((a, b) => a.path.localeCompare(b.path))
         )
-        refreshOpenPaneTitle(updated)
+        refreshOpenPaneTitleInPlace(updated)
         void persistCodeFile(updated)
         return
       }
@@ -2030,7 +1440,7 @@ export function IdeStudioApp(): ReactNode {
         }
       }
     },
-    [persistCodeFile, refreshOpenPaneTitle]
+    [persistCodeFile, refreshOpenPaneTitleInPlace]
   )
 
   // Real TreeView drag-and-drop reparenting across folders
@@ -2071,7 +1481,6 @@ export function IdeStudioApp(): ReactNode {
         return
       }
 
-      // Folder drag-and-drop
       const sourceFolder = sourceId.slice(4)
       const leaf = deriveNameFromPath(sourceFolder)
       const nextFolder = targetFolder ? `${targetFolder}/${leaf}` : leaf
@@ -2238,7 +1647,8 @@ export function IdeStudioApp(): ReactNode {
   // Listen to Live Preview and Sandbox TS/JS runner postMessage events
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      const payload = event.data as Record<string, unknown> | null // Why: postMessage payloads are typed unknown in DOM MessageEvent.
+      // Why: postMessage payloads are typed unknown in DOM MessageEvent.
+      const payload = event.data as Record<string, unknown> | null
       if (!payload || typeof payload !== 'object') return
 
       if (
@@ -2339,6 +1749,14 @@ export function IdeStudioApp(): ReactNode {
     ])
   }, [appendConsoleLogs])
 
+  const triggerExplicitPreviewReload = useCallback(() => {
+    setPreviewNonce((prev) => {
+      const next = prev + 1
+      lastExplicitReloadNonceRef.current = next
+      return next
+    })
+  }, [])
+
   // Real Code Runner (FastAPI POST /api/code/run + sandboxed iframe JS/TS evaluator)
   const runCodeFile = useCallback(
     async (targetFile?: CodeWorkspaceFile | null) => {
@@ -2353,7 +1771,7 @@ export function IdeStudioApp(): ReactNode {
       const ext = getFileExtension(file.name)
       if (ext === 'html') {
         openOrToggleLivePreview(file.path === 'index.html' ? 'app' : 'active-html', true)
-        setPreviewNonce((n) => n + 1)
+        triggerExplicitPreviewReload()
         appendConsoleLogs([
           {
             timestamp: Date.now(),
@@ -2547,7 +1965,7 @@ export function IdeStudioApp(): ReactNode {
         setLastRunStatus('failed')
       }
     },
-    [activeFile, appendConsoleLogs, openOrToggleLivePreview]
+    [activeFile, appendConsoleLogs, openOrToggleLivePreview, triggerExplicitPreviewReload]
   )
 
   // Real Find-in-Files via POST /api/code/search + local fallback
@@ -2617,26 +2035,46 @@ export function IdeStudioApp(): ReactNode {
     }
   }, [drafts, files, searchCaseSensitive, searchQuery, searchRegex])
 
-  // Jump & select match in CodeEditor textarea when clicking a search result
+  // Imperative CodeEditorHandle.revealRange jump for Search rail & diagnostic clicks
   useEffect(() => {
     if (!pendingJump) return
-    const timer = window.setTimeout(() => {
-      const textarea = document.getElementById(`beacon-code-ta-${pendingJump.fileId}`)
-      if (!(textarea instanceof HTMLTextAreaElement)) return
-      const lines = textarea.value.split('\n')
-      let offset = 0
-      const targetLineIdx = Math.max(0, Math.min(lines.length - 1, pendingJump.line - 1))
-      for (let i = 0; i < targetLineIdx; i += 1) {
-        offset += (lines[i]?.length ?? 0) + 1
+    const attemptReveal = (): boolean => {
+      const snap = controller.getSnapshot()
+      const leaves = collectLeafNodes(snap.root)
+      let targetItemId: string | null = null
+
+      const activeLeaf = leaves.find((l) => l.id === snap.activePanelId)
+      if (activeLeaf) {
+        const activeItem =
+          activeLeaf.items.find((it) => it.id === activeLeaf.activeItemId) ?? activeLeaf.items[0]
+        // Why: PanelItem.params is untyped in tree snapshots.
+        const params = activeItem?.params as Partial<IdePaneParams> | undefined
+        if (params?.kind === 'file' && params.fileId === pendingJump.fileId && activeItem) {
+          targetItemId = activeItem.id
+        }
       }
-      const start = Math.min(textarea.value.length, offset + Math.max(0, pendingJump.col - 1))
-      const end = Math.min(textarea.value.length, start + Math.max(1, pendingJump.length))
-      textarea.focus()
-      textarea.setSelectionRange(start, end)
-      textarea.scrollTop = Math.max(0, targetLineIdx * 20 - 80)
-    }, 60)
+
+      if (!targetItemId) {
+        const match = findPaneByPredicate(
+          snap.root,
+          (p) => p.kind === 'file' && p.fileId === pendingJump.fileId
+        )
+        targetItemId = match?.itemId ?? null
+      }
+
+      if (!targetItemId) return false
+      const handle = editorHandlesByItemRef.current.get(targetItemId)
+      if (!handle) return false
+      handle.revealRange(pendingJump.line, pendingJump.col, pendingJump.length)
+      return true
+    }
+
+    if (attemptReveal()) return
+    const timer = window.setTimeout(() => {
+      attemptReveal()
+    }, 65)
     return () => window.clearTimeout(timer)
-  }, [pendingJump])
+  }, [controller, pendingJump])
 
   const jumpToSearchHit = useCallback(
     (hit: BackendSearchHit) => {
@@ -2661,6 +2099,7 @@ export function IdeStudioApp(): ReactNode {
     () => collectFolderNodeIds(explorerTreeNodes),
     [explorerTreeNodes]
   )
+  const hasExpandedFolders = expandedFolderIds.length > 0
 
   const selectedTreeIds = useMemo(() => (activeFileId ? [activeFileId] : []), [activeFileId])
 
@@ -2674,15 +2113,20 @@ export function IdeStudioApp(): ReactNode {
   )
 
   const handleResetLayout = useCallback(() => {
+    rememberedRightItemIdsRef.current = new Set([
+      'ide-pane:live-preview',
+      'ide-pane:beacon-arch-md'
+    ])
     setController(
       createPanelController<IdePanelMap>({
+        registry: panelRegistry,
         initialRoot: createInitialIdeRoot(),
         initialActivePanelId: 'ide-leaf-left'
       })
     )
-  }, [])
+  }, [panelRegistry])
 
-  // Build Live Preview srcDoc dynamically from current workspace files & unsaved drafts
+  // Strict preview-relevant files + 250ms debounce so non-preview edits NEVER reload iframe or spam console
   const activeHtmlFile = useMemo(
     () => (activeFile && getFileExtension(activeFile.name) === 'html' ? activeFile : undefined),
     [activeFile]
@@ -2704,12 +2148,95 @@ export function IdeStudioApp(): ReactNode {
     return files.find((f) => getFileExtension(f.name) === 'csv') ?? null
   }, [activeFile, files])
 
-  const previewSrcDoc = useMemo(() => {
-    // Depend on previewNonce so clicking refresh reloads the sandboxed iframe cleanly.
-    void previewNonce
-    const targetHtml = previewTarget === 'active-html' ? activeHtmlFile : undefined
-    return buildLivePreviewSrcDoc(files, drafts, previewTokenRef.current, targetHtml)
-  }, [activeHtmlFile, drafts, files, previewNonce, previewTarget])
+  const previewRelevantSignature = useMemo(() => {
+    const relevantParts: string[] = [
+      previewTarget,
+      previewTarget === 'active-html' ? (activeHtmlFile?.id ?? '') : '',
+      resolvedTheme
+    ]
+    for (const file of files) {
+      if (!isPreviewRelevantFile(file)) continue
+      relevantParts.push(`${file.id}:${file.path}:${drafts[file.id] ?? file.content}`)
+    }
+    return relevantParts.join('\u0000')
+  }, [activeHtmlFile?.id, drafts, files, previewTarget, resolvedTheme])
+
+  const [previewSrcDoc, setPreviewSrcDoc] = useState<string>(() =>
+    buildLivePreviewSrcDoc(files, drafts, previewTokenRef.current, {
+      theme: resolvedTheme,
+      logOnLoad: false
+    })
+  )
+
+  const prevPreviewNonceRef = useRef(previewNonce)
+  useEffect(() => {
+    const isExplicitReload = previewNonce !== prevPreviewNonceRef.current
+    prevPreviewNonceRef.current = previewNonce
+    const buildDoc = (logOnLoad: boolean) => {
+      const targetHtml =
+        previewTarget === 'active-html' && activeHtmlFile
+          ? filesRef.current.find((f) => f.id === activeHtmlFile.id)
+          : undefined
+      return buildLivePreviewSrcDoc(filesRef.current, draftsRef.current, previewTokenRef.current, {
+        theme: resolvedTheme,
+        logOnLoad,
+        overrideHtmlFile: targetHtml
+      })
+    }
+
+    if (isExplicitReload) {
+      setPreviewSrcDoc(buildDoc(previewNonce === lastExplicitReloadNonceRef.current))
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      setPreviewSrcDoc(buildDoc(false))
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [activeHtmlFile, previewNonce, previewRelevantSignature, previewTarget, resolvedTheme])
+
+  // Debounced, referentially stable ViewerResource objects for Mermaid & CSV tabs (prevents FileViewer/MermaidViewer stuck skeleton!)
+  const liveMmdText = activeMmdFile ? (drafts[activeMmdFile.id] ?? activeMmdFile.content) : ''
+  const [debouncedMmdText, setDebouncedMmdText] = useState(liveMmdText)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedMmdText(liveMmdText), 200)
+    return () => window.clearTimeout(timer)
+  }, [liveMmdText])
+
+  const mmdPreviewResource = useMemo<ViewerResource | null>(() => {
+    if (!activeMmdFile) return null
+    return {
+      id: `${activeMmdFile.id}-preview-${previewNonce}`,
+      name: activeMmdFile.name,
+      extension: 'mmd',
+      mimeType: 'text/vnd.mermaid',
+      source: {
+        kind: 'text',
+        text: debouncedMmdText
+      }
+    }
+  }, [activeMmdFile, debouncedMmdText, previewNonce])
+
+  const liveCsvText = activeCsvFile ? (drafts[activeCsvFile.id] ?? activeCsvFile.content) : ''
+  const [debouncedCsvText, setDebouncedCsvText] = useState(liveCsvText)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedCsvText(liveCsvText), 200)
+    return () => window.clearTimeout(timer)
+  }, [liveCsvText])
+
+  const csvPreviewResource = useMemo<ViewerResource | null>(() => {
+    if (!activeCsvFile) return null
+    return {
+      id: `${activeCsvFile.id}-preview-${previewNonce}`,
+      name: activeCsvFile.name,
+      extension: 'csv',
+      mimeType: 'text/csv',
+      source: {
+        kind: 'text',
+        text: debouncedCsvText
+      }
+    }
+  }, [activeCsvFile, debouncedCsvText, previewNonce])
 
   // Aggregate workspace diagnostics for Run & Preview rail
   const workspaceDiagnosticsSummary = useMemo(() => {
@@ -2796,6 +2323,16 @@ export function IdeStudioApp(): ReactNode {
     []
   )
 
+  const renderMarkdownCodeBlock = useCallback(
+    ({ code, language }: { readonly code: string; readonly language: string }): ReactNode => {
+      if (language.toLowerCase() === 'mermaid' || language.toLowerCase() === 'mmd') {
+        return <InlineMermaidCodeBlock code={code} />
+      }
+      return null
+    },
+    []
+  )
+
   return (
     <div className="h-full w-full overflow-hidden">
       <input
@@ -2834,12 +2371,10 @@ export function IdeStudioApp(): ReactNode {
                 } else {
                   setRailSection(next)
                   setSidebarOpen(true)
-                  if (next === 'explorer' || next === 'search') {
-                    void navigate({
-                      search: { section: next === 'explorer' ? undefined : 'search' },
-                      replace: true
-                    })
-                  }
+                  void navigate({
+                    search: { section: next === 'explorer' ? undefined : next },
+                    replace: true
+                  })
                 }
               }
             }}
@@ -2906,11 +2441,17 @@ export function IdeStudioApp(): ReactNode {
                       onClick={() =>
                         setExpandedFolderIds((prev) => (prev.length > 0 ? [] : allFolderNodeIds))
                       }
-                      title="Collapse all folders"
-                      aria-label="Collapse all folders"
+                      title={hasExpandedFolders ? 'Collapse all folders' : 'Expand all folders'}
+                      aria-label={
+                        hasExpandedFolders ? 'Collapse all folders' : 'Expand all folders'
+                      }
                       className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface hover:text-kumi-fg"
                     >
-                      <ChevronsDownUp size={13} />
+                      {hasExpandedFolders ? (
+                        <ChevronsDownUp size={13} />
+                      ) : (
+                        <ChevronsUpDown size={13} />
+                      )}
                     </button>
                   </div>
                 ) : (
@@ -2937,8 +2478,19 @@ export function IdeStudioApp(): ReactNode {
                       onChange={(event) => setSearchQuery(event.target.value)}
                       placeholder="Find in files…"
                       aria-label="Find in workspace files"
-                      className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-2 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
+                      className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
                     />
+                    {searchQuery.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear search query"
+                        title="Clear search"
+                        className="absolute top-1/2 end-1.5 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                      >
+                        <X size={11} aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                   <button
                     type="button"
@@ -3016,7 +2568,12 @@ export function IdeStudioApp(): ReactNode {
                                 {hit.path}:{hit.line}:{hit.col}
                               </span>
                               <span className="line-clamp-1 w-full font-mono text-[10.5px] text-kumi-fg-muted">
-                                {hit.preview}
+                                {renderHighlightedHitPreview(
+                                  hit.preview,
+                                  searchQuery,
+                                  searchRegex,
+                                  searchCaseSensitive
+                                )}
                               </span>
                             </button>
                           ))}
@@ -3114,11 +2671,52 @@ export function IdeStudioApp(): ReactNode {
               </div>
             ) : (
               <div className="flex h-full flex-col gap-2">
+                {pendingDelete ? (
+                  <div
+                    role="alertdialog"
+                    aria-label="Confirm delete"
+                    className="flex flex-col gap-1.5 rounded-kumi-md border border-kumi-danger/45 bg-kumi-danger/10 p-2"
+                  >
+                    <p className="m-0 text-[11px] leading-snug font-medium text-kumi-fg">
+                      {pendingDelete.kind === 'folder'
+                        ? `Delete folder "${pendingDelete.label}"${
+                            pendingDelete.fileCount > 0
+                              ? ` and ${pendingDelete.fileCount} ${pendingDelete.fileCount === 1 ? 'file' : 'files'}`
+                              : ''
+                          }?`
+                        : `Delete "${pendingDelete.label}"?`}
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete(null)}
+                        className="inline-flex h-6 items-center rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] font-medium text-kumi-fg hover:bg-kumi-surface-hover"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={confirmPendingDelete}
+                        className="inline-flex h-6 items-center rounded-kumi-sm bg-kumi-danger px-2 text-[10.5px] font-semibold text-kumi-bg transition-opacity hover:opacity-90"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
                 {quickCreateMode ? (
                   <form
                     onSubmit={handleQuickCreateSubmit}
                     className="flex items-center gap-1 rounded-kumi-md border border-kumi-ring/55 bg-kumi-surface p-1"
                   >
+                    {quickCreateMode === 'file' &&
+                    activeFile?.folder &&
+                    !quickCreateValue.includes('/') ? (
+                      <span className="max-w-[72px] truncate rounded-[3px] bg-kumi-surface-subtle px-1 py-0.5 font-mono text-[10px] text-kumi-fg-muted">
+                        {activeFile.folder}/
+                      </span>
+                    ) : null}
                     <input
                       type="text"
                       autoFocus
@@ -3130,16 +2728,22 @@ export function IdeStudioApp(): ReactNode {
                           setQuickCreateValue('')
                         }
                       }}
-                      placeholder={quickCreateMode === 'folder' ? 'folder/name' : 'src/new-file.ts'}
+                      placeholder={
+                        quickCreateMode === 'folder'
+                          ? 'folder/name'
+                          : activeFile?.folder
+                            ? 'new-file.ts'
+                            : 'src/new-file.ts'
+                      }
                       aria-label={
                         quickCreateMode === 'folder' ? 'New folder path' : 'New file path'
                       }
-                      className="h-6 min-w-0 flex-1 bg-transparent px-1.5 font-mono text-[11.5px] text-kumi-fg outline-none placeholder:text-kumi-fg-muted"
+                      className="h-6 min-w-0 flex-1 bg-transparent px-1 font-mono text-[11.5px] text-kumi-fg outline-none placeholder:text-kumi-fg-muted"
                     />
                     <button
                       type="submit"
                       aria-label="Confirm create"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm bg-kumi-accent text-kumi-accent-fg"
+                      className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm bg-kumi-accent text-kumi-accent-fg"
                     >
                       <Check size={12} />
                     </button>
@@ -3150,7 +2754,7 @@ export function IdeStudioApp(): ReactNode {
                         setQuickCreateMode(null)
                         setQuickCreateValue('')
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                      className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
                     >
                       <X size={12} />
                     </button>
@@ -3236,7 +2840,7 @@ export function IdeStudioApp(): ReactNode {
                             label: 'Delete Folder',
                             icon: <Trash2 size={12.5} />,
                             danger: true,
-                            onSelect: () => handleDeleteFolder(folderPath)
+                            onSelect: () => requestDeleteFolder(folderPath)
                           }
                         ]
                       }
@@ -3272,7 +2876,7 @@ export function IdeStudioApp(): ReactNode {
                           : []),
                         {
                           id: 'popout-file',
-                          label: 'Pop-out reader',
+                          label: 'Open in floating window',
                           icon: <PictureInPicture2 size={12.5} />,
                           onSelect: () => {
                             const resource: ViewerResource = file.binaryResource ?? {
@@ -3319,7 +2923,7 @@ export function IdeStudioApp(): ReactNode {
                           label: 'Delete',
                           icon: <Trash2 size={12.5} />,
                           danger: true,
-                          onSelect: () => handleDeleteFile(fileId)
+                          onSelect: () => requestDeleteFile(fileId)
                         }
                       ]
                     }}
@@ -3430,14 +3034,19 @@ export function IdeStudioApp(): ReactNode {
                 <span>Auto-save</span>
               </button>
 
-              {/* Split / Grouped Mode */}
-              <div className="hidden items-center rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5 lg:inline-flex">
+              {/* Deterministic 2-Pane Split | Single-Pane Grouped Mode */}
+              <div
+                role="group"
+                aria-label="Editor layout mode"
+                className="hidden items-center rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5 lg:inline-flex"
+              >
                 <button
                   type="button"
-                  onClick={() => controller.setLayoutMode('split')}
+                  aria-pressed={isSplitLayout}
+                  onClick={handleSelectSplitLayout}
                   className={`inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors ${
-                    snapshot.layoutMode === 'split'
-                      ? 'bg-kumi-ring/14 text-kumi-fg'
+                    isSplitLayout
+                      ? 'bg-kumi-ring/14 text-kumi-fg shadow-2xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -3446,10 +3055,12 @@ export function IdeStudioApp(): ReactNode {
                 </button>
                 <button
                   type="button"
-                  onClick={() => controller.setLayoutMode('grouped')}
-                  className={`inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors ${
-                    snapshot.layoutMode === 'grouped'
-                      ? 'bg-kumi-ring/14 text-kumi-fg'
+                  aria-pressed={isGroupedLayout}
+                  disabled={leafCount === 0}
+                  onClick={handleSelectGroupedLayout}
+                  className={`inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                    isGroupedLayout
+                      ? 'bg-kumi-ring/14 text-kumi-fg shadow-2xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -3554,23 +3165,24 @@ export function IdeStudioApp(): ReactNode {
                   variant="hairline"
                   moreActionsButton="auto"
                   className="h-full w-full"
+                  renderStatusIndicator={({ item }) => {
+                    // Why: PanelItem.params is typed unknown in renderStatusIndicator callback.
+                    const params = item.params as Partial<IdePaneParams> | undefined
+                    if (params?.kind === 'file' && params.fileId && dirtyIds.has(params.fileId)) {
+                      return (
+                        <span
+                          title="Unsaved changes"
+                          aria-label="Unsaved changes"
+                          className="inline-block h-1.5 w-1.5 rounded-full bg-kumi-ring"
+                        />
+                      )
+                    }
+                    return null
+                  }}
                   renderHeaderActions={({ item }) => {
                     if (!item) return null
                     // Why: PanelHeaderActionsContext.item.params is typed unknown.
                     const params = item.params as Partial<IdePaneParams> | undefined
-                    if (params?.kind === 'preview') {
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewNonce((n) => n + 1)}
-                          title="Reload Live Preview"
-                          aria-label="Reload Live Preview"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                        >
-                          <RefreshCw size={12.5} />
-                        </button>
-                      )
-                    }
                     if (params?.kind !== 'file' || !params.fileId) return null
                     const file = filesById.get(params.fileId)
                     if (!file) return null
@@ -3601,8 +3213,8 @@ export function IdeStudioApp(): ReactNode {
                             }
                             onPopoutResource(resource)
                           }}
-                          title="Open in Pop-out Sub-Window"
-                          aria-label="Open in Pop-out Sub-Window"
+                          title="Open in floating window"
+                          aria-label="Open in floating window"
                           className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
                         >
                           <PictureInPicture2 size={13} />
@@ -3614,10 +3226,14 @@ export function IdeStudioApp(): ReactNode {
                     // Why: PanelItem.params is untyped in renderContent callback.
                     const params = item.params as Partial<IdePaneParams> | undefined
 
-                    if (params?.kind === 'extracted' && params.extractedResource) {
+                    if (params?.kind === 'extracted' && params.extractedId) {
+                      const extractedResource = extractedResourcesRef.current.get(
+                        params.extractedId
+                      )
+                      if (!extractedResource) return null
                       return (
                         <FileViewer
-                          resource={params.extractedResource}
+                          resource={extractedResource}
                           registry={viewerRegistry}
                           toolbar="embedded"
                           defaultRailDocked={settings.viewerDefaultRailDocked}
@@ -3681,8 +3297,8 @@ export function IdeStudioApp(): ReactNode {
                             </div>
                             <button
                               type="button"
-                              onClick={() => setPreviewNonce((n) => n + 1)}
-                              className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] font-medium text-kumi-fg-muted hover:text-kumi-fg"
+                              onClick={triggerExplicitPreviewReload}
+                              className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[10.5px] font-medium text-kumi-fg-muted transition-colors hover:text-kumi-fg"
                             >
                               <RefreshCw size={10.5} />
                               <span>Reload</span>
@@ -3690,35 +3306,19 @@ export function IdeStudioApp(): ReactNode {
                           </div>
 
                           <div className="min-h-0 flex-1 overflow-hidden">
-                            {activeMode === 'active-mmd' && activeMmdFile ? (
+                            {activeMode === 'active-mmd' && mmdPreviewResource ? (
                               <FileViewer
-                                resource={{
-                                  id: `${activeMmdFile.id}-preview-${previewNonce}`,
-                                  name: activeMmdFile.name,
-                                  extension: 'mmd',
-                                  mimeType: 'text/vnd.mermaid',
-                                  source: {
-                                    kind: 'text',
-                                    text: drafts[activeMmdFile.id] ?? activeMmdFile.content
-                                  }
-                                }}
+                                key={mmdPreviewResource.id}
+                                resource={mmdPreviewResource}
                                 registry={viewerRegistry}
                                 toolbar="embedded"
                                 onDownload={downloadWorkspaceResource}
                                 className="h-full w-full rounded-none border-0"
                               />
-                            ) : activeMode === 'active-csv' && activeCsvFile ? (
+                            ) : activeMode === 'active-csv' && csvPreviewResource ? (
                               <FileViewer
-                                resource={{
-                                  id: `${activeCsvFile.id}-preview-${previewNonce}`,
-                                  name: activeCsvFile.name,
-                                  extension: 'csv',
-                                  mimeType: 'text/csv',
-                                  source: {
-                                    kind: 'text',
-                                    text: drafts[activeCsvFile.id] ?? activeCsvFile.content
-                                  }
-                                }}
+                                key={csvPreviewResource.id}
+                                resource={csvPreviewResource}
                                 registry={viewerRegistry}
                                 toolbar="embedded"
                                 onDownload={downloadWorkspaceResource}
@@ -3731,7 +3331,7 @@ export function IdeStudioApp(): ReactNode {
                                 title="Beacon Live Preview"
                                 sandbox="allow-scripts"
                                 srcDoc={previewSrcDoc}
-                                className="h-full w-full border-0 bg-white"
+                                className="h-full w-full border-0 bg-kumi-surface"
                               />
                             )}
                           </div>
@@ -3763,57 +3363,22 @@ export function IdeStudioApp(): ReactNode {
                     }
 
                     const liveText = drafts[file.id] ?? file.content
-                    const isDirty = dirtyIds.has(file.id)
                     const ext = getFileExtension(file.name)
 
                     if (ext === 'md' || ext === 'markdown') {
                       return (
                         <MarkdownEditor
-                          key={file.id}
+                          key={item.id}
                           value={liveText}
                           onValueChange={(next) => handleDraftChange(file.id, next)}
-                          defaultMode="split"
+                          density="compact"
+                          defaultMode="write"
+                          showOutlineToggle={false}
                           highlightCode={highlightCodeToHtml}
+                          renderCodeBlock={renderMarkdownCodeBlock}
                           onSave={(next) => {
                             void handleSaveFile(file.id, next)
                           }}
-                          toolbarStart={
-                            <div className="inline-flex items-center gap-1.5 pe-1">
-                              <span className="font-mono text-[11px] font-medium text-kumi-fg-muted">
-                                {file.path}
-                              </span>
-                              {isDirty ? (
-                                <span className="rounded-full bg-kumi-ring/14 px-1.5 py-0.2 font-mono text-[10px] font-medium text-kumi-ring">
-                                  Modified
-                                </span>
-                              ) : null}
-                            </div>
-                          }
-                          toolbarEnd={
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={!isDirty}
-                                onClick={() => {
-                                  void handleSaveFile(file.id, liveText)
-                                }}
-                                className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:opacity-45"
-                              >
-                                <Save size={11} />
-                                <span>Save</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void runCodeFile(file)
-                                }}
-                                className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                              >
-                                <Play size={10.5} />
-                                <span>Check</span>
-                              </button>
-                            </div>
-                          }
                           className="h-full w-full rounded-none border-0"
                         />
                       )
@@ -3827,12 +3392,20 @@ export function IdeStudioApp(): ReactNode {
 
                     return (
                       <CodeEditor
-                        key={file.id}
+                        key={item.id}
+                        editorRef={(handle) => {
+                          if (handle) {
+                            editorHandlesByItemRef.current.set(item.id, handle)
+                          } else {
+                            editorHandlesByItemRef.current.delete(item.id)
+                          }
+                        }}
                         value={liveText}
                         onValueChange={(next) => handleDraftChange(file.id, next)}
                         language={resolveEditorLanguage(file.language, file.name)}
+                        defaultWordWrap
                         diagnostics={combinedDiags}
-                        textareaId={`beacon-code-ta-${file.id}`}
+                        textareaId={`beacon-code-ta-${item.id}`}
                         onSave={(next) => {
                           void handleSaveFile(file.id, next)
                         }}
@@ -3856,73 +3429,28 @@ export function IdeStudioApp(): ReactNode {
                             return undefined
                           }
                         }}
-                        toolbarStart={
-                          <div className="inline-flex min-w-0 items-center gap-1.5 pe-1">
-                            <span className="truncate font-mono text-[11px] font-medium text-kumi-fg-muted">
-                              {file.path}
-                            </span>
-                            {isDirty ? (
-                              <span
-                                title="Unsaved changes"
-                                className="inline-flex items-center gap-1 rounded-full bg-kumi-ring/14 px-1.5 py-0.2 font-mono text-[10px] font-medium text-kumi-ring"
-                              >
-                                <span className="inline-block h-1.5 w-1.5 rounded-full bg-kumi-ring" />
-                                Unsaved
-                              </span>
-                            ) : null}
-                          </div>
-                        }
                         toolbarEnd={
-                          <div className="inline-flex items-center gap-1 ps-1">
+                          ext === 'html' || ext === 'mmd' || ext === 'mermaid' || ext === 'csv' ? (
                             <button
                               type="button"
-                              disabled={!isDirty}
                               onClick={() => {
-                                void handleSaveFile(file.id, liveText)
+                                if (ext === 'mmd' || ext === 'mermaid') {
+                                  openOrToggleLivePreview('active-mmd', true)
+                                } else if (ext === 'csv') {
+                                  openOrToggleLivePreview('active-csv', true)
+                                } else {
+                                  openOrToggleLivePreview(
+                                    file.path === 'index.html' ? 'app' : 'active-html',
+                                    true
+                                  )
+                                }
                               }}
-                              className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover disabled:opacity-45"
+                              className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
                             >
-                              <Save size={11} />
-                              <span>Save</span>
+                              <Eye size={11} />
+                              <span>Preview</span>
                             </button>
-                            {ext === 'html' ||
-                            ext === 'mmd' ||
-                            ext === 'mermaid' ||
-                            ext === 'csv' ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (ext === 'mmd' || ext === 'mermaid') {
-                                    openOrToggleLivePreview('active-mmd', true)
-                                  } else if (ext === 'csv') {
-                                    openOrToggleLivePreview('active-csv', true)
-                                  } else {
-                                    openOrToggleLivePreview(
-                                      file.path === 'index.html' ? 'app' : 'active-html',
-                                      true
-                                    )
-                                  }
-                                }}
-                                className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
-                              >
-                                <Eye size={11} />
-                                <span>Preview</span>
-                              </button>
-                            ) : null}
-                            {RUNNABLE_EXTENSIONS.has(ext) ? (
-                              <button
-                                type="button"
-                                disabled={isRunning}
-                                onClick={() => {
-                                  void runCodeFile(file)
-                                }}
-                                className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover disabled:opacity-45"
-                              >
-                                <Play size={10.5} />
-                                <span>Run</span>
-                              </button>
-                            ) : null}
-                          </div>
+                          ) : undefined
                         }
                         className="h-full w-full rounded-none border-0"
                       />

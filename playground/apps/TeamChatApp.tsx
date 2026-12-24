@@ -34,17 +34,18 @@ import {
   PinOff,
   Plus,
   Search,
-  UserPlus,
   Users,
   X
 } from 'lucide-react'
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type ReactNode
 } from 'react'
 import { AccountStatusButton, useWorkspaceAuth } from '../AuthProvider.js'
@@ -61,6 +62,7 @@ import { usePlaygroundWorkspace } from '../workspaceContext.js'
 import { renderWorkspaceFileIcon, type WorkspaceFile } from '../workspaceFiles.js'
 
 type ChatRailSection = 'messages' | 'files'
+type SharedFileFilter = 'all' | 'channels' | 'docs' | 'code' | 'data'
 
 interface StoredPinnedNote {
   readonly title: string
@@ -115,6 +117,7 @@ interface StoredMessage {
   readonly body: string
   readonly attachmentId?: string
   readonly attachment?: StoredAttachment
+  readonly attachments?: readonly StoredAttachment[]
   readonly pinned?: boolean
   readonly editedAt?: string
   readonly replies?: readonly StoredReply[]
@@ -160,8 +163,20 @@ const BEACON_TEAM_MEMBERS: ReadonlyArray<{
   readonly role: string
   readonly color: string
 }> = [
-  { id: 'member-maya', name: 'Maya Lin', initials: 'ML', role: 'Design', color: '#7c3aed' },
-  { id: 'member-kenji', name: 'Kenji Sato', initials: 'KS', role: 'Backend', color: '#0284c7' },
+  {
+    id: 'member-maya',
+    name: 'Maya Lin',
+    initials: 'ML',
+    role: 'Design',
+    color: '#7c3aed'
+  },
+  {
+    id: 'member-kenji',
+    name: 'Kenji Sato',
+    initials: 'KS',
+    role: 'Backend',
+    color: '#0284c7'
+  },
   {
     id: 'member-priya',
     name: 'Priya Nair',
@@ -169,12 +184,19 @@ const BEACON_TEAM_MEMBERS: ReadonlyArray<{
     role: 'Infrastructure',
     color: '#059669'
   },
-  { id: 'member-alex', name: 'Alex Rivera', initials: 'AR', role: 'Operations', color: '#d97706' }
+  {
+    id: 'member-alex',
+    name: 'Alex Rivera',
+    initials: 'AR',
+    role: 'Operations',
+    color: '#d97706'
+  }
 ]
 
 const MEMBER_COLOR_BY_NAME = new Map(
   BEACON_TEAM_MEMBERS.map((m) => [m.name.toLowerCase(), m.color])
 )
+const MEMBER_NAME_BY_ID = new Map(BEACON_TEAM_MEMBERS.map((m) => [m.id, m.name]))
 const MEMBER_ROLE_BY_ID = new Map(BEACON_TEAM_MEMBERS.map((m) => [m.id, m.role]))
 
 function createStarterChannels(nowIso: string): readonly StoredChannel[] {
@@ -286,6 +308,18 @@ function createStarterMessages(nowMs: number): readonly StoredMessage[] {
   const isoOffset = (minutesAgo: number) => new Date(nowMs - minutesAgo * 60_000).toISOString()
   return [
     {
+      id: 'msg-gen-0',
+      channelId: 'general',
+      authorId: 'member-alex',
+      authorName: 'Alex Rivera',
+      authorInitials: 'AR',
+      body: 'Weekly demo slots are open for Friday! Add your 2-minute walkthrough links in #general or pin them to channel notes before Thursday EOD.',
+      pinned: false,
+      replies: [],
+      reactions: [{ emoji: '👀', count: 2, users: ['member-maya', 'member-kenji'] }],
+      createdAt: isoOffset(26 * 60)
+    },
+    {
       id: 'msg-gen-1',
       channelId: 'general',
       authorId: 'member-maya',
@@ -299,14 +333,38 @@ function createStarterMessages(nowMs: number): readonly StoredMessage[] {
           authorId: 'member-kenji',
           authorName: 'Kenji Sato',
           authorInitials: 'KS',
-          body: 'Added the webhook idempotency sequence diagram to the Architecture page too.',
+          body: 'Added the webhook idempotency sequence diagram to the Architecture page too — @Maya feel free to tweak the caption.',
           createdAt: isoOffset(38)
+        },
+        {
+          id: 'rep-gen-2',
+          authorId: 'member-maya',
+          authorName: 'Maya Lin',
+          authorInitials: 'ML',
+          body: 'Looks super crisp! Linked it straight from the Cycle 18 PRD.',
+          createdAt: isoOffset(31)
         }
       ],
       reactions: [
-        { emoji: '🚀', count: 3, users: ['member-kenji', 'member-priya', 'member-alex'] }
+        {
+          emoji: '🚀',
+          count: 3,
+          users: ['member-kenji', 'member-priya', 'member-alex']
+        }
       ],
       createdAt: isoOffset(45)
+    },
+    {
+      id: 'msg-gen-2',
+      channelId: 'general',
+      authorId: 'member-priya',
+      authorName: 'Priya Nair',
+      authorInitials: 'PN',
+      body: 'Staging load test finished green — ingest P99 held at 38ms at 4x peak traffic. Full notes posted in #engineering.',
+      pinned: false,
+      replies: [],
+      reactions: [{ emoji: '🎉', count: 2, users: ['member-maya', 'member-alex'] }],
+      createdAt: isoOffset(14)
     },
     {
       id: 'msg-eng-1',
@@ -327,7 +385,7 @@ function createStarterMessages(nowMs: number): readonly StoredMessage[] {
         }
       ],
       reactions: [{ emoji: '👍', count: 2, users: ['member-priya', 'member-alex'] }],
-      createdAt: isoOffset(32)
+      createdAt: isoOffset(25 * 60)
     },
     {
       id: 'msg-eng-2',
@@ -338,8 +396,26 @@ function createStarterMessages(nowMs: number): readonly StoredMessage[] {
       body: 'Benchmarked the streaming CSV exporter (ENG-202) at 250k usage rows — peak RSS stayed at 41 MB vs 1.4 GB before.',
       pinned: true,
       replies: [],
-      reactions: [{ emoji: '🔥', count: 3, users: ['member-kenji', 'member-maya', 'member-alex'] }],
-      createdAt: isoOffset(18)
+      reactions: [
+        {
+          emoji: '🔥',
+          count: 3,
+          users: ['member-kenji', 'member-maya', 'member-alex']
+        }
+      ],
+      createdAt: isoOffset(42)
+    },
+    {
+      id: 'msg-eng-3',
+      channelId: 'engineering',
+      authorId: 'member-kenji',
+      authorName: 'Kenji Sato',
+      authorInitials: 'KS',
+      body: '@Priya awesome memory drop! Next up is ENG-205 (UTC midnight boundary rollup drift) — patch + regression suite going up shortly.',
+      pinned: false,
+      replies: [],
+      reactions: [{ emoji: '🚀', count: 1, users: ['member-priya'] }],
+      createdAt: isoOffset(16)
     },
     {
       id: 'msg-prod-1',
@@ -375,6 +451,21 @@ function deriveInitials(name: string): string {
   return `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase()
 }
 
+function resolveMemberColor(nameOrLabel: string): string | undefined {
+  const clean = nameOrLabel.split('(')[0]?.trim().toLowerCase() ?? ''
+  if (!clean) return undefined
+  return MEMBER_COLOR_BY_NAME.get(clean)
+}
+
+function getTintedAvatarStyle(color?: string): CSSProperties {
+  const tone = color || 'var(--kumi-ring)'
+  return {
+    borderColor: `color-mix(in srgb, ${tone} 26%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${tone} 16%, var(--kumi-surface-subtle))`,
+    color: `color-mix(in srgb, ${tone} 62%, var(--kumi-fg))`
+  }
+}
+
 function sortChannels(list: readonly StoredChannel[]): readonly StoredChannel[] {
   return list.toSorted((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'channel' ? -1 : 1
@@ -386,10 +477,62 @@ function sortMessages(list: readonly StoredMessage[]): readonly StoredMessage[] 
   return list.toSorted((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
 }
 
-function formatShortTime(iso: string): string {
-  const dt = new Date(iso)
+function formatChatTimestamp(value: string | Date): string {
+  const dt = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(dt.getTime())) return ''
-  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+}
+
+function formatChatDateGroup(value: string | Date): string | undefined {
+  const dt = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(dt.getTime())) return undefined
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startOfTarget = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime()
+  const dayDiff = Math.round((startOfToday - startOfTarget) / 86_400_000)
+  if (dayDiff === 0) return 'Today'
+  if (dayDiff === 1) return 'Yesterday'
+  return dt.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
+const CHAT_INLINE_TOKEN_RE = /(^|[\s([{"'])(@[\w.-]+|#[\w.-]+)/g
+
+function renderInlineChatTokens(body: string): ReactNode {
+  const nodes: ReactNode[] = []
+  let lastIndex = 0
+  let keyIdx = 0
+  CHAT_INLINE_TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null = CHAT_INLINE_TOKEN_RE.exec(body)
+  while (match !== null) {
+    const leading = match[1] ?? ''
+    const token = match[2] ?? ''
+    const tokenStart = match.index + leading.length
+    if (tokenStart > lastIndex) {
+      nodes.push(<Fragment key={`t-${keyIdx}`}>{body.slice(lastIndex, tokenStart)}</Fragment>)
+      keyIdx += 1
+    }
+    const isMention = token.startsWith('@')
+    nodes.push(
+      <span
+        key={`tok-${keyIdx}`}
+        className={
+          isMention
+            ? 'rounded bg-kumi-info/14 px-1 py-px font-medium text-kumi-info'
+            : 'rounded bg-kumi-ring/12 px-1 py-px font-medium text-kumi-ring'
+        }
+      >
+        {token}
+      </span>
+    )
+    keyIdx += 1
+    lastIndex = tokenStart + token.length
+    match = CHAT_INLINE_TOKEN_RE.exec(body)
+  }
+  if (nodes.length === 0) return body
+  if (lastIndex < body.length) {
+    nodes.push(<Fragment key={`t-${keyIdx}`}>{body.slice(lastIndex)}</Fragment>)
+  }
+  return nodes
 }
 
 function isStoredChannel(value: unknown): value is StoredChannel {
@@ -449,6 +592,7 @@ export function TeamChatApp(): ReactNode {
   const lastTypingSentRef = useRef<number>(0)
   const typingStopTimerRef = useRef<number | null>(null)
   const highlightTimerRef = useRef<number | null>(null)
+  const channelInfoSavedTimerRef = useRef<number | null>(null)
 
   const initialSeed = useMemo(() => {
     const nowMs = Date.now()
@@ -466,6 +610,13 @@ export function TeamChatApp(): ReactNode {
     engineering: 1,
     product: 1
   })
+  const [unreadBeforeByChannel, setUnreadBeforeByChannel] = useState<
+    Readonly<Record<string, string | null>>
+  >({
+    engineering: 'msg-eng-3',
+    product: 'msg-prod-1'
+  })
+  const [sharedFileFilter, setSharedFileFilter] = useState<SharedFileFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [remoteSearchHits, setRemoteSearchHits] = useState<readonly StoredMessage[] | null>(null)
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
@@ -477,15 +628,19 @@ export function TeamChatApp(): ReactNode {
   >({})
   const [showWorkspacePicker, setShowWorkspacePicker] = useState(false)
 
-  const [rightDrawer, setRightDrawer] = useState<RightDrawerState>({ kind: 'closed' })
+  const [rightDrawer, setRightDrawer] = useState<RightDrawerState>({
+    kind: 'closed'
+  })
   const [replyDraft, setReplyDraft] = useState('')
   const [createDialog, setCreateDialog] = useState<CreateDialogState | null>(null)
+  const [createDialogError, setCreateDialogError] = useState<string | null>(null)
 
   // Editable Channel Info form state
   const [topicDraft, setTopicDraft] = useState('')
   const [noteTitleDraft, setNoteTitleDraft] = useState('')
   const [noteBodyDraft, setNoteBodyDraft] = useState('')
   const [savingChannelInfo, setSavingChannelInfo] = useState(false)
+  const [channelInfoSaved, setChannelInfoSaved] = useState(false)
   const [copiedNote, setCopiedNote] = useState(false)
 
   // Realtime presence & typing indicators
@@ -517,7 +672,22 @@ export function TeamChatApp(): ReactNode {
     setTopicDraft(activeChannel.topic ?? '')
     setNoteTitleDraft(activeChannel.pinnedNote?.title ?? 'Shared Channel Notes')
     setNoteBodyDraft((activeChannel.pinnedNote?.lines ?? []).join('\n'))
+    setChannelInfoSaved(false)
   }, [activeChannel])
+
+  // Dismiss Create Channel / DM modal on document Escape key
+  useEffect(() => {
+    if (!createDialog) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setCreateDialog(null)
+        setCreateDialogError(null)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [createDialog])
 
   // Bootstrap + subscribe to Firestore collections when signed in
   useEffect(() => {
@@ -611,6 +781,9 @@ export function TeamChatApp(): ReactNode {
             ...prev,
             [incoming.channelId]: (prev[incoming.channelId] ?? 0) + 1
           }))
+          setUnreadBeforeByChannel((prev) =>
+            prev[incoming.channelId] ? prev : { ...prev, [incoming.channelId]: incoming.id }
+          )
         }
         return
       }
@@ -764,6 +937,9 @@ export function TeamChatApp(): ReactNode {
     () => () => {
       if (typingStopTimerRef.current !== null) window.clearTimeout(typingStopTimerRef.current)
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current)
+      if (channelInfoSavedTimerRef.current !== null) {
+        window.clearTimeout(channelInfoSavedTimerRef.current)
+      }
     },
     []
   )
@@ -830,7 +1006,13 @@ export function TeamChatApp(): ReactNode {
   }, [activeChannelId, highlightedMessageId])
 
   const jumpToMessage = useCallback(
-    (channelId: string, messageId: string) => {
+    (channelId: string, messageId: string, options?: { readonly openThread?: boolean }) => {
+      const prevChannelId = activeChannelIdRef.current
+      if (prevChannelId && prevChannelId !== channelId) {
+        setUnreadBeforeByChannel((prev) =>
+          prev[prevChannelId] ? { ...prev, [prevChannelId]: null } : prev
+        )
+      }
       void navigate({
         search: {
           channel: channelId === 'general' ? undefined : channelId,
@@ -839,7 +1021,12 @@ export function TeamChatApp(): ReactNode {
         replace: true
       })
       setUnreadByChannel((prev) => ({ ...prev, [channelId]: 0 }))
+      setSearchQuery('')
+      setRemoteSearchHits(null)
       setHighlightedMessageId(messageId)
+      if (options?.openThread) {
+        setRightDrawer({ kind: 'thread', messageId })
+      }
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current)
       }
@@ -852,6 +1039,12 @@ export function TeamChatApp(): ReactNode {
 
   const selectChannel = useCallback(
     (channelId: string) => {
+      const prevChannelId = activeChannelIdRef.current
+      if (prevChannelId && prevChannelId !== channelId) {
+        setUnreadBeforeByChannel((prev) =>
+          prev[prevChannelId] ? { ...prev, [prevChannelId]: null } : prev
+        )
+      }
       void navigate({
         search: {
           channel: channelId === 'general' ? undefined : channelId,
@@ -880,6 +1073,26 @@ export function TeamChatApp(): ReactNode {
     return allMessages.find((m) => m.id === rightDrawer.messageId) ?? null
   }, [allMessages, rightDrawer])
 
+  const resolveReactionUserName = useCallback(
+    (rawId: string): string => {
+      if (rawId === currentUserId || rawId === 'local-you') return currentUserName
+      const known = MEMBER_NAME_BY_ID.get(rawId)
+      if (known) return known
+      const onlineMatch = onlineMembers.find((m) => m.id === rawId)
+      if (onlineMatch?.name) return onlineMatch.name
+      if (rawId.startsWith('member-')) {
+        return rawId
+          .slice('member-'.length)
+          .split('-')
+          .filter(Boolean)
+          .map((part) => `${part[0]?.toUpperCase() ?? ''}${part.slice(1)}`)
+          .join(' ')
+      }
+      return rawId
+    },
+    [currentUserId, currentUserName, onlineMembers]
+  )
+
   // Map StoredMessage[] -> ChatMessageItem[] for @jeryfan/kumi/chat-thread
   const threadItems = useMemo<readonly ChatMessageItem[]>(() => {
     return activeChannelMessages.map((msg) => {
@@ -889,36 +1102,47 @@ export function TeamChatApp(): ReactNode {
         id: authorId,
         name: msg.authorName,
         initials: (msg.authorInitials || deriveInitials(msg.authorName)).slice(0, 2).toUpperCase(),
-        avatarColor: MEMBER_COLOR_BY_NAME.get(msg.authorName.toLowerCase()),
+        avatarColor: resolveMemberColor(msg.authorName),
         role: isOwn ? undefined : MEMBER_ROLE_BY_ID.get(authorId)
       }
 
       const reactions: ChatMessageReaction[] = (msg.reactions ?? []).map((r) => {
-        const users = r.users ?? []
+        const rawUsers = r.users ?? []
         return {
           emoji: r.emoji,
-          count: users.length > 0 ? users.length : r.count,
-          reactedByMe: users.includes(currentUserId),
-          users
+          count: rawUsers.length > 0 ? rawUsers.length : r.count,
+          reactedByMe: rawUsers.includes(currentUserId),
+          users: rawUsers.map(resolveReactionUserName)
         }
       })
 
       const attachments: ChatMessageAttachment[] = []
-      if (msg.attachment) {
-        const ext = msg.attachment.name.includes('.')
-          ? (msg.attachment.name.split('.').pop()?.toLowerCase() ?? 'file')
-          : (msg.attachment.kind ?? 'file')
+      const seenAttIds = new Set<string>()
+      const rawAtts: readonly StoredAttachment[] =
+        msg.attachments && msg.attachments.length > 0
+          ? msg.attachments
+          : msg.attachment
+            ? [msg.attachment]
+            : []
+      for (const att of rawAtts) {
+        if (seenAttIds.has(att.id)) continue
+        seenAttIds.add(att.id)
+        const ext = att.name.includes('.')
+          ? (att.name.split('.').pop()?.toLowerCase() ?? 'file')
+          : (att.kind ?? 'file')
         attachments.push({
-          id: msg.attachment.id,
-          name: msg.attachment.name,
+          id: att.id,
+          name: att.name,
           kind: ext,
-          meta: msg.attachment.mimeType || ext.toUpperCase(),
-          previewText: msg.attachment.previewText,
+          meta: att.mimeType || ext.toUpperCase(),
+          previewText: att.previewText,
           icon: renderWorkspaceFileIcon(ext, ext === 'md', 16)
         })
-      } else if (msg.attachmentId) {
+      }
+      if (msg.attachmentId && !seenAttIds.has(msg.attachmentId)) {
         const wf = filesById.get(msg.attachmentId)
         if (wf) {
+          seenAttIds.add(wf.id)
           attachments.push({
             id: wf.id,
             name: wf.name,
@@ -940,7 +1164,7 @@ export function TeamChatApp(): ReactNode {
             initials: (rep.authorInitials || deriveInitials(rep.authorName))
               .slice(0, 2)
               .toUpperCase(),
-            avatarColor: MEMBER_COLOR_BY_NAME.get(rep.authorName.toLowerCase())
+            avatarColor: resolveMemberColor(rep.authorName)
           })
         }
       }
@@ -961,7 +1185,36 @@ export function TeamChatApp(): ReactNode {
         isHighlighted: msg.id === highlightedMessageId
       }
     })
-  }, [activeChannelMessages, currentUserId, filesById, highlightedMessageId])
+  }, [
+    activeChannelMessages,
+    currentUserId,
+    filesById,
+    highlightedMessageId,
+    resolveReactionUserName
+  ])
+
+  const threadReplyItems = useMemo<readonly ChatMessageItem[]>(() => {
+    if (!threadParentMessage) return []
+    return (threadParentMessage.replies ?? []).map((rep) => {
+      const authorId = rep.authorId || `member-${rep.authorName.toLowerCase().replace(/\s+/g, '-')}`
+      const isOwn = authorId === currentUserId
+      return {
+        id: rep.id,
+        author: {
+          id: authorId,
+          name: rep.authorName,
+          initials: (rep.authorInitials || deriveInitials(rep.authorName))
+            .slice(0, 2)
+            .toUpperCase(),
+          avatarColor: resolveMemberColor(rep.authorName),
+          role: isOwn ? undefined : MEMBER_ROLE_BY_ID.get(authorId)
+        },
+        body: rep.body,
+        createdAt: rep.createdAt,
+        isOwn
+      }
+    })
+  }, [currentUserId, threadParentMessage])
 
   const activeTypingUsers = useMemo<readonly ChatTypingUser[]>(() => {
     const entries = typingByChannel[activeChannelId] ?? []
@@ -982,7 +1235,11 @@ export function TeamChatApp(): ReactNode {
           channelId: activeChannelId,
           clientId: clientIdRef.current,
           isTyping: true,
-          user: { id: currentUserId, name: currentUserName, initials: currentUserInitials }
+          user: {
+            id: currentUserId,
+            name: currentUserName,
+            initials: currentUserInitials
+          }
         })
       }
       if (typingStopTimerRef.current !== null) {
@@ -994,77 +1251,126 @@ export function TeamChatApp(): ReactNode {
           channelId: activeChannelId,
           clientId: clientIdRef.current,
           isTyping: false,
-          user: { id: currentUserId, name: currentUserName, initials: currentUserInitials }
+          user: {
+            id: currentUserId,
+            name: currentUserName,
+            initials: currentUserInitials
+          }
         })
       }, 2400)
     },
     [activeChannelId, currentUserId, currentUserInitials, currentUserName]
   )
 
+  const handleRemovePendingAttachment = useCallback((attId: string) => {
+    setPendingAttachments((prev) => prev.filter((a) => a.id !== attId))
+    setPendingStoredAttachments((prev) => {
+      if (!(attId in prev)) return prev
+      const next = { ...prev }
+      delete next[attId]
+      return next
+    })
+  }, [])
+
   const handleSendMessage = useCallback(
     (text: string) => {
       const trimmed = text.trim()
-      const firstAttachment = pendingAttachments[0]
-      if (!trimmed && !firstAttachment) return
+      if (!trimmed && pendingAttachments.length === 0) return
       if (!activeChannel) return
 
-      const nowIso = new Date().toISOString()
-      const storedAtt = firstAttachment ? pendingStoredAttachments[firstAttachment.id] : undefined
-      const body = trimmed || (firstAttachment ? `Shared ${firstAttachment.name}` : '')
-      const nextMsg: StoredMessage = {
-        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        channelId: activeChannel.id,
-        authorId: currentUserId,
-        authorName: currentUserName,
-        authorInitials: currentUserInitials,
-        body,
-        attachmentId:
-          firstAttachment && filesById.has(firstAttachment.id) ? firstAttachment.id : undefined,
-        attachment: storedAtt,
-        pinned: false,
-        replies: [],
-        reactions: [],
-        createdAt: nowIso
+      const baseMs = Date.now()
+      const outboundMessages: StoredMessage[] = []
+
+      if (pendingAttachments.length === 0) {
+        outboundMessages.push({
+          id: `msg-${baseMs}-${Math.random().toString(36).slice(2, 6)}`,
+          channelId: activeChannel.id,
+          authorId: currentUserId,
+          authorName: currentUserName,
+          authorInitials: currentUserInitials,
+          body: trimmed,
+          pinned: false,
+          replies: [],
+          reactions: [],
+          createdAt: new Date(baseMs).toISOString()
+        })
+      } else {
+        // Persist every attached file as a real message so attachments 2..N are never silently dropped on reload.
+        pendingAttachments.forEach((att, idx) => {
+          const storedAtt: StoredAttachment = pendingStoredAttachments[att.id] ?? {
+            id: att.id,
+            name: att.name,
+            kind: att.kind || 'file',
+            previewText: att.previewText
+          }
+          const msgBody = idx === 0 && trimmed ? trimmed : `Shared ${att.name}`
+          outboundMessages.push({
+            id: `msg-${baseMs + idx}-${Math.random().toString(36).slice(2, 6)}`,
+            channelId: activeChannel.id,
+            authorId: currentUserId,
+            authorName: currentUserName,
+            authorInitials: currentUserInitials,
+            body: msgBody,
+            attachmentId: filesById.has(att.id) ? att.id : undefined,
+            attachment: storedAtt,
+            attachments: [storedAtt],
+            pinned: false,
+            replies: [],
+            reactions: [],
+            createdAt: new Date(baseMs + idx).toISOString()
+          })
+        })
       }
 
-      setAllMessages((prev) => sortMessages([...prev, nextMsg]))
+      setAllMessages((prev) => sortMessages([...prev, ...outboundMessages]))
+      setUnreadBeforeByChannel((prev) =>
+        prev[activeChannel.id] ? { ...prev, [activeChannel.id]: null } : prev
+      )
       setComposerValue('')
       setPendingAttachments([])
       setPendingStoredAttachments({})
+      setShowWorkspacePicker(false)
 
       transportRef.current?.send({
         kind: 'typing',
         channelId: activeChannel.id,
         clientId: clientIdRef.current,
         isTyping: false,
-        user: { id: currentUserId, name: currentUserName, initials: currentUserInitials }
-      })
-      transportRef.current?.send({
-        kind: 'message',
-        clientId: clientIdRef.current,
-        message: nextMsg
+        user: {
+          id: currentUserId,
+          name: currentUserName,
+          initials: currentUserInitials
+        }
       })
 
-      if (user) {
-        void apiRequest<StoredMessage>(`/api/chat/messages/${encodeURIComponent(nextMsg.id)}`, {
-          method: 'PUT',
-          requireAuth: true,
-          body: {
-            id: nextMsg.id,
-            channelId: nextMsg.channelId,
-            authorId: nextMsg.authorId,
-            authorName: nextMsg.authorName,
-            authorInitials: nextMsg.authorInitials,
-            body: nextMsg.body,
-            attachmentId: nextMsg.attachmentId,
-            attachment: nextMsg.attachment,
-            pinned: false,
-            replies: [],
-            reactions: []
-          }
-        }).catch(() => {
-          // Why: Optimistic local message stays visible; cloud sync error is non-fatal in offline mode.
+      for (const nextMsg of outboundMessages) {
+        transportRef.current?.send({
+          kind: 'message',
+          clientId: clientIdRef.current,
+          message: nextMsg
         })
+
+        if (user) {
+          void apiRequest<StoredMessage>(`/api/chat/messages/${encodeURIComponent(nextMsg.id)}`, {
+            method: 'PUT',
+            requireAuth: true,
+            body: {
+              id: nextMsg.id,
+              channelId: nextMsg.channelId,
+              authorId: nextMsg.authorId,
+              authorName: nextMsg.authorName,
+              authorInitials: nextMsg.authorInitials,
+              body: nextMsg.body,
+              attachmentId: nextMsg.attachmentId,
+              attachment: nextMsg.attachment,
+              pinned: false,
+              replies: [],
+              reactions: []
+            }
+          }).catch(() => {
+            // Why: Optimistic local message stays visible; cloud sync error is non-fatal in offline mode.
+          })
+        }
       }
     },
     [
@@ -1096,7 +1402,11 @@ export function TeamChatApp(): ReactNode {
                 ? users.filter((u) => u !== currentUserId)
                 : [...users, currentUserId]
               if (nextUsers.length > 0) {
-                updated.push({ emoji, count: nextUsers.length, users: nextUsers })
+                updated.push({
+                  emoji,
+                  count: nextUsers.length,
+                  users: nextUsers
+                })
               }
             } else {
               updated.push(entry)
@@ -1374,9 +1684,22 @@ export function TeamChatApp(): ReactNode {
     [filesById, onPopoutResource]
   )
 
+  const channelInfoDirty = useMemo(() => {
+    if (!activeChannel) return false
+    const origTopic = (activeChannel.topic ?? '').trim()
+    const origTitle = (activeChannel.pinnedNote?.title ?? 'Shared Channel Notes').trim()
+    const origBody = (activeChannel.pinnedNote?.lines ?? []).join('\n').trim()
+    return (
+      topicDraft.trim() !== origTopic ||
+      noteTitleDraft.trim() !== origTitle ||
+      noteBodyDraft.trim() !== origBody
+    )
+  }, [activeChannel, noteBodyDraft, noteTitleDraft, topicDraft])
+
   const handleSaveChannelInfo = useCallback(async () => {
     if (!activeChannel || savingChannelInfo) return
     setSavingChannelInfo(true)
+    setChannelInfoSaved(false)
     const lines = noteBodyDraft
       .split('\n')
       .map((line) => line.trim())
@@ -1414,8 +1737,22 @@ export function TeamChatApp(): ReactNode {
           }
         })
       }
+      setChannelInfoSaved(true)
+      if (channelInfoSavedTimerRef.current !== null) {
+        window.clearTimeout(channelInfoSavedTimerRef.current)
+      }
+      channelInfoSavedTimerRef.current = window.setTimeout(() => {
+        setChannelInfoSaved(false)
+      }, 2200)
     } catch {
-      // Why: Channel info is already updated locally; avoid throwing in UI save handler.
+      // Why: Channel info is already updated locally; still confirm local save cleanly.
+      setChannelInfoSaved(true)
+      if (channelInfoSavedTimerRef.current !== null) {
+        window.clearTimeout(channelInfoSavedTimerRef.current)
+      }
+      channelInfoSavedTimerRef.current = window.setTimeout(() => {
+        setChannelInfoSaved(false)
+      }, 2200)
     } finally {
       setSavingChannelInfo(false)
     }
@@ -1429,9 +1766,18 @@ export function TeamChatApp(): ReactNode {
     const slug =
       rawName
         .toLowerCase()
+        .replace(/^#+/, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
         .slice(0, 40) || 'room'
+
+    // Guard against silently overwriting existing channels like #general
+    if (!isDm && channels.some((c) => c.kind === 'channel' && c.id === slug)) {
+      setCreateDialogError(`Channel #${slug} already exists. Choose a different name.`)
+      return
+    }
+
+    setCreateDialogError(null)
     const id = isDm ? `dm-${slug}-${Date.now() % 1000}` : slug
     const nowIso = new Date().toISOString()
     const created: StoredChannel = {
@@ -1480,7 +1826,7 @@ export function TeamChatApp(): ReactNode {
         // Why: Created channel is live locally; ignore offline failure gracefully.
       }
     }
-  }, [createDialog, currentUserName, selectChannel, user])
+  }, [channels, createDialog, currentUserName, selectChannel, user])
 
   const handleCopyChannelNote = useCallback(() => {
     const summary = `${noteTitleDraft}\n${noteBodyDraft}`
@@ -1538,20 +1884,22 @@ export function TeamChatApp(): ReactNode {
     (ch: StoredChannel): boolean => {
       if (ch.id === 'dm-notes') return true
       const baseName = ch.name.split('(')[0]?.trim().toLowerCase() ?? ''
-      if (onlineNamesSet.has(baseName)) return true
-      // Keep default active teammates online when room has active presence
-      return onlineMembers.some((m) => m.name.toLowerCase().includes(baseName))
+      if (!baseName) return false
+      return onlineNamesSet.has(baseName)
     },
-    [onlineMembers, onlineNamesSet]
+    [onlineNamesSet]
   )
 
   const mentionCandidates = useMemo<readonly ChatMentionCandidate[]>(() => {
+    const toMentionToken = (fullName: string) =>
+      `@${(fullName.trim().split(/\s+/)[0] ?? fullName.trim()).replace(/[^\w.-]/g, '')} `
     const list: ChatMentionCandidate[] = BEACON_TEAM_MEMBERS.map((m) => ({
       id: m.id,
       label: m.name,
       subtitle: m.role,
       kind: 'user',
-      initials: m.initials
+      initials: m.initials,
+      insertText: toMentionToken(m.name)
     }))
     if (!list.some((m) => m.label.toLowerCase() === currentUserName.toLowerCase())) {
       list.unshift({
@@ -1559,7 +1907,8 @@ export function TeamChatApp(): ReactNode {
         label: currentUserName,
         subtitle: 'You',
         kind: 'user',
-        initials: currentUserInitials
+        initials: currentUserInitials,
+        insertText: toMentionToken(currentUserName)
       })
     }
     return list
@@ -1586,21 +1935,29 @@ export function TeamChatApp(): ReactNode {
     }> = []
     const seen = new Set<string>()
     for (const msg of activeChannelMessages) {
-      if (msg.attachment && !seen.has(msg.attachment.id)) {
-        seen.add(msg.attachment.id)
-        const ext = msg.attachment.name.split('.').pop()?.toLowerCase() ?? 'file'
+      const rawAtts: readonly StoredAttachment[] =
+        msg.attachments && msg.attachments.length > 0
+          ? msg.attachments
+          : msg.attachment
+            ? [msg.attachment]
+            : []
+      for (const att of rawAtts) {
+        if (seen.has(att.id)) continue
+        seen.add(att.id)
+        const ext = att.name.split('.').pop()?.toLowerCase() ?? 'file'
         list.push({
           attachment: {
-            id: msg.attachment.id,
-            name: msg.attachment.name,
+            id: att.id,
+            name: att.name,
             kind: ext,
             meta: ext.toUpperCase(),
-            previewText: msg.attachment.previewText,
+            previewText: att.previewText,
             icon: renderWorkspaceFileIcon(ext, ext === 'md', 15)
           },
           channelName: activeChannel?.name ?? msg.channelId
         })
-      } else if (msg.attachmentId && !seen.has(msg.attachmentId)) {
+      }
+      if (msg.attachmentId && !seen.has(msg.attachmentId)) {
         const wf = filesById.get(msg.attachmentId)
         if (wf) {
           seen.add(wf.id)
@@ -1622,25 +1979,59 @@ export function TeamChatApp(): ReactNode {
 
   const allSharedFiles = useMemo(() => {
     const seen = new Set<string>()
-    const result: Array<{ readonly file: WorkspaceFile; readonly sourceLabel: string }> = []
+    const result: Array<{
+      readonly file: WorkspaceFile
+      readonly sourceLabel: string
+      readonly sharedInChannel: boolean
+    }> = []
     for (const msg of allMessages) {
-      if (msg.attachmentId && !seen.has(msg.attachmentId)) {
-        const wf = filesById.get(msg.attachmentId)
+      const candidateIds: string[] = []
+      if (msg.attachmentId) candidateIds.push(msg.attachmentId)
+      if (msg.attachment) candidateIds.push(msg.attachment.id)
+      for (const att of msg.attachments ?? []) candidateIds.push(att.id)
+      for (const cid of candidateIds) {
+        if (seen.has(cid)) continue
+        const wf = filesById.get(cid)
         if (wf) {
           seen.add(wf.id)
           const chName = channels.find((c) => c.id === msg.channelId)?.name ?? msg.channelId
-          result.push({ file: wf, sourceLabel: `#${chName}` })
+          result.push({
+            file: wf,
+            sourceLabel: `#${chName}`,
+            sharedInChannel: true
+          })
         }
       }
     }
     for (const wf of files) {
       if (!seen.has(wf.id)) {
         seen.add(wf.id)
-        result.push({ file: wf, sourceLabel: wf.folder })
+        result.push({
+          file: wf,
+          sourceLabel: wf.folder,
+          sharedInChannel: false
+        })
       }
     }
     return result
   }, [allMessages, channels, files, filesById])
+
+  const filteredSharedFiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const isDocExt = (ext: string) => ['md', 'mdx', 'txt', 'pdf', 'docx', 'pptx'].includes(ext)
+    const isCodeExt = (ext: string) =>
+      ['ts', 'tsx', 'js', 'jsx', 'py', 'css', 'html', 'sql', 'mmd', 'sh'].includes(ext)
+    const isDataExt = (ext: string) => ['csv', 'xlsx', 'xls', 'json', 'yaml', 'yml'].includes(ext)
+    return allSharedFiles.filter(({ file, sourceLabel, sharedInChannel }) => {
+      const ext = file.extension.toLowerCase()
+      if (sharedFileFilter === 'channels' && !sharedInChannel) return false
+      if (sharedFileFilter === 'docs' && !isDocExt(ext)) return false
+      if (sharedFileFilter === 'code' && !isCodeExt(ext)) return false
+      if (sharedFileFilter === 'data' && !isDataExt(ext)) return false
+      if (q && !`${file.name} ${sourceLabel} ${ext}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [allSharedFiles, searchQuery, sharedFileFilter])
 
   const railItems = useMemo<readonly WorkbenchRailItem[]>(
     () => [
@@ -1699,40 +2090,23 @@ export function TeamChatApp(): ReactNode {
             defaultWidth={268}
             minWidth={220}
             maxWidth={360}
-            ariaLabel="Channels and direct messages"
+            ariaLabel={
+              railSection === 'messages' ? 'Channels and direct messages' : 'Shared file filters'
+            }
             header={
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-xs font-semibold text-kumi-fg">
                     {railSection === 'messages' ? 'Beacon Chat' : 'Shared Files'}
                   </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCreateDialog({ kind: 'channel', name: '', description: '', topic: '' })
-                      }
-                      title="Create channel"
-                      className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-1.5 text-[10.5px] font-medium text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
-                    >
-                      <Plus size={11} aria-hidden="true" />
-                      <span>Channel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCreateDialog({ kind: 'dm', name: '', description: '', topic: '' })
-                      }
-                      title="New direct message"
-                      aria-label="New direct message"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:border-kumi-ring/50 hover:text-kumi-fg"
-                    >
-                      <UserPlus size={11.5} aria-hidden="true" />
-                    </button>
-                  </div>
+                  {railSection === 'files' ? (
+                    <span className="rounded-full bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-fg-muted">
+                      {filteredSharedFiles.length}
+                    </span>
+                  ) : null}
                 </div>
 
-                {/* Global Message & Channel Search */}
+                {/* Global Message / File Search */}
                 <div className="relative">
                   <Search
                     size={12}
@@ -1743,8 +2117,16 @@ export function TeamChatApp(): ReactNode {
                     type="text"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search channels & messages…"
-                    aria-label="Global message and channel search"
+                    placeholder={
+                      railSection === 'messages'
+                        ? 'Search channels & messages…'
+                        : 'Filter shared files…'
+                    }
+                    aria-label={
+                      railSection === 'messages'
+                        ? 'Global message and channel search'
+                        : 'Filter shared files'
+                    }
                     className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-6 text-xs text-kumi-fg outline-none transition-[border-color,box-shadow] placeholder:text-kumi-fg-muted hover:border-kumi-border-strong focus:border-kumi-ring/60 focus:shadow-[0_0_0_2.5px_color-mix(in_srgb,var(--kumi-ring)_14%,transparent)]"
                   />
                   {searchQuery ? (
@@ -1770,168 +2152,241 @@ export function TeamChatApp(): ReactNode {
               </div>
             }
           >
-            <div className="flex flex-col gap-4">
-              {/* Global Message Search Hits */}
-              {searchQuery.trim().length >= 2 ? (
-                <section aria-label="Message search results" className="space-y-1">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                      Message Matches
-                    </span>
-                    <span className="text-[10px] text-kumi-fg-muted">
-                      {messageSearchHits.length}
-                    </span>
+            {railSection === 'files' ? (
+              <div className="flex flex-col gap-3">
+                <section aria-label="File categories">
+                  <div className="mb-1 px-1 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                    Categories
                   </div>
-                  {messageSearchHits.length === 0 ? (
-                    <p className="px-2 py-1.5 text-[11px] text-kumi-fg-muted">
-                      No messages match &ldquo;{searchQuery.trim()}&rdquo;.
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-1">
-                      {messageSearchHits.map((hit) => {
-                        const ch = channels.find((c) => c.id === hit.channelId)
-                        return (
-                          <button
-                            key={hit.id}
-                            type="button"
-                            onClick={() => jumpToMessage(hit.channelId, hit.id)}
-                            className="rounded-kumi-md border border-kumi-border/70 bg-kumi-surface px-2.5 py-1.5 text-start transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
-                          >
-                            <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                              <span className="truncate font-semibold text-kumi-ring">
-                                {ch?.kind === 'dm' ? ch.name : `#${ch?.name ?? hit.channelId}`}
-                              </span>
-                              <span className="flex-shrink-0 text-kumi-fg-muted">
-                                {formatShortTime(hit.createdAt)}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 truncate text-[11px] font-medium text-kumi-fg">
-                              {hit.authorName}
-                            </div>
-                            <div className="line-clamp-2 text-[11px] text-kumi-fg-muted">
-                              {hit.body}
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
+                  <div className="flex flex-col gap-0.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All Workspace Files' },
+                        { id: 'channels', label: 'Shared in Channels' },
+                        { id: 'docs', label: 'Documents & Specs' },
+                        { id: 'code', label: 'Code & Diagrams' },
+                        { id: 'data', label: 'Data & Spreadsheets' }
+                      ] as const
+                    ).map((cat) => {
+                      const active = sharedFileFilter === cat.id
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setSharedFileFilter(cat.id)}
+                          aria-pressed={active}
+                          className={`flex items-center justify-between gap-2 rounded-kumi-md px-2.5 py-1.5 text-start text-xs transition-colors ${
+                            active
+                              ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                          }`}
+                        >
+                          <span className="truncate">{cat.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </section>
-              ) : null}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {/* Global Message Search Hits */}
+                {searchQuery.trim().length >= 2 ? (
+                  <section aria-label="Message search results" className="space-y-1">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                        Message Matches
+                      </span>
+                      <span className="text-[10px] text-kumi-fg-muted">
+                        {messageSearchHits.length}
+                      </span>
+                    </div>
+                    {messageSearchHits.length === 0 ? (
+                      <p className="px-2 py-1.5 text-[11px] text-kumi-fg-muted">
+                        No messages match &ldquo;{searchQuery.trim()}&rdquo;.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {messageSearchHits.map((hit) => {
+                          const ch = channels.find((c) => c.id === hit.channelId)
+                          const qLower = searchQuery.trim().toLowerCase()
+                          const matchedReply = (hit.replies ?? []).find((r) =>
+                            r.body.toLowerCase().includes(qLower)
+                          )
+                          return (
+                            <button
+                              key={hit.id}
+                              type="button"
+                              onClick={() =>
+                                jumpToMessage(hit.channelId, hit.id, {
+                                  openThread: Boolean(matchedReply)
+                                })
+                              }
+                              className="rounded-kumi-md border border-kumi-border/70 bg-kumi-surface px-2.5 py-1.5 text-start transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                                <span className="truncate font-semibold text-kumi-ring">
+                                  {ch?.kind === 'dm' ? ch.name : `#${ch?.name ?? hit.channelId}`}
+                                </span>
+                                <span className="flex-shrink-0 text-kumi-fg-muted">
+                                  {formatChatTimestamp(hit.createdAt)}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-kumi-fg">
+                                <span className="truncate">
+                                  {matchedReply ? matchedReply.authorName : hit.authorName}
+                                </span>
+                                {matchedReply ? (
+                                  <span className="flex-shrink-0 rounded bg-kumi-ring/12 px-1 py-px text-[9.5px] font-medium text-kumi-ring">
+                                    Thread reply
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="line-clamp-2 text-[11px] text-kumi-fg-muted">
+                                {matchedReply ? matchedReply.body : hit.body}
+                              </div>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                ) : null}
 
-              {/* Channels List */}
-              <section aria-label="Channels">
-                <div className="mb-1 flex items-center justify-between px-1">
-                  <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                    Channels
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCreateDialog({ kind: 'channel', name: '', description: '', topic: '' })
-                    }
-                    aria-label="Add channel"
-                    className="inline-flex h-4.5 w-4.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                  >
-                    <Plus size={11.5} aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  {filteredChannels.map((ch) => {
-                    const selected = railSection === 'messages' && ch.id === activeChannel?.id
-                    const unread = unreadByChannel[ch.id] ?? 0
-                    const typingCount = (typingByChannel[ch.id] ?? []).length
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => selectChannel(ch.id)}
-                        className={`flex items-center justify-between gap-2 rounded-kumi-md px-2.5 py-1.5 text-start transition-colors ${
-                          selected
-                            ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
-                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Hash
-                            size={13}
-                            aria-hidden="true"
-                            className={selected ? 'text-kumi-ring' : 'text-kumi-fg-muted'}
-                          />
-                          <span className="truncate text-xs">{ch.name}</span>
-                        </span>
-                        <span className="flex flex-shrink-0 items-center gap-1">
-                          {typingCount > 0 ? (
-                            <span className="text-[10px] font-medium text-kumi-ring">typing…</span>
-                          ) : null}
+                {/* Channels List */}
+                <section aria-label="Channels">
+                  <div className="mb-1 flex items-center justify-between px-1">
+                    <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                      Channels
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateDialogError(null)
+                        setCreateDialog({
+                          kind: 'channel',
+                          name: '',
+                          description: '',
+                          topic: ''
+                        })
+                      }}
+                      title="Create channel"
+                      aria-label="Create channel"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {filteredChannels.map((ch) => {
+                      const selected = ch.id === activeChannel?.id
+                      const unread = unreadByChannel[ch.id] ?? 0
+                      const typingCount = (typingByChannel[ch.id] ?? []).length
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => selectChannel(ch.id)}
+                          className={`flex items-center justify-between gap-2 rounded-kumi-md px-2.5 py-1.5 text-start transition-colors ${
+                            selected
+                              ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Hash
+                              size={13}
+                              aria-hidden="true"
+                              className={selected ? 'text-kumi-ring' : 'text-kumi-fg-muted'}
+                            />
+                            <span className="truncate text-xs">{ch.name}</span>
+                          </span>
+                          <span className="flex flex-shrink-0 items-center gap-1">
+                            {typingCount > 0 ? (
+                              <span className="text-[10px] font-medium text-kumi-ring">
+                                typing…
+                              </span>
+                            ) : null}
+                            {unread > 0 ? (
+                              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-kumi-ring px-1 text-[10px] font-semibold text-kumi-accent-fg">
+                                {unread}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+
+                {/* Direct Messages List */}
+                <section aria-label="Direct messages">
+                  <div className="mb-1 flex items-center justify-between px-1">
+                    <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                      Direct Messages
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateDialogError(null)
+                        setCreateDialog({
+                          kind: 'dm',
+                          name: '',
+                          description: '',
+                          topic: ''
+                        })
+                      }}
+                      title="New direct message"
+                      aria-label="New direct message"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {filteredDms.map((dm) => {
+                      const selected = dm.id === activeChannel?.id
+                      const unread = unreadByChannel[dm.id] ?? 0
+                      const online = isDmOnline(dm)
+                      const dmColor = resolveMemberColor(dm.name)
+                      return (
+                        <button
+                          key={dm.id}
+                          type="button"
+                          onClick={() => selectChannel(dm.id)}
+                          className={`flex items-center justify-between gap-2 rounded-kumi-md px-2 py-1.5 text-start transition-colors ${
+                            selected
+                              ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
+                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              style={getTintedAvatarStyle(dmColor)}
+                              className="relative inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-md border text-[10px] font-semibold"
+                            >
+                              {deriveInitials(dm.name)}
+                              <span
+                                title={online ? 'Online' : 'Offline'}
+                                className={`absolute -end-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-kumi-surface ${
+                                  online ? 'bg-kumi-success' : 'bg-kumi-fg-muted/45'
+                                }`}
+                              />
+                            </span>
+                            <span className="truncate text-xs">{dm.name}</span>
+                          </span>
                           {unread > 0 ? (
-                            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-kumi-ring px-1 text-[10px] font-semibold text-kumi-accent-fg">
+                            <span className="inline-flex h-4 min-w-4 flex-shrink-0 items-center justify-center rounded-full bg-kumi-ring px-1 text-[10px] font-semibold text-kumi-accent-fg">
                               {unread}
                             </span>
                           ) : null}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-
-              {/* Direct Messages List */}
-              <section aria-label="Direct messages">
-                <div className="mb-1 flex items-center justify-between px-1">
-                  <span className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                    Direct Messages
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCreateDialog({ kind: 'dm', name: '', description: '', topic: '' })
-                    }
-                    aria-label="Start direct message"
-                    className="inline-flex h-4.5 w-4.5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                  >
-                    <Plus size={11.5} aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  {filteredDms.map((dm) => {
-                    const selected = railSection === 'messages' && dm.id === activeChannel?.id
-                    const unread = unreadByChannel[dm.id] ?? 0
-                    const online = isDmOnline(dm)
-                    return (
-                      <button
-                        key={dm.id}
-                        type="button"
-                        onClick={() => selectChannel(dm.id)}
-                        className={`flex items-center justify-between gap-2 rounded-kumi-md px-2.5 py-1.5 text-start transition-colors ${
-                          selected
-                            ? 'bg-kumi-ring/12 font-semibold text-kumi-fg'
-                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="relative inline-flex h-5.5 w-5.5 flex-shrink-0 items-center justify-center rounded-full bg-kumi-surface-subtle text-[10px] font-semibold text-kumi-fg">
-                            {deriveInitials(dm.name)}
-                            <span
-                              title={online ? 'Online' : 'Offline'}
-                              className={`absolute -end-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-1 ring-kumi-surface ${
-                                online ? 'bg-kumi-success' : 'bg-kumi-fg-muted/40'
-                              }`}
-                            />
-                          </span>
-                          <span className="truncate text-xs">{dm.name}</span>
-                        </span>
-                        {unread > 0 ? (
-                          <span className="inline-flex h-4 min-w-4 flex-shrink-0 items-center justify-center rounded-full bg-kumi-ring px-1 text-[10px] font-semibold text-kumi-accent-fg">
-                            {unread}
-                          </span>
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+              </div>
+            )}
           </WorkbenchSidebar>
         }
       >
@@ -2026,7 +2481,7 @@ export function TeamChatApp(): ReactNode {
             /* Shared Files Gallery */
             <div className="min-h-0 flex-1 overflow-y-auto bg-kumi-surface-subtle/35 p-6">
               <div className="mx-auto max-w-4xl">
-                <div className="mb-4 flex items-center justify-between">
+                <div className="mb-4 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-semibold text-kumi-fg">Workspace & Shared Files</h2>
                     <p className="text-xs text-kumi-fg-muted">
@@ -2042,43 +2497,49 @@ export function TeamChatApp(): ReactNode {
                     <span>Import File</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {allSharedFiles.map(({ file, sourceLabel }) => (
-                    <Content
-                      key={file.id}
-                      surface="default"
-                      shadow="sm"
-                      radius="lg"
-                      padding="none"
-                      scrollable={false}
-                      bordered
-                      className="transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onPopoutFile(file.id)}
-                        className="flex w-full items-start gap-3 p-3.5 text-start"
+                {filteredSharedFiles.length === 0 ? (
+                  <div className="rounded-kumi-lg border border-dashed border-kumi-border bg-kumi-surface px-6 py-10 text-center text-xs text-kumi-fg-muted">
+                    No files match this filter.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredSharedFiles.map(({ file, sourceLabel }) => (
+                      <Content
+                        key={file.id}
+                        surface="default"
+                        shadow="sm"
+                        radius="lg"
+                        padding="none"
+                        scrollable={false}
+                        bordered
+                        className="transition-all hover:-translate-y-0.5 hover:border-kumi-ring/50"
                       >
-                        <span className="mt-0.5 inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-surface-subtle">
-                          {renderWorkspaceFileIcon(file.extension, file.editable, 16)}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-semibold text-kumi-fg">
-                            {file.name}
+                        <button
+                          type="button"
+                          onClick={() => onPopoutFile(file.id)}
+                          className="flex w-full items-start gap-3 p-3.5 text-start"
+                        >
+                          <span className="mt-0.5 inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md bg-kumi-surface-subtle">
+                            {renderWorkspaceFileIcon(file.extension, file.editable, 16)}
                           </span>
-                          <span className="mt-0.5 block text-[11px] text-kumi-fg-muted">
-                            {sourceLabel} · {file.extension.toUpperCase()}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-semibold text-kumi-fg">
+                              {file.name}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-kumi-fg-muted">
+                              {sourceLabel} · {file.extension.toUpperCase()}
+                            </span>
                           </span>
-                        </span>
-                        <ExternalLink
-                          size={12}
-                          aria-hidden="true"
-                          className="mt-1 flex-shrink-0 text-kumi-fg-muted"
-                        />
-                      </button>
-                    </Content>
-                  ))}
-                </div>
+                          <ExternalLink
+                            size={12}
+                            aria-hidden="true"
+                            className="mt-1 flex-shrink-0 text-kumi-fg-muted"
+                          />
+                        </button>
+                      </Content>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -2088,42 +2549,13 @@ export function TeamChatApp(): ReactNode {
                 ref={threadContainerRef}
                 className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
               >
-                {/* Optional Workspace Doc Picker Popover above composer */}
-                {showWorkspacePicker ? (
-                  <div className="border-b border-kumi-border bg-kumi-surface-subtle/80 px-4 py-2">
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-kumi-fg">
-                        Attach Beacon Workspace File
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowWorkspacePicker(false)}
-                        aria-label="Close workspace file picker"
-                        className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-fg"
-                      >
-                        <X size={11.5} aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {files.slice(0, 12).map((wf) => (
-                        <button
-                          key={wf.id}
-                          type="button"
-                          onClick={() => handleAttachWorkspaceFile(wf)}
-                          className="inline-flex items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 py-1 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
-                        >
-                          {renderWorkspaceFileIcon(wf.extension, wf.editable, 12)}
-                          <span className="max-w-[160px] truncate">{wf.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
                 <ChatThread
                   variant="channel"
                   messages={threadItems}
                   currentUserId={currentUserId}
+                  unreadBeforeId={unreadBeforeByChannel[activeChannelId] ?? null}
+                  formatDateGroup={formatChatDateGroup}
+                  formatTimestamp={formatChatTimestamp}
                   typingUsers={activeTypingUsers}
                   onToggleReaction={handleToggleReaction}
                   onOpenThread={(msg) => setRightDrawer({ kind: 'thread', messageId: msg.id })}
@@ -2133,41 +2565,77 @@ export function TeamChatApp(): ReactNode {
                   canEditMessage={(msg) => msg.isOwn === true}
                   canDeleteMessage={(msg) => msg.isOwn === true}
                   onOpenAttachment={(att) => handleOpenAttachment(att)}
-                  onSendMessage={handleSendMessage}
-                  composerValue={composerValue}
-                  onComposerValueChange={handleComposerChange}
-                  composerPlaceholder={
-                    activeChannel
-                      ? activeChannel.kind === 'channel'
-                        ? `Message #${activeChannel.name}… Type @ to mention or # for channels`
-                        : `Message ${activeChannel.name}…`
-                      : 'Message…'
-                  }
-                  mentions={mentionCandidates}
-                  channels={channelCandidates}
-                  onAttachFiles={(incoming) => {
-                    void handleAttachLocalFiles(incoming)
-                  }}
-                  pendingAttachments={pendingAttachments}
-                  onRemovePendingAttachment={(attId) => {
-                    setPendingAttachments((prev) => prev.filter((a) => a.id !== attId))
-                  }}
-                  composerLeadingSlot={
-                    <button
-                      type="button"
-                      onClick={() => setShowWorkspacePicker((prev) => !prev)}
-                      title="Attach a Beacon workspace document"
-                      aria-label="Attach workspace document"
-                      aria-pressed={showWorkspacePicker}
-                      className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition-colors ${
-                        showWorkspacePicker
-                          ? 'bg-kumi-ring/12 text-kumi-ring'
-                          : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                      }`}
-                    >
-                      <FileText size={12.5} aria-hidden="true" />
-                      <span className="hidden sm:inline">Workspace Doc</span>
-                    </button>
+                  composer={
+                    <div className="space-y-2">
+                      {showWorkspacePicker ? (
+                        <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/90 px-3 py-2 shadow-kumi-sm">
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-kumi-fg">
+                              Attach Beacon Workspace File
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowWorkspacePicker(false)}
+                              aria-label="Close workspace file picker"
+                              className="inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:text-kumi-fg"
+                            >
+                              <X size={11.5} aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {files.slice(0, 12).map((wf) => (
+                              <button
+                                key={wf.id}
+                                type="button"
+                                onClick={() => handleAttachWorkspaceFile(wf)}
+                                className="inline-flex items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 py-1 text-[11px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/50 hover:bg-kumi-surface-hover"
+                              >
+                                {renderWorkspaceFileIcon(wf.extension, wf.editable, 12)}
+                                <span className="max-w-[160px] truncate">{wf.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <ChatComposer
+                        variant="channel"
+                        value={composerValue}
+                        onValueChange={handleComposerChange}
+                        onSubmit={handleSendMessage}
+                        placeholder={
+                          activeChannel
+                            ? activeChannel.kind === 'channel'
+                              ? `Message #${activeChannel.name}… Type @ to mention or # for channels`
+                              : `Message ${activeChannel.name}…`
+                            : 'Message…'
+                        }
+                        mentions={mentionCandidates}
+                        channels={channelCandidates}
+                        onAttachFiles={(incoming) => {
+                          void handleAttachLocalFiles(incoming)
+                        }}
+                        pendingAttachments={pendingAttachments}
+                        onRemovePendingAttachment={handleRemovePendingAttachment}
+                        leadingSlot={
+                          <button
+                            type="button"
+                            onClick={() => setShowWorkspacePicker((prev) => !prev)}
+                            title="Attach a Beacon workspace document"
+                            aria-label="Attach workspace document"
+                            aria-pressed={showWorkspacePicker}
+                            className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition-colors ${
+                              showWorkspacePicker
+                                ? 'bg-kumi-ring/12 text-kumi-ring'
+                                : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                            }`}
+                          >
+                            <FileText size={12.5} aria-hidden="true" />
+                            <span className="hidden sm:inline">Workspace Doc</span>
+                          </button>
+                        }
+                      />
+                    </div>
                   }
                   labels={{
                     emptyTitle: activeChannel
@@ -2187,9 +2655,10 @@ export function TeamChatApp(): ReactNode {
                   surface="default"
                   bordered={false}
                   scrollable={false}
-                  className="flex h-full w-80 flex-shrink-0 flex-col border-s border-kumi-border sm:w-96"
+                  classNames={{ header: 'h-12 py-0 px-3.5' }}
+                  className="flex h-full w-80 flex-shrink-0 flex-col border-s border-kumi-border sm:w-96 max-lg:absolute max-lg:inset-y-0 max-lg:end-0 max-lg:z-20 max-lg:shadow-kumi-lg"
                   header={
-                    <div className="flex items-center justify-between gap-2 border-b border-kumi-border px-3.5 py-2.5">
+                    <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-semibold text-kumi-fg">Thread</span>
@@ -2208,7 +2677,7 @@ export function TeamChatApp(): ReactNode {
                         type="button"
                         onClick={() => setRightDrawer({ kind: 'closed' })}
                         aria-label="Close thread drawer"
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                        className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
                       >
                         <X size={13.5} aria-hidden="true" />
                       </button>
@@ -2216,61 +2685,49 @@ export function TeamChatApp(): ReactNode {
                   }
                 >
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-                      {/* Parent message */}
-                      <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/50 p-3">
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-kumi-ring/15 text-[10px] font-semibold text-kumi-ring">
-                            {(
-                              threadParentMessage.authorInitials ||
-                              deriveInitials(threadParentMessage.authorName)
-                            ).slice(0, 2)}
-                          </span>
-                          <span className="truncate text-xs font-semibold text-kumi-fg">
-                            {threadParentMessage.authorName}
-                          </span>
-                          <span className="ms-auto text-[10px] text-kumi-fg-muted">
-                            {formatShortTime(threadParentMessage.createdAt)}
-                          </span>
-                        </div>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-kumi-fg">
-                          {threadParentMessage.body}
-                        </p>
-                      </div>
-
-                      {/* Replies Divider */}
-                      <div className="flex items-center gap-2 text-[10.5px] font-medium text-kumi-fg-muted">
-                        <span>
-                          {(threadParentMessage.replies ?? []).length === 0
-                            ? 'No replies yet'
-                            : `${(threadParentMessage.replies ?? []).length} ${(threadParentMessage.replies ?? []).length === 1 ? 'reply' : 'replies'}`}
+                    {/* Parent Message Header Card */}
+                    <div className="flex-shrink-0 border-b border-kumi-border/80 bg-kumi-surface-subtle/35 p-3.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          style={getTintedAvatarStyle(
+                            resolveMemberColor(threadParentMessage.authorName)
+                          )}
+                          className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-kumi-md border text-[10px] font-semibold"
+                        >
+                          {(
+                            threadParentMessage.authorInitials ||
+                            deriveInitials(threadParentMessage.authorName)
+                          ).slice(0, 2)}
                         </span>
-                        <span className="h-px flex-1 bg-kumi-border" />
+                        <span className="truncate text-xs font-semibold text-kumi-fg">
+                          {threadParentMessage.authorName}
+                        </span>
+                        <span className="ms-auto text-[10.5px] tabular-nums text-kumi-fg-muted">
+                          {formatChatTimestamp(threadParentMessage.createdAt)}
+                        </span>
                       </div>
+                      <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-kumi-fg">
+                        {renderInlineChatTokens(threadParentMessage.body)}
+                      </p>
+                    </div>
 
-                      {/* Replies list */}
-                      <div className="space-y-3">
-                        {(threadParentMessage.replies ?? []).map((rep) => (
-                          <div key={rep.id} className="flex items-start gap-2.5">
-                            <span className="mt-0.5 inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-kumi-surface-subtle text-[10px] font-semibold text-kumi-fg">
-                              {(rep.authorInitials || deriveInitials(rep.authorName)).slice(0, 2)}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-baseline gap-2">
-                                <span className="truncate text-xs font-semibold text-kumi-fg">
-                                  {rep.authorName}
-                                </span>
-                                <span className="text-[10px] text-kumi-fg-muted">
-                                  {formatShortTime(rep.createdAt)}
-                                </span>
-                              </div>
-                              <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-kumi-fg">
-                                {rep.body}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                    {/* Unified Replies Feed with @mention/#channel tokens, tinted avatars, and auto-scroll */}
+                    <div className="min-h-0 flex-1 overflow-hidden">
+                      <ChatThread
+                        variant="comments"
+                        composer={false}
+                        messages={threadReplyItems}
+                        currentUserId={currentUserId}
+                        formatTimestamp={formatChatTimestamp}
+                        groupConsecutive={false}
+                        labels={{
+                          commentsFeedLabel: 'Thread replies',
+                          emptyCommentsTitle: 'No replies yet',
+                          emptyCommentsDescription:
+                            'Start a focused side discussion on this message below.'
+                        }}
+                        className="h-full"
+                      />
                     </div>
 
                     {/* Live Reply Composer */}
@@ -2280,7 +2737,7 @@ export function TeamChatApp(): ReactNode {
                         value={replyDraft}
                         onValueChange={setReplyDraft}
                         onSubmit={handleSendReply}
-                        placeholder="Reply in thread…"
+                        placeholder="Reply in thread… Type @ or #"
                         mentions={mentionCandidates}
                         channels={channelCandidates}
                       />
@@ -2292,9 +2749,10 @@ export function TeamChatApp(): ReactNode {
                   surface="default"
                   bordered={false}
                   scrollable
-                  className="h-full w-80 flex-shrink-0 border-s border-kumi-border sm:w-96"
+                  classNames={{ header: 'h-12 py-0 px-3.5' }}
+                  className="h-full w-80 flex-shrink-0 border-s border-kumi-border sm:w-96 max-lg:absolute max-lg:inset-y-0 max-lg:end-0 max-lg:z-20 max-lg:shadow-kumi-lg"
                   header={
-                    <div className="flex items-center justify-between gap-2 border-b border-kumi-border px-3.5 py-2.5">
+                    <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-kumi-fg">
                           {activeChannel.kind === 'channel' ? 'Channel Info' : 'Conversation Info'}
@@ -2309,7 +2767,7 @@ export function TeamChatApp(): ReactNode {
                         type="button"
                         onClick={() => setRightDrawer({ kind: 'closed' })}
                         aria-label="Close channel info"
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                        className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
                       >
                         <X size={13.5} aria-hidden="true" />
                       </button>
@@ -2326,7 +2784,10 @@ export function TeamChatApp(): ReactNode {
                         id="ch-topic-input"
                         type="text"
                         value={topicDraft}
-                        onChange={(event) => setTopicDraft(event.target.value)}
+                        onChange={(event) => {
+                          setTopicDraft(event.target.value)
+                          setChannelInfoSaved(false)
+                        }}
                         placeholder="Add a topic for this channel…"
                         className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
                       />
@@ -2362,7 +2823,10 @@ export function TeamChatApp(): ReactNode {
                       <input
                         type="text"
                         value={noteTitleDraft}
-                        onChange={(event) => setNoteTitleDraft(event.target.value)}
+                        onChange={(event) => {
+                          setNoteTitleDraft(event.target.value)
+                          setChannelInfoSaved(false)
+                        }}
                         aria-label="Channel notes title"
                         placeholder="Note title…"
                         className="h-7 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 text-xs font-medium text-kumi-fg outline-none focus:border-kumi-ring"
@@ -2370,22 +2834,36 @@ export function TeamChatApp(): ReactNode {
                       <textarea
                         rows={4}
                         value={noteBodyDraft}
-                        onChange={(event) => setNoteBodyDraft(event.target.value)}
+                        onChange={(event) => {
+                          setNoteBodyDraft(event.target.value)
+                          setChannelInfoSaved(false)
+                        }}
                         aria-label="Shared channel notes"
                         placeholder="Add shared bullet points, links, or checklists (one item per line)…"
                         className="w-full resize-y rounded-kumi-md border border-kumi-border bg-kumi-surface p-2 text-xs leading-relaxed text-kumi-fg outline-none focus:border-kumi-ring"
                       />
-                      <button
-                        type="button"
-                        disabled={savingChannelInfo}
-                        onClick={() => {
-                          void handleSaveChannelInfo()
-                        }}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:opacity-50"
-                      >
-                        <Check size={12} aria-hidden="true" />
-                        <span>{savingChannelInfo ? 'Saving…' : 'Save Topic & Notes'}</span>
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={savingChannelInfo || !channelInfoDirty}
+                          onClick={() => {
+                            void handleSaveChannelInfo()
+                          }}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:border disabled:border-kumi-border disabled:bg-kumi-surface-subtle disabled:text-kumi-fg-muted"
+                        >
+                          <Check size={12} aria-hidden="true" />
+                          <span>{savingChannelInfo ? 'Saving…' : 'Save Topic & Notes'}</span>
+                        </button>
+                        {channelInfoSaved ? (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-kumi-success"
+                          >
+                            <Check size={11.5} aria-hidden="true" />
+                            <span>Saved</span>
+                          </span>
+                        ) : null}
+                      </div>
                     </section>
 
                     {/* Pinned Messages */}
@@ -2422,8 +2900,8 @@ export function TeamChatApp(): ReactNode {
                                     <span className="font-semibold text-kumi-fg">
                                       {msg.authorName}
                                     </span>
-                                    <span className="text-kumi-fg-muted">
-                                      {formatShortTime(msg.createdAt)}
+                                    <span className="tabular-nums text-kumi-fg-muted">
+                                      {formatChatTimestamp(msg.createdAt)}
                                     </span>
                                   </div>
                                   <p className="mt-1 line-clamp-2 text-[11.5px] text-kumi-fg-muted group-hover:text-kumi-fg">
@@ -2544,18 +3022,30 @@ export function TeamChatApp(): ReactNode {
           aria-modal="true"
           aria-labelledby="chat-create-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') setCreateDialog(null)
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setCreateDialog(null)
+              setCreateDialogError(null)
+            }
           }}
         >
-          <div className="w-full max-w-md overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-kumi-lg">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleCreateChannelOrDm()
+            }}
+            className="w-full max-w-md overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-kumi-lg"
+          >
             <div className="flex items-center justify-between border-b border-kumi-border px-4 py-3">
               <h2 id="chat-create-dialog-title" className="text-sm font-semibold text-kumi-fg">
                 {createDialog.kind === 'channel' ? 'Create Channel' : 'New Direct Message'}
               </h2>
               <button
                 type="button"
-                onClick={() => setCreateDialog(null)}
+                onClick={() => {
+                  setCreateDialog(null)
+                  setCreateDialogError(null)
+                }}
                 aria-label="Close modal"
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
               >
@@ -2564,23 +3054,57 @@ export function TeamChatApp(): ReactNode {
             </div>
 
             <div className="space-y-3.5 p-4 text-xs">
+              {createDialogError ? (
+                <div
+                  role="alert"
+                  className="rounded-kumi-md border border-kumi-danger/35 bg-kumi-danger/10 px-3 py-2 text-[11.5px] font-medium text-kumi-danger"
+                >
+                  {createDialogError}
+                </div>
+              ) : null}
+
               <div className="space-y-1">
                 <label htmlFor="chat-new-name" className="block font-medium text-kumi-fg">
                   {createDialog.kind === 'channel' ? 'Channel Name' : 'Teammate Name'}
                 </label>
-                <input
-                  id="chat-new-name"
-                  type="text"
-                  autoFocus
-                  value={createDialog.name}
-                  onChange={(event) =>
-                    setCreateDialog((prev) => (prev ? { ...prev, name: event.target.value } : null))
-                  }
-                  placeholder={
-                    createDialog.kind === 'channel' ? 'e.g. billing-ops' : 'e.g. Priya Nair (Infra)'
-                  }
-                  className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
-                />
+                {createDialog.kind === 'channel' ? (
+                  <div className="relative flex items-center">
+                    <Hash
+                      size={12.5}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute start-2.5 text-kumi-fg-muted"
+                    />
+                    <input
+                      id="chat-new-name"
+                      type="text"
+                      autoFocus
+                      value={createDialog.name}
+                      onChange={(event) => {
+                        if (createDialogError) setCreateDialogError(null)
+                        setCreateDialog((prev) =>
+                          prev ? { ...prev, name: event.target.value } : null
+                        )
+                      }}
+                      placeholder="e.g. billing-ops"
+                      className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface ps-7 pe-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
+                    />
+                  </div>
+                ) : (
+                  <input
+                    id="chat-new-name"
+                    type="text"
+                    autoFocus
+                    value={createDialog.name}
+                    onChange={(event) => {
+                      if (createDialogError) setCreateDialogError(null)
+                      setCreateDialog((prev) =>
+                        prev ? { ...prev, name: event.target.value } : null
+                      )
+                    }}
+                    placeholder="e.g. Priya Nair (Infra)"
+                    className="h-8 w-full rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg outline-none focus:border-kumi-ring"
+                  />
+                )}
               </div>
 
               {createDialog.kind === 'channel' ? (
@@ -2630,7 +3154,8 @@ export function TeamChatApp(): ReactNode {
                       <button
                         key={member.id}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (createDialogError) setCreateDialogError(null)
                           setCreateDialog((prev) =>
                             prev
                               ? {
@@ -2640,10 +3165,13 @@ export function TeamChatApp(): ReactNode {
                                 }
                               : null
                           )
-                        }
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2 py-1 text-[11px] font-medium text-kumi-fg hover:border-kumi-ring/50"
                       >
-                        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-kumi-ring/15 text-[9px] font-semibold text-kumi-ring">
+                        <span
+                          style={getTintedAvatarStyle(member.color)}
+                          className="inline-flex h-4.5 w-4.5 items-center justify-center rounded border text-[9px] font-semibold"
+                        >
                           {member.initials}
                         </span>
                         <span>{member.name}</span>
@@ -2657,24 +3185,24 @@ export function TeamChatApp(): ReactNode {
             <div className="flex items-center justify-end gap-2 border-t border-kumi-border bg-kumi-surface-subtle/40 px-4 py-2.5">
               <button
                 type="button"
-                onClick={() => setCreateDialog(null)}
+                onClick={() => {
+                  setCreateDialog(null)
+                  setCreateDialogError(null)
+                }}
                 className="inline-flex h-7 items-center rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 text-xs font-medium text-kumi-fg-muted hover:text-kumi-fg"
               >
                 Cancel
               </button>
               <button
-                type="button"
+                type="submit"
                 disabled={!createDialog.name.trim()}
-                onClick={() => {
-                  void handleCreateChannelOrDm()
-                }}
-                className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:opacity-50"
+                className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-xs font-medium text-kumi-accent-fg transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:border disabled:border-kumi-border disabled:bg-kumi-surface-subtle disabled:text-kumi-fg-muted"
               >
                 <Plus size={12} aria-hidden="true" />
                 <span>{createDialog.kind === 'channel' ? 'Create Channel' : 'Start Chat'}</span>
               </button>
             </div>
-          </div>
+          </form>
         </div>
       ) : null}
     </div>
