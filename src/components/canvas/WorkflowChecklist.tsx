@@ -1,5 +1,5 @@
 'use client'
-// Dify-inspired WorkflowChecklist pre-flight validation panel with severity filters and click-to-focus offending nodes.
+// Pre-flight WorkflowChecklist validation panel with severity filters and click-to-focus offending nodes.
 import { AlertCircle, AlertTriangle, ArrowUpRight, CheckCircle2 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useKumi } from '../../provider/index.js'

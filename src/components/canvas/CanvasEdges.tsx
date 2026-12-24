@@ -217,6 +217,7 @@ export const CanvasEdges = memo(function CanvasEdges({
 
         {computedEdges.map(({ edge, geometry, selected, hovered }) => {
           const isRunning = edge.status === 'running' || edge.animated
+          const isFailBranch = edge.sourcePort === 'fail-branch'
           const markerVariant = selected
             ? 'selected'
             : edge.status === 'error'
@@ -236,6 +237,7 @@ export const CanvasEdges = memo(function CanvasEdges({
               data-selected={selected ? '' : undefined}
               data-hovered={hovered ? '' : undefined}
               data-status={edge.status ?? 'idle'}
+              data-fail-branch={isFailBranch ? '' : undefined}
               data-animated={isRunning ? '' : undefined}
               className={cx(!unstyled && 'kumi-canvas-edge-group') || undefined}
               onPointerEnter={() => handleEdgePointerEnter(edge.id)}
@@ -282,7 +284,7 @@ export const CanvasEdges = memo(function CanvasEdges({
         ) : null}
       </svg>
 
-      {/* Crisp HTML overlay for edge labels & Coze midpoint + / x controls */}
+      {/* Crisp HTML overlay for edge labels & midpoint + / x controls */}
       <div
         data-slot="edge-overlays"
         className={cx(!unstyled && 'kumi-canvas-edge-overlays') || undefined}

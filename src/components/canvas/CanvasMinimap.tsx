@@ -19,8 +19,6 @@ import type {
   CanvasViewport
 } from './types.js'
 
-const MINIMAP_WIDTH = 172
-const MINIMAP_HEIGHT = 110
 const MINIMAP_PADDING = 140
 
 export interface CanvasMinimapProps {
@@ -170,8 +168,8 @@ export const CanvasMinimap = memo(function CanvasMinimap({
     >
       <svg
         ref={svgRef}
-        width={MINIMAP_WIDTH}
-        height={MINIMAP_HEIGHT}
+        width="100%"
+        height="100%"
         viewBox={`${sceneBounds.x} ${sceneBounds.y} ${sceneBounds.width} ${sceneBounds.height}`}
         preserveAspectRatio="xMidYMid meet"
         className={cx(!unstyled && 'kumi-canvas-minimap-svg') || undefined}

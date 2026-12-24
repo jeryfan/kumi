@@ -1,9 +1,16 @@
-// Unit tests for Dify-inspired workflow engine, Canvas workflow extensions, VariableInspector, WorkflowRunPanel, and WorkflowChecklist.
+// Unit tests for workflow engine, Canvas workflow extensions, VariableInspector, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, and real-time collaboration.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Canvas } from './Canvas.js'
+import {
+  createCanvasCollaboration,
+  type CanvasSyncMessage,
+  type CanvasSyncTransport
+} from './collaboration.js'
 import { createCanvasController } from './controller.js'
-import type { CanvasEdge, CanvasNode, CanvasNodeCatalogItem } from './types.js'
+import { createCanvasRegistry } from './registry.js'
+import type { CanvasCollaborator, CanvasEdge, CanvasNode, CanvasNodeCatalogItem } from './types.js'
 import { VariableInspector } from './VariableInspector.js'
 import { WorkflowChecklist } from './WorkflowChecklist.js'
 import {
@@ -14,8 +21,10 @@ import {
   resolveUpstreamVariables,
   validateWorkflowGraph
 } from './workflowEngine.js'
+import { WorkflowEnvPanel } from './WorkflowEnvPanel.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
 import type {
+  WorkflowEnvVariable,
   WorkflowRunRecord,
   WorkflowValidationIssue,
   WorkflowVariableDefinition,
@@ -518,4 +527,475 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(controller.undo()).toBe(true)
     expect(controller.getSnapshot().nodes[0]?.data).toEqual({ text: '' })
   })
+
+  it('supports prependConnectedNode and changeNodeType with edge remapping and undo', () => {
+    const controller = createCanvasController({
+      initialNodes: SAMPLE_NODES,
+      initialEdges: SAMPLE_EDGES
+    })
+
+    const prepended = controller.prependConnectedNode('n-llm', 'in', {
+      type: 'guard',
+      title: 'Input Guard',
+      inputs: [{ id: 'in' }],
+      outputs: [{ id: 'out' }]
+    })
+    expect(prepended).not.toBeNull()
+    expect(
+      controller.getSnapshot().edges.some((e) => e.source === prepended?.id && e.target === 'n-llm')
+    ).toBe(true)
+
+    const replaced = controller.changeNodeType('n-llm', {
+      type: 'code',
+      title: 'Code Transform',
+      inputs: [{ id: 'code-in' }],
+      outputs: [{ id: 'code-out' }],
+      data: { runtime: 'ts' }
+    })
+    expect(replaced?.type).toBe('code')
+    expect(replaced?.id).toBe('n-llm')
+    const afterEdges = controller.getSnapshot().edges
+    expect(afterEdges.some((e) => e.target === 'n-llm' && e.targetPort === 'code-in')).toBe(true)
+    expect(afterEdges.some((e) => e.source === 'n-llm' && e.sourcePort === 'code-out')).toBe(true)
+
+    expect(controller.undo()).toBe(true)
+    expect(controller.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.type).toBe('llm')
+  })
+
+  it('renders rail layout, inline branch ports via renderPort, collaborator cursors, and node presence badges', () => {
+    const registry = createCanvasRegistry().register({
+      type: 'branch',
+      label: 'Branch',
+      inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+      outputs: [
+        { id: 'if-case', label: 'IF', side: 'right', inline: true },
+        { id: 'else', label: 'ELSE', side: 'right', inline: true }
+      ],
+      render: ({ renderPort }) => (
+        <div>
+          <div data-testid="row-if">IF {renderPort('if-case', 'output')}</div>
+          <div data-testid="row-else">ELSE {renderPort('else', 'output')}</div>
+        </div>
+      )
+    })
+
+    const controller = createCanvasController({
+      registry,
+      initialNodes: [
+        {
+          id: 'n-branch',
+          type: 'branch',
+          title: 'Router',
+          description: 'Routes high-confidence requests',
+          position: { x: 100, y: 100 },
+          inputs: [{ id: 'in', side: 'left', hideLabel: true }],
+          outputs: [
+            { id: 'if-case', label: 'IF', side: 'right', inline: true },
+            { id: 'else', label: 'ELSE', side: 'right', inline: true }
+          ],
+          data: {}
+        }
+      ]
+    })
+
+    const peers: readonly CanvasCollaborator[] = [
+      {
+        id: 'peer-2',
+        name: 'Maya',
+        color: '#7A5AF8',
+        cursor: { x: 240, y: 180 },
+        editingNodeId: 'n-branch'
+      }
+    ]
+
+    const { container } = render(
+      <Canvas
+        controller={controller}
+        registry={registry}
+        controlsLayout="rail"
+        portLabels={false}
+        nodeIconStyle="solid"
+        collaborators={peers}
+        bottomOverlay={<button type="button">Bottom Dock Pill</button>}
+        fitViewOnMount={false}
+      />
+    )
+
+    expect(container.querySelector('[data-layout="rail"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Bottom Dock Pill' })).toBeTruthy()
+    expect(screen.getByText('Routes high-confidence requests')).toBeTruthy()
+    // Inline branch ports render inside the custom rows, not duplicated in generic port rows.
+    expect(container.querySelectorAll('[data-inline-port]')).toHaveLength(4)
+    // Collaborator cursor + node presence pill both render cleanly.
+    expect(container.querySelector('[data-slot="collaborator-cursors"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="node-collaborators"]')).not.toBeNull()
+    expect(screen.getAllByText('Maya').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('supports WorkflowEnvPanel CRUD, secret masking, and validation', () => {
+    const initial: readonly WorkflowEnvVariable[] = [
+      {
+        id: 'env-1',
+        name: 'api_token',
+        valueType: 'secret',
+        value: 'sk_live_secret_999',
+        description: 'Webhook secret'
+      }
+    ]
+    const onChange = vi.fn()
+
+    render(<WorkflowEnvPanel defaultVariables={initial} onVariablesChange={onChange} />)
+
+    // Secret is masked initially and can be revealed on click.
+    expect(screen.getByText('••••••••••••')).toBeTruthy()
+    expect(screen.queryByText('sk_live_secret_999')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal secret' }))
+    expect(screen.getByText('sk_live_secret_999')).toBeTruthy()
+
+    // Create a new number variable with validation check.
+    fireEvent.click(screen.getByRole('button', { name: 'Add Variable' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'number' }))
+    fireEvent.change(screen.getByPlaceholderText('e.g. api_base_url'), {
+      target: { value: 'max_retries' }
+    })
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: 'not-a-num' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('alert')).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('max_retries')).toBeTruthy()
+    expect(onChange).toHaveBeenCalled()
+  })
+
+  it('masks secret variables in VariableInspector and switches runs via WorkflowRunPanel history', () => {
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'scope:env',
+        title: 'Environment',
+        scope: 'env',
+        variables: [
+          {
+            key: 'env.secret_key',
+            name: 'secret_key',
+            scope: 'env',
+            type: 'string',
+            secret: true,
+            value: 'top_secret_val'
+          }
+        ]
+      }
+    ]
+    render(<VariableInspector groups={groups} />)
+    expect(screen.getByText('••••••••••••')).toBeTruthy()
+    expect(screen.queryByText('top_secret_val')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal secret value' }))
+    expect(screen.getByText('top_secret_val')).toBeTruthy()
+
+    const onSelectHistoryRun = vi.fn()
+    const run1: WorkflowRunRecord = {
+      id: 'run-1',
+      mode: 'workflow',
+      status: 'success',
+      durationMs: 210,
+      steps: []
+    }
+    const run2: WorkflowRunRecord = {
+      id: 'run-2',
+      mode: 'workflow',
+      status: 'error',
+      durationMs: 95,
+      steps: []
+    }
+    render(
+      <WorkflowRunPanel run={run1} history={[run1, run2]} onSelectHistoryRun={onSelectHistoryRun} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /#1/ }))
+    expect(onSelectHistoryRun).toHaveBeenCalledWith(run2)
+  })
+
+  it('synchronizes graph mutations, metadata, cursors, and presence across peers via createCanvasCollaboration', async () => {
+    vi.useFakeTimers()
+    try {
+      const busListeners = new Set<(msg: CanvasSyncMessage) => void>()
+      const createBusTransport = (): CanvasSyncTransport => {
+        const localListeners = new Set<(msg: CanvasSyncMessage) => void>()
+        const forward = (msg: CanvasSyncMessage) => {
+          for (const fn of localListeners) fn(msg)
+        }
+        busListeners.add(forward)
+        return {
+          send(message) {
+            for (const fn of busListeners) fn(message)
+          },
+          subscribe(listener) {
+            localListeners.add(listener)
+            return () => localListeners.delete(listener)
+          },
+          close() {
+            busListeners.delete(forward)
+            localListeners.clear()
+          }
+        }
+      }
+
+      const c1 = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+      const c2 = createCanvasController({ initialNodes: [], initialEdges: [] })
+      const onRemoteMeta2 = vi.fn()
+
+      const peer1 = createCanvasCollaboration(c1, {
+        transport: createBusTransport(),
+        user: { id: 'u1', name: 'Alex', color: '#2970FF' },
+        getMeta: () => ({ workflowName: 'Live Synced Flow' })
+      })
+      const peer2 = createCanvasCollaboration(c2, {
+        transport: createBusTransport(),
+        user: { id: 'u2', name: 'Maya', color: '#7A5AF8' },
+        onRemoteMeta: onRemoteMeta2
+      })
+
+      // Joining peer2 triggers hello -> peer1 responds with full graph + meta immediately.
+      expect(c2.getSnapshot().nodes).toHaveLength(SAMPLE_NODES.length)
+      expect(onRemoteMeta2).toHaveBeenCalledWith({ workflowName: 'Live Synced Flow' }, 'u1')
+      expect(peer1.getSnapshot().collaborators.map((c) => c.name)).toEqual(['Alex', 'Maya'])
+
+      // Editing a node in peer1 syncs to peer2 after debounce without echo loops.
+      c1.updateNode('n-llm', { title: 'Updated LLM' })
+      vi.advanceTimersByTime(50)
+      expect(c2.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Updated LLM')
+
+      // Presence cursor + editingNodeId propagate to remote peer.
+      peer1.setEditingNode('n-llm')
+      peer1.setCursor({ x: 320, y: 140 })
+      const alexInPeer2 = peer2.getSnapshot().collaborators.find((c) => c.id === 'u1')
+      expect(alexInPeer2?.editingNodeId).toBe('n-llm')
+      expect(alexInPeer2?.cursor).toEqual({ x: 320, y: 140 })
+
+      // Leaving removes peer from online roster.
+      peer1.destroy()
+      expect(peer2.getSnapshot().collaborators).toHaveLength(1)
+      peer2.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects stale revisions and breaks ties deterministically in createCanvasCollaboration', () => {
+    const busListeners = new Set<(msg: CanvasSyncMessage) => void>()
+    const transport: CanvasSyncTransport = {
+      send(message) {
+        for (const fn of busListeners) fn(message)
+      },
+      subscribe(listener) {
+        busListeners.add(listener)
+        return () => busListeners.delete(listener)
+      },
+      close() {
+        busListeners.clear()
+      }
+    }
+    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const peer = createCanvasCollaboration(c, {
+      transport,
+      user: { id: 'peer-b', name: 'Beta', color: '#2970FF' }
+    })
+
+    // Advance local revision to 2 via graph update from peer-c.
+    const serialized = c.serialize()
+    const newerNodes = serialized.nodes.map((n) =>
+      n.id === 'n-llm' ? { ...n, title: 'Rev 2 Title' } : n
+    )
+    for (const fn of busListeners) {
+      fn({
+        kind: 'graph',
+        senderId: 'peer-c',
+        graph: { rev: 2, nodes: newerNodes, edges: serialized.edges }
+      })
+    }
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
+
+    // Stale revision 1 must be ignored.
+    const staleNodes = serialized.nodes.map((n) =>
+      n.id === 'n-llm' ? { ...n, title: 'Stale Rev 1' } : n
+    )
+    for (const fn of busListeners) {
+      fn({
+        kind: 'graph',
+        senderId: 'peer-z',
+        graph: { rev: 1, nodes: staleNodes, edges: serialized.edges }
+      })
+    }
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
+
+    // Equal revision 2 with smaller senderId loses deterministic tie-break; larger senderId wins.
+    const losingTieNodes = serialized.nodes.map((n) =>
+      n.id === 'n-llm' ? { ...n, title: 'Losing Tie' } : n
+    )
+    for (const fn of busListeners) {
+      fn({
+        kind: 'graph',
+        senderId: 'peer-a',
+        graph: { rev: 2, nodes: losingTieNodes, edges: serialized.edges }
+      })
+    }
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
+
+    const winningTieNodes = serialized.nodes.map((n) =>
+      n.id === 'n-llm' ? { ...n, title: 'Winning Tie' } : n
+    )
+    for (const fn of busListeners) {
+      fn({
+        kind: 'graph',
+        senderId: 'peer-z',
+        graph: { rev: 2, nodes: winningTieNodes, edges: serialized.edges }
+      })
+    }
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Winning Tie')
+    peer.destroy()
+  })
+
+  it('keeps controller.deserialize atomic on malformed payloads and groups transaction mutations into 1 undo step', () => {
+    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const beforeNodes = c.getSnapshot().nodes
+    const beforeEdges = c.getSnapshot().edges
+
+    // Malformed node position must throw WITHOUT clobbering existing state.
+    expect(() =>
+      c.deserialize({
+        version: 1,
+        nodes: [
+          {
+            id: 'bad-node',
+            type: 'llm',
+            title: 'Broken',
+            position: { x: Number.NaN, y: 10 },
+            data: {}
+          }
+        ],
+        edges: [],
+        viewport: { x: 0, y: 0, zoom: 1 }
+      })
+    ).toThrow()
+    expect(c.getSnapshot().nodes).toEqual(beforeNodes)
+    expect(c.getSnapshot().edges).toEqual(beforeEdges)
+
+    // beginTransaction -> updateNode + removeEdges -> commitTransaction must undo in 1 single step.
+    c.beginTransaction()
+    c.updateNode('n-llm', { title: 'Atomic Update' })
+    c.removeEdges(['e2'])
+    c.commitTransaction()
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Atomic Update')
+    expect(c.getSnapshot().edges.some((e) => e.id === 'e2')).toBe(false)
+
+    expect(c.undo()).toBe(true)
+    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('LLM')
+    expect(c.getSnapshot().edges.some((e) => e.id === 'e2')).toBe(true)
+  })
+
+  it('masks secret editing in VariableInspector and handles WorkflowEnvPanel scope reset, secret type switch, and radiogroup keys', () => {
+    const onChangeValue = vi.fn()
+    const groups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'scope:env',
+        title: 'Environment',
+        scope: 'env',
+        variables: [
+          {
+            key: 'env.api_token',
+            name: 'api_token',
+            scope: 'env',
+            type: 'string',
+            secret: true,
+            value: 'tok_secret_123'
+          }
+        ]
+      }
+    ]
+    const { unmount } = render(<VariableInspector groups={groups} onChangeValue={onChangeValue} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mock value' }))
+    const maskedInput = screen.getByLabelText('Mock value')
+    expect(maskedInput.getAttribute('type')).toBe('password')
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal secret value' }))
+    expect(screen.getByLabelText('Mock value').getAttribute('type')).toBe('text')
+    unmount()
+
+    // WorkflowEnvPanel: switching unrevealed secret -> string clears value; ArrowRight navigates radios; scope switch resets form.
+    const { rerender } = render(
+      <WorkflowEnvPanel
+        scope="env"
+        defaultVariables={[
+          { id: 'v1', name: 'token', valueType: 'secret', value: 'hidden_key_xyz' }
+        ]}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit variable: token' }))
+    const secretRadio = screen.getByRole('radio', { name: 'secret' })
+    expect(secretRadio.getAttribute('aria-checked')).toBe('true')
+    fireEvent.keyDown(secretRadio, { key: 'ArrowRight' })
+    const stringRadio = screen.getByRole('radio', { name: 'string' })
+    expect(stringRadio.getAttribute('aria-checked')).toBe('true')
+    // Secret value must have been cleared when switching type without revealing.
+    const valueInput = screen.getByLabelText('Value')
+    expect(valueInput instanceof HTMLInputElement ? valueInput.value : null).toBe('')
+
+    rerender(<WorkflowEnvPanel scope="conversation" defaultVariables={[]} />)
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+  })
+
+  it('preserves controlled decimal drafts in WorkflowRunPanel and defers Canvas onNodeClick until pointerUp', () => {
+    const { unmount } = render(<ControlledNumberHost />)
+    const input = screen.getByLabelText(/Threshold/)
+    fireEvent.change(input, { target: { value: '1.' } })
+    expect(input instanceof HTMLInputElement ? input.value : null).toBe('1.')
+    fireEvent.change(input, { target: { value: '1.5' } })
+    expect(input instanceof HTMLInputElement ? input.value : null).toBe('1.5')
+    unmount()
+
+    const onNodeClick = vi.fn()
+    const onPaneClick = vi.fn()
+    const c = createCanvasController({ initialNodes: SAMPLE_NODES, initialEdges: SAMPLE_EDGES })
+    const { container } = render(
+      <Canvas controller={c} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
+    )
+    const nodeEl = container.querySelector('[data-node-id="n-llm"]')
+    const viewportEl = container.querySelector('[data-slot="viewport"]')
+    if (!nodeEl || !viewportEl) {
+      throw new Error('Expected node and viewport elements to render')
+    }
+
+    // Non-drag click fires onNodeClick on pointerUp, NOT on pointerDown.
+    fireEvent.pointerDown(nodeEl, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    expect(onNodeClick).not.toHaveBeenCalled()
+    fireEvent.pointerUp(viewportEl, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    expect(onNodeClick).toHaveBeenCalledTimes(1)
+
+    // Dragging a node must NOT fire onNodeClick.
+    fireEvent.pointerDown(nodeEl, { button: 0, pointerId: 2, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(viewportEl, {
+      button: 0,
+      buttons: 1,
+      pointerId: 2,
+      clientX: 140,
+      clientY: 120
+    })
+    fireEvent.pointerUp(viewportEl, { button: 0, pointerId: 2, clientX: 140, clientY: 120 })
+    expect(onNodeClick).toHaveBeenCalledTimes(1)
+
+    // Middle-click pan tap must NOT trigger onPaneClick.
+    fireEvent.pointerDown(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
+    expect(onPaneClick).not.toHaveBeenCalled()
+  })
 })
+
+function ControlledNumberHost() {
+  const [vals, setVals] = useState<Record<string, unknown>>({})
+  return (
+    <WorkflowRunPanel
+      inputFields={[{ name: 'threshold', label: 'Threshold', type: 'number', required: true }]}
+      inputValues={vals}
+      onInputValuesChange={setVals}
+      onRun={vi.fn()}
+    />
+  )
+}

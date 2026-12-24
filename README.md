@@ -124,7 +124,7 @@ const registry = createViewerRegistry()
 
 ### 开发者工作面（`editors`）
 
-- **`WorkflowCanvas`**（`@jeryfan/kumi/canvas`）：Coze / Dify 级无限缩放平移工作流编排与调试画布，内置 DAG 拓扑校验（`validateWorkflowGraph`）、上游变量解析（`resolveUpstreamVariables`）、节点快速添加面板（`CanvasNodePicker`）、工作流检查清单（`WorkflowChecklist`）、运行与单步测试抽屉（`WorkflowRunPanel`）及运行期变量检视与覆写（`VariableInspector`）。
+- **`WorkflowCanvas`**（`@jeryfan/kumi/canvas`）：工业级无限缩放平移工作流编排与调试画布，支持左侧垂直操作栏 / 底部控制坞双布局、内联分支端口（`renderPort`）、跨标签页实时协作与光标同步（`createCanvasCollaboration` / `createBroadcastChannelTransport`）、DAG 拓扑校验（`validateWorkflowGraph`）、上游变量解析（`resolveUpstreamVariables`）、节点快速添加面板（`CanvasNodePicker`）、工作流检查清单（`WorkflowChecklist`）、环境变量与会话变量面板（`WorkflowEnvPanel`）、运行与单步测试抽屉（`WorkflowRunPanel`）及运行期变量检视与覆写（`VariableInspector`）。
 - **`DataGrid`**（`@jeryfan/kumi/data-grid`）：零依赖虚拟化交互式数据网格，支持万级行流畅滚动、多列排序、快速筛选、列宽拖拽、左右列固定、行多选、行内编辑与单元格复制。
 - **`KanbanBoard`**（`@jeryfan/kumi/kanban`）：零依赖交互式看板，支持跨列拖拽与列内排序、WIP 在制品上限警示、折叠列、搜索过滤、受控/非受控新建与删除卡片以及上下文操作菜单。
 - **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 14 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签、键值对、上游变量选择器 `variable` 与 `{{node.field}}` 模板插值 `template`），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。

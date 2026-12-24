@@ -1,5 +1,5 @@
 'use client'
-// Dify-inspired WorkflowRunPanel supporting Full Workflow Test Run, Single-Step Node Run, and Node Last Run inspection.
+// WorkflowRunPanel supporting Full Workflow Test Run, Single-Step Node Run, Last Run inspection, and Run History switching.
 import {
   AlertCircle,
   Check,
@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Crosshair,
+  History,
   Loader2,
   MinusCircle,
   Play,
@@ -57,6 +58,9 @@ export function WorkflowRunPanel({
   onClearRun,
   onFocusNode,
   renderPayload,
+  history,
+  onSelectHistoryRun,
+  onClearHistory,
   showHeader = true,
   headerExtra,
   labels: customLabels,
@@ -106,12 +110,29 @@ export function WorkflowRunPanel({
     []
   )
 
-  // Clear local raw text drafts when controlled inputs or field definitions change externally.
+  // Clear local raw text drafts only when field definitions change or controlled inputs diverge externally.
   const fieldSignature = useMemo(
     () => inputFields.map((f) => `${f.name}:${f.type ?? 'text'}`).join('|'),
     [inputFields]
   )
+  const lastEmittedInputsRef = useRef<Readonly<Record<string, unknown>> | null>(null)
+  const prevFieldSignatureRef = useRef(fieldSignature)
   useEffect(() => {
+    const fieldsChanged = prevFieldSignatureRef.current !== fieldSignature
+    prevFieldSignatureRef.current = fieldSignature
+    if (fieldsChanged) {
+      lastEmittedInputsRef.current = null
+      setJsonDrafts({})
+      setNumberDrafts({})
+      setFieldErrors({})
+      return
+    }
+    if (controlledInputs === undefined) return
+    const lastEmitted = lastEmittedInputsRef.current
+    if (lastEmitted !== null && shallowRecordsEqual(controlledInputs, lastEmitted)) {
+      return
+    }
+    lastEmittedInputsRef.current = null
     setJsonDrafts({})
     setNumberDrafts({})
     setFieldErrors({})
@@ -166,6 +187,8 @@ export function WorkflowRunPanel({
       const next = { ...inputs, [name]: nextVal }
       if (controlledInputs === undefined) {
         setUserEdits((prev) => ({ ...prev, [name]: nextVal }))
+      } else {
+        lastEmittedInputsRef.current = next
       }
       setFieldErrors((prev) => {
         if (!prev[name]) return prev
@@ -208,7 +231,7 @@ export function WorkflowRunPanel({
           if (Number.isFinite(parsedNum)) {
             payload[field.name] = parsedNum
           } else {
-            nextErrors[field.name] = labels.requiredField
+            nextErrors[field.name] = labels.invalidNumberField
             hasSyntaxError = true
           }
         }
@@ -241,6 +264,7 @@ export function WorkflowRunPanel({
     jsonDrafts,
     numberDrafts,
     labels.invalidJsonField,
+    labels.invalidNumberField,
     labels.requiredField,
     setActiveTab
   ])
@@ -433,6 +457,54 @@ export function WorkflowRunPanel({
             ) : null}
             {headerExtra}
           </div>
+        </div>
+      ) : null}
+
+      {/* Optional compact Run History Strip */}
+      {history && history.length > 0 && onSelectHistoryRun ? (
+        <div className={cx(!unstyled && 'kumi-wf-run-history-strip') || undefined}>
+          <div className={cx(!unstyled && 'kumi-wf-run-history-label') || undefined}>
+            <History size={11.5} aria-hidden="true" />
+            <span>{labels.runsHistory(history.length)}</span>
+          </div>
+          <div className={cx(!unstyled && 'kumi-wf-run-history-pills') || undefined}>
+            {history.slice(0, 6).map((record, idx) => {
+              const isCurrent = record.id === run?.id
+              return (
+                <button
+                  key={record.id}
+                  type="button"
+                  aria-pressed={isCurrent}
+                  data-active={isCurrent ? '' : undefined}
+                  data-status={record.status}
+                  className={cx(!unstyled && 'kumi-wf-run-history-pill') || undefined}
+                  onClick={() => onSelectHistoryRun(record)}
+                >
+                  <span
+                    className={cx(!unstyled && 'kumi-wf-run-history-dot') || undefined}
+                    aria-hidden="true"
+                  />
+                  <span>#{history.length - idx}</span>
+                  {record.durationMs !== undefined ? (
+                    <span className={cx(!unstyled && 'kumi-wf-run-history-ms') || undefined}>
+                      {formatDurationMs(record.durationMs)}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+          {onClearHistory ? (
+            <button
+              type="button"
+              aria-label={labels.clearHistory}
+              title={labels.clearHistory}
+              className={cx(!unstyled && 'kumi-wf-run-ghost-btn') || undefined}
+              onClick={onClearHistory}
+            >
+              <Trash2 size={11} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -964,4 +1036,19 @@ function renderStepStatusIcon(status: CanvasNodeStatus, unstyled: boolean): Reac
     default:
       return <Clock size={12} aria-hidden="true" />
   }
+}
+
+function shallowRecordsEqual(
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>
+): boolean {
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) {
+      return false
+    }
+  }
+  return true
 }

@@ -33,6 +33,7 @@ export interface WorkflowVariableDefinition {
   readonly description?: string
   readonly value?: unknown
   readonly overridden?: boolean
+  readonly secret?: boolean
   readonly required?: boolean
   readonly defaultValue?: unknown
 }
@@ -280,7 +281,10 @@ export interface WorkflowRunPanelLabels {
   readonly copy: string
   readonly copied: string
   readonly invalidJsonField: string
+  readonly invalidNumberField: string
   readonly requiredField: string
+  readonly runsHistory: (count: number) => string
+  readonly clearHistory: string
   readonly tokensUnit: (count: number) => string
 }
 
@@ -315,7 +319,10 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   copy: 'Copy',
   copied: 'Copied',
   invalidJsonField: 'Invalid JSON syntax',
+  invalidNumberField: 'Enter a valid number',
   requiredField: 'Required',
+  runsHistory: (count) => `Runs (${count})`,
+  clearHistory: 'Clear history',
   tokensUnit: (count) => `${count} tok`
 }
 
@@ -342,6 +349,9 @@ export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElemen
     payload: unknown,
     meta: { readonly section: 'input' | 'process' | 'output'; readonly step?: WorkflowRunStep }
   ) => ReactNode
+  readonly history?: readonly WorkflowRunRecord[]
+  readonly onSelectHistoryRun?: (run: WorkflowRunRecord) => void
+  readonly onClearHistory?: () => void
   readonly showHeader?: boolean
   readonly headerExtra?: ReactNode
   readonly labels?: Partial<WorkflowRunPanelLabels>
@@ -393,5 +403,91 @@ export interface WorkflowChecklistProps extends Omit<HTMLAttributes<HTMLDivEleme
   readonly labels?: Partial<WorkflowChecklistLabels>
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<WorkflowChecklistSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
+}
+
+export type WorkflowEnvValueType = 'string' | 'number' | 'secret' | 'object' | 'array'
+
+export interface WorkflowEnvVariable {
+  readonly id: string
+  readonly name: string
+  readonly valueType: WorkflowEnvValueType
+  readonly value: unknown
+  readonly description?: string
+}
+
+export type WorkflowEnvPanelSlot = 'root' | 'header' | 'list' | 'item' | 'form' | 'empty'
+
+export interface WorkflowEnvPanelLabels {
+  readonly region: string
+  readonly title: string
+  readonly description: string
+  readonly addVariable: string
+  readonly editVariable: string
+  readonly deleteVariable: string
+  readonly copyRef: string
+  readonly copied: string
+  readonly revealSecret: string
+  readonly hideSecret: string
+  readonly fieldType: string
+  readonly fieldName: string
+  readonly fieldValue: string
+  readonly fieldDescription: string
+  readonly namePlaceholder: string
+  readonly valuePlaceholder: string
+  readonly descriptionPlaceholder: string
+  readonly save: string
+  readonly cancel: string
+  readonly emptyTitle: string
+  readonly emptyDescription: string
+  readonly invalidName: string
+  readonly duplicateName: string
+  readonly invalidNumber: string
+  readonly invalidJson: string
+  readonly close: string
+}
+
+export const DEFAULT_WORKFLOW_ENV_PANEL_LABELS: WorkflowEnvPanelLabels = {
+  region: 'Environment variables',
+  title: 'Environment Variables',
+  description:
+    'Store reusable constants and masked secrets accessible as {{env.name}} across all workflow nodes.',
+  addVariable: 'Add Variable',
+  editVariable: 'Edit variable',
+  deleteVariable: 'Delete variable',
+  copyRef: 'Copy reference',
+  copied: 'Copied',
+  revealSecret: 'Reveal secret',
+  hideSecret: 'Hide secret',
+  fieldType: 'Type',
+  fieldName: 'Name',
+  fieldValue: 'Value',
+  fieldDescription: 'Description',
+  namePlaceholder: 'e.g. api_base_url',
+  valuePlaceholder: 'Enter value…',
+  descriptionPlaceholder: 'Optional note about how this variable is used',
+  save: 'Save',
+  cancel: 'Cancel',
+  emptyTitle: 'No variables defined',
+  emptyDescription: 'Create a variable to reference it in prompts, headers, or conditions.',
+  invalidName: 'Use letters, numbers, or underscores starting with a letter or "_".',
+  duplicateName: 'A variable with this name already exists.',
+  invalidNumber: 'Enter a valid finite number.',
+  invalidJson: 'Enter valid JSON matching the selected type.',
+  close: 'Close panel'
+}
+
+export interface WorkflowEnvPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  readonly scope?: 'env' | 'conversation'
+  readonly variables?: readonly WorkflowEnvVariable[]
+  readonly defaultVariables?: readonly WorkflowEnvVariable[]
+  readonly onVariablesChange?: (nextVariables: readonly WorkflowEnvVariable[]) => void
+  readonly allowedTypes?: readonly WorkflowEnvValueType[]
+  readonly readOnly?: boolean
+  readonly onClose?: () => void
+  readonly headerExtra?: ReactNode
+  readonly labels?: Partial<WorkflowEnvPanelLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: Partial<Record<WorkflowEnvPanelSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
 }

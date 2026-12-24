@@ -26,12 +26,14 @@ export type CanvasViewport = {
 }
 
 export type CanvasInteractionMode = 'select' | 'hand'
+export type CanvasControlsLayout = 'dock' | 'rail'
+export type CanvasNodeIconStyle = 'tinted' | 'solid'
 export type CanvasEdgeStyle = 'bezier' | 'smoothstep'
 export type CanvasLayoutDirection = 'LR' | 'TB'
 export type CanvasPortSide = 'left' | 'right' | 'top' | 'bottom'
 export type CanvasNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
 export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'skipped'
-export type CanvasEdgeStatus = 'idle' | 'active' | 'running' | 'success' | 'error'
+export type CanvasEdgeStatus = 'idle' | 'active' | 'running' | 'success' | 'error' | 'skipped'
 export type CanvasNodeVariant = 'default' | 'note'
 export type CanvasNoteColor = 'amber' | 'sky' | 'sage' | 'rose' | 'violet' | 'slate'
 
@@ -43,6 +45,10 @@ export interface CanvasPortDefinition {
   readonly maxConnections?: number
   readonly required?: boolean
   readonly color?: string
+  /** When true, the port is rendered inline inside the custom node body via `renderPort(portId)`. */
+  readonly inline?: boolean
+  /** Hide the generic footer port label row for compact side-handle nodes. */
+  readonly hideLabel?: boolean
 }
 
 export interface CanvasNodeDataMap {
@@ -56,6 +62,7 @@ export interface CanvasNode<TData = unknown, TType extends string = string> {
   readonly noteColor?: CanvasNoteColor
   readonly title: string
   readonly subtitle?: string
+  readonly description?: string
   readonly position: CanvasPoint
   readonly width?: number
   readonly height?: number
@@ -123,6 +130,8 @@ export interface CanvasNodeRenderContext<TData = unknown, TType extends string =
   readonly readOnly: boolean
   readonly updateData: (updater: TData | ((prev: TData) => TData)) => void
   readonly updateNode: (patch: CanvasNodePatch<TData>) => void
+  /** Render a wireable port handle (with quick-connect + picker) inline inside a branch row. */
+  readonly renderPort: (portId: string, kind?: 'input' | 'output') => ReactNode
 }
 
 export interface CanvasNodePatch<TData = unknown> {
@@ -130,6 +139,7 @@ export interface CanvasNodePatch<TData = unknown> {
   readonly noteColor?: CanvasNoteColor
   readonly title?: string
   readonly subtitle?: string
+  readonly description?: string
   readonly position?: CanvasPoint
   readonly width?: number
   readonly height?: number
@@ -211,6 +221,7 @@ export interface CanvasSerializedNode {
   readonly noteColor?: CanvasNoteColor
   readonly title: string
   readonly subtitle?: string
+  readonly description?: string
   readonly position: CanvasPoint
   readonly width?: number
   readonly height?: number
@@ -285,6 +296,7 @@ export interface CanvasAddNodeInput<TData = unknown, TType extends string = stri
   readonly noteColor?: CanvasNoteColor
   readonly title?: string
   readonly subtitle?: string
+  readonly description?: string
   readonly position: CanvasPoint
   readonly width?: number
   readonly height?: number
@@ -362,6 +374,19 @@ export interface CanvasController {
       readonly snapToGrid?: boolean
     }
   ) => CanvasNode | null
+  readonly prependConnectedNode: (
+    targetNodeId: string,
+    targetPortId: string,
+    nodeInput: Omit<CanvasAddNodeInput, 'position'> & { readonly position?: CanvasPoint },
+    options?: {
+      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly snapToGrid?: boolean
+    }
+  ) => CanvasNode | null
+  readonly changeNodeType: (
+    nodeId: string,
+    nodeInput: Omit<CanvasAddNodeInput, 'id' | 'position'>
+  ) => CanvasNode | null
   readonly duplicateSelection: (offset?: CanvasPoint) => readonly CanvasNode[]
   readonly deleteSelection: () => void
   readonly selectNodes: (ids: readonly string[], mode?: 'replace' | 'add' | 'toggle') => void
@@ -412,6 +437,8 @@ export interface CanvasLabels {
   readonly searchNodes: string
   readonly findNode: string
   readonly connectNextNode: string
+  readonly connectPrevNode: string
+  readonly changeNode: string
   readonly runNode: string
   readonly noteColor: string
   readonly autoLayout: string
@@ -440,6 +467,10 @@ export interface CanvasLabels {
   readonly statusSkipped: string
   readonly emptyTitle: string
   readonly emptyDescription: string
+  readonly clearSearch: string
+  readonly noMatchingNodes: string
+  readonly showCollaboratorCursors: string
+  readonly hideCollaboratorCursors: string
 }
 
 export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
@@ -452,6 +483,8 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   searchNodes: 'Search nodes…',
   findNode: 'Jump to node',
   connectNextNode: 'Add next node',
+  connectPrevNode: 'Add previous node',
+  changeNode: 'Change block',
   runNode: 'Run this step',
   noteColor: 'Note color',
   autoLayout: 'Auto layout',
@@ -479,12 +512,28 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   statusError: 'Failed',
   statusSkipped: 'Skipped',
   emptyTitle: 'Empty canvas',
-  emptyDescription: 'Add a node from the toolbar below to start building.'
+  emptyDescription: 'Add a node from the toolbar below to start building.',
+  clearSearch: 'Clear search',
+  noMatchingNodes: 'No matching nodes.',
+  showCollaboratorCursors: 'Show collaborator cursors',
+  hideCollaboratorCursors: 'Hide collaborator cursors'
 }
 
 export interface CanvasNodeIssueSummary {
   readonly errors: number
   readonly warnings: number
+}
+
+export interface CanvasCollaborator {
+  readonly id: string
+  readonly name: string
+  readonly color: string
+  readonly avatarUrl?: string
+  readonly cursor?: CanvasPoint | null
+  readonly selectedNodeIds?: readonly string[]
+  readonly editingNodeId?: string | null
+  readonly isSelf?: boolean
+  readonly lastSeenAt?: number
 }
 
 export interface CanvasBaseProps extends Omit<
@@ -497,12 +546,21 @@ export interface CanvasBaseProps extends Omit<
   readonly renderNodeHeaderActions?: (node: CanvasNode) => ReactNode
   readonly renderNodeFloatingToolbar?: (node: CanvasNode) => ReactNode
   readonly onRunNode?: (node: CanvasNode) => void
+  readonly onChangeNodeType?: (node: CanvasNode, item: CanvasNodeCatalogItem) => void
   readonly enableNotes?: boolean
   readonly highlightedNodeIds?: readonly string[]
   readonly issueCountByNodeId?: Readonly<Record<string, CanvasNodeIssueSummary>>
+  readonly collaborators?: readonly CanvasCollaborator[]
+  readonly showCollaboratorCursors?: boolean
+  readonly defaultShowCollaboratorCursors?: boolean
+  readonly onShowCollaboratorCursorsChange?: (visible: boolean) => void
+  readonly onCursorMove?: (worldPoint: CanvasPoint | null) => void
   readonly interactionMode?: CanvasInteractionMode
   readonly defaultInteractionMode?: CanvasInteractionMode
   readonly onInteractionModeChange?: (mode: CanvasInteractionMode) => void
+  readonly controlsLayout?: CanvasControlsLayout
+  readonly portLabels?: boolean
+  readonly nodeIconStyle?: CanvasNodeIconStyle
   readonly edgeStyle?: CanvasEdgeStyle
   readonly layoutDirection?: CanvasLayoutDirection
   readonly showGrid?: boolean
@@ -530,6 +588,7 @@ export interface CanvasBaseProps extends Omit<
   readonly onNodeClick?: (node: CanvasNode) => void
   readonly onNodeDoubleClick?: (node: CanvasNode) => void
   readonly onEdgeClick?: (edge: CanvasEdge) => void
+  readonly onPaneClick?: () => void
   readonly onSelectionChange?: (selection: {
     readonly nodeIds: readonly string[]
     readonly edgeIds: readonly string[]
@@ -537,6 +596,7 @@ export interface CanvasBaseProps extends Omit<
   readonly onViewportChange?: (viewport: CanvasViewport) => void
   readonly topStartOverlay?: ReactNode
   readonly topEndOverlay?: ReactNode
+  readonly bottomOverlay?: ReactNode
   readonly controlsExtra?: ReactNode
   readonly emptyState?: ReactNode
   readonly labels?: Partial<CanvasLabels>

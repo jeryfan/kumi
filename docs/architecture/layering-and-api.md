@@ -73,6 +73,6 @@ src/components/<component>/
 6. **高阶容器与四大领域契约**：
    - `shell`：`TabGroup`（`allowCloseLast`、单一 `+` 按钮/菜单与单标签尾操作定制）、`PanelGroup`（`Portal` 保活、五区停靠、`Undo/Redo`）、`Workbench`（`TabbedWorkbench` / `SidebarWorkbench` / `WorkbenchRail` 结构化 `footerItems`）、`Content`（右键菜单、四边拖拽调尺寸、阴影层级、滚动边缘阴影、延时磨砂加载层、最大化与 OS 文件拖入）、`TreeView`（虚拟化 WAI-ARIA 树、typeahead、多选、内联重命名与拖放）与 `CommandPalette`（多页栈式模糊命令面板）。
    - `viewers`：`FileViewer`（`toolbar?: boolean | 'default' | 'embedded'`、`renderToolbar` 与 `rail?: boolean` 统一轨道显隐）、`LogViewer`（虚拟化变高日志流、自动跟底与级别/搜索过滤）、`JsonViewer`（独立结构化 JSON 树/源码浏览，并通过同域 `jsonViewerPlugin()` 深度接入 `FileViewer` 嵌入式工具栏）与 `TraceViewer`（层级执行链路瀑布流、关键路径高亮、小地图刷选缩放与 Span 详情抽屉）。
-   - `editors`：`WorkflowCanvas`（无限缩放平移节点编排画布、小地图、DAG 校验、运行/单步测试抽屉、运行期变量检视与快速加节点面板）、`DataGrid`（虚拟化大表、排序、筛选、列宽拖拽、固定列与内联编辑）、`KanbanBoard`（看板列拖拽、WIP 阈值、筛选与受控增删改）与 `PropertyInspector`（Schema 驱动属性检视器、14 类控件含 `variable`/`template` 上游变量与模板插值、折叠分组、脏值重置、数字拖拽 scrub 与事务回调）。
+   - `editors`：`Canvas`（无限缩放平移节点编排画布、`rail`/`dock` 双布局、内联分支端口、小地图、DAG 校验、运行/单步测试抽屉、运行期变量检视、ENV/CONV 变量抽屉、快速加节点面板与跨标签页/自定义传输实时协作同步）、`DataGrid`（虚拟化大表、排序、筛选、列宽拖拽、固定列与内联编辑）、`KanbanBoard`（看板列拖拽、WIP 阈值、筛选与受控增删改）与 `PropertyInspector`（Schema 驱动属性检视器、14 类控件含 `variable`/`template` 上游变量与模板插值、折叠分组、脏值重置、数字拖拽 scrub 与事务回调）。
    - `ai`：`AgentThread`、`ReasoningBlock`、`ToolCallCard` 与 `PromptComposer`（流式智能体对话、连续工具折叠时间线、人工审批门控、自定义载荷渲染、行内编辑重发、多版本分支切换、引用芯片、追问建议与 `/`·`@` Combobox 输入器）。
 7. **RSC `'use client'` 边界**：纯工具、主题、Node 与 Worker 子路径统一登记在 `scripts/non-client-modules.mjs`（`NON_CLIENT_MODULES`），确保零客户端运行时且不输出 `'use client'`。

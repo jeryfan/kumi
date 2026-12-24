@@ -1,10 +1,13 @@
 'use client'
-// Dify-inspired dockable Variable Inspector with scope grouping, live value preview, and inline mock override editing.
+// Dockable workflow Variable Inspector with scope grouping, secret masking, live value preview, and inline mock override editing.
 import {
   Braces,
   Check,
   Copy,
   Crosshair,
+  Eye,
+  EyeOff,
+  Lock,
   Pencil,
   Play,
   RotateCcw,
@@ -70,8 +73,9 @@ export function VariableInspector({
   const [draftText, setDraftText] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [revealedSecretKey, setRevealedSecretKey] = useState<string | null>(null)
   const copyTimerRef = useRef<number | null>(null)
-  const editorRef = useRef<HTMLTextAreaElement | null>(null)
+  const editorRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null)
   const sidebarRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(
@@ -453,11 +457,19 @@ export function VariableInspector({
                           }
                           onClick={() => selectVariable(variable)}
                         >
-                          <Braces
-                            size={11.5}
-                            aria-hidden="true"
-                            className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
-                          />
+                          {variable.secret ? (
+                            <Lock
+                              size={11}
+                              aria-hidden="true"
+                              className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
+                            />
+                          ) : (
+                            <Braces
+                              size={11.5}
+                              aria-hidden="true"
+                              className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
+                            />
+                          )}
                           <span className={cx(!unstyled && 'kumi-wf-vars-item-name') || undefined}>
                             {variable.name}
                           </span>
@@ -470,7 +482,7 @@ export function VariableInspector({
                             />
                           ) : null}
                           <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
-                            {formatTypeTag(variable.type)}
+                            {variable.secret ? 'SEC' : formatTypeTag(variable.type)}
                           </span>
                         </button>
                       )
@@ -494,7 +506,7 @@ export function VariableInspector({
                       {`{{${selectedVariable.key}}}`}
                     </code>
                     <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
-                      {formatTypeTag(selectedVariable.type)}
+                      {selectedVariable.secret ? 'SEC' : formatTypeTag(selectedVariable.type)}
                     </span>
                     {selectedVariable.overridden ? (
                       <span className={cx(!unstyled && 'kumi-wf-vars-override-pill') || undefined}>
@@ -504,6 +516,31 @@ export function VariableInspector({
                   </div>
 
                   <div className={cx(!unstyled && 'kumi-wf-vars-detail-actions') || undefined}>
+                    {selectedVariable.secret ? (
+                      <button
+                        type="button"
+                        aria-label={
+                          revealedSecretKey === selectedVariable.key
+                            ? 'Hide secret value'
+                            : 'Reveal secret value'
+                        }
+                        className={cx(!unstyled && 'kumi-wf-vars-action-btn') || undefined}
+                        onClick={() =>
+                          setRevealedSecretKey((prev) =>
+                            prev === selectedVariable.key ? null : selectedVariable.key
+                          )
+                        }
+                      >
+                        {revealedSecretKey === selectedVariable.key ? (
+                          <EyeOff size={11.5} aria-hidden="true" />
+                        ) : (
+                          <Eye size={11.5} aria-hidden="true" />
+                        )}
+                        <span>
+                          {revealedSecretKey === selectedVariable.key ? 'Hide' : 'Reveal'}
+                        </span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       aria-label={
@@ -583,9 +620,37 @@ export function VariableInspector({
                             </button>
                           ))}
                         </div>
+                      ) : selectedVariable.secret ? (
+                        <input
+                          ref={(el) => {
+                            editorRef.current = el
+                          }}
+                          type={revealedSecretKey === selectedVariable.key ? 'text' : 'password'}
+                          value={draftText}
+                          spellCheck={false}
+                          autoComplete="off"
+                          aria-label={labels.editValue}
+                          aria-invalid={editError !== null || undefined}
+                          className={cx(!unstyled && 'kumi-wf-vars-editor-input') || undefined}
+                          onChange={(event) => {
+                            setDraftText(event.target.value)
+                            if (editError) setEditError(null)
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              commitEdit()
+                            } else if (event.key === 'Escape') {
+                              event.stopPropagation()
+                              cancelEdit()
+                            }
+                          }}
+                        />
                       ) : (
                         <textarea
-                          ref={editorRef}
+                          ref={(el) => {
+                            editorRef.current = el
+                          }}
                           value={draftText}
                           rows={
                             selectedVariable.type === 'object' || selectedVariable.type === 'array'
@@ -638,6 +703,10 @@ export function VariableInspector({
                         </button>
                       </div>
                     </div>
+                  ) : selectedVariable.secret && revealedSecretKey !== selectedVariable.key ? (
+                    <pre className={cx(!unstyled && 'kumi-wf-vars-pre') || undefined}>
+                      <code>••••••••••••</code>
+                    </pre>
                   ) : renderValue ? (
                     renderValue(selectedVariable)
                   ) : (

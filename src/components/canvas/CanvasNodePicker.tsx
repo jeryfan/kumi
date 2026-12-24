@@ -1,5 +1,5 @@
 'use client'
-// Searchable, categorized Dify-inspired Node Picker popover reused across bottom dock, edge midpoint, and output ports.
+// Searchable, categorized Node Picker popover reused across operator rail, bottom dock, edge midpoints, and node ports.
 import { Search, StickyNote, X } from 'lucide-react'
 import {
   useCallback,

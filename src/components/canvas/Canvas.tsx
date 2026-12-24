@@ -42,6 +42,7 @@ import {
 } from './geometry.js'
 import {
   DEFAULT_CANVAS_LABELS,
+  type CanvasCollaborator,
   type CanvasConnection,
   type CanvasController,
   type CanvasEdge,
@@ -69,9 +70,11 @@ type ActiveGesture =
   | {
       readonly kind: 'pan'
       readonly pointerId: number
+      readonly button: number
       readonly startClientX: number
       readonly startClientY: number
       readonly startViewport: CanvasViewport
+      readonly clickedNodeId?: string
     }
   | {
       readonly kind: 'marquee'
@@ -80,6 +83,7 @@ type ActiveGesture =
       readonly currentWorld: CanvasPoint
       readonly additive: boolean
       readonly initialSelection: readonly string[]
+      readonly moved: boolean
     }
   | {
       readonly kind: 'drag-nodes'
@@ -90,6 +94,7 @@ type ActiveGesture =
       readonly nodeIds: readonly string[]
       readonly startPositions: Readonly<Record<string, CanvasPoint>>
       readonly narrowToNodeId: string | null
+      readonly clickedNodeId: string
     }
   | {
       readonly kind: 'resize-node'
@@ -116,12 +121,21 @@ export function Canvas(props: CanvasProps): ReactNode {
     renderNodeHeaderActions,
     renderNodeFloatingToolbar,
     onRunNode,
+    onChangeNodeType,
     enableNotes = true,
     highlightedNodeIds,
     issueCountByNodeId,
+    collaborators,
+    showCollaboratorCursors: controlledShowCursors,
+    defaultShowCollaboratorCursors = true,
+    onShowCollaboratorCursorsChange,
+    onCursorMove,
     interactionMode: controlledMode,
     defaultInteractionMode = 'select',
     onInteractionModeChange,
+    controlsLayout = 'dock',
+    portLabels = true,
+    nodeIconStyle = 'tinted',
     edgeStyle = 'bezier',
     layoutDirection = 'LR',
     showGrid = true,
@@ -145,10 +159,12 @@ export function Canvas(props: CanvasProps): ReactNode {
     onNodeClick,
     onNodeDoubleClick,
     onEdgeClick,
+    onPaneClick,
     onSelectionChange,
     onViewportChange,
     topStartOverlay,
     topEndOverlay,
+    bottomOverlay,
     controlsExtra,
     emptyState,
     labels: customLabels,
@@ -402,6 +418,16 @@ export function Canvas(props: CanvasProps): ReactNode {
     if (controlledSnapToGrid === undefined) setUncontrolledSnapToGrid(next)
     onSnapToGridChange?.(next)
   }, [snapToGrid, controlledSnapToGrid, onSnapToGridChange])
+
+  const [uncontrolledShowCursors, setUncontrolledShowCursors] = useState(
+    defaultShowCollaboratorCursors
+  )
+  const showCursors = controlledShowCursors ?? uncontrolledShowCursors
+  const toggleCollaboratorCursors = useCallback(() => {
+    const next = !showCursors
+    if (controlledShowCursors === undefined) setUncontrolledShowCursors(next)
+    onShowCollaboratorCursorsChange?.(next)
+  }, [showCursors, controlledShowCursors, onShowCollaboratorCursorsChange])
 
   const [spaceHeld, setSpaceHeld] = useState(false)
   const effectiveMode: CanvasInteractionMode = spaceHeld ? 'hand' : interactionMode
@@ -860,6 +886,10 @@ export function Canvas(props: CanvasProps): ReactNode {
     if (gestureRef.current !== null) return
     const viewportEl = viewportRef.current
     if (!viewportEl) return
+    // Ignore React-bubbled pointer events coming from portaled menus, popovers, or dialogs.
+    if (event.target instanceof Node && !viewportEl.contains(event.target)) {
+      return
+    }
     flushArrowNudge()
 
     // Focus root so keyboard shortcuts work immediately after clicking the canvas.
@@ -871,6 +901,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       gestureRef.current = {
         kind: 'pan',
         pointerId: event.pointerId,
+        button: event.button,
         startClientX: event.clientX,
         startClientY: event.clientY,
         startViewport: snapshotRef.current.viewport
@@ -898,7 +929,8 @@ export function Canvas(props: CanvasProps): ReactNode {
         startWorld,
         currentWorld: startWorld,
         additive,
-        initialSelection: additive ? snapshotRef.current.selectedNodeIds : []
+        initialSelection: additive ? snapshotRef.current.selectedNodeIds : [],
+        moved: false
       }
       captureViewportPointer(event.pointerId)
     }
@@ -913,15 +945,17 @@ export function Canvas(props: CanvasProps): ReactNode {
 
       rootRef.current?.focus({ preventScroll: true })
 
-      // In Hand mode, dragging on a node pans the canvas naturally.
+      // In Hand mode, dragging pans naturally; releasing without movement still selects & clicks the node.
       if (effectiveMode === 'hand') {
         event.preventDefault()
         gestureRef.current = {
           kind: 'pan',
           pointerId: event.pointerId,
+          button: event.button,
           startClientX: event.clientX,
           startClientY: event.clientY,
-          startViewport: snapshotRef.current.viewport
+          startViewport: snapshotRef.current.viewport,
+          clickedNodeId: node.id
         }
         setIsPanning(true)
         captureViewportPointer(event.pointerId)
@@ -933,15 +967,11 @@ export function Canvas(props: CanvasProps): ReactNode {
       const alreadySelected = snap.selectedNodeIds.includes(node.id)
       if (additive) {
         activeController.selectNodes([node.id], 'toggle')
-        onNodeClick?.(node)
         if (alreadySelected) {
           return
         }
-      } else {
-        if (!alreadySelected) {
-          activeController.selectNodes([node.id], 'replace')
-        }
-        onNodeClick?.(node)
+      } else if (!alreadySelected) {
+        activeController.selectNodes([node.id], 'replace')
       }
 
       const narrowToNodeId =
@@ -951,6 +981,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         if (narrowToNodeId) {
           activeController.selectNodes([narrowToNodeId], 'replace')
         }
+        onNodeClick?.(node)
         return
       }
 
@@ -963,7 +994,10 @@ export function Canvas(props: CanvasProps): ReactNode {
         }
       }
       const movableIds = Object.keys(startPositions)
-      if (movableIds.length === 0) return
+      if (movableIds.length === 0) {
+        onNodeClick?.(node)
+        return
+      }
 
       event.preventDefault()
       gestureRef.current = {
@@ -974,7 +1008,8 @@ export function Canvas(props: CanvasProps): ReactNode {
         moved: false,
         nodeIds: movableIds,
         startPositions,
-        narrowToNodeId
+        narrowToNodeId,
+        clickedNodeId: node.id
       }
       captureViewportPointer(event.pointerId)
     },
@@ -1044,6 +1079,20 @@ export function Canvas(props: CanvasProps): ReactNode {
   )
 
   const handleViewportPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const viewportEl = viewportRef.current
+    if (viewportEl && onCursorMove) {
+      const rect = viewportEl.getBoundingClientRect()
+      const worldPoint = screenToWorld(
+        { x: event.clientX, y: event.clientY },
+        rect,
+        snapshotRef.current.viewport
+      )
+      onCursorMove({
+        x: Math.round(worldPoint.x),
+        y: Math.round(worldPoint.y)
+      })
+    }
+
     const g = gestureRef.current
     if (!g || g.pointerId !== event.pointerId) return
     if (event.pointerType === 'mouse' && event.buttons === 0) {
@@ -1051,7 +1100,6 @@ export function Canvas(props: CanvasProps): ReactNode {
       return
     }
 
-    const viewportEl = viewportRef.current
     if (!viewportEl) return
     const snap = snapshotRef.current
 
@@ -1073,8 +1121,9 @@ export function Canvas(props: CanvasProps): ReactNode {
         rect,
         snap.viewport
       )
-      gestureRef.current = { ...g, currentWorld }
       const box = normalizeRect(g.startWorld, currentWorld)
+      const moved = g.moved || box.width > 3 || box.height > 3
+      gestureRef.current = { ...g, currentWorld, moved }
       if (box.width > 3 || box.height > 3) {
         setMarqueeRect(box)
         const hits = snap.nodes
@@ -1202,11 +1251,35 @@ export function Canvas(props: CanvasProps): ReactNode {
     if (!g || g.pointerId !== event.pointerId) return
     releaseViewportPointer(event.pointerId)
 
-    if (g.kind === 'drag-nodes') {
+    if (g.kind === 'pan') {
+      const dist = Math.hypot(event.clientX - g.startClientX, event.clientY - g.startClientY)
+      if (g.button === 0 && dist < 4) {
+        if (g.clickedNodeId) {
+          const clicked = snapshotRef.current.nodes.find((n) => n.id === g.clickedNodeId)
+          if (clicked) {
+            activeController.selectNodes([clicked.id], 'replace')
+            onNodeClick?.(clicked)
+          }
+        } else {
+          activeController.clearSelection()
+          onPaneClick?.()
+        }
+      }
+    } else if (g.kind === 'marquee') {
+      if (!g.moved && !g.additive) {
+        onPaneClick?.()
+      }
+    } else if (g.kind === 'drag-nodes') {
       if (g.moved) {
         activeController.commitTransaction()
-      } else if (g.narrowToNodeId) {
-        activeController.selectNodes([g.narrowToNodeId], 'replace')
+      } else {
+        if (g.narrowToNodeId) {
+          activeController.selectNodes([g.narrowToNodeId], 'replace')
+        }
+        const clicked = snapshotRef.current.nodes.find((n) => n.id === g.clickedNodeId)
+        if (clicked) {
+          onNodeClick?.(clicked)
+        }
       }
     } else if (g.kind === 'resize-node') {
       activeController.commitTransaction()
@@ -1617,6 +1690,86 @@ export function Canvas(props: CanvasProps): ReactNode {
     [readOnly, activeController, flushArrowNudge, snapToGrid, onConnectCallback]
   )
 
+  const handlePrependConnectedNode = useCallback(
+    (targetNodeId: string, targetPortId: string, item: CanvasNodeCatalogItem) => {
+      if (readOnly) return
+      flushArrowNudge()
+      const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
+      const created = activeController.prependConnectedNode(
+        targetNodeId,
+        targetPortId,
+        {
+          type: item.type,
+          variant: item.variant,
+          noteColor: item.noteColor,
+          title: item.label,
+          subtitle: item.category,
+          width: item.defaultWidth,
+          height: item.defaultHeight,
+          resizable: item.resizable,
+          collapsible: item.collapsible,
+          tone: item.tone,
+          accentColor: item.accentColor,
+          icon: item.icon,
+          inputs: item.inputs,
+          outputs: item.outputs,
+          outputsSchema: item.outputsSchema,
+          data: item.createData ? item.createData() : {}
+        },
+        { measuredSizes: measuredSizesRef.current, snapToGrid }
+      )
+      if (created && onConnectCallback) {
+        for (const edge of activeController.getSnapshot().edges) {
+          if (!beforeIds.has(edge.id)) {
+            onConnectCallback({
+              source: edge.source,
+              sourcePort: edge.sourcePort,
+              target: edge.target,
+              targetPort: edge.targetPort
+            })
+          }
+        }
+      }
+      queueMicrotask(() => {
+        rootRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [readOnly, activeController, flushArrowNudge, snapToGrid, onConnectCallback]
+  )
+
+  const handleChangeNodeType = useCallback(
+    (targetNode: CanvasNode, item: CanvasNodeCatalogItem) => {
+      if (readOnly || targetNode.locked) return
+      flushArrowNudge()
+      if (onChangeNodeType) {
+        onChangeNodeType(targetNode, item)
+        return
+      }
+      const replaced = activeController.changeNodeType(targetNode.id, {
+        type: item.type,
+        variant: item.variant,
+        noteColor: item.noteColor,
+        title: item.label,
+        subtitle: item.category,
+        width: item.defaultWidth,
+        height: item.defaultHeight,
+        resizable: item.resizable,
+        collapsible: item.collapsible,
+        tone: item.tone,
+        accentColor: item.accentColor,
+        icon: item.icon,
+        inputs: item.inputs,
+        outputs: item.outputs,
+        outputsSchema: item.outputsSchema,
+        data: item.createData ? item.createData() : {}
+      })
+      if (replaced) {
+        onNodeClick?.(replaced)
+      }
+    },
+    [readOnly, flushArrowNudge, onChangeNodeType, activeController, onNodeClick]
+  )
+
   const handleFocusNodeById = useCallback(
     (nodeId: string) => {
       const size = containerSizeRef.current
@@ -1635,6 +1788,7 @@ export function Canvas(props: CanvasProps): ReactNode {
   // Hoisted stable callbacks so panning/zooming never re-renders memoized node cards or edges.
   const handleSelectEdge = useCallback(
     (edge: CanvasEdge, additive: boolean) => {
+      rootRef.current?.focus({ preventScroll: true })
       activeController.selectEdges([edge.id], additive ? 'toggle' : 'replace')
       onEdgeClick?.(edge)
     },
@@ -1676,8 +1830,11 @@ export function Canvas(props: CanvasProps): ReactNode {
 
   const handleSelectNode = useCallback(
     (targetNode: CanvasNode, additive: boolean) => {
+      const wasSelected = snapshotRef.current.selectedNodeIds.includes(targetNode.id)
       activeController.selectNodes([targetNode.id], additive ? 'toggle' : 'replace')
-      onNodeClick?.(targetNode)
+      if (!(additive && wasSelected)) {
+        onNodeClick?.(targetNode)
+      }
     },
     [activeController, onNodeClick]
   )
@@ -1818,6 +1975,13 @@ export function Canvas(props: CanvasProps): ReactNode {
     [catalog]
   )
 
+  const prependCatalog = useMemo(
+    () => catalog.filter((item) => item.variant !== 'note' && (item.outputs?.length ?? 1) > 0),
+    [catalog]
+  )
+
+  const changeCatalog = useMemo(() => catalog.filter((item) => item.variant !== 'note'), [catalog])
+
   const outgoingCountByPortByNode = useMemo(() => {
     const counts: Record<string, Record<string, number>> = {}
     for (const edge of snapshot.edges) {
@@ -1827,6 +1991,40 @@ export function Canvas(props: CanvasProps): ReactNode {
     }
     return counts
   }, [snapshot.edges])
+
+  const incomingCountByPortByNode = useMemo(() => {
+    const counts: Record<string, Record<string, number>> = {}
+    for (const edge of snapshot.edges) {
+      const nodeBucket = counts[edge.target] ?? {}
+      nodeBucket[edge.targetPort] = (nodeBucket[edge.targetPort] ?? 0) + 1
+      counts[edge.target] = nodeBucket
+    }
+    return counts
+  }, [snapshot.edges])
+
+  const remoteCollaborators = useMemo(
+    () => (collaborators ?? []).filter((peer) => !peer.isSelf),
+    [collaborators]
+  )
+
+  const collaboratorsByNodeId = useMemo(() => {
+    const map: Record<string, CanvasCollaborator[]> = {}
+    for (const peer of remoteCollaborators) {
+      const activeIds = new Set<string>(peer.selectedNodeIds ?? [])
+      if (peer.editingNodeId) activeIds.add(peer.editingNodeId)
+      for (const nodeId of activeIds) {
+        const list = map[nodeId] ?? []
+        list.push(peer)
+        map[nodeId] = list
+      }
+    }
+    return map
+  }, [remoteCollaborators])
+
+  const remoteCursorPeers = useMemo(
+    () => (showCursors ? remoteCollaborators.filter((peer) => Boolean(peer.cursor)) : []),
+    [showCursors, remoteCollaborators]
+  )
 
   const highlightedNodeSet = useMemo(() => new Set(highlightedNodeIds ?? []), [highlightedNodeIds])
 
@@ -1877,6 +2075,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       onPointerMove={handleViewportPointerMove}
       onPointerUp={handleViewportPointerUp}
       onPointerCancel={handleViewportPointerCancel}
+      onPointerLeave={() => onCursorMove?.(null)}
       onLostPointerCapture={handleViewportPointerCancel}
       onDoubleClick={(event) => {
         const target = event.target instanceof Element ? event.target : null
@@ -1981,10 +2180,16 @@ export function Canvas(props: CanvasProps): ReactNode {
                 dragging={draggingNodeIds.has(node.id)}
                 highlighted={highlightedNodeSet.has(node.id)}
                 issueSummary={issueCountByNodeId?.[node.id]}
+                activeCollaborators={collaboratorsByNodeId[node.id]}
                 readOnly={readOnly}
                 contextMenuEnabled={contextMenuEnabled}
+                portLabels={portLabels}
+                nodeIconStyle={nodeIconStyle}
                 connectCatalog={connectableCatalog}
+                prependCatalog={prependCatalog}
+                changeCatalog={changeCatalog}
                 outgoingCountByPort={outgoingCountByPortByNode[node.id]}
+                incomingCountByPort={incomingCountByPortByNode[node.id]}
                 activeWireFrom={wireOrigin}
                 snappedPortKey={snappedPortKey}
                 compatiblePortKeys={compatiblePortKeys}
@@ -2003,6 +2208,8 @@ export function Canvas(props: CanvasProps): ReactNode {
                 onDoubleClickNode={onNodeDoubleClick}
                 onRunNode={onRunNode}
                 onAppendConnectedNode={handleAppendConnectedNode}
+                onPrependConnectedNode={handlePrependConnectedNode}
+                onChangeNodeType={handleChangeNodeType}
                 onStartNodeDrag={handleStartNodeDrag}
                 onStartNodeResize={handleStartNodeResize}
                 onStartPortWire={handleStartPortWire}
@@ -2014,6 +2221,50 @@ export function Canvas(props: CanvasProps): ReactNode {
             )
           })}
         </div>
+
+        {/* Live Collaborator Cursors Layer */}
+        {remoteCursorPeers.length > 0 ? (
+          <div
+            data-slot="collaborator-cursors"
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-canvas-cursors-layer') || undefined}
+          >
+            {remoteCursorPeers.map((peer) => {
+              if (!peer.cursor) return null
+              // Why: Custom CSS variable passes collaborator cursor color without inline color hacks.
+              const cursorStyle = {
+                transform: `translate3d(${peer.cursor.x}px, ${peer.cursor.y}px, 0) scale(${1 / Math.max(0.25, snapshot.viewport.zoom)})`,
+                '--_kumi-peer-color': peer.color
+              } as CSSProperties
+              return (
+                <div
+                  key={peer.id}
+                  style={cursorStyle}
+                  className={cx(!unstyled && 'kumi-canvas-remote-cursor') || undefined}
+                >
+                  <svg
+                    width="15"
+                    height="17"
+                    viewBox="0 0 15 17"
+                    fill="none"
+                    className={cx(!unstyled && 'kumi-canvas-remote-cursor-arrow') || undefined}
+                  >
+                    <path
+                      d="M1.2 1.2L13.5 7.4L7.7 9.2L5.6 15.3L1.2 1.2Z"
+                      fill="currentColor"
+                      stroke="white"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span className={cx(!unstyled && 'kumi-canvas-remote-cursor-label') || undefined}>
+                    {peer.name}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
 
         {/* Marquee Selection Box */}
         {marqueeRect ? (
@@ -2051,6 +2302,21 @@ export function Canvas(props: CanvasProps): ReactNode {
     </div>
   )
 
+  const minimapElement = showMinimap ? (
+    <CanvasMinimap
+      nodes={snapshot.nodes}
+      edges={snapshot.edges}
+      selectedNodeIds={snapshot.selectedNodeIds}
+      viewport={snapshot.viewport}
+      containerSize={containerSize}
+      measuredSizes={measuredSizes}
+      labels={labels}
+      unstyled={unstyled}
+      classNames={classNames}
+      onPanToWorldCenter={handlePanToWorldCenter}
+    />
+  ) : null
+
   return (
     <div
       {...domRestProps}
@@ -2063,6 +2329,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
+      data-controls-layout={controlsLayout}
       data-readonly={readOnly ? '' : undefined}
       style={style}
       className={cx(!unstyled && 'kumi-canvas', classNames?.root, className) || undefined}
@@ -2089,7 +2356,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         viewportStage
       )}
 
-      {/* Optional Host Corner Overlays */}
+      {/* Optional Host Corner & Bottom Overlays */}
       {topStartOverlay ? (
         <div
           className={cx(!unstyled && 'kumi-canvas-overlay-start') || undefined}
@@ -2108,9 +2375,19 @@ export function Canvas(props: CanvasProps): ReactNode {
         </div>
       ) : null}
 
-      {/* Floating Bottom-Center Frosted Controls Dock */}
+      {bottomOverlay ? (
+        <div
+          className={cx(!unstyled && 'kumi-canvas-overlay-bottom') || undefined}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {bottomOverlay}
+        </div>
+      ) : null}
+
+      {/* Controls: Floating Bottom-Center Dock OR Left Vertical Rail + Bottom-Left Bar */}
       {showControls ? (
         <CanvasControls
+          layout={controlsLayout}
           interactionMode={effectiveMode}
           onInteractionModeChange={setInteractionMode}
           nodes={snapshot.nodes}
@@ -2135,6 +2412,10 @@ export function Canvas(props: CanvasProps): ReactNode {
           onFitView={handleFitView}
           showMinimap={showMinimap}
           onToggleMinimap={toggleMinimap}
+          minimapNode={controlsLayout === 'rail' ? minimapElement : undefined}
+          hasCollaborators={remoteCollaborators.length > 0}
+          showCollaboratorCursors={showCursors}
+          onToggleCollaboratorCursors={toggleCollaboratorCursors}
           readOnly={readOnly}
           hasNodes={snapshot.nodes.length > 0}
           extra={controlsExtra}
@@ -2144,21 +2425,8 @@ export function Canvas(props: CanvasProps): ReactNode {
         />
       ) : null}
 
-      {/* Floating Bottom-Right Interactive Minimap */}
-      {showMinimap ? (
-        <CanvasMinimap
-          nodes={snapshot.nodes}
-          edges={snapshot.edges}
-          selectedNodeIds={snapshot.selectedNodeIds}
-          viewport={snapshot.viewport}
-          containerSize={containerSize}
-          measuredSizes={measuredSizes}
-          labels={labels}
-          unstyled={unstyled}
-          classNames={classNames}
-          onPanToWorldCenter={handlePanToWorldCenter}
-        />
-      ) : null}
+      {/* Floating Bottom-Right Interactive Minimap (dock layout only; rail stacks it above bottom-left zoom) */}
+      {controlsLayout === 'dock' ? minimapElement : null}
     </div>
   )
 }

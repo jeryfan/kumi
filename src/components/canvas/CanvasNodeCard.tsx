@@ -2,6 +2,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeftRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -35,10 +36,12 @@ import { cx } from '../../utils/index.js'
 import { CanvasNodePicker } from './CanvasNodePicker.js'
 import { DEFAULT_NODE_WIDTH, resolvePortSide } from './geometry.js'
 import type {
+  CanvasCollaborator,
   CanvasLabels,
   CanvasMenuCustomization,
   CanvasNode,
   CanvasNodeCatalogItem,
+  CanvasNodeIconStyle,
   CanvasNodeIssueSummary,
   CanvasNodePatch,
   CanvasNodeRenderContext,
@@ -57,10 +60,16 @@ export interface CanvasNodeCardProps {
   readonly dragging: boolean
   readonly highlighted: boolean
   readonly issueSummary?: CanvasNodeIssueSummary
+  readonly activeCollaborators?: readonly CanvasCollaborator[]
   readonly readOnly: boolean
   readonly contextMenuEnabled: boolean
+  readonly portLabels: boolean
+  readonly nodeIconStyle: CanvasNodeIconStyle
   readonly connectCatalog: readonly CanvasNodeCatalogItem[]
+  readonly prependCatalog: readonly CanvasNodeCatalogItem[]
+  readonly changeCatalog: readonly CanvasNodeCatalogItem[]
   readonly outgoingCountByPort?: Readonly<Record<string, number>>
+  readonly incomingCountByPort?: Readonly<Record<string, number>>
   readonly activeWireFrom: {
     readonly nodeId: string
     readonly portId: string
@@ -87,6 +96,12 @@ export interface CanvasNodeCardProps {
     sourcePortId: string,
     item: CanvasNodeCatalogItem
   ) => void
+  readonly onPrependConnectedNode?: (
+    targetNodeId: string,
+    targetPortId: string,
+    item: CanvasNodeCatalogItem
+  ) => void
+  readonly onChangeNodeType?: (node: CanvasNode, item: CanvasNodeCatalogItem) => void
   readonly onStartNodeDrag: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => void
   readonly onStartNodeResize: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => void
   readonly onStartPortWire: (
@@ -111,10 +126,16 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   dragging,
   highlighted,
   issueSummary,
+  activeCollaborators,
   readOnly,
   contextMenuEnabled,
+  portLabels,
+  nodeIconStyle,
   connectCatalog,
+  prependCatalog,
+  changeCatalog,
   outgoingCountByPort,
+  incomingCountByPort,
   activeWireFrom,
   snappedPortKey,
   compatiblePortKeys,
@@ -133,6 +154,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   onDoubleClickNode,
   onRunNode,
   onAppendConnectedNode,
+  onPrependConnectedNode,
+  onChangeNodeType,
   onStartNodeDrag,
   onStartNodeResize,
   onStartPortWire,
@@ -143,42 +166,53 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
 }: CanvasNodeCardProps): ReactNode {
   const cardRef = useRef<HTMLDivElement | null>(null)
   const [openPortPickerId, setOpenPortPickerId] = useState<string | null>(null)
+  const [changePickerOpen, setChangePickerOpen] = useState(false)
   const isNote = node.variant === 'note'
   const collapsed = !isNote && Boolean(node.collapsed)
   const inputs = useMemo(() => (isNote ? [] : (node.inputs ?? [])), [isNote, node.inputs])
   const outputs = useMemo(() => (isNote ? [] : (node.outputs ?? [])), [isNote, node.outputs])
 
+  // Inline ports are rendered directly inside the custom body via renderContext.renderPort().
+  const chromeInputs = useMemo(
+    () => (collapsed ? inputs : inputs.filter((p) => !p.inline)),
+    [collapsed, inputs]
+  )
+  const chromeOutputs = useMemo(
+    () => (collapsed ? outputs : outputs.filter((p) => !p.inline)),
+    [collapsed, outputs]
+  )
+
   const leftPorts = useMemo(
     () => [
-      ...inputs
+      ...chromeInputs
         .filter((p) => resolvePortSide(p, 'input') === 'left')
         .map((p) => ({ port: p, kind: 'input' as const })),
-      ...outputs
+      ...chromeOutputs
         .filter((p) => resolvePortSide(p, 'output') === 'left')
         .map((p) => ({ port: p, kind: 'output' as const }))
     ],
-    [inputs, outputs]
+    [chromeInputs, chromeOutputs]
   )
   const rightPorts = useMemo(
     () => [
-      ...outputs
+      ...chromeOutputs
         .filter((p) => resolvePortSide(p, 'output') === 'right')
         .map((p) => ({ port: p, kind: 'output' as const })),
-      ...inputs
+      ...chromeInputs
         .filter((p) => resolvePortSide(p, 'input') === 'right')
         .map((p) => ({ port: p, kind: 'input' as const }))
     ],
-    [inputs, outputs]
+    [chromeInputs, chromeOutputs]
   )
 
-  const hasLabeledOrMultiSidePorts = useMemo(
-    () =>
-      leftPorts.length > 1 ||
-      rightPorts.length > 1 ||
-      leftPorts.some(({ port }) => Boolean(port.label)) ||
-      rightPorts.some(({ port }) => Boolean(port.label)),
-    [leftPorts, rightPorts]
-  )
+  const hasLabeledOrMultiSidePorts = useMemo(() => {
+    if (leftPorts.length > 1 || rightPorts.length > 1) return true
+    if (!portLabels) return false
+    return (
+      leftPorts.some(({ port }) => Boolean(port.label) && !port.hideLabel) ||
+      rightPorts.some(({ port }) => Boolean(port.label) && !port.hideLabel)
+    )
+  }, [leftPorts, rightPorts, portLabels])
 
   const measureGeometry = useCallback(() => {
     const el = cardRef.current
@@ -209,7 +243,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   }, [node.id, onMeasureNode])
 
   useLayoutEffect(() => {
-    measureGeometry()
     const el = cardRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
@@ -219,6 +252,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     return () => {
       observer.disconnect()
     }
+  }, [measureGeometry])
+
+  useLayoutEffect(() => {
+    measureGeometry()
   }, [
     measureGeometry,
     collapsed,
@@ -226,8 +263,209 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     outputs,
     hasLabeledOrMultiSidePorts,
     node.width,
-    node.height
+    node.height,
+    node.description,
+    node.data
   ])
+
+  const renderPortButton = useCallback(
+    (port: CanvasPortDefinition, kind: 'input' | 'output', isInline = false): ReactNode => {
+      const side = resolvePortSide(port, kind)
+      const portKey = `${node.id}:${kind}:${port.id}`
+      const isWireOrigin =
+        activeWireFrom?.nodeId === node.id &&
+        activeWireFrom.portId === port.id &&
+        activeWireFrom.kind === kind
+      const isCompatible =
+        !isWireOrigin && compatiblePortKeys !== null && compatiblePortKeys.has(portKey)
+      const isSnapped = snappedPortKey === portKey
+
+      const connectedCount =
+        kind === 'output'
+          ? (outgoingCountByPort?.[port.id] ?? 0)
+          : (incomingCountByPort?.[port.id] ?? 0)
+      const isConnected = connectedCount > 0
+
+      const isOutputQuickConnectWrapper =
+        kind === 'output' &&
+        !readOnly &&
+        connectCatalog.length > 0 &&
+        Boolean(onAppendConnectedNode)
+      const isInputQuickConnectWrapper =
+        kind === 'input' &&
+        !readOnly &&
+        prependCatalog.length > 0 &&
+        Boolean(onPrependConnectedNode)
+
+      const portAtCapacity =
+        port.maxConnections !== undefined && connectedCount >= port.maxConnections
+
+      const compatibleCatalog = isOutputQuickConnectWrapper
+        ? connectCatalog.filter((item) => {
+            if (!port.dataType || port.dataType === 'any') return true
+            const itemInputs = item.inputs
+            if (!itemInputs || itemInputs.length === 0) return true
+            return itemInputs.some(
+              (inp) => !inp.dataType || inp.dataType === 'any' || inp.dataType === port.dataType
+            )
+          })
+        : isInputQuickConnectWrapper
+          ? prependCatalog.filter((item) => {
+              if (!port.dataType || port.dataType === 'any') return true
+              const itemOutputs = item.outputs
+              if (!itemOutputs || itemOutputs.length === 0) return true
+              return itemOutputs.some(
+                (out) => !out.dataType || out.dataType === 'any' || out.dataType === port.dataType
+              )
+            })
+          : []
+
+      let portStyle: CSSProperties | undefined
+      if (port.color) {
+        // Why: CSS custom property sets optional per-port accent color cleanly without inline border overrides.
+        portStyle = { '--_kumi-port-color': port.color } as CSSProperties
+      }
+
+      const portButton = (
+        <button
+          key={portKey}
+          type="button"
+          data-slot="port"
+          data-port-key={portKey}
+          data-port-id={port.id}
+          data-port-kind={kind}
+          data-port-side={side}
+          data-connected={isConnected ? '' : undefined}
+          data-inline-port={isInline ? '' : undefined}
+          data-wire-origin={isWireOrigin ? '' : undefined}
+          data-wire-compatible={isCompatible ? '' : undefined}
+          data-wire-snapped={isSnapped ? '' : undefined}
+          aria-label={`${node.title} ${kind} ${port.label ?? port.id}`}
+          disabled={readOnly}
+          style={portStyle}
+          className={cx(!unstyled && 'kumi-canvas-port', classNames?.port) || undefined}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            event.stopPropagation()
+            if (readOnly) return
+            setOpenPortPickerId(null)
+            onStartPortWire(event, node, port, kind)
+          }}
+        >
+          <span
+            className={cx(!unstyled && 'kumi-canvas-port-dot') || undefined}
+            aria-hidden="true"
+          />
+        </button>
+      )
+
+      if (!isOutputQuickConnectWrapper && !isInputQuickConnectWrapper) {
+        return portButton
+      }
+
+      const pickerKey = `${kind}:${port.id}`
+      const pickerOpen = openPortPickerId === pickerKey && !activeWireFrom
+      const showQuickAdd =
+        !portAtCapacity && compatibleCatalog.length > 0 && (kind === 'output' || !isConnected)
+      const pickerTitle = kind === 'output' ? labels.connectNextNode : labels.connectPrevNode
+
+      return (
+        <span
+          key={portKey}
+          data-picker-open={pickerOpen ? '' : undefined}
+          data-inline-port={isInline ? '' : undefined}
+          data-port-kind={kind}
+          data-connected={isConnected ? '' : undefined}
+          className={cx(!unstyled && 'kumi-canvas-port-wrap') || undefined}
+        >
+          {portButton}
+          {showQuickAdd ? (
+            <CanvasNodePicker
+              catalog={compatibleCatalog}
+              open={pickerOpen}
+              onOpenChange={(nextOpen) => setOpenPortPickerId(nextOpen ? pickerKey : null)}
+              side={
+                side === 'left'
+                  ? 'left'
+                  : side === 'top'
+                    ? 'top'
+                    : side === 'bottom'
+                      ? 'bottom'
+                      : 'right'
+              }
+              align="center"
+              sideOffset={8}
+              title={pickerTitle}
+              searchPlaceholder={labels.searchNodes}
+              unstyled={unstyled}
+              ariaLabel={`${pickerTitle}: ${node.title}`}
+              onSelectNode={(item) => {
+                setOpenPortPickerId(null)
+                if (kind === 'output') {
+                  onAppendConnectedNode?.(node.id, port.id, item)
+                } else {
+                  onPrependConnectedNode?.(node.id, port.id, item)
+                }
+              }}
+              trigger={
+                <button
+                  type="button"
+                  data-no-drag=""
+                  data-action="port-add"
+                  data-port-side={side}
+                  aria-label={`${pickerTitle} (${port.label ?? port.id})`}
+                  title={pickerTitle}
+                  className={cx(!unstyled && 'kumi-canvas-port-add') || undefined}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <Plus size={10} strokeWidth={2.75} aria-hidden="true" />
+                </button>
+              }
+            />
+          ) : null}
+        </span>
+      )
+    },
+    [
+      node,
+      activeWireFrom,
+      compatiblePortKeys,
+      snappedPortKey,
+      outgoingCountByPort,
+      incomingCountByPort,
+      readOnly,
+      connectCatalog,
+      prependCatalog,
+      onAppendConnectedNode,
+      onPrependConnectedNode,
+      openPortPickerId,
+      labels.connectNextNode,
+      labels.connectPrevNode,
+      labels.searchNodes,
+      unstyled,
+      classNames?.port,
+      onStartPortWire
+    ]
+  )
+
+  const renderInlinePort = useCallback(
+    (portId: string, kind: 'input' | 'output' = 'output'): ReactNode => {
+      const list = kind === 'input' ? inputs : outputs
+      const port = list.find((p) => p.id === portId)
+      if (!port) return null
+      const side = resolvePortSide(port, kind)
+      return (
+        <span
+          className={cx(!unstyled && 'kumi-canvas-inline-port-anchor') || undefined}
+          data-side={side}
+          data-no-drag=""
+        >
+          {renderPortButton(port, kind, true)}
+        </span>
+      )
+    },
+    [inputs, outputs, renderPortButton, unstyled]
+  )
 
   const renderContext = useMemo<CanvasNodeRenderContext>(
     () => ({
@@ -236,9 +474,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       collapsed,
       readOnly,
       updateData: (updater) => onUpdateData(node.id, updater),
-      updateNode: (patch) => onUpdateNode(node.id, patch)
+      updateNode: (patch) => onUpdateNode(node.id, patch),
+      renderPort: renderInlinePort
     }),
-    [node, selected, collapsed, readOnly, onUpdateData, onUpdateNode]
+    [node, selected, collapsed, readOnly, onUpdateData, onUpdateNode, renderInlinePort]
   )
 
   const menuItems = useMemo<readonly AdapterMenuItem[]>(() => {
@@ -304,125 +543,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     onDeleteNode
   ])
 
-  const renderPortButton = (port: CanvasPortDefinition, kind: 'input' | 'output'): ReactNode => {
-    const side = resolvePortSide(port, kind)
-    const portKey = `${node.id}:${kind}:${port.id}`
-    const isWireOrigin =
-      activeWireFrom?.nodeId === node.id &&
-      activeWireFrom.portId === port.id &&
-      activeWireFrom.kind === kind
-    const isCompatible =
-      !isWireOrigin && compatiblePortKeys !== null && compatiblePortKeys.has(portKey)
-    const isSnapped = snappedPortKey === portKey
-    const isOutputQuickConnectWrapper =
-      kind === 'output' && !readOnly && connectCatalog.length > 0 && Boolean(onAppendConnectedNode)
-
-    const portAtCapacity =
-      port.maxConnections !== undefined &&
-      (outgoingCountByPort?.[port.id] ?? 0) >= port.maxConnections
-    const compatibleCatalog = isOutputQuickConnectWrapper
-      ? connectCatalog.filter((item) => {
-          if (!port.dataType || port.dataType === 'any') return true
-          const itemInputs = item.inputs
-          if (!itemInputs || itemInputs.length === 0) return true
-          return itemInputs.some(
-            (inp) => !inp.dataType || inp.dataType === 'any' || inp.dataType === port.dataType
-          )
-        })
-      : []
-
-    let portStyle: CSSProperties | undefined
-    if (port.color) {
-      // Why: CSS custom property sets optional per-port accent color cleanly without inline border overrides.
-      portStyle = { '--_kumi-port-color': port.color } as CSSProperties
-    }
-
-    const portButton = (
-      <button
-        key={portKey}
-        type="button"
-        data-slot="port"
-        data-port-key={portKey}
-        data-port-id={port.id}
-        data-port-kind={kind}
-        data-port-side={side}
-        data-wire-origin={isWireOrigin ? '' : undefined}
-        data-wire-compatible={isCompatible ? '' : undefined}
-        data-wire-snapped={isSnapped ? '' : undefined}
-        aria-label={`${node.title} ${kind} ${port.label ?? port.id}`}
-        disabled={readOnly}
-        style={portStyle}
-        className={cx(!unstyled && 'kumi-canvas-port', classNames?.port) || undefined}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return
-          event.stopPropagation()
-          if (readOnly) return
-          setOpenPortPickerId(null)
-          onStartPortWire(event, node, port, kind)
-        }}
-      >
-        <span className={cx(!unstyled && 'kumi-canvas-port-dot') || undefined} aria-hidden="true" />
-      </button>
-    )
-
-    // Keep wrapper element invariant across wire gestures so port <button> never unmounts mid-drag.
-    if (!isOutputQuickConnectWrapper) {
-      return portButton
-    }
-
-    const pickerOpen = openPortPickerId === port.id && !activeWireFrom
-    const showQuickAdd = !portAtCapacity && compatibleCatalog.length > 0
-    return (
-      <span
-        key={portKey}
-        data-picker-open={pickerOpen ? '' : undefined}
-        className={cx(!unstyled && 'kumi-canvas-port-wrap') || undefined}
-      >
-        {portButton}
-        {showQuickAdd ? (
-          <CanvasNodePicker
-            catalog={compatibleCatalog}
-            open={pickerOpen}
-            onOpenChange={(nextOpen) => setOpenPortPickerId(nextOpen ? port.id : null)}
-            side={
-              side === 'left'
-                ? 'left'
-                : side === 'top'
-                  ? 'top'
-                  : side === 'bottom'
-                    ? 'bottom'
-                    : 'right'
-            }
-            align="center"
-            sideOffset={8}
-            title={labels.connectNextNode}
-            searchPlaceholder={labels.searchNodes}
-            unstyled={unstyled}
-            ariaLabel={`${labels.connectNextNode}: ${node.title}`}
-            onSelectNode={(item) => {
-              setOpenPortPickerId(null)
-              onAppendConnectedNode?.(node.id, port.id, item)
-            }}
-            trigger={
-              <button
-                type="button"
-                data-no-drag=""
-                data-action="port-add"
-                data-port-side={side}
-                aria-label={`${labels.connectNextNode} (${port.label ?? port.id})`}
-                title={labels.connectNextNode}
-                className={cx(!unstyled && 'kumi-canvas-port-add') || undefined}
-                onPointerDown={(event) => event.stopPropagation()}
-              >
-                <Plus size={10} strokeWidth={2.75} aria-hidden="true" />
-              </button>
-            }
-          />
-        ) : null}
-      </span>
-    )
-  }
-
   let accentStyle: CSSProperties | undefined
   if (node.accentColor) {
     // Why: Custom CSS variable threads host-provided accentColor cleanly into node badge/border tints.
@@ -439,22 +559,28 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   const statusBadge = isNote ? null : renderStatusIndicator(node, labels, unstyled)
   const hasErrors = (issueSummary?.errors ?? 0) > 0
   const hasWarnings = (issueSummary?.warnings ?? 0) > 0
+  const canChangeType =
+    !isNote &&
+    !readOnly &&
+    !node.locked &&
+    Boolean(onChangeNodeType) &&
+    changeCatalog.filter((item) => item.type !== node.type).length > 0
   const showFloatingToolbar =
     !dragging && ((!isNote && Boolean(onRunNode)) || !readOnly || Boolean(renderFloatingToolbar))
 
   const topPorts = [
-    ...inputs
+    ...chromeInputs
       .filter((p) => resolvePortSide(p, 'input') === 'top')
       .map((p) => ({ port: p, kind: 'input' as const })),
-    ...outputs
+    ...chromeOutputs
       .filter((p) => resolvePortSide(p, 'output') === 'top')
       .map((p) => ({ port: p, kind: 'output' as const }))
   ]
   const bottomPorts = [
-    ...inputs
+    ...chromeInputs
       .filter((p) => resolvePortSide(p, 'input') === 'bottom')
       .map((p) => ({ port: p, kind: 'input' as const })),
-    ...outputs
+    ...chromeOutputs
       .filter((p) => resolvePortSide(p, 'output') === 'bottom')
       .map((p) => ({ port: p, kind: 'output' as const }))
   ]
@@ -475,6 +601,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       data-variant={isNote ? 'note' : 'default'}
       data-note-color={isNote ? (node.noteColor ?? 'amber') : undefined}
       data-tone={node.tone ?? 'neutral'}
+      data-icon-style={nodeIconStyle}
       data-status={node.status ?? 'idle'}
       data-selected={selected ? '' : undefined}
       data-highlighted={highlighted ? '' : undefined}
@@ -482,11 +609,15 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       data-dragging={dragging ? '' : undefined}
       data-collapsed={collapsed ? '' : undefined}
       data-locked={node.locked ? '' : undefined}
-      data-port-picker-open={openPortPickerId ? '' : undefined}
+      data-port-picker-open={openPortPickerId || changePickerOpen ? '' : undefined}
       style={cardStyle}
       className={cx(!unstyled && 'kumi-canvas-node', classNames?.node) || undefined}
       onPointerDown={(event) => {
         if (event.button !== 0) return
+        // Ignore React-bubbled pointer events originating from portaled popovers or menus.
+        if (event.target instanceof Node && !cardRef.current?.contains(event.target)) {
+          return
+        }
         const target = event.target instanceof Element ? event.target : null
         if (target?.closest('button, input, textarea, select, a, [data-no-drag]')) {
           event.stopPropagation()
@@ -514,7 +645,36 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         }
       }}
     >
-      {/* Dify-inspired floating hover/selected quick-action pill above card */}
+      {/* Remote Collaborator Presence Badges */}
+      {activeCollaborators && activeCollaborators.length > 0 ? (
+        <div
+          data-slot="node-collaborators"
+          aria-label={`Active collaborators on ${node.title}`}
+          className={cx(!unstyled && 'kumi-canvas-node-collab-bar') || undefined}
+        >
+          {activeCollaborators.slice(0, 3).map((peer) => {
+            const isEditing = peer.editingNodeId === node.id
+            // Why: Custom CSS variable passes collaborator accent hex without raw inline color overrides.
+            const peerStyle = { '--_kumi-peer-color': peer.color } as CSSProperties
+            return (
+              <span
+                key={peer.id}
+                title={isEditing ? `${peer.name} (editing)` : `${peer.name} (selected)`}
+                style={peerStyle}
+                className={cx(!unstyled && 'kumi-canvas-node-collab-pill') || undefined}
+              >
+                <span
+                  className={cx(!unstyled && 'kumi-canvas-node-collab-dot') || undefined}
+                  aria-hidden="true"
+                />
+                <span>{peer.name}</span>
+              </span>
+            )
+          })}
+        </div>
+      ) : null}
+
+      {/* Floating hover/selected quick-action pill above card */}
       {showFloatingToolbar ? (
         <div
           data-slot="node-toolbar"
@@ -545,6 +705,36 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                 <Play size={11.5} fill="currentColor" aria-hidden="true" />
               )}
             </button>
+          ) : null}
+          {canChangeType ? (
+            <CanvasNodePicker
+              catalog={changeCatalog.filter((item) => item.type !== node.type)}
+              open={changePickerOpen}
+              onOpenChange={setChangePickerOpen}
+              side="right"
+              align="start"
+              sideOffset={8}
+              title={labels.changeNode}
+              searchPlaceholder={labels.searchNodes}
+              unstyled={unstyled}
+              ariaLabel={`${labels.changeNode}: ${node.title}`}
+              onSelectNode={(item) => {
+                setChangePickerOpen(false)
+                onChangeNodeType?.(node, item)
+              }}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`${labels.changeNode}: ${node.title}`}
+                  title={labels.changeNode}
+                  data-action="change-block"
+                  className={cx(!unstyled && 'kumi-canvas-node-quick-btn') || undefined}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <ArrowLeftRight size={12} aria-hidden="true" />
+                </button>
+              }
+            />
           ) : null}
           {isNote && !readOnly ? (
             <div
@@ -740,6 +930,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
             <div
               className={cx(!unstyled && 'kumi-canvas-node-header-end') || undefined}
               data-no-drag=""
+              onPointerDown={(event) => event.stopPropagation()}
             >
               {renderHeaderActions ? renderHeaderActions(node) : null}
               {node.collapsible !== false ? (
@@ -851,6 +1042,12 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                     }
                   )}
                 </div>
+              ) : null}
+
+              {node.description && node.description.trim().length > 0 ? (
+                <p className={cx(!unstyled && 'kumi-canvas-node-description') || undefined}>
+                  {node.description}
+                </p>
               ) : null}
             </div>
           ) : null}
