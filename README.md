@@ -124,14 +124,14 @@ const registry = createViewerRegistry()
 
 ### 开发者工作面（`editors`）
 
-- **`WorkflowCanvas`**（`@jeryfan/kumi/canvas`）：Coze 级无限缩放平移工作流编排画布，支持节点端口贝塞尔连线、框选多选、小地图、对齐吸附、撤销重做、运行状态脉冲高亮与可定制节点检视。
+- **`WorkflowCanvas`**（`@jeryfan/kumi/canvas`）：Coze / Dify 级无限缩放平移工作流编排与调试画布，内置 DAG 拓扑校验（`validateWorkflowGraph`）、上游变量解析（`resolveUpstreamVariables`）、节点快速添加面板（`CanvasNodePicker`）、工作流检查清单（`WorkflowChecklist`）、运行与单步测试抽屉（`WorkflowRunPanel`）及运行期变量检视与覆写（`VariableInspector`）。
 - **`DataGrid`**（`@jeryfan/kumi/data-grid`）：零依赖虚拟化交互式数据网格，支持万级行流畅滚动、多列排序、快速筛选、列宽拖拽、左右列固定、行多选、行内编辑与单元格复制。
 - **`KanbanBoard`**（`@jeryfan/kumi/kanban`）：零依赖交互式看板，支持跨列拖拽与列内排序、WIP 在制品上限警示、折叠列、搜索过滤、受控/非受控新建与删除卡片以及上下文操作菜单。
-- **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 12 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签与键值对），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
+- **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 14 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签、键值对、上游变量选择器 `variable` 与 `{{node.field}}` 模板插值 `template`），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
 
 ### AI 交互表面（`ai`）
 
-- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `AgentThread`（流式会话时间线与分支/自动跟底）、`ReasoningBlock`（可折叠思维链与耗时展示）、`ToolCallCard`（参数/结果检查与人工审批操作）与 `PromptComposer`（多行输入、附件令牌、模型/模式切换与停止生成）。
+- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `AgentThread`（流式会话、连续工具调用折叠时间线、行内编辑重发、多版本分支切换、引用来源芯片、模型/Token/耗时元信息、追问建议与代码换行切换）、`ReasoningBlock`（可折叠思维链与实时计时）、`ToolCallCard`（`awaiting-approval` 人工审批门控、自定义载荷渲染槽与 Artifact 跳转）与 `PromptComposer`（IME 安全自适应输入、`/` 命令与 `@` 上下文补全 Combobox、图片缩略图附件与停止生成）。
 
 ---
 
