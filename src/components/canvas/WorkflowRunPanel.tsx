@@ -28,6 +28,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
+import { SelectAdapter } from '../../adapters/Select.js'
+import { SwitchAdapter } from '../../adapters/Switch.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import type { CanvasNodeStatus } from './types.js'
@@ -643,32 +645,22 @@ export function WorkflowRunPanel({
                         }}
                       />
                     ) : fieldType === 'boolean' ? (
-                      <button
+                      <SwitchAdapter
                         id={fieldId}
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(value)}
-                        data-checked={value ? '' : undefined}
-                        className={cx(!unstyled && 'kumi-wf-run-switch') || undefined}
-                        onClick={() => updateInput(field.name, !value)}
-                      >
-                        <span
-                          className={cx(!unstyled && 'kumi-wf-run-switch-thumb') || undefined}
-                        />
-                      </button>
+                        checked={Boolean(value)}
+                        onCheckedChange={(checked) => updateInput(field.name, checked)}
+                        unstyled={unstyled}
+                      />
                     ) : fieldType === 'select' && field.options ? (
-                      <select
+                      <SelectAdapter
                         id={fieldId}
                         value={typeof value === 'string' ? value : (field.options[0]?.value ?? '')}
-                        className={cx(!unstyled && 'kumi-wf-run-input') || undefined}
-                        onChange={(event) => updateInput(field.name, event.target.value)}
-                      >
-                        {field.options.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={field.options}
+                        onValueChange={(nextVal) => updateInput(field.name, nextVal)}
+                        invalid={Boolean(err)}
+                        ariaLabel={field.label}
+                        unstyled={unstyled}
+                      />
                     ) : (
                       <input
                         id={fieldId}

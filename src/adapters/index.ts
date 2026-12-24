@@ -33,4 +33,7 @@ export {
   type AdapterPortalContainer,
   type PortalContainerProviderProps
 } from './PortalContext.js'
+export { SelectAdapter, type AdapterSelectOption, type SelectAdapterProps } from './Select.js'
+export { SliderAdapter, type SliderAdapterProps } from './Slider.js'
+export { SwitchAdapter, type SwitchAdapterProps } from './Switch.js'
 export { TooltipAdapter, TooltipProviderAdapter, type TooltipAdapterProps } from './Tooltip.js'

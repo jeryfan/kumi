@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
@@ -16,6 +15,7 @@ import {
 import { DropdownMenuAdapter } from '../../adapters/DropdownMenu.js'
 import type { AdapterMenuItem } from '../../adapters/menuTypes.js'
 import { PopoverAdapter } from '../../adapters/Popover.js'
+import { SliderAdapter } from '../../adapters/Slider.js'
 import { cx } from '../../utils/index.js'
 import type {
   InspectorField,
@@ -308,6 +308,7 @@ function NumberControl({
 
 function SliderControl({
   controlId,
+  labelId,
   describedBy,
   field,
   value,
@@ -324,30 +325,25 @@ function SliderControl({
   const step = field.step ?? 1
   const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : min
   const clamped = clampInspectorNumber(numericValue, { min, max, step })
-  const span = max - min
-  const pct = span > 0 ? Math.max(0, Math.min(100, ((clamped - min) / span) * 100)) : 0
   const formatted = field.formatValue
     ? field.formatValue(clamped)
     : `${clamped}${field.unit ? ` ${field.unit}` : ''}`
   const pointerActiveRef = useRef(false)
 
-  // Why: CSS custom property passes live active track fill ratio to styled range slider without inline !important.
-  const sliderStyle = { '--_kumi-slider-pct': `${pct}%` } as CSSProperties
-
   return (
     <div className={cx(!unstyled && 'kumi-inspector-slider-wrap') || undefined}>
-      <input
+      <SliderAdapter
         id={controlId}
-        type="range"
         min={min}
         max={max}
         step={step}
         value={clamped}
         disabled={disabled || readOnly}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        aria-valuetext={formatted}
-        style={unstyled ? undefined : sliderStyle}
+        invalid={invalid}
+        ariaLabelledBy={labelId}
+        ariaDescribedBy={describedBy}
+        ariaValueText={formatted}
+        unstyled={unstyled}
         onPointerDown={() => {
           if (disabled || readOnly) return
           pointerActiveRef.current = true
@@ -358,25 +354,16 @@ function SliderControl({
           pointerActiveRef.current = false
           onBlur()
         }}
-        onPointerCancel={() => {
-          if (!pointerActiveRef.current) return
-          pointerActiveRef.current = false
-          onBlur()
-        }}
         onFocus={() => {
           if (!pointerActiveRef.current) onFocus()
         }}
         onBlur={() => {
           if (!pointerActiveRef.current) onBlur()
         }}
-        onChange={(event) => {
-          const parsed = Number(event.target.value)
-          if (Number.isFinite(parsed)) {
-            const next = clampInspectorNumber(parsed, { min, max, step })
-            if (!Object.is(next, clamped)) onChange(next)
-          }
+        onValueChange={(parsed) => {
+          const next = clampInspectorNumber(parsed, { min, max, step })
+          if (!Object.is(next, clamped)) onChange(next)
         }}
-        className={cx(!unstyled && 'kumi-inspector-slider') || undefined}
       />
       <span
         aria-hidden="true"

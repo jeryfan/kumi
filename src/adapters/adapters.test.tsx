@@ -9,6 +9,9 @@ import {
   ModalOverlayAdapter,
   PopoverAdapter,
   PortalAdapter,
+  SelectAdapter,
+  SliderAdapter,
+  SwitchAdapter,
   TooltipAdapter,
   type AdapterMenuItem
 } from './index.js'
@@ -356,3 +359,63 @@ function PopoverHarness(): ReactNode {
     </KumiProvider>
   )
 }
+
+describe('SelectAdapter, SwitchAdapter, and SliderAdapter', () => {
+  it('renders SelectAdapter options inside KumiProvider portal host and updates value on click', async () => {
+    const onValueChange = vi.fn()
+    const { container } = render(
+      <KumiProvider data-theme="dark">
+        <SelectAdapter
+          ariaLabel="Model selector"
+          value="fast"
+          options={[
+            { value: 'fast', label: 'Fast', group: 'Core' },
+            { value: 'pro', label: 'Pro', badge: '128K', group: 'Core' }
+          ]}
+          onValueChange={onValueChange}
+        />
+      </KumiProvider>
+    )
+    const trigger = screen.getByRole('combobox', { name: 'Model selector' })
+    fireEvent.click(trigger)
+    const proOption = await screen.findByRole('option', { name: /Pro/ })
+    const portalHost = container.querySelector('[data-kumi-portal-host]')
+    expect(portalHost?.contains(proOption)).toBe(true)
+    fireEvent.pointerDown(proOption)
+    fireEvent.pointerUp(proOption)
+    fireEvent.click(proOption)
+    await waitFor(() => {
+      expect(onValueChange).toHaveBeenCalledWith('pro')
+    })
+  })
+
+  it('toggles SwitchAdapter and updates SliderAdapter via range input change', () => {
+    const onCheckedChange = vi.fn()
+    const onSliderChange = vi.fn()
+    render(
+      <div>
+        <SwitchAdapter
+          ariaLabel="Enable rerank"
+          checked={false}
+          onCheckedChange={onCheckedChange}
+        />
+        <SliderAdapter
+          ariaLabel="Temperature"
+          value={0.2}
+          min={0}
+          max={1}
+          step={0.1}
+          onValueChange={onSliderChange}
+        />
+      </div>
+    )
+    const sw = screen.getByRole('switch', { name: 'Enable rerank' })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(sw)
+    expect(onCheckedChange).toHaveBeenCalledWith(true)
+
+    const slider = screen.getByRole('slider', { name: 'Temperature' })
+    fireEvent.change(slider, { target: { value: '0.7' } })
+    expect(onSliderChange).toHaveBeenCalledWith(0.7)
+  })
+})

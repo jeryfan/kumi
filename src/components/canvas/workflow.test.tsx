@@ -13,6 +13,7 @@ import { createCanvasRegistry } from './registry.js'
 import type { CanvasCollaborator, CanvasEdge, CanvasNode, CanvasNodeCatalogItem } from './types.js'
 import { VariableInspector } from './VariableInspector.js'
 import { WorkflowChecklist } from './WorkflowChecklist.js'
+import { WorkflowConditionBuilder, WorkflowKeyValueEditor } from './WorkflowConditionBuilder.js'
 import {
   detectWorkflowCycles,
   extractTemplateVariables,
@@ -22,6 +23,12 @@ import {
   validateWorkflowGraph
 } from './workflowEngine.js'
 import { WorkflowEnvPanel } from './WorkflowEnvPanel.js'
+import {
+  WorkflowNodeDrawer,
+  WorkflowSection,
+  WorkflowVariableSelect
+} from './WorkflowNodeDrawer.js'
+import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
 import type {
   WorkflowEnvVariable,
@@ -985,6 +992,130 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     fireEvent.pointerDown(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
     fireEvent.pointerUp(viewportEl, { button: 1, pointerId: 3, clientX: 20, clientY: 20 })
     expect(onPaneClick).not.toHaveBeenCalled()
+  })
+
+  it('renders WorkflowNodeDrawer, WorkflowVariableSelect, WorkflowModelPicker, WorkflowPromptEditor, WorkflowConditionBuilder, and WorkflowKeyValueEditor without native select/checkbox/range controls', () => {
+    const onTitleChange = vi.fn()
+    const onVarChange = vi.fn()
+    const onParamsChange = vi.fn()
+    const onMessagesChange = vi.fn()
+    const onBranchesChange = vi.fn()
+    const onKvChange = vi.fn()
+
+    const variableGroups: readonly WorkflowVariableGroup[] = [
+      {
+        id: 'node:start',
+        title: 'Start',
+        scope: 'node',
+        nodeId: 'n-start',
+        variables: [
+          {
+            key: 'n-start.query',
+            name: 'query',
+            scope: 'node',
+            nodeId: 'n-start',
+            nodeTitle: 'Start',
+            type: 'string'
+          }
+        ]
+      }
+    ]
+
+    const { container } = render(
+      <WorkflowNodeDrawer
+        title="Answer LLM"
+        onTitleChange={onTitleChange}
+        description="Generates answer"
+        tabs={[
+          { id: 'settings', label: 'Settings' },
+          { id: 'run', label: 'Last Run' }
+        ]}
+        activeTab="settings"
+        outputs={[{ name: 'text', type: 'string', description: 'Generated answer' }]}
+      >
+        <WorkflowSection title="Model" collapsible defaultOpen>
+          <WorkflowModelPicker
+            modelId="claude-sonnet-4"
+            models={[
+              {
+                id: 'claude-sonnet-4',
+                label: 'Claude Sonnet 4',
+                provider: 'Anthropic',
+                contextWindow: '200K'
+              }
+            ]}
+            onModelChange={vi.fn()}
+            parameters={{ temperature: 0.2, topP: 0.9, maxTokens: 1024 }}
+            onParametersChange={onParamsChange}
+          />
+        </WorkflowSection>
+
+        <WorkflowSection title="Variable">
+          <WorkflowVariableSelect
+            value="n-start.query"
+            groups={variableGroups}
+            onChange={onVarChange}
+          />
+        </WorkflowSection>
+
+        <WorkflowSection title="Prompt">
+          <WorkflowPromptEditor
+            messages={[{ id: 'm1', role: 'system', text: 'Answer {{n-start.query}}' }]}
+            variableGroups={variableGroups}
+            onChange={onMessagesChange}
+          />
+        </WorkflowSection>
+
+        <WorkflowSection title="Conditions">
+          <WorkflowConditionBuilder
+            branches={[
+              {
+                id: 'b1',
+                logicalOperator: 'and',
+                conditions: [
+                  { id: 'c1', variable: 'n-start.query', operator: 'contains', value: 'kumi' },
+                  { id: 'c2', variable: 'n-start.query', operator: 'not-empty', value: '' }
+                ]
+              }
+            ]}
+            variableGroups={variableGroups}
+            onChange={onBranchesChange}
+          />
+        </WorkflowSection>
+
+        <WorkflowSection title="Headers">
+          <WorkflowKeyValueEditor
+            entries={[{ id: 'h1', key: 'Accept', value: 'application/json' }]}
+            onChange={onKvChange}
+          />
+        </WorkflowSection>
+      </WorkflowNodeDrawer>
+    )
+
+    expect(container.querySelectorAll('select').length).toBe(0)
+    expect(container.querySelectorAll('input[type="checkbox"]').length).toBe(0)
+
+    fireEvent.change(screen.getByLabelText('Node title'), { target: { value: 'Synthesizer' } })
+    expect(onTitleChange).toHaveBeenCalledWith('Synthesizer')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle logical operator' }))
+    expect(onBranchesChange).toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add ELIF Branch' }))
+    expect(onBranchesChange).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add message' }))
+    expect(onMessagesChange).toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
+    expect(onKvChange).toHaveBeenCalled()
+
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear variable' })
+    expect(clearButtons.length).toBeGreaterThan(0)
+    const firstClear = clearButtons[0]
+    if (!firstClear) throw new Error('Expected Clear variable button')
+    fireEvent.click(firstClear)
+    expect(onVarChange).toHaveBeenCalledWith('')
   })
 })
 

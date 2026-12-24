@@ -12,6 +12,11 @@ export { DEFAULT_CANVAS_LABELS } from './types.js'
 export { VariableInspector } from './VariableInspector.js'
 export { WorkflowChecklist } from './WorkflowChecklist.js'
 export {
+  DEFAULT_CONDITION_OPERATORS,
+  WorkflowConditionBuilder,
+  WorkflowKeyValueEditor
+} from './WorkflowConditionBuilder.js'
+export {
   detectWorkflowCycles,
   extractTemplateVariables,
   getUpstreamNodeIds,
@@ -20,6 +25,17 @@ export {
   validateWorkflowGraph
 } from './workflowEngine.js'
 export { WorkflowEnvPanel } from './WorkflowEnvPanel.js'
+export {
+  DEFAULT_WORKFLOW_NODE_DRAWER_LABELS,
+  WorkflowNodeDrawer,
+  WorkflowOptionSelect,
+  WorkflowParameterSlider,
+  WorkflowSection,
+  WorkflowSegmentedControl,
+  WorkflowToggleRow,
+  WorkflowVariableSelect
+} from './WorkflowNodeDrawer.js'
+export { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 export { WorkflowRunPanel } from './WorkflowRunPanel.js'
 export {
   DEFAULT_VARIABLE_INSPECTOR_LABELS,
@@ -85,6 +101,35 @@ export type {
   CanvasSnapshot,
   CanvasViewport
 } from './types.js'
+export type {
+  WorkflowConditionBranch,
+  WorkflowConditionBuilderProps,
+  WorkflowConditionItem,
+  WorkflowConditionOperatorOption,
+  WorkflowKeyValueEditorProps,
+  WorkflowKeyValueEntry
+} from './WorkflowConditionBuilder.js'
+export type {
+  WorkflowNodeDrawerLabels,
+  WorkflowNodeDrawerProps,
+  WorkflowNodeDrawerSlot,
+  WorkflowNodeDrawerTab,
+  WorkflowOptionItem,
+  WorkflowOptionSelectProps,
+  WorkflowParameterSliderProps,
+  WorkflowSectionProps,
+  WorkflowSegmentedControlProps,
+  WorkflowToggleRowProps,
+  WorkflowVariableSelectProps
+} from './WorkflowNodeDrawer.js'
+export type {
+  WorkflowModelOption,
+  WorkflowModelParameters,
+  WorkflowModelPickerProps,
+  WorkflowPromptEditorProps,
+  WorkflowPromptMessage,
+  WorkflowPromptRole
+} from './WorkflowPromptEditor.js'
 export type {
   ResolveUpstreamVariablesOptions,
   ValidateWorkflowGraphOptions,

@@ -20,7 +20,7 @@
 - **工程级编辑体验**：框选多选（Marquee）、多选协同拖拽、实时磁吸对齐参考线（Snap Hairlines）、可选网格吸附、纯 TS 分层 DAG 自动排版（`autoLayout`，支持 `LR` / `TB` 且安全处理环与多连通分量）、拖拽合并 Undo/Redo 历史栈、全套键盘快捷键与 `serialize` / `deserialize` 持久化。
 - **工作流编排套件与实时协作**：
   - 支持 `controlsLayout="rail"`（左侧竖向操作栏 + 左下角小地图与缩放胶囊）与 `controlsLayout="dock"` 双布局，卡片支持实体色图标、内联分支端口（`renderPort`）、节点悬浮快捷栏与便签卡片；
-  - 内置无外部依赖的工作流配套组件：`CanvasNodePicker`、`VariableInspector`（含 `secret` 掩码与安全编辑）、`WorkflowRunPanel`（全流程与单步试运行 + 历史切换）、`WorkflowChecklist`（实时校验定位）、`WorkflowEnvPanel`（`env` / `conversation` 变量 CRUD 与密钥隐藏）；
+  - 内置无外部依赖的工作流配套组件：`CanvasNodePicker`、`VariableInspector`（含 `secret` 掩码与安全编辑）、`WorkflowRunPanel`（全流程与单步试运行 + 历史切换）、`WorkflowChecklist`（实时校验定位）、`WorkflowEnvPanel`（`env` / `conversation` 变量 CRUD 与密钥隐藏），以及全套节点配置抽屉套件（`WorkflowNodeDrawer`、`WorkflowSection`、`WorkflowVariableSelect`、`WorkflowModelPicker`、`WorkflowPromptEditor`、`WorkflowConditionBuilder`、`WorkflowKeyValueEditor`、`WorkflowOptionSelect`、`WorkflowToggleRow`、`WorkflowParameterSlider`、`WorkflowSegmentedControl`）；
   - 内置 `createCanvasCollaboration`（支持 `BroadcastChannel` 与可插拔 `CanvasSyncTransport`，实现版本修订保护、图与元数据同步、远端光标与节点在线编辑徽章）。
 
 ---
@@ -29,29 +29,32 @@
 
 ```text
 src/components/canvas/
-├── index.ts                # 显式具名导出（零 export *，零 optional peer）
-├── types.ts                # 全量公开类型、CanvasSlot、CanvasLabels、CanvasMenuItem、协作光标与在线状态类型
-├── workflowTypes.ts        # 工作流变量、校验、运行记录、ENV/CONV 面板类型与默认文案
-├── workflowEngine.ts       # 纯函数工作流引擎（DAG 上游解析、模板变量提取与插值、图校验）
-├── collaboration.ts        # 跨标签页 / 自定义传输实时协作状态核（修订冲突消解、光标、节点在场、元数据同步）
-├── geometry.ts             # 纯数学：视口坐标变换、贝塞尔/折线路径与中点计算、磁吸对齐计算、框选相交
-├── layout.ts               # 纯 TS 分层 DAG 自动布局（LR / TB，环与孤立节点安全）
-├── registry.ts             # createCanvasRegistry<TNodeMap>() 强类型节点注册表
-├── controller.ts           # createCanvasController<TNodeMap>() SSR-safe 状态核（Undo/Redo、原子序列化、事务、前后插节点与节点类型切换）
-├── CanvasEdges.tsx         # SVG 连线层、临时连线预览、箭头定义、流动动画、边中点 + / × 悬浮控件
-├── CanvasNodeCard.tsx      # 节点卡片外壳、实体图标、内联分支端口、状态徽章、在线编辑徽章、悬浮快捷栏、便签编辑
-├── CanvasControls.tsx      # 底部磨砂控制坞与左侧竖向操作栏（复用 DropdownMenuAdapter / TooltipAdapter）
-├── CanvasMinimap.tsx       # 响应式裁剪交互式缩略小地图
-├── CanvasNodePicker.tsx    # 分组可搜索节点选择器
-├── VariableInspector.tsx   # 底部变量检视器（支持分组筛选、secret 掩码与内联 Mock 覆写）
-├── WorkflowRunPanel.tsx    # 整图测试运行与单步 Last Run 面板（Input / Result / Trace + 历史记录）
-├── WorkflowChecklist.tsx   # 实时发布前检查清单与错误定位面板
-├── WorkflowEnvPanel.tsx    # 环境变量（ENV）与会话变量（CONV）管理抽屉
-├── Canvas.tsx              # 主画布入口（双模式：Controller 驱动 + 声明式受控/非受控）
-├── canvas.css              # @layer components.kumi（零 !important，仅派生自 --kumi-*）
-├── controller.test.ts      # 状态核、Undo/Redo、连接校验、自动布局、序列化单测
-├── Canvas.test.tsx         # 渲染、拖拽、连线、中点插入、键盘快捷键、无头/RTL/单测
-└── workflow.test.tsx       # 工作流引擎、变量检视、试运行、Checklist、ENV 面板、实时协作与事务单测
+├── index.ts                     # 显式具名导出（零 export *，零 optional peer）
+├── types.ts                     # 全量公开类型、CanvasSlot、CanvasLabels、CanvasMenuItem、协作光标与在线状态类型
+├── workflowTypes.ts             # 工作流变量、校验、运行记录、ENV/CONV 面板类型与默认文案
+├── workflowEngine.ts            # 纯函数工作流引擎（DAG 上游解析、模板变量提取与插值、图校验）
+├── collaboration.ts             # 跨标签页 / 自定义传输实时协作状态核（修订冲突消解、光标、节点在场、元数据同步）
+├── geometry.ts                  # 纯数学：视口坐标变换、贝塞尔/折线路径与中点计算、磁吸对齐计算、框选相交
+├── layout.ts                    # 纯 TS 分层 DAG 自动布局（LR / TB，环与孤立节点安全）
+├── registry.ts                  # createCanvasRegistry<TNodeMap>() 强类型节点注册表
+├── controller.ts                # createCanvasController<TNodeMap>() SSR-safe 状态核（Undo/Redo、原子序列化、事务、前后插节点与节点类型切换）
+├── CanvasEdges.tsx              # SVG 连线层、临时连线预览、箭头定义、流动动画、边中点 + / × 悬浮控件
+├── CanvasNodeCard.tsx           # 节点卡片外壳、实体图标、内联分支端口、状态徽章、在线编辑徽章、悬浮快捷栏、便签编辑
+├── CanvasControls.tsx           # 底部磨砂控制坞与左侧竖向操作栏（复用 DropdownMenuAdapter / TooltipAdapter）
+├── CanvasMinimap.tsx            # 响应式裁剪交互式缩略小地图
+├── CanvasNodePicker.tsx         # 分组可搜索节点选择器
+├── VariableInspector.tsx        # 底部变量检视器（支持分组筛选、secret 掩码与内联 Mock 覆写）
+├── WorkflowRunPanel.tsx         # 整图测试运行与单步 Last Run 面板（Input / Result / Trace + 历史记录）
+├── WorkflowChecklist.tsx        # 实时发布前检查清单与错误定位面板
+├── WorkflowEnvPanel.tsx         # 环境变量（ENV）与会话变量（CONV）管理抽屉
+├── WorkflowNodeDrawer.tsx       # 节点配置抽屉壳、折叠分段、上游变量选择器、选项下拉、开关行、参数滑块与分段控件
+├── WorkflowPromptEditor.tsx     # 模型与推理参数选择器、多角色 Prompt 卡片编辑器（含 {x} 变量插入与全屏弹窗）
+├── WorkflowConditionBuilder.tsx # IF / ELIF / ELSE 条件分支构建器与键值对表格编辑器
+├── Canvas.tsx                   # 主画布入口（双模式：Controller 驱动 + 声明式受控/非受控）
+├── canvas.css                   # @layer components.kumi（零 !important，仅派生自 --kumi-*）
+├── controller.test.ts           # 状态核、Undo/Redo、连接校验、自动布局、序列化单测
+├── Canvas.test.tsx              # 渲染、拖拽、连线、中点插入、键盘快捷键、无头/RTL/单测
+└── workflow.test.tsx            # 工作流引擎、变量检视、试运行、Checklist、ENV 面板、节点配置抽屉套件、实时协作与事务单测
 ```
 
 ### 架构不变量

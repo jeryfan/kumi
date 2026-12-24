@@ -31,7 +31,7 @@
 
 ## 2. `src/adapters/` 语义化内部部件原则
 
-- **定位是 Internal Chrome，而非 1:1 镜像**：已按需沉淀 `Direction`、`Tooltip`、`IconButton`、`PortalContext`、`Portal`（严格区分 `null`、具体容器与未提交 `RefObject`）、`Popover`（`@base-ui/react/popover`）、`menuTypes`（零 `L2` 依赖的结构兼容菜单类型）、`MenuItems`、`DropdownMenu`（`@base-ui/react/menu`，支持非模态 `modal={false}` 与外部 `anchor` 定位）、`ContextMenu`（`@base-ui/react/context-menu`）与 `ModalOverlay`（`@base-ui/react/dialog`，支持 `eventDetails.cancel()` 拦截与 ARIA 透传）。
+- **定位是 Internal Chrome，而非 1:1 镜像**：已按需沉淀 `Direction`、`Tooltip`、`IconButton`、`PortalContext`、`Portal`（严格区分 `null`、具体容器与未提交 `RefObject`）、`Popover`（`@base-ui/react/popover`）、`Select`（`@base-ui/react/select`）、`Switch`（`@base-ui/react/switch`）、`Slider`（`@base-ui/react/slider`）、`menuTypes`（零 `L2` 依赖的结构兼容菜单类型）、`MenuItems`、`DropdownMenu`（`@base-ui/react/menu`，支持非模态 `modal={false}` 与外部 `anchor` 定位）、`ContextMenu`（`@base-ui/react/context-menu`）与 `ModalOverlay`（`@base-ui/react/dialog`，支持 `eventDetails.cancel()` 拦截与 ARIA 透传），全仓零原生 `<select>` / `checkbox` / `range` 表单控件。
 - **Portal 自动消费**：`src/adapters/PortalContext.tsx` 由 `<KumiProvider>` 注入，所有弹层适配器自动读取（支持单实例 `container` 覆写），**`L2` 组件无需手工透传 `portalContainer`**，也保持 `provider → adapters` 单向无环。
 - **单一出口隔离**：全仓只有 `src/adapters/` 允许引用 `@base-ui/*`（`B3-adapter-only` 强制校验，覆盖静态 `import`、动态 `import()` 与 TS `import()` 类型）。
 - **图标策略**：默认使用 `lucide-react` 保持开箱可用，并通过 slot/prop 支持宿主替换图标。
