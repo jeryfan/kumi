@@ -8,6 +8,7 @@ import { detectEnvProviders, NeedsApiKeyError, toPublicProvider } from '../runti
 import { parseInlineEntityMentions } from '../runtime/tools.js'
 import { ensureWorkspaceSeeded } from '../seed.js'
 import { computeMemoryCapacityReport } from '../services/memoryService.js'
+import { formatPlainPreview } from '../services/searchService.js'
 import type {
   AgentProfile,
   AgentRunRecord,
@@ -547,7 +548,7 @@ export function createCoreRoutes(services: RouteServices): Hono<AppEnv> {
       ...targetTopic,
       unreadCount: targetTopic.unreadCount + 1,
       lastMessageAt: nowIso,
-      lastMessagePreview: content.replace(/\s+/g, ' ').slice(0, 140),
+      lastMessagePreview: formatPlainPreview(content),
       updatedAt: nowIso
     }
 

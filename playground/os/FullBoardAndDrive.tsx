@@ -390,7 +390,7 @@ export function FullKanbanView(props: FullKanbanViewProps): ReactNode {
             options={priorityOptions}
             onChange={setPriorityFilter}
             ariaLabel={isZh ? '按优先级筛选' : 'Filter by priority'}
-            className="w-24"
+            className="w-28"
           />
           {hasFilters ? (
             <button

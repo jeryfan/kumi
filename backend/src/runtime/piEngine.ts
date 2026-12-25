@@ -21,6 +21,7 @@ import {
   selectMemoriesForTopicTurn,
   type MemoryClusterSummarizer
 } from '../services/memoryService.js'
+import { formatPlainPreview } from '../services/searchService.js'
 import type { WorkspaceStore } from '../store.js'
 import type {
   AgentProfile,
@@ -297,7 +298,7 @@ export class PiRuntimeEngine {
       await this.store.put('os_topics', params.ownerId, {
         ...topic,
         lastMessageAt: nowIso,
-        lastMessagePreview: params.userContent.trim().slice(0, 140),
+        lastMessagePreview: formatPlainPreview(params.userContent),
         updatedAt: nowIso
       })
       this.eventBus.emit(params.ownerId, 'message:created', {
@@ -652,7 +653,7 @@ export class PiRuntimeEngine {
         ? latestTopic.unreadCount + 1
         : latestTopic.unreadCount,
       lastMessageAt: finishedAtIso,
-      lastMessagePreview: resolvedContent.replace(/\s+/g, ' ').slice(0, 140),
+      lastMessagePreview: formatPlainPreview(resolvedContent),
       updatedAt: finishedAtIso
     }
 

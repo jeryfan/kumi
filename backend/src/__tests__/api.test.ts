@@ -228,6 +228,17 @@ describe('Kumi OS Hono REST API', () => {
     expect(searchDoc.hits[0]?.kind).toBe('drive')
     expect(searchDoc.hits[0]?.id).toBe('doc-3468')
 
+    const search3468Res = await app.request('/api/search?q=3468', {
+      headers: SESSION_HEADERS
+    })
+    expect(search3468Res.status).toBe(200)
+    const search3468 = (await search3468Res.json()) as SearchResponse
+    expect(search3468.hits.length).toBeGreaterThan(0)
+    for (const hit of search3468.hits) {
+      expect(hit.snippet).not.toContain('[[')
+      expect(hit.snippet).not.toContain(']]')
+    }
+
     const searchTaskRes = await app.request('/api/search?q=T-283', {
       headers: SESSION_HEADERS
     })

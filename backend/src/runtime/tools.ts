@@ -10,6 +10,7 @@ import {
   estimateMemoryTokens,
   isMemoryExpired
 } from '../services/memoryService.js'
+import { formatPlainPreview } from '../services/searchService.js'
 import type { WorkspaceStore } from '../store.js'
 import type {
   AgentProfile,
@@ -350,7 +351,7 @@ export function buildWorkspaceTools(
         ...targetTopic,
         unreadCount: targetTopic.unreadCount + 1,
         lastMessageAt: nowIso,
-        lastMessagePreview: params.message.trim().slice(0, 140),
+        lastMessagePreview: formatPlainPreview(params.message),
         updatedAt: nowIso
       }
       await ctx.store.put('os_topics', ctx.ownerId, updatedTopic)

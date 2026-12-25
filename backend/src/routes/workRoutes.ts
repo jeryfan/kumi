@@ -16,6 +16,7 @@ import {
   estimateMemoryTokens,
   isMemoryExpired
 } from '../services/memoryService.js'
+import { formatPlainPreview } from '../services/searchService.js'
 import type { AgentProfile, DriveFile, MemoryItem, Message, Task, Topic } from '../types.js'
 import {
   HttpError,
@@ -254,7 +255,7 @@ export function createWorkRoutes(services: RouteServices): Hono<AppEnv> {
         const nextTopic: Topic = {
           ...topic,
           lastMessageAt: nowIso,
-          lastMessagePreview: text.replace(/\s+/g, ' ').slice(0, 140),
+          lastMessagePreview: formatPlainPreview(text),
           updatedAt: nowIso
         }
         await store.put('os_topics', ownerId, nextTopic)
@@ -317,7 +318,7 @@ export function createWorkRoutes(services: RouteServices): Hono<AppEnv> {
         ...topic,
         unreadCount: topic.unreadCount + 1,
         lastMessageAt: nowIso,
-        lastMessagePreview: text.replace(/\s+/g, ' ').slice(0, 140),
+        lastMessagePreview: formatPlainPreview(text),
         updatedAt: nowIso
       }
       await store.put('os_topics', ownerId, nextTopic)
@@ -434,7 +435,7 @@ export function createWorkRoutes(services: RouteServices): Hono<AppEnv> {
       ...topic,
       unreadCount: topic.unreadCount + 1,
       lastMessageAt: nowIso,
-      lastMessagePreview: dispatchText.replace(/\s+/g, ' ').slice(0, 140),
+      lastMessagePreview: formatPlainPreview(dispatchText),
       updatedAt: nowIso
     }
     await store.put('os_topics', ownerId, updatedTopic)

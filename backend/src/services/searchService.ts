@@ -13,8 +13,27 @@ import type {
   Topic
 } from '../types.js'
 
+export function stripEntityTokensForSnippet(text: string): string {
+  return text
+    .replace(
+      /\[\[(agent|doc|topic|task|project):([^|\]]+)\|([^\]]+)\]\]/g,
+      (_full, kind: string, _id: string, label: string) => {
+        if (kind === 'doc') return label.startsWith('#') ? label : `#${label}`
+        if (kind === 'topic') return label.startsWith('#') ? label : `#${label}`
+        if (kind === 'agent') return `@${label}`
+        return label
+      }
+    )
+    .replace(/\[\[[^\]]*$/g, '')
+    .replace(/^[^[\]]*\]\]/g, '')
+}
+
+export function formatPlainPreview(text: string, maxLen = 140): string {
+  return stripEntityTokensForSnippet(text).replace(/\s+/g, ' ').trim().slice(0, maxLen)
+}
+
 function makeSnippet(text: string, needle: string, maxLen = 140): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
+  const clean = stripEntityTokensForSnippet(text).replace(/\s+/g, ' ').trim()
   if (!clean) {
     return ''
   }
