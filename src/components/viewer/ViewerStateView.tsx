@@ -1,5 +1,13 @@
 // Unified state cards for FileViewer: loading, error with retry, too-large notice, unsupported fallback, and empty state.
-import { AlertCircle, Download, FileQuestion, FileText, FileWarning, RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  Download,
+  FileQuestion,
+  FileText,
+  FileWarning,
+  Loader2,
+  RefreshCw
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cx } from '../../utils/index.js'
 import { getResourceExtension } from './registry.js'
@@ -58,6 +66,8 @@ export function ViewerStateView({
     const variant = resolveLoadingVariant(resource)
     return (
       <div
+        role="status"
+        aria-label={labels.loading}
         data-slot="state"
         data-state="loading"
         data-loading-variant={variant}
@@ -168,18 +178,15 @@ export function ViewerStateView({
           )}
         </div>
 
-        <div className={cx(!unstyled && 'kumi-viewer-loading-pill') || undefined}>
-          <span
+        <div
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-viewer-loading-pill') || undefined}
+        >
+          <Loader2
+            size={18}
             aria-hidden="true"
-            className={cx(!unstyled && 'kumi-viewer-loading-dots') || undefined}
-          >
-            <span />
-            <span />
-            <span />
-          </span>
-          <p className={cx(!unstyled && 'kumi-viewer-loading-label') || undefined}>
-            {labels.loading}
-          </p>
+            className={cx(!unstyled && 'kumi-viewer-spinner') || undefined}
+          />
         </div>
       </div>
     )

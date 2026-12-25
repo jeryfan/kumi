@@ -40,6 +40,18 @@
     padding-bottom: 24px;
   }
 
+  .kumi-modal-viewport.kumi-cmd-viewport-center {
+    align-items: center;
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .kumi-modal-viewport.kumi-cmd-viewport-bottom {
+    align-items: flex-end;
+    padding-top: 24px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
   .kumi-modal-popup.kumi-cmd-popup {
     width: min(620px, calc(100vw - 24px));
     max-height: min(560px, calc(100dvh - clamp(44px, 13dvh, 128px) - 24px));
@@ -49,6 +61,14 @@
     border-radius: var(--kumi-radius-lg);
     background-color: var(--kumi-surface);
     box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-modal-popup.kumi-cmd-popup-bottom {
+    max-height: min(520px, calc(100dvh - 48px));
+    border-radius: calc(var(--kumi-radius-lg) + 4px);
+    box-shadow:
+      0 20px 56px -12px color-mix(in srgb, var(--kumi-fg) 24%, transparent),
+      0 6px 18px -4px color-mix(in srgb, var(--kumi-fg) 10%, transparent);
   }
 
   .kumi-modal-popup.kumi-cmd-popup-wide {
@@ -82,6 +102,11 @@
     border: 1px solid var(--kumi-border);
     border-radius: var(--kumi-radius-lg);
     box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-cmd[data-input-position='bottom'] .kumi-cmd-header {
+    border-bottom: 0;
+    border-top: 1px solid var(--kumi-border);
   }
 
   [data-theme='dark'] .kumi-cmd,
@@ -566,14 +591,139 @@
     gap: 5px;
   }
 
+  /* Bottom Scope Menu Bar (segmented filter tabs + trailing slot) */
+  .kumi-cmd-scope-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .kumi-cmd-scope-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kumi-cmd-scope-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 90ms ease,
+      color 90ms ease,
+      border-color 90ms ease;
+  }
+
+  .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-scope-tab {
+    height: 21px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .kumi-cmd-scope-tab:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-cmd-scope-tab[data-active] {
+    background-color: var(--kumi-surface);
+    border-color: var(--kumi-border);
+    color: var(--kumi-fg);
+    font-weight: 600;
+    box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-cmd-scope-tab:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .kumi-cmd-scope-tab:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-cmd-scope-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0.82;
+  }
+
+  .kumi-cmd-scope-tab[data-active] .kumi-cmd-scope-icon {
+    opacity: 1;
+  }
+
+  .kumi-cmd-scope-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--kumi-fg) 8%, transparent);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .kumi-cmd-scope-tab[data-active] .kumi-cmd-scope-badge {
+    background-color: color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    color: var(--kumi-ring);
+  }
+
+  .kumi-cmd-footer-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+
+  .kumi-cmd-spinner {
+    color: var(--kumi-fg-muted);
+    animation: kumi-cmd-spin 900ms linear infinite;
+  }
+
+  @keyframes kumi-cmd-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .kumi-cmd-loading-bar::after {
       animation: none;
       width: 100%;
       opacity: 0.55;
     }
+    .kumi-cmd-spinner {
+      animation: none;
+    }
     .kumi-cmd-item,
-    .kumi-cmd-back-btn {
+    .kumi-cmd-back-btn,
+    .kumi-cmd-scope-tab {
       transition: none;
     }
   }

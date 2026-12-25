@@ -1209,32 +1209,6 @@ export function DataGrid<TRow>({
         </div>
       ) : null}
 
-      {/* Dedicated Slim Contextual Selection Strip (preserves search & facet filters above) */}
-      {toolbar && selectedRows.length > 0 ? (
-        <div
-          data-slot="selection-bar"
-          className={
-            cx(!unstyled && 'kumi-grid-selection-bar', classNames?.selectionBar) || undefined
-          }
-        >
-          <span className={cx(!unstyled && 'kumi-grid-selection-count') || undefined}>
-            {labels.selectedCount(selectedRows.length)}
-          </span>
-          <button
-            type="button"
-            className={cx(!unstyled && 'kumi-grid-text-btn') || undefined}
-            onClick={() => setSelectedRowIds([])}
-          >
-            {labels.clearSelection}
-          </button>
-          {renderSelectionActions ? (
-            <div className={cx(!unstyled && 'kumi-grid-selection-actions') || undefined}>
-              {renderSelectionActions(selectedRows)}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
       {/* Scrollable Virtualized ARIA Grid Viewport */}
       <div
         ref={scrollRef}
@@ -1291,6 +1265,9 @@ export function DataGrid<TRow>({
                       data-checked={allVisibleSelected ? '' : undefined}
                       data-indeterminate={someVisibleSelected ? '' : undefined}
                       className={cx(!unstyled && 'kumi-grid-checkbox') || undefined}
+                      onMouseDown={(event) => {
+                        if (event.button === 0) event.preventDefault()
+                      }}
                       onClick={toggleSelectAll}
                     >
                       {allVisibleSelected ? (
@@ -1607,7 +1584,7 @@ export function DataGrid<TRow>({
                               data-checked={isSelected ? '' : undefined}
                               className={cx(!unstyled && 'kumi-grid-checkbox') || undefined}
                               onMouseDown={(event) => {
-                                if (event.shiftKey) event.preventDefault()
+                                if (event.button === 0) event.preventDefault()
                               }}
                               onClick={(event) => {
                                 event.stopPropagation()
@@ -1643,6 +1620,9 @@ export function DataGrid<TRow>({
                               aria-label={isExpanded ? labels.collapseRow : labels.expandRow}
                               aria-expanded={isExpanded}
                               className={cx(!unstyled && 'kumi-grid-expand-btn') || undefined}
+                              onMouseDown={(event) => {
+                                if (event.button === 0) event.preventDefault()
+                              }}
                               onClick={(event) => {
                                 event.stopPropagation()
                                 toggleRowExpand(rowId)
@@ -1901,6 +1881,34 @@ export function DataGrid<TRow>({
           </div>
         </div>
       </div>
+
+      {/* Floating Contextual Selection Action Bar (zero layout shift on 0 <-> N row selection) */}
+      {(toolbar || renderSelectionActions) && selectedRows.length > 0 ? (
+        <div
+          data-slot="selection-bar"
+          data-floating=""
+          data-has-footer={footer ? '' : undefined}
+          className={
+            cx(!unstyled && 'kumi-grid-selection-bar', classNames?.selectionBar) || undefined
+          }
+        >
+          <span className={cx(!unstyled && 'kumi-grid-selection-count') || undefined}>
+            {labels.selectedCount(selectedRows.length)}
+          </span>
+          <button
+            type="button"
+            className={cx(!unstyled && 'kumi-grid-text-btn') || undefined}
+            onClick={() => setSelectedRowIds([])}
+          >
+            {labels.clearSelection}
+          </button>
+          {renderSelectionActions ? (
+            <div className={cx(!unstyled && 'kumi-grid-selection-actions') || undefined}>
+              {renderSelectionActions(selectedRows)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Minimal Status Footer */}
       {footer ? (

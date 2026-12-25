@@ -2,12 +2,23 @@
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 
 export type CommandPaletteMode = 'modal' | 'inline'
+export type CommandPalettePlacement = 'top' | 'center' | 'bottom'
+export type CommandPaletteInputPosition = 'top' | 'bottom'
+
+export interface CommandPaletteScope {
+  readonly id: string
+  readonly label: ReactNode
+  readonly icon?: ReactNode
+  readonly badge?: ReactNode
+  readonly disabled?: boolean
+}
 
 export interface CommandItem {
   readonly id: string
   readonly label: string
   readonly subtitle?: string
   readonly group?: string
+  readonly scope?: string
   readonly keywords?: readonly string[]
   readonly icon?: ReactNode
   readonly shortcut?: readonly string[]
@@ -42,6 +53,9 @@ export type CommandPaletteSlot =
   | 'preview'
   | 'emptyState'
   | 'footer'
+  | 'scopeBar'
+  | 'scopeTab'
+  | 'footerEnd'
 
 export interface CommandPaletteLabels {
   readonly dialogTitle: string
@@ -55,6 +69,7 @@ export interface CommandPaletteLabels {
   readonly emptyTitle: string
   readonly emptyDescription: string
   readonly loadingLabel: string
+  readonly scopeBarLabel: string
   readonly navigateHint: string
   readonly selectHint: string
   readonly backHint: string
@@ -73,6 +88,7 @@ export const DEFAULT_COMMAND_PALETTE_LABELS: CommandPaletteLabels = {
   emptyTitle: 'No matching commands',
   emptyDescription: 'Try a different keyword or clear the search query.',
   loadingLabel: 'Searching…',
+  scopeBarLabel: 'Search scopes',
   navigateHint: 'Navigate',
   selectHint: 'Select',
   backHint: 'Back',
@@ -85,12 +101,18 @@ export interface CommandPaletteProps extends Omit<
 > {
   readonly items: readonly CommandItem[]
   readonly mode?: CommandPaletteMode
+  readonly placement?: CommandPalettePlacement
+  readonly inputPosition?: CommandPaletteInputPosition
   readonly open?: boolean
   readonly defaultOpen?: boolean
   readonly onOpenChange?: (open: boolean) => void
   readonly query?: string
   readonly defaultQuery?: string
   readonly onQueryChange?: (query: string) => void
+  readonly scopes?: readonly CommandPaletteScope[]
+  readonly activeScope?: string
+  readonly defaultActiveScope?: string
+  readonly onActiveScopeChange?: (scopeId: string) => void
   readonly recentIds?: readonly string[]
   readonly maxRecent?: number
   readonly loading?: boolean
@@ -100,6 +122,7 @@ export interface CommandPaletteProps extends Omit<
   readonly onSelectError?: (error: unknown, item: CommandItem) => void
   readonly renderPreview?: (activeItem: CommandItem | null) => ReactNode
   readonly footer?: ReactNode | boolean
+  readonly footerEnd?: ReactNode
   readonly emptyState?: ReactNode
   readonly labels?: Partial<CommandPaletteLabels>
   readonly unstyled?: boolean

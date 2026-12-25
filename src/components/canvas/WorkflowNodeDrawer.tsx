@@ -21,6 +21,7 @@ import {
   type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref
 } from 'react'
@@ -34,7 +35,7 @@ import {
   TooltipAdapter
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx, sanitizeDomId } from '../../utils/index.js'
+import { clamp, cx, sanitizeDomId } from '../../utils/index.js'
 import { WorkflowVariablePickerList } from './WorkflowVariablePickerList.js'
 import type { CanvasMenuItem } from './types.js'
 import type {
@@ -53,6 +54,7 @@ export type WorkflowNodeDrawerSlot =
   | 'tabs'
   | 'body'
   | 'outputs'
+  | 'resizeHandle'
 
 export interface WorkflowNodeDrawerTab {
   readonly id: string
@@ -71,6 +73,7 @@ export interface WorkflowNodeDrawerLabels {
   readonly outputsHeading: string
   readonly copyOutputRef: string
   readonly copied: string
+  readonly resizePanel: string
 }
 
 export const DEFAULT_WORKFLOW_NODE_DRAWER_LABELS: WorkflowNodeDrawerLabels = {
@@ -83,7 +86,8 @@ export const DEFAULT_WORKFLOW_NODE_DRAWER_LABELS: WorkflowNodeDrawerLabels = {
   close: 'Close panel',
   outputsHeading: 'Output Variables',
   copyOutputRef: 'Copy variable reference',
-  copied: 'Copied'
+  copied: 'Copied',
+  resizePanel: 'Resize node panel'
 }
 
 export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
@@ -103,6 +107,13 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly activeTab?: string
   readonly onTabChange?: (tabId: string) => void
   readonly outputs?: readonly WorkflowNodeOutputSchema[]
+  readonly outputsDefaultOpen?: boolean
+  readonly resizable?: boolean
+  readonly width?: number
+  readonly defaultWidth?: number
+  readonly minWidth?: number
+  readonly maxWidth?: number
+  readonly onWidthChange?: (width: number) => void
   readonly readOnly?: boolean
   readonly labels?: Partial<WorkflowNodeDrawerLabels>
   readonly unstyled?: boolean
@@ -269,11 +280,19 @@ export function WorkflowNodeDrawer({
   activeTab,
   onTabChange,
   outputs,
+  outputsDefaultOpen = true,
+  resizable = false,
+  width: controlledWidth,
+  defaultWidth,
+  minWidth = 340,
+  maxWidth = 720,
+  onWidthChange,
   readOnly = false,
   labels: customLabels,
   unstyled = false,
   classNames,
   className,
+  style,
   dir: dirProp,
   ref,
   children,
@@ -287,6 +306,103 @@ export function WorkflowNodeDrawer({
     [customLabels]
   )
 
+  const hasManagedWidth = resizable || controlledWidth !== undefined || defaultWidth !== undefined
+  const [uncontrolledWidth, setUncontrolledWidth] = useState<number>(() =>
+    clamp(defaultWidth ?? 420, minWidth, maxWidth)
+  )
+  const effectiveWidth = hasManagedWidth
+    ? clamp(controlledWidth ?? uncontrolledWidth, minWidth, maxWidth)
+    : undefined
+  const [isResizing, setIsResizing] = useState(false)
+  const resizeSessionRef = useRef<{
+    readonly pointerId: number
+    readonly startX: number
+    readonly startWidth: number
+  } | null>(null)
+
+  const commitWidth = useCallback(
+    (next: number) => {
+      const clamped = Math.round(clamp(next, minWidth, maxWidth))
+      if (controlledWidth === undefined) {
+        setUncontrolledWidth(clamped)
+      }
+      onWidthChange?.(clamped)
+    },
+    [controlledWidth, minWidth, maxWidth, onWidthChange]
+  )
+
+  const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!resizable || !event.isPrimary || event.button !== 0) return
+    event.preventDefault()
+    const currentW =
+      effectiveWidth ??
+      Math.round(event.currentTarget.parentElement?.getBoundingClientRect().width ?? 420)
+    resizeSessionRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: currentW
+    }
+    setIsResizing(true)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // Why: Synthetic jsdom pointer events may lack an OS pointerId for capture.
+    }
+  }
+
+  const handleResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const session = resizeSessionRef.current
+    if (!session || session.pointerId !== event.pointerId) return
+    const isRtl =
+      resolvedDir === 'rtl' ||
+      (typeof getComputedStyle === 'function' &&
+        getComputedStyle(event.currentTarget).direction === 'rtl')
+    // Dragging the leading edge inward widens a trailing-side drawer (inverted in RTL).
+    const delta = (session.startX - event.clientX) * (isRtl ? -1 : 1)
+    commitWidth(session.startWidth + delta)
+  }
+
+  const handleResizePointerEnd = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    canceled: boolean
+  ): void => {
+    const session = resizeSessionRef.current
+    if (!session || session.pointerId !== event.pointerId) return
+    resizeSessionRef.current = null
+    setIsResizing(false)
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      // Why: Pointer capture may already be released on cancel or blur.
+    }
+    if (canceled) {
+      commitWidth(session.startWidth)
+    }
+  }
+
+  const handleResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (!resizable) return
+    const step = event.shiftKey ? 48 : 16
+    const isRtl = resolvedDir === 'rtl'
+    const currentW = effectiveWidth ?? 420
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      commitWidth(currentW + (isRtl ? -step : step))
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      commitWidth(currentW + (isRtl ? step : -step))
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      commitWidth(minWidth)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      commitWidth(maxWidth)
+    }
+  }
+
+  const [outputsOpen, setOutputsOpen] = useState(outputsDefaultOpen)
   const [copiedOutputName, setCopiedOutputName] = useState<string | null>(null)
   const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
@@ -367,6 +483,13 @@ export function WorkflowNodeDrawer({
     iconStyle = { '--_kumi-drawer-accent': accentColor } as CSSProperties
   }
 
+  const rootStyle: CSSProperties | undefined =
+    effectiveWidth !== undefined ? { width: effectiveWidth, ...style } : style
+
+  const hasLeadingActions = Boolean(
+    onRunStep || (headerMenuItems && headerMenuItems.length > 0) || headerActions
+  )
+
   return (
     <div
       role="region"
@@ -374,116 +497,151 @@ export function WorkflowNodeDrawer({
       {...rest}
       ref={ref}
       dir={resolvedDir}
+      style={rootStyle}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-appearance={appearance}
+      data-has-tabs={hasTabs ? '' : undefined}
+      data-resizing={isResizing ? '' : undefined}
       data-slot="root"
       className={cx(!unstyled && 'kumi-wf-drawer', classNames?.root, className) || undefined}
     >
+      {resizable ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={labels.resizePanel}
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={effectiveWidth}
+          tabIndex={0}
+          data-slot="resize-handle"
+          data-active={isResizing ? '' : undefined}
+          className={
+            cx(!unstyled && 'kumi-wf-drawer-resize-handle', classNames?.resizeHandle) || undefined
+          }
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={(event) => handleResizePointerEnd(event, false)}
+          onPointerCancel={(event) => handleResizePointerEnd(event, true)}
+          onKeyDown={handleResizeKeyDown}
+        />
+      ) : null}
+
       <div
         data-slot="header"
         className={cx(!unstyled && 'kumi-wf-drawer-header', classNames?.header) || undefined}
       >
-        <div className={cx(!unstyled && 'kumi-wf-drawer-title-row') || undefined}>
-          {icon ? (
-            <span
-              className={cx(!unstyled && 'kumi-wf-drawer-icon') || undefined}
-              style={unstyled ? undefined : iconStyle}
-              aria-hidden="true"
-            >
-              {icon}
-            </span>
-          ) : null}
-
-          {onTitleChange && !readOnly ? (
-            <input
-              type="text"
-              value={title}
-              aria-label={labels.titlePlaceholder}
-              placeholder={labels.titlePlaceholder}
-              onChange={(event) => onTitleChange(event.target.value)}
-              className={
-                cx(!unstyled && 'kumi-wf-drawer-title-input', classNames?.title) || undefined
-              }
-            />
-          ) : (
-            <span
-              className={
-                cx(!unstyled && 'kumi-wf-drawer-title-text', classNames?.title) || undefined
-              }
-            >
-              {title}
-            </span>
-          )}
-
-          <div className={cx(!unstyled && 'kumi-wf-drawer-actions') || undefined}>
-            {onRunStep ? (
-              <TooltipAdapter label={labels.runStep} unstyled={unstyled}>
-                <button
-                  type="button"
-                  aria-label={labels.runStep}
-                  onClick={onRunStep}
-                  className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
-                >
-                  <Play size={13} fill="currentColor" aria-hidden="true" />
-                </button>
-              </TooltipAdapter>
+        <div className={cx(!unstyled && 'kumi-wf-drawer-header-top') || undefined}>
+          <div className={cx(!unstyled && 'kumi-wf-drawer-title-row') || undefined}>
+            {icon ? (
+              <span
+                className={cx(!unstyled && 'kumi-wf-drawer-icon') || undefined}
+                style={unstyled ? undefined : iconStyle}
+                aria-hidden="true"
+              >
+                {icon}
+              </span>
             ) : null}
-            {headerMenuItems && headerMenuItems.length > 0 ? (
-              <DropdownMenuAdapter
-                items={headerMenuItems}
-                side="bottom"
-                align="end"
-                unstyled={unstyled}
-                ariaLabel={labels.nodeActions}
-                trigger={
-                  <button
-                    type="button"
-                    aria-label={labels.nodeActions}
-                    title={labels.nodeActions}
-                    className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
-                  >
-                    <Ellipsis size={14} aria-hidden="true" />
-                  </button>
+
+            {onTitleChange && !readOnly ? (
+              <input
+                type="text"
+                value={title}
+                aria-label={labels.titlePlaceholder}
+                placeholder={labels.titlePlaceholder}
+                onChange={(event) => onTitleChange(event.target.value)}
+                className={
+                  cx(!unstyled && 'kumi-wf-drawer-title-input', classNames?.title) || undefined
                 }
               />
-            ) : null}
-            {headerActions}
-            {onClose ? (
-              <TooltipAdapter label={labels.close} unstyled={unstyled}>
-                <button
-                  type="button"
-                  aria-label={labels.close}
-                  onClick={onClose}
-                  className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </TooltipAdapter>
-            ) : null}
-          </div>
-        </div>
+            ) : (
+              <span
+                className={
+                  cx(!unstyled && 'kumi-wf-drawer-title-text', classNames?.title) || undefined
+                }
+              >
+                {title}
+              </span>
+            )}
 
-        {onDescriptionChange && !readOnly ? (
-          <input
-            type="text"
-            value={description}
-            aria-label={labels.descriptionPlaceholder}
-            placeholder={labels.descriptionPlaceholder}
-            onChange={(event) => onDescriptionChange(event.target.value)}
-            className={
-              cx(!unstyled && 'kumi-wf-drawer-desc-input', classNames?.description) || undefined
-            }
-          />
-        ) : description ? (
-          <p
-            className={
-              cx(!unstyled && 'kumi-wf-drawer-desc-text', classNames?.description) || undefined
-            }
-          >
-            {description}
-          </p>
-        ) : null}
+            <div className={cx(!unstyled && 'kumi-wf-drawer-actions') || undefined}>
+              {onRunStep ? (
+                <TooltipAdapter label={labels.runStep} unstyled={unstyled}>
+                  <button
+                    type="button"
+                    aria-label={labels.runStep}
+                    onClick={onRunStep}
+                    className={
+                      cx(!unstyled && 'kumi-wf-drawer-icon-btn kumi-wf-drawer-run-btn') || undefined
+                    }
+                  >
+                    <Play size={13} fill="currentColor" aria-hidden="true" />
+                  </button>
+                </TooltipAdapter>
+              ) : null}
+              {headerMenuItems && headerMenuItems.length > 0 ? (
+                <DropdownMenuAdapter
+                  items={headerMenuItems}
+                  side="bottom"
+                  align="end"
+                  unstyled={unstyled}
+                  ariaLabel={labels.nodeActions}
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={labels.nodeActions}
+                      title={labels.nodeActions}
+                      className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
+                    >
+                      <Ellipsis size={14} aria-hidden="true" />
+                    </button>
+                  }
+                />
+              ) : null}
+              {headerActions}
+              {onClose && hasLeadingActions ? (
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-wf-drawer-actions-sep') || undefined}
+                />
+              ) : null}
+              {onClose ? (
+                <TooltipAdapter label={labels.close} unstyled={unstyled}>
+                  <button
+                    type="button"
+                    aria-label={labels.close}
+                    onClick={onClose}
+                    className={cx(!unstyled && 'kumi-wf-drawer-icon-btn') || undefined}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </TooltipAdapter>
+              ) : null}
+            </div>
+          </div>
+
+          {onDescriptionChange && !readOnly ? (
+            <input
+              type="text"
+              value={description}
+              aria-label={labels.descriptionPlaceholder}
+              placeholder={labels.descriptionPlaceholder}
+              onChange={(event) => onDescriptionChange(event.target.value)}
+              className={
+                cx(!unstyled && 'kumi-wf-drawer-desc-input', classNames?.description) || undefined
+              }
+            />
+          ) : description ? (
+            <p
+              className={
+                cx(!unstyled && 'kumi-wf-drawer-desc-text', classNames?.description) || undefined
+              }
+            >
+              {description}
+            </p>
+          ) : null}
+        </div>
 
         {hasTabs && tabs ? (
           <div
@@ -533,58 +691,76 @@ export function WorkflowNodeDrawer({
         {outputs && outputs.length > 0 ? (
           <div
             data-slot="outputs"
+            data-collapsed={!outputsOpen ? '' : undefined}
             className={cx(!unstyled && 'kumi-wf-drawer-outputs', classNames?.outputs) || undefined}
           >
-            <div className={cx(!unstyled && 'kumi-wf-section-title') || undefined}>
-              {labels.outputsHeading}
-            </div>
-            <div className={cx(!unstyled && 'kumi-wf-output-list') || undefined}>
-              {outputs.map((out) => {
-                const refKey = out.key ?? (nodeId ? `${nodeId}.${out.name}` : out.name)
-                const refToken = `{{${refKey}}}`
-                const isCopied = copiedOutputName === out.name
-                return (
-                  <div
-                    key={out.name}
-                    className={cx(!unstyled && 'kumi-wf-output-item') || undefined}
-                  >
-                    <div className={cx(!unstyled && 'kumi-wf-output-head') || undefined}>
-                      <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
-                        {out.name}
-                      </code>
-                      <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
-                        {out.type}
-                      </span>
-                      <TooltipAdapter
-                        label={isCopied ? labels.copied : `${labels.copyOutputRef}: ${refToken}`}
-                        unstyled={unstyled}
-                      >
-                        <button
-                          type="button"
-                          data-copied={isCopied ? '' : undefined}
-                          aria-label={
-                            isCopied ? labels.copied : `${labels.copyOutputRef} ${refToken}`
-                          }
-                          onClick={() => handleCopyOutputRef(out)}
-                          className={cx(!unstyled && 'kumi-wf-output-copy-btn') || undefined}
+            <button
+              type="button"
+              aria-expanded={outputsOpen}
+              onClick={() => setOutputsOpen((prev) => !prev)}
+              className={cx(!unstyled && 'kumi-wf-section-toggle') || undefined}
+            >
+              {outputsOpen ? (
+                <ChevronDown size={13} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={13} aria-hidden="true" />
+              )}
+              <span className={cx(!unstyled && 'kumi-wf-section-title') || undefined}>
+                {labels.outputsHeading}
+              </span>
+              <span className={cx(!unstyled && 'kumi-wf-section-badge') || undefined}>
+                {outputs.length}
+              </span>
+            </button>
+            {outputsOpen ? (
+              <div className={cx(!unstyled && 'kumi-wf-output-list') || undefined}>
+                {outputs.map((out) => {
+                  const refKey = out.key ?? (nodeId ? `${nodeId}.${out.name}` : out.name)
+                  const refToken = `{{${refKey}}}`
+                  const isCopied = copiedOutputName === out.name
+                  return (
+                    <div
+                      key={out.name}
+                      className={cx(!unstyled && 'kumi-wf-output-item') || undefined}
+                    >
+                      <div className={cx(!unstyled && 'kumi-wf-output-head') || undefined}>
+                        <code className={cx(!unstyled && 'kumi-wf-output-name') || undefined}>
+                          {out.name}
+                        </code>
+                        <span className={cx(!unstyled && 'kumi-wf-output-type') || undefined}>
+                          {out.type}
+                        </span>
+                        <TooltipAdapter
+                          label={isCopied ? labels.copied : `${labels.copyOutputRef}: ${refToken}`}
+                          unstyled={unstyled}
                         >
-                          {isCopied ? (
-                            <Check size={12} aria-hidden="true" />
-                          ) : (
-                            <Copy size={12} aria-hidden="true" />
-                          )}
-                        </button>
-                      </TooltipAdapter>
+                          <button
+                            type="button"
+                            data-copied={isCopied ? '' : undefined}
+                            aria-label={
+                              isCopied ? labels.copied : `${labels.copyOutputRef} ${refToken}`
+                            }
+                            onClick={() => handleCopyOutputRef(out)}
+                            className={cx(!unstyled && 'kumi-wf-output-copy-btn') || undefined}
+                          >
+                            {isCopied ? (
+                              <Check size={12} aria-hidden="true" />
+                            ) : (
+                              <Copy size={12} aria-hidden="true" />
+                            )}
+                          </button>
+                        </TooltipAdapter>
+                      </div>
+                      {out.description ? (
+                        <p className={cx(!unstyled && 'kumi-wf-output-desc') || undefined}>
+                          {out.description}
+                        </p>
+                      ) : null}
                     </div>
-                    {out.description ? (
-                      <p className={cx(!unstyled && 'kumi-wf-output-desc') || undefined}>
-                        {out.description}
-                      </p>
-                    ) : null}
-                  </div>
-                )
-              })}
-            </div>
+                  )
+                })}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

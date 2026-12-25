@@ -751,15 +751,8 @@
   .kumi-panel-loading-indicator {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 14px;
-    border: 1px solid var(--kumi-border);
-    border-radius: 999px;
-    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
-    color: var(--kumi-fg);
-    font-size: 12px;
-    font-weight: 500;
-    box-shadow: var(--kumi-shadow-md);
+    justify-content: center;
+    color: var(--kumi-fg-muted);
   }
 
   .kumi-panel-loading-indicator .kumi-panel-status-spinner {

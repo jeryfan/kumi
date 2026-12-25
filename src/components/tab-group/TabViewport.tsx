@@ -152,13 +152,15 @@ export function TabViewport({
                   {renderLoading ? (
                     renderLoading({ tab })
                   ) : (
-                    <div className={cx(!unstyled && 'kumi-tab-panel-loading-default') || undefined}>
+                    <div
+                      aria-hidden="true"
+                      className={cx(!unstyled && 'kumi-tab-panel-loading-default') || undefined}
+                    >
                       <Loader2
-                        size={14}
+                        size={18}
                         aria-hidden="true"
                         className={cx(!unstyled && 'kumi-tab-spinner') || undefined}
                       />
-                      <span>{labels.loading}</span>
                     </div>
                   )}
                 </div>

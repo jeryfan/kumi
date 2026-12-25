@@ -543,16 +543,12 @@
     }
   }
 
-  @keyframes kumi-viewer-dot-pulse {
-    0%,
-    80%,
-    100% {
-      opacity: 0.3;
-      transform: scale(0.8);
+  @keyframes kumi-viewer-spin {
+    from {
+      transform: rotate(0deg);
     }
-    40% {
-      opacity: 1;
-      transform: scale(1);
+    to {
+      transform: rotate(360deg);
     }
   }
 
@@ -734,45 +730,13 @@
   .kumi-viewer-loading-pill {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    height: 28px;
-    padding: 0 12px;
-    border: 1px solid var(--kumi-border);
-    border-radius: 999px;
-    background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    box-shadow: var(--kumi-shadow-sm);
-  }
-
-  .kumi-viewer-loading-dots {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-  }
-
-  .kumi-viewer-loading-dots > span {
-    width: 4px;
-    height: 4px;
-    border-radius: 999px;
-    background-color: var(--kumi-ring);
-    animation: kumi-viewer-dot-pulse 1.2s ease-in-out infinite;
-  }
-
-  .kumi-viewer-loading-dots > span:nth-child(2) {
-    animation-delay: 0.16s;
-  }
-
-  .kumi-viewer-loading-dots > span:nth-child(3) {
-    animation-delay: 0.32s;
-  }
-
-  .kumi-viewer-loading-label {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 500;
+    justify-content: center;
     color: var(--kumi-fg-muted);
-    letter-spacing: 0.01em;
+  }
+
+  .kumi-viewer-spinner {
+    color: var(--kumi-fg-muted);
+    animation: kumi-viewer-spin 900ms linear infinite;
   }
 
   .kumi-viewer-state-icon {
@@ -1461,7 +1425,7 @@
     .kumi-viewer-skeleton-block,
     .kumi-viewer-loading-bar::after,
     .kumi-viewer-loading-bar:dir(rtl)::after,
-    .kumi-viewer-loading-dots > span {
+    .kumi-viewer-spinner {
       animation: none;
     }
   }

@@ -336,7 +336,7 @@ export function ControllerPanelView({
             {renderLoading ? (
               renderLoading({ item: activeItem })
             ) : (
-              <DefaultLoadingOverlay label={labels.loading} unstyled={unstyled} />
+              <DefaultLoadingOverlay unstyled={unstyled} />
             )}
           </div>
         ) : null}
@@ -401,21 +401,14 @@ function PortalSlotHost({
   )
 }
 
-function DefaultLoadingOverlay({
-  label,
-  unstyled
-}: {
-  readonly label: string
-  readonly unstyled: boolean
-}): ReactNode {
+function DefaultLoadingOverlay({ unstyled }: { readonly unstyled: boolean }): ReactNode {
   return (
     <div
       aria-hidden="true"
       data-slot="panel-loading-indicator"
       className={cx(!unstyled && 'kumi-panel-loading-indicator') || undefined}
     >
-      <Loader2 size={14} className={cx(!unstyled && 'kumi-panel-status-spinner') || undefined} />
-      <span>{label}</span>
+      <Loader2 size={18} className={cx(!unstyled && 'kumi-panel-status-spinner') || undefined} />
     </div>
   )
 }

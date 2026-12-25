@@ -814,11 +814,10 @@ export function Content({
               {loadingOverlay ?? (
                 <span className={cx(!unstyled && 'kumi-content-loading-pill') || undefined}>
                   <Loader2
-                    size={14}
+                    size={18}
                     aria-hidden="true"
                     className={cx(!unstyled && 'kumi-content-spinner') || undefined}
                   />
-                  <span>{labels.loading}</span>
                 </span>
               )}
             </div>

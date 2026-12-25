@@ -2328,6 +2328,59 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(screen.getByRole('button', { name: '显示密钥' })).toBeTruthy()
     expect(screen.getByRole('combobox', { name: 'system 提示词' })).toBeTruthy()
   })
+
+  it('supports WorkflowNodeDrawer leading-edge keyboard resizing and collapsible Output Variables', () => {
+    const onWidthChange = vi.fn()
+    render(
+      <WorkflowNodeDrawer
+        nodeId="llm-1"
+        appearance="floating"
+        title="Intent Router"
+        resizable
+        defaultWidth={420}
+        minWidth={340}
+        maxWidth={640}
+        onWidthChange={onWidthChange}
+        onRunStep={vi.fn()}
+        onClose={vi.fn()}
+        outputs={[
+          { name: 'text', type: 'string', description: 'Generated summary' },
+          { name: 'usage', type: 'object', description: 'Token usage metadata' }
+        ]}
+      >
+        <div>Settings body</div>
+      </WorkflowNodeDrawer>
+    )
+
+    const region = screen.getByRole('region', { name: 'Node configuration' })
+    expect(region.style.width).toBe('420px')
+
+    const resizer = screen.getByRole('separator', { name: 'Resize node panel' })
+    fireEvent.keyDown(resizer, { key: 'ArrowLeft' })
+    expect(onWidthChange).toHaveBeenLastCalledWith(436)
+    expect(region.style.width).toBe('436px')
+
+    fireEvent.keyDown(resizer, { key: 'End' })
+    expect(onWidthChange).toHaveBeenLastCalledWith(640)
+    expect(region.style.width).toBe('640px')
+
+    fireEvent.keyDown(resizer, { key: 'Home' })
+    expect(onWidthChange).toHaveBeenLastCalledWith(340)
+    expect(region.style.width).toBe('340px')
+
+    // Collapsible Output Variables toggles open and closed cleanly
+    const outputsToggle = screen.getByRole('button', { name: /Output Variables/i })
+    expect(outputsToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Generated summary')).toBeTruthy()
+
+    fireEvent.click(outputsToggle)
+    expect(outputsToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Generated summary')).toBeNull()
+
+    fireEvent.click(outputsToggle)
+    expect(outputsToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Generated summary')).toBeTruthy()
+  })
 })
 
 function ControlledNumberHost() {

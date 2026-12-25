@@ -3871,9 +3871,11 @@
      ===================================================================== */
   .kumi-wf-drawer {
     --_kumi-drawer-on-color: var(--kumi-surface);
+    position: relative;
     display: flex;
     flex-direction: column;
     width: 100%;
+    max-width: 100%;
     height: 100%;
     min-width: 0;
     min-height: 0;
@@ -3881,6 +3883,39 @@
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     overflow: hidden;
+  }
+
+  .kumi-wf-drawer[data-resizing] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .kumi-wf-drawer-resize-handle {
+    position: absolute;
+    inset-block: 10px;
+    inset-inline-start: 0;
+    z-index: 4;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+
+  .kumi-wf-drawer-resize-handle::after {
+    content: '';
+    position: absolute;
+    inset-block: 16px;
+    inset-inline-start: 2px;
+    width: 2.5px;
+    border-radius: 999px;
+    background-color: transparent;
+    transition: background-color 120ms ease;
+  }
+
+  .kumi-wf-drawer-resize-handle:hover::after,
+  .kumi-wf-drawer-resize-handle:focus-visible::after,
+  .kumi-wf-drawer-resize-handle[data-active]::after {
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
   }
 
   [data-theme='dark'] .kumi-wf-drawer,
@@ -3908,9 +3943,11 @@
 
   .kumi-wf-drawer[data-appearance='floating'],
   .kumi-wf-run[data-appearance='floating'] {
-    border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-lg);
-    box-shadow: var(--kumi-shadow-md);
+    border: 1px solid color-mix(in srgb, var(--kumi-border-strong) 82%, var(--kumi-border));
+    border-radius: calc(var(--kumi-radius-lg) + 4px);
+    box-shadow:
+      0 12px 32px -6px color-mix(in srgb, var(--kumi-fg) 12%, transparent),
+      0 4px 12px -2px color-mix(in srgb, var(--kumi-fg) 6%, transparent);
   }
 
   [data-theme='dark'] .kumi-wf-drawer[data-appearance='floating'],
@@ -3921,12 +3958,12 @@
   .dark .kumi-wf-run[data-appearance='floating'],
   .kumi-wf-run[data-theme='dark'][data-appearance='floating'],
   .kumi-wf-run.dark[data-appearance='floating'] {
-    border-color: color-mix(in srgb, var(--kumi-fg) 18%, var(--kumi-border-strong));
+    border-color: color-mix(in srgb, var(--kumi-fg) 16%, var(--kumi-border-strong));
     box-shadow:
       0 20px 52px -10px rgba(0, 0, 0, 0.72),
       0 6px 18px -4px rgba(0, 0, 0, 0.5),
       0 0 0 1px color-mix(in srgb, var(--kumi-fg) 6%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 10%, transparent);
+      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 8%, transparent);
   }
 
   [data-theme='light'] .kumi-wf-drawer[data-appearance='floating'],
@@ -3941,8 +3978,10 @@
   .dark [data-theme='light'] .kumi-wf-run[data-appearance='floating'],
   [data-theme='dark'] .kumi-wf-run[data-theme='light'][data-appearance='floating'],
   .dark .kumi-wf-run[data-theme='light'][data-appearance='floating'] {
-    border-color: var(--kumi-border-strong);
-    box-shadow: var(--kumi-shadow-md);
+    border-color: color-mix(in srgb, var(--kumi-border-strong) 82%, var(--kumi-border));
+    box-shadow:
+      0 12px 32px -6px color-mix(in srgb, var(--kumi-fg) 12%, transparent),
+      0 4px 12px -2px color-mix(in srgb, var(--kumi-fg) 6%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-wf-drawer[data-appearance='floating'],
@@ -3953,22 +3992,31 @@
   [data-theme='light'] .dark .kumi-wf-run[data-appearance='floating'],
   [data-theme='light'] .kumi-wf-run[data-theme='dark'][data-appearance='floating'],
   [data-theme='light'] .kumi-wf-run.dark[data-appearance='floating'] {
-    border-color: color-mix(in srgb, var(--kumi-fg) 18%, var(--kumi-border-strong));
+    border-color: color-mix(in srgb, var(--kumi-fg) 16%, var(--kumi-border-strong));
     box-shadow:
       0 20px 52px -10px rgba(0, 0, 0, 0.72),
       0 6px 18px -4px rgba(0, 0, 0, 0.5),
       0 0 0 1px color-mix(in srgb, var(--kumi-fg) 6%, transparent),
-      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 10%, transparent);
+      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 8%, transparent);
   }
 
   .kumi-wf-drawer-header {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 12px 14px 10px;
     border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 82%, transparent);
     background-color: var(--kumi-surface);
     flex-shrink: 0;
+  }
+
+  .kumi-wf-drawer-header-top {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 14px 16px 11px;
+  }
+
+  .kumi-wf-drawer[data-has-tabs] .kumi-wf-drawer-header-top {
+    padding-bottom: 8px;
   }
 
   .kumi-wf-drawer-title-row {
@@ -3982,13 +4030,13 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border: 1px solid transparent;
-    border-radius: var(--kumi-radius-md);
+    border-radius: 7px;
     background-color: var(--_kumi-drawer-accent, var(--kumi-ring));
     color: var(--_kumi-drawer-on-color);
-    box-shadow: var(--kumi-shadow-sm);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--kumi-fg) 14%, transparent);
     flex-shrink: 0;
   }
 
@@ -4040,9 +4088,9 @@
     background: transparent;
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     outline: none;
     transition:
       border-color 110ms ease,
@@ -4063,9 +4111,9 @@
   .kumi-wf-drawer-title-text {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -4074,7 +4122,15 @@
   .kumi-wf-drawer-actions {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .kumi-wf-drawer-actions-sep {
+    width: 1px;
+    height: 14px;
+    margin-inline: 3px;
+    background-color: var(--kumi-border);
     flex-shrink: 0;
   }
 
@@ -4099,8 +4155,12 @@
 
   .kumi-wf-drawer-icon-btn:hover {
     background-color: var(--kumi-surface-hover);
-    border-color: color-mix(in srgb, var(--kumi-border) 80%, transparent);
     color: var(--kumi-fg);
+  }
+
+  .kumi-wf-drawer-run-btn:hover {
+    background-color: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    color: var(--kumi-ring);
   }
 
   .kumi-wf-drawer-icon-btn:focus-visible {
@@ -4116,8 +4176,8 @@
     background: transparent;
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-sans);
-    font-size: 11.5px;
-    line-height: 1.4;
+    font-size: 12px;
+    line-height: 1.45;
     outline: none;
     transition:
       border-color 110ms ease,
@@ -4137,53 +4197,67 @@
 
   .kumi-wf-drawer-desc-text {
     margin: 0;
-    font-size: 11.5px;
-    line-height: 1.4;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--kumi-fg-muted);
   }
 
+  /* Crisp bottom-underlined drawer tab bar (SETTINGS / LAST RUN) */
   .kumi-wf-drawer-tabs {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 3px;
-    margin-top: 4px;
-    padding: 3px;
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 85%, transparent);
-    border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface-subtle);
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding-inline: 16px;
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 55%, transparent);
   }
 
   .kumi-wf-drawer-tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    height: 26px;
-    padding-inline: 8px;
+    height: 34px;
+    padding: 0 2px;
     border: 0;
-    border-radius: var(--kumi-radius-sm);
     background: transparent;
     color: var(--kumi-fg-muted);
     font-family: var(--kumi-font-sans);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
+    letter-spacing: 0.01em;
     cursor: pointer;
-    transition:
-      background-color 110ms ease,
-      color 110ms ease,
-      box-shadow 110ms ease;
+    outline: none;
+    transition: color 110ms ease;
+  }
+
+  .kumi-wf-drawer-tab::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 999px 999px 0 0;
+    background-color: transparent;
+    transition: background-color 120ms ease;
   }
 
   .kumi-wf-drawer-tab:hover {
     color: var(--kumi-fg);
   }
 
+  .kumi-wf-drawer-tab:focus-visible {
+    color: var(--kumi-fg);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--kumi-ring) 55%, transparent);
+  }
+
   .kumi-wf-drawer-tab[data-active] {
-    background-color: var(--kumi-surface);
     color: var(--kumi-fg);
     font-weight: 600;
-    box-shadow: var(--kumi-shadow-sm);
+  }
+
+  .kumi-wf-drawer-tab[data-active]::after {
+    background-color: var(--kumi-ring);
   }
 
   .kumi-wf-drawer-body {
@@ -4191,10 +4265,10 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 12px 14px 18px;
+    padding: 16px 16px 24px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
   }
 
   .kumi-wf-drawer-body > * {
@@ -4205,24 +4279,28 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 12px;
-    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 78%, transparent);
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
   }
 
   .kumi-wf-output-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 2px;
   }
 
   .kumi-wf-output-item {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 7px 10px;
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 78%, transparent);
+    padding: 6px 8px;
+    margin-inline: -8px;
     border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 62%, var(--kumi-surface));
+    transition: background-color 90ms ease;
+  }
+
+  .kumi-wf-output-item:hover {
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 80%, transparent);
   }
 
   .kumi-wf-output-head {
@@ -4233,27 +4311,25 @@
 
   .kumi-wf-output-name {
     font-family: var(--kumi-font-mono);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--kumi-fg);
   }
 
   .kumi-wf-output-type {
-    padding: 1px 5px;
+    padding: 0.5px 5px;
     border-radius: max(0px, calc(var(--kumi-radius-sm) - 1px));
-    background-color: var(--kumi-surface);
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
+    background-color: var(--kumi-surface-subtle);
     font-family: var(--kumi-font-mono);
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 500;
-    text-transform: uppercase;
     color: var(--kumi-fg-muted);
   }
 
   .kumi-wf-output-desc {
     margin: 0;
-    font-size: 11px;
-    line-height: 1.35;
+    font-size: 11.5px;
+    line-height: 1.4;
     color: var(--kumi-fg-muted);
   }
 
@@ -4261,12 +4337,12 @@
   .kumi-wf-section {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
   }
 
   .kumi-wf-section + .kumi-wf-section {
-    padding-top: 12px;
-    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 62%, transparent);
   }
 
   .kumi-wf-section-header {
@@ -4857,17 +4933,19 @@
   .kumi-wf-prompt-card {
     display: flex;
     flex-direction: column;
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
-    border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-surface);
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 90%, transparent);
+    border-radius: calc(var(--kumi-radius-md) + 2px);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 58%, var(--kumi-surface));
     overflow: hidden;
     transition:
       border-color 120ms ease,
+      background-color 120ms ease,
       box-shadow 120ms ease;
   }
 
   .kumi-wf-prompt-card:focus-within {
     border-color: color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+    background-color: var(--kumi-surface);
     box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 12%, transparent);
   }
 
@@ -4875,9 +4953,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 8px;
-    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 65%, var(--kumi-surface));
+    padding: 6px 9px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 62%, transparent);
+    background-color: transparent;
   }
 
   .kumi-wf-prompt-role-select {
@@ -5114,17 +5192,21 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
+    width: 38px;
     flex-shrink: 0;
   }
 
   .kumi-wf-cond-rail::before {
     content: '';
     position: absolute;
-    inset-block: 14px;
+    inset-block: 16px;
     inset-inline-start: 50%;
-    width: 1px;
-    background-color: color-mix(in srgb, var(--kumi-ring) 38%, var(--kumi-border));
+    inset-inline-end: 0;
+    border-inline-start: 1.5px solid color-mix(in srgb, var(--kumi-ring) 38%, var(--kumi-border));
+    border-top: 1.5px solid color-mix(in srgb, var(--kumi-ring) 38%, var(--kumi-border));
+    border-bottom: 1.5px solid color-mix(in srgb, var(--kumi-ring) 38%, var(--kumi-border));
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
   }
 
   .kumi-wf-cond-logic-pill {
@@ -6537,16 +6619,22 @@
     min-height: 22px;
   }
 
-  [data-kumi-density='compact'] .kumi-wf-drawer-header,
-  .kumi-wf-drawer[data-kumi-density='compact'] .kumi-wf-drawer-header {
-    padding: 8px 10px 7px;
+  [data-kumi-density='compact'] .kumi-wf-drawer-header-top,
+  .kumi-wf-drawer[data-kumi-density='compact'] .kumi-wf-drawer-header-top {
+    padding: 9px 12px 7px;
     gap: 4px;
+  }
+
+  [data-kumi-density='compact'] .kumi-wf-drawer-tabs,
+  .kumi-wf-drawer[data-kumi-density='compact'] .kumi-wf-drawer-tabs {
+    padding-inline: 12px;
+    gap: 14px;
   }
 
   [data-kumi-density='compact'] .kumi-wf-drawer-body,
   .kumi-wf-drawer[data-kumi-density='compact'] .kumi-wf-drawer-body {
-    padding: 8px 10px 12px;
-    gap: 8px;
+    padding: 10px 12px 16px;
+    gap: 10px;
   }
 
   [data-kumi-density='compact'] .kumi-wf-drawer-icon,
@@ -6559,8 +6647,8 @@
 
   [data-kumi-density='compact'] .kumi-wf-drawer-tab,
   .kumi-wf-drawer[data-kumi-density='compact'] .kumi-wf-drawer-tab {
-    height: 24px;
-    font-size: 11px;
+    height: 28px;
+    font-size: 11.5px;
   }
 
   [data-kumi-density='compact'] .kumi-wf-section-body,

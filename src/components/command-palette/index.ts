@@ -5,8 +5,11 @@ export { DEFAULT_COMMAND_PALETTE_LABELS } from './types.js'
 export type { FuzzyMatchResult, MatchRange } from './fuzzy.js'
 export type {
   CommandItem,
+  CommandPaletteInputPosition,
   CommandPaletteLabels,
   CommandPaletteMode,
+  CommandPalettePlacement,
   CommandPaletteProps,
+  CommandPaletteScope,
   CommandPaletteSlot
 } from './types.js'

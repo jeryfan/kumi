@@ -1,5 +1,5 @@
 // Raycast / Linear-caliber multi-page fuzzy CommandPalette supporting modal and inline modes (zero optional peers).
-import { ArrowLeft, ChevronRight, CornerDownLeft, Search, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CornerDownLeft, Loader2, Search, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -39,12 +39,18 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
   const {
     items,
     mode = 'modal',
+    placement = 'top',
+    inputPosition = 'top',
     open: controlledOpen,
     defaultOpen = false,
     onOpenChange,
     query: controlledQuery,
     defaultQuery = '',
     onQueryChange,
+    scopes,
+    activeScope: controlledScope,
+    defaultActiveScope,
+    onActiveScopeChange,
     recentIds = EMPTY_STRINGS,
     maxRecent = 4,
     loading = false,
@@ -54,6 +60,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     onSelectError,
     renderPreview,
     footer = true,
+    footerEnd,
     emptyState,
     labels: customLabels,
     unstyled = false,
@@ -100,6 +107,22 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     [controlledQuery, onQueryChange]
   )
 
+  // Controlled / uncontrolled bottom scope filter menu state
+  const hasScopes = Boolean(scopes && scopes.length > 0)
+  const initialScopeId =
+    defaultActiveScope ?? scopes?.find((s) => !s.disabled)?.id ?? scopes?.[0]?.id
+  const [uncontrolledScope, setUncontrolledScope] = useState<string | undefined>(initialScopeId)
+  const resolvedActiveScope = useMemo(() => {
+    if (!scopes || scopes.length === 0) return undefined
+    const candidate = controlledScope ?? uncontrolledScope
+    if (candidate !== undefined && scopes.some((s) => s.id === candidate)) {
+      return candidate
+    }
+    return scopes.find((s) => !s.disabled)?.id ?? scopes[0]?.id
+  }, [scopes, controlledScope, uncontrolledScope])
+
+  const scopeTabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
   // Multi-level nested command page stack (resolved dynamically from live props.items)
   const [pageIds, setPageIds] = useState<readonly string[]>(EMPTY_STRINGS)
   const { trail, activeItems, activePage } = useMemo(
@@ -119,6 +142,37 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
   const lastPointerPosRef = useRef<{ readonly x: number; readonly y: number } | null>(null)
   const scrollOnActiveChangeRef = useRef(false)
   const isComposingRef = useRef(false)
+
+  const selectScope = useCallback(
+    (scopeId: string, refocusInput = false) => {
+      if (!scopes) return
+      const target = scopes.find((s) => s.id === scopeId)
+      if (!target || target.disabled) return
+      if (controlledScope === undefined) setUncontrolledScope(scopeId)
+      onActiveScopeChange?.(scopeId)
+      setActiveItemId(null)
+      if (listRef.current) listRef.current.scrollTop = 0
+      if (refocusInput) {
+        inputRef.current?.focus({ preventScroll: true })
+      }
+    },
+    [scopes, controlledScope, onActiveScopeChange]
+  )
+
+  const cycleScope = useCallback(
+    (step: 1 | -1) => {
+      if (!scopes || scopes.length < 2) return
+      const enabled = scopes.filter((s) => !s.disabled)
+      if (enabled.length < 2) return
+      const curIdx = enabled.findIndex((s) => s.id === resolvedActiveScope)
+      const nextIdx = ((curIdx < 0 ? 0 : curIdx) + step + enabled.length) % enabled.length
+      const nextScope = enabled[nextIdx]
+      if (nextScope) {
+        selectScope(nextScope.id, true)
+      }
+    },
+    [scopes, resolvedActiveScope, selectScope]
+  )
 
   const getOptionRef = useCallback((index: number) => {
     let cb = optionRefCallbacksRef.current.get(index)
@@ -141,12 +195,13 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       lastPointerPosRef.current = null
       isComposingRef.current = false
       if (controlledQuery === undefined) setUncontrolledQuery(defaultQuery)
+      if (controlledScope === undefined) setUncontrolledScope(initialScopeId)
     } else if (mode === 'modal' && !prevOpenRef.current && isOpen) {
       lastPointerPosRef.current = null
       isComposingRef.current = false
     }
     prevOpenRef.current = isOpen
-  }, [mode, isOpen, controlledQuery, defaultQuery])
+  }, [mode, isOpen, controlledQuery, defaultQuery, controlledScope, initialScopeId])
 
   // Clear composing flag cleanly on unmount.
   useEffect(
@@ -156,17 +211,28 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     []
   )
 
+  // Filter root items by active bottom scope when client-side filtering is enabled and items declare scopes.
+  const scopedItems = useMemo(() => {
+    if (!filter || !hasScopes || !resolvedActiveScope || trail.length > 0) {
+      return activeItems
+    }
+    if (resolvedActiveScope === 'all') return activeItems
+    const hasScopedItems = activeItems.some((item) => item.scope !== undefined)
+    if (!hasScopedItems) return activeItems
+    return activeItems.filter((item) => item.scope === resolvedActiveScope)
+  }, [filter, hasScopes, resolvedActiveScope, trail.length, activeItems])
+
   // Rank & group visible commands
   const rankedGroups = useMemo(
     () =>
-      rankCommandItems(activeItems, query, {
+      rankCommandItems(scopedItems, query, {
         filter,
         recentIds,
         maxRecent,
         recentGroupLabel: labels.recentGroup,
         isRootPage: trail.length === 0
       }),
-    [activeItems, query, filter, recentIds, maxRecent, labels.recentGroup, trail.length]
+    [scopedItems, query, filter, recentIds, maxRecent, labels.recentGroup, trail.length]
   )
 
   const flatEntries = useMemo<readonly RankedCommandEntry[]>(() => {
@@ -206,11 +272,11 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       ? buildOptionDomId(instanceId, pageKey, activeEntry.item.id, activeIndex)
       : undefined
 
-  // Reset list scroll position to top whenever switching pages or changing query so top group heading stays visible.
+  // Reset list scroll position to top whenever switching pages, scopes, or changing query so top group heading stays visible.
   useIsomorphicLayoutEffect(() => {
     const listEl = listRef.current
     if (listEl) listEl.scrollTop = 0
-  }, [pageKey, query])
+  }, [pageKey, query, resolvedActiveScope])
 
   // Scroll keyboard-highlighted option into view smoothly (never triggered by pointer hover; index 0 pins top heading).
   useIsomorphicLayoutEffect(() => {
@@ -391,7 +457,109 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
   const showEscFooterHint =
     trail.length > 0 || mode === 'modal' || (mode === 'inline' && query.length > 0)
 
+  const handleScopeBarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (!scopes || scopes.length === 0) return
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    ) {
+      return
+    }
+    const isRtl =
+      stampedDir === 'rtl' ||
+      (typeof getComputedStyle === 'function' &&
+        getComputedStyle(event.currentTarget).direction === 'rtl')
+
+    const enabledIndices: number[] = []
+    scopes.forEach((s, idx) => {
+      if (!s.disabled) enabledIndices.push(idx)
+    })
+    if (enabledIndices.length === 0) return
+
+    const currentScopeIdx = scopes.findIndex((s) => s.id === resolvedActiveScope)
+    const currentPos = Math.max(0, enabledIndices.indexOf(currentScopeIdx))
+
+    let nextPos: number | null = null
+    if (event.key === 'Home') {
+      nextPos = 0
+    } else if (event.key === 'End') {
+      nextPos = enabledIndices.length - 1
+    } else if (event.key === 'ArrowRight') {
+      nextPos = (currentPos + (isRtl ? -1 : 1) + enabledIndices.length) % enabledIndices.length
+    } else if (event.key === 'ArrowLeft') {
+      nextPos = (currentPos + (isRtl ? 1 : -1) + enabledIndices.length) % enabledIndices.length
+    }
+    if (nextPos === null) return
+
+    const targetIndex = enabledIndices[nextPos]
+    const targetScope = targetIndex !== undefined ? scopes[targetIndex] : undefined
+    if (!targetScope || targetIndex === undefined) return
+    event.preventDefault()
+    selectScope(targetScope.id, false)
+    scopeTabRefs.current[targetIndex]?.focus()
+  }
+
   let runningOptionIndex = 0
+
+  const headerElement = (
+    <div
+      data-slot="header"
+      className={cx(!unstyled && 'kumi-cmd-header', classNames?.header) || undefined}
+    >
+      <Search
+        size={15}
+        aria-hidden="true"
+        className={cx(!unstyled && 'kumi-cmd-search-icon') || undefined}
+      />
+      <input
+        ref={inputRef}
+        type="text"
+        role="combobox"
+        aria-expanded={hasResults}
+        aria-autocomplete="list"
+        aria-controls={hasResults ? listboxId : undefined}
+        aria-activedescendant={activeOptionId}
+        aria-label={labels.searchLabel}
+        aria-busy={loading || undefined}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        value={query}
+        placeholder={placeholderText}
+        data-slot="input"
+        className={cx(!unstyled && 'kumi-cmd-input', classNames?.input) || undefined}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setActiveItemId(null)
+        }}
+        onCompositionStart={() => {
+          isComposingRef.current = true
+        }}
+        onCompositionEnd={() => {
+          isComposingRef.current = false
+        }}
+        onKeyDown={handleInputKeyDown}
+      />
+      {query.length > 0 ? (
+        <button
+          type="button"
+          aria-label={labels.clearSearch}
+          data-slot="clear-button"
+          className={cx(!unstyled && 'kumi-cmd-clear', classNames?.clearButton) || undefined}
+          onClick={() => {
+            setQuery('')
+            setActiveItemId(null)
+            inputRef.current?.focus()
+          }}
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  )
 
   const surfaceContent = (
     <div
@@ -410,6 +578,8 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       data-kumi-density={providerDensity}
       data-slot="root"
       data-mode={mode}
+      data-placement={placement}
+      data-input-position={inputPosition}
       data-has-preview={hasPreviewPane ? '' : undefined}
       style={style}
       className={cx(!unstyled && 'kumi-cmd', classNames?.root, className) || undefined}
@@ -417,6 +587,11 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
         rest.onKeyDown?.(event)
         if (event.defaultPrevented) return
         if (event.nativeEvent.isComposing || isComposingRef.current || event.keyCode === 229) {
+          return
+        }
+        if (event.key === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey && hasScopes) {
+          event.preventDefault()
+          cycleScope(event.shiftKey ? -1 : 1)
           return
         }
         if (event.key === 'Escape' && trail.length > 0) {
@@ -492,61 +667,8 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
         </nav>
       ) : null}
 
-      {/* Search Combobox Header */}
-      <div
-        data-slot="header"
-        className={cx(!unstyled && 'kumi-cmd-header', classNames?.header) || undefined}
-      >
-        <Search
-          size={15}
-          aria-hidden="true"
-          className={cx(!unstyled && 'kumi-cmd-search-icon') || undefined}
-        />
-        <input
-          ref={inputRef}
-          type="text"
-          role="combobox"
-          aria-expanded={hasResults}
-          aria-autocomplete="list"
-          aria-controls={hasResults ? listboxId : undefined}
-          aria-activedescendant={activeOptionId}
-          aria-label={labels.searchLabel}
-          aria-busy={loading || undefined}
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          value={query}
-          placeholder={placeholderText}
-          data-slot="input"
-          className={cx(!unstyled && 'kumi-cmd-input', classNames?.input) || undefined}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setActiveItemId(null)
-          }}
-          onCompositionStart={() => {
-            isComposingRef.current = true
-          }}
-          onCompositionEnd={() => {
-            isComposingRef.current = false
-          }}
-          onKeyDown={handleInputKeyDown}
-        />
-        {query.length > 0 ? (
-          <button
-            type="button"
-            aria-label={labels.clearSearch}
-            data-slot="clear-button"
-            className={cx(!unstyled && 'kumi-cmd-clear', classNames?.clearButton) || undefined}
-            onClick={() => {
-              setQuery('')
-              setActiveItemId(null)
-              inputRef.current?.focus()
-            }}
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
+      {/* Search Combobox Header (Top position) */}
+      {inputPosition === 'top' ? headerElement : null}
 
       {/* Results List (+ Optional Split Preview Pane) */}
       <div
@@ -559,14 +681,16 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
               <div
                 role="status"
                 aria-live="polite"
+                aria-label={labels.loadingLabel}
                 data-slot="empty-state"
+                data-loading=""
                 className={cx(!unstyled && 'kumi-cmd-empty', classNames?.emptyState) || undefined}
               >
-                <div className={cx(!unstyled && 'kumi-cmd-empty-inner') || undefined}>
-                  <p className={cx(!unstyled && 'kumi-cmd-empty-desc') || undefined}>
-                    {labels.loadingLabel}
-                  </p>
-                </div>
+                <Loader2
+                  size={18}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-cmd-spinner') || undefined}
+                />
               </div>
             ) : (
               <div
@@ -780,40 +904,136 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
         ) : null}
       </div>
 
-      {/* Minimal Keyboard Hints Footer */}
+      {/* Search Combobox Header (Bottom position for bottom-docked command trays) */}
+      {inputPosition === 'bottom' ? headerElement : null}
+
+      {/* Bottom Scope Menu Bar or Minimal Keyboard Hints Footer */}
       {footer !== false ? (
         <div
           data-slot="footer"
           className={cx(!unstyled && 'kumi-cmd-footer', classNames?.footer) || undefined}
         >
           {footer === true ? (
-            <>
-              <div className={cx(!unstyled && 'kumi-cmd-hints') || undefined}>
-                <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
-                  <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>↑</kbd>
-                  <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>↓</kbd>
-                  <span>{labels.navigateHint}</span>
-                </span>
-                <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
-                  <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>
-                    <CornerDownLeft size={10} aria-hidden="true" />
-                  </kbd>
-                  <span>{labels.selectHint}</span>
-                </span>
-              </div>
-              {showEscFooterHint ? (
-                <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
-                  <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>Esc</kbd>
-                  <span>
-                    {trail.length > 0
-                      ? labels.backHint
-                      : mode === 'inline'
-                        ? labels.clearSearch
-                        : labels.closeHint}
+            hasScopes && scopes ? (
+              <>
+                <div
+                  role="radiogroup"
+                  aria-label={labels.scopeBarLabel}
+                  data-slot="scope-bar"
+                  className={
+                    cx(!unstyled && 'kumi-cmd-scope-bar', classNames?.scopeBar) || undefined
+                  }
+                  onKeyDown={handleScopeBarKeyDown}
+                >
+                  {scopes.map((scope, idx) => {
+                    const isActive = scope.id === resolvedActiveScope
+                    return (
+                      <button
+                        key={scope.id}
+                        ref={(el) => {
+                          scopeTabRefs.current[idx] = el
+                        }}
+                        type="button"
+                        role="radio"
+                        disabled={scope.disabled}
+                        aria-checked={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        data-slot="scope-tab"
+                        data-active={isActive ? '' : undefined}
+                        className={
+                          cx(!unstyled && 'kumi-cmd-scope-tab', classNames?.scopeTab) || undefined
+                        }
+                        onMouseDown={(event) => {
+                          if (event.button === 0) event.preventDefault()
+                        }}
+                        onClick={() => selectScope(scope.id, true)}
+                      >
+                        {scope.icon ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-cmd-scope-icon') || undefined}
+                          >
+                            {scope.icon}
+                          </span>
+                        ) : null}
+                        <span>{scope.label}</span>
+                        {scope.badge !== undefined ? (
+                          <span className={cx(!unstyled && 'kumi-cmd-scope-badge') || undefined}>
+                            {scope.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div
+                  data-slot="footer-end"
+                  className={
+                    cx(!unstyled && 'kumi-cmd-footer-end', classNames?.footerEnd) || undefined
+                  }
+                >
+                  {footerEnd ?? (
+                    <>
+                      <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
+                        <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>
+                          <CornerDownLeft size={10} aria-hidden="true" />
+                        </kbd>
+                        <span>{labels.selectHint}</span>
+                      </span>
+                      {showEscFooterHint ? (
+                        <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
+                          <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>Esc</kbd>
+                          <span>
+                            {trail.length > 0
+                              ? labels.backHint
+                              : mode === 'inline'
+                                ? labels.clearSearch
+                                : labels.closeHint}
+                          </span>
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={cx(!unstyled && 'kumi-cmd-hints') || undefined}>
+                  <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
+                    <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>↑</kbd>
+                    <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>↓</kbd>
+                    <span>{labels.navigateHint}</span>
                   </span>
-                </span>
-              ) : null}
-            </>
+                  <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
+                    <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>
+                      <CornerDownLeft size={10} aria-hidden="true" />
+                    </kbd>
+                    <span>{labels.selectHint}</span>
+                  </span>
+                </div>
+                {footerEnd ? (
+                  <div
+                    data-slot="footer-end"
+                    className={
+                      cx(!unstyled && 'kumi-cmd-footer-end', classNames?.footerEnd) || undefined
+                    }
+                  >
+                    {footerEnd}
+                  </div>
+                ) : showEscFooterHint ? (
+                  <span className={cx(!unstyled && 'kumi-cmd-hint') || undefined}>
+                    <kbd className={cx(!unstyled && 'kumi-cmd-kbd') || undefined}>Esc</kbd>
+                    <span>
+                      {trail.length > 0
+                        ? labels.backHint
+                        : mode === 'inline'
+                          ? labels.clearSearch
+                          : labels.closeHint}
+                    </span>
+                  </span>
+                ) : null}
+              </>
+            )
           ) : (
             footer
           )}
@@ -853,10 +1073,18 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       initialFocus={inputRef}
       unstyled={unstyled}
       backdropClassName={cx(!unstyled && 'kumi-cmd-backdrop', classNames?.backdrop) || undefined}
-      viewportClassName={cx(!unstyled && 'kumi-cmd-viewport', classNames?.viewport) || undefined}
+      viewportClassName={
+        cx(
+          !unstyled && 'kumi-cmd-viewport',
+          !unstyled && placement === 'center' && 'kumi-cmd-viewport-center',
+          !unstyled && placement === 'bottom' && 'kumi-cmd-viewport-bottom',
+          classNames?.viewport
+        ) || undefined
+      }
       popupClassName={
         cx(
           !unstyled && 'kumi-cmd-popup',
+          !unstyled && placement === 'bottom' && 'kumi-cmd-popup-bottom',
           !unstyled && hasPreviewPane && 'kumi-cmd-popup-wide',
           classNames?.popup
         ) || undefined

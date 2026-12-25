@@ -28,6 +28,7 @@
     --_kumi-grid-pin-shadow-end:
       -6px 0 12px -6px var(--_kumi-grid-pin-shadow-color), -1px 0 0 0 var(--kumi-border);
 
+    position: relative;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -214,14 +215,28 @@
   }
 
   .kumi-grid-selection-bar {
+    position: absolute;
+    inset-inline: 12px;
+    bottom: 12px;
+    z-index: 6;
     display: flex;
     align-items: center;
     gap: 8px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
     min-height: 34px;
+    margin-inline: auto;
     padding: 4px 12px;
-    border-bottom: 1px solid color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border));
-    background-color: color-mix(in srgb, var(--kumi-ring) 9%, var(--kumi-surface));
-    flex-shrink: 0;
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 30%, var(--kumi-border-strong));
+    border-radius: var(--kumi-radius-lg);
+    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: var(--kumi-shadow-md);
+  }
+
+  .kumi-grid-selection-bar[data-has-footer] {
+    bottom: 40px;
   }
 
   .kumi-grid-selection-count {
@@ -229,6 +244,7 @@
     font-weight: 600;
     color: var(--kumi-fg);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .kumi-grid-text-btn {
@@ -242,6 +258,7 @@
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .kumi-grid-text-btn:hover {
@@ -258,7 +275,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-inline-start: auto;
+    padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--kumi-border);
   }
 
   /* Opaque Columns Visibility Popover */
@@ -358,7 +376,13 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
+    scroll-padding-top: 36px;
+    scroll-padding-inline-start: 40px;
     background-color: var(--_kumi-grid-row-bg);
+  }
+
+  .kumi-grid[data-kumi-density='compact'] .kumi-grid-scroll {
+    scroll-padding-top: 32px;
   }
 
   .kumi-grid-table {

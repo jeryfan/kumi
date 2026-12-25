@@ -1043,6 +1043,52 @@ describe('DataGrid component', () => {
     expect(screen.queryByText('Expanded auth-api')).toBeNull()
     expect(screen.getByRole('grid').getAttribute('aria-rowcount')).toBe('4')
   })
+
+  it('keeps scroll container position and scroll offsets invariant when toggling row selection (zero layout jump)', () => {
+    const { container } = render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        selectionMode="multiple"
+        style={{ height: 240 }}
+        renderSelectionActions={(rows) => <button type="button">Export ({rows.length})</button>}
+      />
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    const scrollEl = container.querySelector<HTMLElement>('[data-slot="scroll-container"]')
+    expect(root).not.toBeNull()
+    expect(scrollEl).not.toBeNull()
+    if (!root || !scrollEl) return
+
+    const indexBefore = Array.from(root.children).indexOf(scrollEl)
+    scrollEl.scrollTop = 72
+    scrollEl.scrollLeft = 40
+    fireEvent.scroll(scrollEl)
+
+    const row2Cb = screen.getByRole('checkbox', { name: 'Select row 2' })
+    const mousedownAllowed = fireEvent.mouseDown(row2Cb, { button: 0 })
+    expect(mousedownAllowed).toBe(false)
+
+    fireEvent.click(row2Cb)
+
+    const selectionBar = container.querySelector('[data-slot="selection-bar"]')
+    expect(selectionBar).not.toBeNull()
+    expect(selectionBar?.hasAttribute('data-floating')).toBe(true)
+    // Selection bar mounts AFTER the scroll viewport as a floating overlay, never shifting scrollEl down
+    const indexAfter = Array.from(root.children).indexOf(scrollEl)
+    expect(indexAfter).toBe(indexBefore)
+    expect(scrollEl.scrollTop).toBe(72)
+    expect(scrollEl.scrollLeft).toBe(40)
+
+    // Clearing selection also keeps scrollEl position and offsets untouched
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(container.querySelector('[data-slot="selection-bar"]')).toBeNull()
+    expect(Array.from(root.children).indexOf(scrollEl)).toBe(indexBefore)
+    expect(scrollEl.scrollTop).toBe(72)
+    expect(scrollEl.scrollLeft).toBe(40)
+  })
 })
 
 function getGridCell(rowIndex: number, colIndex: number): HTMLElement {

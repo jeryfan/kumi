@@ -583,7 +583,7 @@ describe('CommandPalette component', () => {
     expect(container.querySelector('[data-slot="footer"]')).toBeNull()
   })
 
-  it('shows loadingLabel instead of flashing emptyTitle/clearSearch while loading with zero items', () => {
+  it('shows spinner-only accessible loading status instead of flashing emptyTitle/clearSearch while loading with zero items', () => {
     const { container } = render(
       <CommandPalette
         mode="inline"
@@ -599,8 +599,102 @@ describe('CommandPalette component', () => {
       />
     )
 
-    expect(screen.getByText('Searching workspace…')).toBeTruthy()
+    const status = screen.getByRole('status', { name: 'Searching workspace…' })
+    expect(status.textContent).toBe('')
+    expect(status.querySelector('.kumi-cmd-spinner')).not.toBeNull()
+    expect(screen.queryByText('Searching workspace…')).toBeNull()
     expect(screen.queryByText('No matching results')).toBeNull()
     expect(container.querySelector('.kumi-cmd-empty-btn')).toBeNull()
+  })
+
+  it('supports Codex-style bottom scope menu bar filtering, Ctrl+Tab cycling without hijacking Tab, RTL arrows, and footerEnd', () => {
+    const onScopeChange = vi.fn()
+    const scopedItems: readonly CommandItem[] = [
+      { id: 'c1', label: 'Toggle Theme', scope: 'commands', group: 'Commands' },
+      { id: 'f1', label: 'tokens.css', scope: 'files', group: 'Files' },
+      { id: 's1', label: 'Compact Density', scope: 'settings', group: 'Settings' }
+    ]
+
+    const { container } = render(
+      <CommandPalette
+        mode="inline"
+        items={scopedItems}
+        scopes={[
+          { id: 'all', label: 'All', badge: 3 },
+          { id: 'commands', label: 'Commands', badge: 1 },
+          { id: 'files', label: 'Files', badge: 1 },
+          { id: 'settings', label: 'Settings', badge: 1 }
+        ]}
+        onActiveScopeChange={onScopeChange}
+        footerEnd={<span data-testid="custom-footer-end">Regex: Off</span>}
+      />
+    )
+
+    const scopeBar = screen.getByRole('radiogroup', { name: 'Search scopes' })
+    expect(scopeBar).toBeTruthy()
+    expect(screen.getByTestId('custom-footer-end').textContent).toBe('Regex: Off')
+
+    // All scope shows all 3 items initially
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+
+    // Clicking Files filters to files scope and triggers callback
+    const filesTab = screen.getByRole('radio', { name: /Files/ })
+    fireEvent.click(filesTab)
+    expect(onScopeChange).toHaveBeenLastCalledWith('files')
+    expect(filesTab.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByText('tokens.css')).toBeTruthy()
+
+    // Ctrl+Tab cycles to Settings; Ctrl+Shift+Tab cycles back to Files; plain Tab is NEVER intercepted
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root).not.toBeNull()
+    if (root) {
+      fireEvent.keyDown(root, { key: 'Tab', ctrlKey: true })
+      expect(onScopeChange).toHaveBeenLastCalledWith('settings')
+      expect(screen.getByText('Compact Density')).toBeTruthy()
+
+      fireEvent.keyDown(root, { key: 'Tab', ctrlKey: true, shiftKey: true })
+      expect(onScopeChange).toHaveBeenLastCalledWith('files')
+
+      const plainTabAllowed = fireEvent.keyDown(root, { key: 'Tab' })
+      expect(plainTabAllowed).toBe(true)
+    }
+
+    // ArrowRight & Home/End work inside the scope radiogroup
+    fireEvent.keyDown(scopeBar, { key: 'Home' })
+    expect(onScopeChange).toHaveBeenLastCalledWith('all')
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+
+    fireEvent.keyDown(scopeBar, { key: 'End' })
+    expect(onScopeChange).toHaveBeenLastCalledWith('settings')
+  })
+
+  it('supports bottom placement modal sheet and bottom inputPosition ordering', () => {
+    const { container } = render(
+      <CommandPalette mode="inline" inputPosition="bottom" items={createSampleItems(() => {})} />
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    const body = container.querySelector('[data-slot="body"]')
+    const header = container.querySelector('[data-slot="header"]')
+    expect(root?.getAttribute('data-input-position')).toBe('bottom')
+    expect(root && body && header).toBeTruthy()
+    if (root && body && header) {
+      const children = Array.from(root.children)
+      expect(children.indexOf(body)).toBeLessThan(children.indexOf(header))
+    }
+
+    render(
+      <CommandPalette
+        mode="modal"
+        placement="bottom"
+        inputPosition="bottom"
+        defaultOpen
+        items={createSampleItems(() => {})}
+      />
+    )
+
+    expect(document.querySelector('.kumi-cmd-viewport-bottom')).not.toBeNull()
+    expect(document.querySelector('.kumi-cmd-popup-bottom')).not.toBeNull()
   })
 })
