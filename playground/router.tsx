@@ -12,7 +12,7 @@ import {
   useParams
 } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DEFAULT_COMPONENT_ID, type ComponentDemoId } from './catalog.js'
+import type { ComponentDemoId } from './catalog.js'
 import { PlaygroundShell } from './PlaygroundShell.js'
 import {
   DEFAULT_STUDIO_SETTINGS,
@@ -94,9 +94,12 @@ function PlaygroundRootShell({ children }: { readonly children: ReactNode }): Re
   )
 }
 
-function ComponentRoutePage(): ReactNode {
-  const { componentId } = useParams({ from: '/c/$componentId' })
+function HomeRoutePage(): ReactNode {
   const navigate = useNavigate()
+
+  const handleGoHome = useCallback(() => {
+    void navigate({ to: '/' })
+  }, [navigate])
 
   const handleSelect = useCallback(
     (nextId: ComponentDemoId) => {
@@ -105,7 +108,31 @@ function ComponentRoutePage(): ReactNode {
     [navigate]
   )
 
-  return <PlaygroundShell componentId={componentId} onSelectComponent={handleSelect} />
+  return <PlaygroundShell onGoHome={handleGoHome} onSelectComponent={handleSelect} />
+}
+
+function ComponentRoutePage(): ReactNode {
+  const { componentId } = useParams({ from: '/c/$componentId' })
+  const navigate = useNavigate()
+
+  const handleGoHome = useCallback(() => {
+    void navigate({ to: '/' })
+  }, [navigate])
+
+  const handleSelect = useCallback(
+    (nextId: ComponentDemoId) => {
+      void navigate({ to: '/c/$componentId', params: { componentId: nextId } })
+    },
+    [navigate]
+  )
+
+  return (
+    <PlaygroundShell
+      componentId={componentId}
+      onGoHome={handleGoHome}
+      onSelectComponent={handleSelect}
+    />
+  )
 }
 
 const rootRoute = createRootRoute({
@@ -119,9 +146,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => (
-    <Navigate to="/c/$componentId" params={{ componentId: DEFAULT_COMPONENT_ID }} replace />
-  )
+  component: HomeRoutePage
 })
 
 const componentRoute = createRoute({
@@ -133,9 +158,7 @@ const componentRoute = createRoute({
 const fallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
-  component: () => (
-    <Navigate to="/c/$componentId" params={{ componentId: DEFAULT_COMPONENT_ID }} replace />
-  )
+  component: () => <Navigate to="/" replace />
 })
 
 const routeTree = rootRoute.addChildren([indexRoute, componentRoute, fallbackRoute])

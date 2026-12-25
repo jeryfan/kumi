@@ -1,0 +1,487 @@
+// Flagship documentation landing page for @jeryfan/kumi dogfooding TabGroup, CodeEditor, Content, and DataGrid (playground-only).
+import { CodeEditor } from '@jeryfan/kumi/code-editor'
+import { Content } from '@jeryfan/kumi/content'
+import { DataGrid, type DataGridColumn } from '@jeryfan/kumi/data-grid'
+import { TabGroup } from '@jeryfan/kumi/tab-group'
+import { KUMI_THEME_PRESETS, type KumiThemePresetId } from '@jeryfan/kumi/themes'
+import {
+  ArrowRight,
+  Blocks,
+  Bot,
+  Check,
+  Code2,
+  Copy,
+  Eye,
+  Layers,
+  Moon,
+  Search,
+  Sparkles,
+  Sun,
+  Terminal
+} from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import {
+  COMPONENT_CATALOG,
+  DOMAIN_GROUPS,
+  type ComponentCatalogItem,
+  type ComponentDemoId,
+  type ComponentDomainId
+} from './catalog.js'
+import { COMPONENT_DOCS_META } from './docsMeta.js'
+import { useStudioSettings } from './studioSettings.js'
+
+interface ExportMatrixRow {
+  readonly id: ComponentDemoId
+  readonly title: string
+  readonly domain: ComponentDomainId
+  readonly subpath: string
+  readonly peers: string
+  readonly summary: string
+}
+
+const INSTALL_SNIPPETS: Readonly<Record<'pnpm' | 'npm' | 'yarn', string>> = {
+  pnpm: 'pnpm add @jeryfan/kumi',
+  npm: 'npm install @jeryfan/kumi',
+  yarn: 'yarn add @jeryfan/kumi'
+}
+
+const QUICKSTART_CODE = `import '@jeryfan/kumi/styles.css'
+import { KumiProvider } from '@jeryfan/kumi'
+import { getThemePresetVariables } from '@jeryfan/kumi/themes'
+import { CommandPalette } from '@jeryfan/kumi/command-palette'
+
+export function App() {
+  const vars = getThemePresetVariables('warm-paper', 'light')
+  return (
+    <KumiProvider style={vars}>
+      <CommandPalette items={items} scopes={scopes} />
+    </KumiProvider>
+  )
+}`
+
+const PRESET_LABEL_ZH: Readonly<Record<KumiThemePresetId, string>> = {
+  neutral: '中性默认',
+  'warm-paper': '暖纸白',
+  celadon: '天青',
+  matcha: '抹茶',
+  lavender: '丁香',
+  amber: '暖杏',
+  champagne: '香槟',
+  glacier: '冰川',
+  pearl: '珠灰'
+}
+
+function DomainBadgeIcon({ domain }: { readonly domain: ComponentDomainId }): ReactNode {
+  switch (domain) {
+    case 'shell':
+      return <Blocks size={14} aria-hidden="true" />
+    case 'viewers':
+      return <Eye size={14} aria-hidden="true" />
+    case 'editors':
+      return <Code2 size={14} aria-hidden="true" />
+    case 'ai':
+      return <Bot size={14} aria-hidden="true" />
+  }
+}
+
+export interface DocsHomePageProps {
+  readonly onSelectComponent: (id: ComponentDemoId) => void
+  readonly onOpenCommandPalette: () => void
+}
+
+export function DocsHomePage({
+  onSelectComponent,
+  onOpenCommandPalette
+}: DocsHomePageProps): ReactNode {
+  const { settings, resolvedTheme, updateSettings } = useStudioSettings()
+  const isZh = settings.language === 'zh-CN'
+  const [pkgTab, setPkgTab] = useState<'pnpm' | 'npm' | 'yarn'>('pnpm')
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+
+  const copyText = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedKey(key)
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev))
+      }, 1400)
+    })
+  }
+
+  const matrixRows = useMemo<readonly ExportMatrixRow[]>(
+    () =>
+      COMPONENT_CATALOG.map((item) => {
+        const meta = COMPONENT_DOCS_META[item.id]
+        return {
+          id: item.id,
+          title: isZh ? `${item.title} · ${item.titleZh}` : item.title,
+          domain: item.domain,
+          subpath: item.subpath,
+          peers: isZh ? meta.peerBadgeZh : meta.peerBadgeEn,
+          summary: isZh ? item.summaryZh : item.summaryEn
+        }
+      }),
+    [isZh]
+  )
+
+  const matrixColumns = useMemo<readonly DataGridColumn<ExportMatrixRow>[]>(
+    () => [
+      {
+        id: 'title',
+        header: isZh ? '组件' : 'Component',
+        accessorKey: 'title',
+        width: 210,
+        pinned: 'left',
+        sortable: true,
+        cell: ({ row }) => (
+          <button
+            type="button"
+            onClick={() => onSelectComponent(row.id)}
+            className="truncate text-start text-xs font-semibold text-kumi-fg hover:text-kumi-ring hover:underline"
+          >
+            {row.title}
+          </button>
+        )
+      },
+      {
+        id: 'domain',
+        header: isZh ? '领域' : 'Domain',
+        accessorKey: 'domain',
+        width: 105,
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10.5px] text-kumi-fg-muted uppercase">
+            {row.domain}
+          </span>
+        )
+      },
+      {
+        id: 'subpath',
+        header: isZh ? '子路径导出' : 'Subpath Export',
+        accessorKey: 'subpath',
+        width: 240,
+        sortable: true,
+        cell: ({ row }) => (
+          <code className="truncate font-mono text-[11.5px] text-kumi-ring">{row.subpath}</code>
+        )
+      },
+      {
+        id: 'peers',
+        header: isZh ? '依赖策略' : 'Peers',
+        accessorKey: 'peers',
+        width: 205,
+        sortable: true
+      },
+      {
+        id: 'summary',
+        header: isZh ? '核心能力' : 'Capabilities',
+        accessorKey: 'summary',
+        width: 340
+      }
+    ],
+    [isZh, onSelectComponent]
+  )
+
+  return (
+    <div className="h-full min-h-0 w-full overflow-y-auto bg-kumi-bg">
+      <div className="mx-auto max-w-6xl space-y-10 px-6 py-10 md:px-10">
+        {/* Editorial Hero */}
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-kumi-border bg-kumi-surface px-2.5 py-1 text-[11px] font-medium text-kumi-fg-muted">
+              <Sparkles size={12} className="text-kumi-ring" aria-hidden="true" />
+              <span>{isZh ? 'React 19 高阶组件库' : 'React 19 High-Order UI Kit'}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface px-2.5 py-1 font-mono text-[11px] text-kumi-fg-muted">
+              27 components · 4 domains · CSS @layer
+            </span>
+          </div>
+
+          <div className="max-w-3xl space-y-3">
+            <h1 className="text-3xl font-semibold tracking-tight text-kumi-fg sm:text-4xl">
+              {isZh
+                ? '为工作台、文件预览、编排画布与 AI Agent 而生的组件体系'
+                : 'Crafted React 19 components for workspaces, viewers, workflows & AI agents'}
+            </h1>
+            <p className="text-sm leading-relaxed text-kumi-fg-muted sm:text-[15px]">
+              {isZh
+                ? '@jeryfan/kumi 聚焦中大型桌面与 Web 应用中真正复杂的高阶交互面——零必选第三方 Peer、零 !important、完整无头插槽、开箱即用无需 Provider，并原生支持 Tailwind v4 与 9 套设计师调色板。'
+                : '@jeryfan/kumi focuses on the genuinely hard surfaces of modern web & desktop software — zero required peer dependencies, zero !important, unstyled headless slots, standalone rendering, and 9 built-in theme presets.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => onSelectComponent('canvas')}
+              className="inline-flex h-9 items-center gap-2 rounded-kumi-md bg-kumi-accent px-4 text-xs font-medium text-kumi-accent-fg shadow-xs transition-opacity hover:opacity-92"
+            >
+              <span>{isZh ? '体验工作流编排画布' : 'Explore WorkflowCanvas'}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectComponent('data-grid')}
+              className="inline-flex h-9 items-center gap-2 rounded-kumi-md border border-kumi-border-strong bg-kumi-surface px-4 text-xs font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+            >
+              <span>{isZh ? '浏览组件文档' : 'Browse Components'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="inline-flex h-9 items-center gap-2 rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle px-3.5 text-xs text-kumi-fg-muted transition-colors hover:border-kumi-border-strong hover:text-kumi-fg"
+            >
+              <Search size={13} aria-hidden="true" />
+              <span>{isZh ? '快速搜索组件' : 'Search components'}</span>
+              <kbd className="rounded border border-kumi-border bg-kumi-surface px-1.5 py-0.5 font-mono text-[10px]">
+                ⌘K
+              </kbd>
+            </button>
+          </div>
+        </section>
+
+        {/* Quick Install + Live Theme Studio Strip (dogfooding Content, TabGroup, CodeEditor) */}
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <Content
+            shadow="sm"
+            padding="none"
+            className="flex flex-col overflow-hidden lg:col-span-7"
+            header={
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-kumi-fg">
+                  <Terminal size={13} className="text-kumi-fg-muted" aria-hidden="true" />
+                  <span>{isZh ? '快速安装与上手' : 'Installation & Quick Start'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText('install', INSTALL_SNIPPETS[pkgTab])}
+                  className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                >
+                  {copiedKey === 'install' ? (
+                    <Check size={11} className="text-kumi-success" aria-hidden="true" />
+                  ) : (
+                    <Copy size={11} aria-hidden="true" />
+                  )}
+                  <span>
+                    {copiedKey === 'install'
+                      ? isZh
+                        ? '已复制'
+                        : 'Copied'
+                      : INSTALL_SNIPPETS[pkgTab]}
+                  </span>
+                </button>
+              </div>
+            }
+          >
+            <div className="flex h-full flex-col">
+              <TabGroup
+                variant="underline"
+                size="sm"
+                className="h-auto shrink-0"
+                classNames={{ viewport: 'flex-none' }}
+                activeId={pkgTab}
+                onActiveChange={(next) => {
+                  if (next === 'pnpm' || next === 'npm' || next === 'yarn') setPkgTab(next)
+                }}
+                items={[
+                  { id: 'pnpm', title: 'pnpm', closable: false },
+                  { id: 'npm', title: 'npm', closable: false },
+                  { id: 'yarn', title: 'yarn', closable: false }
+                ]}
+                renderContent={(tab) => {
+                  const cmd =
+                    tab.id === 'npm'
+                      ? INSTALL_SNIPPETS.npm
+                      : tab.id === 'yarn'
+                        ? INSTALL_SNIPPETS.yarn
+                        : INSTALL_SNIPPETS.pnpm
+                  return (
+                    <div className="flex items-center justify-between gap-3 border-b border-kumi-border/70 bg-kumi-surface-subtle/60 px-4 py-2.5 font-mono text-xs text-kumi-fg">
+                      <code>{cmd}</code>
+                    </div>
+                  )
+                }}
+              />
+              <div className="min-h-[252px] flex-1 overflow-hidden">
+                <CodeEditor
+                  value={QUICKSTART_CODE}
+                  language="typescript"
+                  readOnly
+                  toolbar={false}
+                  statusBar={false}
+                  className="h-full border-0"
+                />
+              </div>
+            </div>
+          </Content>
+
+          <Content
+            shadow="sm"
+            padding="md"
+            className="flex flex-col justify-between gap-4 lg:col-span-5"
+            header={
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-kumi-fg">
+                  <Layers size={13} className="text-kumi-fg-muted" aria-hidden="true" />
+                  <span>{isZh ? '实时调色板预设（9 套）' : 'Live Theme Presets (9)'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })
+                  }
+                  className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                >
+                  {resolvedTheme === 'dark' ? (
+                    <Sun size={11} aria-hidden="true" />
+                  ) : (
+                    <Moon size={11} aria-hidden="true" />
+                  )}
+                  <span>
+                    {resolvedTheme === 'dark' ? (isZh ? '浅色' : 'Light') : isZh ? '深色' : 'Dark'}
+                  </span>
+                </button>
+              </div>
+            }
+          >
+            <div className="space-y-3">
+              <p className="text-xs leading-relaxed text-kumi-fg-muted">
+                {isZh
+                  ? '纯 CSS 变量令牌体系（@layer theme.kumi），支持嵌套局部暗色作用域、紧凑密度与 RTL 镜像，点击即刻切换全站预览：'
+                  : 'Pure CSS variable tokens inside @layer theme.kumi with nested dark scopes, compact density, and RTL mirroring:'}
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.values(KUMI_THEME_PRESETS).map((preset) => {
+                  const active = settings.themePreset === preset.id
+                  const palette = resolvedTheme === 'dark' ? preset.dark : preset.light
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateSettings({ themePreset: preset.id })}
+                      className={`flex flex-col gap-1.5 rounded-kumi-md border p-2 text-start transition-colors ${
+                        active
+                          ? 'border-kumi-ring bg-kumi-surface text-kumi-fg shadow-xs'
+                          : 'border-kumi-border bg-kumi-surface-subtle/50 text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1" aria-hidden="true">
+                        <span
+                          className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                          style={{ backgroundColor: palette.bg }}
+                        />
+                        <span
+                          className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                          style={{ backgroundColor: palette.surface }}
+                        />
+                        <span
+                          className="h-3 w-3 rounded-full border border-kumi-fg/20"
+                          style={{ backgroundColor: palette.ring }}
+                        />
+                      </span>
+                      <span className="truncate text-[11px] font-medium">
+                        {isZh ? PRESET_LABEL_ZH[preset.id] : preset.name}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </Content>
+        </section>
+
+        {/* 4-Domain Component Directory */}
+        <section className="space-y-4">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-kumi-fg">
+                {isZh ? '四大领域组件目录' : 'Four-Domain Component Directory'}
+              </h2>
+              <p className="mt-0.5 text-xs text-kumi-fg-muted">
+                {isZh
+                  ? '每个组件独立子路径按需引入，内置交互示例、源码片段与完整 API 参考'
+                  : 'Tree-shakeable per-component subpaths with live interactive stages, code, and API docs'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {DOMAIN_GROUPS.map((group) => {
+              const items: readonly ComponentCatalogItem[] = COMPONENT_CATALOG.filter(
+                (item) => item.domain === group.id
+              )
+              return (
+                <Content
+                  key={group.id}
+                  shadow="sm"
+                  padding="md"
+                  header={
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-kumi-fg">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle text-kumi-ring">
+                          <DomainBadgeIcon domain={group.id} />
+                        </span>
+                        <span>{isZh ? group.labelZh : group.labelEn}</span>
+                      </span>
+                      <span className="rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10.5px] text-kumi-fg-muted">
+                        {items.length}
+                      </span>
+                    </div>
+                  }
+                >
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onSelectComponent(item.id)}
+                        className="group flex flex-col gap-0.5 rounded-kumi-md border border-transparent px-2.5 py-2 text-start transition-colors hover:border-kumi-border hover:bg-kumi-surface-subtle/80"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="truncate text-xs font-medium text-kumi-fg group-hover:text-kumi-ring">
+                            {item.title}
+                          </span>
+                          {isZh ? (
+                            <span className="truncate text-[11px] text-kumi-fg-muted">
+                              {item.titleZh}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="line-clamp-1 text-[11px] text-kumi-fg-muted">
+                          {isZh ? item.summaryZh : item.summaryEn}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </Content>
+              )
+            })}
+          </div>
+        </section>
+
+        {/* Subpath & Zero-Peer Matrix powered by @jeryfan/kumi/data-grid */}
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight text-kumi-fg">
+              {isZh ? '子路径导出与依赖矩阵' : 'Subpath Exports & Peer Matrix'}
+            </h2>
+            <p className="mt-0.5 text-xs text-kumi-fg-muted">
+              {isZh
+                ? '本表直接由 @jeryfan/kumi/data-grid 驱动，支持搜索、多列排序与点击跳转组件文档'
+                : 'Powered live by @jeryfan/kumi/data-grid with filtering, sorting, and instant doc navigation'}
+            </p>
+          </div>
+          <div className="h-[420px] overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface shadow-xs">
+            <DataGrid
+              rows={matrixRows}
+              columns={matrixColumns}
+              getRowId={(row) => row.id}
+              selectionMode="none"
+              className="h-full border-0"
+            />
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}

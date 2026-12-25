@@ -1,11 +1,19 @@
-// Pure-frontend @jeryfan/kumi Component Library Playground built with SidebarWorkbench + CommandPalette (playground-only).
-import { CommandPalette, type CommandItem } from '@jeryfan/kumi/command-palette'
+// Production-grade @jeryfan/kumi Component Library Documentation Site shell dogfooding SidebarWorkbench, TreeView, CommandPalette (with bottom scope bar), DocsHomePage, and ComponentDocPage (playground-only).
+import {
+  CommandPalette,
+  type CommandItem,
+  type CommandPaletteScope
+} from '@jeryfan/kumi/command-palette'
+import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'
 import { SidebarWorkbench, WorkbenchCanvas, WorkbenchSidebar } from '@jeryfan/kumi/workbench'
 import {
   Blocks,
+  BookOpen,
   Bot,
+  ChevronRight,
   Code2,
   Eye,
+  Languages,
   Moon,
   Palette,
   PanelLeft,
@@ -21,6 +29,7 @@ import {
   type ComponentDemoId,
   type ComponentDomainId
 } from './catalog.js'
+import { ComponentDocPage } from './ComponentDocPage.js'
 import { AiSuiteDemo } from './demos/AiDemos.js'
 import {
   CodeEditorDemo,
@@ -46,6 +55,7 @@ import {
   LogViewerDemo,
   TraceViewerDemo
 } from './demos/ViewerDemos.js'
+import { DocsHomePage } from './DocsHomePage.js'
 import { useStudioSettings } from './studioSettings.js'
 import { ThemeControlsPanel } from './ThemeControlsPanel.js'
 
@@ -109,20 +119,23 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
 }
 
 export interface PlaygroundShellProps {
-  readonly componentId: string
+  /** Undefined renders the Docs Overview home page; a ComponentDemoId renders its structured doc page. */
+  readonly componentId?: string
+  readonly onGoHome: () => void
   readonly onSelectComponent: (id: ComponentDemoId) => void
 }
 
 export function PlaygroundShell({
   componentId,
+  onGoHome,
   onSelectComponent
 }: PlaygroundShellProps): ReactNode {
   const { settings, resolvedTheme, updateSettings } = useStudioSettings()
   const isZh = settings.language === 'zh-CN'
 
-  const activeItem = getCatalogItem(componentId)
+  const activeItem = componentId ? getCatalogItem(componentId) : null
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [themePanelOpen, setThemePanelOpen] = useState(true)
+  const [themePanelOpen, setThemePanelOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
 
   useEffect(() => {
@@ -136,19 +149,90 @@ export function PlaygroundShell({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  const navTreeNodes = useMemo<readonly TreeNodeData[]>(
+    () => [
+      {
+        id: 'overview',
+        label: isZh ? '总览 · Overview' : 'Overview & Quick Start',
+        icon: <BookOpen size={13.5} aria-hidden="true" />
+      },
+      ...DOMAIN_GROUPS.map((group) => {
+        const domainItems = COMPONENT_CATALOG.filter((item) => item.domain === group.id)
+        return {
+          id: `domain:${group.id}`,
+          label: isZh ? group.labelZh : group.labelEn,
+          icon: <DomainIcon domain={group.id} />,
+          badge: String(domainItems.length),
+          children: domainItems.map((item) => ({
+            id: item.id,
+            label: isZh ? `${item.title} · ${item.titleZh}` : item.title
+          }))
+        }
+      })
+    ],
+    [isZh]
+  )
+
+  const paletteScopes = useMemo<readonly CommandPaletteScope[]>(
+    () => [
+      { id: 'all', label: isZh ? '全部' : 'All', badge: COMPONENT_CATALOG.length + 1 },
+      {
+        id: 'shell',
+        label: 'Shell',
+        badge: COMPONENT_CATALOG.filter((c) => c.domain === 'shell').length
+      },
+      {
+        id: 'viewers',
+        label: 'Viewers',
+        badge: COMPONENT_CATALOG.filter((c) => c.domain === 'viewers').length
+      },
+      {
+        id: 'editors',
+        label: 'Editors',
+        badge: COMPONENT_CATALOG.filter((c) => c.domain === 'editors').length
+      },
+      {
+        id: 'ai',
+        label: 'AI',
+        badge: COMPONENT_CATALOG.filter((c) => c.domain === 'ai').length
+      }
+    ],
+    [isZh]
+  )
+
   const paletteItems = useMemo<readonly CommandItem[]>(
-    () =>
-      COMPONENT_CATALOG.map((item) => ({
+    () => [
+      {
+        id: 'overview',
+        label: isZh ? '文档总览 · Overview' : 'Documentation Overview',
+        subtitle: isZh
+          ? '快速安装、9 套主题预设与子路径导出矩阵'
+          : 'Quick install, theme presets, and subpath matrix',
+        group: isZh ? '开始使用' : 'Getting Started',
+        scope: 'all',
+        icon: <BookOpen size={14} aria-hidden="true" />,
+        onSelect: onGoHome
+      },
+      ...COMPONENT_CATALOG.map((item) => ({
         id: item.id,
         label: isZh ? `${item.title} · ${item.titleZh}` : item.title,
         subtitle: isZh ? item.summaryZh : item.summaryEn,
         group: DOMAIN_GROUPS.find((g) => g.id === item.domain)?.[isZh ? 'labelZh' : 'labelEn'],
+        scope: item.domain,
         keywords: [...item.keywords, item.subpath],
         icon: <DomainIcon domain={item.domain} />,
         onSelect: () => onSelectComponent(item.id)
-      })),
-    [isZh, onSelectComponent]
+      }))
+    ],
+    [isZh, onGoHome, onSelectComponent]
   )
+
+  const selectedTreeIds = useMemo<readonly string[]>(
+    () => [activeItem ? activeItem.id : 'overview'],
+    [activeItem]
+  )
+
+  const activeDomainMeta = activeItem ? DOMAIN_GROUPS.find((g) => g.id === activeItem.domain) : null
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-kumi-bg text-kumi-fg">
@@ -157,40 +241,46 @@ export function PlaygroundShell({
         className="h-full w-full"
         rightPanelOpen={themePanelOpen}
         onRightPanelOpenChange={setThemePanelOpen}
-        defaultRightPanelWidth={284}
-        rightPanelMinWidth={248}
-        rightPanelMaxWidth={360}
+        defaultRightPanelWidth={288}
+        rightPanelMinWidth={256}
+        rightPanelMaxWidth={368}
         rightPanelResizable
-        rightPanelResizeLabel={isZh ? '调整主题调试面板宽度' : 'Resize theme panel'}
-        rightPanelLabel={isZh ? '主题与环境调试面板' : 'Theme and environment controls'}
+        rightPanelResizeLabel={isZh ? '调整主题面板宽度' : 'Resize theme studio'}
+        rightPanelLabel={isZh ? '主题与环境调试面板' : 'Theme studio'}
         sidebar={
           <WorkbenchSidebar
             open={sidebarOpen}
-            defaultWidth={248}
-            minWidth={210}
-            maxWidth={320}
+            defaultWidth={260}
+            minWidth={220}
+            maxWidth={340}
             resizable
-            ariaLabel={isZh ? '组件目录' : 'Component catalog'}
-            resizeLabel={isZh ? '调整组件目录宽度' : 'Resize component sidebar'}
+            ariaLabel={isZh ? '组件文档导航' : 'Documentation navigation'}
+            resizeLabel={isZh ? '调整文档导航宽度' : 'Resize navigation sidebar'}
           >
             <div className="flex h-full min-h-0 flex-col bg-kumi-bg select-none">
-              <div className="flex h-11 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border px-3">
-                <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-12 flex-shrink-0 items-center justify-between gap-2 border-b border-kumi-border px-3">
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  className={`flex min-w-0 items-center gap-2 rounded-kumi-sm px-1 py-0.5 text-start transition-opacity hover:opacity-85 ${FOCUS_RING}`}
+                >
                   <span
                     aria-hidden="true"
                     className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[7px] bg-kumi-accent text-xs font-bold text-kumi-accent-fg"
                   >
                     K
                   </span>
-                  <span className="truncate text-[13px] font-semibold tracking-tight text-kumi-fg">
-                    @jeryfan/kumi
-                  </span>
-                </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold tracking-tight text-kumi-fg">
+                      @jeryfan/kumi
+                    </div>
+                  </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(false)}
-                  title={isZh ? '收起组件目录' : 'Collapse sidebar'}
-                  aria-label={isZh ? '收起组件目录' : 'Collapse sidebar'}
+                  title={isZh ? '收起导航栏' : 'Collapse sidebar'}
+                  aria-label={isZh ? '收起导航栏' : 'Collapse sidebar'}
                   className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
                 >
                   <PanelLeftClose size={15} aria-hidden="true" />
@@ -205,7 +295,7 @@ export function PlaygroundShell({
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Search size={13} aria-hidden="true" />
-                    <span>{isZh ? '跳转组件…' : 'Jump to component…'}</span>
+                    <span>{isZh ? '搜索文档与组件…' : 'Search docs…'}</span>
                   </span>
                   <kbd className="rounded border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px]">
                     ⌘K
@@ -213,123 +303,182 @@ export function PlaygroundShell({
                 </button>
               </div>
 
-              <nav
-                aria-label={isZh ? '组件列表' : 'Components'}
-                className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2"
-              >
-                {DOMAIN_GROUPS.map((group) => {
-                  const items = COMPONENT_CATALOG.filter((item) => item.domain === group.id)
-                  return (
-                    <div key={group.id}>
-                      <div className="mb-1 flex items-center gap-1.5 px-2 text-[10.5px] font-semibold tracking-wide text-kumi-fg-muted uppercase">
-                        <DomainIcon domain={group.id} />
-                        <span>{isZh ? group.labelZh : group.labelEn}</span>
-                      </div>
-                      <div className="space-y-0.5">
-                        {items.map((item) => {
-                          const isActive = item.id === activeItem.id
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              aria-current={isActive ? 'page' : undefined}
-                              onClick={() => onSelectComponent(item.id)}
-                              className={`flex w-full items-center justify-between gap-2 rounded-kumi-md px-2.5 py-1.5 text-start text-xs transition-colors ${FOCUS_RING} ${
-                                isActive
-                                  ? 'bg-kumi-surface text-kumi-fg font-medium shadow-[inset_0_0_0_1px_var(--kumi-border)]'
-                                  : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                              }`}
-                            >
-                              <span className="truncate">{item.title}</span>
-                              {isZh ? (
-                                <span className="truncate text-[11px] text-kumi-fg-muted">
-                                  {item.titleZh}
-                                </span>
-                              ) : null}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })}
-              </nav>
+              {/* Navigation Tree dogfooding @jeryfan/kumi/tree-view */}
+              <div className="min-h-0 flex-1 overflow-hidden px-1.5 py-1">
+                <TreeView
+                  nodes={navTreeNodes}
+                  defaultExpandedIds={[
+                    'domain:shell',
+                    'domain:viewers',
+                    'domain:editors',
+                    'domain:ai'
+                  ]}
+                  selectionMode="single"
+                  selectedIds={selectedTreeIds}
+                  onSelectedIdsChange={(ids) => {
+                    const nextId = ids[0]
+                    if (!nextId || nextId.startsWith('domain:')) return
+                    if (nextId === 'overview') {
+                      onGoHome()
+                      return
+                    }
+                    const found = COMPONENT_CATALOG.find((item) => item.id === nextId)
+                    if (found) onSelectComponent(found.id)
+                  }}
+                  onActivate={(node) => {
+                    if (node.id === 'overview') {
+                      onGoHome()
+                      return
+                    }
+                    const found = COMPONENT_CATALOG.find((item) => item.id === node.id)
+                    if (found) onSelectComponent(found.id)
+                  }}
+                  className="h-full border-0 bg-transparent"
+                />
+              </div>
 
-              <footer className="flex flex-shrink-0 items-center justify-between border-t border-kumi-border px-3 py-2 text-[11px] text-kumi-fg-muted">
-                <span>{isZh ? '27 高阶组件 · 零后端' : '27 Components · Static'}</span>
-                <span className="font-mono">v0.1.0</span>
-              </footer>
+              <div className="flex flex-shrink-0 items-center justify-between border-t border-kumi-border px-3 py-2 text-[11px] text-kumi-fg-muted">
+                <span>React 19 · ESM</span>
+                <span className="font-mono">27 components</span>
+              </div>
             </div>
           </WorkbenchSidebar>
         }
         rightPanel={<ThemeControlsPanel onClose={() => setThemePanelOpen(false)} />}
       >
-        <WorkbenchCanvas className="flex h-full min-h-0 flex-col bg-kumi-surface">
-          <header className="flex h-11 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-4">
-            <div className="flex min-w-0 items-center gap-2.5">
+        <WorkbenchCanvas className="flex h-full min-h-0 flex-col bg-kumi-bg">
+          {/* Clean Editorial Docs Top Bar */}
+          <header className="flex h-12 flex-shrink-0 items-center justify-between gap-3 border-b border-kumi-border bg-kumi-surface px-4">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
               {!sidebarOpen ? (
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(true)}
-                  title={isZh ? '展开组件目录' : 'Expand sidebar'}
-                  aria-label={isZh ? '展开组件目录' : 'Expand sidebar'}
+                  title={isZh ? '展开导航栏' : 'Expand sidebar'}
+                  aria-label={isZh ? '展开导航栏' : 'Expand sidebar'}
                   className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
                 >
                   <PanelLeft size={15} aria-hidden="true" />
                 </button>
               ) : null}
-              <h1 className="truncate text-sm font-semibold tracking-tight text-kumi-fg">
-                {activeItem.title}
-              </h1>
-              <code className="hidden rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[11px] text-kumi-fg-muted sm:inline">
-                {activeItem.subpath}
-              </code>
+
+              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  className={`rounded-kumi-sm px-1.5 py-0.5 font-medium transition-colors ${FOCUS_RING} ${
+                    activeItem ? 'text-kumi-fg-muted hover:text-kumi-fg' : 'text-kumi-fg'
+                  }`}
+                >
+                  {isZh ? '组件文档' : 'Docs'}
+                </button>
+                {activeItem && activeDomainMeta ? (
+                  <>
+                    <ChevronRight
+                      size={12}
+                      className="flex-shrink-0 text-kumi-fg-muted/60"
+                      aria-hidden="true"
+                    />
+                    <span className="hidden truncate text-kumi-fg-muted sm:inline">
+                      {isZh ? activeDomainMeta.labelZh : activeDomainMeta.labelEn}
+                    </span>
+                    <ChevronRight
+                      size={12}
+                      className="hidden flex-shrink-0 text-kumi-fg-muted/60 sm:inline"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-semibold text-kumi-fg">{activeItem.title}</span>
+                  </>
+                ) : null}
+              </nav>
             </div>
 
             <div className="flex flex-shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => updateSettings({ language: isZh ? 'en-US' : 'zh-CN' })}
+                title={isZh ? 'Switch to English' : '切换中文'}
+                aria-label={isZh ? 'Switch to English' : '切换中文'}
+                className={`inline-flex h-7 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+              >
+                <Languages size={13} aria-hidden="true" />
+                <span>{isZh ? 'EN' : '中文'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   updateSettings({ themeMode: resolvedTheme === 'dark' ? 'light' : 'dark' })
                 }
-                title={isZh ? '切换明暗模式' : 'Toggle light/dark'}
-                aria-label={isZh ? '切换明暗模式' : 'Toggle light/dark'}
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-kumi-md border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+                title={
+                  resolvedTheme === 'dark'
+                    ? isZh
+                      ? '浅色模式'
+                      : 'Light mode'
+                    : isZh
+                      ? '深色模式'
+                      : 'Dark mode'
+                }
+                aria-label={
+                  resolvedTheme === 'dark'
+                    ? isZh
+                      ? '浅色模式'
+                      : 'Light mode'
+                    : isZh
+                      ? '深色模式'
+                      : 'Dark mode'
+                }
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
               >
                 {resolvedTheme === 'dark' ? (
-                  <Sun size={13.5} aria-hidden="true" />
+                  <Sun size={14} aria-hidden="true" />
                 ) : (
-                  <Moon size={13.5} aria-hidden="true" />
+                  <Moon size={14} aria-hidden="true" />
                 )}
               </button>
               <button
                 type="button"
                 aria-pressed={themePanelOpen}
                 onClick={() => setThemePanelOpen((v) => !v)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md border px-2.5 text-xs font-medium transition-colors ${FOCUS_RING} ${
+                className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-sm border px-2.5 text-xs font-medium transition-colors ${FOCUS_RING} ${
                   themePanelOpen
                     ? 'border-kumi-ring bg-kumi-surface-subtle text-kumi-fg'
                     : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
                 }`}
               >
                 <Palette size={13} aria-hidden="true" />
-                <span>{isZh ? '主题调试' : 'Theme'}</span>
+                <span className="hidden sm:inline">{isZh ? '主题' : 'Theme'}</span>
               </button>
             </div>
           </header>
 
-          <main className="min-h-0 flex-1 overflow-hidden bg-kumi-bg/35">
-            {renderComponentStage(activeItem.id)}
+          {/* Main Docs Surface */}
+          <main className="min-h-0 flex-1 overflow-hidden">
+            {activeItem ? (
+              <ComponentDocPage
+                item={activeItem}
+                stage={renderComponentStage(activeItem.id)}
+                onSelectComponent={onSelectComponent}
+              />
+            ) : (
+              <DocsHomePage
+                onSelectComponent={onSelectComponent}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
+              />
+            )}
           </main>
         </WorkbenchCanvas>
       </SidebarWorkbench>
 
+      {/* Global CommandPalette showcasing our bottom scope filter bar */}
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         items={paletteItems}
+        scopes={paletteScopes}
         labels={{
-          searchPlaceholder: isZh ? '搜索全部 27 个组件与子路径…' : 'Search all 27 components…'
+          searchPlaceholder: isZh
+            ? '搜索全部 27 个组件、子路径或按 Ctrl+Tab 切换领域…'
+            : 'Search all 27 components, subpaths, or press Ctrl+Tab to switch domains…'
         }}
       />
     </div>

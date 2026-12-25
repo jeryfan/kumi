@@ -4,11 +4,24 @@ import {
   createCanvasController,
   createCanvasRegistry,
   resolveUpstreamVariables,
+  WorkflowConditionBuilder,
+  WorkflowKeyValueEditor,
+  WorkflowModelPicker,
   WorkflowNodeDrawer,
+  WorkflowPromptEditor,
+  WorkflowRunPanel,
   WorkflowSection,
+  WorkflowSegmentedControl,
   WorkflowTemplateEditor,
+  WorkflowToggleRow,
   type CanvasNode,
-  type CanvasNodeCatalogItem
+  type CanvasNodeCatalogItem,
+  type WorkflowConditionBranch,
+  type WorkflowKeyValueEntry,
+  type WorkflowModelOption,
+  type WorkflowModelParameters,
+  type WorkflowPromptMessage,
+  type WorkflowRunRecord
 } from '@jeryfan/kumi/canvas'
 import { CodeEditor, type CodeEditorDiagnostic, type CodeLanguage } from '@jeryfan/kumi/code-editor'
 import { DataGrid, type DataGridColumn } from '@jeryfan/kumi/data-grid'
@@ -25,7 +38,18 @@ import {
 } from '@jeryfan/kumi/kanban'
 import { MarkdownViewer } from '@jeryfan/kumi/markdown'
 import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
-import { Bot, Columns3, GitBranch, ListCollapse, Play, Sparkles, Terminal } from 'lucide-react'
+import {
+  Bot,
+  Columns3,
+  Copy,
+  GitBranch,
+  Globe,
+  ListCollapse,
+  Play,
+  Sparkles,
+  Terminal,
+  Trash2
+} from 'lucide-react'
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 const CTRL_BTN =
@@ -34,56 +58,147 @@ const CTRL_BTN_ACTIVE =
   'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
 
 /* ============================================================================
- * 1. WorkflowCanvas
+ * 1. WorkflowCanvas — Production Multi-Node Support Triage Showcase
  * ========================================================================== */
 
-interface DemoNodeData {
-  readonly prompt?: string
-  readonly model?: string
+interface WorkflowDemoNodeData {
+  readonly description?: string
+  readonly modelId?: string
+  readonly modelParams?: WorkflowModelParameters
+  readonly messages?: readonly WorkflowPromptMessage[]
+  readonly structuredJson?: boolean
+  readonly memoryEnabled?: boolean
+  readonly branches?: readonly WorkflowConditionBranch[]
+  readonly httpMethod?: 'GET' | 'POST' | 'PUT'
+  readonly httpUrl?: string
+  readonly kvEntries?: readonly WorkflowKeyValueEntry[]
+  readonly template?: string
 }
 
-function readNodeData(raw: unknown): DemoNodeData {
-  if (typeof raw !== 'object' || raw === null) return {}
-  // Why: CanvasNode.data is type-erased to unknown in controller snapshots; narrowing verifies string fields safely.
-  const rec = raw as Record<string, unknown>
-  return {
-    prompt: typeof rec.prompt === 'string' ? rec.prompt : undefined,
-    model: typeof rec.model === 'string' ? rec.model : undefined
+const DEMO_MODELS: readonly WorkflowModelOption[] = [
+  {
+    id: 'claude-sonnet-4',
+    label: 'Claude Sonnet 4',
+    provider: 'Anthropic',
+    contextWindow: '200K',
+    capabilities: ['vision', 'tools', 'reasoning']
+  },
+  {
+    id: 'gpt-4.1',
+    label: 'GPT-4.1',
+    provider: 'OpenAI',
+    contextWindow: '1M',
+    capabilities: ['vision', 'tools', 'json']
+  },
+  {
+    id: 'gemini-2.5-pro',
+    label: 'Gemini 2.5 Pro',
+    provider: 'Google',
+    contextWindow: '2M',
+    capabilities: ['vision', 'tools', 'reasoning', 'json']
   }
+]
+
+const DEFAULT_MODEL_PARAMS: WorkflowModelParameters = {
+  temperature: 0.3,
+  topP: 0.85,
+  maxTokens: 2048,
+  temperatureEnabled: true,
+  topPEnabled: true,
+  maxTokensEnabled: true
+}
+
+function readNodeData(raw: unknown): WorkflowDemoNodeData {
+  if (typeof raw !== 'object' || raw === null) return {}
+  // Why: CanvasNode.data is erased to unknown in controller snapshots; safely narrow the known demo shape.
+  return raw as WorkflowDemoNodeData
+}
+
+const NODE_ACCENTS: Readonly<Record<string, string>> = {
+  trigger: '#3b82f6',
+  llm: '#6366f1',
+  branch: '#0ea5e9',
+  http: '#d97706',
+  output: '#059669'
 }
 
 const canvasRegistry = createCanvasRegistry()
-  .register<'trigger', DemoNodeData>({
+  .register<'trigger', WorkflowDemoNodeData>({
     type: 'trigger',
-    label: 'Start Trigger',
+    label: 'Start',
     render: ({ node }) => (
-      <div className="text-[11px] text-kumi-fg-muted">
-        Entry payload: <code className="font-mono text-kumi-fg">query, locale</code>
+      <div className="space-y-1 text-[11px] text-kumi-fg-muted">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-kumi-fg">query</span>
+          <span className="rounded bg-kumi-surface-subtle px-1 font-mono text-[9.5px]">string</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-kumi-fg">tier</span>
+          <span className="rounded bg-kumi-surface-subtle px-1 font-mono text-[9.5px]">string</span>
+        </div>
         <span className="sr-only">{node.id}</span>
       </div>
     )
   })
-  .register<'llm', DemoNodeData>({
+  .register<'llm', WorkflowDemoNodeData>({
     type: 'llm',
-    label: 'LLM Step',
+    label: 'LLM',
+    render: ({ node }) => {
+      const model = DEMO_MODELS.find((m) => m.id === node.data.modelId)
+      return (
+        <div className="space-y-1.5 text-[11px]">
+          <div className="inline-flex items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[10.5px] text-kumi-fg">
+            <Sparkles size={11} className="text-kumi-ring" aria-hidden="true" />
+            <span>{model?.label ?? node.data.modelId ?? 'Claude Sonnet 4'}</span>
+          </div>
+          <div className="line-clamp-2 text-kumi-fg-muted">
+            {node.data.messages?.[1]?.text ?? node.data.messages?.[0]?.text ?? ''}
+          </div>
+        </div>
+      )
+    }
+  })
+  .register<'branch', WorkflowDemoNodeData>({
+    type: 'branch',
+    label: 'IF / ELSE',
     render: ({ node }) => (
-      <div className="space-y-1 text-[11px]">
-        <div className="font-mono text-kumi-fg">{node.data.model ?? 'claude-sonnet-4'}</div>
-        <div className="line-clamp-2 text-kumi-fg-muted">{node.data.prompt ?? ''}</div>
+      <div className="space-y-1 text-[11px] text-kumi-fg-muted">
+        <div className="flex items-center justify-between">
+          <span className="font-mono font-semibold text-kumi-ring">IF</span>
+          <span>{node.data.branches?.[0]?.conditions.length ?? 2} conditions</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-mono font-semibold text-kumi-fg">ELIF 1</span>
+          <span>Urgent fallback</span>
+        </div>
       </div>
     )
   })
-  .register<'output', DemoNodeData>({
-    type: 'output',
-    label: 'Final Response',
+  .register<'http', WorkflowDemoNodeData>({
+    type: 'http',
+    label: 'HTTP Request',
     render: ({ node }) => (
-      <div className="text-[11px] text-kumi-fg-muted">
-        Returns <code className="font-mono text-kumi-fg">{node.data.prompt ?? '{{llm.text}}'}</code>
+      <div className="flex items-center gap-1.5 text-[11px]">
+        <span className="rounded bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-kumi-warning">
+          {node.data.httpMethod ?? 'POST'}
+        </span>
+        <span className="truncate font-mono text-kumi-fg-muted">
+          {node.data.httpUrl ?? 'https://api.kumi.dev/escalate'}
+        </span>
+      </div>
+    )
+  })
+  .register<'output', WorkflowDemoNodeData>({
+    type: 'output',
+    label: 'Answer',
+    render: ({ node }) => (
+      <div className="line-clamp-2 font-mono text-[11px] text-kumi-fg-muted">
+        {node.data.template ?? '{{llm.text}}'}
       </div>
     )
   })
 
-const NODE_CATALOG: readonly CanvasNodeCatalogItem<DemoNodeData>[] = [
+const NODE_CATALOG: readonly CanvasNodeCatalogItem<WorkflowDemoNodeData>[] = [
   {
     type: 'llm',
     label: 'LLM Step',
@@ -92,82 +207,291 @@ const NODE_CATALOG: readonly CanvasNodeCatalogItem<DemoNodeData>[] = [
     tone: 'info',
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
-    createData: () => ({ model: 'claude-sonnet-4', prompt: 'Summarize {{start.query}}' })
+    createData: () => ({
+      description: 'Classify customer intent and draft a concise reply.',
+      modelId: 'claude-sonnet-4',
+      modelParams: DEFAULT_MODEL_PARAMS,
+      messages: [
+        { id: 'm-sys', role: 'system', text: 'Classify urgency and answer concisely.' },
+        { id: 'm-user', role: 'user', text: 'Ticket: {{start.query}}' }
+      ],
+      structuredJson: true
+    })
+  },
+  {
+    type: 'branch',
+    label: 'IF / ELSE Router',
+    category: 'Logic',
+    icon: <GitBranch size={14} />,
+    tone: 'accent',
+    inputs: [{ id: 'in', label: 'In', side: 'left' }],
+    outputs: [
+      { id: 'if', label: 'IF', side: 'right' },
+      { id: 'else', label: 'ELSE', side: 'right' }
+    ],
+    createData: () => ({
+      description: 'Route high-priority enterprise issues to escalation webhook.',
+      branches: [
+        {
+          id: 'case-if',
+          logicalOperator: 'and',
+          conditions: [{ id: 'c1', variable: 'llm.severity', operator: 'is', value: 'high' }]
+        }
+      ]
+    })
+  },
+  {
+    type: 'http',
+    label: 'HTTP Request',
+    category: 'Tools',
+    icon: <Globe size={14} />,
+    tone: 'warning',
+    inputs: [{ id: 'in', label: 'In', side: 'left' }],
+    outputs: [{ id: 'out', label: 'Out', side: 'right' }],
+    createData: () => ({
+      description: 'Notify on-call channel via webhook.',
+      httpMethod: 'POST',
+      httpUrl: 'https://api.kumi.dev/v1/escalations',
+      kvEntries: [{ id: 'h1', key: 'X-Priority', value: '{{llm.severity}}' }]
+    })
   },
   {
     type: 'output',
-    label: 'Output',
+    label: 'Final Answer',
     category: 'Flow',
     icon: <Sparkles size={14} />,
     tone: 'success',
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
-    createData: () => ({ prompt: '{{llm.text}}' })
+    createData: () => ({
+      description: 'Return final synthesized response to the caller.',
+      template: '{{llm.text}}'
+    })
   }
 ]
 
-const INITIAL_NODES: readonly CanvasNode<DemoNodeData>[] = [
+const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
   {
     id: 'start',
     type: 'trigger',
-    title: 'Start Trigger',
-    position: { x: 40, y: 140 },
-    width: 220,
+    title: 'Start',
+    position: { x: 36, y: 170 },
+    width: 210,
     tone: 'accent',
     icon: <Play size={14} />,
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
     outputsSchema: [
-      { name: 'query', label: 'User Query', type: 'string' },
-      { name: 'locale', label: 'Locale', type: 'string' }
+      { name: 'query', label: 'Customer Query', type: 'string', description: 'Raw ticket content' },
+      { name: 'tier', label: 'Plan Tier', type: 'string', description: 'enterprise | pro | free' },
+      { name: 'locale', label: 'Locale', type: 'string', description: 'BCP-47 response locale' }
     ],
-    data: {}
+    data: {
+      description: 'Entry variables passed from the support portal webhook.',
+      kvEntries: [
+        {
+          id: 'in-1',
+          key: 'query',
+          value: 'Checkout webhook timing out in EU region',
+          type: 'string'
+        },
+        { id: 'in-2', key: 'tier', value: 'enterprise', type: 'string' },
+        { id: 'in-3', key: 'locale', value: 'zh-CN', type: 'string' }
+      ]
+    }
   },
   {
     id: 'llm',
     type: 'llm',
-    title: 'Draft Summary',
-    position: { x: 340, y: 120 },
-    width: 250,
+    title: 'Intent Classifier',
+    position: { x: 300, y: 148 },
+    width: 244,
     tone: 'info',
     icon: <Bot size={14} />,
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
-    outputsSchema: [{ name: 'text', label: 'Summary Text', type: 'string' }],
+    outputsSchema: [
+      {
+        name: 'text',
+        label: 'Draft Reply',
+        type: 'string',
+        description: 'Generated customer response'
+      },
+      { name: 'severity', label: 'Severity', type: 'string', description: 'low | medium | high' },
+      {
+        name: 'usage',
+        label: 'Token Usage',
+        type: 'object',
+        description: 'Prompt & completion tokens'
+      }
+    ],
     data: {
-      model: 'claude-sonnet-4',
-      prompt: 'Summarize {{start.query}} in {{start.locale}} with crisp bullet points.'
+      description: 'Classify severity and draft a localized reply.',
+      modelId: 'claude-sonnet-4',
+      modelParams: DEFAULT_MODEL_PARAMS,
+      structuredJson: true,
+      memoryEnabled: false,
+      messages: [
+        {
+          id: 'msg-sys',
+          role: 'system',
+          text: 'You are a senior support triage assistant. Respond in {{start.locale}} with clear remediation steps.'
+        },
+        {
+          id: 'msg-user',
+          role: 'user',
+          text: 'Account tier: {{start.tier}}\nIssue description: {{start.query}}'
+        }
+      ]
+    }
+  },
+  {
+    id: 'branch',
+    type: 'branch',
+    title: 'Priority Router',
+    position: { x: 604, y: 148 },
+    width: 230,
+    tone: 'accent',
+    icon: <GitBranch size={14} />,
+    inputs: [{ id: 'in', label: 'In', side: 'left' }],
+    outputs: [
+      { id: 'if', label: 'Escalate', side: 'right' },
+      { id: 'else', label: 'Direct', side: 'right' }
+    ],
+    outputsSchema: [
+      {
+        name: 'matchedBranch',
+        label: 'Matched Branch',
+        type: 'string',
+        description: 'Selected route id'
+      }
+    ],
+    data: {
+      description: 'Escalate high-severity enterprise incidents to on-call engineering.',
+      branches: [
+        {
+          id: 'branch-if',
+          logicalOperator: 'and',
+          conditions: [
+            { id: 'cond-1', variable: 'llm.severity', operator: 'is', value: 'high' },
+            { id: 'cond-2', variable: 'start.tier', operator: 'is', value: 'enterprise' }
+          ]
+        },
+        {
+          id: 'branch-elif',
+          logicalOperator: 'or',
+          conditions: [
+            { id: 'cond-3', variable: 'start.query', operator: 'contains', value: 'outage' }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    id: 'http',
+    type: 'http',
+    title: 'Escalation Webhook',
+    position: { x: 896, y: 78 },
+    width: 232,
+    tone: 'warning',
+    icon: <Globe size={14} />,
+    inputs: [{ id: 'in', label: 'In', side: 'left' }],
+    outputs: [{ id: 'out', label: 'Out', side: 'right' }],
+    outputsSchema: [
+      { name: 'status', label: 'HTTP Status', type: 'number', description: 'Response status code' },
+      {
+        name: 'ticketId',
+        label: 'Pager ID',
+        type: 'string',
+        description: 'Created incident identifier'
+      }
+    ],
+    data: {
+      description: 'Dispatch high-priority alert payload to the incident bridge.',
+      httpMethod: 'POST',
+      httpUrl: 'https://api.kumi.dev/v1/incidents/page',
+      kvEntries: [
+        { id: 'kv-1', key: 'Authorization', value: 'Bearer {{env.PAGER_TOKEN}}' },
+        { id: 'kv-2', key: 'X-Customer-Tier', value: '{{start.tier}}' }
+      ]
     }
   },
   {
     id: 'end',
     type: 'output',
-    title: 'Final Response',
-    position: { x: 670, y: 140 },
-    width: 220,
+    title: 'Final Answer',
+    position: { x: 896, y: 244 },
+    width: 232,
     tone: 'success',
-    icon: <GitBranch size={14} />,
+    icon: <Sparkles size={14} />,
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
-    data: { prompt: '{{llm.text}}' }
+    data: {
+      description: 'Emit synthesized reply and optional escalation reference.',
+      template: '{{llm.text}}\n\nEscalation Ref: {{http.ticketId}}'
+    }
   }
 ]
 
+const SAMPLE_NODE_RUN: WorkflowRunRecord = {
+  id: 'run-step-9104',
+  mode: 'single-step',
+  status: 'success',
+  targetNodeId: 'llm',
+  targetNodeTitle: 'Intent Classifier',
+  startedAt: new Date(Date.now() - 1420).toISOString(),
+  durationMs: 684,
+  totalTokens: 412,
+  inputs: {
+    query: 'Checkout webhook timing out in EU region',
+    tier: 'enterprise',
+    locale: 'zh-CN'
+  },
+  outputs: {
+    severity: 'high',
+    text: '已定位到 EU 区域 webhook 超时问题，已为企业级账号触发值班告警并附上临时重试建议。',
+    usage: { promptTokens: 168, completionTokens: 244 }
+  },
+  steps: [
+    {
+      id: 'step-llm',
+      nodeId: 'llm',
+      title: 'Intent Classifier',
+      nodeType: 'llm',
+      status: 'success',
+      startedAt: new Date(Date.now() - 1420).toISOString(),
+      durationMs: 684,
+      tokens: 412,
+      inputs: { model: 'claude-sonnet-4', tier: 'enterprise' },
+      outputs: { severity: 'high', confidence: 0.96 }
+    }
+  ]
+}
+
 export function WorkflowCanvasDemo(): ReactNode {
-  const controller = useMemo(
-    () =>
-      createCanvasController({
-        initialNodes: INITIAL_NODES,
-        initialEdges: [
-          { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' },
-          { id: 'e2', source: 'llm', sourcePort: 'out', target: 'end', targetPort: 'in' }
-        ]
-      }),
-    []
-  )
+  const controller = useMemo(() => {
+    const ctrl = createCanvasController({
+      initialNodes: INITIAL_NODES,
+      initialEdges: [
+        { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' },
+        { id: 'e2', source: 'llm', sourcePort: 'out', target: 'branch', targetPort: 'in' },
+        { id: 'e3', source: 'branch', sourcePort: 'if', target: 'http', targetPort: 'in' },
+        { id: 'e4', source: 'http', sourcePort: 'out', target: 'end', targetPort: 'in' },
+        { id: 'e5', source: 'branch', sourcePort: 'else', target: 'end', targetPort: 'in' }
+      ],
+      initialViewport: { x: 18, y: 18, zoom: 0.86 }
+    })
+    ctrl.selectNodes(['llm'])
+    return ctrl
+  }, [])
 
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
     controller.getSnapshot
   )
+  const [drawerTab, setDrawerTab] = useState<'settings' | 'last-run'>('settings')
+  const [lastRunByNode, setLastRunByNode] = useState<Readonly<Record<string, WorkflowRunRecord>>>({
+    llm: SAMPLE_NODE_RUN
+  })
+
   const selectedNode = useMemo(() => {
     const id = snapshot.selectedNodeIds[0]
     return id ? (snapshot.nodes.find((n) => n.id === id) ?? null) : null
@@ -183,12 +507,66 @@ export function WorkflowCanvasDemo(): ReactNode {
     return resolveUpstreamVariables({
       nodeId: selectedNode.id,
       nodes: snapshot.nodes,
-      edges: snapshot.edges
+      edges: snapshot.edges,
+      globalVariables: [
+        { key: 'env.PAGER_TOKEN', name: 'PAGER_TOKEN', scope: 'env', type: 'string' }
+      ]
     })
   }, [selectedNode, snapshot.edges, snapshot.nodes])
 
+  const patchSelectedData = (patch: Partial<WorkflowDemoNodeData>) => {
+    if (!selectedNode) return
+    controller.updateNode(selectedNode.id, {
+      data: { ...selectedData, ...patch }
+    })
+  }
+
+  const handleRunStep = () => {
+    if (!selectedNode) return
+    const now = Date.now()
+    const startedAt = new Date(now - 420).toISOString()
+    const simulatedRun: WorkflowRunRecord = {
+      id: `run-${selectedNode.id}-${now.toString(36).slice(-4)}`,
+      mode: 'single-step',
+      status: 'success',
+      targetNodeId: selectedNode.id,
+      targetNodeTitle: selectedNode.title,
+      startedAt,
+      durationMs: 420,
+      totalTokens: selectedNode.type === 'llm' ? 386 : undefined,
+      inputs: { nodeId: selectedNode.id, title: selectedNode.title },
+      outputs:
+        selectedNode.type === 'llm'
+          ? {
+              severity: 'high',
+              text: '已识别为高优先级企业故障，建议立即路由至值班告警通道。'
+            }
+          : selectedNode.type === 'branch'
+            ? { matchedBranch: 'IF (Escalate)' }
+            : selectedNode.type === 'http'
+              ? { status: 202, ticketId: 'INC-4829' }
+              : { ok: true },
+      steps: [
+        {
+          id: `step-${selectedNode.id}`,
+          nodeId: selectedNode.id,
+          title: selectedNode.title,
+          nodeType: selectedNode.type,
+          status: 'success',
+          startedAt,
+          durationMs: 420,
+          tokens: selectedNode.type === 'llm' ? 386 : undefined,
+          inputs: { upstreamCount: upstreamGroups.length },
+          outputs: { status: 'completed' }
+        }
+      ]
+    }
+    setLastRunByNode((prev) => ({ ...prev, [selectedNode.id]: simulatedRun }))
+    setDrawerTab('last-run')
+  }
+
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden p-4">
+    <div className="relative h-full min-h-0 w-full overflow-hidden p-3">
       <div className="relative h-full w-full overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
         <Canvas
           controller={controller}
@@ -200,29 +578,183 @@ export function WorkflowCanvasDemo(): ReactNode {
         />
 
         {selectedNode ? (
-          <div className="absolute top-3 end-3 bottom-3 z-20 w-80 max-w-[calc(100%-24px)]">
+          <div className="pointer-events-none absolute top-3 end-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] justify-end">
             <WorkflowNodeDrawer
               nodeId={selectedNode.id}
               appearance="floating"
+              resizable
+              defaultWidth={420}
+              minWidth={350}
+              maxWidth={640}
               title={selectedNode.title}
               onTitleChange={(title) => controller.updateNode(selectedNode.id, { title })}
+              description={selectedData.description ?? ''}
+              onDescriptionChange={(description) => patchSelectedData({ description })}
               icon={selectedNode.icon}
-              outputs={selectedNode.outputsSchema}
-              onClose={() => controller.clearSelection()}
-              className="h-full"
-            >
-              <WorkflowSection title="Prompt Template (type / or {)">
-                <WorkflowTemplateEditor
-                  value={selectedData.prompt ?? ''}
-                  onChange={(nextPrompt) =>
-                    controller.updateNode(selectedNode.id, {
-                      data: { ...selectedData, prompt: nextPrompt }
-                    })
+              accentColor={NODE_ACCENTS[selectedNode.type]}
+              onRunStep={handleRunStep}
+              headerMenuItems={[
+                {
+                  type: 'item',
+                  id: 'duplicate',
+                  label: 'Duplicate node',
+                  icon: <Copy size={13} />,
+                  onSelect: () => {
+                    controller.selectNodes([selectedNode.id])
+                    controller.duplicateSelection()
                   }
-                  variableGroups={upstreamGroups}
-                  placeholder="Type / or { to insert upstream variables…"
+                },
+                { type: 'separator', id: 'sep' },
+                {
+                  type: 'item',
+                  id: 'delete',
+                  label: 'Delete node',
+                  danger: true,
+                  icon: <Trash2 size={13} />,
+                  onSelect: () => {
+                    controller.removeNodes([selectedNode.id])
+                  }
+                }
+              ]}
+              tabs={[
+                { id: 'settings', label: 'Settings' },
+                {
+                  id: 'last-run',
+                  label: 'Last Run',
+                  badge: lastRunByNode[selectedNode.id] ? (
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-kumi-success" />
+                  ) : undefined
+                }
+              ]}
+              activeTab={drawerTab}
+              onTabChange={(next) => {
+                if (next === 'settings' || next === 'last-run') setDrawerTab(next)
+              }}
+              outputs={drawerTab === 'settings' ? selectedNode.outputsSchema : undefined}
+              onClose={() => controller.clearSelection()}
+              className="pointer-events-auto h-full"
+            >
+              {drawerTab === 'last-run' ? (
+                <WorkflowRunPanel
+                  mode="single-step"
+                  showHeader={false}
+                  run={lastRunByNode[selectedNode.id] ?? null}
+                  onRun={() => handleRunStep()}
+                  className="border-0 bg-transparent"
                 />
-              </WorkflowSection>
+              ) : selectedNode.type === 'llm' ? (
+                <>
+                  <WorkflowSection
+                    title="Model"
+                    hint="Select foundation model and tune sampling parameters"
+                  >
+                    <WorkflowModelPicker
+                      modelId={selectedData.modelId ?? 'claude-sonnet-4'}
+                      models={DEMO_MODELS}
+                      onModelChange={(modelId) => patchSelectedData({ modelId })}
+                      parameters={selectedData.modelParams ?? DEFAULT_MODEL_PARAMS}
+                      onParametersChange={(modelParams) => patchSelectedData({ modelParams })}
+                    />
+                  </WorkflowSection>
+
+                  <WorkflowSection
+                    title="Prompt"
+                    hint="Type / or { inside any message to insert upstream variable pills"
+                  >
+                    <WorkflowPromptEditor
+                      messages={selectedData.messages ?? []}
+                      onChange={(messages) => patchSelectedData({ messages })}
+                      variableGroups={upstreamGroups}
+                    />
+                  </WorkflowSection>
+
+                  <WorkflowSection title="Execution Options" collapsible defaultOpen={false}>
+                    <WorkflowToggleRow
+                      label="Structured JSON Output"
+                      description="Enforce typed schema validation on model output"
+                      checked={selectedData.structuredJson ?? true}
+                      onCheckedChange={(structuredJson) => patchSelectedData({ structuredJson })}
+                    />
+                    <WorkflowToggleRow
+                      label="Conversation Memory"
+                      description="Inject trailing turns from session context"
+                      checked={selectedData.memoryEnabled ?? false}
+                      onCheckedChange={(memoryEnabled) => patchSelectedData({ memoryEnabled })}
+                    />
+                  </WorkflowSection>
+                </>
+              ) : selectedNode.type === 'branch' ? (
+                <WorkflowSection
+                  title="Routing Conditions"
+                  hint="Evaluate IF / ELIF branches in order; click AND/OR pill to switch logic"
+                >
+                  <WorkflowConditionBuilder
+                    branches={selectedData.branches ?? []}
+                    onChange={(branches) => patchSelectedData({ branches })}
+                    variableGroups={upstreamGroups}
+                  />
+                </WorkflowSection>
+              ) : selectedNode.type === 'http' ? (
+                <>
+                  <WorkflowSection title="Request Method">
+                    <WorkflowSegmentedControl
+                      ariaLabel="HTTP method"
+                      value={selectedData.httpMethod ?? 'POST'}
+                      options={[
+                        { value: 'GET', label: 'GET' },
+                        { value: 'POST', label: 'POST' },
+                        { value: 'PUT', label: 'PUT' }
+                      ]}
+                      onValueChange={(next) => {
+                        if (next === 'GET' || next === 'POST' || next === 'PUT') {
+                          patchSelectedData({ httpMethod: next })
+                        }
+                      }}
+                    />
+                  </WorkflowSection>
+                  <WorkflowSection title="Endpoint URL">
+                    <WorkflowTemplateEditor
+                      value={selectedData.httpUrl ?? ''}
+                      onChange={(httpUrl) => patchSelectedData({ httpUrl })}
+                      variableGroups={upstreamGroups}
+                      placeholder="https://api.kumi.dev/..."
+                    />
+                  </WorkflowSection>
+                  <WorkflowSection title="Headers" badge={selectedData.kvEntries?.length ?? 0}>
+                    <WorkflowKeyValueEditor
+                      entries={selectedData.kvEntries ?? []}
+                      onChange={(kvEntries) => patchSelectedData({ kvEntries })}
+                      valueMode="template"
+                      variableGroups={upstreamGroups}
+                    />
+                  </WorkflowSection>
+                </>
+              ) : selectedNode.type === 'trigger' ? (
+                <WorkflowSection
+                  title="Input Fields"
+                  badge={selectedData.kvEntries?.length ?? 0}
+                  hint="Schema of initial payload variables provided to downstream nodes"
+                >
+                  <WorkflowKeyValueEditor
+                    entries={selectedData.kvEntries ?? []}
+                    onChange={(kvEntries) => patchSelectedData({ kvEntries })}
+                    keyPlaceholder="Variable name"
+                    valuePlaceholder="Sample value"
+                  />
+                </WorkflowSection>
+              ) : (
+                <WorkflowSection
+                  title="Answer Template"
+                  hint="Compose output with {{node.var}} upstream variable references"
+                >
+                  <WorkflowTemplateEditor
+                    value={selectedData.template ?? ''}
+                    onChange={(template) => patchSelectedData({ template })}
+                    variableGroups={upstreamGroups}
+                    placeholder="Type / or { to insert variables…"
+                  />
+                </WorkflowSection>
+              )}
             </WorkflowNodeDrawer>
           </div>
         ) : null}
@@ -418,6 +950,23 @@ export function DataGridDemo(): ReactNode {
           columns={columns}
           getRowId={(row) => row.id}
           selectionMode="multiple"
+          renderSelectionActions={(selected) => (
+            <button
+              type="button"
+              onClick={() =>
+                setRows((prev) =>
+                  prev.map((row) =>
+                    selected.some((item) => item.id === row.id)
+                      ? { ...row, status: row.status === 'polished' ? 'stable' : 'polished' }
+                      : row
+                  )
+                )
+              }
+              className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2 text-[11px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+            >
+              Toggle Status ({selected.length})
+            </button>
+          )}
           onCellCommit={(targetRow, columnId, nextValue) => {
             setRows((prev) =>
               prev.map((row) => {

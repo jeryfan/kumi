@@ -1,6 +1,11 @@
 // Interactive component showcase pages for all 8 L2 shell components (playground-only).
 import { ChatThread, type ChatMessageItem, type ChatThreadVariant } from '@jeryfan/kumi/chat-thread'
-import { CommandPalette, type CommandItem } from '@jeryfan/kumi/command-palette'
+import {
+  CommandPalette,
+  type CommandItem,
+  type CommandPalettePlacement,
+  type CommandPaletteScope
+} from '@jeryfan/kumi/command-palette'
 import { Content, type ContentShadow } from '@jeryfan/kumi/content'
 import {
   applyFilterBarRules,
@@ -740,9 +745,23 @@ export function TreeViewDemo(): ReactNode {
  * ========================================================================== */
 
 export function CommandPaletteDemo(): ReactNode {
-  const [open, setOpen] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [modalPlacement, setModalPlacement] = useState<CommandPalettePlacement>('bottom')
+  const [inputPos, setInputPos] = useState<'top' | 'bottom'>('bottom')
   const [loading, setLoading] = useState(false)
-  const [lastCommand, setLastCommand] = useState('Click "Open CommandPalette" or press the button.')
+  const [lastCommand, setLastCommand] = useState(
+    'Try the bottom scope tabs, Ctrl+Tab, or open the bottom-docked sheet.'
+  )
+
+  const scopes = useMemo<readonly CommandPaletteScope[]>(
+    () => [
+      { id: 'all', label: 'All', badge: 6 },
+      { id: 'commands', label: 'Commands', badge: 2 },
+      { id: 'files', label: 'Files', badge: 2 },
+      { id: 'settings', label: 'Settings', badge: 2 }
+    ],
+    []
+  )
 
   const items = useMemo<readonly CommandItem[]>(
     () =>
@@ -750,83 +769,153 @@ export function CommandPaletteDemo(): ReactNode {
         ? []
         : [
             {
-              id: 'open-theme',
-              label: 'Switch Theme Preset',
-              group: 'Appearance',
-              icon: <Palette size={14} />,
-              shortcut: ['T'],
-              onSelect: () => setLastCommand('Selected: Switch Theme Preset')
-            },
-            {
               id: 'open-terminal',
               label: 'Toggle Integrated Terminal',
-              group: 'Workspace',
+              subtitle: 'Open or collapse workspace shell pane',
+              scope: 'commands',
+              group: 'Commands',
               icon: <Terminal size={14} />,
               shortcut: ['⌘', 'J'],
-              onSelect: () => setLastCommand('Selected: Toggle Integrated Terminal')
-            },
-            {
-              id: 'open-notifications',
-              label: 'Review Notifications',
-              group: 'Workspace',
-              icon: <Bell size={14} />,
-              onSelect: () => setLastCommand('Selected: Review Notifications')
+              onSelect: () => setLastCommand('Command: Toggle Integrated Terminal')
             },
             {
               id: 'nested-actions',
               label: 'Component Generators…',
-              group: 'Actions',
+              subtitle: 'Drill into scaffold commands (Esc pops back)',
+              scope: 'commands',
+              group: 'Commands',
               icon: <Code2 size={14} />,
               children: [
                 {
                   id: 'gen-shell',
                   label: 'Scaffold Shell Component',
-                  onSelect: () => setLastCommand('Selected nested: Scaffold Shell Component')
+                  onSelect: () => setLastCommand('Nested: Scaffold Shell Component')
                 },
                 {
                   id: 'gen-viewer',
                   label: 'Scaffold Viewer Plugin',
-                  onSelect: () => setLastCommand('Selected nested: Scaffold Viewer Plugin')
+                  onSelect: () => setLastCommand('Nested: Scaffold Viewer Plugin')
                 }
               ]
+            },
+            {
+              id: 'file-tokens',
+              label: 'src/tokens.css',
+              subtitle: 'Semantic theme tokens inside @layer theme.kumi',
+              scope: 'files',
+              group: 'Files',
+              icon: <FileCode2 size={14} />,
+              shortcut: ['⌘', 'P'],
+              onSelect: () => setLastCommand('Opened file: src/tokens.css')
+            },
+            {
+              id: 'file-palette',
+              label: 'src/components/command-palette/CommandPalette.tsx',
+              subtitle: 'Bottom scope menu bar & multi-page fuzzy search',
+              scope: 'files',
+              group: 'Files',
+              icon: <FileText size={14} />,
+              onSelect: () => setLastCommand('Opened file: CommandPalette.tsx')
+            },
+            {
+              id: 'open-theme',
+              label: 'Switch Theme Preset',
+              subtitle: 'Cycle across 9 built-in theme palettes',
+              scope: 'settings',
+              group: 'Settings',
+              icon: <Palette size={14} />,
+              shortcut: ['T'],
+              onSelect: () => setLastCommand('Setting: Switch Theme Preset')
+            },
+            {
+              id: 'open-notifications',
+              label: 'Notification Preferences',
+              subtitle: 'Configure workspace alerts & quiet hours',
+              scope: 'settings',
+              group: 'Settings',
+              icon: <Bell size={14} />,
+              onSelect: () => setLastCommand('Setting: Notification Preferences')
             }
           ],
     [loading]
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-4 p-6 text-center">
-      <div className="flex flex-wrap items-center justify-center gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex h-8 items-center gap-2 rounded-kumi-md bg-kumi-accent px-4 text-xs font-medium text-kumi-accent-fg hover:opacity-90"
+          onClick={() => {
+            setModalPlacement('bottom')
+            setModalOpen(true)
+          }}
+          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg hover:opacity-90"
         >
-          <Search size={13} />
-          <span>Open CommandPalette</span>
+          <Search size={12.5} aria-hidden="true" />
+          <span>Open Bottom Sheet</span>
         </button>
         <button
           type="button"
           onClick={() => {
-            setLoading((v) => !v)
-            setOpen(true)
+            setModalPlacement('top')
+            setModalOpen(true)
           }}
+          className={CTRL_BTN}
+        >
+          <Search size={12} aria-hidden="true" />
+          <span>Open Top Modal</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInputPos((p) => (p === 'bottom' ? 'top' : 'bottom'))}
+          className={inputPos === 'bottom' ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <span>Input Position: {inputPos}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setLoading((v) => !v)}
           className={loading ? CTRL_BTN_ACTIVE : CTRL_BTN}
         >
-          <RefreshCw size={12} />
-          <span>{loading ? 'Loading Mode: ON (no empty flash)' : 'Test Loading State'}</span>
+          <RefreshCw size={12} aria-hidden="true" />
+          <span>{loading ? 'Loading: ON (spinner-only)' : 'Test Loading Spinner'}</span>
         </button>
+        <span className="ms-auto truncate font-mono text-[11px] text-kumi-fg-muted">
+          {lastCommand}
+        </span>
       </div>
-      <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface px-3.5 py-2 font-mono text-xs text-kumi-fg-muted">
-        {lastCommand}
+
+      {/* Live Inline Showcase demonstrating Bottom Scope Menu Bar + Bottom/Top Input */}
+      <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col justify-end pb-2">
+        <CommandPalette
+          mode="inline"
+          inputPosition={inputPos}
+          items={items}
+          scopes={scopes}
+          loading={loading}
+          labels={{
+            searchPlaceholder: 'Search commands, files, or press Ctrl+Tab to switch scopes…'
+          }}
+          footerEnd={
+            <span className="inline-flex items-center gap-1 text-[11px] text-kumi-fg-muted">
+              <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 py-0.5 font-mono text-[9.5px]">
+                Ctrl+Tab
+              </kbd>
+              <span>Scope</span>
+            </span>
+          }
+        />
       </div>
 
       <CommandPalette
-        open={open}
-        onOpenChange={setOpen}
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        placement={modalPlacement}
+        inputPosition={modalPlacement === 'bottom' ? 'bottom' : 'top'}
         items={items}
+        scopes={scopes}
         loading={loading}
-        labels={{ searchPlaceholder: 'Type a command or drill into Component Generators…' }}
+        labels={{ searchPlaceholder: 'Type a command, file path, or press Ctrl+Tab…' }}
       />
     </div>
   )
