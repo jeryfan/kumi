@@ -1,4 +1,4 @@
-// Single-app TanStack Router + KumiProvider + Firebase Auth shell for Kumi OS (playground-only).
+// Static hash-history TanStack Router + KumiProvider shell for @jeryfan/kumi Component Playground (playground-only).
 import { KumiProvider } from '@jeryfan/kumi'
 import { createThemeVariables, getThemePreset } from '@jeryfan/kumi/themes'
 import {
@@ -7,11 +7,13 @@ import {
   createRoute,
   createRouter,
   Navigate,
-  Outlet
+  Outlet,
+  useNavigate,
+  useParams
 } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { WorkspaceAuthProvider } from './AuthProvider.js'
-import { KumiOSApp } from './os/KumiOSApp.js'
+import { DEFAULT_COMPONENT_ID, type ComponentDemoId } from './catalog.js'
+import { PlaygroundShell } from './PlaygroundShell.js'
 import {
   DEFAULT_STUDIO_SETTINGS,
   getContrastAccentFg,
@@ -23,7 +25,7 @@ import {
   type StudioSettings
 } from './studioSettings.js'
 
-function KumiOSRootShell({ children }: { readonly children: ReactNode }): ReactNode {
+function PlaygroundRootShell({ children }: { readonly children: ReactNode }): ReactNode {
   const [settings, setSettings] = useState<StudioSettings>(loadPersistedSettings)
   const systemDark = useSystemDarkMode()
   const resolvedTheme =
@@ -78,75 +80,70 @@ function KumiOSRootShell({ children }: { readonly children: ReactNode }): ReactN
   )
 
   return (
-    <WorkspaceAuthProvider>
-      <StudioSettingsProvider value={settingsCtx}>
-        <KumiProvider
-          data-theme={resolvedTheme}
-          density={settings.density}
-          dir={settings.dir}
-          style={themeStyle}
-          className={`h-full w-full overflow-hidden${resolvedTheme === 'dark' ? ' dark' : ''}${settings.shadcnBridge ? ' kumi-shadcn-bridge' : ''}`}
-        >
-          {children}
-        </KumiProvider>
-      </StudioSettingsProvider>
-    </WorkspaceAuthProvider>
+    <StudioSettingsProvider value={settingsCtx}>
+      <KumiProvider
+        data-theme={resolvedTheme}
+        density={settings.density}
+        dir={settings.dir}
+        style={themeStyle}
+        className={`h-full w-full overflow-hidden${resolvedTheme === 'dark' ? ' dark' : ''}${settings.shadcnBridge ? ' kumi-shadcn-bridge' : ''}`}
+      >
+        {children}
+      </KumiProvider>
+    </StudioSettingsProvider>
   )
+}
+
+function ComponentRoutePage(): ReactNode {
+  const { componentId } = useParams({ from: '/c/$componentId' })
+  const navigate = useNavigate()
+
+  const handleSelect = useCallback(
+    (nextId: ComponentDemoId) => {
+      void navigate({ to: '/c/$componentId', params: { componentId: nextId } })
+    },
+    [navigate]
+  )
+
+  return <PlaygroundShell componentId={componentId} onSelectComponent={handleSelect} />
 }
 
 const rootRoute = createRootRoute({
   component: () => (
-    <KumiOSRootShell>
+    <PlaygroundRootShell>
       <Outlet />
-    </KumiOSRootShell>
-  ),
-  notFoundComponent: () => <Navigate to="/" replace />
+    </PlaygroundRootShell>
+  )
 })
 
-const homeRoute = createRoute({
+const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => <KumiOSApp initialMainView="topic" />
+  component: () => (
+    <Navigate to="/c/$componentId" params={{ componentId: DEFAULT_COMPONENT_ID }} replace />
+  )
 })
 
-const settingsRoute = createRoute({
+const componentRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: () => <KumiOSApp initialMainView="settings" />
+  path: '/c/$componentId',
+  component: ComponentRoutePage
 })
 
-const driveRoute = createRoute({
+const fallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/drive',
-  component: () => <KumiOSApp initialMainView="drive" />
+  path: '$',
+  component: () => (
+    <Navigate to="/c/$componentId" params={{ componentId: DEFAULT_COMPONENT_ID }} replace />
+  )
 })
 
-const memoryRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/memory',
-  component: () => <KumiOSApp initialMainView="memory" />
-})
-
-const providersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/providers',
-  component: () => <KumiOSApp initialMainView="providers" />
-})
-
-const routeTree = rootRoute.addChildren([
-  homeRoute,
-  settingsRoute,
-  driveRoute,
-  memoryRoute,
-  providersRoute
-])
-
+const routeTree = rootRoute.addChildren([indexRoute, componentRoute, fallbackRoute])
 const hashHistory = createHashHistory()
 
 export const playgroundRouter = createRouter({
   routeTree,
-  history: hashHistory,
-  defaultPreload: 'intent'
+  history: hashHistory
 })
 
 declare module '@tanstack/react-router' {

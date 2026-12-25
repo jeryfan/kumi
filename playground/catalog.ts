@@ -1,0 +1,259 @@
+// Typed catalog of all 27 @jeryfan/kumi components grouped by the 4 architecture domains (playground-only).
+
+export type ComponentDomainId = 'shell' | 'viewers' | 'editors' | 'ai'
+
+export type ComponentDemoId =
+  | 'tab-group'
+  | 'panel-group'
+  | 'workbench'
+  | 'content'
+  | 'tree-view'
+  | 'command-palette'
+  | 'filter-bar'
+  | 'chat-thread'
+  | 'file-viewer'
+  | 'log-viewer'
+  | 'json-viewer'
+  | 'trace-viewer'
+  | 'canvas'
+  | 'code-editor'
+  | 'markdown-editor'
+  | 'data-grid'
+  | 'kanban'
+  | 'inspector'
+  | 'ai'
+
+export interface ComponentCatalogItem {
+  readonly id: ComponentDemoId
+  readonly domain: ComponentDomainId
+  readonly title: string
+  readonly titleZh: string
+  readonly subpath: string
+  readonly summaryZh: string
+  readonly summaryEn: string
+  readonly keywords: readonly string[]
+}
+
+export interface DomainGroupMeta {
+  readonly id: ComponentDomainId
+  readonly labelZh: string
+  readonly labelEn: string
+}
+
+export const DOMAIN_GROUPS: readonly DomainGroupMeta[] = [
+  { id: 'shell', labelZh: '工作台壳 · Shell', labelEn: 'Shell' },
+  { id: 'viewers', labelZh: '文件与浏览 · Viewers', labelEn: 'Viewers' },
+  { id: 'editors', labelZh: '开发者工作面 · Editors', labelEn: 'Editors' },
+  { id: 'ai', labelZh: 'AI 交互表面 · AI', labelEn: 'AI' }
+]
+
+export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
+  // Shell (8)
+  {
+    id: 'tab-group',
+    domain: 'shell',
+    title: 'TabGroup',
+    titleZh: '多标签容器',
+    subpath: '@jeryfan/kumi/tab-group',
+    summaryZh: '固定/预览/加载态、关闭策略、溢出搜索、右键菜单与可选 DnD 排序',
+    summaryEn: 'Pinned/preview/loading tabs, close visibility, overflow search, menus, and DnD',
+    keywords: ['tabs', 'tabbar', 'dnd', 'sortable', 'loading']
+  },
+  {
+    id: 'panel-group',
+    domain: 'shell',
+    title: 'PanelGroup',
+    titleZh: '分屏与停靠布局',
+    subpath: '@jeryfan/kumi/panel-group',
+    summaryZh: 'Split ↔ Grouped 状态保活、五区罗盘停靠、最大化与 Undo/Redo',
+    summaryEn: 'Split/Grouped portal pooling, 5-zone dock compass, maximize, and Undo/Redo',
+    keywords: ['split', 'pane', 'dock', 'layout', 'portal']
+  },
+  {
+    id: 'workbench',
+    domain: 'shell',
+    title: 'Workbench',
+    titleZh: '工作台骨架',
+    subpath: '@jeryfan/kumi/workbench',
+    summaryZh: 'SidebarWorkbench（含三栏可调宽 rightPanel）与 TabbedWorkbench 双形态',
+    summaryEn: 'SidebarWorkbench (with collapsible rightPanel) and TabbedWorkbench shells',
+    keywords: ['sidebar', 'rail', 'layout', 'shell', 'rightPanel']
+  },
+  {
+    id: 'content',
+    domain: 'shell',
+    title: 'Content',
+    titleZh: '增强内容表面',
+    subpath: '@jeryfan/kumi/content',
+    summaryZh: '卡片阴影、四边拖拽调尺寸、右键菜单、滚动边缘阴影、加载层与文件拖入',
+    summaryEn: 'Elevation shadows, 4-edge resize, context menu, scroll shadows, loading, file drop',
+    keywords: ['card', 'surface', 'resize', 'shadow', 'context-menu']
+  },
+  {
+    id: 'tree-view',
+    domain: 'shell',
+    title: 'TreeView',
+    titleZh: '虚拟化树视图',
+    subpath: '@jeryfan/kumi/tree-view',
+    summaryZh: 'WAI-ARIA 虚拟化树、多选、过滤高亮、内联重命名、右键菜单与拖放重排',
+    summaryEn: 'Virtualized WAI-ARIA tree, multi-select, filter highlight, inline rename, DnD',
+    keywords: ['tree', 'files', 'explorer', 'hierarchy']
+  },
+  {
+    id: 'command-palette',
+    domain: 'shell',
+    title: 'CommandPalette',
+    titleZh: '多页命令面板',
+    subpath: '@jeryfan/kumi/command-palette',
+    summaryZh: '多页栈式模糊搜索、分组快捷键与无闪烁加载态',
+    summaryEn: 'Multi-page fuzzy command palette with groups, shortcuts, and flicker-free loading',
+    keywords: ['cmdk', 'search', 'palette', 'shortcuts']
+  },
+  {
+    id: 'filter-bar',
+    domain: 'shell',
+    title: 'FilterBar',
+    titleZh: '多维筛选与视图条',
+    subpath: '@jeryfan/kumi/filter-bar',
+    summaryZh: '结构化芯片规则、排序、保存预设、视图切换与纯函数过滤引擎',
+    summaryEn: 'Structured facet chips, sorting, presets, view switcher, and filter helper',
+    keywords: ['filter', 'facets', 'chips', 'sort', 'presets']
+  },
+  {
+    id: 'chat-thread',
+    domain: 'shell',
+    title: 'ChatThread',
+    titleZh: '频道与评论对话流',
+    subpath: '@jeryfan/kumi/chat-thread',
+    summaryZh: '频道群聊 / 对象评论双形态、表情反应、线程回复、置顶与 @/# 补全',
+    summaryEn: 'Channel & comments variants, reactions, thread replies, pins, and @/# mentions',
+    keywords: ['chat', 'comments', 'im', 'thread', 'reactions']
+  },
+
+  // Viewers (12 components represented across 4 focused playgrounds)
+  {
+    id: 'file-viewer',
+    domain: 'viewers',
+    title: 'FileViewer',
+    titleZh: '全格式预览',
+    subpath: '@jeryfan/kumi/viewer',
+    summaryZh: '统一注册 Markdown/Mermaid/Notebook/JSON/HTML/SVG/PDF/DOCX/PPTX/XLSX/ZIP 离线预览',
+    summaryEn:
+      'Unified previewer with Markdown, Mermaid, Notebook, JSON, HTML, SVG, PDF, DOCX, PPTX, XLSX, ZIP',
+    keywords: ['pdf', 'docx', 'pptx', 'xlsx', 'markdown', 'mermaid', 'notebook', 'archive', 'zip']
+  },
+  {
+    id: 'log-viewer',
+    domain: 'viewers',
+    title: 'LogViewer',
+    titleZh: '虚拟日志流',
+    subpath: '@jeryfan/kumi/log-viewer',
+    summaryZh: '变高虚拟滚动、级别筛选、搜索高亮、JSON 详情展开与自动跟底',
+    summaryEn: 'Variable-height virtualized logs, level filters, JSON expansion, and auto-follow',
+    keywords: ['logs', 'console', 'stream', 'terminal']
+  },
+  {
+    id: 'json-viewer',
+    domain: 'viewers',
+    title: 'JsonViewer',
+    titleZh: 'JSON 浏览',
+    subpath: '@jeryfan/kumi/json-viewer',
+    summaryZh: '树形/源码切换、路径键值搜索高亮、键排序与一键复制 JSONPath',
+    summaryEn: 'Tree/raw modes, path/value search highlight, key sort, and JSONPath copy',
+    keywords: ['json', 'tree', 'payload', 'inspector']
+  },
+  {
+    id: 'trace-viewer',
+    domain: 'viewers',
+    title: 'TraceViewer',
+    titleZh: '链路瀑布图',
+    subpath: '@jeryfan/kumi/trace-viewer',
+    summaryZh: '层级耗时瀑布流、关键路径高亮、小地图刷选缩放与 Span 详情抽屉',
+    summaryEn:
+      'Hierarchical waterfall timeline, critical path, minimap brush zoom, and span drawer',
+    keywords: ['trace', 'waterfall', 'spans', 'telemetry', 'observability']
+  },
+
+  // Editors (6)
+  {
+    id: 'canvas',
+    domain: 'editors',
+    title: 'WorkflowCanvas',
+    titleZh: '编排画布',
+    subpath: '@jeryfan/kumi/canvas',
+    summaryZh: '无限画布、子图容器、拖线加节点、小地图、变量芯片编辑器与运行追踪抽屉',
+    summaryEn:
+      'Infinite workflow canvas, subgraph containers, edge-drop add, minimap, variable chips, and run panel',
+    keywords: ['workflow', 'graph', 'nodes', 'dag', 'flow']
+  },
+  {
+    id: 'code-editor',
+    domain: 'editors',
+    title: 'CodeEditor',
+    titleZh: '代码编辑器',
+    subpath: '@jeryfan/kumi/code-editor',
+    summaryZh: '零依赖多语言语法高亮、诊断标记槽位、智能缩进与查找替换',
+    summaryEn: 'Zero-dep syntax highlighting, diagnostics gutter, smart indent, and find/replace',
+    keywords: ['code', 'editor', 'syntax', 'typescript', 'diagnostics']
+  },
+  {
+    id: 'markdown-editor',
+    domain: 'editors',
+    title: 'MarkdownEditor',
+    titleZh: 'MD 编辑器',
+    subpath: '@jeryfan/kumi/markdown-editor',
+    summaryZh: 'Write / Split / Preview 三模式、/ 块命令菜单、实时目录大纲与预览注入',
+    summaryEn: 'Write/Split/Preview modes, / slash commands, live outline, and custom preview',
+    keywords: ['markdown', 'docs', 'writing', 'outline']
+  },
+  {
+    id: 'data-grid',
+    domain: 'editors',
+    title: 'DataGrid',
+    titleZh: '数据网格',
+    subpath: '@jeryfan/kumi/data-grid',
+    summaryZh: '大表虚拟滚动、多列排序、快速筛选、列宽拖拽、固定列与类型化行内编辑',
+    summaryEn: 'Virtualized rows, multi-sort, filtering, column resize/pin, and typed inline edit',
+    keywords: ['table', 'grid', 'spreadsheet', 'virtualized']
+  },
+  {
+    id: 'kanban',
+    domain: 'editors',
+    title: 'KanbanBoard',
+    titleZh: '任务看板',
+    subpath: '@jeryfan/kumi/kanban',
+    summaryZh: '多列拖拽看板（columns）与窄侧栏手风琴（accordion）双形态、WIP 警示与筛选',
+    summaryEn: 'Drag-and-drop columns and narrow-sidebar accordion layouts with WIP limits',
+    keywords: ['board', 'tasks', 'accordion', 'columns', 'wip']
+  },
+  {
+    id: 'inspector',
+    domain: 'editors',
+    title: 'PropertyInspector',
+    titleZh: '属性检视',
+    subpath: '@jeryfan/kumi/inspector',
+    summaryZh: '14 类无原生表单控件、数字拖拽 scrub、上游变量与模板插值、脏值重置',
+    summaryEn: '14 schema-driven controls, number scrub, variable/template fields, and dirty reset',
+    keywords: ['properties', 'form', 'schema', 'scrub', 'controls']
+  },
+
+  // AI (1 suite, 4 components)
+  {
+    id: 'ai',
+    domain: 'ai',
+    title: 'AI Suite',
+    titleZh: 'Agent 套件',
+    subpath: '@jeryfan/kumi/ai',
+    summaryZh:
+      'AgentThread（实体芯片/长消息折叠/耗时/动作槽）、ReasoningBlock、ToolCallCard 与 PromptComposer',
+    summaryEn:
+      'AgentThread (entity chips, collapse, duration, actions), ReasoningBlock, ToolCallCard, PromptComposer',
+    keywords: ['agent', 'llm', 'reasoning', 'tool', 'prompt', 'streaming']
+  }
+]
+
+export const DEFAULT_COMPONENT_ID: ComponentDemoId = 'tab-group'
+
+export function getCatalogItem(id: string): ComponentCatalogItem {
+  return COMPONENT_CATALOG.find((item) => item.id === id) ?? COMPONENT_CATALOG[0]
+}

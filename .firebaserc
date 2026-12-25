@@ -1,6 +1,0 @@
-{
-  "projects": {
-    "default": "storied-indexer-64flp",
-    "production": "storied-indexer-64flp"
-  }
-}

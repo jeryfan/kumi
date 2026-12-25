@@ -39,8 +39,8 @@ import '@jeryfan/kumi/styles.css'
 import { KumiProvider } from '@jeryfan/kumi'
 import { createThemeVariables, getThemePresetVariables } from '@jeryfan/kumi/themes'
 
-// 直接使用内置 8 套「柔丝调色板」（neutral / celadon / matcha / lavender / amber / champagne / glacier / pearl）
-const presetVars = getThemePresetVariables('celadon', 'light')
+// 直接使用内置 9 套双模式调色板（neutral / warm-paper / celadon / matcha / lavender / amber / champagne / glacier / pearl）
+const presetVars = getThemePresetVariables('warm-paper', 'light')
 // 或按需覆写语义 Token（含柔和聚焦环 --kumi-ring）
 const customVars = createThemeVariables({ accent: '#25424e', ring: '#4b718a' })
 
@@ -73,10 +73,10 @@ export function App({ children }: { children: React.ReactNode }) {
 
 - **`TabGroup`**（`@jeryfan/kumi/tab-group` & `./tab-group/dnd`）：声明式与 Controller 双模式、固定标签、预览态、内联重命名、两层加载反馈、溢出搜索、关闭按钮显隐策略（`auto` / `always` / `active` / `hover`）、单标签尾操作定制与可选跨组拖拽排序（`SortableTabBar`）。
 - **`PanelGroup`**（`@jeryfan/kumi/panel-group`）：任意嵌套水平/垂直分屏、Split ↔ Grouped 无损切换（Portal 池保活滚动与表单状态）、五区罗盘停靠、面板最大化、布局 Undo/Redo 与 JSON 序列化恢复。
-- **`Workbench`**（`@jeryfan/kumi/workbench`）：`TabbedWorkbench`（全宽顶栏标签页形态）与 `SidebarWorkbench`（全高左侧导航栏形态），自由组合 `WorkbenchRail`、`WorkbenchSidebar`、`WorkbenchTopBar` 与 `WorkbenchCanvas`。
+- **`Workbench`**（`@jeryfan/kumi/workbench`）：`TabbedWorkbench`（全宽顶栏标签页形态）与 `SidebarWorkbench`（全高左侧导航栏 + 可选折叠/可调宽 `rightPanel` 三栏形态），自由组合 `WorkbenchRail`、`WorkbenchSidebar`、`WorkbenchTopBar` 与 `WorkbenchCanvas`。
 - **`Content`**（`@jeryfan/kumi/content`）：普通表面容器与按需增强层——右键菜单、四边拖拽调尺寸（`resizable`）、卡片阴影（`shadow`）、滚动边缘阴影（`scrollShadow`）、延时磨砂加载层（`loading`）、最大化（`maximizable`）与 OS 文件拖入（`onFileDrop`）。
 - **`TreeView`**（`@jeryfan/kumi/tree-view`）：虚拟化 WAI-ARIA 树视图，支持多选/范围选、字母跳查（typeahead）、过滤高亮、内联创建与重命名、右键菜单与 HTML5 拖放重排。
-- **`CommandPalette`**（`@jeryfan/kumi/command-palette`）：多页栈式模糊命令面板（`CommandPalette`），支持分组快捷键、嵌套子页、空态自定义、无阻塞键盘导览与受控/非受控打开状态。
+- **`CommandPalette`**（`@jeryfan/kumi/command-palette`）：多页栈式模糊命令面板（`CommandPalette`），支持分组快捷键、嵌套子页、无闪烁加载态、空态自定义、无阻塞键盘导览与受控/非受控打开状态。
 - **`FilterBar`**（`@jeryfan/kumi/filter-bar`）：多维度结构化筛选与视图切换条，支持 `select` / `multi-select` / `boolean` / `text` 规则芯片、搜索、排序、保存预设、视图切换与纯函数 `applyFilterBarRules`。
 - **`ChatThread`**（`@jeryfan/kumi/chat-thread`）：频道群聊（`variant="channel"`）与对象评论（`variant="comments"`）双形态对话流与输入器，支持分组消息、快捷表情反应、线程回复、置顶、编辑删除、输入态指示与 `@`/`#` 自动补全。
 
@@ -130,12 +130,12 @@ const registry = createViewerRegistry()
 - **`CodeEditor`**（`@jeryfan/kumi/code-editor`）：零依赖多语言语法高亮代码编辑器，支持行号与错误/警告诊断槽位、智能缩进与括号自动补全、内联查找替换、工具栏与纯函数 `tokenizeCode` / `highlightCodeToHtml`。
 - **`MarkdownEditor`**（`@jeryfan/kumi/markdown-editor`）：零依赖 Markdown 编辑器，支持 Write / Split / Preview 三模式、格式工具栏、`/` 块命令菜单、可交互复选框、实时目录大纲（`OutlinePanel`）与自定义 `renderPreview` 注入。
 - **`DataGrid`**（`@jeryfan/kumi/data-grid`）：零依赖虚拟化交互式数据网格，支持万级行流畅滚动、多列排序、快速筛选与自定义行谓词（`filterRow`）、列宽拖拽、左右列固定、行多选、类型化行内编辑与单元格复制。
-- **`KanbanBoard`**（`@jeryfan/kumi/kanban`）：零依赖交互式看板，支持跨列拖拽与列内排序、WIP 在制品上限警示、子任务进度与评论计数徽标、折叠列、搜索过滤、受控/非受控新建与删除卡片以及上下文操作菜单。
+- **`KanbanBoard`**（`@jeryfan/kumi/kanban`）：零依赖交互式看板，支持多列拖拽（`layout="columns"`）与窄侧栏手风琴列表（`layout="accordion"`）双形态、WIP 在制品上限警示、子任务进度与评论计数徽标、折叠列、搜索过滤、受控/非受控新建与删除卡片以及上下文操作菜单。
 - **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 14 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签、键值对、上游变量选择器 `variable` 与 `{{node.field}}` 模板插值 `template`），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
 
 ### AI 交互表面（`ai`）
 
-- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `AgentThread`（流式会话、自定义代码高亮钩子、连续工具调用折叠时间线、行内编辑重发、多版本分支切换、引用来源芯片、模型/Token/耗时元信息、追问建议与代码换行切换）、`ReasoningBlock`（可折叠思维链与实时计时）、`ToolCallCard`（`awaiting-approval` 人工审批门控、自定义载荷渲染槽与 Artifact 跳转）与 `PromptComposer`（IME 安全自适应输入、内建模型选择器、`/` 命令与 `@` 上下文补全 Combobox、图片缩略图附件与停止生成）。
+- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `AgentThread`（流式会话、自定义代码高亮钩子、`[[kind:id|label]]` 结构化内联实体芯片、长消息平滑折叠展开、耗时徽标、`renderMessageActions` 扩展槽、连续工具调用折叠时间线、行内编辑重发、多版本分支切换、引用来源芯片、模型/Token 元信息、追问建议与代码换行切换）、`ReasoningBlock`（可折叠思维链与实时计时）、`ToolCallCard`（`awaiting-approval` 人工审批门控、自定义载荷渲染槽与 Artifact 跳转）与 `PromptComposer`（IME 安全自适应输入、内建模型选择器、`/` 命令与 `@` 上下文补全 Combobox、图片缩略图附件与停止生成）。
 
 ---
 

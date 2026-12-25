@@ -1,4 +1,4 @@
-// Shared Kumi OS appearance and locale preferences persisted in localStorage with Zod validation (playground-only).
+// Shared Kumi Playground appearance and locale preferences persisted in localStorage with Zod validation (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
 import {
   KUMI_THEME_PRESET_IDS,
@@ -9,7 +9,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { z } from 'zod'
 
 export type PlaygroundThemeMode = KumiThemeMode | 'system'
-export type OsLanguage = 'zh-CN' | 'en-US'
+export type PlaygroundLanguage = 'zh-CN' | 'en-US'
 
 export interface StudioSettings {
   readonly themeMode: PlaygroundThemeMode
@@ -18,7 +18,7 @@ export interface StudioSettings {
   readonly shadcnBridge: boolean
   readonly density: KumiDensity
   readonly dir: KumiDirection
-  readonly language: OsLanguage
+  readonly language: PlaygroundLanguage
 }
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
@@ -31,7 +31,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   language: 'zh-CN'
 }
 
-const STORAGE_KEY = 'kumi-os:settings:v1'
+const STORAGE_KEY = 'kumi-playground:settings:v2'
 const VALID_PRESET_IDS = new Set<string>(KUMI_THEME_PRESET_IDS)
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
