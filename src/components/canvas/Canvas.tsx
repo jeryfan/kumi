@@ -1427,6 +1427,7 @@ export function Canvas(props: CanvasProps): ReactNode {
           nodes={visibleOrderedNodes}
           edges={visibleEdges}
           selectedEdgeIds={snapshot.selectedEdgeIds}
+          selectedNodeIds={snapshot.selectedNodeIds}
           edgeStyle={edgeStyle}
           measuredSizes={measuredSizes}
           measuredPortOffsets={measuredPortOffsets}

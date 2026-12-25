@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
   type ReactNode
@@ -65,6 +66,7 @@ interface PickerEntry {
   readonly description?: string
   readonly icon?: ReactNode
   readonly tone?: string
+  readonly accentColor?: string
   readonly onChoose: () => void
 }
 
@@ -190,6 +192,7 @@ export function CanvasNodePickerPanel({
         description: item.description,
         icon: item.icon,
         tone: item.tone ?? 'neutral',
+        accentColor: item.accentColor,
         onChoose: () => {
           onSelectNode(item)
           onRequestClose()
@@ -357,6 +360,11 @@ export function CanvasNodePickerPanel({
               </div>
               {groupItems.map(({ entry, flatIndex }) => {
                 const isActive = flatIndex === clampedIndex
+                const iconStyle:
+                  | (CSSProperties & { '--_kumi-picker-accent'?: string })
+                  | undefined = entry.accentColor
+                  ? { '--_kumi-picker-accent': entry.accentColor }
+                  : undefined
                 return (
                   <button
                     key={entry.key}
@@ -371,6 +379,8 @@ export function CanvasNodePickerPanel({
                     onClick={entry.onChoose}
                   >
                     <span
+                      style={iconStyle}
+                      data-has-accent={entry.accentColor ? '' : undefined}
                       className={cx(!unstyled && 'kumi-canvas-node-picker-icon') || undefined}
                       aria-hidden="true"
                     >

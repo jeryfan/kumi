@@ -42,6 +42,7 @@ import {
 import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
 import { WorkflowTemplateEditor } from './WorkflowTemplateEditor.js'
+import { WorkflowToolbar } from './WorkflowToolbar.js'
 import type {
   WorkflowEnvVariable,
   WorkflowRunRecord,
@@ -2380,6 +2381,143 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     fireEvent.click(outputsToggle)
     expect(outputsToggle.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('Generated summary')).toBeTruthy()
+  })
+
+  it('renders WorkflowToolbar standalone with Run/Stop, Checklist severity badges, ENV/Variables toggles, and headless overrides', () => {
+    const onRun = vi.fn()
+    const onStop = vi.fn()
+    const onToggleChecklist = vi.fn()
+    const onToggleEnv = vi.fn()
+    const onToggleVariables = vi.fn()
+    const toolbarRef: { current: HTMLDivElement | null } = { current: null }
+
+    const { rerender } = render(
+      <WorkflowToolbar
+        ref={toolbarRef}
+        onRun={onRun}
+        onStop={onStop}
+        errorCount={2}
+        warningCount={1}
+        checklistActive
+        onToggleChecklist={onToggleChecklist}
+        envCount={3}
+        onToggleEnv={onToggleEnv}
+        variableCount={5}
+        overriddenVariableCount={1}
+        onToggleVariables={onToggleVariables}
+        leading={<span>Saved</span>}
+        trailing={<button type="button">Publish</button>}
+      />
+    )
+
+    const bar = screen.getByRole('toolbar', { name: 'Workflow studio actions' })
+    expect(toolbarRef.current).toBe(bar)
+    expect(bar.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(bar.getAttribute('data-appearance')).toBe('floating')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(onRun).toHaveBeenCalledTimes(1)
+
+    const checklistBtn = screen.getByRole('button', { name: /Checklist: 2 errors, 1 warning/i })
+    expect(checklistBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(checklistBtn.getAttribute('data-severity')).toBe('error')
+    fireEvent.click(checklistBtn)
+    expect(onToggleChecklist).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /ENV/i }))
+    expect(onToggleEnv).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Variables/i }))
+    expect(onToggleVariables).toHaveBeenCalledTimes(1)
+
+    // Running state transitions button to Stop
+    rerender(
+      <WorkflowToolbar
+        running
+        appearance="docked"
+        unstyled
+        classNames={{ root: 'custom-toolbar' }}
+        onRun={onRun}
+        onStop={onStop}
+      />
+    )
+    const updatedBar = screen.getByRole('toolbar', { name: 'Workflow studio actions' })
+    expect(updatedBar.classList.contains('custom-toolbar')).toBe(true)
+    expect(updatedBar.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(updatedBar.getAttribute('data-appearance')).toBe('docked')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('highlights incident edges connected to selected nodes and stamps floating appearance across workflow panels', () => {
+    const ctrl = createCanvasController({
+      initialNodes: [
+        {
+          id: 'n1',
+          type: 'start',
+          title: 'Start',
+          position: { x: 40, y: 100 },
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'n2',
+          type: 'llm',
+          title: 'LLM',
+          position: { x: 320, y: 100 },
+          inputs: [{ id: 'in' }],
+          outputs: [{ id: 'out' }],
+          data: {}
+        },
+        {
+          id: 'n3',
+          type: 'end',
+          title: 'End',
+          position: { x: 600, y: 100 },
+          inputs: [{ id: 'in' }],
+          data: {}
+        }
+      ],
+      initialEdges: [
+        { id: 'e12', source: 'n1', sourcePort: 'out', target: 'n2', targetPort: 'in' },
+        { id: 'e23', source: 'n2', sourcePort: 'out', target: 'n3', targetPort: 'in' }
+      ]
+    })
+
+    const { container } = render(
+      <>
+        <Canvas controller={ctrl} portLabels={false} nodeIconStyle="solid" fitViewOnMount={false} />
+        <WorkflowChecklist appearance="floating" issues={[]} />
+        <WorkflowEnvPanel appearance="floating" defaultVariables={[]} />
+        <VariableInspector appearance="floating" groups={[]} />
+      </>
+    )
+
+    expect(
+      container.querySelector('[data-edge-id="e12"]')?.hasAttribute('data-incident-selected')
+    ).toBe(false)
+    expect(
+      container.querySelector('[data-edge-id="e23"]')?.hasAttribute('data-incident-selected')
+    ).toBe(false)
+
+    // Selecting n1 highlights incident edge e12 while leaving e23 unhighlighted
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Start' }), { key: 'Enter' })
+    expect(
+      container.querySelector('[data-edge-id="e12"]')?.hasAttribute('data-incident-selected')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-edge-id="e23"]')?.hasAttribute('data-incident-selected')
+    ).toBe(false)
+
+    expect(
+      screen.getByRole('region', { name: 'Workflow checklist' }).getAttribute('data-appearance')
+    ).toBe('floating')
+    expect(
+      screen.getByRole('region', { name: 'Environment variables' }).getAttribute('data-appearance')
+    ).toBe('floating')
+    expect(
+      screen.getByRole('region', { name: 'Variable inspector' }).getAttribute('data-appearance')
+    ).toBe('floating')
   })
 })
 

@@ -237,6 +237,7 @@ export const DEFAULT_VARIABLE_INSPECTOR_LABELS: VariableInspectorLabels = {
 }
 
 export interface VariableInspectorProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  readonly appearance?: WorkflowPanelAppearance
   readonly groups: readonly WorkflowVariableGroup[]
   readonly selectedVariableKey?: string | null
   readonly defaultSelectedVariableKey?: string | null
@@ -450,6 +451,7 @@ export const DEFAULT_WORKFLOW_CHECKLIST_LABELS: WorkflowChecklistLabels = {
 }
 
 export interface WorkflowChecklistProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  readonly appearance?: WorkflowPanelAppearance
   readonly issues: readonly WorkflowValidationIssue[]
   readonly onSelectIssue?: (issue: WorkflowValidationIssue) => void
   readonly filter?: 'all' | 'error' | 'warning'
@@ -535,6 +537,7 @@ export const DEFAULT_WORKFLOW_ENV_PANEL_LABELS: WorkflowEnvPanelLabels = {
 }
 
 export interface WorkflowEnvPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  readonly appearance?: WorkflowPanelAppearance
   readonly scope?: 'env' | 'conversation'
   readonly variables?: readonly WorkflowEnvVariable[]
   readonly defaultVariables?: readonly WorkflowEnvVariable[]

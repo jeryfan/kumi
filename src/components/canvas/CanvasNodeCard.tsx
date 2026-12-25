@@ -747,6 +747,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       data-note-color={isNote ? (node.noteColor ?? 'amber') : undefined}
       data-tone={node.tone ?? 'neutral'}
       data-icon-style={nodeIconStyle}
+      data-port-labels={portLabels ? 'true' : 'false'}
       data-status={node.status ?? 'idle'}
       data-selected={selected ? '' : undefined}
       data-highlighted={highlighted ? '' : undefined}

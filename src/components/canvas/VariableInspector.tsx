@@ -36,6 +36,7 @@ import {
 } from './workflowTypes.js'
 
 export function VariableInspector({
+  appearance = 'docked',
   groups,
   selectedVariableKey: controlledSelectedKey,
   defaultSelectedVariableKey = null,
@@ -252,6 +253,7 @@ export function VariableInspector({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
+      data-appearance={appearance}
       className={cx(!unstyled && 'kumi-wf-vars', classNames?.root, className) || undefined}
     >
       {/* Header Bar */}

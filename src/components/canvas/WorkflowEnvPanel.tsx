@@ -38,6 +38,7 @@ const DEFAULT_ENV_TYPES: readonly WorkflowEnvValueType[] = ['string', 'number', 
 const DEFAULT_CONV_TYPES: readonly WorkflowEnvValueType[] = ['string', 'number', 'object', 'array']
 
 export function WorkflowEnvPanel({
+  appearance = 'docked',
   scope = 'env',
   variables: controlledVariables,
   defaultVariables = [],
@@ -306,6 +307,7 @@ export function WorkflowEnvPanel({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
+      data-appearance={appearance}
       data-scope={scope}
       className={cx(!unstyled && 'kumi-wf-env', classNames?.root, className) || undefined}
     >

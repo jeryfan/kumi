@@ -7,6 +7,7 @@ import { cx } from '../../utils/index.js'
 import { DEFAULT_WORKFLOW_CHECKLIST_LABELS, type WorkflowChecklistProps } from './workflowTypes.js'
 
 export function WorkflowChecklist({
+  appearance = 'docked',
   issues,
   onSelectIssue,
   filter: controlledFilter,
@@ -61,6 +62,7 @@ export function WorkflowChecklist({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-slot="root"
+      data-appearance={appearance}
       className={cx(!unstyled && 'kumi-wf-checklist', classNames?.root, className) || undefined}
     >
       <div

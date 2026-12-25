@@ -45,6 +45,7 @@ export interface CanvasEdgesProps {
   readonly nodes: readonly CanvasNode[]
   readonly edges: readonly CanvasEdge[]
   readonly selectedEdgeIds: readonly string[]
+  readonly selectedNodeIds?: readonly string[]
   readonly edgeStyle: CanvasEdgeStyle
   readonly measuredSizes: Readonly<Record<string, CanvasSize>>
   readonly measuredPortOffsets: Readonly<Record<string, CanvasPoint>>
@@ -63,6 +64,7 @@ interface ComputedEdgeRender {
   readonly edge: CanvasEdge
   readonly geometry: EdgeGeometry
   readonly selected: boolean
+  readonly incidentSelected: boolean
   readonly hovered: boolean
 }
 
@@ -70,6 +72,7 @@ export const CanvasEdges = memo(function CanvasEdges({
   nodes,
   edges,
   selectedEdgeIds,
+  selectedNodeIds,
   edgeStyle,
   measuredSizes,
   measuredPortOffsets,
@@ -123,6 +126,7 @@ export const CanvasEdges = memo(function CanvasEdges({
   }, [nodes])
 
   const selectedSet = useMemo(() => new Set(selectedEdgeIds), [selectedEdgeIds])
+  const selectedNodeSet = useMemo(() => new Set(selectedNodeIds ?? []), [selectedNodeIds])
 
   const computedEdges = useMemo<readonly ComputedEdgeRender[]>(() => {
     const items: ComputedEdgeRender[] = []
@@ -149,6 +153,7 @@ export const CanvasEdges = memo(function CanvasEdges({
         edge,
         geometry,
         selected: selectedSet.has(edge.id),
+        incidentSelected: selectedNodeSet.has(edge.source) || selectedNodeSet.has(edge.target),
         hovered: hoveredEdgeId === edge.id || openInsertEdgeId === edge.id
       })
     }
@@ -160,6 +165,7 @@ export const CanvasEdges = memo(function CanvasEdges({
     measuredPortOffsets,
     edgeStyle,
     selectedSet,
+    selectedNodeSet,
     hoveredEdgeId,
     openInsertEdgeId
   ])
@@ -194,30 +200,39 @@ export const CanvasEdges = memo(function CanvasEdges({
         aria-hidden="true"
       >
         <defs>
-          {(['idle', 'hover', 'selected', 'active', 'success', 'warning', 'error'] as const).map(
-            (variant) => (
-              <marker
-                key={variant}
-                id={`${markerPrefix}-arrow-${variant}`}
-                viewBox="0 0 16 10"
-                refX="15.5"
-                refY="5"
-                markerWidth="12"
-                markerHeight="7.5"
-                orient="auto"
-                markerUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M 0.5 1.5 L 8.5 5 L 0.5 8.5 z"
-                  className={cx(!unstyled && 'kumi-canvas-edge-arrow') || undefined}
-                  data-variant={variant}
-                />
-              </marker>
-            )
-          )}
+          {(
+            [
+              'idle',
+              'hover',
+              'incident',
+              'selected',
+              'active',
+              'success',
+              'warning',
+              'error'
+            ] as const
+          ).map((variant) => (
+            <marker
+              key={variant}
+              id={`${markerPrefix}-arrow-${variant}`}
+              viewBox="0 0 14 10"
+              refX="13"
+              refY="5"
+              markerWidth="10"
+              markerHeight="7"
+              orient="auto"
+              markerUnits="userSpaceOnUse"
+            >
+              <path
+                d="M 1 1.75 L 8.5 5 L 1 8.25 L 2.9 5 z"
+                className={cx(!unstyled && 'kumi-canvas-edge-arrow') || undefined}
+                data-variant={variant}
+              />
+            </marker>
+          ))}
         </defs>
 
-        {computedEdges.map(({ edge, geometry, selected, hovered }) => {
+        {computedEdges.map(({ edge, geometry, selected, incidentSelected, hovered }) => {
           const isRunning = edge.status === 'running' || edge.animated
           const isFailBranch = edge.sourcePort === 'fail-branch'
           const markerVariant = selected
@@ -232,13 +247,16 @@ export const CanvasEdges = memo(function CanvasEdges({
                     ? 'warning'
                     : hovered
                       ? 'hover'
-                      : 'idle'
+                      : incidentSelected
+                        ? 'incident'
+                        : 'idle'
 
           return (
             <g
               key={edge.id}
               data-edge-id={edge.id}
               data-selected={selected ? '' : undefined}
+              data-incident-selected={incidentSelected ? '' : undefined}
               data-hovered={hovered ? '' : undefined}
               data-status={edge.status ?? 'idle'}
               data-fail-branch={isFailBranch ? '' : undefined}

@@ -50,6 +50,7 @@ export {
   DEFAULT_WORKFLOW_TEMPLATE_EDITOR_LABELS,
   WorkflowTemplateEditor
 } from './WorkflowTemplateEditor.js'
+export { DEFAULT_WORKFLOW_TOOLBAR_LABELS, WorkflowToolbar } from './WorkflowToolbar.js'
 export {
   DEFAULT_VARIABLE_INSPECTOR_LABELS,
   DEFAULT_WORKFLOW_CHECKLIST_LABELS,
@@ -162,6 +163,11 @@ export type {
   WorkflowTemplateEditorProps,
   WorkflowTemplateEditorSlot
 } from './WorkflowTemplateEditor.js'
+export type {
+  WorkflowToolbarLabels,
+  WorkflowToolbarProps,
+  WorkflowToolbarSlot
+} from './WorkflowToolbar.js'
 export type {
   ResolveUpstreamVariablesOptions,
   ValidateWorkflowGraphOptions,
