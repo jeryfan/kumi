@@ -2,15 +2,34 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
-  [data-theme='dark'],
-  .dark {
+  .kumi-notebook-viewer {
+    --_kumi-notebook-img-bg: transparent;
+    --_kumi-notebook-img-padding: 0;
+  }
+
+  /* 4-tier light/dark cascade supporting nested light-in-dark and dark-in-light notebook scopes */
+  [data-theme='dark'] .kumi-notebook-viewer,
+  .dark .kumi-notebook-viewer,
+  .kumi-notebook-viewer[data-theme='dark'],
+  .kumi-notebook-viewer.dark {
     --_kumi-notebook-img-bg: #ffffff;
     --_kumi-notebook-img-padding: 6px;
   }
 
-  [data-theme='light'] {
+  [data-theme='dark'] [data-theme='light'] .kumi-notebook-viewer,
+  .dark [data-theme='light'] .kumi-notebook-viewer,
+  [data-theme='dark'] .kumi-notebook-viewer[data-theme='light'],
+  .dark .kumi-notebook-viewer[data-theme='light'] {
     --_kumi-notebook-img-bg: transparent;
     --_kumi-notebook-img-padding: 0;
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-notebook-viewer,
+  [data-theme='light'] .dark .kumi-notebook-viewer,
+  [data-theme='light'] .kumi-notebook-viewer[data-theme='dark'],
+  [data-theme='light'] .kumi-notebook-viewer.dark {
+    --_kumi-notebook-img-bg: #ffffff;
+    --_kumi-notebook-img-padding: 6px;
   }
 
   .kumi-notebook-viewer,

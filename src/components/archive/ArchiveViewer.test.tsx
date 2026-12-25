@@ -392,8 +392,14 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByText('shared.txt')).toBeTruthy()
     })
 
-    // Click shared.txt in archive A and immediately switch to archive B before extraction completes.
-    fireEvent.click(screen.getByRole('treeitem', { name: /shared\.txt/i }))
+    // Click shared.txt in archive A: extracting row renders spinner + sr-only label, then switch to archive B before extraction completes.
+    const rowA = screen.getByRole('treeitem', { name: /shared\.txt/i })
+    fireEvent.click(rowA)
+    expect(rowA.hasAttribute('data-extracting')).toBe(true)
+    expect(rowA.querySelector('.kumi-archive-spinner')).not.toBeNull()
+    expect(rowA.querySelector('.kumi-sr-only')?.textContent).toBe(
+      DEFAULT_ARCHIVE_VIEWER_LABELS.extracting
+    )
     rerender(
       <ArchiveViewer
         source={{ kind: 'bytes', bytes: archiveB }}
@@ -408,10 +414,11 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByLabelText('Archive contents of b.zip')).toBeTruthy()
     })
 
-    // Row for shared.txt in archive B must NOT remain stuck in "Extracting..." / disabled state.
+    // Row for shared.txt in archive B must NOT remain stuck in extracting / disabled state.
     const rowB = screen.getByRole('treeitem', { name: /shared\.txt/i })
     expect(rowB.getAttribute('aria-disabled')).toBeNull()
     expect(rowB.getAttribute('aria-busy')).toBeNull()
+    expect(rowB.querySelector('.kumi-archive-spinner')).toBeNull()
     expect(rowB.textContent).not.toContain('Extracting...')
 
     // Clicking shared.txt in archive B extracts archive B's contents cleanly.

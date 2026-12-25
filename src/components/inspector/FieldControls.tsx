@@ -224,6 +224,7 @@ function NumberControl({
   onFocus,
   onBlur
 }: FieldControlProps): ReactNode {
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : 0
   const [editState, setEditState] = useState<{
     readonly text: string | null
@@ -308,8 +309,18 @@ function NumberControl({
   }
 
   return (
-    <div className={cx(!unstyled && 'kumi-inspector-number-wrap') || undefined}>
+    <div
+      data-disabled={disabled ? 'true' : undefined}
+      data-readonly={readOnly ? 'true' : undefined}
+      className={cx(!unstyled && 'kumi-inspector-number-wrap') || undefined}
+      onMouseDown={(event) => {
+        if (disabled || event.button !== 0 || event.target === inputRef.current) return
+        event.preventDefault()
+        inputRef.current?.focus()
+      }}
+    >
       <input
+        ref={inputRef}
         id={controlId}
         type="text"
         role="spinbutton"
@@ -365,7 +376,6 @@ function NumberControl({
         onKeyDown={handleKeyDown}
         className={
           cx(
-            !unstyled && 'kumi-inspector-input',
             !unstyled && 'kumi-inspector-number-input',
             !unstyled && Boolean(field.unit) && 'kumi-inspector-number-has-unit'
           ) || undefined

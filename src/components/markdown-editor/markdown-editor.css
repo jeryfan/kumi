@@ -307,6 +307,11 @@
       overflow-x: auto;
       scrollbar-width: none;
       gap: 2px;
+      padding-block: 3px;
+      margin-block: -3px;
+      padding-inline: 3px;
+      margin-inline: -3px;
+      scroll-padding-inline: 3px;
     }
 
     .kumi-md-toolbar-start::-webkit-scrollbar {

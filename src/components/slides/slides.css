@@ -623,6 +623,9 @@
     color: inherit;
     cursor: pointer;
     outline: none;
+    transition:
+      background-color 110ms ease,
+      opacity 110ms ease;
   }
 
   .kumi-slides-presentation-hud-btn:focus-visible {
@@ -667,7 +670,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .kumi-slides-grid-card,
-    .kumi-slides-presentation-hud {
+    .kumi-slides-notes-close,
+    .kumi-slides-presentation-hud,
+    .kumi-slides-presentation-hud-btn {
       transition-duration: 0.01ms;
     }
 

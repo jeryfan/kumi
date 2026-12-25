@@ -23,6 +23,13 @@
       color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
     );
     --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
+    --_kumi-trace-track-bg: var(--kumi-surface-subtle);
+    --_kumi-trace-active-tab-bg: var(--kumi-surface);
+    --_kumi-trace-detail-header-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 78%,
+      var(--kumi-surface)
+    );
     position: relative;
     isolation: isolate;
     display: flex;
@@ -63,6 +70,9 @@
       color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
     );
     --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
+    --_kumi-trace-track-bg: var(--kumi-bg);
+    --_kumi-trace-active-tab-bg: var(--kumi-surface);
+    --_kumi-trace-detail-header-bg: var(--kumi-bg);
   }
 
   [data-theme='dark'] [data-theme='light'] .kumi-trace,
@@ -85,6 +95,13 @@
       color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
     );
     --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
+    --_kumi-trace-track-bg: var(--kumi-surface-subtle);
+    --_kumi-trace-active-tab-bg: var(--kumi-surface);
+    --_kumi-trace-detail-header-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 78%,
+      var(--kumi-surface)
+    );
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-trace,
@@ -111,6 +128,9 @@
       color-mix(in srgb, var(--kumi-success) 62%, var(--kumi-info))
     );
     --_kumi-trace-bar-fg: var(--kumi-trace-bar-fg, var(--kumi-accent-fg));
+    --_kumi-trace-track-bg: var(--kumi-bg);
+    --_kumi-trace-active-tab-bg: var(--kumi-surface);
+    --_kumi-trace-detail-header-bg: var(--kumi-bg);
   }
 
   /* Toolbar */
@@ -269,7 +289,7 @@
     padding: 2px;
     border-radius: var(--kumi-radius-md);
     border: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: var(--_kumi-trace-track-bg);
   }
 
   .kumi-trace-filter-btn {
@@ -298,9 +318,10 @@
 
   .kumi-trace-filter-btn[data-active='true'] {
     border-color: var(--kumi-border-strong);
-    background-color: var(--kumi-surface);
+    background-color: var(--_kumi-trace-active-tab-bg);
     color: var(--kumi-fg);
     font-weight: 600;
+    box-shadow: var(--kumi-shadow-sm);
   }
 
   .kumi-trace-filter-btn:focus-visible {
@@ -368,6 +389,10 @@
     font-size: 11px;
     font-weight: 500;
     cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
   }
 
   .kumi-trace-reset-zoom:hover {
@@ -913,7 +938,7 @@
     flex-shrink: 0;
     padding: 6px 10px;
     border-bottom: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface-subtle);
+    background-color: var(--_kumi-trace-detail-header-bg);
   }
 
   .kumi-trace-detail-title-group {
@@ -997,6 +1022,19 @@
     color: var(--kumi-info);
   }
 
+  @keyframes kumi-trace-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .kumi-trace-spinner {
+    animation: kumi-trace-spin 900ms linear infinite;
+  }
+
   .kumi-trace-status-pill[data-status='skipped'] {
     background-color: var(--kumi-surface);
     border: 1px solid var(--kumi-border);
@@ -1030,7 +1068,7 @@
     padding: 2px;
     border-radius: var(--kumi-radius-md);
     border: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface);
+    background-color: var(--_kumi-trace-track-bg);
   }
 
   .kumi-trace-detail-tab {
@@ -1039,7 +1077,7 @@
     gap: 4px;
     height: 20px;
     padding: 0 8px;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: calc(var(--kumi-radius-md) - 2px);
     background: transparent;
     color: var(--kumi-fg-muted);
@@ -1047,6 +1085,10 @@
     font-size: 11px;
     font-weight: 500;
     cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
   }
 
   .kumi-trace-detail-tab:hover {
@@ -1054,9 +1096,11 @@
   }
 
   .kumi-trace-detail-tab[data-active='true'] {
-    background-color: var(--kumi-surface-subtle);
+    border-color: var(--kumi-border-strong);
+    background-color: var(--_kumi-trace-active-tab-bg);
     color: var(--kumi-fg);
     font-weight: 600;
+    box-shadow: var(--kumi-shadow-sm);
   }
 
   .kumi-trace-detail-tab:focus-visible {
@@ -1085,6 +1129,9 @@
     background: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
   }
 
   .kumi-trace-detail-close:hover {
@@ -1257,6 +1304,9 @@
     color: var(--kumi-fg-muted);
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
   }
 
   .kumi-trace-copy-btn:hover {
@@ -1410,12 +1460,20 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .kumi-trace-spinner {
+      animation: none;
+    }
+
     .kumi-trace-search,
     .kumi-trace-filter-btn,
     .kumi-trace-icon-btn,
+    .kumi-trace-reset-zoom,
     .kumi-trace-resize-handle::after,
     .kumi-trace-row,
-    .kumi-trace-chevron {
+    .kumi-trace-chevron,
+    .kumi-trace-detail-tab,
+    .kumi-trace-detail-close,
+    .kumi-trace-copy-btn {
       transition: none;
     }
   }

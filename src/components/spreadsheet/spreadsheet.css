@@ -11,6 +11,11 @@
     --_kumi-sheet-header-row-border: color-mix(in srgb, var(--kumi-border) 80%, transparent);
     --_kumi-sheet-axis-bg: var(--kumi-surface-subtle);
     --_kumi-sheet-axis-fg: var(--kumi-fg-muted);
+    --_kumi-sheet-footer-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 78%,
+      var(--kumi-surface)
+    );
 
     display: flex;
     flex-direction: column;
@@ -32,6 +37,7 @@
     --_kumi-sheet-header-row-border: var(--kumi-border-strong);
     --_kumi-sheet-axis-bg: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
     --_kumi-sheet-axis-fg: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
+    --_kumi-sheet-footer-bg: var(--kumi-bg);
   }
 
   [data-theme='light'] .kumi-spreadsheet-viewer,
@@ -48,6 +54,11 @@
     --_kumi-sheet-header-row-border: color-mix(in srgb, var(--kumi-border) 80%, transparent);
     --_kumi-sheet-axis-bg: var(--kumi-surface-subtle);
     --_kumi-sheet-axis-fg: var(--kumi-fg-muted);
+    --_kumi-sheet-footer-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 78%,
+      var(--kumi-surface)
+    );
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-spreadsheet-viewer,
@@ -58,6 +69,7 @@
     --_kumi-sheet-header-row-border: var(--kumi-border-strong);
     --_kumi-sheet-axis-bg: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
     --_kumi-sheet-axis-fg: color-mix(in srgb, var(--kumi-fg) 76%, var(--kumi-fg-muted));
+    --_kumi-sheet-footer-bg: var(--kumi-bg);
   }
 
   /* Excel-style syntax-highlighted formula bar (inspired by codex WorkbookFormulaBar) */
@@ -408,7 +420,7 @@
     gap: 12px;
     padding: 5px 10px;
     border-top: 1px solid var(--kumi-border);
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
+    background-color: var(--_kumi-sheet-footer-bg);
     flex-shrink: 0;
   }
 

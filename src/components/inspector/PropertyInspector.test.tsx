@@ -857,4 +857,45 @@ describe('PropertyInspector', () => {
     unmount()
     expect(cleanupSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('focuses the numeric input when clicking an in-flow unit suffix and exposes wrapper state attributes', () => {
+    const { container } = render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'limits',
+            title: 'Limits',
+            fields: [
+              {
+                key: 'maxTokens',
+                label: 'Max tokens',
+                kind: 'number',
+                unit: 'tokens',
+                defaultValue: 4096
+              },
+              {
+                key: 'rateLimit',
+                label: 'Rate limit',
+                kind: 'number',
+                unit: 'req/s',
+                defaultValue: 60,
+                readOnly: true
+              }
+            ]
+          }
+        ]}
+      />
+    )
+
+    const tokenInput = screen.getByLabelText('Max tokens')
+    const tokenUnit = screen.getByText('tokens')
+    expect(tokenInput.className).toContain('kumi-inspector-number-input')
+    expect(tokenInput.className).not.toContain('kumi-inspector-input')
+    fireEvent.mouseDown(tokenUnit, { button: 0 })
+    expect(document.activeElement).toBe(tokenInput)
+
+    const wrappers = container.querySelectorAll('.kumi-inspector-number-wrap')
+    expect(wrappers[0]?.getAttribute('data-readonly')).toBeNull()
+    expect(wrappers[1]?.getAttribute('data-readonly')).toBe('true')
+  })
 })

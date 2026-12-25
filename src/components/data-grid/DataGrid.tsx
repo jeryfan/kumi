@@ -66,6 +66,7 @@ const EMPTY_SORTING: readonly DataGridSortItem[] = []
 const EMPTY_STRINGS: readonly string[] = []
 const EMPTY_WIDTHS: Readonly<Record<string, number>> = {}
 const DEFAULT_OVERSCAN = 8
+const SELECTION_BAR_CLEARANCE = 54
 const INTERACTIVE_ROW_TARGET_SELECTOR =
   'button, input, textarea, a, select, [role="button"], [role="checkbox"], [contenteditable="true"]'
 
@@ -302,6 +303,18 @@ export function DataGrid<TRow>({
   const expandedSet = useMemo(() => new Set(expandedRowIds), [expandedRowIds])
   const lastSelectedRowIdRef = useRef<string | null>(null)
 
+  const selectedRows = useMemo(() => {
+    if (selectedSet.size === 0) return []
+    const matched: TRow[] = []
+    for (const entry of rawEntries) {
+      if (selectedSet.has(entry.id)) matched.push(entry.row)
+    }
+    return matched
+  }, [rawEntries, selectedSet])
+
+  const hasSelectionBar = (toolbar || Boolean(renderSelectionActions)) && selectedRows.length > 0
+  const selectionBarClearance = hasSelectionBar && !unstyled ? SELECTION_BAR_CLEARANCE : 0
+
   // Measured expanded row heights for variable-height virtualization
   const expandedHeightsRef = useRef<Map<string, number>>(new Map())
   const [expandedMeasureVersion, setExpandedMeasureVersion] = useState(0)
@@ -400,14 +413,17 @@ export function DataGrid<TRow>({
   useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || availableViewportHeight <= 0) return
-    const maxScrollTop = Math.max(0, totalBodyHeight - availableViewportHeight)
+    const maxScrollTop = Math.max(
+      0,
+      totalBodyHeight + selectionBarClearance - availableViewportHeight
+    )
     if (el.scrollTop > maxScrollTop + 1) {
       el.scrollTop = maxScrollTop
       setScrollTop(maxScrollTop)
     } else if (scrollTop > maxScrollTop + 1) {
       setScrollTop(maxScrollTop)
     }
-  }, [totalBodyHeight, availableViewportHeight, scrollTop])
+  }, [totalBodyHeight, selectionBarClearance, availableViewportHeight, scrollTop])
 
   const virtualRange = useMemo(
     () => computeVariableVirtualRange(rowOffsets, scrollTop, availableViewportHeight, overscan),
@@ -449,15 +465,6 @@ export function DataGrid<TRow>({
       expandedBeforeVisibleStart: beforeStart
     }
   }, [loading, hasExpandColumn, expandedSet, processedEntries, virtualRange.startIndex])
-
-  const selectedRows = useMemo(() => {
-    if (selectedSet.size === 0) return []
-    const matched: TRow[] = []
-    for (const entry of rawEntries) {
-      if (selectedSet.has(entry.id)) matched.push(entry.row)
-    }
-    return matched
-  }, [rawEntries, selectedSet])
 
   const visibleSelectedCount = useMemo(() => {
     let count = 0
@@ -813,16 +820,20 @@ export function DataGrid<TRow>({
 
       const scrollEl = scrollRef.current
       if (scrollEl) {
-        // Vertical scroll-into-view accounting for sticky header and variable expanded rows.
+        // Vertical scroll-into-view accounting for sticky header, variable expanded rows, and floating selection bar.
         const effViewportH = Math.max(0, scrollEl.clientHeight - headerHeight)
         if (effViewportH > 0) {
+          const visibleBottomLimit =
+            effViewportH > selectionBarClearance
+              ? effViewportH - selectionBarClearance
+              : effViewportH
           const targetTop = rowOffsets[clampedRow] ?? clampedRow * rowHeight
           const targetBottom = targetTop + rowHeight
           let nextScrollTop = scrollEl.scrollTop
           if (targetTop < scrollEl.scrollTop) {
             nextScrollTop = targetTop
-          } else if (targetBottom > scrollEl.scrollTop + effViewportH) {
-            nextScrollTop = Math.max(0, targetBottom - effViewportH)
+          } else if (targetBottom > scrollEl.scrollTop + visibleBottomLimit) {
+            nextScrollTop = Math.max(0, targetBottom - visibleBottomLimit)
           }
           if (Math.abs(nextScrollTop - scrollEl.scrollTop) >= 1) {
             scrollEl.scrollTop = nextScrollTop
@@ -864,6 +875,7 @@ export function DataGrid<TRow>({
       processedEntries.length,
       columnLayouts,
       headerHeight,
+      selectionBarClearance,
       rowOffsets,
       rowHeight,
       leadingPinnedWidth,
@@ -1122,6 +1134,7 @@ export function DataGrid<TRow>({
       data-bordered={bordered ? '' : undefined}
       data-striped={striped ? '' : undefined}
       data-resizing={resizingColumnId ? '' : undefined}
+      data-has-selection={hasSelectionBar ? '' : undefined}
       style={style}
       className={cx(!unstyled && 'kumi-grid', classNames?.root, className) || undefined}
     >
@@ -1883,7 +1896,7 @@ export function DataGrid<TRow>({
       </div>
 
       {/* Floating Contextual Selection Action Bar (zero layout shift on 0 <-> N row selection) */}
-      {(toolbar || renderSelectionActions) && selectedRows.length > 0 ? (
+      {hasSelectionBar ? (
         <div
           data-slot="selection-bar"
           data-floating=""

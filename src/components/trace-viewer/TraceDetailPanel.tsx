@@ -192,7 +192,7 @@ export function TraceDetailPanel({
             aria-label={`${labels.detailStatus}: ${labels.formatStatus(status)}`}
             className={cx(!unstyled && 'kumi-trace-status-pill') || undefined}
           >
-            {renderStatusIcon(status)}
+            {renderStatusIcon(status, unstyled)}
             <span>{labels.formatStatus(status)}</span>
           </span>
           {isCriticalPath ? (
@@ -500,12 +500,18 @@ export function TraceDetailPanel({
   )
 }
 
-function renderStatusIcon(status: TraceSpanStatus): ReactNode {
+function renderStatusIcon(status: TraceSpanStatus, unstyled: boolean): ReactNode {
   switch (status) {
     case 'error':
       return <AlertCircle size={11} aria-hidden="true" />
     case 'running':
-      return <Loader2 size={11} aria-hidden="true" />
+      return (
+        <Loader2
+          size={11}
+          aria-hidden="true"
+          className={cx(!unstyled && 'kumi-trace-spinner') || undefined}
+        />
+      )
     case 'skipped':
       return <MinusCircle size={11} aria-hidden="true" />
     case 'ok':

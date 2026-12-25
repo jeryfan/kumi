@@ -102,6 +102,8 @@ describe('TabGroup core rendering & modes', () => {
       />
     )
 
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('data-variant')).toBe('chrome')
     const bar = container.querySelector('[data-slot="bar"]')
     expect(bar?.getAttribute('data-variant')).toBe('chrome')
     expect(bar?.getAttribute('data-size')).toBe('lg')

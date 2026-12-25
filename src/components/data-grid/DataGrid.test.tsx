@@ -1063,6 +1063,7 @@ describe('DataGrid component', () => {
     if (!root || !scrollEl) return
 
     const indexBefore = Array.from(root.children).indexOf(scrollEl)
+    expect(root.hasAttribute('data-has-selection')).toBe(false)
     scrollEl.scrollTop = 72
     scrollEl.scrollLeft = 40
     fireEvent.scroll(scrollEl)
@@ -1076,18 +1077,38 @@ describe('DataGrid component', () => {
     const selectionBar = container.querySelector('[data-slot="selection-bar"]')
     expect(selectionBar).not.toBeNull()
     expect(selectionBar?.hasAttribute('data-floating')).toBe(true)
+    expect(root.hasAttribute('data-has-selection')).toBe(true)
     // Selection bar mounts AFTER the scroll viewport as a floating overlay, never shifting scrollEl down
     const indexAfter = Array.from(root.children).indexOf(scrollEl)
     expect(indexAfter).toBe(indexBefore)
     expect(scrollEl.scrollTop).toBe(72)
     expect(scrollEl.scrollLeft).toBe(40)
 
-    // Clearing selection also keeps scrollEl position and offsets untouched
+    // Clearing selection also keeps scrollEl position and offsets untouched and clears data-has-selection
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(container.querySelector('[data-slot="selection-bar"]')).toBeNull()
+    expect(root.hasAttribute('data-has-selection')).toBe(false)
     expect(Array.from(root.children).indexOf(scrollEl)).toBe(indexBefore)
     expect(scrollEl.scrollTop).toBe(72)
     expect(scrollEl.scrollLeft).toBe(40)
+  })
+
+  it('omits data-has-selection when floating selection bar is suppressed (toolbar={false} without renderSelectionActions)', () => {
+    const { container } = render(
+      <DataGrid
+        rows={SAMPLE_ROWS}
+        columns={SAMPLE_COLUMNS}
+        getRowId={(r) => r.id}
+        selectionMode="multiple"
+        toolbar={false}
+        defaultSelectedRowIds={['r1']}
+      />
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root).not.toBeNull()
+    expect(container.querySelector('[data-slot="selection-bar"]')).toBeNull()
+    expect(root?.hasAttribute('data-has-selection')).toBe(false)
   })
 })
 

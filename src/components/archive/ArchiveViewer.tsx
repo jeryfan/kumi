@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Loader2,
   Lock,
   Search,
   X
@@ -762,7 +763,23 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
                 ) : null}
 
                 <span className={cx(!unstyled && 'kumi-archive-size') || undefined}>
-                  {isExtracting ? archiveLabels.extracting : formatBytes(node.uncompressedSize)}
+                  {isExtracting ? (
+                    <>
+                      <Loader2
+                        size={13}
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-archive-spinner') || undefined}
+                      />
+                      <span
+                        style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
+                        className={cx(!unstyled && 'kumi-sr-only') || undefined}
+                      >
+                        {archiveLabels.extracting}
+                      </span>
+                    </>
+                  ) : (
+                    formatBytes(node.uncompressedSize)
+                  )}
                 </span>
               </div>
             )

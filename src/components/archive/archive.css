@@ -215,11 +215,26 @@
   }
 
   .kumi-archive-size {
+    display: inline-flex;
+    align-items: center;
     font-family: var(--kumi-font-mono);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--kumi-fg-muted);
     flex-shrink: 0;
+  }
+
+  @keyframes kumi-archive-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .kumi-archive-spinner {
+    animation: kumi-archive-spin 900ms linear infinite;
   }
 
   .kumi-archive-inspector {
@@ -273,6 +288,10 @@
     .kumi-archive-filter,
     .kumi-archive-row {
       transition: none;
+    }
+
+    .kumi-archive-spinner {
+      animation: none;
     }
   }
 }

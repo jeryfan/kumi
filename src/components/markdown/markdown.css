@@ -202,7 +202,6 @@
     margin: 0 0 1.25em;
     overflow-x: auto;
     border-radius: var(--kumi-radius-md);
-    scrollbar-width: thin;
   }
 
   .kumi-markdown-prose table {
@@ -250,19 +249,59 @@
   }
 
   .kumi-markdown-prose ul:has(> li > input[type='checkbox']),
+  .kumi-markdown-prose ul:has(> li > p > input[type='checkbox']),
   .kumi-markdown-prose ul.contains-task-list {
     padding-inline-start: 0.25em;
     list-style-type: none;
   }
 
   .kumi-markdown-prose li:has(> input[type='checkbox']),
+  .kumi-markdown-prose li:has(> p > input[type='checkbox']),
   .kumi-markdown-prose li.task-list-item {
     list-style-type: none;
   }
 
-  .kumi-markdown-prose li > input[type='checkbox'] {
-    margin-inline-end: 0.45em;
-    vertical-align: middle;
+  .kumi-markdown-prose li > input[type='checkbox'],
+  .kumi-markdown-prose li > p > input[type='checkbox'] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: inline-grid;
+    place-content: center;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    margin-inline-end: 0.5em;
+    padding: 0;
+    vertical-align: -2.5px;
+    border: 1.5px solid var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-accent-fg);
+    cursor: default;
+    opacity: 1;
+  }
+
+  .kumi-markdown-prose li > input[type='checkbox']:checked,
+  .kumi-markdown-prose li > p > input[type='checkbox']:checked {
+    border-color: var(--kumi-accent);
+    background-color: var(--kumi-accent);
+  }
+
+  .kumi-markdown-prose li > input[type='checkbox']:checked::after,
+  .kumi-markdown-prose li > p > input[type='checkbox']:checked::after {
+    content: '';
+    width: 4.5px;
+    height: 8px;
+    border-right: 1.75px solid var(--kumi-accent-fg);
+    border-bottom: 1.75px solid var(--kumi-accent-fg);
+    transform: translateY(-0.5px) rotate(45deg);
+  }
+
+  .kumi-markdown-prose li > input[type='checkbox']:focus-visible,
+  .kumi-markdown-prose li > p > input[type='checkbox']:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 2px;
   }
 
   .kumi-markdown-prose li + li {
@@ -295,6 +334,19 @@
     margin: 1em 0;
     overflow-x: auto;
     text-align: center;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-markdown-prose li > input[type='checkbox']:checked,
+    .kumi-markdown-prose li > p > input[type='checkbox']:checked {
+      background-color: Highlight;
+      border-color: Highlight;
+    }
+
+    .kumi-markdown-prose li > input[type='checkbox']:checked::after,
+    .kumi-markdown-prose li > p > input[type='checkbox']:checked::after {
+      border-color: HighlightText;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -64,11 +64,42 @@
   }
 
   .kumi-modal-popup.kumi-cmd-popup-bottom {
+    --_kumi-cmd-bottom-shadow:
+      0 20px 56px -12px color-mix(in srgb, #000 22%, transparent),
+      0 6px 18px -4px color-mix(in srgb, #000 10%, transparent);
     max-height: min(520px, calc(100dvh - 48px));
     border-radius: calc(var(--kumi-radius-lg) + 4px);
-    box-shadow:
-      0 20px 56px -12px color-mix(in srgb, var(--kumi-fg) 24%, transparent),
-      0 6px 18px -4px color-mix(in srgb, var(--kumi-fg) 10%, transparent);
+    box-shadow: var(--_kumi-cmd-bottom-shadow);
+  }
+
+  /* 4-tier light/dark cascade for bottom sheet elevation shadow (never --kumi-fg glow in dark mode) */
+  [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom,
+  .dark .kumi-modal-popup.kumi-cmd-popup-bottom,
+  .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='dark'],
+  .kumi-modal-popup.kumi-cmd-popup-bottom.dark {
+    --_kumi-cmd-bottom-shadow:
+      0 22px 60px -10px color-mix(in srgb, #000 68%, transparent),
+      0 6px 20px -4px color-mix(in srgb, #000 42%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+  }
+
+  [data-theme='dark'] [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom,
+  .dark [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom,
+  [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='light'],
+  .dark .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='light'] {
+    --_kumi-cmd-bottom-shadow:
+      0 20px 56px -12px color-mix(in srgb, #000 22%, transparent),
+      0 6px 18px -4px color-mix(in srgb, #000 10%, transparent);
+  }
+
+  [data-theme='light'] [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom,
+  [data-theme='light'] .dark .kumi-modal-popup.kumi-cmd-popup-bottom,
+  [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='dark'],
+  [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom.dark {
+    --_kumi-cmd-bottom-shadow:
+      0 22px 60px -10px color-mix(in srgb, #000 68%, transparent),
+      0 6px 20px -4px color-mix(in srgb, #000 42%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
   }
 
   .kumi-modal-popup.kumi-cmd-popup-wide {
@@ -235,6 +266,10 @@
     color: var(--kumi-fg-muted);
     font: inherit;
     cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
   }
 
   .kumi-cmd-crumb:hover {
@@ -318,6 +353,10 @@
     color: var(--kumi-fg-muted);
     cursor: pointer;
     flex-shrink: 0;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
   }
 
   .kumi-cmd-clear:hover {
@@ -552,6 +591,10 @@
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease,
+      border-color 110ms ease;
   }
 
   .kumi-cmd-empty-btn:hover {
@@ -653,7 +696,7 @@
 
   .kumi-cmd-scope-tab:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
-    outline-offset: 1px;
+    outline-offset: -1.5px;
   }
 
   .kumi-cmd-scope-icon {
@@ -723,6 +766,9 @@
     }
     .kumi-cmd-item,
     .kumi-cmd-back-btn,
+    .kumi-cmd-crumb,
+    .kumi-cmd-clear,
+    .kumi-cmd-empty-btn,
     .kumi-cmd-scope-tab {
       transition: none;
     }

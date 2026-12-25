@@ -202,6 +202,9 @@
     background: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
   }
 
   .kumi-grid-search-clear:hover {
@@ -259,6 +262,9 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
   }
 
   .kumi-grid-text-btn:hover {
@@ -383,6 +389,10 @@
 
   .kumi-grid[data-kumi-density='compact'] .kumi-grid-scroll {
     scroll-padding-top: 32px;
+  }
+
+  .kumi-grid[data-has-selection] .kumi-grid-scroll {
+    scroll-padding-bottom: 54px;
   }
 
   .kumi-grid-table {
@@ -575,6 +585,10 @@
     width: 100%;
   }
 
+  .kumi-grid[data-has-selection] .kumi-grid-body {
+    padding-bottom: 54px;
+  }
+
   .kumi-grid-spacer {
     flex-shrink: 0;
     pointer-events: none;
@@ -709,7 +723,7 @@
     min-width: 0;
   }
 
-  .kumi-grid-edit-select {
+  .kumi-select-trigger.kumi-grid-edit-select {
     width: 100%;
     min-height: 24px;
     height: 100%;
@@ -998,6 +1012,8 @@
     .kumi-grid-checkbox,
     .kumi-grid-expand-btn,
     .kumi-grid-search-input,
+    .kumi-grid-search-clear,
+    .kumi-grid-text-btn,
     .kumi-grid-columns-option,
     .kumi-grid-columns-reset,
     .kumi-grid-empty-action {

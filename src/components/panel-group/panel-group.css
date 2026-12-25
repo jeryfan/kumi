@@ -443,9 +443,9 @@
   }
 
   .kumi-panel-tab:focus-visible,
-  .kumi-panel-tab-trigger:focus-visible {
+  .kumi-panel-tab:has(> .kumi-panel-tab-trigger:focus-visible) {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
-    outline-offset: -1px;
+    outline-offset: -1.5px;
   }
 
   .kumi-panel-tab-trigger {
@@ -465,6 +465,13 @@
     letter-spacing: inherit;
     cursor: inherit;
     outline: none;
+  }
+
+  @supports not selector(:has(*)) {
+    .kumi-panel-tab-trigger:focus-visible {
+      outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+      outline-offset: -1.5px;
+    }
   }
 
   .kumi-panel-tab-icon {

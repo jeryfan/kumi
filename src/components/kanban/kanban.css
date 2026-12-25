@@ -12,7 +12,8 @@
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface);
     --_kumi-kb-card-shadow: var(--kumi-shadow-sm);
-    --_kumi-kb-card-shadow-hover: var(--kumi-shadow-md);
+    --_kumi-kb-card-shadow-hover:
+      0 3px 10px -4px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
     --_kumi-kb-col-width: 256px;
@@ -54,6 +55,7 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface) 78%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
+    --_kumi-kb-card-shadow-hover: 0 4px 12px -4px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
     --_kumi-kb-acc-header-bg: color-mix(in srgb, var(--kumi-surface-subtle) 92%, var(--kumi-bg));
@@ -72,6 +74,8 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface-subtle) 82%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface);
+    --_kumi-kb-card-shadow-hover:
+      0 3px 10px -4px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
     --_kumi-kb-acc-header-bg: var(--kumi-surface-subtle);
@@ -96,6 +100,7 @@
     --_kumi-kb-col-bg: color-mix(in srgb, var(--kumi-surface) 78%, var(--kumi-bg));
     --_kumi-kb-col-drop-bg: color-mix(in srgb, var(--kumi-ring) 14%, var(--_kumi-kb-col-bg));
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
+    --_kumi-kb-card-shadow-hover: 0 4px 12px -4px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
     --_kumi-kb-acc-header-bg: color-mix(in srgb, var(--kumi-surface-subtle) 92%, var(--kumi-bg));

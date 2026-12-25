@@ -239,9 +239,10 @@ describe('TraceViewer', () => {
   it('filters cleanly, allows collapsing while filtered without corrupting base expanded state, and recovers focus on close', () => {
     render(<TraceViewer spans={SAMPLE_SPANS} defaultSelectedSpanId="tool-search" />)
 
-    // Verify running status renders distinct running pill
+    // Verify running status renders distinct running pill with animated spinner
     const runningStatus = screen.getByLabelText('Status: running')
     expect(runningStatus.getAttribute('data-status')).toBe('running')
+    expect(runningStatus.querySelector('.kumi-trace-spinner')).not.toBeNull()
 
     // Filter to Errors -> tool-search is hidden, root is dimmed contextOnly
     fireEvent.click(screen.getByRole('button', { name: /Errors/ }))

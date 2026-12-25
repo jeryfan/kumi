@@ -267,7 +267,7 @@ export function TabGroupRoot({
 
 function TabGroupControllerView({
   controller,
-  variant,
+  variant = 'pill',
   size,
   orientation = 'horizontal',
   overflowMode,
@@ -328,6 +328,7 @@ function TabGroupControllerView({
         data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-orientation={orientation}
+        data-variant={variant}
         style={style}
         className={cx(!unstyled && 'kumi-tab-group', classNames.root, className) || undefined}
       >
@@ -385,7 +386,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
   onDuplicate,
   onReopenClosed,
   renderContent,
-  variant,
+  variant = 'pill',
   size,
   orientation = 'horizontal',
   overflowMode,
@@ -755,6 +756,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
         data-kumi-density={density === 'compact' ? 'compact' : undefined}
         data-slot="root"
         data-orientation={orientation}
+        data-variant={variant}
         style={style}
         className={cx(!unstyled && 'kumi-tab-group', classNames.root, className) || undefined}
       >

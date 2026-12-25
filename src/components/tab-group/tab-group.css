@@ -49,27 +49,34 @@
     flex-direction: row;
   }
 
-  /* Scoped theme variables for unified TabGroup and detached TabGroup.Bar */
+  /* Scoped theme variables for unified TabGroup and detached TabGroup.Bar / TabGroup.Viewport */
   .kumi-tab-group,
-  .kumi-tab-bar {
+  .kumi-tab-bar,
+  .kumi-tab-viewport {
     --_kumi-tab-track-bg: var(--kumi-surface-subtle);
     --_kumi-tab-chrome-active-bg: var(--kumi-bg);
   }
 
-  :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar),
-  :is(.kumi-tab-group, .kumi-tab-bar):is([data-theme='dark'], .dark) {
+  :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport),
+  :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport):is([data-theme='dark'], .dark) {
     --_kumi-tab-track-bg: var(--kumi-bg);
     --_kumi-tab-chrome-active-bg: var(--kumi-surface);
   }
 
-  :is([data-theme='dark'], .dark) [data-theme='light'] :is(.kumi-tab-group, .kumi-tab-bar),
-  :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar)[data-theme='light'] {
+  :is([data-theme='dark'], .dark)
+    [data-theme='light']
+    :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport),
+  :is([data-theme='dark'], .dark)
+    :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport)[data-theme='light'] {
     --_kumi-tab-track-bg: var(--kumi-surface-subtle);
     --_kumi-tab-chrome-active-bg: var(--kumi-bg);
   }
 
-  [data-theme='light'] :is([data-theme='dark'], .dark) :is(.kumi-tab-group, .kumi-tab-bar),
-  [data-theme='light'] :is(.kumi-tab-group, .kumi-tab-bar):is([data-theme='dark'], .dark) {
+  [data-theme='light']
+    :is([data-theme='dark'], .dark)
+    :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport),
+  [data-theme='light']
+    :is(.kumi-tab-group, .kumi-tab-bar, .kumi-tab-viewport):is([data-theme='dark'], .dark) {
     --_kumi-tab-track-bg: var(--kumi-bg);
     --_kumi-tab-chrome-active-bg: var(--kumi-surface);
   }
@@ -383,9 +390,11 @@
     outline: none;
   }
 
-  .kumi-tab-trigger:focus-visible {
-    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
-    outline-offset: -1.5px;
+  @supports not selector(:has(*)) {
+    .kumi-tab-trigger:focus-visible {
+      outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
+      outline-offset: -1.5px;
+    }
   }
 
   .kumi-tab[data-active] {
@@ -1046,6 +1055,11 @@
     overscroll-behavior: contain;
     background-color: var(--kumi-bg);
     color: var(--kumi-fg);
+  }
+
+  .kumi-tab-group[data-variant='chrome'] > .kumi-tab-viewport,
+  .kumi-tab-bar[data-variant='chrome'] ~ .kumi-tab-viewport {
+    background-color: var(--_kumi-tab-chrome-active-bg, var(--kumi-bg));
   }
 
   .kumi-tab-panel {

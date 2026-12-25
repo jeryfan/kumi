@@ -10,14 +10,14 @@
     --_kumi-log-bg: var(--kumi-surface);
     --_kumi-log-toolbar-bg: var(--kumi-surface-subtle);
     --_kumi-log-pill-active-bg: var(--kumi-surface);
-    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
-    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 6.5%, transparent);
-    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 11%, transparent);
-    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 7.5%, transparent);
-    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 12.5%, transparent);
+    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 6.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 11%, var(--_kumi-log-bg));
+    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 7.5%, var(--_kumi-log-bg));
+    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 12.5%, var(--_kumi-log-bg));
     --_kumi-log-match-bg: color-mix(in srgb, var(--kumi-warning) 30%, transparent);
-    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
-    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 11%, var(--_kumi-log-bg));
+    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 16%, var(--_kumi-log-bg));
     --_kumi-log-details-bg: var(--kumi-surface-subtle);
     --_kumi-log-badge-mix: 78%;
     --_kumi-log-badge-bg-mix: 11%;
@@ -45,14 +45,14 @@
     --_kumi-log-bg: var(--kumi-bg);
     --_kumi-log-toolbar-bg: var(--kumi-surface);
     --_kumi-log-pill-active-bg: var(--kumi-surface-subtle);
-    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 5.5%, transparent);
-    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 10%, transparent);
-    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 15%, transparent);
-    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 10%, transparent);
-    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 15%, transparent);
+    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 5.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 10%, var(--_kumi-log-bg));
+    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 15%, var(--_kumi-log-bg));
+    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 10%, var(--_kumi-log-bg));
+    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 15%, var(--_kumi-log-bg));
     --_kumi-log-match-bg: color-mix(in srgb, var(--kumi-warning) 34%, transparent);
-    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
-    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 16%, var(--_kumi-log-bg));
+    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 22%, var(--_kumi-log-bg));
     --_kumi-log-details-bg: var(--kumi-surface);
     --_kumi-log-badge-mix: 92%;
     --_kumi-log-badge-bg-mix: 16%;
@@ -63,14 +63,14 @@
     --_kumi-log-bg: var(--kumi-surface);
     --_kumi-log-toolbar-bg: var(--kumi-surface-subtle);
     --_kumi-log-pill-active-bg: var(--kumi-surface);
-    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
-    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 6.5%, transparent);
-    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 11%, transparent);
-    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 7.5%, transparent);
-    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 12.5%, transparent);
+    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 6.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 11%, var(--_kumi-log-bg));
+    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 7.5%, var(--_kumi-log-bg));
+    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 12.5%, var(--_kumi-log-bg));
     --_kumi-log-match-bg: color-mix(in srgb, var(--kumi-warning) 30%, transparent);
-    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
-    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 11%, var(--_kumi-log-bg));
+    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 16%, var(--_kumi-log-bg));
     --_kumi-log-details-bg: var(--kumi-surface-subtle);
     --_kumi-log-badge-mix: 78%;
     --_kumi-log-badge-bg-mix: 11%;
@@ -83,14 +83,14 @@
     --_kumi-log-bg: var(--kumi-bg);
     --_kumi-log-toolbar-bg: var(--kumi-surface);
     --_kumi-log-pill-active-bg: var(--kumi-surface-subtle);
-    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 5.5%, transparent);
-    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 10%, transparent);
-    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 15%, transparent);
-    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 10%, transparent);
-    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 15%, transparent);
+    --_kumi-log-row-hover: color-mix(in srgb, var(--kumi-fg) 5.5%, var(--_kumi-log-bg));
+    --_kumi-log-err-bg: color-mix(in srgb, var(--kumi-danger) 10%, var(--_kumi-log-bg));
+    --_kumi-log-err-hover: color-mix(in srgb, var(--kumi-danger) 15%, var(--_kumi-log-bg));
+    --_kumi-log-warn-bg: color-mix(in srgb, var(--kumi-warning) 10%, var(--_kumi-log-bg));
+    --_kumi-log-warn-hover: color-mix(in srgb, var(--kumi-warning) 15%, var(--_kumi-log-bg));
     --_kumi-log-match-bg: color-mix(in srgb, var(--kumi-warning) 34%, transparent);
-    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
-    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+    --_kumi-log-active-match-bg: color-mix(in srgb, var(--kumi-ring) 16%, var(--_kumi-log-bg));
+    --_kumi-log-active-match-hover: color-mix(in srgb, var(--kumi-ring) 22%, var(--_kumi-log-bg));
     --_kumi-log-details-bg: var(--kumi-surface);
     --_kumi-log-badge-mix: 92%;
     --_kumi-log-badge-bg-mix: 16%;
@@ -373,40 +373,42 @@
 
   /* Log Rows */
   .kumi-log-row {
+    --_kumi-log-row-bg: var(--_kumi-log-bg);
     position: relative;
     border-inline-start: 2px solid transparent;
+    background-color: var(--_kumi-log-row-bg);
     outline: none;
     transition: background-color 80ms ease;
   }
 
   .kumi-log-row:hover {
-    background-color: var(--_kumi-log-row-hover);
+    --_kumi-log-row-bg: var(--_kumi-log-row-hover);
   }
 
   .kumi-log-row[data-level='error'] {
+    --_kumi-log-row-bg: var(--_kumi-log-err-bg);
     border-inline-start-color: var(--kumi-danger);
-    background-color: var(--_kumi-log-err-bg);
   }
 
   .kumi-log-row[data-level='error']:hover {
-    background-color: var(--_kumi-log-err-hover);
+    --_kumi-log-row-bg: var(--_kumi-log-err-hover);
   }
 
   .kumi-log-row[data-level='warn'] {
+    --_kumi-log-row-bg: var(--_kumi-log-warn-bg);
     border-inline-start-color: var(--kumi-warning);
-    background-color: var(--_kumi-log-warn-bg);
   }
 
   .kumi-log-row[data-level='warn']:hover {
-    background-color: var(--_kumi-log-warn-hover);
+    --_kumi-log-row-bg: var(--_kumi-log-warn-hover);
   }
 
   .kumi-log-row[data-active-match='true'] {
-    background-color: var(--_kumi-log-active-match-bg);
+    --_kumi-log-row-bg: var(--_kumi-log-active-match-bg);
   }
 
   .kumi-log-row[data-active-match='true']:hover {
-    background-color: var(--_kumi-log-active-match-hover);
+    --_kumi-log-row-bg: var(--_kumi-log-active-match-hover);
   }
 
   .kumi-log-row:focus-visible {
@@ -601,7 +603,7 @@
     margin: 0;
     border: 0;
     border-radius: 4px;
-    background-color: var(--_kumi-log-bg);
+    background-color: var(--_kumi-log-row-bg, var(--_kumi-log-bg));
     color: var(--kumi-fg-muted);
     opacity: 0;
     cursor: pointer;
@@ -624,7 +626,11 @@
   }
 
   .kumi-log-copy-btn:hover {
-    background-color: var(--kumi-surface-hover);
+    background-color: color-mix(
+      in srgb,
+      var(--kumi-fg) 8%,
+      var(--_kumi-log-row-bg, var(--_kumi-log-bg))
+    );
     color: var(--kumi-fg);
   }
 
