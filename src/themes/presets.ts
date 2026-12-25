@@ -5,6 +5,7 @@ export type KumiThemeMode = 'light' | 'dark'
 
 export type KumiThemePresetId =
   | 'neutral'
+  | 'warm-paper'
   | 'celadon'
   | 'matcha'
   | 'lavender'
@@ -28,6 +29,51 @@ export interface KumiThemePreset {
   readonly dark: KumiThemeOverrides
 }
 
+export const warmPaperTheme: KumiThemePreset = {
+  id: 'warm-paper',
+  name: 'Warm Paper',
+  tagline: 'Serene warm alabaster paper and crisp elevated surfaces anchored in deep charcoal ink.',
+  swatches: ['#faf9f7', '#e7e5df', '#5b6b82', '#262522'],
+  backdrop: {
+    light: 'linear-gradient(135deg, #faf9f7 0%, #f5f4f0 55%, #efede7 100%)',
+    dark: 'linear-gradient(135deg, #161615 0%, #1d1c1a 55%, #262522 100%)'
+  },
+  light: {
+    bg: '#faf9f7',
+    surface: '#ffffff',
+    surfaceSubtle: '#f2f1ed',
+    surfaceHover: 'rgba(38, 37, 34, 0.058)',
+    border: '#e7e5df',
+    borderStrong: '#d6d3cb',
+    fg: '#1f1f1d',
+    fgMuted: '#6b6a65',
+    accent: '#262522',
+    accentFg: '#ffffff',
+    ring: '#5b6b82',
+    info: '#2e5d9f',
+    success: '#266b46',
+    warning: '#945611',
+    danger: '#b8322a'
+  },
+  dark: {
+    bg: '#161615',
+    surface: '#1d1c1a',
+    surfaceSubtle: '#262522',
+    surfaceHover: '#2d2c29',
+    border: '#302f2b',
+    borderStrong: '#44423d',
+    fg: '#ededeb',
+    fgMuted: '#9e9c95',
+    accent: '#e8e6e0',
+    accentFg: '#161615',
+    ring: '#8fa7c4',
+    info: '#7daee8',
+    success: '#68c78d',
+    warning: '#e5b057',
+    danger: '#ee7b74'
+  }
+}
+
 export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePreset>> = {
   neutral: {
     id: 'neutral',
@@ -41,6 +87,7 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
     light: {},
     dark: {}
   },
+  'warm-paper': warmPaperTheme,
   celadon: {
     id: 'celadon',
     name: 'Celadon Breeze',
@@ -297,6 +344,7 @@ export const KUMI_THEME_PRESETS: Readonly<Record<KumiThemePresetId, KumiThemePre
 
 export const KUMI_THEME_PRESET_IDS: readonly KumiThemePresetId[] = [
   'neutral',
+  'warm-paper',
   'celadon',
   'matcha',
   'lavender',

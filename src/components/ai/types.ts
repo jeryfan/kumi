@@ -81,6 +81,20 @@ export type AgentMessagePart =
   | AgentToolCallPart
   | AgentArtifactPart
 
+export type AgentInlineEntityKind = 'topic' | 'doc' | 'agent' | 'task' | 'project'
+
+export interface AgentInlineEntity {
+  readonly kind: AgentInlineEntityKind
+  readonly id: string
+  readonly label: string
+  readonly avatar?: string
+}
+
+export interface AgentCollapseLongMessagesOptions {
+  readonly maxHeight?: number
+  readonly minChars?: number
+}
+
 export interface AgentMessage {
   readonly id: string
   readonly role: AgentRole
@@ -90,6 +104,7 @@ export interface AgentMessage {
   readonly errorMessage?: string
   readonly authorLabel?: string
   readonly timestamp?: string
+  readonly durationMs?: number
   readonly attachments?: readonly AgentAttachment[]
   readonly citations?: readonly AgentCitation[]
   readonly meta?: AgentMessageMeta
@@ -172,6 +187,9 @@ export type AgentThreadSlot =
   | 'branchSwitcher'
   | 'followUps'
   | 'artifactCard'
+  | 'entityChip'
+  | 'collapseToggle'
+  | 'duration'
   | 'scrollToBottom'
   | 'composerDock'
   | 'emptyState'
@@ -211,6 +229,9 @@ export interface AiLabels {
   readonly citations: string
   readonly followUps: string
   readonly jumpToLatest: string
+  readonly expandMessage: string
+  readonly collapseMessage: string
+  readonly duration: string | ((duration: string) => string)
   readonly composerLabel: string
   readonly composerPlaceholder: string
   readonly attachFiles: string
@@ -229,6 +250,8 @@ export interface AiLabels {
   readonly systemDefaultName: string
   readonly streamingStopped: string
 }
+
+export type AgentThreadLabels = AiLabels
 
 export const DEFAULT_AI_LABELS: AiLabels = {
   threadRegion: 'Agent conversation',
@@ -265,6 +288,9 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   citations: 'Sources',
   followUps: 'Suggested follow-ups',
   jumpToLatest: 'Jump to latest',
+  expandMessage: 'Expand message',
+  collapseMessage: 'Collapse message',
+  duration: 'Duration',
   composerLabel: 'Message input',
   composerPlaceholder: 'Ask anything…',
   attachFiles: 'Attach files',
@@ -400,6 +426,9 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
     toolCall: AgentToolCallPart
   ) => ReactNode
   readonly renderMessageActions?: (message: AgentMessage) => ReactNode
+  readonly onEntityClick?: (entity: AgentInlineEntity, message: AgentMessage) => void
+  readonly renderEntityChip?: (entity: AgentInlineEntity, message: AgentMessage) => ReactNode
+  readonly collapseLongMessages?: boolean | AgentCollapseLongMessagesOptions
   readonly onCopyMessage?: (message: AgentMessage, plainText: string) => void
   readonly onEditMessage?: (message: AgentMessage, nextContent: string) => void
   readonly onSwitchBranch?: (message: AgentMessage, nextIndex: number) => void
@@ -416,7 +445,7 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly onSelectFollowUp?: (prompt: AgentFollowUpPrompt) => void
   readonly composer?: ReactNode
   readonly emptyState?: ReactNode
-  readonly labels?: Partial<AiLabels>
+  readonly labels?: Partial<AgentThreadLabels>
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<AgentThreadSlot, string>>
   readonly ref?: Ref<HTMLDivElement>

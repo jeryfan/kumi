@@ -1,4 +1,4 @@
-// Interactive KanbanBoard component with DnD, keyboard Alt+Arrow moves, WIP limits, collapsible column rails, and inline creation (L2 editors).
+// Interactive KanbanBoard component with multi-column DnD, narrow-sidebar accordion layout, WIP limits, keyboard navigation, and inline creation (L2 editors).
 'use client'
 
 import {
@@ -93,6 +93,10 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     collapsedColumnIds: controlledCollapsed,
     defaultCollapsedColumnIds = [],
     onCollapsedColumnIdsChange,
+    layout = 'columns',
+    expandedColumnIds: controlledExpanded,
+    defaultExpandedColumnIds = [],
+    onExpandedColumnIdsChange,
     searchQuery: controlledSearch,
     defaultSearchQuery = '',
     onSearchQueryChange,
@@ -105,11 +109,11 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     renderCardFooter,
     renderColumnHeaderActions,
     getCardMenuItems,
-    toolbar = true,
+    toolbar: toolbarProp,
     searchable = true,
     toolbarStart,
     toolbarEnd,
-    allowCreate = true,
+    allowCreate: allowCreateProp,
     allowDrag = true,
     allowCollapse = true,
     density: densityProp,
@@ -120,6 +124,13 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     ref,
     ...rest
   } = props
+
+  const isAccordion = layout === 'accordion'
+  const toolbar =
+    toolbarProp ?? (!isAccordion || toolbarStart !== undefined || toolbarEnd !== undefined)
+  const allowCreate =
+    allowCreateProp ??
+    (isAccordion ? onCreateCard !== undefined || onCardsChange !== undefined : true)
 
   const kumi = useKumi()
   const density = densityProp ?? kumi.density
@@ -158,6 +169,12 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
   const collapsedIds = controlledCollapsed ?? uncontrolledCollapsed
   const collapsedSet = useMemo(() => new Set(collapsedIds), [collapsedIds])
 
+  const [uncontrolledExpanded, setUncontrolledExpanded] =
+    useState<readonly string[]>(defaultExpandedColumnIds)
+  const isExpandedControlled = controlledExpanded !== undefined
+  const expandedIds = isExpandedControlled ? controlledExpanded : uncontrolledExpanded
+  const expandedSet = useMemo(() => new Set(expandedIds), [expandedIds])
+
   const [uncontrolledSearch, setUncontrolledSearch] = useState(defaultSearchQuery)
   const searchQuery = controlledSearch ?? uncontrolledSearch
 
@@ -180,6 +197,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const composerFormRef = useRef<HTMLFormElement | null>(null)
   const composerInputRef = useRef<HTMLInputElement | null>(null)
+  const lastFocusedComposerRef = useRef<string | null>(null)
   const {
     elementsRef: cardElMapRef,
     getRefCallback: getCardRef,
@@ -233,7 +251,9 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
   const visibleBoardCards = useMemo(() => {
     const list: KanbanCardData<TData>[] = []
     for (const col of columns) {
-      if (allowCollapse && collapsedSet.has(col.id)) continue
+      if (isAccordion ? !expandedSet.has(col.id) : allowCollapse && collapsedSet.has(col.id)) {
+        continue
+      }
       const colCards = visibleByColumn.get(col.id)
       if (colCards) {
         for (const card of colCards) {
@@ -242,7 +262,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
       }
     }
     return list
-  }, [allowCollapse, collapsedSet, columns, visibleByColumn])
+  }, [allowCollapse, collapsedSet, columns, expandedSet, isAccordion, visibleByColumn])
 
   const tabbableCardId = useMemo(() => {
     if (activeCardId !== null) {
@@ -340,7 +360,9 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
 
     if (pending.targetColumnId !== undefined) {
       const cardData = cards.find((item) => item.id === pending.cardId)
-      const isTargetCollapsed = allowCollapse && collapsedSet.has(pending.targetColumnId)
+      const isTargetCollapsed = isAccordion
+        ? !expandedSet.has(pending.targetColumnId)
+        : allowCollapse && collapsedSet.has(pending.targetColumnId)
       if (!cardData || cardData.columnId !== pending.targetColumnId) {
         pendingFocusRef.current = null
         return
@@ -378,19 +400,26 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     collapseBtnMapRef,
     collapsedSet,
     composerColumnId,
+    expandedSet,
     filteredCards,
+    isAccordion,
     searchQuery
   ])
 
   useIsomorphicLayoutEffect(() => {
-    if (composerColumnId && composerInputRef.current) {
+    if (!composerColumnId) {
+      lastFocusedComposerRef.current = null
+      return
+    }
+    if (composerInputRef.current && lastFocusedComposerRef.current !== composerColumnId) {
+      lastFocusedComposerRef.current = composerColumnId
       composerInputRef.current.focus()
       composerFormRef.current?.scrollIntoView?.({
         block: 'nearest',
         inline: 'nearest'
       })
     }
-  }, [composerColumnId])
+  }, [composerColumnId, expandedSet, isAccordion])
 
   const clearDragState = useCallback(() => {
     draggingCardIdRef.current = null
@@ -469,6 +498,85 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
       labels,
       onCollapsedColumnIdsChange
     ]
+  )
+
+  const toggleAccordionColumn = useCallback(
+    (column: KanbanColumnData) => {
+      if (isExpandedControlled && onExpandedColumnIdsChange === undefined) return
+      const isCurrentlyExpanded = expandedSet.has(column.id)
+      const nextExpanded = !isCurrentlyExpanded
+      const next = isCurrentlyExpanded
+        ? expandedIds.filter((id) => id !== column.id)
+        : [...expandedIds, column.id]
+      if (!isExpandedControlled) {
+        setUncontrolledExpanded(next)
+      }
+      onExpandedColumnIdsChange?.(next)
+      if (isCurrentlyExpanded && composerColumnId === column.id) {
+        composerComposingRef.current = false
+        setComposerColumnId(null)
+        setComposerTitle('')
+      }
+      announce(labels.collapsedAnnouncement(column.title, !nextExpanded))
+    },
+    [
+      announce,
+      composerColumnId,
+      expandedIds,
+      expandedSet,
+      isExpandedControlled,
+      labels,
+      onExpandedColumnIdsChange
+    ]
+  )
+
+  const ensureAccordionColumnExpanded = useCallback(
+    (column: KanbanColumnData): boolean => {
+      if (expandedSet.has(column.id)) return true
+      if (isExpandedControlled && onExpandedColumnIdsChange === undefined) return false
+      const next = [...expandedIds, column.id]
+      if (!isExpandedControlled) {
+        setUncontrolledExpanded(next)
+      }
+      onExpandedColumnIdsChange?.(next)
+      return true
+    },
+    [expandedIds, expandedSet, isExpandedControlled, onExpandedColumnIdsChange]
+  )
+
+  const handleAccordionHeaderKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, column: KanbanColumnData, colIndex: number) => {
+      if (event.nativeEvent.isComposing) return
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        if (!event.repeat) {
+          toggleAccordionColumn(column)
+        }
+        return
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (columns.length === 0) return
+
+      let nextIndex: number | null = null
+      if (event.key === 'ArrowDown') {
+        nextIndex = (colIndex + 1) % columns.length
+      } else if (event.key === 'ArrowUp') {
+        nextIndex = (colIndex - 1 + columns.length) % columns.length
+      } else if (event.key === 'Home') {
+        nextIndex = 0
+      } else if (event.key === 'End') {
+        nextIndex = columns.length - 1
+      }
+
+      if (nextIndex !== null) {
+        const targetColumn = columns[nextIndex]
+        if (targetColumn) {
+          event.preventDefault()
+          collapseBtnMapRef.current.get(targetColumn.id)?.focus()
+        }
+      }
+    },
+    [collapseBtnMapRef, columns, toggleAccordionColumn]
   )
 
   const commitMove = useCallback(
@@ -558,14 +666,24 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
     (columnId: string) => {
       const col = columnById.get(columnId)
       if (!col || !canCreateInColumn(col)) return
-      if (allowCollapse && collapsedSet.has(columnId)) {
+      if (isAccordion) {
+        if (!ensureAccordionColumnExpanded(col)) return
+      } else if (allowCollapse && collapsedSet.has(columnId)) {
         toggleColumnCollapsed(col, false)
       }
       composerComposingRef.current = false
       setComposerColumnId(columnId)
       setComposerTitle('')
     },
-    [allowCollapse, canCreateInColumn, collapsedSet, columnById, toggleColumnCollapsed]
+    [
+      allowCollapse,
+      canCreateInColumn,
+      collapsedSet,
+      columnById,
+      ensureAccordionColumnExpanded,
+      isAccordion,
+      toggleColumnCollapsed
+    ]
   )
 
   const closeComposer = useCallback((returnFocusColumnId?: string) => {
@@ -795,8 +913,12 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
       for (let i = colIndex + delta; i >= 0 && i < columns.length; i += delta) {
         const candidate = columns[i]
         if (candidate && !candidate.readOnly) {
-          if (restoreFocus && allowCollapse && collapsedSet.has(candidate.id)) {
-            toggleColumnCollapsed(candidate, false)
+          if (restoreFocus) {
+            if (isAccordion) {
+              ensureAccordionColumnExpanded(candidate)
+            } else if (allowCollapse && collapsedSet.has(candidate.id)) {
+              toggleColumnCollapsed(candidate, false)
+            }
           }
           const targetCards = totalByColumn.get(candidate.id) ?? []
           commitMove(card.id, candidate.id, targetCards.length, restoreFocus)
@@ -804,7 +926,16 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
         }
       }
     },
-    [allowCollapse, collapsedSet, columns, commitMove, toggleColumnCollapsed, totalByColumn]
+    [
+      allowCollapse,
+      collapsedSet,
+      columns,
+      commitMove,
+      ensureAccordionColumnExpanded,
+      isAccordion,
+      toggleColumnCollapsed,
+      totalByColumn
+    ]
   )
 
   const handleCardKeyDown = useCallback(
@@ -892,6 +1023,18 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
           return
         }
         if (event.key === 'ArrowUp') {
+          if (isAccordion) {
+            const boardIdx = visibleBoardCards.findIndex((item) => item.id === card.id)
+            for (let i = boardIdx - 1; i >= 0; i -= 1) {
+              const prev = visibleBoardCards[i]
+              if (prev && !prev.disabled) {
+                event.preventDefault()
+                focusCardById(prev.id)
+                return
+              }
+            }
+            return
+          }
           const prevCard = colCards[visibleIndex - 1]
           if (prevCard) {
             event.preventDefault()
@@ -900,6 +1043,18 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
           return
         }
         if (event.key === 'ArrowDown') {
+          if (isAccordion) {
+            const boardIdx = visibleBoardCards.findIndex((item) => item.id === card.id)
+            for (let i = boardIdx + 1; i < visibleBoardCards.length; i += 1) {
+              const next = visibleBoardCards[i]
+              if (next && !next.disabled) {
+                event.preventDefault()
+                focusCardById(next.id)
+                return
+              }
+            }
+            return
+          }
           const nextCard = colCards[visibleIndex + 1]
           if (nextCard) {
             event.preventDefault()
@@ -907,7 +1062,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
           }
           return
         }
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (!isAccordion && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           const step = (event.key === 'ArrowRight' ? 1 : -1) * (runtimeIsRtl ? -1 : 1)
           for (let i = colIdx + step; i >= 0 && i < columns.length; i += step) {
             const candidate = columns[i]
@@ -935,6 +1090,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
       contextDir,
       explicitDir,
       focusCardById,
+      isAccordion,
       moveCardHorizontally,
       moveCardVertically,
       onCardClick,
@@ -990,7 +1146,9 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
               ),
               onSelect: () => {
                 skipMenuReturnFocusRef.current = true
-                if (allowCollapse && collapsedSet.has(targetCol.id)) {
+                if (isAccordion) {
+                  ensureAccordionColumnExpanded(targetCol)
+                } else if (allowCollapse && collapsedSet.has(targetCol.id)) {
                   toggleColumnCollapsed(targetCol, false)
                 }
                 const targetCards = totalByColumn.get(targetCol.id) ?? []
@@ -1045,14 +1203,79 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
       collapsedSet,
       columns,
       commitMove,
+      ensureAccordionColumnExpanded,
       getCardMenuItems,
       handleDeleteCard,
+      isAccordion,
       labels,
       moveCardVertically,
       toggleColumnCollapsed,
       totalByColumn,
       unstyled
     ]
+  )
+
+  const renderComposerForm = (columnId: string): ReactNode => (
+    <form
+      ref={composerFormRef}
+      data-slot="composer"
+      className={cx(!unstyled && 'kumi-kanban-composer', classNames?.composer) || undefined}
+      onSubmit={(event) => {
+        event.preventDefault()
+        submitComposer(columnId)
+      }}
+    >
+      <input
+        ref={composerInputRef}
+        type="text"
+        value={composerTitle}
+        onChange={(event) => setComposerTitle(event.target.value)}
+        onCompositionStart={() => {
+          composerComposingRef.current = true
+        }}
+        onCompositionEnd={() => {
+          composerComposingRef.current = false
+        }}
+        onBlur={() => {
+          composerComposingRef.current = false
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.nativeEvent.isComposing ||
+            composerComposingRef.current ||
+            event.keyCode === 229
+          ) {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+            }
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            closeComposer(columnId)
+          }
+        }}
+        placeholder={labels.addCardPlaceholder}
+        aria-label={labels.addCardPlaceholder}
+        className={cx(!unstyled && 'kumi-kanban-composer-input') || undefined}
+      />
+      <div className={cx(!unstyled && 'kumi-kanban-composer-actions') || undefined}>
+        <button
+          type="submit"
+          disabled={composerTitle.trim().length === 0}
+          className={cx(!unstyled && 'kumi-kanban-composer-submit') || undefined}
+        >
+          {labels.confirmAdd}
+        </button>
+        <button
+          type="button"
+          onClick={() => closeComposer(columnId)}
+          className={cx(!unstyled && 'kumi-kanban-composer-cancel') || undefined}
+        >
+          {labels.cancelAdd}
+        </button>
+      </div>
+    </form>
   )
 
   const showToolbar =
@@ -1070,6 +1293,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
         role={rest.role ?? 'region'}
         aria-label={rootAriaLabel}
         data-slot="root"
+        data-layout={layout}
         data-kumi-scope={unstyled ? undefined : ''}
         data-kumi-density={density}
         onPointerDown={(event) => {
@@ -1161,11 +1385,17 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
         <div
           ref={boardRef}
           data-slot="board"
+          data-layout={layout}
           onDragLeave={handleBoardDragLeave}
-          className={cx(!unstyled && 'kumi-kanban-board', classNames?.board) || undefined}
+          className={
+            cx(
+              !unstyled && 'kumi-kanban-board',
+              !unstyled && isAccordion && 'kumi-kanban-accordion',
+              classNames?.board
+            ) || undefined
+          }
         >
           {columns.map((column, colIndex) => {
-            const isCollapsed = allowCollapse && collapsedSet.has(column.id)
             const totalCards = totalByColumn.get(column.id) ?? []
             const visibleCards = visibleByColumn.get(column.id) ?? []
             const wipStatus = getWipStatus(totalCards.length, column.wipLimit)
@@ -1183,6 +1413,459 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
             const dotStyle = column.color
               ? ({ '--_kumi-col-dot': column.color } as CSSProperties) // Why: CSS custom property styles column accent dot cleanly.
               : undefined
+
+            if (isAccordion) {
+              const isExpanded = expandedSet.has(column.id)
+              const triggerId = `${sanitizedBaseId}-acc-btn-${colIndex}`
+              const panelId = `${sanitizedBaseId}-acc-panel-${colIndex}`
+
+              return (
+                <section
+                  key={column.id}
+                  aria-labelledby={headingId}
+                  data-slot="column"
+                  data-column-id={column.id}
+                  data-expanded={isExpanded ? 'true' : 'false'}
+                  data-wip={wipStatus}
+                  data-drop-active={isColumnDropActive ? 'true' : undefined}
+                  onDragOver={(event) => handleColumnDragOver(event, column)}
+                  onDrop={(event) => handleDropOnColumn(event, column)}
+                  className={
+                    cx(!unstyled && 'kumi-kanban-accordion-group', classNames?.column) || undefined
+                  }
+                >
+                  <div
+                    data-slot="column-header"
+                    data-expanded={isExpanded ? 'true' : 'false'}
+                    className={
+                      cx(!unstyled && 'kumi-kanban-accordion-header', classNames?.columnHeader) ||
+                      undefined
+                    }
+                  >
+                    <h3
+                      id={headingId}
+                      className={cx(!unstyled && 'kumi-kanban-accordion-heading') || undefined}
+                    >
+                      <button
+                        ref={getCollapseBtnRef(column.id)}
+                        id={triggerId}
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={isExpanded ? panelId : undefined}
+                        onClick={() => toggleAccordionColumn(column)}
+                        onKeyDown={(event) => handleAccordionHeaderKeyDown(event, column, colIndex)}
+                        className={cx(!unstyled && 'kumi-kanban-accordion-trigger') || undefined}
+                      >
+                        <span
+                          className={cx(!unstyled && 'kumi-kanban-accordion-dot') || undefined}
+                          style={dotStyle}
+                          aria-hidden="true"
+                        />
+                        {column.icon ? (
+                          <span
+                            className={cx(!unstyled && 'kumi-kanban-col-icon') || undefined}
+                            aria-hidden="true"
+                          >
+                            {column.icon}
+                          </span>
+                        ) : null}
+                        <span
+                          title={column.description ?? column.title}
+                          className={cx(!unstyled && 'kumi-kanban-accordion-title') || undefined}
+                        >
+                          {column.title}
+                        </span>{' '}
+                        <span
+                          className={cx(!unstyled && 'kumi-kanban-accordion-count') || undefined}
+                          data-wip={wipStatus}
+                        >
+                          <span aria-hidden="true">{countText}</span>
+                          <span style={VISUALLY_HIDDEN_STYLE}>{countDesc}</span>
+                        </span>
+                      </button>
+                    </h3>
+
+                    {canCreate || renderColumnHeaderActions ? (
+                      <div
+                        className={cx(!unstyled && 'kumi-kanban-accordion-actions') || undefined}
+                      >
+                        {renderColumnHeaderActions ? renderColumnHeaderActions(column) : null}
+                        {canCreate ? (
+                          <button
+                            ref={getAddButtonRef(column.id)}
+                            type="button"
+                            aria-label={labels.addCardToColumn(column.title)}
+                            onClick={() => openComposer(column.id)}
+                            className={
+                              cx(!unstyled && 'kumi-kanban-accordion-add-btn') || undefined
+                            }
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <span
+                      className={cx(!unstyled && 'kumi-kanban-accordion-chevron') || undefined}
+                      data-expanded={isExpanded ? 'true' : 'false'}
+                      data-dir={effectiveDir}
+                      aria-hidden="true"
+                    >
+                      <ChevronRight size={14} />
+                    </span>
+                  </div>
+
+                  {isExpanded ? (
+                    <div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={triggerId}
+                      data-slot="accordion-panel"
+                      className={
+                        cx(
+                          !unstyled && 'kumi-kanban-accordion-panel',
+                          classNames?.columnBody,
+                          classNames?.accordionPanel
+                        ) || undefined
+                      }
+                    >
+                      {visibleCards.length === 0 && !isComposerOpen ? (
+                        <div
+                          data-slot="empty-column"
+                          className={
+                            cx(
+                              !unstyled && 'kumi-kanban-accordion-empty',
+                              classNames?.emptyColumn
+                            ) || undefined
+                          }
+                        >
+                          {isFiltering ? labels.emptySearchColumn : labels.emptyColumn}
+                        </div>
+                      ) : null}
+
+                      {visibleCards.map((card, visibleIndex) => {
+                        const isSelected = selectedCardId === card.id
+                        const isDragging = draggingCardId === card.id
+                        const isTabbable = tabbableCardId === card.id
+                        const showBeforeLine =
+                          dropTarget?.columnId === column.id &&
+                          dropTarget.cardId === card.id &&
+                          dropTarget.position === 'before'
+                        const showAfterLine =
+                          dropTarget?.columnId === column.id &&
+                          dropTarget.cardId === card.id &&
+                          dropTarget.position === 'after'
+                        const menuItems = buildCardMenuItems(
+                          card,
+                          column,
+                          visibleIndex,
+                          visibleCards.length
+                        )
+                        const isCardDraggable = allowDrag && !card.disabled && !column.readOnly
+                        const cardTitleId = `${sanitizedBaseId}-card-${colIndex}-${visibleIndex}`
+                        const hasMetaRow = Boolean(
+                          card.identifier ||
+                          (card.tags && card.tags.length > 0) ||
+                          card.assignee ||
+                          card.dueDate ||
+                          (card.subtasks && card.subtasks.total > 0) ||
+                          (card.commentCount !== undefined && card.commentCount > 0) ||
+                          renderCardFooter
+                        )
+
+                        return (
+                          <div
+                            key={card.id}
+                            className={
+                              cx(!unstyled && 'kumi-kanban-accordion-card-slot') || undefined
+                            }
+                            onDragOver={(event) => handleCardDragOver(event, column, card)}
+                            onDrop={(event) => handleDropOnCard(event, column, card)}
+                          >
+                            {showBeforeLine ? (
+                              <div
+                                aria-hidden="true"
+                                data-position="before"
+                                className={
+                                  cx(!unstyled && 'kumi-kanban-drop-indicator') || undefined
+                                }
+                              />
+                            ) : null}
+
+                            <article
+                              ref={getCardRef(card.id)}
+                              tabIndex={isTabbable ? 0 : -1}
+                              draggable={isCardDraggable}
+                              aria-labelledby={renderCard ? undefined : cardTitleId}
+                              aria-label={renderCard ? card.title : undefined}
+                              aria-describedby={isCardDraggable ? kbHintId : undefined}
+                              aria-roledescription={
+                                isCardDraggable ? labels.draggableCardRoleDescription : undefined
+                              }
+                              data-slot="card"
+                              data-card-id={card.id}
+                              data-selected={isSelected ? 'true' : undefined}
+                              data-dragging={isDragging ? 'true' : undefined}
+                              data-disabled={card.disabled ? 'true' : undefined}
+                              onFocus={() => {
+                                if (!card.disabled) {
+                                  setActiveCardId((prev) => (prev === card.id ? prev : card.id))
+                                }
+                              }}
+                              onPointerDown={(event) => {
+                                dragFromInteractiveRef.current = isInteractiveCardChild(
+                                  event.target,
+                                  event.currentTarget
+                                )
+                              }}
+                              onMouseDown={(event) => {
+                                dragFromInteractiveRef.current = isInteractiveCardChild(
+                                  event.target,
+                                  event.currentTarget
+                                )
+                              }}
+                              onDragStart={(event) => handleCardDragStart(event, card, column)}
+                              onDragEnd={clearDragState}
+                              onClick={(event) => {
+                                if (card.disabled) return
+                                if (isInteractiveCardChild(event.target, event.currentTarget))
+                                  return
+                                setActiveCardId(card.id)
+                                setSelected(card.id)
+                                onCardClick?.(card)
+                              }}
+                              onKeyDown={(event) =>
+                                handleCardKeyDown(event, card, column, visibleIndex)
+                              }
+                              className={
+                                cx(!unstyled && 'kumi-kanban-accordion-card', classNames?.card) ||
+                                undefined
+                              }
+                            >
+                              {renderCard ? (
+                                renderCard(card, {
+                                  column,
+                                  isSelected,
+                                  isDragging,
+                                  index: visibleIndex,
+                                  totalInColumn: visibleCards.length
+                                })
+                              ) : (
+                                <>
+                                  <div
+                                    className={
+                                      cx(!unstyled && 'kumi-kanban-accordion-card-row') || undefined
+                                    }
+                                  >
+                                    {card.priority ? (
+                                      <span
+                                        role="img"
+                                        className={
+                                          cx(!unstyled && 'kumi-kanban-accordion-priority') ||
+                                          undefined
+                                        }
+                                        data-priority={card.priority}
+                                        title={labels.priorityLabels[card.priority]}
+                                        aria-label={labels.priorityLabels[card.priority]}
+                                      />
+                                    ) : null}
+                                    <div
+                                      id={cardTitleId}
+                                      className={
+                                        cx(!unstyled && 'kumi-kanban-accordion-card-title') ||
+                                        undefined
+                                      }
+                                    >
+                                      {card.title}
+                                    </div>
+                                    {menuItems.length > 0 ? (
+                                      <div
+                                        className={
+                                          cx(!unstyled && 'kumi-kanban-card-menu-wrap') || undefined
+                                        }
+                                        onClick={(event) => event.stopPropagation()}
+                                        onKeyDown={(event) => event.stopPropagation()}
+                                      >
+                                        <DropdownMenuAdapter
+                                          modal={false}
+                                          side="bottom"
+                                          align="end"
+                                          items={menuItems}
+                                          finalFocus={handleMenuFinalFocus}
+                                          unstyled={unstyled}
+                                          ariaLabel={labels.cardActions(card.title)}
+                                          trigger={
+                                            <button
+                                              type="button"
+                                              aria-label={labels.cardActions(card.title)}
+                                              className={
+                                                cx(!unstyled && 'kumi-kanban-card-menu-btn') ||
+                                                undefined
+                                              }
+                                            >
+                                              <Ellipsis size={13} aria-hidden="true" />
+                                            </button>
+                                          }
+                                        />
+                                      </div>
+                                    ) : null}
+                                  </div>
+
+                                  {hasMetaRow ? (
+                                    <div
+                                      className={
+                                        cx(!unstyled && 'kumi-kanban-accordion-card-meta') ||
+                                        undefined
+                                      }
+                                    >
+                                      {card.identifier ? (
+                                        <span
+                                          className={
+                                            cx(!unstyled && 'kumi-kanban-card-id') || undefined
+                                          }
+                                        >
+                                          {card.identifier}
+                                        </span>
+                                      ) : null}
+                                      {card.tags && card.tags.length > 0
+                                        ? card.tags.map((tag) => (
+                                            <span
+                                              key={tag.id}
+                                              className={
+                                                cx(!unstyled && 'kumi-kanban-tag') || undefined
+                                              }
+                                              style={createCssVarStyle(
+                                                '--_kumi-tag-color',
+                                                tag.color
+                                              )}
+                                            >
+                                              <span
+                                                className={
+                                                  cx(!unstyled && 'kumi-kanban-tag-label') ||
+                                                  undefined
+                                                }
+                                              >
+                                                {tag.label}
+                                              </span>
+                                            </span>
+                                          ))
+                                        : null}
+                                      {card.assignee ? (
+                                        <span
+                                          className={
+                                            cx(!unstyled && 'kumi-kanban-assignee') || undefined
+                                          }
+                                          title={card.assignee}
+                                        >
+                                          <span
+                                            className={
+                                              cx(!unstyled && 'kumi-kanban-avatar') || undefined
+                                            }
+                                            aria-hidden="true"
+                                          >
+                                            {getAssigneeInitials(card.assignee)}
+                                          </span>
+                                          <span
+                                            className={
+                                              cx(!unstyled && 'kumi-kanban-assignee-name') ||
+                                              undefined
+                                            }
+                                          >
+                                            {card.assignee}
+                                          </span>
+                                        </span>
+                                      ) : null}
+                                      {card.subtasks && card.subtasks.total > 0 ? (
+                                        <span
+                                          data-slot="card-subtasks"
+                                          data-complete={
+                                            card.subtasks.completed >= card.subtasks.total
+                                              ? 'true'
+                                              : undefined
+                                          }
+                                          title={labels.subtasksProgress(
+                                            card.subtasks.completed,
+                                            card.subtasks.total
+                                          )}
+                                          className={
+                                            cx(!unstyled && 'kumi-kanban-meta-pill') || undefined
+                                          }
+                                        >
+                                          <CheckSquare size={11} aria-hidden="true" />
+                                          <span aria-hidden="true">
+                                            {card.subtasks.completed}/{card.subtasks.total}
+                                          </span>
+                                          <span style={VISUALLY_HIDDEN_STYLE}>
+                                            {labels.subtasksProgress(
+                                              card.subtasks.completed,
+                                              card.subtasks.total
+                                            )}
+                                          </span>
+                                        </span>
+                                      ) : null}
+                                      {card.commentCount !== undefined && card.commentCount > 0 ? (
+                                        <span
+                                          data-slot="card-comments"
+                                          title={labels.commentsCount(card.commentCount)}
+                                          className={
+                                            cx(!unstyled && 'kumi-kanban-meta-pill') || undefined
+                                          }
+                                        >
+                                          <MessageSquare size={11} aria-hidden="true" />
+                                          <span aria-hidden="true">{card.commentCount}</span>
+                                          <span style={VISUALLY_HIDDEN_STYLE}>
+                                            {labels.commentsCount(card.commentCount)}
+                                          </span>
+                                        </span>
+                                      ) : null}
+                                      {card.dueDate ? (
+                                        <span
+                                          className={
+                                            cx(!unstyled && 'kumi-kanban-due') || undefined
+                                          }
+                                          data-overdue={card.overdue ? 'true' : undefined}
+                                        >
+                                          <Calendar size={11} aria-hidden="true" />
+                                          <span>{card.dueDate}</span>
+                                        </span>
+                                      ) : null}
+                                      {renderCardFooter ? renderCardFooter(card) : null}
+                                    </div>
+                                  ) : null}
+                                </>
+                              )}
+                            </article>
+
+                            {showAfterLine ? (
+                              <div
+                                aria-hidden="true"
+                                data-position="after"
+                                className={
+                                  cx(!unstyled && 'kumi-kanban-drop-indicator') || undefined
+                                }
+                              />
+                            ) : null}
+                          </div>
+                        )
+                      })}
+
+                      {dropTarget?.columnId === column.id && dropTarget.cardId === null ? (
+                        <div
+                          aria-hidden="true"
+                          data-position="end"
+                          className={cx(!unstyled && 'kumi-kanban-drop-end') || undefined}
+                        />
+                      ) : null}
+
+                      {isComposerOpen ? renderComposerForm(column.id) : null}
+                    </div>
+                  ) : null}
+                </section>
+              )
+            }
+
+            const isCollapsed = allowCollapse && collapsedSet.has(column.id)
 
             if (isCollapsed) {
               return (
@@ -1663,70 +2346,7 @@ export function KanbanBoard<TData = unknown>(props: KanbanBoardProps<TData>): Re
                     />
                   ) : null}
 
-                  {isComposerOpen ? (
-                    <form
-                      ref={composerFormRef}
-                      data-slot="composer"
-                      className={
-                        cx(!unstyled && 'kumi-kanban-composer', classNames?.composer) || undefined
-                      }
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        submitComposer(column.id)
-                      }}
-                    >
-                      <input
-                        ref={composerInputRef}
-                        type="text"
-                        value={composerTitle}
-                        onChange={(event) => setComposerTitle(event.target.value)}
-                        onCompositionStart={() => {
-                          composerComposingRef.current = true
-                        }}
-                        onCompositionEnd={() => {
-                          composerComposingRef.current = false
-                        }}
-                        onBlur={() => {
-                          composerComposingRef.current = false
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            event.nativeEvent.isComposing ||
-                            composerComposingRef.current ||
-                            event.keyCode === 229
-                          ) {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                            }
-                            return
-                          }
-                          if (event.key === 'Escape') {
-                            event.preventDefault()
-                            closeComposer(column.id)
-                          }
-                        }}
-                        placeholder={labels.addCardPlaceholder}
-                        aria-label={labels.addCardPlaceholder}
-                        className={cx(!unstyled && 'kumi-kanban-composer-input') || undefined}
-                      />
-                      <div className={cx(!unstyled && 'kumi-kanban-composer-actions') || undefined}>
-                        <button
-                          type="submit"
-                          disabled={composerTitle.trim().length === 0}
-                          className={cx(!unstyled && 'kumi-kanban-composer-submit') || undefined}
-                        >
-                          {labels.confirmAdd}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => closeComposer(column.id)}
-                          className={cx(!unstyled && 'kumi-kanban-composer-cancel') || undefined}
-                        >
-                          {labels.cancelAdd}
-                        </button>
-                      </div>
-                    </form>
-                  ) : null}
+                  {isComposerOpen ? renderComposerForm(column.id) : null}
                 </div>
 
                 {canCreate && !isComposerOpen ? (
@@ -1867,4 +2487,13 @@ function renderPriorityIcon(priority: KanbanPriority): ReactNode {
     case 'low':
       return <ArrowDown size={12} aria-hidden="true" />
   }
+}
+
+function createCssVarStyle(
+  property: `--${string}`,
+  value: string | undefined
+): CSSProperties | undefined {
+  if (!value) return undefined
+  // Why: React.CSSProperties does not index arbitrary CSS custom properties cleanly without casting.
+  return { [property]: value } as CSSProperties
 }

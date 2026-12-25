@@ -8,8 +8,8 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding-block: 20px 24px;
-    padding-inline: 36px 28px;
+    padding-block: 18px 24px;
+    padding-inline: clamp(16px, 3vw, 32px);
   }
 
   .kumi-markdown-source-pre {
@@ -201,6 +201,8 @@
     max-width: 100%;
     margin: 0 0 1.25em;
     overflow-x: auto;
+    border-radius: var(--kumi-radius-md);
+    scrollbar-width: thin;
   }
 
   .kumi-markdown-prose table {

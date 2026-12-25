@@ -5,6 +5,8 @@ import type { WorkbenchSurface } from './types.js'
 export interface WorkbenchContextValue {
   readonly surface: WorkbenchSurface
   readonly unstyled: boolean
+  readonly rightPanelOpen?: boolean
+  readonly setRightPanelOpen?: (open: boolean) => void
 }
 
 const DEFAULT_WORKBENCH_CONTEXT: WorkbenchContextValue = {

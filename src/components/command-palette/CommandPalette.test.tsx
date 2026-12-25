@@ -582,4 +582,25 @@ describe('CommandPalette component', () => {
     rerender(<CommandPalette mode="inline" items={createSampleItems(() => {})} footer={false} />)
     expect(container.querySelector('[data-slot="footer"]')).toBeNull()
   })
+
+  it('shows loadingLabel instead of flashing emptyTitle/clearSearch while loading with zero items', () => {
+    const { container } = render(
+      <CommandPalette
+        mode="inline"
+        filter={false}
+        query="3468"
+        items={[]}
+        loading
+        labels={{
+          loadingLabel: 'Searching workspace…',
+          emptyTitle: 'No matching results',
+          clearSearch: 'Clear search'
+        }}
+      />
+    )
+
+    expect(screen.getByText('Searching workspace…')).toBeTruthy()
+    expect(screen.queryByText('No matching results')).toBeNull()
+    expect(container.querySelector('.kumi-cmd-empty-btn')).toBeNull()
+  })
 })

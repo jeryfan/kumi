@@ -18,6 +18,18 @@
     --_kumi-kb-col-width: 256px;
     --_kumi-kb-card-pad: 11px 12px;
     --_kumi-kb-card-gap: 8px;
+    --_kumi-kb-acc-header-bg: var(--kumi-surface-subtle);
+    --_kumi-kb-acc-header-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-fg) 6%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-kb-acc-card-bg: var(--kumi-surface);
+    --_kumi-kb-acc-card-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 55%,
+      var(--kumi-surface)
+    );
 
     position: relative;
     isolation: isolate;
@@ -44,6 +56,14 @@
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
+    --_kumi-kb-acc-header-bg: color-mix(in srgb, var(--kumi-surface-subtle) 92%, var(--kumi-bg));
+    --_kumi-kb-acc-header-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-fg) 8%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-kb-acc-card-bg: color-mix(in srgb, var(--kumi-surface) 88%, var(--kumi-bg));
+    --_kumi-kb-acc-card-hover-bg: var(--kumi-surface-subtle);
   }
 
   [data-theme='light'] .kumi-kanban,
@@ -54,6 +74,18 @@
     --_kumi-kb-card-bg: var(--kumi-surface);
     --_kumi-kb-tag-mix: 62%;
     --_kumi-kb-tag-bg-mix: 11%;
+    --_kumi-kb-acc-header-bg: var(--kumi-surface-subtle);
+    --_kumi-kb-acc-header-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-fg) 6%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-kb-acc-card-bg: var(--kumi-surface);
+    --_kumi-kb-acc-card-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 55%,
+      var(--kumi-surface)
+    );
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-kanban,
@@ -66,6 +98,14 @@
     --_kumi-kb-card-bg: var(--kumi-surface-subtle);
     --_kumi-kb-tag-mix: 72%;
     --_kumi-kb-tag-bg-mix: 16%;
+    --_kumi-kb-acc-header-bg: color-mix(in srgb, var(--kumi-surface-subtle) 92%, var(--kumi-bg));
+    --_kumi-kb-acc-header-hover-bg: color-mix(
+      in srgb,
+      var(--kumi-fg) 8%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-kb-acc-card-bg: color-mix(in srgb, var(--kumi-surface) 88%, var(--kumi-bg));
+    --_kumi-kb-acc-card-hover-bg: var(--kumi-surface-subtle);
   }
 
   .kumi-kanban[data-kumi-density='compact'] {
@@ -886,6 +926,451 @@
     outline-offset: 1px;
   }
 
+  /* Narrow-Sidebar Accordion Layout */
+  .kumi-kanban[data-layout='accordion'] .kumi-kanban-toolbar {
+    padding: 8px 10px;
+  }
+
+  .kumi-kanban[data-layout='accordion'][data-kumi-density='compact'] .kumi-kanban-toolbar {
+    padding: 6px 8px;
+  }
+
+  .kumi-kanban[data-layout='accordion'] .kumi-kanban-toolbar-start {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .kumi-kanban[data-layout='accordion'] .kumi-kanban-search-wrap {
+    width: 100%;
+  }
+
+  .kumi-kanban-board.kumi-kanban-accordion {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-board.kumi-kanban-accordion {
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .kumi-kanban-accordion-group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--kumi-radius-md);
+  }
+
+  .kumi-kanban-accordion-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    padding-inline-end: 8px;
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--_kumi-kb-acc-header-bg);
+    transition:
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-header {
+    min-height: 30px;
+    padding-inline-end: 6px;
+  }
+
+  .kumi-kanban-accordion-header:hover {
+    background-color: var(--_kumi-kb-acc-header-hover-bg);
+  }
+
+  .kumi-kanban-accordion-group[data-drop-active='true'] .kumi-kanban-accordion-header {
+    background-color: var(--_kumi-kb-col-drop-bg);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+  }
+
+  .kumi-kanban-accordion-heading {
+    margin: 0;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .kumi-kanban-accordion-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    padding-block: 6px;
+    padding-inline-start: 11px;
+    padding-inline-end: 4px;
+    border: 0;
+    border-radius: var(--kumi-radius-md);
+    background: transparent;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-trigger {
+    gap: 6px;
+    min-height: 30px;
+    padding-block: 4px;
+    padding-inline-start: 9px;
+    padding-inline-end: 4px;
+    font-size: 12px;
+  }
+
+  .kumi-kanban-accordion-trigger::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .kumi-kanban-accordion-trigger:focus-visible {
+    outline: none;
+  }
+
+  .kumi-kanban-accordion-trigger:focus-visible::after {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-kanban-accordion-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background-color: var(--_kumi-col-dot, var(--kumi-fg-muted));
+    flex-shrink: 0;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .kumi-kanban-accordion-title {
+    min-width: 0;
+    font-weight: 600;
+    color: var(--kumi-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kumi-kanban-accordion-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    color: var(--kumi-fg-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-count {
+    height: 16px;
+    font-size: 11px;
+  }
+
+  .kumi-kanban-accordion-count[data-wip='at-limit'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 16%, transparent);
+    color: var(--kumi-warning);
+    font-weight: 600;
+  }
+
+  .kumi-kanban-accordion-count[data-wip='exceeded'] {
+    background-color: color-mix(in srgb, var(--kumi-danger) 16%, transparent);
+    color: var(--kumi-danger);
+    font-weight: 600;
+  }
+
+  .kumi-kanban-accordion-actions {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .kumi-kanban-accordion-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    opacity: 0;
+    cursor: pointer;
+    transition:
+      opacity 110ms ease,
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-add-btn {
+    width: 20px;
+    height: 20px;
+  }
+
+  .kumi-kanban-accordion-header:hover .kumi-kanban-accordion-add-btn,
+  .kumi-kanban-accordion-header:focus-within .kumi-kanban-accordion-add-btn,
+  .kumi-kanban-accordion-add-btn:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .kumi-kanban-accordion-add-btn {
+      opacity: 0.72;
+    }
+  }
+
+  .kumi-kanban-accordion-add-btn:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-kanban-accordion-add-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-kanban-accordion-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+    pointer-events: none;
+    transform: rotate(0deg);
+    transition:
+      transform 150ms ease,
+      color 120ms ease;
+  }
+
+  .kumi-kanban-accordion-chevron[data-dir='rtl'],
+  .kumi-kanban-accordion-chevron:dir(rtl) {
+    transform: rotate(180deg);
+  }
+
+  .kumi-kanban-accordion-chevron[data-expanded='true'],
+  .kumi-kanban-accordion-chevron[data-dir='rtl'][data-expanded='true'],
+  .kumi-kanban-accordion-chevron[data-expanded='true']:dir(rtl) {
+    transform: rotate(90deg);
+  }
+
+  .kumi-kanban-accordion-header:hover .kumi-kanban-accordion-chevron {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-kanban-accordion-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding-block: 5px 4px;
+    padding-inline: 2px;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-panel {
+    padding-block: 4px 2px;
+    padding-inline: 1px;
+  }
+
+  .kumi-kanban-accordion-empty {
+    padding: 8px 11px;
+    color: var(--kumi-fg-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-empty {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  .kumi-kanban-accordion-card-slot {
+    position: relative;
+    padding-block: 2.5px;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-card-slot {
+    padding-block: 2px;
+  }
+
+  .kumi-kanban-accordion-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--_kumi-kb-acc-card-bg);
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease,
+      opacity 120ms ease;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-card {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .kumi-kanban-accordion-card:not([data-disabled='true']):hover {
+    background-color: var(--_kumi-kb-acc-card-hover-bg);
+    border-color: var(--kumi-border-strong);
+  }
+
+  .kumi-kanban-accordion-card[data-selected='true'] {
+    border-color: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
+  }
+
+  /* Declared after [data-selected] so keyboard focus ring always wins on selected cards. */
+  .kumi-kanban-accordion-card:focus-visible {
+    outline: none;
+    border-color: color-mix(in srgb, var(--kumi-ring) 72%, var(--kumi-border-strong));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+  }
+
+  .kumi-kanban-accordion-card[data-dragging='true'] {
+    opacity: 0.42;
+    border-style: dashed;
+  }
+
+  .kumi-kanban-accordion-card[data-disabled='true'] {
+    opacity: 0.62;
+    cursor: default;
+  }
+
+  .kumi-kanban-accordion-card .kumi-kanban-card-menu-btn {
+    width: 20px;
+    height: 20px;
+    opacity: 0;
+  }
+
+  .kumi-kanban-accordion-card:hover .kumi-kanban-card-menu-btn,
+  .kumi-kanban-accordion-card:focus-within .kumi-kanban-card-menu-btn,
+  .kumi-kanban-accordion-card .kumi-kanban-card-menu-btn[data-popup-open] {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .kumi-kanban-accordion-card .kumi-kanban-card-menu-btn {
+      opacity: 0.65;
+    }
+  }
+
+  .kumi-kanban-accordion-card-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .kumi-kanban-accordion-priority {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-top: 5px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .kumi-kanban-accordion-priority[data-priority='urgent'] {
+    background-color: var(--kumi-danger);
+  }
+
+  .kumi-kanban-accordion-priority[data-priority='high'] {
+    background-color: var(--kumi-warning);
+  }
+
+  .kumi-kanban-accordion-priority[data-priority='medium'] {
+    background-color: var(--kumi-info);
+  }
+
+  .kumi-kanban-accordion-priority[data-priority='low'] {
+    background-color: var(--kumi-fg-muted);
+    opacity: 0.65;
+  }
+
+  .kumi-kanban-accordion-card-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.38;
+    color: var(--kumi-fg);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .kumi-kanban[data-kumi-density='compact'] .kumi-kanban-accordion-card-title {
+    font-size: 12px;
+  }
+
+  .kumi-kanban-accordion-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 6px;
+    min-width: 0;
+  }
+
+  .kumi-kanban-accordion-card .kumi-kanban-card-id {
+    font-size: 10.5px;
+  }
+
+  .kumi-kanban-accordion-card .kumi-kanban-tag {
+    height: 17px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .kumi-kanban-accordion-card .kumi-kanban-avatar {
+    width: 16px;
+    height: 16px;
+    font-size: 9px;
+  }
+
+  .kumi-kanban-accordion-card .kumi-kanban-assignee {
+    font-size: 10.5px;
+  }
+
   /* High-contrast focus and selection fallbacks where box-shadow rings are stripped by forced-colors */
   @media (forced-colors: active) {
     .kumi-kanban-search-input:focus,
@@ -893,6 +1378,9 @@
     .kumi-kanban-composer-input:focus,
     .kumi-kanban-composer-input:focus-visible,
     .kumi-kanban-card:focus-visible,
+    .kumi-kanban-accordion-card:focus-visible,
+    .kumi-kanban-accordion-trigger:focus-visible::after,
+    .kumi-kanban-accordion-add-btn:focus-visible,
     .kumi-kanban-search-clear:focus-visible,
     .kumi-kanban-icon-btn:focus-visible,
     .kumi-kanban-card-menu-btn:focus-visible,
@@ -908,8 +1396,14 @@
       outline-offset: -2px;
     }
 
-    .kumi-kanban-card[data-selected='true'] {
+    .kumi-kanban-card[data-selected='true'],
+    .kumi-kanban-accordion-card[data-selected='true'] {
       border-color: Highlight;
+    }
+
+    .kumi-kanban-accordion-dot,
+    .kumi-kanban-accordion-priority {
+      border: 1px solid CanvasText;
     }
 
     .kumi-kanban-drop-indicator,
@@ -921,6 +1415,10 @@
   @media (prefers-reduced-motion: reduce) {
     .kumi-kanban-column,
     .kumi-kanban-card,
+    .kumi-kanban-accordion-header,
+    .kumi-kanban-accordion-chevron,
+    .kumi-kanban-accordion-add-btn,
+    .kumi-kanban-accordion-card,
     .kumi-kanban-search-input,
     .kumi-kanban-icon-btn,
     .kumi-kanban-add-trigger,

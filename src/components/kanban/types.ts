@@ -4,6 +4,8 @@ import type { KumiDensity } from '../../provider/index.js'
 
 export type KanbanPriority = 'urgent' | 'high' | 'medium' | 'low'
 
+export type KanbanLayout = 'columns' | 'accordion'
+
 export type KanbanWipStatus = 'none' | 'normal' | 'at-limit' | 'exceeded'
 
 export interface KanbanTag {
@@ -112,6 +114,7 @@ export type KanbanSlot =
   | 'columnHeader'
   | 'columnBody'
   | 'columnFooter'
+  | 'accordionPanel'
   | 'card'
   | 'composer'
   | 'emptyColumn'
@@ -203,6 +206,14 @@ export interface KanbanBoardProps<TData = unknown> extends Omit<
   readonly collapsedColumnIds?: readonly string[]
   readonly defaultCollapsedColumnIds?: readonly string[]
   readonly onCollapsedColumnIdsChange?: (ids: readonly string[]) => void
+  /** Visual layout: horizontal multi-column board (`'columns'`, default) or narrow-sidebar collapsible status list (`'accordion'`). */
+  readonly layout?: KanbanLayout
+  /** Controlled expanded column IDs in `layout="accordion"` mode. */
+  readonly expandedColumnIds?: readonly string[]
+  /** Uncontrolled initial expanded column IDs in `layout="accordion"` mode. Defaults to `[]` (all collapsed). */
+  readonly defaultExpandedColumnIds?: readonly string[]
+  /** Fired when a status group expands or collapses in `layout="accordion"` mode. */
+  readonly onExpandedColumnIdsChange?: (ids: readonly string[]) => void
   readonly searchQuery?: string
   readonly defaultSearchQuery?: string
   readonly onSearchQueryChange?: (query: string) => void
@@ -216,13 +227,13 @@ export interface KanbanBoardProps<TData = unknown> extends Omit<
   readonly renderCardFooter?: (card: KanbanCardData<TData>) => ReactNode
   readonly renderColumnHeaderActions?: (column: KanbanColumnData) => ReactNode
   readonly getCardMenuItems?: (card: KanbanCardData<TData>) => readonly KanbanMenuItem[]
-  /** Show top toolbar containing search and custom start/end slots. Defaults to true. */
+  /** Show top toolbar containing search and custom start/end slots. Defaults to true in `'columns'` layout and false in `'accordion'` layout (unless toolbarStart/toolbarEnd is set). */
   readonly toolbar?: boolean
   /** Show inline search filter in the toolbar. Defaults to true. */
   readonly searchable?: boolean
   readonly toolbarStart?: ReactNode
   readonly toolbarEnd?: ReactNode
-  /** Allow creating new cards from column headers and footers. Defaults to true. */
+  /** Allow creating new cards from column headers and footers. Defaults to true in `'columns'` layout, and when `onCreateCard` or `onCardsChange` is provided in `'accordion'` layout. */
   readonly allowCreate?: boolean
   /** Allow dragging cards with mouse/pointer and Alt+Arrow keys. Defaults to true. */
   readonly allowDrag?: boolean

@@ -596,4 +596,260 @@ describe('@jeryfan/kumi/workbench', () => {
     expect(handle.getAttribute('aria-valuenow')).toBe('280')
     expect(onWidthChange).toHaveBeenLastCalledWith(280)
   })
+
+  it('omits right panel DOM when rightPanel is absent, boolean false, or closed', () => {
+    const show = false
+    const { rerender } = render(
+      <SidebarWorkbench data-testid="no-right-wb">
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+
+    const root = screen.getByTestId('no-right-wb')
+    expect(root.hasAttribute('data-has-right-panel')).toBe(false)
+    expect(root.querySelector('[data-slot="workbench-right-panel"]')).toBeNull()
+    expect(root.querySelector('[data-slot="workbench-right-resize-handle"]')).toBeNull()
+
+    rerender(
+      <SidebarWorkbench data-testid="no-right-wb" rightPanel={show && <div>Hidden</div>}>
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+    expect(root.hasAttribute('data-has-right-panel')).toBe(false)
+    expect(root.querySelector('[data-slot="workbench-right-panel"]')).toBeNull()
+
+    rerender(
+      <SidebarWorkbench
+        data-testid="no-right-wb"
+        rightPanel={<div>Board</div>}
+        rightPanelOpen={false}
+      >
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+    expect(root.hasAttribute('data-has-right-panel')).toBe(false)
+    expect(root.querySelector('[data-slot="workbench-right-panel"]')).toBeNull()
+    expect(screen.queryByText('Board')).toBeNull()
+
+    rerender(
+      <SidebarWorkbench data-testid="no-right-wb" rightPanel={<div>Board</div>} rightPanelOpen>
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+    expect(root.hasAttribute('data-has-right-panel')).toBe(true)
+    expect(root.querySelector('[data-slot="workbench-right-panel"]')).not.toBeNull()
+    expect(screen.getByText('Board')).toBeTruthy()
+
+    // Fresh mount with defaultRightPanelOpen={false} starts closed without extra DOM
+    render(
+      <SidebarWorkbench
+        data-testid="default-closed-wb"
+        rightPanel={<div>Initially Closed Board</div>}
+        defaultRightPanelOpen={false}
+      >
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+    const defaultClosed = screen.getByTestId('default-closed-wb')
+    expect(defaultClosed.hasAttribute('data-has-right-panel')).toBe(false)
+    expect(defaultClosed.querySelector('[data-slot="workbench-right-panel"]')).toBeNull()
+    expect(screen.queryByText('Initially Closed Board')).toBeNull()
+  })
+
+  it('renders SidebarWorkbench 3rd-pane right panel with LTR pointer/keyboard resize, clamping, double-click reset, and Escape/blur rollback', () => {
+    const onRightPanelWidthChange = vi.fn()
+    const { rerender } = render(
+      <KumiProvider dir="ltr">
+        <SidebarWorkbench
+          data-testid="three-pane-wb"
+          sidebar={<WorkbenchSidebar defaultWidth={240}>Sidebar</WorkbenchSidebar>}
+          rightPanel={<div>Tasks Panel</div>}
+          onRightPanelWidthChange={onRightPanelWidthChange}
+        >
+          <WorkbenchCanvas>
+            <div>Main Editor</div>
+          </WorkbenchCanvas>
+        </SidebarWorkbench>
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('three-pane-wb')
+    expect(root.hasAttribute('data-has-right-panel')).toBe(true)
+
+    const body = root.querySelector('[data-slot="body"]')
+    const panel = root.querySelector('[data-slot="workbench-right-panel"]')
+    expect(panel).not.toBeNull()
+    expect(panel?.parentElement).toBe(body)
+    expect((panel as HTMLElement | null)?.style.width).toBe('340px')
+    expect(screen.getByText('Tasks Panel')).toBeTruthy()
+
+    const handle = screen.getByRole('separator', { name: 'Resize right panel' })
+    expect(handle.getAttribute('data-slot')).toBe('workbench-right-resize-handle')
+    expect(handle.getAttribute('aria-orientation')).toBe('vertical')
+    expect(handle.getAttribute('aria-valuemin')).toBe('260')
+    expect(handle.getAttribute('aria-valuemax')).toBe('560')
+    expect(handle.getAttribute('aria-valuenow')).toBe('340')
+
+    // In LTR, ArrowLeft widens the right panel and ArrowRight narrows it
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('356')
+    expect(onRightPanelWidthChange).toHaveBeenLastCalledWith(356)
+
+    fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true })
+    expect(handle.getAttribute('aria-valuenow')).toBe('404')
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('388')
+
+    fireEvent.keyDown(handle, { key: 'End' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('560')
+
+    fireEvent.keyDown(handle, { key: 'Home' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('260')
+
+    fireEvent.doubleClick(handle)
+    expect(handle.getAttribute('aria-valuenow')).toBe('340')
+
+    // In LTR, dragging pointer left (clientX decreases) widens the right panel
+    fireEvent.pointerDown(handle, { pointerId: 11, button: 0, clientX: 800 })
+    expect(panel?.hasAttribute('data-resizing')).toBe(true)
+    expect(handle.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.pointerMove(handle, {
+      pointerId: 11,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 740
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+    fireEvent.pointerUp(handle, { pointerId: 11, clientX: 740 })
+    expect(panel?.hasAttribute('data-resizing')).toBe(false)
+    expect(onRightPanelWidthChange).toHaveBeenLastCalledWith(400)
+
+    // Escape cancels active pointer drag and restores startWidth (400)
+    fireEvent.pointerDown(handle, { pointerId: 12, button: 0, clientX: 740 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 12,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 680
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('460')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(panel?.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+
+    // Window blur cancels active pointer drag and restores startWidth (400)
+    fireEvent.pointerDown(handle, { pointerId: 13, button: 0, clientX: 740 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 13,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 790
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('350')
+    fireEvent(window, new Event('blur'))
+    expect(panel?.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+
+    // Disabling rightPanelResizable hides the separator and clears active drag state
+    fireEvent.pointerDown(handle, { pointerId: 14, button: 0, clientX: 740 })
+    expect(panel?.hasAttribute('data-resizing')).toBe(true)
+    rerender(
+      <KumiProvider dir="ltr">
+        <SidebarWorkbench
+          data-testid="three-pane-wb"
+          sidebar={<WorkbenchSidebar defaultWidth={240}>Sidebar</WorkbenchSidebar>}
+          rightPanel={<div>Tasks Panel</div>}
+          rightPanelResizable={false}
+          onRightPanelWidthChange={onRightPanelWidthChange}
+        >
+          <WorkbenchCanvas>
+            <div>Main Editor</div>
+          </WorkbenchCanvas>
+        </SidebarWorkbench>
+      </KumiProvider>
+    )
+    expect(screen.queryByRole('separator', { name: 'Resize right panel' })).toBeNull()
+    expect(
+      screen
+        .getByTestId('three-pane-wb')
+        .querySelector('[data-slot="workbench-right-panel"]')
+        ?.hasAttribute('data-resizing')
+    ).toBe(false)
+  })
+
+  it('supports RTL pointer/keyboard resizing, controlled width, custom resize label, and unstyled classNames on SidebarWorkbench right panel', () => {
+    const onRightPanelWidthChange = vi.fn()
+    const { rerender } = render(
+      <KumiProvider dir="rtl">
+        <SidebarWorkbench
+          data-testid="rtl-right-wb"
+          rightPanel={<div>مهام</div>}
+          rightPanelWidth={360}
+          rightPanelMinWidth={240}
+          rightPanelMaxWidth={500}
+          rightPanelResizeLabel="تغيير حجم اللوحة اليمنى"
+          onRightPanelWidthChange={onRightPanelWidthChange}
+        >
+          <div>المحتوى</div>
+        </SidebarWorkbench>
+      </KumiProvider>
+    )
+
+    const handle = screen.getByRole('separator', { name: 'تغيير حجم اللوحة اليمنى' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('360')
+
+    // In RTL, ArrowRight widens the trailing right panel (which sits on the left edge)
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(onRightPanelWidthChange).toHaveBeenLastCalledWith(376)
+    // Controlled width stays 360 until parent updates prop
+    expect(handle.getAttribute('aria-valuenow')).toBe('360')
+
+    // In RTL, dragging pointer right (clientX increases) widens the trailing right panel
+    fireEvent.pointerDown(handle, { pointerId: 21, button: 0, clientX: 360 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 21,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 410
+    })
+    fireEvent.pointerUp(handle, { pointerId: 21, clientX: 410 })
+    expect(onRightPanelWidthChange).toHaveBeenLastCalledWith(410)
+
+    // Unstyled mode strips default classes and preserves rightPanel / rightResizeHandle slots
+    const onRightPanelOpenChange = vi.fn()
+    rerender(
+      <div dir="rtl">
+        <SidebarWorkbench
+          data-testid="rtl-right-wb"
+          unstyled
+          rightPanel={<div>Plain Panel</div>}
+          defaultRightPanelWidth={320}
+          onRightPanelOpenChange={onRightPanelOpenChange}
+          classNames={{
+            root: 'custom-wb-root',
+            rightPanel: 'custom-right-panel',
+            rightResizeHandle: 'custom-right-handle'
+          }}
+        >
+          <div>Plain Main</div>
+        </SidebarWorkbench>
+      </div>
+    )
+
+    const unstyledRoot = screen.getByTestId('rtl-right-wb')
+    expect(unstyledRoot.className).toBe('custom-wb-root')
+    expect(unstyledRoot.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(unstyledRoot.hasAttribute('onrightpanelopenchange')).toBe(false)
+    expect(unstyledRoot.querySelector('[data-slot="workbench-right-panel"]')?.className).toBe(
+      'custom-right-panel'
+    )
+    const unstyledHandle = unstyledRoot.querySelector('[data-slot="workbench-right-resize-handle"]')
+    expect(unstyledHandle?.className).toBe('custom-right-handle')
+    // DOM dir="rtl" without KumiProvider still widens trailing right panel on ArrowRight
+    if (unstyledHandle) {
+      fireEvent.keyDown(unstyledHandle, { key: 'ArrowRight' })
+    }
+    expect(unstyledHandle?.getAttribute('aria-valuenow')).toBe('336')
+  })
 })

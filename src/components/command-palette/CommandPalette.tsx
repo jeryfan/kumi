@@ -555,35 +555,50 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       >
         <div className={cx(!unstyled && 'kumi-cmd-list-wrap') || undefined}>
           {!hasResults ? (
-            <div
-              role="status"
-              data-slot="empty-state"
-              className={cx(!unstyled && 'kumi-cmd-empty', classNames?.emptyState) || undefined}
-            >
-              {emptyState ?? (
+            loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                data-slot="empty-state"
+                className={cx(!unstyled && 'kumi-cmd-empty', classNames?.emptyState) || undefined}
+              >
                 <div className={cx(!unstyled && 'kumi-cmd-empty-inner') || undefined}>
-                  <p className={cx(!unstyled && 'kumi-cmd-empty-title') || undefined}>
-                    {labels.emptyTitle}
-                  </p>
                   <p className={cx(!unstyled && 'kumi-cmd-empty-desc') || undefined}>
-                    {labels.emptyDescription}
+                    {labels.loadingLabel}
                   </p>
-                  {query.trim().length > 0 ? (
-                    <button
-                      type="button"
-                      className={cx(!unstyled && 'kumi-cmd-empty-btn') || undefined}
-                      onClick={() => {
-                        setQuery('')
-                        setActiveItemId(null)
-                        inputRef.current?.focus()
-                      }}
-                    >
-                      {labels.clearSearch}
-                    </button>
-                  ) : null}
                 </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div
+                role="status"
+                data-slot="empty-state"
+                className={cx(!unstyled && 'kumi-cmd-empty', classNames?.emptyState) || undefined}
+              >
+                {emptyState ?? (
+                  <div className={cx(!unstyled && 'kumi-cmd-empty-inner') || undefined}>
+                    <p className={cx(!unstyled && 'kumi-cmd-empty-title') || undefined}>
+                      {labels.emptyTitle}
+                    </p>
+                    <p className={cx(!unstyled && 'kumi-cmd-empty-desc') || undefined}>
+                      {labels.emptyDescription}
+                    </p>
+                    {query.trim().length > 0 ? (
+                      <button
+                        type="button"
+                        className={cx(!unstyled && 'kumi-cmd-empty-btn') || undefined}
+                        onClick={() => {
+                          setQuery('')
+                          setActiveItemId(null)
+                          inputRef.current?.focus()
+                        }}
+                      >
+                        {labels.clearSearch}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            )
           ) : (
             <div
               ref={listRef}

@@ -4,6 +4,7 @@ export {
   KUMI_THEME_PRESET_IDS,
   getThemePreset,
   getThemePresetVariables,
+  warmPaperTheme,
   type KumiThemeMode,
   type KumiThemePreset,
   type KumiThemePresetId

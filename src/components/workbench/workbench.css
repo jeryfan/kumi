@@ -448,13 +448,72 @@
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
   }
 
-  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]) {
+  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]),
+  .kumi-workbench:has(.kumi-workbench-right-panel[data-resizing]) {
     user-select: none;
     cursor: col-resize;
   }
 
-  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]) .kumi-workbench-main {
+  .kumi-workbench:has(.kumi-workbench-sidebar[data-resizing]) .kumi-workbench-main,
+  .kumi-workbench:has(.kumi-workbench-right-panel[data-resizing]) .kumi-workbench-main,
+  .kumi-workbench:has(.kumi-workbench-right-panel[data-resizing]) .kumi-workbench-right-panel-body {
     pointer-events: none;
+  }
+
+  /* Optional 3rd-pane resizable right panel inside SidebarWorkbench */
+  .kumi-workbench-right-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex-shrink: 0;
+    background-color: var(--kumi-surface);
+    border-inline-start: 1px solid var(--kumi-border);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-workbench-right-panel-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .kumi-workbench-right-resize {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -4px;
+    z-index: var(--kumi-z-panel);
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+
+  .kumi-workbench-right-resize::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 3px;
+    width: 1px;
+    background-color: transparent;
+    transition:
+      background-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .kumi-workbench-right-resize:hover::after,
+  .kumi-workbench-right-resize[data-resizing]::after {
+    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+  }
+
+  .kumi-workbench-right-resize:focus-visible::after {
+    background-color: var(--kumi-ring);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
   }
 
   /* Main canvas surface (framed card vs flat workspace) */
@@ -565,7 +624,8 @@
 
   /* High-contrast focus fallback where box-shadow rings are stripped by forced-colors */
   @media (forced-colors: active) {
-    .kumi-workbench-sidebar-resize:focus-visible {
+    .kumi-workbench-sidebar-resize:focus-visible,
+    .kumi-workbench-right-resize:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
@@ -573,7 +633,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .kumi-workbench-rail-item,
-    .kumi-workbench-sidebar-resize::after {
+    .kumi-workbench-sidebar-resize::after,
+    .kumi-workbench-right-resize::after {
       transition-duration: 0.01ms;
     }
   }

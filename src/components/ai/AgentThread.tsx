@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   FileCode2,
@@ -43,6 +44,7 @@ import { ToolCallCard } from './ToolCallCard.js'
 import {
   DEFAULT_AI_LABELS,
   type AgentArtifactRef,
+  type AgentCollapseLongMessagesOptions,
   type AgentMessage,
   type AgentMessagePart,
   type AgentMessageStatus,
@@ -51,10 +53,22 @@ import {
   type AiLabels,
   type ToolCallStatus
 } from './types.js'
-import { formatDurationMs, sanitizeExternalUrl, sanitizePreviewUrl } from './urlSafety.js'
+import {
+  formatDurationMs,
+  formatMessageDurationMs,
+  sanitizeExternalUrl,
+  sanitizePreviewUrl
+} from './urlSafety.js'
 
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
+const DEFAULT_COLLAPSE_MAX_HEIGHT = 260
+const DEFAULT_COLLAPSE_MIN_CHARS = 520
+
+interface ResolvedCollapseConfig {
+  readonly maxHeight: number
+  readonly minChars: number
+}
 
 type GroupedPartItem =
   | {
@@ -75,6 +89,9 @@ export function AgentThread({
   highlightCode,
   renderToolPayload,
   renderMessageActions,
+  onEntityClick,
+  renderEntityChip,
+  collapseLongMessages = false,
   onCopyMessage,
   onEditMessage,
   onSwitchBranch,
@@ -101,6 +118,12 @@ export function AgentThread({
   const { dir, density } = useKumi()
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
+  const collapseConfig = useMemo(
+    () => resolveCollapseConfig(collapseLongMessages),
+    [collapseLongMessages]
+  )
+  const rawBodyIdPrefix = useId()
+  const bodyIdPrefix = sanitizeDomId('kumi-ai-msg-body', rawBodyIdPrefix)
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
@@ -109,6 +132,9 @@ export function AgentThread({
   const programmaticTimerRef = useRef<number | null>(null)
   const [showJumpButton, setShowJumpButton] = useState(false)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
+  const [expandedMessageKeys, setExpandedMessageKeys] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editingBranchIndex, setEditingBranchIndex] = useState<number | undefined>(undefined)
   const [editDraft, setEditDraft] = useState('')
@@ -118,6 +144,18 @@ export function AgentThread({
   const copyTimerRef = useRef<number | null>(null)
   const copyRequestIdRef = useRef(0)
   const mountedRef = useRef(true)
+
+  const toggleMessageExpanded = useCallback((key: string) => {
+    setExpandedMessageKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      return next
+    })
+  }, [])
 
   const clearProgrammaticScroll = useCallback(() => {
     programmaticScrollRef.current = false
@@ -513,7 +551,7 @@ export function AgentThread({
             </div>
           ) : (
             <>
-              {messages.map((message) => {
+              {messages.map((message, msgIndex) => {
                 const parts = resolveMessageParts(message)
                 const groupedParts = groupConsecutiveToolParts(parts, groupToolCalls)
                 const isStreaming = message.status === 'streaming'
@@ -535,7 +573,427 @@ export function AgentThread({
                     ? Math.max(0, Math.min(branchCount - 1, message.branchIndex ?? 0))
                     : 0
 
+                const collapseKey = `${message.id}:${message.branchIndex ?? 0}`
+                const collapseBodyId = `${bodyIdPrefix}-${msgIndex}`
+                const canCollapse =
+                  collapseConfig !== null &&
+                  message.role === 'assistant' &&
+                  !isStreaming &&
+                  plainText.length > collapseConfig.minChars
+                const isCollapsed = canCollapse && !expandedMessageKeys.has(collapseKey)
+                const useCollapsibleWrapper =
+                  collapseConfig !== null && message.role === 'assistant'
+
+                const validDurationMs =
+                  message.role === 'assistant' &&
+                  typeof message.durationMs === 'number' &&
+                  Number.isFinite(message.durationMs) &&
+                  message.durationMs >= 0
+                    ? message.durationMs
+                    : undefined
+                const formattedDuration =
+                  validDurationMs !== undefined
+                    ? formatMessageDurationMs(validDurationMs)
+                    : undefined
+                const durationText =
+                  formattedDuration !== undefined
+                    ? typeof labels.duration === 'function'
+                      ? labels.duration(formattedDuration)
+                      : formattedDuration
+                    : undefined
+                const durationAriaLabel =
+                  formattedDuration !== undefined
+                    ? typeof labels.duration === 'function'
+                      ? durationText
+                      : `${labels.duration}: ${formattedDuration}`
+                    : undefined
+
                 const metaItems = formatMessageMeta(message.meta, labels.tokenCount)
+
+                const messageBodyContent = (
+                  <>
+                    {message.attachments && message.attachments.length > 0 ? (
+                      <div className={cx(!unstyled && 'kumi-ai-msg-attachments') || undefined}>
+                        {message.attachments.map((att) => {
+                          const safeThumb = sanitizePreviewUrl(att.previewUrl)
+                          return (
+                            <span
+                              key={att.id}
+                              data-has-preview={safeThumb ? '' : undefined}
+                              className={cx(!unstyled && 'kumi-ai-attachment-chip') || undefined}
+                            >
+                              {safeThumb ? (
+                                <img
+                                  src={safeThumb}
+                                  alt=""
+                                  aria-hidden="true"
+                                  className={
+                                    cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined
+                                  }
+                                />
+                              ) : (
+                                <FileText size={12} aria-hidden="true" />
+                              )}
+                              <span
+                                className={cx(!unstyled && 'kumi-ai-attachment-name') || undefined}
+                              >
+                                {att.name}
+                              </span>
+                            </span>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+
+                    {isEditing ? (
+                      <div className={cx(!unstyled && 'kumi-ai-edit-wrap') || undefined}>
+                        <textarea
+                          ref={editTextareaRef}
+                          rows={Math.max(2, Math.min(8, editDraft.split('\n').length + 1))}
+                          value={editDraft}
+                          aria-label={labels.edit}
+                          className={cx(!unstyled && 'kumi-ai-edit-textarea') || undefined}
+                          onChange={(event) => setEditDraft(event.target.value)}
+                          onCompositionStart={() => {
+                            isEditComposingRef.current = true
+                          }}
+                          onCompositionEnd={() => {
+                            isEditComposingRef.current = false
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.nativeEvent.isComposing ||
+                              isEditComposingRef.current ||
+                              event.keyCode === 229
+                            ) {
+                              return
+                            }
+                            if (event.key === 'Escape') {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              exitEditMode(message.id, true)
+                            } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                              event.preventDefault()
+                              const trimmed = editDraft.trim()
+                              if (trimmed) {
+                                onEditMessage?.(message, trimmed)
+                                exitEditMode(message.id, true)
+                              }
+                            }
+                          }}
+                        />
+                        <div className={cx(!unstyled && 'kumi-ai-edit-actions') || undefined}>
+                          <button
+                            type="button"
+                            className={cx(!unstyled && 'kumi-ai-edit-cancel-btn') || undefined}
+                            onClick={() => exitEditMode(message.id, true)}
+                          >
+                            {labels.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={editDraft.trim().length === 0}
+                            className={cx(!unstyled && 'kumi-ai-edit-save-btn') || undefined}
+                            onClick={() => {
+                              const trimmed = editDraft.trim()
+                              if (!trimmed) return
+                              onEditMessage?.(message, trimmed)
+                              exitEditMode(message.id, true)
+                            }}
+                          >
+                            {labels.saveAndResend}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      groupedParts.map((entry, gIdx) => {
+                        const isLastGroupEntry = gIdx === groupedParts.length - 1
+
+                        if (entry.kind === 'tool-group') {
+                          const groupKey = `${message.id}-b${message.branchIndex ?? 0}-tg-${entry.startIndex}-${entry.tools[0]?.id ?? gIdx}`
+                          return (
+                            <ToolCallGroup
+                              key={groupKey}
+                              tools={entry.tools}
+                              message={message}
+                              labels={labels}
+                              unstyled={unstyled}
+                              groupClassName={classNames?.toolGroup}
+                              onOpenArtifact={onOpenArtifact}
+                              onApproveToolCall={onApproveToolCall}
+                              onRejectToolCall={onRejectToolCall}
+                              renderToolPayload={renderToolPayload}
+                            />
+                          )
+                        }
+
+                        const part = entry.part
+                        const isLastPart = entry.index === parts.length - 1 && isLastGroupEntry
+                        const partKey =
+                          part.id ??
+                          `${message.id}-b${message.branchIndex ?? 0}-part-${entry.index}`
+
+                        if (part.type === 'reasoning') {
+                          return (
+                            <ReasoningBlock
+                              key={partKey}
+                              title={part.title}
+                              content={part.content}
+                              status={
+                                part.status ??
+                                (isStreaming && isLastPart ? 'streaming' : 'complete')
+                              }
+                              durationMs={part.durationMs}
+                              labels={labels}
+                              unstyled={unstyled}
+                            />
+                          )
+                        }
+
+                        if (part.type === 'tool-call') {
+                          return (
+                            <ToolCallCard
+                              key={partKey}
+                              name={part.name}
+                              summary={part.summary}
+                              status={part.status}
+                              durationMs={part.durationMs}
+                              input={part.input}
+                              output={part.output}
+                              error={part.error}
+                              approvalNote={part.approvalNote}
+                              onApprove={
+                                onApproveToolCall
+                                  ? () => onApproveToolCall(part, message)
+                                  : undefined
+                              }
+                              onReject={
+                                onRejectToolCall ? () => onRejectToolCall(part, message) : undefined
+                              }
+                              renderPayload={
+                                renderToolPayload
+                                  ? (payload, section) => renderToolPayload(payload, section, part)
+                                  : undefined
+                              }
+                              icon={part.icon}
+                              artifact={part.artifact}
+                              onOpenArtifact={onOpenArtifact}
+                              labels={labels}
+                              unstyled={unstyled}
+                            />
+                          )
+                        }
+
+                        if (part.type === 'artifact') {
+                          const isActiveArtifact = activeArtifactId === part.artifact.id
+                          const artifactCardBody = (
+                            <>
+                              <span
+                                className={cx(!unstyled && 'kumi-ai-artifact-icon') || undefined}
+                                aria-hidden="true"
+                              >
+                                {part.artifact.icon ?? <FileCode2 size={15} aria-hidden="true" />}
+                              </span>
+                              <span
+                                className={cx(!unstyled && 'kumi-ai-artifact-info') || undefined}
+                              >
+                                <span
+                                  className={cx(!unstyled && 'kumi-ai-artifact-title') || undefined}
+                                >
+                                  {part.artifact.title}
+                                </span>
+                                {part.artifact.subtitle || part.artifact.kind ? (
+                                  <span
+                                    className={cx(!unstyled && 'kumi-ai-artifact-sub') || undefined}
+                                  >
+                                    {part.artifact.subtitle ?? part.artifact.kind}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {onOpenArtifact ? (
+                                <ArrowUpRight
+                                  size={14}
+                                  className={cx(!unstyled && 'kumi-ai-artifact-arrow') || undefined}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </>
+                          )
+
+                          if (!onOpenArtifact) {
+                            return (
+                              <div
+                                key={partKey}
+                                data-slot="artifact-card"
+                                data-active={isActiveArtifact ? '' : undefined}
+                                data-interactive="false"
+                                className={
+                                  cx(
+                                    !unstyled && 'kumi-ai-artifact-card',
+                                    classNames?.artifactCard
+                                  ) || undefined
+                                }
+                              >
+                                {artifactCardBody}
+                              </div>
+                            )
+                          }
+
+                          return (
+                            <button
+                              key={partKey}
+                              type="button"
+                              data-slot="artifact-card"
+                              data-active={isActiveArtifact ? '' : undefined}
+                              aria-label={`${labels.openArtifact}: ${part.artifact.title}`}
+                              className={
+                                cx(
+                                  !unstyled && 'kumi-ai-artifact-card',
+                                  classNames?.artifactCard
+                                ) || undefined
+                              }
+                              onClick={() => onOpenArtifact(part.artifact)}
+                            >
+                              {artifactCardBody}
+                            </button>
+                          )
+                        }
+
+                        const showInlineCaret = isStreaming && isLastPart
+                        return (
+                          <div
+                            key={partKey}
+                            className={cx(!unstyled && 'kumi-ai-text-part') || undefined}
+                          >
+                            {renderMarkdown ? (
+                              <>
+                                {renderMarkdown(part.text, message)}
+                                {showInlineCaret ? (
+                                  <span
+                                    className={cx(!unstyled && 'kumi-ai-caret') || undefined}
+                                    aria-hidden="true"
+                                  />
+                                ) : null}
+                              </>
+                            ) : (
+                              <FallbackMarkdown
+                                text={part.text}
+                                message={message}
+                                highlightCode={highlightCode}
+                                onEntityClick={onEntityClick}
+                                renderEntityChip={renderEntityChip}
+                                entityChipClassName={classNames?.entityChip}
+                                copyLabel={labels.copy}
+                                copiedLabel={labels.copied}
+                                wrapLabel={labels.wrapLines}
+                                unwrapLabel={labels.unwrapLines}
+                                codeDefaultLanguage={labels.codeDefaultLanguage}
+                                streaming={showInlineCaret}
+                                unstyled={unstyled}
+                              />
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+
+                    {isStreaming && parts.length === 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className={cx(!unstyled && 'kumi-ai-streaming-dots') || undefined}
+                      >
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                    ) : null}
+
+                    {/* Inline Citation Chips */}
+                    {!isEditing && message.citations && message.citations.length > 0 ? (
+                      <div
+                        role="group"
+                        data-slot="thread-citations"
+                        aria-label={labels.citations}
+                        className={
+                          cx(!unstyled && 'kumi-ai-citations', classNames?.citations) || undefined
+                        }
+                      >
+                        {message.citations.map((citation, cIdx) => {
+                          const handleCitationActivate = (): void => {
+                            if (onClickCitation) {
+                              onClickCitation(citation, message)
+                            } else if (citation.artifact && onOpenArtifact) {
+                              onOpenArtifact(citation.artifact)
+                            }
+                          }
+                          const isClickable = Boolean(
+                            onClickCitation || (citation.artifact && onOpenArtifact)
+                          )
+                          const safeHref = sanitizeExternalUrl(citation.href)
+                          const chipInner = (
+                            <>
+                              <span
+                                className={cx(!unstyled && 'kumi-ai-citation-index') || undefined}
+                              >
+                                {cIdx + 1}
+                              </span>
+                              <span
+                                className={cx(!unstyled && 'kumi-ai-citation-label') || undefined}
+                              >
+                                {citation.label}
+                              </span>
+                              {isClickable || safeHref ? (
+                                <ArrowUpRight
+                                  size={11}
+                                  aria-hidden="true"
+                                  className={cx(!unstyled && 'kumi-ai-citation-arrow') || undefined}
+                                />
+                              ) : null}
+                            </>
+                          )
+
+                          if (isClickable) {
+                            return (
+                              <button
+                                key={citation.id}
+                                type="button"
+                                title={citation.excerpt ?? citation.title ?? citation.label}
+                                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+                                onClick={handleCitationActivate}
+                              >
+                                {chipInner}
+                              </button>
+                            )
+                          }
+                          if (safeHref) {
+                            return (
+                              <a
+                                key={citation.id}
+                                href={safeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={citation.excerpt ?? citation.title ?? citation.label}
+                                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+                              >
+                                {chipInner}
+                              </a>
+                            )
+                          }
+                          return (
+                            <span
+                              key={citation.id}
+                              data-interactive="false"
+                              title={citation.excerpt ?? citation.title ?? citation.label}
+                              className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+                            >
+                              {chipInner}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </>
+                )
 
                 return (
                   <article
@@ -544,6 +1002,7 @@ export function AgentThread({
                     data-role={message.role}
                     data-status={message.status ?? 'complete'}
                     data-editing={isEditing ? '' : undefined}
+                    data-collapsed={isCollapsed ? '' : undefined}
                     aria-label={author}
                     className={cx(!unstyled && 'kumi-ai-message', classNames?.message) || undefined}
                   >
@@ -570,398 +1029,23 @@ export function AgentThread({
                       data-slot="thread-bubble"
                       className={cx(!unstyled && 'kumi-ai-bubble', classNames?.bubble) || undefined}
                     >
-                      {message.attachments && message.attachments.length > 0 ? (
-                        <div className={cx(!unstyled && 'kumi-ai-msg-attachments') || undefined}>
-                          {message.attachments.map((att) => {
-                            const safeThumb = sanitizePreviewUrl(att.previewUrl)
-                            return (
-                              <span
-                                key={att.id}
-                                data-has-preview={safeThumb ? '' : undefined}
-                                className={cx(!unstyled && 'kumi-ai-attachment-chip') || undefined}
-                              >
-                                {safeThumb ? (
-                                  <img
-                                    src={safeThumb}
-                                    alt=""
-                                    aria-hidden="true"
-                                    className={
-                                      cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined
-                                    }
-                                  />
-                                ) : (
-                                  <FileText size={12} aria-hidden="true" />
-                                )}
-                                <span
-                                  className={
-                                    cx(!unstyled && 'kumi-ai-attachment-name') || undefined
-                                  }
-                                >
-                                  {att.name}
-                                </span>
-                              </span>
-                            )
-                          })}
-                        </div>
-                      ) : null}
-
-                      {isEditing ? (
-                        <div className={cx(!unstyled && 'kumi-ai-edit-wrap') || undefined}>
-                          <textarea
-                            ref={editTextareaRef}
-                            rows={Math.max(2, Math.min(8, editDraft.split('\n').length + 1))}
-                            value={editDraft}
-                            aria-label={labels.edit}
-                            className={cx(!unstyled && 'kumi-ai-edit-textarea') || undefined}
-                            onChange={(event) => setEditDraft(event.target.value)}
-                            onCompositionStart={() => {
-                              isEditComposingRef.current = true
-                            }}
-                            onCompositionEnd={() => {
-                              isEditComposingRef.current = false
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                event.nativeEvent.isComposing ||
-                                isEditComposingRef.current ||
-                                event.keyCode === 229
-                              ) {
-                                return
-                              }
-                              if (event.key === 'Escape') {
-                                event.preventDefault()
-                                event.stopPropagation()
-                                exitEditMode(message.id, true)
-                              } else if (
-                                (event.metaKey || event.ctrlKey) &&
-                                event.key === 'Enter'
-                              ) {
-                                event.preventDefault()
-                                const trimmed = editDraft.trim()
-                                if (trimmed) {
-                                  onEditMessage?.(message, trimmed)
-                                  exitEditMode(message.id, true)
-                                }
-                              }
-                            }}
-                          />
-                          <div className={cx(!unstyled && 'kumi-ai-edit-actions') || undefined}>
-                            <button
-                              type="button"
-                              className={cx(!unstyled && 'kumi-ai-edit-cancel-btn') || undefined}
-                              onClick={() => exitEditMode(message.id, true)}
-                            >
-                              {labels.cancel}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={editDraft.trim().length === 0}
-                              className={cx(!unstyled && 'kumi-ai-edit-save-btn') || undefined}
-                              onClick={() => {
-                                const trimmed = editDraft.trim()
-                                if (!trimmed) return
-                                onEditMessage?.(message, trimmed)
-                                exitEditMode(message.id, true)
-                              }}
-                            >
-                              {labels.saveAndResend}
-                            </button>
-                          </div>
+                      {useCollapsibleWrapper ? (
+                        <div
+                          id={collapseBodyId}
+                          data-slot="message-body"
+                          data-collapsed={isCollapsed ? '' : undefined}
+                          style={
+                            isCollapsed
+                              ? { maxHeight: collapseConfig.maxHeight, overflow: 'hidden' }
+                              : undefined
+                          }
+                          className={cx(!unstyled && 'kumi-ai-collapsible-body') || undefined}
+                        >
+                          {messageBodyContent}
                         </div>
                       ) : (
-                        groupedParts.map((entry, gIdx) => {
-                          const isLastGroupEntry = gIdx === groupedParts.length - 1
-
-                          if (entry.kind === 'tool-group') {
-                            const groupKey = `${message.id}-b${message.branchIndex ?? 0}-tg-${entry.startIndex}-${entry.tools[0]?.id ?? gIdx}`
-                            return (
-                              <ToolCallGroup
-                                key={groupKey}
-                                tools={entry.tools}
-                                message={message}
-                                labels={labels}
-                                unstyled={unstyled}
-                                groupClassName={classNames?.toolGroup}
-                                onOpenArtifact={onOpenArtifact}
-                                onApproveToolCall={onApproveToolCall}
-                                onRejectToolCall={onRejectToolCall}
-                                renderToolPayload={renderToolPayload}
-                              />
-                            )
-                          }
-
-                          const part = entry.part
-                          const isLastPart = entry.index === parts.length - 1 && isLastGroupEntry
-                          const partKey =
-                            part.id ??
-                            `${message.id}-b${message.branchIndex ?? 0}-part-${entry.index}`
-
-                          if (part.type === 'reasoning') {
-                            return (
-                              <ReasoningBlock
-                                key={partKey}
-                                title={part.title}
-                                content={part.content}
-                                status={
-                                  part.status ??
-                                  (isStreaming && isLastPart ? 'streaming' : 'complete')
-                                }
-                                durationMs={part.durationMs}
-                                labels={labels}
-                                unstyled={unstyled}
-                              />
-                            )
-                          }
-
-                          if (part.type === 'tool-call') {
-                            return (
-                              <ToolCallCard
-                                key={partKey}
-                                name={part.name}
-                                summary={part.summary}
-                                status={part.status}
-                                durationMs={part.durationMs}
-                                input={part.input}
-                                output={part.output}
-                                error={part.error}
-                                approvalNote={part.approvalNote}
-                                onApprove={
-                                  onApproveToolCall
-                                    ? () => onApproveToolCall(part, message)
-                                    : undefined
-                                }
-                                onReject={
-                                  onRejectToolCall
-                                    ? () => onRejectToolCall(part, message)
-                                    : undefined
-                                }
-                                renderPayload={
-                                  renderToolPayload
-                                    ? (payload, section) =>
-                                        renderToolPayload(payload, section, part)
-                                    : undefined
-                                }
-                                icon={part.icon}
-                                artifact={part.artifact}
-                                onOpenArtifact={onOpenArtifact}
-                                labels={labels}
-                                unstyled={unstyled}
-                              />
-                            )
-                          }
-
-                          if (part.type === 'artifact') {
-                            const isActiveArtifact = activeArtifactId === part.artifact.id
-                            const artifactCardBody = (
-                              <>
-                                <span
-                                  className={cx(!unstyled && 'kumi-ai-artifact-icon') || undefined}
-                                  aria-hidden="true"
-                                >
-                                  {part.artifact.icon ?? <FileCode2 size={15} aria-hidden="true" />}
-                                </span>
-                                <span
-                                  className={cx(!unstyled && 'kumi-ai-artifact-info') || undefined}
-                                >
-                                  <span
-                                    className={
-                                      cx(!unstyled && 'kumi-ai-artifact-title') || undefined
-                                    }
-                                  >
-                                    {part.artifact.title}
-                                  </span>
-                                  {part.artifact.subtitle || part.artifact.kind ? (
-                                    <span
-                                      className={
-                                        cx(!unstyled && 'kumi-ai-artifact-sub') || undefined
-                                      }
-                                    >
-                                      {part.artifact.subtitle ?? part.artifact.kind}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                {onOpenArtifact ? (
-                                  <ArrowUpRight
-                                    size={14}
-                                    className={
-                                      cx(!unstyled && 'kumi-ai-artifact-arrow') || undefined
-                                    }
-                                    aria-hidden="true"
-                                  />
-                                ) : null}
-                              </>
-                            )
-
-                            if (!onOpenArtifact) {
-                              return (
-                                <div
-                                  key={partKey}
-                                  data-slot="artifact-card"
-                                  data-active={isActiveArtifact ? '' : undefined}
-                                  data-interactive="false"
-                                  className={
-                                    cx(
-                                      !unstyled && 'kumi-ai-artifact-card',
-                                      classNames?.artifactCard
-                                    ) || undefined
-                                  }
-                                >
-                                  {artifactCardBody}
-                                </div>
-                              )
-                            }
-
-                            return (
-                              <button
-                                key={partKey}
-                                type="button"
-                                data-slot="artifact-card"
-                                data-active={isActiveArtifact ? '' : undefined}
-                                aria-label={`${labels.openArtifact}: ${part.artifact.title}`}
-                                className={
-                                  cx(
-                                    !unstyled && 'kumi-ai-artifact-card',
-                                    classNames?.artifactCard
-                                  ) || undefined
-                                }
-                                onClick={() => onOpenArtifact(part.artifact)}
-                              >
-                                {artifactCardBody}
-                              </button>
-                            )
-                          }
-
-                          const showInlineCaret = isStreaming && isLastPart
-                          return (
-                            <div
-                              key={partKey}
-                              className={cx(!unstyled && 'kumi-ai-text-part') || undefined}
-                            >
-                              {renderMarkdown ? (
-                                <>
-                                  {renderMarkdown(part.text, message)}
-                                  {showInlineCaret ? (
-                                    <span
-                                      className={cx(!unstyled && 'kumi-ai-caret') || undefined}
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
-                                </>
-                              ) : (
-                                <FallbackMarkdown
-                                  text={part.text}
-                                  highlightCode={highlightCode}
-                                  copyLabel={labels.copy}
-                                  copiedLabel={labels.copied}
-                                  wrapLabel={labels.wrapLines}
-                                  unwrapLabel={labels.unwrapLines}
-                                  codeDefaultLanguage={labels.codeDefaultLanguage}
-                                  streaming={showInlineCaret}
-                                  unstyled={unstyled}
-                                />
-                              )}
-                            </div>
-                          )
-                        })
+                        messageBodyContent
                       )}
-
-                      {isStreaming && parts.length === 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className={cx(!unstyled && 'kumi-ai-streaming-dots') || undefined}
-                        >
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                      ) : null}
-
-                      {/* Inline Citation Chips */}
-                      {!isEditing && message.citations && message.citations.length > 0 ? (
-                        <div
-                          role="group"
-                          data-slot="thread-citations"
-                          aria-label={labels.citations}
-                          className={
-                            cx(!unstyled && 'kumi-ai-citations', classNames?.citations) || undefined
-                          }
-                        >
-                          {message.citations.map((citation, cIdx) => {
-                            const handleCitationActivate = (): void => {
-                              if (onClickCitation) {
-                                onClickCitation(citation, message)
-                              } else if (citation.artifact && onOpenArtifact) {
-                                onOpenArtifact(citation.artifact)
-                              }
-                            }
-                            const isClickable = Boolean(
-                              onClickCitation || (citation.artifact && onOpenArtifact)
-                            )
-                            const safeHref = sanitizeExternalUrl(citation.href)
-                            const chipInner = (
-                              <>
-                                <span
-                                  className={cx(!unstyled && 'kumi-ai-citation-index') || undefined}
-                                >
-                                  {cIdx + 1}
-                                </span>
-                                <span
-                                  className={cx(!unstyled && 'kumi-ai-citation-label') || undefined}
-                                >
-                                  {citation.label}
-                                </span>
-                                {isClickable || safeHref ? (
-                                  <ArrowUpRight
-                                    size={11}
-                                    aria-hidden="true"
-                                    className={
-                                      cx(!unstyled && 'kumi-ai-citation-arrow') || undefined
-                                    }
-                                  />
-                                ) : null}
-                              </>
-                            )
-
-                            if (isClickable) {
-                              return (
-                                <button
-                                  key={citation.id}
-                                  type="button"
-                                  title={citation.excerpt ?? citation.title ?? citation.label}
-                                  className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                                  onClick={handleCitationActivate}
-                                >
-                                  {chipInner}
-                                </button>
-                              )
-                            }
-                            if (safeHref) {
-                              return (
-                                <a
-                                  key={citation.id}
-                                  href={safeHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={citation.excerpt ?? citation.title ?? citation.label}
-                                  className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                                >
-                                  {chipInner}
-                                </a>
-                              )
-                            }
-                            return (
-                              <span
-                                key={citation.id}
-                                data-interactive="false"
-                                title={citation.excerpt ?? citation.title ?? citation.label}
-                                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                              >
-                                {chipInner}
-                              </span>
-                            )
-                          })}
-                        </div>
-                      ) : null}
 
                       {message.status === 'aborted' ? (
                         <div className={cx(!unstyled && 'kumi-ai-aborted-note') || undefined}>
@@ -1039,6 +1123,29 @@ export function AgentThread({
                           </div>
                         ) : null}
 
+                        {canCollapse ? (
+                          <button
+                            type="button"
+                            data-slot="collapse-toggle"
+                            aria-expanded={!isCollapsed}
+                            aria-controls={collapseBodyId}
+                            className={
+                              cx(!unstyled && 'kumi-ai-collapse-btn', classNames?.collapseToggle) ||
+                              undefined
+                            }
+                            onClick={() => toggleMessageExpanded(collapseKey)}
+                          >
+                            {isCollapsed ? (
+                              <ChevronDown size={12.5} aria-hidden="true" />
+                            ) : (
+                              <ChevronUp size={12.5} aria-hidden="true" />
+                            )}
+                            <span>
+                              {isCollapsed ? labels.expandMessage : labels.collapseMessage}
+                            </span>
+                          </button>
+                        ) : null}
+
                         {message.role === 'user' && message.timestamp ? (
                           <span className={cx(!unstyled && 'kumi-ai-timestamp') || undefined}>
                             {message.timestamp}
@@ -1087,6 +1194,20 @@ export function AgentThread({
                         ) : null}
 
                         {renderMessageActions ? renderMessageActions(message) : null}
+
+                        {durationText ? (
+                          <span
+                            data-slot="message-duration"
+                            aria-label={durationAriaLabel}
+                            title={durationAriaLabel}
+                            className={
+                              cx(!unstyled && 'kumi-ai-duration', classNames?.duration) || undefined
+                            }
+                          >
+                            <Clock size={11.5} aria-hidden="true" />
+                            <span>{durationText}</span>
+                          </span>
+                        ) : null}
 
                         {metaItems.length > 0 ? (
                           <div
@@ -1431,4 +1552,27 @@ function extractMessagePlainText(message: AgentMessage): string {
       .trim()
   }
   return (message.content ?? '').trim()
+}
+
+function resolveCollapseConfig(
+  option: boolean | AgentCollapseLongMessagesOptions | undefined
+): ResolvedCollapseConfig | null {
+  if (!option) return null
+  if (option === true) {
+    return {
+      maxHeight: DEFAULT_COLLAPSE_MAX_HEIGHT,
+      minChars: DEFAULT_COLLAPSE_MIN_CHARS
+    }
+  }
+  const maxHeight =
+    typeof option.maxHeight === 'number' &&
+    Number.isFinite(option.maxHeight) &&
+    option.maxHeight > 0
+      ? option.maxHeight
+      : DEFAULT_COLLAPSE_MAX_HEIGHT
+  const minChars =
+    typeof option.minChars === 'number' && Number.isFinite(option.minChars) && option.minChars >= 0
+      ? option.minChars
+      : DEFAULT_COLLAPSE_MIN_CHARS
+  return { maxHeight, minChars }
 }

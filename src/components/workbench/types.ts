@@ -123,6 +123,8 @@ export type SidebarWorkbenchSlot =
   | 'header'
   | 'content'
   | 'aside'
+  | 'rightPanel'
+  | 'rightResizeHandle'
 export type SidebarWorkbenchClassNames = Partial<Record<SidebarWorkbenchSlot, string>>
 
 export interface SidebarWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
@@ -130,6 +132,18 @@ export interface SidebarWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
   readonly sidebar?: ReactNode
   readonly header?: ReactNode
   readonly aside?: ReactNode
+  readonly rightPanel?: ReactNode
+  readonly rightPanelOpen?: boolean
+  readonly defaultRightPanelOpen?: boolean
+  readonly onRightPanelOpenChange?: (open: boolean) => void
+  readonly rightPanelWidth?: number
+  readonly defaultRightPanelWidth?: number
+  readonly onRightPanelWidthChange?: (width: number) => void
+  readonly rightPanelMinWidth?: number
+  readonly rightPanelMaxWidth?: number
+  readonly rightPanelResizable?: boolean
+  readonly rightPanelResizeLabel?: string
+  readonly rightPanelLabel?: string
   readonly surface?: WorkbenchSurface
   readonly unstyled?: boolean
   readonly classNames?: SidebarWorkbenchClassNames

@@ -16,6 +16,7 @@ import {
   ReasoningBlock,
   ToolCallCard,
   type AgentArtifactRef,
+  type AgentInlineEntity,
   type AgentMessage
 } from './index.js'
 
@@ -1800,5 +1801,332 @@ describe('@jeryfan/kumi/ai', () => {
     expect(overlay).not.toBeNull()
     expect(overlay?.classList.contains('kumi-ai-composer-drop-overlay')).toBe(true)
     expect(overlay?.classList.contains('custom-drop-overlay')).toBe(true)
+  })
+
+  it('parses structured [[kind:id|label]] entity chips in user and assistant markdown while leaving inline code and fenced code untouched', () => {
+    const onEntityClick = vi.fn()
+    const userMsg: AgentMessage = {
+      id: 'u-ent',
+      role: 'user',
+      content:
+        'Check [[topic:t-1|Design Review]] and [[doc:d-1|Plan [v2]]] but keep `[[doc:raw-u|Inline Code]]` literal.'
+    }
+    const assistantMsg: AgentMessage = {
+      id: 'a-ent',
+      role: 'assistant',
+      status: 'complete',
+      content: [
+        '### Summary for [[project:p-core|Kumi Core]]',
+        '',
+        'Assigned **[[task:KUMI-105|Entity *Chips*]]** to *[[agent:ag-1|Aria]]* (`[[agent:raw-a|Code Agent]]`).',
+        '',
+        '> Unknown [[foo:1|Nope]] and unclosed [[doc:2|Partial stay plain.',
+        '',
+        '```ts',
+        'const token = "[[task:raw-fence|Fenced Entity]]"',
+        '```'
+      ].join('\n')
+    }
+
+    const { container, rerender } = render(
+      <AgentThread
+        messages={[userMsg, assistantMsg]}
+        onEntityClick={onEntityClick}
+        classNames={{ entityChip: 'host-chip' }}
+      />
+    )
+
+    // Exactly 5 valid entity chips rendered as interactive <button>s across user & assistant messages
+    const chips = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="entity-chip"]'))
+    expect(chips.length).toBe(5)
+    for (const chip of chips) {
+      expect(chip.tagName).toBe('BUTTON')
+      expect(chip.getAttribute('type')).toBe('button')
+      expect(chip.classList.contains('kumi-ai-entity-chip')).toBe(true)
+      expect(chip.classList.contains('host-chip')).toBe(true)
+    }
+
+    expect(chips.map((el) => el.getAttribute('data-entity-kind'))).toEqual([
+      'topic',
+      'doc',
+      'project',
+      'task',
+      'agent'
+    ])
+    expect(chips.map((el) => el.textContent)).toEqual([
+      'Design Review',
+      'Plan [v2]',
+      'Kumi Core',
+      'Entity *Chips*',
+      'Aria'
+    ])
+
+    // Inline code and fenced code blocks MUST NOT be parsed as entity chips
+    const inlineCodes = Array.from(container.querySelectorAll('code.kumi-ai-inline-code')).map(
+      (el) => el.textContent
+    )
+    expect(inlineCodes).toEqual(['[[doc:raw-u|Inline Code]]', '[[agent:raw-a|Code Agent]]'])
+    expect(container.querySelector('pre code')?.textContent).toContain(
+      '[[task:raw-fence|Fenced Entity]]'
+    )
+
+    // Unknown kinds and unclosed tokens stay plain text
+    expect(container.textContent).toContain('[[foo:1|Nope]]')
+    expect(container.textContent).toContain('[[doc:2|Partial')
+
+    // Clicking chips in user & assistant messages fires onEntityClick(entity, message)
+    fireEvent.click(screen.getByRole('button', { name: 'Design Review' }))
+    expect(onEntityClick).toHaveBeenLastCalledWith(
+      { kind: 'topic', id: 't-1', label: 'Design Review' },
+      userMsg
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Plan [v2]' }))
+    expect(onEntityClick).toHaveBeenLastCalledWith(
+      { kind: 'doc', id: 'd-1', label: 'Plan [v2]' },
+      userMsg
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entity *Chips*' }))
+    expect(onEntityClick).toHaveBeenLastCalledWith(
+      { kind: 'task', id: 'KUMI-105', label: 'Entity *Chips*' },
+      assistantMsg
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aria' }))
+    expect(onEntityClick).toHaveBeenLastCalledWith(
+      { kind: 'agent', id: 'ag-1', label: 'Aria' },
+      assistantMsg
+    )
+
+    // Without onEntityClick, entity chips render as non-interactive <span> (zero dead buttons)
+    rerender(<AgentThread messages={[userMsg, assistantMsg]} />)
+    const staticChips = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-slot="entity-chip"]')
+    )
+    expect(staticChips.length).toBe(5)
+    for (const chip of staticChips) {
+      expect(chip.tagName).toBe('SPAN')
+      expect(chip.getAttribute('data-interactive')).toBe('false')
+    }
+    expect(screen.queryByRole('button', { name: 'Design Review' })).toBeNull()
+
+    // Custom renderEntityChip overrides default chip rendering and receives (entity, message)
+    const renderEntityChip = vi.fn((entity: AgentInlineEntity, msg: AgentMessage) => (
+      <span data-testid={`custom-chip-${entity.id}`} data-msg={msg.id}>
+        {`${entity.kind}:${entity.label}`}
+      </span>
+    ))
+    rerender(<AgentThread messages={[userMsg, assistantMsg]} renderEntityChip={renderEntityChip} />)
+    expect(renderEntityChip).toHaveBeenCalledTimes(5)
+    expect(screen.getByTestId('custom-chip-t-1').textContent).toBe('topic:Design Review')
+    expect(screen.getByTestId('custom-chip-t-1').getAttribute('data-msg')).toBe('u-ent')
+    expect(screen.getByTestId('custom-chip-p-core').textContent).toBe('project:Kumi Core')
+    expect(screen.getByTestId('custom-chip-p-core').getAttribute('data-msg')).toBe('a-ent')
+
+    // Unstyled mode strips default .kumi-ai-entity-chip while preserving data-slot & classNames.entityChip
+    rerender(
+      <AgentThread
+        messages={[userMsg]}
+        onEntityClick={onEntityClick}
+        unstyled
+        classNames={{ entityChip: 'headless-chip' }}
+      />
+    )
+    const unstyledChip = container.querySelector<HTMLElement>('[data-slot="entity-chip"]')
+    expect(unstyledChip?.classList.contains('headless-chip')).toBe(true)
+    expect(unstyledChip?.classList.contains('kumi-ai-entity-chip')).toBe(false)
+  })
+
+  it('collapses long finalized assistant messages with fade mask and Expand/Collapse toggle while keeping streaming messages expanded', () => {
+    const longText = 'Detailed architectural analysis paragraph. '.repeat(20) // > 520 chars
+    const shortText = 'Short reply.'
+    const messages: readonly AgentMessage[] = [
+      { id: 'u-long', role: 'user', content: longText },
+      { id: 'a-short', role: 'assistant', status: 'complete', content: shortText },
+      { id: 'a-long-1', role: 'assistant', status: 'complete', content: longText },
+      { id: 'a-long-2', role: 'assistant', status: 'complete', content: `${longText} Second.` }
+    ]
+
+    // Default (collapseLongMessages omitted / false): backwards-compatible, nothing collapsed
+    const { container, rerender } = render(<AgentThread messages={messages} />)
+    expect(screen.queryByRole('button', { name: 'Expand message' })).toBeNull()
+    expect(container.querySelector('[data-slot="message-body"]')).toBeNull()
+
+    // collapseLongMessages={true}: defaults to { maxHeight: 260, minChars: 520 }
+    rerender(
+      <AgentThread
+        messages={messages}
+        collapseLongMessages
+        classNames={{ collapseToggle: 'custom-collapse-btn' }}
+      />
+    )
+
+    // User long message and short assistant message are NOT collapsed; both long assistant messages ARE collapsed
+    const expandButtons = screen.getAllByRole('button', { name: 'Expand message' })
+    expect(expandButtons.length).toBe(2)
+
+    const firstToggle = expandButtons[0]
+    expect(firstToggle).toBeDefined()
+    expect(firstToggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(firstToggle?.classList.contains('custom-collapse-btn')).toBe(true)
+    const controlledId = firstToggle?.getAttribute('aria-controls')
+    expect(controlledId).toBeTruthy()
+
+    const firstBody = controlledId ? document.getElementById(controlledId) : null
+    expect(firstBody?.getAttribute('data-slot')).toBe('message-body')
+    expect(firstBody?.hasAttribute('data-collapsed')).toBe(true)
+    expect(firstBody?.style.maxHeight).toBe('260px')
+    expect(firstBody?.style.overflow).toBe('hidden')
+
+    // Expanding first long message updates aria-expanded & label independently without affecting second message
+    if (firstToggle) {
+      fireEvent.click(firstToggle)
+    }
+    expect(firstToggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(firstToggle?.textContent).toBe('Collapse message')
+    expect(firstBody?.hasAttribute('data-collapsed')).toBe(false)
+    expect(firstBody?.style.maxHeight).toBe('')
+    expect(screen.getAllByRole('button', { name: 'Expand message' }).length).toBe(1)
+
+    // Clicking Collapse message re-collapses cleanly
+    if (firstToggle) {
+      fireEvent.click(firstToggle)
+    }
+    expect(firstToggle?.getAttribute('aria-expanded')).toBe('false')
+    expect(firstToggle?.textContent).toBe('Expand message')
+    expect(firstBody?.hasAttribute('data-collapsed')).toBe(true)
+    expect(firstBody?.style.maxHeight).toBe('260px')
+
+    // Streaming assistant message exceeding minChars MUST stay expanded until finalized
+    rerender(
+      <AgentThread
+        collapseLongMessages={{ maxHeight: 180, minChars: 100 }}
+        labels={{ expandMessage: '展开消息', collapseMessage: '收起消息' }}
+        messages={[{ id: 'a-stream', role: 'assistant', status: 'streaming', content: longText }]}
+      />
+    )
+    const streamingBody = container.querySelector<HTMLElement>('[data-slot="message-body"]')
+    expect(streamingBody?.hasAttribute('data-collapsed')).toBe(false)
+    expect(streamingBody?.style.maxHeight).toBe('')
+    expect(screen.queryByRole('button', { name: '展开消息' })).toBeNull()
+
+    // Once streaming completes, custom maxHeight (180px) and custom labels activate
+    rerender(
+      <AgentThread
+        collapseLongMessages={{ maxHeight: 180, minChars: 100 }}
+        labels={{ expandMessage: '展开消息', collapseMessage: '收起消息' }}
+        messages={[{ id: 'a-stream', role: 'assistant', status: 'complete', content: longText }]}
+      />
+    )
+    const zhToggle = screen.getByRole('button', { name: '展开消息' })
+    expect(zhToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(streamingBody?.hasAttribute('data-collapsed')).toBe(true)
+    expect(streamingBody?.style.maxHeight).toBe('180px')
+
+    fireEvent.click(zhToggle)
+    expect(screen.getByRole('button', { name: '收起消息' }).getAttribute('aria-expanded')).toBe(
+      'true'
+    )
+  })
+
+  it('formats assistant message durationMs badges and renders custom renderMessageActions alongside built-in footer actions', () => {
+    const onForward = vi.fn()
+    const onSaveDrive = vi.fn()
+    const onRegenerate = vi.fn()
+
+    const messages: readonly AgentMessage[] = [
+      { id: 'u-dur', role: 'user', content: 'Summarize Q4', durationMs: 5000 },
+      { id: 'a-ms', role: 'assistant', status: 'complete', content: 'Fast.', durationMs: 420 },
+      {
+        id: 'a-tenths',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Quick.',
+        durationMs: 1400
+      },
+      {
+        id: 'a-secs',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Detailed report.',
+        durationMs: 39_000
+      },
+      {
+        id: 'a-mins',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Deep research.',
+        durationMs: 125_000
+      },
+      {
+        id: 'a-exact-min',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Exact minute.',
+        durationMs: 120_000
+      },
+      {
+        id: 'a-invalid',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Invalid.',
+        durationMs: -10
+      }
+    ]
+
+    const { container, rerender } = render(
+      <AgentThread
+        messages={messages}
+        onRegenerateMessage={onRegenerate}
+        classNames={{ duration: 'custom-duration' }}
+        renderMessageActions={(msg) =>
+          msg.role === 'assistant' ? (
+            <>
+              <button type="button" aria-label={`Forward ${msg.id}`} onClick={() => onForward(msg)}>
+                Forward
+              </button>
+              <button type="button" aria-label={`Save ${msg.id}`} onClick={() => onSaveDrive(msg)}>
+                Save
+              </button>
+            </>
+          ) : null
+        }
+      />
+    )
+
+    // Only valid assistant durationMs badges render (user & negative ignored)
+    const durationNodes = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-slot="message-duration"]')
+    )
+    expect(durationNodes.length).toBe(5)
+    expect(durationNodes.map((n) => n.textContent)).toEqual(['420ms', '1.4s', '39s', '2m 5s', '2m'])
+    expect(durationNodes[2]?.getAttribute('aria-label')).toBe('Duration: 39s')
+    expect(durationNodes[2]?.classList.contains('kumi-ai-duration')).toBe(true)
+    expect(durationNodes[2]?.classList.contains('custom-duration')).toBe(true)
+    expect(durationNodes[2]?.querySelector('svg')).not.toBeNull()
+
+    // Custom footer actions render alongside Copy & Regenerate and invoke callbacks with exact message
+    fireEvent.click(screen.getByRole('button', { name: 'Forward a-secs' }))
+    expect(onForward).toHaveBeenCalledWith(messages[3])
+    fireEvent.click(screen.getByRole('button', { name: 'Save a-mins' }))
+    expect(onSaveDrive).toHaveBeenCalledWith(messages[4])
+
+    // Custom string labels.duration updates accessible label
+    rerender(<AgentThread messages={[messages[3]]} labels={{ duration: '耗时' }} />)
+    const strLabelNode = container.querySelector<HTMLElement>('[data-slot="message-duration"]')
+    expect(strLabelNode?.textContent).toBe('39s')
+    expect(strLabelNode?.getAttribute('aria-label')).toBe('耗时: 39s')
+
+    // Custom formatter function labels.duration formats visible & accessible duration text
+    rerender(
+      <AgentThread
+        messages={[messages[3]]}
+        labels={{ duration: (formatted) => `耗时 ${formatted}` }}
+      />
+    )
+    const fnLabelNode = container.querySelector<HTMLElement>('[data-slot="message-duration"]')
+    expect(fnLabelNode?.textContent).toBe('耗时 39s')
+    expect(fnLabelNode?.getAttribute('aria-label')).toBe('耗时 39s')
   })
 })

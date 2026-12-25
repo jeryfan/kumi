@@ -36,7 +36,7 @@
 - **尺寸与排版**：`--kumi-radius-sm/md/lg`、`--kumi-shadow-sm/md`、`--kumi-font-sans/mono`
 - **层级**：`--kumi-z-panel`（`20`）、`--kumi-z-modal`（`40`）、`--kumi-z-popover`（`50`）、`--kumi-z-tooltip`（`70`），保持稳定层序 `panel (20) < modal (40) < popover (50) < tooltip (70)`
 
-暗色模式（`[data-theme="dark"]` / `.dark` 作用在 `[data-kumi-scope]` 自身或祖先）切换 `color-scheme: dark`，并联动 `[data-kumi-scope]` 内的细滚动条与表单控件配色（不污染宿主全局滚动条）。局部覆盖可直接将 `createThemeVariables()` 或按需调色板预设 `getThemePresetVariables(presetId, mode)`（来自 `@jeryfan/kumi/themes`，Server-Safe，内置 `neutral` + 7 套 Tender Silk 亮/暗双模式预设）传给 `<KumiProvider style={...}>`，无需任何类型强转。
+暗色模式（`[data-theme="dark"]` / `.dark` 作用在 `[data-kumi-scope]` 自身或祖先）切换 `color-scheme: dark`，并联动 `[data-kumi-scope]` 内的细滚动条与表单控件配色（不污染宿主全局滚动条）。局部覆盖可直接将 `createThemeVariables()` 或按需调色板预设 `getThemePresetVariables(presetId, mode)`（来自 `@jeryfan/kumi/themes`，Server-Safe，内置 `neutral`、`warm-paper` 与 7 套 Tender Silk 共 9 套亮/暗双模式预设）传给 `<KumiProvider style={...}>`，无需任何类型强转。
 
 ## 4. 弹层与 Portal 样式契约
 

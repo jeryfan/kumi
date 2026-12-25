@@ -85,6 +85,23 @@ export function formatDurationMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
+/** Formats assistant message generation duration into a concise label (e.g. 420ms, 1.4s, 39s, 2m 5s). */
+export function formatMessageDurationMs(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  if (ms < 10_000) {
+    const tenths = Math.round(ms / 100) / 10
+    if (tenths >= 10) return '10s'
+    return Number.isInteger(tenths) ? `${tenths}s` : `${tenths.toFixed(1)}s`
+  }
+  const totalSecs = Math.round(ms / 1000)
+  if (totalSecs < 60) {
+    return `${totalSecs}s`
+  }
+  const mins = Math.floor(totalSecs / 60)
+  const secs = totalSecs % 60
+  return secs === 0 ? `${mins}m` : `${mins}m ${secs}s`
+}
+
 const ALLOWED_HIGHLIGHT_TAGS = new Set<string>(['span', 'mark', 'em', 'strong', 'b', 'i', 'br'])
 const DROP_HIGHLIGHT_BODY_TAGS = new Set<string>([
   'script',

@@ -12,7 +12,8 @@ import {
   moveKanbanCard,
   type KanbanCardData,
   type KanbanCardRenderContext,
-  type KanbanColumnData
+  type KanbanColumnData,
+  type KanbanLayout
 } from './index.js'
 
 afterEach(cleanup)
@@ -881,5 +882,391 @@ describe('KanbanBoard', () => {
       index: 0,
       totalInColumn: 2
     })
+  })
+})
+
+function ControlledAccordionHarness({
+  initialExpanded = []
+}: {
+  readonly initialExpanded?: readonly string[]
+}) {
+  const [expanded, setExpanded] = useState<readonly string[]>(initialExpanded)
+  return (
+    <KanbanBoard
+      layout="accordion"
+      columns={COLUMNS}
+      defaultCards={SAMPLE_CARDS}
+      expandedColumnIds={expanded}
+      onExpandedColumnIdsChange={setExpanded}
+    />
+  )
+}
+
+describe('KanbanBoard layout="accordion"', () => {
+  it('starts collapsed by default, toggles via click and Enter/Space with aria-expanded & aria-controls, and supports header arrow navigation', () => {
+    const layout: KanbanLayout = 'accordion'
+    const onExpandedChange = vi.fn()
+    const colsWithUncolored: readonly KanbanColumnData[] = [
+      ...COLUMNS,
+      { id: 'triage', title: 'Triage' }
+    ]
+
+    const { container } = render(
+      <KanbanBoard
+        layout={layout}
+        columns={colsWithUncolored}
+        defaultCards={SAMPLE_CARDS}
+        onExpandedColumnIdsChange={onExpandedChange}
+      />
+    )
+
+    const region = screen.getByRole('region', { name: 'Kanban board' })
+    expect(region.getAttribute('data-layout')).toBe('accordion')
+    expect(region.getAttribute('data-kumi-scope')).toBe('')
+    // Toolbar is omitted by default in narrow-sidebar accordion layout.
+    expect(container.querySelector('[data-slot="toolbar"]')).toBeNull()
+
+    // All groups start collapsed with zero expanded panels and no dangling aria-controls.
+    expect(container.querySelectorAll('[data-slot="accordion-panel"]')).toHaveLength(0)
+    expect(screen.queryByText('Audit dark contrast tokens')).toBeNull()
+
+    const backlogBtn = screen.getByRole('button', { name: /Backlog/ })
+    const progressBtn = screen.getByRole('button', { name: /In Progress/ })
+    const triageBtn = screen.getByRole('button', { name: /Triage/ })
+
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(backlogBtn.getAttribute('aria-controls')).toBeNull()
+    expect(progressBtn.getAttribute('aria-expanded')).toBe('false')
+
+    // Status dot uses column.color when supplied and leaves fallback var(--kumi-fg-muted) in CSS when omitted.
+    const backlogDot = backlogBtn.querySelector<HTMLElement>('.kumi-kanban-accordion-dot')
+    const triageDot = triageBtn.querySelector<HTMLElement>('.kumi-kanban-accordion-dot')
+    expect(backlogDot?.style.getPropertyValue('--_kumi-col-dot')).toBe('#64748b')
+    expect(triageDot?.style.getPropertyValue('--_kumi-col-dot')).toBe('')
+
+    // Click expands Backlog and wires aria-controls to mounted accordion-panel.
+    fireEvent.click(backlogBtn)
+    expect(onExpandedChange).toHaveBeenLastCalledWith(['backlog'])
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('true')
+    const panelId = backlogBtn.getAttribute('aria-controls')
+    expect(panelId).not.toBeNull()
+    const panel = panelId ? document.getElementById(panelId) : null
+    expect(panel?.getAttribute('data-slot')).toBe('accordion-panel')
+    expect(screen.getByText('Audit dark contrast tokens')).toBeTruthy()
+
+    const backlogChevron = container.querySelector(
+      'section[data-column-id="backlog"] .kumi-kanban-accordion-chevron'
+    )
+    expect(backlogChevron?.getAttribute('data-expanded')).toBe('true')
+
+    // Click again collapses Backlog cleanly.
+    fireEvent.click(backlogBtn)
+    expect(onExpandedChange).toHaveBeenLastCalledWith([])
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(backlogBtn.getAttribute('aria-controls')).toBeNull()
+    expect(backlogChevron?.getAttribute('data-expanded')).toBe('false')
+    expect(screen.queryByText('Audit dark contrast tokens')).toBeNull()
+
+    // Keyboard Enter and Space toggle expand/collapse on focused header trigger.
+    backlogBtn.focus()
+    fireEvent.keyDown(backlogBtn, { key: 'Enter' })
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.keyDown(backlogBtn, { key: ' ' })
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('false')
+
+    // ArrowDown / ArrowUp / End / Home move focus across accordion status headers.
+    fireEvent.keyDown(backlogBtn, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(progressBtn)
+    fireEvent.keyDown(progressBtn, { key: 'End' })
+    expect(document.activeElement).toBe(triageBtn)
+    fireEvent.keyDown(triageBtn, { key: 'Home' })
+    expect(document.activeElement).toBe(backlogBtn)
+    fireEvent.keyDown(backlogBtn, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(triageBtn)
+  })
+
+  it('supports defaultExpandedColumnIds, inline empty label, and controlled expandedColumnIds', () => {
+    const { unmount } = render(
+      <KanbanBoard
+        layout="accordion"
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        defaultExpandedColumnIds={['done']}
+      />
+    )
+
+    const doneBtn = screen.getByRole('button', { name: /Done/ })
+    expect(doneBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('No cards')).toBeTruthy()
+    unmount()
+
+    // Controlled harness updates cleanly on click.
+    const { unmount: unmountHarness } = render(
+      <ControlledAccordionHarness initialExpanded={['progress']} />
+    )
+    const progressBtn = screen.getByRole('button', { name: /In Progress/ })
+    const reviewBtn = screen.getByRole('button', { name: /In Review/ })
+    expect(progressBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(reviewBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('Ship virtualized DataGrid')).toBeTruthy()
+
+    fireEvent.click(reviewBtn)
+    expect(reviewBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Verify TreeView RTL focus')).toBeTruthy()
+
+    fireEvent.click(progressBtn)
+    expect(progressBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Ship virtualized DataGrid')).toBeNull()
+    unmountHarness()
+
+    // Controlled expandedColumnIds without updating parent never mutates internal state.
+    const onExpandedChange = vi.fn()
+    render(
+      <KanbanBoard
+        layout="accordion"
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        expandedColumnIds={['backlog']}
+        onExpandedColumnIdsChange={onExpandedChange}
+      />
+    )
+    const controlledReviewBtn = screen.getByRole('button', { name: /In Review/ })
+    fireEvent.click(controlledReviewBtn)
+    expect(onExpandedChange).toHaveBeenCalledWith(['backlog', 'review'])
+    expect(controlledReviewBtn.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('renders compact card metadata, fires onCardClick, supports roving vertical navigation, and honors custom renderCard', () => {
+    const onCardClick = vi.fn()
+    const cardsWithDisabled: readonly KanbanCardData[] = [
+      ...SAMPLE_CARDS,
+      {
+        id: 'c5',
+        columnId: 'backlog',
+        title: 'Locked backlog item',
+        disabled: true
+      }
+    ]
+
+    const { container, unmount } = render(
+      <KanbanBoard
+        layout="accordion"
+        columns={COLUMNS}
+        defaultCards={cardsWithDisabled}
+        defaultExpandedColumnIds={['backlog', 'progress']}
+        onCardClick={onCardClick}
+      />
+    )
+
+    const panels = container.querySelectorAll('[data-slot="accordion-panel"]')
+    expect(panels).toHaveLength(2)
+
+    // Metadata: title, identifier, priority dot img, assignee, tags, dueDate.
+    expect(screen.getByText('Ship virtualized DataGrid')).toBeTruthy()
+    expect(screen.getByText('KUMI-102')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Urgent' })).toBeTruthy()
+    expect(screen.getByText('Kenji Sato')).toBeTruthy()
+    expect(screen.getByText('Editors')).toBeTruthy()
+    expect(screen.getByText('Dec 24')).toBeTruthy()
+
+    // Clicking enabled card selects it and fires onCardClick.
+    const c2Article = container.querySelector<HTMLElement>('article[data-card-id="c2"]')
+    expect(c2Article).not.toBeNull()
+    if (!c2Article) return
+    fireEvent.click(c2Article)
+    expect(onCardClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'c2' }))
+    expect(c2Article.getAttribute('data-selected')).toBe('true')
+
+    // Disabled card ignores click and Enter.
+    const disabledCard = container.querySelector<HTMLElement>('article[data-card-id="c5"]')
+    expect(disabledCard).not.toBeNull()
+    if (disabledCard) {
+      fireEvent.click(disabledCard)
+      fireEvent.keyDown(disabledCard, { key: 'Enter' })
+    }
+    expect(onCardClick).toHaveBeenCalledTimes(1)
+
+    // Roving tabIndex + vertical ArrowDown/ArrowUp across expanded groups (skipping disabled c5).
+    const c1Article = container.querySelector<HTMLElement>('article[data-card-id="c1"]')
+    expect(c1Article).not.toBeNull()
+    if (c1Article) {
+      c1Article.focus()
+      fireEvent.keyDown(c1Article, { key: 'ArrowDown' })
+      expect(document.activeElement?.getAttribute('data-card-id')).toBe('c2')
+      fireEvent.keyDown(c2Article, { key: 'ArrowUp' })
+      expect(document.activeElement?.getAttribute('data-card-id')).toBe('c1')
+    }
+    unmount()
+
+    // Custom renderCard inside expanded accordion panel.
+    const observedContexts: KanbanCardRenderContext[] = []
+    render(
+      <KanbanBoard
+        layout="accordion"
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        defaultExpandedColumnIds={['progress']}
+        onCardClick={onCardClick}
+        renderCard={(card, ctx) => {
+          observedContexts.push(ctx)
+          return (
+            <div data-testid={`acc-custom-${card.id}`}>
+              {card.title} ({ctx.index + 1}/{ctx.totalInColumn})
+            </div>
+          )
+        }}
+      />
+    )
+    expect(screen.getByTestId('acc-custom-c2').textContent).toBe('Ship virtualized DataGrid (1/2)')
+    expect(screen.getByTestId('acc-custom-c3').textContent).toBe(
+      'Polish CommandPalette fuzzy DP (2/2)'
+    )
+    expect(observedContexts[0]?.column.id).toBe('progress')
+  })
+
+  it('supports onCreateCard quick-add in accordion header and hides + when omitted or read-only', () => {
+    // Without onCreateCard/onCardsChange (controlled or uncontrolled), accordion omits + buttons by default.
+    const { unmount } = render(
+      <KanbanBoard layout="accordion" columns={COLUMNS} defaultCards={SAMPLE_CARDS} />
+    )
+    expect(screen.queryByRole('button', { name: 'Add card to Backlog' })).toBeNull()
+    unmount()
+
+    // Controlled read-only accordion without onCreateCard/onCardsChange also omits + buttons.
+    const { unmount: unmountControlled } = render(
+      <KanbanBoard layout="accordion" columns={COLUMNS} cards={SAMPLE_CARDS} />
+    )
+    expect(screen.queryByRole('button', { name: 'Add card to Backlog' })).toBeNull()
+    unmountControlled()
+
+    // With onCreateCard provided, clicking + expands the collapsed group, focuses composer, and creates card.
+    const onCreateCard = vi.fn()
+    const colsWithReadOnly: readonly KanbanColumnData[] = [
+      { id: 'backlog', title: 'Backlog', color: '#64748b' },
+      { id: 'locked', title: 'Locked', readOnly: true }
+    ]
+    render(
+      <KanbanBoard
+        layout="accordion"
+        columns={colsWithReadOnly}
+        defaultCards={SAMPLE_CARDS}
+        onCreateCard={onCreateCard}
+      />
+    )
+
+    expect(screen.queryByRole('button', { name: 'Add card to Locked' })).toBeNull()
+
+    const addBacklogBtn = screen.getByRole('button', { name: 'Add card to Backlog' })
+    const backlogBtn = screen.getByRole('button', { name: /^Backlog\b/ })
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(addBacklogBtn)
+    expect(backlogBtn.getAttribute('aria-expanded')).toBe('true')
+    const input = screen.getByPlaceholderText('Card title…')
+    expect(document.activeElement).toBe(input)
+
+    fireEvent.change(input, { target: { value: 'Draft sidebar checklist' } })
+    fireEvent.submit(input.closest('form') ?? input)
+
+    expect(onCreateCard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        columnId: 'backlog',
+        title: 'Draft sidebar checklist'
+      })
+    )
+    expect(screen.getByText('Draft sidebar checklist')).toBeTruthy()
+
+    // Opening composer and pressing Escape closes composer and returns focus to + button.
+    fireEvent.click(addBacklogBtn)
+    const cancelInput = screen.getByPlaceholderText('Card title…')
+    fireEvent.keyDown(cancelInput, { key: 'Escape' })
+    expect(screen.queryByPlaceholderText('Card title…')).toBeNull()
+    expect(document.activeElement).toBe(addBacklogBtn)
+  })
+
+  it('supports unstyled, density="compact", optional toolbar search, and RTL in accordion layout', () => {
+    // 1. unstyled + custom classNames + compact density via KumiProvider
+    const { container, unmount } = render(
+      <KumiProvider density="compact">
+        <KanbanBoard
+          layout="accordion"
+          columns={COLUMNS}
+          defaultCards={SAMPLE_CARDS}
+          defaultExpandedColumnIds={['backlog', 'done']}
+          unstyled
+          classNames={{
+            root: 'acc-root',
+            board: 'acc-board',
+            column: 'acc-group',
+            columnHeader: 'acc-header',
+            accordionPanel: 'acc-panel',
+            card: 'acc-card',
+            emptyColumn: 'acc-empty'
+          }}
+        />
+      </KumiProvider>
+    )
+
+    const root = screen.getByRole('region', { name: 'Kanban board' })
+    expect(root.className).toBe('acc-root')
+    expect(root.getAttribute('data-kumi-scope')).toBeNull()
+    expect(root.getAttribute('data-kumi-density')).toBe('compact')
+    expect(root.getAttribute('data-layout')).toBe('accordion')
+    expect(container.querySelector('[data-slot="board"]')?.className).toBe('acc-board')
+    expect(container.querySelector('[data-slot="column"]')?.className).toBe('acc-group')
+    expect(container.querySelector('[data-slot="column-header"]')?.className).toBe('acc-header')
+    expect(container.querySelector('[data-slot="accordion-panel"]')?.className).toBe('acc-panel')
+    expect(container.querySelector('[data-slot="card"]')?.className).toBe('acc-card')
+    expect(container.querySelector('[data-slot="empty-column"]')?.className).toBe('acc-empty')
+    // Zero kumi-* classes anywhere in unstyled accordion DOM.
+    expect(container.querySelector('[class*="kumi-kanban"]')).toBeNull()
+    unmount()
+
+    // 2. RTL (standalone dir="rtl") + density="compact" + optional toolbar filtering
+    const { container: rtlContainer, unmount: unmountRtl } = render(
+      <KanbanBoard
+        layout="accordion"
+        dir="rtl"
+        density="compact"
+        toolbar
+        columns={COLUMNS}
+        defaultCards={SAMPLE_CARDS}
+        defaultExpandedColumnIds={['progress']}
+      />
+    )
+
+    const rtlRoot = screen.getByRole('region', { name: 'Kanban board' })
+    expect(rtlRoot.getAttribute('dir')).toBe('rtl')
+    expect(rtlRoot.getAttribute('data-kumi-density')).toBe('compact')
+    const chevrons = rtlContainer.querySelectorAll('.kumi-kanban-accordion-chevron')
+    expect(chevrons.length).toBe(4)
+    for (const chevron of chevrons) {
+      expect(chevron.getAttribute('data-dir')).toBe('rtl')
+    }
+    const progressChevron = rtlContainer.querySelector(
+      'section[data-column-id="progress"] .kumi-kanban-accordion-chevron'
+    )
+    expect(progressChevron?.getAttribute('data-expanded')).toBe('true')
+
+    // Portaled card menu inside RTL accordion inherits dir="rtl".
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ship virtualized DataGrid' }))
+    const rtlMenuItem = screen.getByRole('menuitem', { name: 'Delete card' })
+    expect(rtlMenuItem.closest('[dir="rtl"]')).not.toBeNull()
+
+    // Optional toolbar search filters accordion panel cards cleanly.
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter cards…' })
+    fireEvent.change(searchInput, { target: { value: 'DataGrid' } })
+    expect(screen.getByText('Ship virtualized DataGrid')).toBeTruthy()
+    expect(screen.queryByText('Polish CommandPalette fuzzy DP')).toBeNull()
+    unmountRtl()
+
+    // 3. Inherited DirectionAdapter RTL propagates data-dir="rtl" to accordion chevrons.
+    const { container: adapterRtlContainer } = render(
+      <DirectionAdapter direction="rtl">
+        <KanbanBoard layout="accordion" columns={COLUMNS} defaultCards={SAMPLE_CARDS} />
+      </DirectionAdapter>
+    )
+    const adapterChevron = adapterRtlContainer.querySelector('.kumi-kanban-accordion-chevron')
+    expect(adapterChevron?.getAttribute('data-dir')).toBe('rtl')
   })
 })

@@ -17,6 +17,7 @@ export {
   type KanbanCardRenderContext,
   type KanbanColumnData,
   type KanbanLabels,
+  type KanbanLayout,
   type KanbanMenuActionItem,
   type KanbanMenuItem,
   type KanbanMenuSeparator,
