@@ -664,10 +664,21 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { Canvas, WorkflowNodeDrawer, WorkflowModelPicker, WorkflowPromptEditor, WorkflowConditionBuilder, WorkflowRunPanel } from '@jeryfan/kumi/canvas'",
-    slots: ['root', 'viewport', 'node', 'edge', 'controls', 'minimap', 'drawer', 'resizeHandle'],
+      "import { Canvas, WorkflowToolbar, WorkflowNodeDrawer, WorkflowModelPicker, WorkflowPromptEditor, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, VariableInspector } from '@jeryfan/kumi/canvas'",
+    slots: [
+      'root',
+      'viewport',
+      'node',
+      'edge',
+      'controls',
+      'minimap',
+      'toolbar',
+      'drawer',
+      'resizeHandle'
+    ],
     usageCode: `import {
   Canvas,
+  WorkflowToolbar,
   WorkflowNodeDrawer,
   WorkflowSection,
   WorkflowModelPicker,
@@ -676,10 +687,30 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
   createCanvasRegistry
 } from '@jeryfan/kumi/canvas'
 
-export function WorkflowBuilder() {
+export function WorkflowStudio() {
   return (
     <div className="relative h-full w-full">
-      <Canvas controller={controller} registry={registry} showMinimap />
+      <Canvas
+        controller={controller}
+        registry={registry}
+        portLabels={false}
+        nodeIconStyle="solid"
+        controlsLayout="rail"
+        showMinimap
+      />
+      <WorkflowToolbar
+        running={isRunning}
+        onRun={handleRunFlow}
+        onStop={handleStopFlow}
+        checklistOpen={checklistOpen}
+        onToggleChecklist={toggleChecklist}
+        checklistIssueCount={issues.length}
+        envOpen={envOpen}
+        onToggleEnv={toggleEnv}
+        envCount={envVars.length}
+        variablesOpen={varsOpen}
+        onToggleVariables={toggleVars}
+      />
       <WorkflowNodeDrawer
         appearance="floating"
         resizable
@@ -713,12 +744,34 @@ export function WorkflowBuilder() {
         descriptionEn: 'Graph state controller with node/edge mutations, auto-layout, and undo/redo'
       },
       {
+        id: 'portLabels-nodeIconStyle',
+        prop: 'portLabels / nodeIconStyle',
+        type: "boolean / 'tinted' | 'solid'",
+        defaultValue: "true / 'tinted'",
+        descriptionZh:
+          '关闭端口文字并切换高对比实色图标徽标，呈现贴边微刻度端口与行内分支路由（IF/ELSE）',
+        descriptionEn:
+          'Hides resting port labels and uses vibrant solid icon badges with flush edge port ticks and inline branch ports'
+      },
+      {
+        id: 'workflow-toolbar',
+        prop: 'WorkflowToolbar',
+        type: 'WorkflowToolbarProps',
+        defaultValue: 'floating',
+        descriptionZh:
+          '顶部悬浮编排工具栏（Run/Stop 主按钮、Checklist 校验、ENV 环境变量与 Variables 检视切换）',
+        descriptionEn:
+          'Floating top studio orchestration toolbar with Run/Stop, Checklist, ENV, and Variables triggers'
+      },
+      {
         id: 'appearance',
-        prop: 'WorkflowNodeDrawer.appearance',
+        prop: 'appearance',
         type: "'docked' | 'floating'",
         defaultValue: "'docked'",
-        descriptionZh: '悬浮圆角卡片模式或贴边停靠模式（配合 resizable 左边缘自由调宽）',
-        descriptionEn: 'Floating rounded card or docked inspector appearance'
+        descriptionZh:
+          '统一支持悬浮圆角卡片或贴边停靠（覆盖 NodeDrawer、RunPanel、Checklist、EnvPanel 与 VariableInspector）',
+        descriptionEn:
+          'Unified floating card or docked mode across NodeDrawer, RunPanel, Checklist, EnvPanel, and VariableInspector'
       },
       {
         id: 'resizable',
@@ -727,14 +780,6 @@ export function WorkflowBuilder() {
         defaultValue: 'false',
         descriptionZh: '启用前边缘拖拽与键盘调节宽度手柄（默认 420px，340–720px 可调）',
         descriptionEn: 'Enables leading-edge pointer and keyboard resizing (340–720px)'
-      },
-      {
-        id: 'tabs',
-        prop: 'WorkflowNodeDrawer.tabs',
-        type: 'readonly WorkflowNodeDrawerTab[]',
-        defaultValue: 'undefined',
-        descriptionZh: '顶部下划线式配置页签（如 Settings / Last Run）',
-        descriptionEn: 'Underline-styled drawer tabs such as Settings and Last Run'
       },
       {
         id: 'outputs',

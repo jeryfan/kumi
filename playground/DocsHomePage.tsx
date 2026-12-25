@@ -353,6 +353,11 @@ export function DocsHomePage({
                 {Object.values(KUMI_THEME_PRESETS).map((preset) => {
                   const active = settings.themePreset === preset.id
                   const palette = resolvedTheme === 'dark' ? preset.dark : preset.light
+                  const bgSwatch = palette.bg ?? (resolvedTheme === 'dark' ? '#0e0f12' : '#fafafa')
+                  const surfaceSwatch =
+                    palette.surface ?? (resolvedTheme === 'dark' ? '#15171b' : '#ffffff')
+                  const ringSwatch =
+                    palette.ring ?? (resolvedTheme === 'dark' ? '#7ba3be' : '#4b718a')
                   return (
                     <button
                       key={preset.id}
@@ -368,15 +373,15 @@ export function DocsHomePage({
                       <span className="flex items-center gap-1" aria-hidden="true">
                         <span
                           className="h-3 w-3 rounded-full border border-kumi-fg/15"
-                          style={{ backgroundColor: palette.bg }}
+                          style={{ backgroundColor: bgSwatch }}
                         />
                         <span
                           className="h-3 w-3 rounded-full border border-kumi-fg/15"
-                          style={{ backgroundColor: palette.surface }}
+                          style={{ backgroundColor: surfaceSwatch }}
                         />
                         <span
                           className="h-3 w-3 rounded-full border border-kumi-fg/20"
-                          style={{ backgroundColor: palette.ring }}
+                          style={{ backgroundColor: ringSwatch }}
                         />
                       </span>
                       <span className="truncate text-[11px] font-medium">

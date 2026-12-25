@@ -1,4 +1,4 @@
-// Interactive showcase demos for FileViewer (all 10 plugins), LogViewer, JsonViewer, and TraceViewer (playground-only).
+// Interactive showcase demos for FileViewer (all 10 plugins including CSV & ZIP), LogViewer, JsonViewer, and TraceViewer (playground-only).
 import { JsonViewer } from '@jeryfan/kumi/json-viewer'
 import { LogViewer, type LogEntry } from '@jeryfan/kumi/log-viewer'
 import { TraceViewer, type TraceSpan } from '@jeryfan/kumi/trace-viewer'
@@ -12,6 +12,117 @@ const CTRL_BTN =
   'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
 const CTRL_BTN_ACTIVE =
   'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
+
+/* ============================================================================
+ * Minimal Store-Mode PKZIP Builder (for offline ArchiveViewer sample)
+ * ========================================================================== */
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i += 1) {
+    let c = i
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    }
+    table[i] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff
+  for (let i = 0; i < bytes.length; i += 1) {
+    const idx = (crc ^ (bytes[i] ?? 0)) & 0xff
+    crc = (CRC32_TABLE[idx] ?? 0) ^ (crc >>> 8)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function buildStoreZip(
+  files: readonly { readonly path: string; readonly content: string }[]
+): Uint8Array {
+  const encoder = new TextEncoder()
+  const localParts: Uint8Array[] = []
+  const centralParts: Uint8Array[] = []
+  let offset = 0
+
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.path)
+    const dataBytes = encoder.encode(file.content)
+    const sum = crc32(dataBytes)
+
+    const localHeader = new Uint8Array(30 + nameBytes.length)
+    const lv = new DataView(localHeader.buffer)
+    lv.setUint32(0, 0x04034b50, true)
+    lv.setUint16(4, 20, true)
+    lv.setUint32(14, sum, true)
+    lv.setUint32(18, dataBytes.length, true)
+    lv.setUint32(22, dataBytes.length, true)
+    lv.setUint16(26, nameBytes.length, true)
+    localHeader.set(nameBytes, 30)
+
+    localParts.push(localHeader, dataBytes)
+
+    const central = new Uint8Array(46 + nameBytes.length)
+    const cv = new DataView(central.buffer)
+    cv.setUint32(0, 0x02014b50, true)
+    cv.setUint16(4, 20, true)
+    cv.setUint16(6, 20, true)
+    cv.setUint32(16, sum, true)
+    cv.setUint32(20, dataBytes.length, true)
+    cv.setUint32(24, dataBytes.length, true)
+    cv.setUint16(28, nameBytes.length, true)
+    cv.setUint32(42, offset, true)
+    central.set(nameBytes, 46)
+    centralParts.push(central)
+
+    offset += localHeader.length + dataBytes.length
+  }
+
+  const centralSize = centralParts.reduce((acc, part) => acc + part.length, 0)
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(8, files.length, true)
+  ev.setUint16(10, files.length, true)
+  ev.setUint32(12, centralSize, true)
+  ev.setUint32(16, offset, true)
+
+  const totalSize = offset + centralSize + eocd.length
+  const out = new Uint8Array(totalSize)
+  let cursor = 0
+  for (const part of [...localParts, ...centralParts, eocd]) {
+    out.set(part, cursor)
+    cursor += part.length
+  }
+  return out
+}
+
+const SAMPLE_ARCHIVE_BYTES = buildStoreZip([
+  {
+    path: 'kumi-release/README.md',
+    content:
+      '# @jeryfan/kumi Release Bundle\n\nIncludes verified ESM bundles, CSS layers, and TypeScript declarations.\n'
+  },
+  {
+    path: 'kumi-release/manifest.json',
+    content: JSON.stringify(
+      {
+        package: '@jeryfan/kumi',
+        version: '0.1.0',
+        entries: 39,
+        sandboxesVerified: 11
+      },
+      null,
+      2
+    )
+  },
+  {
+    path: 'kumi-release/themes/warm-paper.css',
+    content:
+      '@layer theme.kumi {\n  :root {\n    --kumi-bg: #f8f7f5;\n    --kumi-ring: #5b6b82;\n  }\n}\n'
+  }
+])
 
 /* ============================================================================
  * 1. FileViewer (10 registered format plugins + local PDF/DOCX/PPTX/XLSX/ZIP)
@@ -31,7 +142,7 @@ const BUILTIN_SAMPLES: readonly {
       mimeType: 'text/markdown',
       source: {
         kind: 'text',
-        text: `# @jeryfan/kumi Architecture\n\n> Strict 3-layer DAG (**L0 → L1 → L2**) with zero \`!important\` and zero global CSS pollution.\n\n## Layer Responsibilities\n\n| Layer | Scope | Rules |\n| :--- | :--- | :--- |\n| **L0** | \`themes\`, \`utils\` | Pure TypeScript, Server-Safe |\n| **L1** | \`adapters\`, \`provider\` | Sole \`@base-ui/react\` import boundary |\n| **L2** | 27 components across 4 domains | Out-of-the-box without \`<KumiProvider>\` |\n\n\`\`\`ts\nimport { createThemeVariables } from '@jeryfan/kumi/themes'\nconst vars = createThemeVariables({ accent: '#262522', ring: '#5b6b82' })\n\`\`\`\n`
+        text: `# @jeryfan/kumi Architecture\n\n> Strict 3-layer DAG (**L0 → L1 → L2**) with zero \`!important\` and zero global CSS pollution.\n\n## Release Verification Checklist\n\n- [x] Zero \`!important\` and zero global resets across all CSS layers\n- [x] Spinner-only loading states with sr-only accessibility labels\n- [x] Strict 4-tier light/dark cascades for nested theme scopes\n- [ ] Publish v0.2.0 to npm registry\n\n## Layer Responsibilities\n\n| Layer | Scope | Rules |\n| :--- | :--- | :--- |\n| **L0** | \`themes\`, \`utils\` | Pure TypeScript, Server-Safe |\n| **L1** | \`adapters\`, \`provider\` | Sole \`@base-ui/react\` import boundary |\n| **L2** | 27 components across 4 domains | Out-of-the-box without \`<KumiProvider>\` |\n\n\`\`\`ts\nimport { createThemeVariables } from '@jeryfan/kumi/themes'\nconst vars = createThemeVariables({ accent: '#262522', ring: '#5b6b82' })\n\`\`\`\n`
       }
     }
   },
@@ -45,6 +156,43 @@ const BUILTIN_SAMPLES: readonly {
       source: {
         kind: 'text',
         text: `flowchart LR\n  L0["L0: themes & utils (Server-Safe)"] --> L1["L1: adapters & KumiProvider"]\n  L1 --> Shell["L2: Shell (8)"]\n  L1 --> Viewers["L2: Viewers (12)"]\n  L1 --> Editors["L2: Editors (6)"]\n  L1 --> AI["L2: AI Suite (1)"]\n`
+      }
+    }
+  },
+  {
+    id: 'csv',
+    label: 'Spreadsheet (CSV)',
+    resource: {
+      id: 'sample-csv',
+      name: 'q4-bundle-budgets.csv',
+      mimeType: 'text/csv',
+      source: {
+        kind: 'text',
+        text: [
+          'Subpath,Domain,Optional Peers,Gzip (Bytes),Status',
+          '@jeryfan/kumi/themes,L0,None,470,Pass',
+          '@jeryfan/kumi/viewer/sanitize,viewers,None,1304,Pass',
+          '@jeryfan/kumi/tab-group,shell,None,6820,Pass',
+          '@jeryfan/kumi/panel-group,shell,None,9410,Pass',
+          '@jeryfan/kumi/command-palette,shell,None,7120,Pass',
+          '@jeryfan/kumi/data-grid,editors,None,12340,Pass',
+          '@jeryfan/kumi/canvas,editors,None,18920,Pass',
+          '@jeryfan/kumi/ai,ai,None,14210,Pass'
+        ].join('\n')
+      }
+    }
+  },
+  {
+    id: 'zip',
+    label: 'Archive (ZIP)',
+    resource: {
+      id: 'sample-zip',
+      name: 'kumi-release-bundle.zip',
+      mimeType: 'application/zip',
+      size: SAMPLE_ARCHIVE_BYTES.byteLength,
+      source: {
+        kind: 'bytes',
+        bytes: SAMPLE_ARCHIVE_BYTES
       }
     }
   },
@@ -79,6 +227,22 @@ const BUILTIN_SAMPLES: readonly {
                   output_type: 'stream',
                   name: 'stdout',
                   text: ['themes: 470 B gzip\n', 'sanitize: 1304 B gzip\n']
+                }
+              ]
+            },
+            {
+              cell_type: 'code',
+              execution_count: 2,
+              source: ['assert budgets["themes"] < 300, "Budget tightened"'],
+              outputs: [
+                {
+                  output_type: 'error',
+                  ename: 'AssertionError',
+                  evalue: 'Budget tightened (470 B >= 300 B)',
+                  traceback: [
+                    'AssertionError: Budget tightened (470 B >= 300 B)',
+                    '  at cell [2], line 1'
+                  ]
                 }
               ]
             }
@@ -202,7 +366,7 @@ export function FileViewerDemo(): ReactNode {
           />
           <button type="button" onClick={() => fileInputRef.current?.click()} className={CTRL_BTN}>
             <Upload size={12} />
-            <span>Open Local PDF / DOCX / PPTX / XLSX / ZIP</span>
+            <span>Open Local File</span>
           </button>
         </div>
 
@@ -244,51 +408,76 @@ export function FileViewerDemo(): ReactNode {
  * 2. LogViewer
  * ========================================================================== */
 
-const INITIAL_LOGS: readonly LogEntry[] = [
+const LOG_TEMPLATES: readonly {
+  readonly level: LogEntry['level']
+  readonly source: string
+  readonly message: string
+  readonly details?: Record<string, unknown>
+}[] = [
   {
-    id: 'l1',
-    timestamp: '2026-12-24T09:00:01.102Z',
     level: 'info',
     source: 'vite',
     message: 'Derived 39 library entries from package.json#exports'
   },
   {
-    id: 'l2',
-    timestamp: '2026-12-24T09:00:01.480Z',
     level: 'success',
     source: 'check-boundaries',
-    message: '224 code files and 31 CSS files scanned with 0 violations',
-    durationMs: 92
+    message: '225 code files and 31 CSS files scanned with 0 violations'
   },
   {
-    id: 'l3',
-    timestamp: '2026-12-24T09:00:02.012Z',
     level: 'debug',
     source: 'verify-pack',
     message: 'Packing isolated Node16 / NodeNext / Bundler sandboxes',
     details: { sandboxes: 11, skipLibCheck: false, peerDeps: 'zero-optional' }
   },
   {
-    id: 'l4',
-    timestamp: '2026-12-24T09:00:03.245Z',
     level: 'warn',
     source: 'rolldown',
-    message: 'Playground vendor-pdf chunk exceeds 400 kB (lazy-loaded on PDF open)',
-    count: 2
+    message: 'Playground vendor-pdf chunk exceeds 400 kB (lazy-loaded on PDF open)'
   },
   {
-    id: 'l5',
-    timestamp: '2026-12-24T09:00:04.010Z',
     level: 'error',
     source: 'sanitizer',
     message: 'Stripped javascript: URI in untrusted HTML test vector',
     details: { attr: 'href', protocol: 'javascript:', action: 'removed' }
+  },
+  {
+    level: 'info',
+    source: 'vitest',
+    message: 'Executed jsdom suite with strict afterEach(cleanup) hygiene'
+  },
+  {
+    level: 'debug',
+    source: 'oxlint',
+    message: 'Checked 148 rules with --deny-warnings in 318ms',
+    details: { warnings: 0, errors: 0, threads: 4 }
+  },
+  {
+    level: 'success',
+    source: 'tsc',
+    message: 'Composite builds passed for browser, node, and worker configs'
   }
 ]
 
+const INITIAL_LOGS: readonly LogEntry[] = Array.from({ length: 36 }, (_, idx) => {
+  const tpl = LOG_TEMPLATES[idx % LOG_TEMPLATES.length]
+  const sec = String(idx % 60).padStart(2, '0')
+  const ms = String((idx * 137) % 999).padStart(3, '0')
+  return {
+    id: `l-${idx + 1}`,
+    timestamp: `2026-12-24T09:00:${sec}.${ms}Z`,
+    level: tpl.level,
+    source: tpl.source,
+    message: `[#${String(idx + 1).padStart(2, '0')}] ${tpl.message}`,
+    durationMs: 14 + ((idx * 29) % 210),
+    count: idx % 7 === 3 ? 2 : undefined,
+    details: tpl.details
+  }
+})
+
 export function LogViewerDemo(): ReactNode {
   const [entries, setEntries] = useState<readonly LogEntry[]>(INITIAL_LOGS)
-  const seqRef = useRef(6)
+  const seqRef = useRef(INITIAL_LOGS.length + 1)
 
   const appendLog = () => {
     const idx = seqRef.current++
@@ -334,25 +523,47 @@ const SAMPLE_JSON_PAYLOAD = {
   architecture: {
     layers: ['L0: utils/themes', 'L1: adapters/provider', 'L2: components'],
     zeroImportantCss: true,
-    baseUiIsolatedToAdapters: true
+    baseUiIsolatedToAdapters: true,
+    nestedDarkCascades: 4
+  },
+  telemetry: {
+    workflowRunId: 'wf-run-9104',
+    model: 'claude-sonnet-4',
+    usage: { promptTokens: 412, completionTokens: 288, totalTokens: 700, costUsd: 0.0046 },
+    latencyMs: { p50: 184, p95: 420, p99: 684 }
   },
   gates: {
-    vitest: { files: 41, tests: 794, status: 'pass' },
+    vitest: { files: 41, tests: 800, status: 'pass' },
     verifyPack: { checks: 7, sandboxes: 11, gzipBudgets: { themes: 470, sanitize: 1304 } }
   },
   presets: [
     { id: 'neutral', ring: '#4b718a' },
     { id: 'warm-paper', ring: '#5b6b82' },
-    { id: 'celadon', ring: '#46747a' }
+    { id: 'celadon', ring: '#46747a' },
+    { id: 'matcha', ring: '#547359' }
   ]
 }
 
 export function JsonViewerDemo(): ReactNode {
+  const [corrupted, setCorrupted] = useState(false)
+
   return (
-    <div className="flex h-full min-h-0 flex-col p-4">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-kumi-fg-muted">
+          Tree / Raw modes · path &amp; value search · click any node to copy JSONPath
+        </span>
+        <button
+          type="button"
+          onClick={() => setCorrupted((prev) => !prev)}
+          className={corrupted ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          {corrupted ? 'Restore Valid JSON' : 'Test Invalid JSON'}
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
         <JsonViewer
-          value={SAMPLE_JSON_PAYLOAD}
+          value={corrupted ? '{"package": "@jeryfan/kumi", broken: }' : SAMPLE_JSON_PAYLOAD}
           rootName="kumi.release.json"
           defaultExpandDepth={3}
           className="h-full border-0"
@@ -366,74 +577,159 @@ export function JsonViewerDemo(): ReactNode {
  * 4. TraceViewer
  * ========================================================================== */
 
-const SAMPLE_SPANS: readonly TraceSpan[] = [
+const BASE_SPANS: readonly TraceSpan[] = [
   {
     id: 'root',
     parentId: null,
-    name: 'release-pipeline',
-    service: 'ci-runner',
+    name: 'support-triage-workflow',
+    service: 'orchestrator',
     kind: 'workflow',
     status: 'ok',
     startMs: 0,
-    durationMs: 1420,
+    durationMs: 1680,
     tokens: { input: 2400, output: 860, total: 3260 },
     costUsd: 0.0142,
-    attributes: { branch: 'main', node: '22.x' }
+    attributes: { env: 'eu-west-1', tier: 'enterprise', version: '2026.12' }
   },
   {
     id: 's1',
     parentId: 'root',
-    name: 'check-boundaries & check-craft',
-    service: 'ast-linter',
+    name: 'guardrail.pii-redact',
+    service: 'safety-filter',
     kind: 'guardrail',
     status: 'ok',
-    startMs: 40,
-    durationMs: 210,
-    input: { files: 224 },
-    output: { violations: 0 }
+    startMs: 18,
+    durationMs: 96,
+    input: { fields: ['query', 'tier'] },
+    output: { redactedCount: 0, clean: true }
   },
   {
     id: 's2',
     parentId: 'root',
-    name: 'vite-build + tsc -b',
-    service: 'compiler',
-    kind: 'tool',
+    name: 'knowledge.vector-search',
+    service: 'rag-index',
+    kind: 'retrieval',
     status: 'ok',
-    startMs: 260,
-    durationMs: 640,
-    input: { projects: ['tsconfig.json', 'tsconfig.node.json', 'tsconfig.worker.json'] },
-    output: { entries: 39 }
+    startMs: 120,
+    durationMs: 245,
+    input: { topK: 4, namespace: 'sla-runbooks' },
+    output: { hits: 4, topScore: 0.94 }
   },
   {
     id: 's3',
-    parentId: 's2',
-    name: 'emit-dts-declarations',
-    service: 'tsc',
-    kind: 'custom',
+    parentId: 'root',
+    name: 'llm.intent-classifier',
+    service: 'anthropic-gateway',
+    kind: 'llm',
     status: 'ok',
-    startMs: 310,
-    durationMs: 390
+    startMs: 380,
+    durationMs: 684,
+    tokens: { input: 1620, output: 440, total: 2060 },
+    costUsd: 0.0091,
+    attributes: { model: 'claude-sonnet-4', temperature: 0.3 },
+    events: [
+      { name: 'first-token', timestampMs: 512, attributes: { ttftMs: 132 } },
+      { name: 'json-schema-validated', timestampMs: 1058 }
+    ]
   },
   {
     id: 's4',
-    parentId: 'root',
-    name: 'verify-pack isolated sandboxes',
-    service: 'pack-verifier',
-    kind: 'retrieval',
+    parentId: 's3',
+    name: 'prompt.template-render',
+    service: 'orchestrator',
+    kind: 'custom',
     status: 'ok',
-    startMs: 920,
-    durationMs: 480,
-    output: { matrix: '24 subpaths x 3 moduleResolution', optionalSandboxes: 11 }
+    startMs: 385,
+    durationMs: 24
+  },
+  {
+    id: 's5',
+    parentId: 'root',
+    name: 'router.priority-eval',
+    service: 'orchestrator',
+    kind: 'custom',
+    status: 'ok',
+    startMs: 1072,
+    durationMs: 18,
+    output: { matchedBranch: 'IF (Escalate)' }
+  },
+  {
+    id: 's6',
+    parentId: 'root',
+    name: 'webhook.pager-attempt-1',
+    service: 'incident-bridge',
+    kind: 'tool',
+    status: 'error',
+    startMs: 1100,
+    durationMs: 190,
+    errorMessage: 'HTTP 503 Service Unavailable — upstream rate limit, retrying with backoff',
+    events: [{ name: 'retry-scheduled', timestampMs: 1290, attributes: { delayMs: 60 } }]
+  },
+  {
+    id: 's7',
+    parentId: 'root',
+    name: 'webhook.pager-attempt-2',
+    service: 'incident-bridge',
+    kind: 'tool',
+    status: 'ok',
+    startMs: 1350,
+    durationMs: 218,
+    input: { endpoint: 'POST /v1/incidents/page', tier: 'enterprise' },
+    output: { status: 202, ticketId: 'INC-4829' }
+  },
+  {
+    id: 's8',
+    parentId: 'root',
+    name: 'llm.final-synthesis',
+    service: 'anthropic-gateway',
+    kind: 'llm',
+    status: 'ok',
+    startMs: 1580,
+    durationMs: 96,
+    tokens: { input: 780, output: 420, total: 1200 },
+    costUsd: 0.0051
   }
 ]
 
 export function TraceViewerDemo(): ReactNode {
+  const [liveRunning, setLiveRunning] = useState(false)
+
+  const spans = useMemo<readonly TraceSpan[]>(() => {
+    if (!liveRunning) return BASE_SPANS
+    return [
+      ...BASE_SPANS,
+      {
+        id: 's9',
+        parentId: 'root',
+        name: 'audit.stream-archive',
+        service: 'telemetry-sink',
+        kind: 'tool',
+        status: 'running',
+        startMs: 1620,
+        durationMs: 140,
+        attributes: { streaming: true }
+      }
+    ]
+  }, [liveRunning])
+
   return (
-    <div className="flex h-full min-h-0 flex-col p-4">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-kumi-fg-muted">
+          9 spans including LLM token/cost telemetry, error retry, and events
+        </span>
+        <button
+          type="button"
+          onClick={() => setLiveRunning((prev) => !prev)}
+          className={liveRunning ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          {liveRunning ? 'Running Span: ON' : 'Simulate Running Span'}
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
         <TraceViewer
-          spans={SAMPLE_SPANS}
-          defaultSelectedSpanId="s2"
+          spans={spans}
+          defaultSelectedSpanId="s3"
           showCriticalPath
           renderPayload={(payload) => (
             <JsonViewer value={payload} defaultExpandDepth={2} className="border-0" />

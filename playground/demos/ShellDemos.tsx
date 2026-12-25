@@ -25,7 +25,7 @@ import {
   type TabGroupVariant
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar } from '@jeryfan/kumi/tab-group/dnd'
-import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'
+import { TreeView, type TreeDropPosition, type TreeNodeData } from '@jeryfan/kumi/tree-view'
 import {
   SidebarWorkbench,
   TabbedWorkbench,
@@ -42,13 +42,17 @@ import {
   FileText,
   Folder,
   FolderKanban,
+  FolderOpen,
   Inbox,
   LayoutGrid,
   List,
   Loader2,
   Maximize2,
+  MessageSquare,
   Palette,
   PanelRight,
+  Paperclip,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -56,7 +60,9 @@ import {
   Settings,
   Sparkles,
   Terminal,
-  Undo2
+  Trash2,
+  Undo2,
+  X
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 
@@ -397,10 +403,60 @@ export function PanelGroupDemo(): ReactNode {
  * 3. Workbench
  * ========================================================================== */
 
+const WORKBENCH_SECTIONS: Readonly<
+  Record<
+    'overview' | 'components' | 'tokens' | 'a11y',
+    { readonly title: string; readonly desc: string }
+  >
+> = {
+  overview: {
+    title: 'Overview',
+    desc: 'Full-height resizable left sidebar + central canvas + optional collapsible/resizable rightPanel.'
+  },
+  components: {
+    title: 'Components (27)',
+    desc: 'Four architecture domains: Shell (8), Viewers (12), Editors (6), and AI Suite (1).'
+  },
+  tokens: {
+    title: 'Design Tokens',
+    desc: 'All surfaces, borders, radii, and elevation shadows derive strictly from @layer theme.kumi.'
+  },
+  a11y: {
+    title: 'Accessibility',
+    desc: 'Keyboard-resizable separators (ArrowLeft/ArrowRight/Home/End) and forced-colors fallbacks.'
+  }
+}
+
+const WORKBENCH_FILES = [
+  {
+    id: 'readme',
+    title: 'README.md',
+    content: '# @jeryfan/kumi\n\nZero-peer React 19 desktop & workbench UI components.'
+  },
+  {
+    id: 'tokens',
+    title: 'tokens.css',
+    content:
+      '@layer theme.kumi {\n  :root {\n    --kumi-bg: #fafafa;\n    --kumi-ring: #4b718a;\n  }\n}'
+  },
+  {
+    id: 'shell',
+    title: 'Workbench.tsx',
+    content: 'export { SidebarWorkbench, TabbedWorkbench } from "@jeryfan/kumi/workbench"'
+  }
+] as const
+
 export function WorkbenchDemo(): ReactNode {
   const [shellMode, setShellMode] = useState<'sidebar' | 'tabbed'>('sidebar')
   const [rightOpen, setRightOpen] = useState(true)
+  const [sidebarSection, setSidebarSection] = useState<
+    'overview' | 'components' | 'tokens' | 'a11y'
+  >('overview')
   const [railValue, setRailValue] = useState('files')
+  const [activeFileId, setActiveFileId] = useState<string>('readme')
+
+  const activeSection = WORKBENCH_SECTIONS[sidebarSection]
+  const activeFile = WORKBENCH_FILES.find((f) => f.id === activeFileId) ?? WORKBENCH_FILES[0]
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
@@ -437,39 +493,52 @@ export function WorkbenchDemo(): ReactNode {
             className="h-full"
             rightPanelOpen={rightOpen}
             onRightPanelOpenChange={setRightOpen}
-            defaultRightPanelWidth={240}
+            defaultRightPanelWidth={248}
             rightPanelResizable
             sidebar={
-              <WorkbenchSidebar defaultWidth={200} resizable>
-                <div className="space-y-1 p-3 text-xs">
-                  <div className="mb-2 text-[11px] font-semibold text-kumi-fg-muted uppercase">
-                    Sidebar
+              <WorkbenchSidebar defaultWidth={204} resizable>
+                <div className="space-y-1 p-2.5 text-xs">
+                  <div className="mb-1.5 px-2 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                    Workspace
                   </div>
-                  {['Overview', 'Components', 'Tokens', 'Accessibility'].map((item) => (
-                    <div
-                      key={item}
-                      className="rounded-kumi-sm px-2 py-1.5 text-kumi-fg hover:bg-kumi-surface-hover"
-                    >
-                      {item}
-                    </div>
-                  ))}
+                  {(['overview', 'components', 'tokens', 'a11y'] as const).map((key) => {
+                    const active = sidebarSection === key
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setSidebarSection(key)}
+                        className={`flex w-full items-center justify-between rounded-kumi-sm px-2.5 py-1.5 text-start transition-colors ${
+                          active
+                            ? 'bg-kumi-surface font-medium text-kumi-fg shadow-xs'
+                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                        }`}
+                      >
+                        <span>{WORKBENCH_SECTIONS[key].title}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               </WorkbenchSidebar>
             }
             rightPanel={
-              <div className="flex h-full flex-col gap-2 p-3 text-xs">
-                <div className="font-semibold text-kumi-fg">Resizable Right Panel</div>
-                <p className="text-kumi-fg-muted">
-                  Drag the left handle or use ArrowLeft / ArrowRight when focused on the separator.
+              <div className="flex h-full flex-col gap-2.5 p-3 text-xs">
+                <div className="font-semibold text-kumi-fg">Inspector · {activeSection.title}</div>
+                <p className="leading-relaxed text-kumi-fg-muted">
+                  Drag the left separator or press ArrowLeft / ArrowRight when focused to resize
+                  this auxiliary panel.
                 </p>
+                <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-2.5 font-mono text-[11px] text-kumi-fg-muted">
+                  section: &quot;{sidebarSection}&quot;
+                </div>
               </div>
             }
           >
             <WorkbenchCanvas className="flex flex-col items-center justify-center gap-2 p-6 text-center">
-              <div className="text-sm font-semibold text-kumi-fg">SidebarWorkbench Canvas</div>
-              <p className="max-w-sm text-xs text-kumi-fg-muted">
-                Full-height resizable left sidebar + central canvas + optional collapsible/resizable
-                rightPanel.
+              <div className="text-sm font-semibold text-kumi-fg">{activeSection.title}</div>
+              <p className="max-w-md text-xs leading-relaxed text-kumi-fg-muted">
+                {activeSection.desc}
               </p>
             </WorkbenchCanvas>
           </SidebarWorkbench>
@@ -478,15 +547,32 @@ export function WorkbenchDemo(): ReactNode {
             className="h-full"
             topBar={
               <WorkbenchTopBar
-                leading={<span className="px-2 text-xs font-semibold text-kumi-fg">Studio</span>}
+                leading={
+                  <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-kumi-fg">
+                    <Sparkles size={13} className="text-kumi-ring" aria-hidden="true" />
+                    <span>Studio</span>
+                  </span>
+                }
                 center={
-                  <div className="flex items-center gap-1 text-xs text-kumi-fg-muted">
-                    <span className="rounded-kumi-sm bg-kumi-surface-subtle px-2.5 py-1 font-medium text-kumi-fg">
-                      README.md
-                    </span>
-                    <span className="rounded-kumi-sm px-2.5 py-1 hover:bg-kumi-surface-hover">
-                      tokens.css
-                    </span>
+                  <div className="flex items-center gap-1 text-xs">
+                    {WORKBENCH_FILES.map((file) => {
+                      const active = file.id === activeFileId
+                      return (
+                        <button
+                          key={file.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setActiveFileId(file.id)}
+                          className={`rounded-kumi-sm px-2.5 py-1 transition-colors ${
+                            active
+                              ? 'bg-kumi-surface font-medium text-kumi-fg shadow-xs'
+                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                          }`}
+                        >
+                          {file.title}
+                        </button>
+                      )
+                    })}
                   </div>
                 }
                 trailing={
@@ -508,16 +594,48 @@ export function WorkbenchDemo(): ReactNode {
               />
             }
             sidebar={
-              <WorkbenchSidebar defaultWidth={190} resizable>
-                <div className="p-3 text-xs text-kumi-fg-muted">
-                  Active rail section:{' '}
-                  <strong className="font-mono text-kumi-fg">{railValue}</strong>
+              <WorkbenchSidebar defaultWidth={210} resizable>
+                <div className="flex h-full flex-col p-2">
+                  <div className="mb-1.5 px-1.5 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                    {railValue}
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    <TreeView
+                      nodes={[
+                        {
+                          id: 'pkg',
+                          label: '@jeryfan/kumi',
+                          icon: <Folder size={13.5} />,
+                          children: WORKBENCH_FILES.map((file) => ({
+                            id: file.id,
+                            label: file.title,
+                            icon: <FileCode2 size={13.5} />
+                          }))
+                        }
+                      ]}
+                      defaultExpandedIds={['pkg']}
+                      selectedIds={[activeFileId]}
+                      onSelectedIdsChange={(ids) => {
+                        const first = ids[0]
+                        if (first && WORKBENCH_FILES.some((f) => f.id === first)) {
+                          setActiveFileId(first)
+                        }
+                      }}
+                      className="h-full border-0 bg-transparent"
+                    />
+                  </div>
                 </div>
               </WorkbenchSidebar>
             }
           >
-            <WorkbenchCanvas className="flex items-center justify-center p-6 text-xs text-kumi-fg-muted">
-              TabbedWorkbench main workspace region
+            <WorkbenchCanvas className="flex flex-col p-5">
+              <div className="mb-2 flex items-center justify-between text-xs text-kumi-fg-muted">
+                <span className="font-mono font-semibold text-kumi-fg">{activeFile.title}</span>
+                <span className="font-mono">rail: {railValue}</span>
+              </div>
+              <pre className="flex-1 overflow-auto rounded-kumi-md border border-kumi-border bg-kumi-surface p-4 font-mono text-xs leading-relaxed text-kumi-fg">
+                {activeFile.content}
+              </pre>
             </WorkbenchCanvas>
           </TabbedWorkbench>
         )}
@@ -656,11 +774,13 @@ const INITIAL_TREE: readonly TreeNodeData[] = [
     id: 'src',
     label: 'src',
     icon: <Folder size={14} />,
+    expandedIcon: <FolderOpen size={14} />,
     children: [
       {
         id: 'src/adapters',
         label: 'adapters',
         icon: <Folder size={14} />,
+        expandedIcon: <FolderOpen size={14} />,
         children: [
           { id: 'src/adapters/Portal.tsx', label: 'Portal.tsx', icon: <FileCode2 size={14} /> },
           { id: 'src/adapters/Select.tsx', label: 'Select.tsx', icon: <FileCode2 size={14} /> }
@@ -670,11 +790,30 @@ const INITIAL_TREE: readonly TreeNodeData[] = [
         id: 'src/components',
         label: 'components',
         icon: <Folder size={14} />,
+        expandedIcon: <FolderOpen size={14} />,
         children: [
+          {
+            id: 'src/components/canvas',
+            label: 'canvas',
+            icon: <Folder size={14} />,
+            expandedIcon: <FolderOpen size={14} />,
+            badge: 'studio',
+            children: [
+              {
+                id: 'src/components/canvas/Canvas.tsx',
+                label: 'Canvas.tsx',
+                icon: <FileCode2 size={14} />
+              },
+              {
+                id: 'src/components/canvas/WorkflowToolbar.tsx',
+                label: 'WorkflowToolbar.tsx',
+                icon: <FileCode2 size={14} />
+              }
+            ]
+          },
           { id: 'src/components/tab-group', label: 'tab-group', icon: <Folder size={14} /> },
           { id: 'src/components/panel-group', label: 'panel-group', icon: <Folder size={14} /> },
-          { id: 'src/components/viewer', label: 'viewer', icon: <Folder size={14} /> },
-          { id: 'src/components/ai', label: 'ai', icon: <Folder size={14} /> }
+          { id: 'src/components/viewer', label: 'viewer', icon: <Folder size={14} /> }
         ]
       },
       { id: 'src/tokens.css', label: 'tokens.css', icon: <FileText size={14} />, badge: '26' }
@@ -684,55 +823,243 @@ const INITIAL_TREE: readonly TreeNodeData[] = [
     id: 'docs',
     label: 'docs',
     icon: <Folder size={14} />,
+    expandedIcon: <FolderOpen size={14} />,
     children: [
       { id: 'docs/architecture.md', label: 'architecture.md', icon: <FileText size={14} /> },
       { id: 'docs/styling.md', label: 'styling.md', icon: <FileText size={14} /> }
     ]
+  },
+  {
+    id: 'dist',
+    label: 'dist (lazy)',
+    icon: <Folder size={14} />,
+    expandedIcon: <FolderOpen size={14} />,
+    hasChildren: true,
+    badge: 'async'
   }
 ]
 
+function renameTreeNode(
+  list: readonly TreeNodeData[],
+  targetId: string,
+  nextLabel: string
+): readonly TreeNodeData[] {
+  return list.map((node) => ({
+    ...node,
+    label: node.id === targetId ? nextLabel : node.label,
+    children: node.children ? renameTreeNode(node.children, targetId, nextLabel) : undefined
+  }))
+}
+
+function deleteTreeNode(list: readonly TreeNodeData[], targetId: string): readonly TreeNodeData[] {
+  return list
+    .filter((node) => node.id !== targetId)
+    .map((node) =>
+      node.children ? { ...node, children: deleteTreeNode(node.children, targetId) } : node
+    )
+}
+
+function insertTreeChild(
+  list: readonly TreeNodeData[],
+  parentId: string | null,
+  newNode: TreeNodeData
+): readonly TreeNodeData[] {
+  if (parentId === null) return [...list, newNode]
+  return list.map((node) => {
+    if (node.id === parentId) {
+      return { ...node, children: [...(node.children ?? []), newNode] }
+    }
+    return node.children
+      ? { ...node, children: insertTreeChild(node.children, parentId, newNode) }
+      : node
+  })
+}
+
+function treeContainsId(node: TreeNodeData, targetId: string): boolean {
+  if (node.id === targetId) return true
+  return (node.children ?? []).some((child) => treeContainsId(child, targetId))
+}
+
+function extractTreeNode(
+  list: readonly TreeNodeData[],
+  sourceId: string
+): { readonly found: TreeNodeData | null; readonly rest: readonly TreeNodeData[] } {
+  let found: TreeNodeData | null = null
+  const rest: TreeNodeData[] = []
+  for (const node of list) {
+    if (node.id === sourceId) {
+      found = node
+      continue
+    }
+    if (node.children) {
+      const sub = extractTreeNode(node.children, sourceId)
+      if (sub.found) {
+        found = sub.found
+        rest.push({ ...node, children: sub.rest })
+        continue
+      }
+    }
+    rest.push(node)
+  }
+  return { found, rest }
+}
+
+function insertTreeRelative(
+  list: readonly TreeNodeData[],
+  targetId: string,
+  position: TreeDropPosition,
+  moving: TreeNodeData
+): readonly TreeNodeData[] {
+  const next: TreeNodeData[] = []
+  for (const node of list) {
+    if (node.id === targetId) {
+      if (position === 'before') {
+        next.push(moving, node)
+      } else if (position === 'after') {
+        next.push(node, moving)
+      } else {
+        next.push({ ...node, children: [...(node.children ?? []), moving] })
+      }
+      continue
+    }
+    if (node.children) {
+      next.push({
+        ...node,
+        children: insertTreeRelative(node.children, targetId, position, moving)
+      })
+    } else {
+      next.push(node)
+    }
+  }
+  return next
+}
+
+function moveTreeNode(
+  list: readonly TreeNodeData[],
+  sourceId: string,
+  targetId: string,
+  position: TreeDropPosition
+): readonly TreeNodeData[] {
+  if (sourceId === targetId) return list
+  const { found, rest } = extractTreeNode(list, sourceId)
+  if (!found || treeContainsId(found, targetId)) return list
+  return insertTreeRelative(rest, targetId, position, found)
+}
+
 export function TreeViewDemo(): ReactNode {
   const [nodes, setNodes] = useState<readonly TreeNodeData[]>(INITIAL_TREE)
-  const [query, setQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<readonly string[]>(['src/tokens.css'])
+  const [lastEvent, setLastEvent] = useState(
+    'Right-click any row, press F2 to rename, drag to reorder, or expand dist (lazy).'
+  )
 
-  const renameNode = (
-    list: readonly TreeNodeData[],
-    targetId: string,
-    nextLabel: string
-  ): readonly TreeNodeData[] =>
-    list.map((node) => ({
-      ...node,
-      label: node.id === targetId ? nextLabel : node.label,
-      children: node.children ? renameNode(node.children, targetId, nextLabel) : undefined
-    }))
+  const handleLoadChildren = async (node: TreeNodeData): Promise<void> => {
+    if (node.id !== 'dist' || node.children) return
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 450)
+    })
+    const lazyChildren: readonly TreeNodeData[] = [
+      { id: 'dist/index.js', label: 'index.js', icon: <FileCode2 size={14} />, badge: '4.1 KB' },
+      {
+        id: 'dist/canvas.js',
+        label: 'canvas.js',
+        icon: <FileCode2 size={14} />,
+        badge: '32 KB'
+      },
+      { id: 'dist/styles.css', label: 'styles.css', icon: <FileText size={14} />, badge: '18 KB' }
+    ]
+    setNodes((prev) =>
+      prev.map((item) =>
+        item.id === 'dist'
+          ? { ...item, label: 'dist', badge: '3', hasChildren: false, children: lazyChildren }
+          : item
+      )
+    )
+    setLastEvent('Lazy-loaded 3 build artifacts inside dist/')
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          value={query}
-          onChange={(ev) => setQuery(ev.target.value)}
-          placeholder="Filter tree nodes…"
-          aria-label="Filter tree nodes"
-          className="h-7 w-60 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-xs text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-kumi-fg-muted">
           Selected:{' '}
           <strong className="font-mono text-kumi-fg">{selectedIds.join(', ') || 'none'}</strong>
+          <span className="mx-2 text-kumi-border-strong">·</span>
+          <span>{lastEvent}</span>
         </span>
+        <button
+          type="button"
+          onClick={() => {
+            setNodes(INITIAL_TREE)
+            setSelectedIds(['src/tokens.css'])
+            setLastEvent('Reset tree to initial snapshot')
+          }}
+          className={CTRL_BTN}
+        >
+          <RotateCcw size={12} />
+          <span>Reset Tree</span>
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface p-2">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
         <TreeView
           nodes={nodes}
-          defaultExpandedIds={['src', 'src/adapters', 'src/components', 'docs']}
+          defaultExpandedIds={['src', 'src/adapters', 'src/components', 'src/components/canvas']}
           selectionMode="multiple"
           selectedIds={selectedIds}
           onSelectedIdsChange={setSelectedIds}
-          searchQuery={query}
-          onRename={(node, nextName) => setNodes((prev) => renameNode(prev, node.id, nextName))}
+          searchable
+          allowDrag
+          onMoveNode={(sourceId, targetId, position) => {
+            setNodes((prev) => moveTreeNode(prev, sourceId, targetId, position))
+            setLastEvent(`Moved ${sourceId} ${position} ${targetId}`)
+          }}
+          onRename={(node, nextName) => {
+            setNodes((prev) => renameTreeNode(prev, node.id, nextName))
+            setLastEvent(`Renamed ${node.label} → ${nextName}`)
+          }}
+          onCreate={(parentId, label) => {
+            const id = `${parentId ?? 'root'}/${label}-${Date.now().toString(36)}`
+            const isFile = label.includes('.')
+            setNodes((prev) =>
+              insertTreeChild(prev, parentId, {
+                id,
+                label,
+                icon: isFile ? <FileCode2 size={14} /> : <Folder size={14} />,
+                children: isFile ? undefined : []
+              })
+            )
+            setSelectedIds([id])
+            setLastEvent(`Created ${label}`)
+          }}
+          onLoadChildren={handleLoadChildren}
+          getContextMenuItems={(node, helpers) => [
+            {
+              id: 'new-item',
+              label: 'New File Inside…',
+              icon: <Plus size={13} />,
+              onSelect: () => helpers.startCreate({ parentId: node.id, placeholder: 'helper.ts' })
+            },
+            {
+              id: 'rename',
+              label: 'Rename',
+              icon: <Pencil size={13} />,
+              shortcut: 'F2',
+              onSelect: () => helpers.startRename()
+            },
+            { type: 'separator', id: 'sep-del' },
+            {
+              id: 'delete',
+              label: 'Delete',
+              icon: <Trash2 size={13} />,
+              danger: true,
+              onSelect: () => {
+                setNodes((prev) => deleteTreeNode(prev, node.id))
+                setSelectedIds((prev) => prev.filter((id) => id !== node.id))
+                setLastEvent(`Deleted ${node.label}`)
+              }
+            }
+          ]}
           className="h-full border-0"
         />
       </div>
@@ -1061,34 +1388,141 @@ export function FilterBarDemo(): ReactNode {
 const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm1',
-    author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer' },
-    body: 'Shipped `warm-paper` preset and collapsible `rightPanel` on `SidebarWorkbench`.',
+    author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer', avatarColor: '#4f46e5' },
+    body: 'Shipped the unified floating workflow studio panels (`WorkflowToolbar`, `WorkflowNodeDrawer`, `WorkflowRunPanel`) and incident-edge highlighting.',
     createdAt: '2026-12-24T09:10:00Z',
     timestampLabel: '09:10',
     pinned: true,
     reactions: [
-      { emoji: '🚀', count: 3, reactedByMe: true },
-      { emoji: '👀', count: 1, reactedByMe: false }
+      { emoji: '🚀', count: 4, reactedByMe: true },
+      { emoji: '✨', count: 2, reactedByMe: false }
     ]
   },
   {
     id: 'm2',
-    author: { id: 'u2', name: 'Alex', initials: 'AX' },
-    body: 'Verified all 7 `verify:pack` sandboxes pass with zero optional peers!',
-    createdAt: '2026-12-24T09:14:00Z',
-    timestampLabel: '09:14',
+    author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer', avatarColor: '#4f46e5' },
+    body: 'Consecutive messages within the grouping window fold avatar and header chrome automatically for crisp reading rhythm.',
+    createdAt: '2026-12-24T09:10:40Z',
+    timestampLabel: '09:10'
+  },
+  {
+    id: 'm3',
+    author: { id: 'u3', name: 'Maya', initials: 'MY', badge: 'Design', avatarColor: '#0f766e' },
+    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 27 components.',
+    createdAt: '2026-12-24T09:13:00Z',
+    timestampLabel: '09:13',
+    replyCount: 3,
+    replyAuthors: [
+      { id: 'u1', name: 'Lin', initials: 'LN', avatarColor: '#4f46e5' },
+      { id: 'u2', name: 'Alex', initials: 'AX', avatarColor: '#d97706' }
+    ],
+    attachments: [
+      {
+        id: 'att-1',
+        name: 'dark-elevation-audit.json',
+        kind: 'json',
+        meta: '14.2 KB · 27 surfaces',
+        icon: <Paperclip size={13} />
+      },
+      {
+        id: 'att-2',
+        name: 'workflow-ports-spec.svg',
+        kind: 'svg',
+        meta: '6.8 KB · vector',
+        icon: <Paperclip size={13} />
+      }
+    ],
+    reactions: [{ emoji: '👀', count: 2, reactedByMe: false }]
+  },
+  {
+    id: 'm4',
+    author: { id: 'u2', name: 'Alex', initials: 'AX', avatarColor: '#d97706' },
+    body: 'Verified all `verify:pack` sandboxes pass with zero optional peers! Hover this message to edit or delete your own post.',
+    createdAt: '2026-12-24T09:15:00Z',
+    timestampLabel: '09:15',
     replyCount: 2,
     isOwn: true
+  },
+  {
+    id: 'm5',
+    author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer', avatarColor: '#4f46e5' },
+    body: 'Added bottom selection-bar clearance to `DataGrid` so rows at the bottom of virtualized tables stay fully visible while bulk actions are open.',
+    createdAt: '2026-12-24T09:22:00Z',
+    timestampLabel: '09:22',
+    reactions: [{ emoji: '👍', count: 3, reactedByMe: true }]
+  },
+  {
+    id: 'm6',
+    author: { id: 'u3', name: 'Maya', initials: 'MY', badge: 'Design', avatarColor: '#0f766e' },
+    body: 'Type `@` or `#` in the composer below to test mention and channel autocomplete, or click any reply pill to inspect its thread.',
+    createdAt: '2026-12-24T09:24:00Z',
+    timestampLabel: '09:24'
   }
 ]
+
+const SAMPLE_THREAD_REPLIES: Readonly<
+  Record<
+    string,
+    readonly {
+      readonly id: string
+      readonly author: string
+      readonly body: string
+      readonly time: string
+    }[]
+  >
+> = {
+  m3: [
+    {
+      id: 'r1',
+      author: 'Lin',
+      body: 'Fixed the bottom-docked CommandPalette shadow tint in dark mode — zero white halo now.',
+      time: '09:14'
+    },
+    {
+      id: 'r2',
+      author: 'Alex',
+      body: 'Confirmed TabGroup chrome variant seam and TraceViewer filter elevation look clean.',
+      time: '09:16'
+    },
+    {
+      id: 'r3',
+      author: 'Maya',
+      body: 'Sign-off complete! Ready for final verification.',
+      time: '09:18'
+    }
+  ],
+  m4: [
+    {
+      id: 'r4',
+      author: 'Lin',
+      body: 'Also verified `WorkflowToolbar` exports cleanly in both NodeNext and Bundler matrices.',
+      time: '09:17'
+    },
+    {
+      id: 'r5',
+      author: 'Maya',
+      body: 'Awesome — zero peer leaks confirmed.',
+      time: '09:19'
+    }
+  ]
+}
 
 export function ChatThreadDemo(): ReactNode {
   const [variant, setVariant] = useState<ChatThreadVariant>('channel')
   const [messages, setMessages] = useState<readonly ChatMessageItem[]>(INITIAL_CHAT)
+  const [showTyping, setShowTyping] = useState(false)
+  const [unreadBeforeId, setUnreadBeforeId] = useState<string | null>('m5')
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const activeThreadMessage = useMemo(
+    () => messages.find((m) => m.id === activeThreadId) ?? null,
+    [messages, activeThreadId]
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {(['channel', 'comments'] as const).map((v) => (
           <button
             key={v}
@@ -1100,60 +1534,147 @@ export function ChatThreadDemo(): ReactNode {
             <span>variant: {v}</span>
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setShowTyping((v) => !v)}
+          className={showTyping ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <MessageSquare size={12} />
+          <span>{showTyping ? 'Typing: On' : 'Simulate Typing'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setUnreadBeforeId((prev) => (prev ? null : 'm5'))}
+          className={unreadBeforeId ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <span>{unreadBeforeId ? 'Clear Unread Divider' : 'Show Unread Divider'}</span>
+        </button>
+        {notice ? <span className="ml-auto text-xs text-kumi-fg-muted">{notice}</span> : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <ChatThread
-          variant={variant}
-          messages={messages}
-          mentions={[
-            { id: 'u1', label: 'Lin', kind: 'user', subtitle: 'Maintainer' },
-            { id: 'u2', label: 'Alex', kind: 'user', subtitle: 'Core' },
-            { id: 'c1', label: 'design-tokens', kind: 'channel' }
-          ]}
-          onSendMessage={(body) => {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `m-${Date.now()}`,
-                author: { id: 'u2', name: 'You', initials: 'YO' },
-                body,
-                createdAt: new Date().toISOString(),
-                timestampLabel: 'Now',
-                isOwn: true
-              }
-            ])
-          }}
-          onToggleReaction={(messageId, emoji) => {
-            setMessages((prev) =>
-              prev.map((m) => {
-                if (m.id !== messageId) return m
-                const current = m.reactions ?? []
-                const existing = current.find((r) => r.emoji === emoji)
-                const nextReactions = existing
-                  ? current
-                      .map((r) =>
-                        r.emoji === emoji
-                          ? {
-                              ...r,
-                              reactedByMe: !r.reactedByMe,
-                              count: r.reactedByMe ? r.count - 1 : r.count + 1
-                            }
-                          : r
-                      )
-                      .filter((r) => r.count > 0)
-                  : [...current, { emoji, count: 1, reactedByMe: true }]
-                return { ...m, reactions: nextReactions }
-              })
-            )
-          }}
-          onTogglePin={(message) => {
-            setMessages((prev) =>
-              prev.map((m) => (m.id === message.id ? { ...m, pinned: !m.pinned } : m))
-            )
-          }}
-          className="h-full border-0"
-        />
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+        <div className="min-w-0 flex-1">
+          <ChatThread
+            variant={variant}
+            messages={messages}
+            currentUserId="u2"
+            unreadBeforeId={unreadBeforeId}
+            typingUsers={showTyping ? [{ id: 'u3', name: 'Maya', initials: 'MY' }] : undefined}
+            mentions={[
+              { id: 'u1', label: 'Lin', kind: 'user', subtitle: 'Maintainer' },
+              { id: 'u2', label: 'Alex', kind: 'user', subtitle: 'Core' },
+              { id: 'u3', label: 'Maya', kind: 'user', subtitle: 'Design' }
+            ]}
+            channels={[
+              { id: 'c1', label: 'design-tokens', kind: 'channel', subtitle: 'Theme presets' },
+              { id: 'c2', label: 'workflow-studio', kind: 'channel', subtitle: 'Canvas & DAG' }
+            ]}
+            onSendMessage={(body) => {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `m-${Date.now()}`,
+                  author: { id: 'u2', name: 'Alex', initials: 'AX', avatarColor: '#d97706' },
+                  body,
+                  createdAt: new Date().toISOString(),
+                  timestampLabel: 'Now',
+                  isOwn: true
+                }
+              ])
+              setUnreadBeforeId(null)
+            }}
+            onEditMessage={(messageId, nextBody) => {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === messageId
+                    ? { ...m, body: nextBody, editedAt: new Date().toISOString() }
+                    : m
+                )
+              )
+              setNotice('Saved message edit')
+            }}
+            onDeleteMessage={(messageId) => {
+              setMessages((prev) => prev.filter((m) => m.id !== messageId))
+              if (activeThreadId === messageId) setActiveThreadId(null)
+              setNotice('Deleted message')
+            }}
+            onOpenThread={(message) => {
+              setActiveThreadId(message.id)
+              setNotice(`Opened thread for ${message.author.name}'s message`)
+            }}
+            onOpenAttachment={(attachment) => {
+              setNotice(`Inspected attachment: ${attachment.name}`)
+            }}
+            onToggleReaction={(messageId, emoji) => {
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.id !== messageId) return m
+                  const current = m.reactions ?? []
+                  const existing = current.find((r) => r.emoji === emoji)
+                  const nextReactions = existing
+                    ? current
+                        .map((r) =>
+                          r.emoji === emoji
+                            ? {
+                                ...r,
+                                reactedByMe: !r.reactedByMe,
+                                count: r.reactedByMe ? r.count - 1 : r.count + 1
+                              }
+                            : r
+                        )
+                        .filter((r) => r.count > 0)
+                    : [...current, { emoji, count: 1, reactedByMe: true }]
+                  return { ...m, reactions: nextReactions }
+                })
+              )
+            }}
+            onTogglePin={(message) => {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === message.id ? { ...m, pinned: !m.pinned } : m))
+              )
+            }}
+            className="h-full border-0"
+          />
+        </div>
+
+        {activeThreadMessage ? (
+          <aside className="flex w-72 shrink-0 flex-col border-l border-kumi-border bg-kumi-surface-subtle/40">
+            <div className="flex items-center justify-between border-b border-kumi-border px-3 py-2.5">
+              <div className="text-xs font-semibold text-kumi-fg">
+                Thread · {activeThreadMessage.author.name}
+              </div>
+              <button
+                type="button"
+                aria-label="Close thread preview"
+                onClick={() => setActiveThreadId(null)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <div className="border-b border-kumi-border/70 px-3 py-2.5 text-xs text-kumi-fg-muted">
+              {activeThreadMessage.body}
+            </div>
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+              {(SAMPLE_THREAD_REPLIES[activeThreadMessage.id] ?? []).length > 0 ? (
+                (SAMPLE_THREAD_REPLIES[activeThreadMessage.id] ?? []).map((reply) => (
+                  <div
+                    key={reply.id}
+                    className="rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <strong className="font-semibold text-kumi-fg">{reply.author}</strong>
+                      <span className="text-kumi-fg-muted">{reply.time}</span>
+                    </div>
+                    <p className="mt-1 leading-relaxed text-kumi-fg-muted">{reply.body}</p>
+                  </div>
+                ))
+              ) : (
+                <div className="text-xs text-kumi-fg-muted">No replies yet in this thread.</div>
+              )}
+            </div>
+          </aside>
+        ) : null}
       </div>
     </div>
   )
