@@ -1,48 +1,37 @@
-// Shared playground appearance & interaction preferences validated via Zod with localStorage persistence (playground-only).
+// Shared Kumi OS appearance and locale preferences persisted in localStorage with Zod validation (playground-only).
 import type { KumiDensity, KumiDirection } from '@jeryfan/kumi'
-import type { TabCloseButtonVisibility } from '@jeryfan/kumi/tab-group'
 import {
   KUMI_THEME_PRESET_IDS,
   type KumiThemeMode,
   type KumiThemePresetId
 } from '@jeryfan/kumi/themes'
-import type { WorkbenchSurface } from '@jeryfan/kumi/workbench'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 
 export type PlaygroundThemeMode = KumiThemeMode | 'system'
+export type OsLanguage = 'zh-CN' | 'en-US'
 
 export interface StudioSettings {
   readonly themeMode: PlaygroundThemeMode
   readonly themePreset: KumiThemePresetId
   readonly customAccentColor: string | null
-  readonly silkBackdrop: boolean
   readonly shadcnBridge: boolean
-  readonly workbenchSurface: WorkbenchSurface
   readonly density: KumiDensity
   readonly dir: KumiDirection
-  readonly tabCloseButtonVisibility: TabCloseButtonVisibility
-  readonly tabContextMenu: boolean
-  readonly tabEnableDnd: boolean
-  readonly viewerDefaultRailDocked: boolean
+  readonly language: OsLanguage
 }
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   themeMode: 'light',
-  themePreset: 'neutral',
+  themePreset: 'warm-paper',
   customAccentColor: null,
-  silkBackdrop: true,
   shadcnBridge: false,
-  workbenchSurface: 'framed',
   density: 'comfortable',
   dir: 'ltr',
-  tabCloseButtonVisibility: 'auto',
-  tabContextMenu: true,
-  tabEnableDnd: true,
-  viewerDefaultRailDocked: false
+  language: 'zh-CN'
 }
 
-const STORAGE_KEY = 'kumi-playground:settings:v2'
+const STORAGE_KEY = 'kumi-os:settings:v1'
 const VALID_PRESET_IDS = new Set<string>(KUMI_THEME_PRESET_IDS)
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
@@ -56,7 +45,7 @@ export function getContrastAccentFg(hex: string): string {
   const g = Number.parseInt(hex.slice(3, 5), 16)
   const b = Number.parseInt(hex.slice(5, 7), 16)
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  return luminance > 0.62 ? '#111215' : '#ffffff'
+  return luminance > 0.62 ? '#161615' : '#ffffff'
 }
 
 const themePresetSchema = z
@@ -72,17 +61,10 @@ const studioSettingsSchema: z.ZodType<StudioSettings> = z.object({
     .transform((val) => val.toLowerCase())
     .nullable()
     .catch(DEFAULT_STUDIO_SETTINGS.customAccentColor),
-  silkBackdrop: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.silkBackdrop),
   shadcnBridge: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.shadcnBridge),
-  workbenchSurface: z.enum(['framed', 'flat']).catch(DEFAULT_STUDIO_SETTINGS.workbenchSurface),
   density: z.enum(['comfortable', 'compact']).catch(DEFAULT_STUDIO_SETTINGS.density),
   dir: z.enum(['ltr', 'rtl']).catch(DEFAULT_STUDIO_SETTINGS.dir),
-  tabCloseButtonVisibility: z
-    .enum(['auto', 'always', 'active', 'hover'])
-    .catch(DEFAULT_STUDIO_SETTINGS.tabCloseButtonVisibility),
-  tabContextMenu: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.tabContextMenu),
-  tabEnableDnd: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.tabEnableDnd),
-  viewerDefaultRailDocked: z.boolean().catch(DEFAULT_STUDIO_SETTINGS.viewerDefaultRailDocked)
+  language: z.enum(['zh-CN', 'en-US']).catch(DEFAULT_STUDIO_SETTINGS.language)
 })
 
 export function loadPersistedSettings(): StudioSettings {
@@ -118,15 +100,13 @@ export interface StudioSettingsContextValue {
   readonly resolvedTheme: KumiThemeMode
   readonly updateSettings: (patch: Partial<StudioSettings>) => void
   readonly resetSettings: () => void
-  readonly openThemeStudio: () => void
 }
 
 const StudioSettingsContext = createContext<StudioSettingsContextValue>({
   settings: DEFAULT_STUDIO_SETTINGS,
   resolvedTheme: 'light',
   updateSettings: () => {},
-  resetSettings: () => {},
-  openThemeStudio: () => {}
+  resetSettings: () => {}
 })
 
 export function useSystemDarkMode(): boolean {

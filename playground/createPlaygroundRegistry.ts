@@ -2,7 +2,7 @@
 import { archiveViewerPlugin } from '@jeryfan/kumi/archive'
 import { docxViewerPlugin } from '@jeryfan/kumi/docx'
 import { jsonViewerPlugin } from '@jeryfan/kumi/json-viewer'
-import { markdownViewerPlugin } from '@jeryfan/kumi/markdown'
+import { markdownViewerPlugin, type MarkdownViewerLabels } from '@jeryfan/kumi/markdown'
 import { mermaidViewerPlugin } from '@jeryfan/kumi/mermaid'
 import { notebookViewerPlugin } from '@jeryfan/kumi/notebook'
 import { pdfViewerPlugin } from '@jeryfan/kumi/pdf'
@@ -15,8 +15,22 @@ import {
 } from '@jeryfan/kumi/viewer'
 import { Marked } from 'marked'
 
-let cachedRegistry: ViewerRegistry | null = null
+type RegistryLanguage = 'zh-CN' | 'en-US'
+
+const cachedRegistries: Partial<Record<RegistryLanguage, ViewerRegistry>> = {}
 const notebookMarkdown = new Marked({ gfm: true, breaks: false })
+
+const ZH_MARKDOWN_LABELS: Partial<MarkdownViewerLabels> = {
+  showSource: '查看源码',
+  showRendered: '查看渲染',
+  outline: '大纲',
+  copyCode: '复制代码',
+  copiedCode: '已复制',
+  copyFailed: '复制失败',
+  footnotes: '脚注',
+  backToReference: '返回引用',
+  section: (index) => `第 ${index} 节`
+}
 
 function renderNotebookMarkdown(markdown: string): string {
   const rendered = notebookMarkdown.parse(markdown, { async: false })
@@ -40,11 +54,13 @@ function resolvePlaygroundPdfAssets(): {
   }
 }
 
-export function createPlaygroundViewerRegistry(): ViewerRegistry {
+export function createPlaygroundViewerRegistry(
+  language: RegistryLanguage = 'zh-CN'
+): ViewerRegistry {
   const pdfAssets = resolvePlaygroundPdfAssets()
   return createViewerRegistry()
     .use(builtinViewerPlugins())
-    .use(markdownViewerPlugin())
+    .use(markdownViewerPlugin(language === 'zh-CN' ? { labels: ZH_MARKDOWN_LABELS } : undefined))
     .use(mermaidViewerPlugin())
     .use(notebookViewerPlugin({ renderMarkdown: renderNotebookMarkdown }))
     .use(jsonViewerPlugin())
@@ -55,9 +71,12 @@ export function createPlaygroundViewerRegistry(): ViewerRegistry {
     .use(archiveViewerPlugin())
 }
 
-export function getPlaygroundViewerRegistry(): ViewerRegistry {
-  if (!cachedRegistry) {
-    cachedRegistry = createPlaygroundViewerRegistry()
+export function getPlaygroundViewerRegistry(language: RegistryLanguage = 'zh-CN'): ViewerRegistry {
+  const existing = cachedRegistries[language]
+  if (existing) {
+    return existing
   }
-  return cachedRegistry
+  const created = createPlaygroundViewerRegistry(language)
+  cachedRegistries[language] = created
+  return created
 }

@@ -42,14 +42,26 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   )
 
   useEffect(() => {
+    let settled = false
+    const fallbackTimer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true
+        setAuthReady(true)
+      }
+    }, 1500)
     const unsub = onAuthStateChanged(auth, (nextUser) => {
+      settled = true
+      window.clearTimeout(fallbackTimer)
       setUser(nextUser)
       setAuthReady(true)
       if (nextUser) {
         setNeedsExternalBrowser(false)
       }
     })
-    return unsub
+    return () => {
+      window.clearTimeout(fallbackTimer)
+      unsub()
+    }
   }, [])
 
   const ensureSignedIn = useCallback(async (): Promise<User | null> => {
@@ -100,14 +112,17 @@ export function useWorkspaceAuth(): WorkspaceAuthContextValue {
 export function AccountStatusButton({
   compact = false,
   size = 'sm',
-  rounded = 'md'
+  rounded = 'md',
+  language = 'zh-CN'
 }: {
   readonly compact?: boolean
   readonly size?: 'sm' | 'md'
   readonly rounded?: 'md' | 'full'
+  readonly language?: 'zh-CN' | 'en-US'
 }): ReactNode {
   const { user, signInBusy, needsExternalBrowser, standaloneUrl, ensureSignedIn, signOut } =
     useWorkspaceAuth()
+  const isZh = language === 'zh-CN'
 
   const heightClass = size === 'md' ? 'h-8' : 'h-7'
   const iconBtnSizeClass = size === 'md' ? 'h-8 w-8' : 'h-7 w-7'
@@ -123,20 +138,23 @@ export function AccountStatusButton({
         className={`inline-flex ${heightClass} items-center gap-1.5 ${radiusClass} border border-kumi-ring/45 bg-kumi-ring/10 px-2.5 ${textClass} font-medium text-kumi-ring no-underline transition-colors hover:bg-kumi-ring/18`}
       >
         <ExternalLink size={12} aria-hidden="true" />
-        <span className="hidden sm:inline">Open in Browser to Sign In</span>
-        <span className="sm:hidden">Sign In</span>
+        <span className="hidden sm:inline">
+          {isZh ? '在独立浏览器中打开以登录' : 'Open in Browser to Sign In'}
+        </span>
+        <span className="sm:hidden">{isZh ? '登录' : 'Sign In'}</span>
       </a>
     )
   }
 
   if (user) {
-    const label = user.displayName || user.email || 'Signed in'
+    const label = user.displayName || user.email || (isZh ? '已登录' : 'Signed in')
     const initials = label.slice(0, 1).toUpperCase()
+    const signOutLabel = isZh ? '退出登录' : 'Sign out'
     return (
-      <div className="inline-flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1">
         <span
           title={label}
-          className={`inline-flex ${heightClass} items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2.5 ${textClass} font-medium text-kumi-fg`}
+          className={`inline-flex ${heightClass} items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2 ${textClass} font-medium text-kumi-fg`}
         >
           <span className="inline-flex h-4.5 w-4.5 flex-shrink-0 items-center justify-center rounded-full bg-kumi-accent text-[10px] font-semibold text-kumi-accent-fg">
             {initials}
@@ -150,8 +168,8 @@ export function AccountStatusButton({
           onClick={() => {
             void signOut()
           }}
-          title="Sign out"
-          aria-label="Sign out"
+          title={signOutLabel}
+          aria-label={signOutLabel}
           className={`inline-flex ${iconBtnSizeClass} items-center justify-center ${radiusClass} text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg`}
         >
           <LogOut size={13} aria-hidden="true" />
@@ -167,17 +185,18 @@ export function AccountStatusButton({
       onClick={() => {
         void ensureSignedIn()
       }}
-      className={`inline-flex ${heightClass} flex-shrink-0 items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2.5 ${textClass} font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover disabled:opacity-50`}
+      title={isZh ? '登录 Google 账号以跨设备同步' : 'Sign in with Google to sync across devices'}
+      className={`inline-flex ${heightClass} flex-shrink-0 items-center gap-1.5 ${radiusClass} border border-kumi-border bg-kumi-surface px-2 ${textClass} font-medium text-kumi-fg transition-colors hover:border-kumi-border-strong hover:bg-kumi-surface-hover disabled:opacity-50`}
     >
       <LogIn size={12.5} aria-hidden="true" />
       {signInBusy ? (
-        <span>Signing in…</span>
+        <span>{isZh ? '登录中…' : 'Signing in…'}</span>
       ) : compact ? (
-        <span>Sign in</span>
+        <span>{isZh ? '登录' : 'Sign in'}</span>
       ) : (
         <>
-          <span className="hidden sm:inline">Sign in with Google</span>
-          <span className="sm:hidden">Sign in</span>
+          <span className="hidden sm:inline">{isZh ? 'Google 登录' : 'Sign in with Google'}</span>
+          <span className="sm:hidden">{isZh ? '登录' : 'Sign in'}</span>
         </>
       )}
     </button>

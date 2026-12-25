@@ -1,4 +1,6 @@
-// TanStack Router route tree with hash history, Zod search validation, and lazy route code-splitting (playground-only).
+// Single-app TanStack Router + KumiProvider + Firebase Auth shell for Kumi OS (playground-only).
+import { KumiProvider } from '@jeryfan/kumi'
+import { createThemeVariables, getThemePreset } from '@jeryfan/kumi/themes'
 import {
   createHashHistory,
   createRootRoute,
@@ -7,163 +9,136 @@ import {
   Navigate,
   Outlet
 } from '@tanstack/react-router'
-import { lazy, Suspense, type ReactNode } from 'react'
-import { z } from 'zod'
-import { TaskViewLauncher } from './TaskViewLauncher.js'
-import { PlaygroundShellRoot } from './workspaceContext.js'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { WorkspaceAuthProvider } from './AuthProvider.js'
+import { KumiOSApp } from './os/KumiOSApp.js'
+import {
+  DEFAULT_STUDIO_SETTINGS,
+  getContrastAccentFg,
+  isValidHexColor,
+  loadPersistedSettings,
+  persistSettings,
+  StudioSettingsProvider,
+  useSystemDarkMode,
+  type StudioSettings
+} from './studioSettings.js'
 
-const LazyIdeStudioApp = lazy(() =>
-  import('./apps/IdeStudioApp.js').then((mod) => ({ default: mod.IdeStudioApp }))
-)
-const LazyWorkStudioApp = lazy(() =>
-  import('./apps/WorkStudioApp.js').then((mod) => ({ default: mod.WorkStudioApp }))
-)
-const LazyFlowCanvasApp = lazy(() =>
-  import('./apps/FlowCanvasApp.js').then((mod) => ({ default: mod.FlowCanvasApp }))
-)
-const LazyAgentStudioApp = lazy(() =>
-  import('./apps/AgentStudioApp.js').then((mod) => ({ default: mod.AgentStudioApp }))
-)
-const LazyTeamChatApp = lazy(() =>
-  import('./apps/TeamChatApp.js').then((mod) => ({ default: mod.TeamChatApp }))
-)
-const LazyKnowledgeBrowserApp = lazy(() =>
-  import('./apps/KnowledgeBrowserApp.js').then((mod) => ({ default: mod.KnowledgeBrowserApp }))
-)
-const LazyAppearanceApp = lazy(() =>
-  import('./apps/AppearanceApp.js').then((mod) => ({ default: mod.AppearanceApp }))
-)
+function KumiOSRootShell({ children }: { readonly children: ReactNode }): ReactNode {
+  const [settings, setSettings] = useState<StudioSettings>(loadPersistedSettings)
+  const systemDark = useSystemDarkMode()
+  const resolvedTheme =
+    settings.themeMode === 'system' ? (systemDark ? 'dark' : 'light') : settings.themeMode
 
-function RouteSuspenseFallback(): ReactNode {
+  const updateSettings = useCallback((patch: Partial<StudioSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch }
+      persistSettings(next)
+      return next
+    })
+  }, [])
+
+  const resetSettings = useCallback(() => {
+    setSettings(DEFAULT_STUDIO_SETTINGS)
+    persistSettings(DEFAULT_STUDIO_SETTINGS)
+  }, [])
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    document.documentElement.dataset.theme = resolvedTheme
+    document.documentElement.classList.toggle('dark', resolvedTheme === 'dark')
+    document.documentElement.dir = settings.dir
+    document.documentElement.lang = settings.language
+  }, [resolvedTheme, settings.dir, settings.language])
+
+  const themeStyle = useMemo(() => {
+    const preset = getThemePreset(settings.themePreset)
+    const palette = resolvedTheme === 'dark' ? preset.dark : preset.light
+    const customAccent = isValidHexColor(settings.customAccentColor)
+      ? settings.customAccentColor
+      : null
+    const overrides = customAccent
+      ? {
+          ...palette,
+          ring: customAccent,
+          accent: customAccent,
+          accentFg: getContrastAccentFg(customAccent)
+        }
+      : palette
+    return createThemeVariables(overrides)
+  }, [resolvedTheme, settings.customAccentColor, settings.themePreset])
+
+  const settingsCtx = useMemo(
+    () => ({
+      settings,
+      resolvedTheme,
+      updateSettings,
+      resetSettings
+    }),
+    [resetSettings, resolvedTheme, settings, updateSettings]
+  )
+
   return (
-    <div className="flex h-full w-full items-center justify-center bg-kumi-surface-subtle/50 text-xs font-medium text-kumi-fg-muted">
-      Loading workspace…
-    </div>
+    <WorkspaceAuthProvider>
+      <StudioSettingsProvider value={settingsCtx}>
+        <KumiProvider
+          data-theme={resolvedTheme}
+          density={settings.density}
+          dir={settings.dir}
+          style={themeStyle}
+          className={`h-full w-full overflow-hidden${resolvedTheme === 'dark' ? ' dark' : ''}${settings.shadcnBridge ? ' kumi-shadcn-bridge' : ''}`}
+        >
+          {children}
+        </KumiProvider>
+      </StudioSettingsProvider>
+    </WorkspaceAuthProvider>
   )
 }
 
-export const ideSearchSchema = z.object({
-  section: z.enum(['explorer', 'search', 'run']).optional().catch(undefined)
-})
-
-export const workStudioSearchSchema = z.object({
-  view: z.enum(['board', 'table']).optional().catch(undefined)
-})
-
-export const docsSearchSchema = z.object({
-  tab: z.string().optional().catch(undefined)
-})
-
-export const teamChatSearchSchema = z.object({
-  channel: z.string().optional().catch(undefined),
-  view: z.enum(['messages', 'files']).optional().catch(undefined)
-})
-
 const rootRoute = createRootRoute({
   component: () => (
-    <PlaygroundShellRoot>
+    <KumiOSRootShell>
       <Outlet />
-    </PlaygroundShellRoot>
+    </KumiOSRootShell>
   ),
   notFoundComponent: () => <Navigate to="/" replace />
 })
 
-const taskViewRoute = createRoute({
+const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: TaskViewLauncher
+  component: () => <KumiOSApp initialMainView="topic" />
 })
 
-export const ideRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/ide',
-  validateSearch: (search: Record<string, unknown>) => ideSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyIdeStudioApp />
-    </Suspense>
-  )
-})
-
-export const workStudioRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/workstudio',
-  validateSearch: (search: Record<string, unknown>) => workStudioSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyWorkStudioApp />
-    </Suspense>
-  )
-})
-
-export const canvasRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/canvas',
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyFlowCanvasApp />
-    </Suspense>
-  )
-})
-
-export const agentRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/agent',
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyAgentStudioApp />
-    </Suspense>
-  )
-})
-
-export const teamChatRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/im',
-  validateSearch: (search: Record<string, unknown>) => teamChatSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyTeamChatApp />
-    </Suspense>
-  )
-})
-
-export const docsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/docs',
-  validateSearch: (search: Record<string, unknown>) => docsSearchSchema.parse(search),
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyKnowledgeBrowserApp />
-    </Suspense>
-  )
-})
-
-export const settingsRoute = createRoute({
+const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
-  component: () => (
-    <Suspense fallback={<RouteSuspenseFallback />}>
-      <LazyAppearanceApp />
-    </Suspense>
-  )
+  component: () => <KumiOSApp initialMainView="settings" />
 })
 
-export const appearanceRoute = createRoute({
+const driveRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/appearance',
-  component: () => <Navigate to="/settings" replace />
+  path: '/drive',
+  component: () => <KumiOSApp initialMainView="drive" />
+})
+
+const memoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/memory',
+  component: () => <KumiOSApp initialMainView="memory" />
+})
+
+const providersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/providers',
+  component: () => <KumiOSApp initialMainView="providers" />
 })
 
 const routeTree = rootRoute.addChildren([
-  taskViewRoute,
-  ideRoute,
-  workStudioRoute,
-  canvasRoute,
-  agentRoute,
-  teamChatRoute,
-  docsRoute,
+  homeRoute,
   settingsRoute,
-  appearanceRoute
+  driveRoute,
+  memoryRoute,
+  providersRoute
 ])
 
 const hashHistory = createHashHistory()
