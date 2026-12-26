@@ -12,6 +12,7 @@ const PICKER_IGNORE_SELECTOR = '[data-kumi-picker-ignore]'
 const PICKER_OVERLAY_SELECTOR = '[data-kumi-picker-overlay]'
 const MAX_SELECTOR_DEPTH = 6
 const MAX_DOM_PATH_DEPTH = 12
+const MAX_BOUNDARY_DEPTH = 16
 const MAX_TEXT_PREVIEW_LENGTH = 120
 
 const NON_VISUAL_TAGS = new Set([
@@ -32,7 +33,15 @@ const EPHEMERAL_ID_RE = /^(?::r[0-9a-z]+:|«r[0-9a-z]+»|react-aria-?\d+)$/i
 const VALID_SIMPLE_CLASS_RE = /^[a-zA-Z_-][a-zA-Z0-9_-]*$/
 const HASH_CLASS_RE = /^(?:(?:css|sc|emotion|styled)-[a-z0-9]{5,}|_[a-zA-Z0-9]+_[a-z0-9]{5,})$/i
 
+// Tracks same-origin iframe contentDocument -> host <iframe> element so coordinate translation works even when defaultView.frameElement is absent.
+const iframeDocHostMap = new WeakMap<Document, Element>()
+
 let pickCounter = 0
+
+type PierceHitResult =
+  | { readonly kind: 'found'; readonly element: Element }
+  | { readonly kind: 'ignored' }
+  | { readonly kind: 'miss' }
 
 /**
  * Formats a concise human-readable label for a DOM element (e.g. `button#save`, `section.card`, `main`).
@@ -54,89 +63,24 @@ export function formatElementLabel(el: Element): string {
 /**
  * Builds a concise, stable CSS selector preferring `#id`, `[data-testid]`, `[data-slot]`,
  * semantic tag + meaningful classes, and `:nth-of-type()` fallback.
+ * Composes `>>>` hops when crossing open Shadow DOM or same-origin iframe boundaries.
  */
 export function buildCssSelector(el: Element): string {
-  const doc = el.ownerDocument
-
-  // 1. Prefer a stable, unique #id directly.
-  const directId = getStableId(el)
-  if (directId) {
-    const idSelector = `#${escapeCssIdentifier(directId)}`
-    if (isUniqueSelector(doc, idSelector, el)) {
-      return idSelector
-    }
+  const rootNode = typeof el.getRootNode === 'function' ? el.getRootNode() : null
+  if (isShadowRootLike(rootNode)) {
+    const hostSelector = buildCssSelector(rootNode.host)
+    const localSelector = buildLocalCssSelector(el, rootNode)
+    return `${hostSelector} >>> ${localSelector}`
   }
 
-  // 2. Prefer a unique [data-testid="..."].
-  const directTestId = el.getAttribute('data-testid')?.trim()
-  if (directTestId) {
-    const testIdSelector = `[data-testid="${escapeCssAttributeValue(directTestId)}"]`
-    if (isUniqueSelector(doc, testIdSelector, el)) {
-      return testIdSelector
-    }
+  const frameEl = getOwningFrameElement(el)
+  if (frameEl !== null) {
+    const frameSelector = buildCssSelector(frameEl)
+    const localSelector = buildLocalCssSelector(el, el.ownerDocument)
+    return `${frameSelector} >>> ${localSelector}`
   }
 
-  // 3. Prefer a unique [data-slot="..."] when globally unique.
-  const directSlot = el.getAttribute('data-slot')?.trim()
-  if (directSlot) {
-    const slotSelector = `[data-slot="${escapeCssAttributeValue(directSlot)}"]`
-    if (isUniqueSelector(doc, slotSelector, el)) {
-      return slotSelector
-    }
-  }
-
-  // 4. Walk ancestors building concise segments until uniquely identifying `el`.
-  const segments: string[] = []
-  let current: Element | null = el
-  let depth = 0
-
-  while (current !== null && depth < MAX_SELECTOR_DEPTH) {
-    const tag = current.tagName.toLowerCase()
-    if (tag === 'html' || tag === 'body') {
-      if (segments.length === 0) {
-        segments.unshift(tag)
-      }
-      break
-    }
-
-    const stableId = getStableId(current)
-    if (stableId) {
-      const idSeg = `#${escapeCssIdentifier(stableId)}`
-      segments.unshift(idSeg)
-      const candidate = segments.join(' > ')
-      if (isUniqueSelector(doc, candidate, el)) {
-        return candidate
-      }
-      current = current.parentElement
-      depth += 1
-      continue
-    }
-
-    const testId = current.getAttribute('data-testid')?.trim()
-    if (testId) {
-      const testSeg = `[data-testid="${escapeCssAttributeValue(testId)}"]`
-      segments.unshift(testSeg)
-      const candidate = segments.join(' > ')
-      if (isUniqueSelector(doc, candidate, el)) {
-        return candidate
-      }
-      current = current.parentElement
-      depth += 1
-      continue
-    }
-
-    const segment = buildElementSegment(current)
-    segments.unshift(segment)
-    const candidate = segments.join(' > ')
-    if (isUniqueSelector(doc, candidate, el)) {
-      return candidate
-    }
-
-    current = current.parentElement
-    depth += 1
-  }
-
-  return segments.join(' > ')
+  return buildLocalCssSelector(el, el.ownerDocument)
 }
 
 /**
@@ -155,7 +99,7 @@ export function buildDomPath(el: Element, root?: Element | null): readonly strin
     root !== null &&
     root.tagName.toLowerCase() !== 'body' &&
     root.tagName.toLowerCase() !== 'html' &&
-    root.contains(el)
+    isElementWithinRoot(root, el)
 
   let current: Element | null = el
   let depth = 0
@@ -163,13 +107,18 @@ export function buildDomPath(el: Element, root?: Element | null): readonly strin
   while (current !== null && depth < MAX_DOM_PATH_DEPTH) {
     const tag = current.tagName.toLowerCase()
     if (tag === 'html' || tag === 'body') {
-      break
+      const boundaryHost = getHostBoundaryParent(current)
+      if (boundaryHost === null) {
+        break
+      }
+      current = boundaryHost
+      continue
     }
     path.unshift(formatElementLabel(current))
     if (rootIsBoundary && current === root) {
       break
     }
-    current = current.parentElement
+    current = current.parentElement ?? getHostBoundaryParent(current)
     depth += 1
   }
 
@@ -177,16 +126,32 @@ export function buildDomPath(el: Element, root?: Element | null): readonly strin
 }
 
 /**
- * Safely reads a finite viewport bounding box for an element.
+ * Safely reads a finite viewport bounding box for an element, translating coordinates through any enclosing same-origin iframes.
  */
 export function getElementBoundingBox(el: Element): ElementBoundingBox {
   const rect = el.getBoundingClientRect()
-  return {
-    top: sanitizeFiniteNumber(rect.top),
-    left: sanitizeFiniteNumber(rect.left),
-    width: sanitizeFiniteNumber(rect.width),
-    height: sanitizeFiniteNumber(rect.height)
+  let top = sanitizeFiniteNumber(rect.top)
+  let left = sanitizeFiniteNumber(rect.left)
+  const width = sanitizeFiniteNumber(rect.width)
+  const height = sanitizeFiniteNumber(rect.height)
+
+  const topDoc = typeof document !== 'undefined' ? document : null
+  if (topDoc !== null && el.ownerDocument !== topDoc) {
+    let frameEl = getOwningFrameElement(el)
+    let depth = 0
+    while (frameEl !== null && depth < MAX_BOUNDARY_DEPTH) {
+      const frameRect = frameEl.getBoundingClientRect()
+      top += sanitizeFiniteNumber(frameRect.top) + sanitizeFiniteNumber(frameEl.clientTop)
+      left += sanitizeFiniteNumber(frameRect.left) + sanitizeFiniteNumber(frameEl.clientLeft)
+      if (frameEl.ownerDocument === topDoc) {
+        break
+      }
+      frameEl = getOwningFrameElement(frameEl)
+      depth += 1
+    }
   }
+
+  return { top, left, width, height }
 }
 
 /**
@@ -231,22 +196,82 @@ export function extractElementSnapshot(
 }
 
 /**
- * Checks whether an element sits inside an explicit exclusion barrier (`[data-kumi-picker-ignore]` or `ignoreSelector`).
+ * Safely returns the same-origin contentDocument of an `<iframe>` element, or `null` for non-iframes or cross-origin frames.
  */
-export function isHardIgnoredElement(el: Element, ignoreSelector?: string): boolean {
-  if (el.closest(PICKER_IGNORE_SELECTOR) !== null) {
+export function getIframeContentDocument(el: Element): Document | null {
+  if (el.tagName.toLowerCase() !== 'iframe') {
+    return null
+  }
+  try {
+    if (typeof HTMLIFrameElement !== 'undefined' && el instanceof HTMLIFrameElement) {
+      const doc = el.contentDocument
+      if (doc !== null) {
+        iframeDocHostMap.set(doc, el)
+      }
+      return doc
+    }
+    if ('contentDocument' in el) {
+      const doc = el.contentDocument
+      if (doc !== null && typeof doc === 'object' && 'nodeType' in doc && doc.nodeType === 9) {
+        // Why: Cross-realm iframe elements do not match top window.HTMLIFrameElement; narrow after verifying Document nodeType (9).
+        const narrowed = doc as Document
+        iframeDocHostMap.set(narrowed, el)
+        return narrowed
+      }
+    }
+    return null
+  } catch {
+    // Why: cross-origin iframes throw SecurityError when reading contentDocument.
+    return null
+  }
+}
+
+/**
+ * Checks whether `target` sits within `root`, transparently crossing open Shadow DOM and same-origin iframe host boundaries.
+ */
+export function isElementWithinRoot(root: Element, target: Element): boolean {
+  if (root === target || root.contains(target)) {
     return true
   }
-  if (ignoreSelector && ignoreSelector.trim().length > 0) {
-    try {
-      if (el.matches(ignoreSelector) || el.closest(ignoreSelector) !== null) {
-        return true
-      }
-    } catch {
-      // Why: Host may pass a malformed CSS selector string; ignore invalid syntax rather than crashing pointer tracking.
-      return false
+  let current: Element | null = target
+  let depth = 0
+  while (current !== null && depth < MAX_BOUNDARY_DEPTH) {
+    if (current === root || root.contains(current)) {
+      return true
     }
+    current = getHostBoundaryParent(current)
+    depth += 1
   }
+  return false
+}
+
+/**
+ * Checks whether an element sits inside an explicit exclusion barrier (`[data-kumi-picker-ignore]` or `ignoreSelector`),
+ * including across enclosing Shadow DOM and same-origin iframe host boundaries.
+ */
+export function isHardIgnoredElement(el: Element, ignoreSelector?: string): boolean {
+  let current: Element | null = el
+  let depth = 0
+  const trimmedSelector = ignoreSelector?.trim() ?? ''
+
+  while (current !== null && depth < MAX_BOUNDARY_DEPTH) {
+    if (current.closest(PICKER_IGNORE_SELECTOR) !== null) {
+      return true
+    }
+    if (trimmedSelector.length > 0) {
+      try {
+        if (current.matches(trimmedSelector) || current.closest(trimmedSelector) !== null) {
+          return true
+        }
+      } catch {
+        // Why: Host may pass a malformed CSS selector string; ignore invalid syntax rather than crashing pointer tracking.
+        return false
+      }
+    }
+    current = getHostBoundaryParent(current)
+    depth += 1
+  }
+
   return false
 }
 
@@ -264,7 +289,7 @@ export function isPickableElement(el: Element, options?: FindPickableTargetOptio
     return false
   }
 
-  if (root !== null && !root.contains(el)) {
+  if (root !== null && !isElementWithinRoot(root, el)) {
     return false
   }
 
@@ -296,16 +321,17 @@ export function resolvePickableElement(
   }
 
   const root = options?.root ?? null
-  if (root !== null && !root.contains(start)) {
+  if (root !== null && !isElementWithinRoot(root, start)) {
     return null
   }
 
+  const shouldPierce = options?.pierceShadowDom !== false
   let current: Element | null = start
   while (current !== null) {
     if (isHardIgnoredElement(current, options?.ignoreSelector)) {
       return null
     }
-    if (root !== null && !root.contains(current)) {
+    if (root !== null && !isElementWithinRoot(root, current)) {
       return null
     }
     if (isPickableElement(current, options)) {
@@ -314,7 +340,7 @@ export function resolvePickableElement(
     if (root !== null && current === root) {
       return null
     }
-    current = current.parentElement
+    current = current.parentElement ?? (shouldPierce ? getHostBoundaryParent(current) : null)
   }
 
   return null
@@ -322,6 +348,7 @@ export function resolvePickableElement(
 
 /**
  * Locates the topmost pickable DOM element at viewport coordinates `(x, y)`.
+ * When `pierceShadowDom !== false`, recursively descends into open `ShadowRoot`s and same-origin `<iframe>` documents.
  */
 export function findPickableTarget(
   x: number,
@@ -333,30 +360,27 @@ export function findPickableTarget(
     return null
   }
 
-  if (typeof doc.elementsFromPoint === 'function') {
-    const stack = doc.elementsFromPoint(x, y)
-    let checkedTopmost = false
+  const shouldPierce = options?.pierceShadowDom !== false
 
-    for (const candidate of stack) {
-      // Skip passive overlay containers themselves, but stop if pointer hits interactive ignored controls or ignored zones.
-      if (candidate.matches(PICKER_OVERLAY_SELECTOR)) {
-        continue
-      }
-      if (!checkedTopmost) {
-        checkedTopmost = true
-        if (isHardIgnoredElement(candidate, options?.ignoreSelector)) {
-          return null
-        }
-      }
-      if (isPickableElement(candidate, options)) {
-        return candidate
-      }
-    }
-    return null
+  if (typeof doc.elementsFromPoint === 'function') {
+    const result = findPickableInRoot(doc, x, y, options, shouldPierce, 0, new Set())
+    return result.kind === 'found' ? result.element : null
   }
 
   if (typeof doc.elementFromPoint === 'function') {
     const hit = doc.elementFromPoint(x, y)
+    if (hit === null) {
+      return null
+    }
+    if (shouldPierce) {
+      const pierced = pierceCandidateElement(hit, x, y, options, shouldPierce, 0, new Set([hit]))
+      if (pierced.kind === 'found') {
+        return pierced.element
+      }
+      if (pierced.kind === 'ignored') {
+        return null
+      }
+    }
     return resolvePickableElement(hit, options)
   }
 
@@ -373,22 +397,24 @@ export function walkDomHierarchy(
   filter?: (el: Element) => boolean,
   options?: WalkDomHierarchyOptions
 ): Element | null {
+  const shouldPierce = options?.pierceShadowDom !== false
   const checkOptions: FindPickableTargetOptions = {
     root,
     filter,
-    ignoreSelector: options?.ignoreSelector
+    ignoreSelector: options?.ignoreSelector,
+    pierceShadowDom: shouldPierce
   }
 
   if (direction === 'parent') {
     if (root !== null && current === root) {
       return null
     }
-    let candidate = current.parentElement
+    let candidate = current.parentElement ?? (shouldPierce ? getHostBoundaryParent(current) : null)
     while (candidate !== null) {
       if (isHardIgnoredElement(candidate, options?.ignoreSelector)) {
         return null
       }
-      if (root !== null && !root.contains(candidate)) {
+      if (root !== null && !isElementWithinRoot(root, candidate)) {
         return null
       }
       if (isPickableElement(candidate, checkOptions)) {
@@ -397,7 +423,8 @@ export function walkDomHierarchy(
       if (root !== null && candidate === root) {
         return null
       }
-      candidate = candidate.parentElement
+      candidate =
+        candidate.parentElement ?? (shouldPierce ? getHostBoundaryParent(candidate) : null)
     }
     return null
   }
@@ -408,14 +435,14 @@ export function walkDomHierarchy(
     preferred !== null &&
     preferred !== current &&
     preferred.isConnected &&
-    current.contains(preferred) &&
+    isElementWithinRoot(current, preferred) &&
     isPickableElement(preferred, checkOptions)
   ) {
     return preferred
   }
 
   // Breadth-first search over descendants so direct children are preferred over deeper nodes.
-  const queue: Element[] = Array.from(current.children)
+  const queue: Element[] = collectDirectChildren(current, shouldPierce)
   while (queue.length > 0) {
     const next = queue.shift()
     if (next === undefined) {
@@ -428,7 +455,7 @@ export function walkDomHierarchy(
       return next
     }
     if (!NON_VISUAL_TAGS.has(next.tagName.toLowerCase())) {
-      for (const child of Array.from(next.children)) {
+      for (const child of collectDirectChildren(next, shouldPierce)) {
         queue.push(child)
       }
     }
@@ -509,30 +536,304 @@ export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean
  * Checks whether an event target is an editable form control or contenteditable host.
  */
 export function isEditableEventTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) {
+  if (!isElementLike(target)) {
     return false
   }
   const tag = target.tagName.toLowerCase()
   if (tag === 'input' || tag === 'textarea' || tag === 'select') {
     return true
   }
-  if (target instanceof HTMLElement && target.isContentEditable) {
+  if ('isContentEditable' in target && target.isContentEditable === true) {
     return true
   }
   return target.closest('[contenteditable="true"], [contenteditable=""]') !== null
 }
 
 /**
- * Extracts an Element from an EventTarget (handles Text nodes by returning their parentElement).
+ * Extracts an Element from an EventTarget (handles Text nodes and cross-realm iframe elements cleanly).
  */
 export function getElementFromEventTarget(target: EventTarget | null): Element | null {
-  if (target instanceof Element) {
+  if (isElementLike(target)) {
     return target
   }
-  if (target instanceof Node) {
+  if (
+    target !== null &&
+    typeof target === 'object' &&
+    'parentElement' in target &&
+    isElementLike(target.parentElement)
+  ) {
     return target.parentElement
   }
   return null
+}
+
+function findPickableInRoot(
+  rootSource: Document | ShadowRoot,
+  x: number,
+  y: number,
+  options: FindPickableTargetOptions | undefined,
+  shouldPierce: boolean,
+  depth: number,
+  visited: Set<Element>
+): PierceHitResult {
+  if (depth > MAX_BOUNDARY_DEPTH) {
+    return { kind: 'miss' }
+  }
+
+  const stack = getElementsStackAtPoint(rootSource, x, y)
+  const shadowHost = isShadowRootLike(rootSource) ? rootSource.host : null
+  let checkedTopmost = false
+
+  for (const candidate of stack) {
+    if (visited.has(candidate)) {
+      continue
+    }
+    if (shadowHost !== null && (candidate === shadowHost || candidate.contains(shadowHost))) {
+      continue
+    }
+    // Skip passive overlay containers themselves, but stop if pointer hits interactive ignored controls or ignored zones.
+    if (candidate.matches(PICKER_OVERLAY_SELECTOR)) {
+      continue
+    }
+    visited.add(candidate)
+
+    if (!checkedTopmost) {
+      checkedTopmost = true
+      if (isHardIgnoredElement(candidate, options?.ignoreSelector)) {
+        return { kind: 'ignored' }
+      }
+    }
+
+    if (shouldPierce && !isHardIgnoredElement(candidate, options?.ignoreSelector)) {
+      const pierced = pierceCandidateElement(candidate, x, y, options, shouldPierce, depth, visited)
+      if (pierced.kind === 'found' || pierced.kind === 'ignored') {
+        return pierced
+      }
+    }
+
+    if (isPickableElement(candidate, options)) {
+      return { kind: 'found', element: candidate }
+    }
+  }
+
+  return { kind: 'miss' }
+}
+
+function pierceCandidateElement(
+  candidate: Element,
+  x: number,
+  y: number,
+  options: FindPickableTargetOptions | undefined,
+  shouldPierce: boolean,
+  depth: number,
+  visited: Set<Element>
+): PierceHitResult {
+  if (depth >= MAX_BOUNDARY_DEPTH) {
+    return { kind: 'miss' }
+  }
+
+  // 1. Open Shadow DOM (Web Components, DocxViewer shadow roots, etc.)
+  const shadowRoot = candidate.shadowRoot
+  if (shadowRoot !== null && shadowRoot !== undefined) {
+    const shadowHit = findPickableInRoot(
+      shadowRoot,
+      x,
+      y,
+      options,
+      shouldPierce,
+      depth + 1,
+      visited
+    )
+    if (shadowHit.kind === 'found' || shadowHit.kind === 'ignored') {
+      return shadowHit
+    }
+  }
+
+  // 2. Same-origin <iframe> document
+  const iframeDoc = getIframeContentDocument(candidate)
+  if (iframeDoc !== null) {
+    const frameRect = candidate.getBoundingClientRect()
+    const localX =
+      x - sanitizeFiniteNumber(frameRect.left) - sanitizeFiniteNumber(candidate.clientLeft)
+    const localY =
+      y - sanitizeFiniteNumber(frameRect.top) - sanitizeFiniteNumber(candidate.clientTop)
+    const iframeHit = findPickableInRoot(
+      iframeDoc,
+      localX,
+      localY,
+      options,
+      shouldPierce,
+      depth + 1,
+      visited
+    )
+    if (iframeHit.kind === 'found' || iframeHit.kind === 'ignored') {
+      return iframeHit
+    }
+  }
+
+  return { kind: 'miss' }
+}
+
+function getElementsStackAtPoint(
+  rootSource: Document | ShadowRoot,
+  x: number,
+  y: number
+): readonly Element[] {
+  if (typeof rootSource.elementsFromPoint === 'function') {
+    return rootSource.elementsFromPoint(x, y)
+  }
+  if (typeof rootSource.elementFromPoint === 'function') {
+    const hit = rootSource.elementFromPoint(x, y)
+    return hit !== null ? [hit] : []
+  }
+  return []
+}
+
+function collectDirectChildren(el: Element, shouldPierce: boolean): Element[] {
+  const children: Element[] = Array.from(el.children)
+  if (shouldPierce) {
+    if (el.shadowRoot !== null && el.shadowRoot !== undefined) {
+      for (const shadowChild of Array.from(el.shadowRoot.children)) {
+        children.push(shadowChild)
+      }
+    }
+    const iframeDoc = getIframeContentDocument(el)
+    if (iframeDoc?.body) {
+      for (const frameChild of Array.from(iframeDoc.body.children)) {
+        children.push(frameChild)
+      }
+    }
+  }
+  return children
+}
+
+function isElementLike(value: unknown): value is Element {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'nodeType' in value &&
+    value.nodeType === 1 &&
+    'tagName' in value
+  )
+}
+
+function isShadowRootLike(value: unknown): value is ShadowRoot {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'nodeType' in value &&
+    value.nodeType === 11 &&
+    'host' in value &&
+    isElementLike(value.host)
+  )
+}
+
+function getOwningFrameElement(el: Element): Element | null {
+  const doc = el.ownerDocument
+  if (doc === null) {
+    return null
+  }
+  try {
+    const frameEl = doc.defaultView?.frameElement ?? null
+    if (isElementLike(frameEl)) {
+      return frameEl
+    }
+  } catch {
+    // Why: Reading frameElement across origin boundaries can throw SecurityError; fall back to cached host map.
+  }
+  return iframeDocHostMap.get(doc) ?? null
+}
+
+function getHostBoundaryParent(el: Element): Element | null {
+  if (typeof el.getRootNode === 'function') {
+    const rootNode = el.getRootNode()
+    if (isShadowRootLike(rootNode)) {
+      return rootNode.host
+    }
+  }
+  return getOwningFrameElement(el)
+}
+
+function buildLocalCssSelector(el: Element, scope: ParentNode | null): string {
+  // 1. Prefer a stable, unique #id directly.
+  const directId = getStableId(el)
+  if (directId) {
+    const idSelector = `#${escapeCssIdentifier(directId)}`
+    if (isUniqueSelector(scope, idSelector, el)) {
+      return idSelector
+    }
+  }
+
+  // 2. Prefer a unique [data-testid="..."].
+  const directTestId = el.getAttribute('data-testid')?.trim()
+  if (directTestId) {
+    const testIdSelector = `[data-testid="${escapeCssAttributeValue(directTestId)}"]`
+    if (isUniqueSelector(scope, testIdSelector, el)) {
+      return testIdSelector
+    }
+  }
+
+  // 3. Prefer a unique [data-slot="..."] when unique within scope.
+  const directSlot = el.getAttribute('data-slot')?.trim()
+  if (directSlot) {
+    const slotSelector = `[data-slot="${escapeCssAttributeValue(directSlot)}"]`
+    if (isUniqueSelector(scope, slotSelector, el)) {
+      return slotSelector
+    }
+  }
+
+  // 4. Walk ancestors building concise segments until uniquely identifying `el`.
+  const segments: string[] = []
+  let current: Element | null = el
+  let depth = 0
+
+  while (current !== null && depth < MAX_SELECTOR_DEPTH) {
+    const tag = current.tagName.toLowerCase()
+    if (tag === 'html' || tag === 'body') {
+      if (segments.length === 0) {
+        segments.unshift(tag)
+      }
+      break
+    }
+
+    const stableId = getStableId(current)
+    if (stableId) {
+      const idSeg = `#${escapeCssIdentifier(stableId)}`
+      segments.unshift(idSeg)
+      const candidate = segments.join(' > ')
+      if (isUniqueSelector(scope, candidate, el)) {
+        return candidate
+      }
+      current = current.parentElement
+      depth += 1
+      continue
+    }
+
+    const testId = current.getAttribute('data-testid')?.trim()
+    if (testId) {
+      const testSeg = `[data-testid="${escapeCssAttributeValue(testId)}"]`
+      segments.unshift(testSeg)
+      const candidate = segments.join(' > ')
+      if (isUniqueSelector(scope, candidate, el)) {
+        return candidate
+      }
+      current = current.parentElement
+      depth += 1
+      continue
+    }
+
+    const segment = buildElementSegment(current)
+    segments.unshift(segment)
+    const candidate = segments.join(' > ')
+    if (isUniqueSelector(scope, candidate, el)) {
+      return candidate
+    }
+
+    current = current.parentElement
+    depth += 1
+  }
+
+  return segments.join(' > ')
 }
 
 function getStableId(el: Element): string | null {
@@ -618,12 +919,12 @@ function buildElementSegment(el: Element): string {
   return base
 }
 
-function isUniqueSelector(doc: Document | null, selector: string, target: Element): boolean {
-  if (doc === null || selector.length === 0) {
+function isUniqueSelector(scope: ParentNode | null, selector: string, target: Element): boolean {
+  if (scope === null || selector.length === 0) {
     return false
   }
   try {
-    const matches = doc.querySelectorAll(selector)
+    const matches = scope.querySelectorAll(selector)
     return matches.length === 1 && matches[0] === target
   } catch {
     // Why: Guard against any edge-case selector syntax unsupported by older DOM engines.

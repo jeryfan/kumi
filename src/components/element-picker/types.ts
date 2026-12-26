@@ -90,10 +90,23 @@ export const DEFAULT_ELEMENT_PICKER_LABELS: ElementPickerLabels = {
   removeSelection: (index, label) => `Remove selection ${index}: ${label}`
 }
 
+export interface ElementPickerPoint {
+  readonly x: number
+  readonly y: number
+}
+
 export interface ElementPickerTriggerContext {
   readonly active: boolean
   readonly toggle: () => void
   readonly count: number
+}
+
+export interface ElementPickerPopoverContext {
+  readonly item: ElementPickItem
+  readonly note: string
+  readonly setNote: (next: string) => void
+  readonly submit: (noteOverride?: string) => void
+  readonly cancel: () => void
 }
 
 export interface ExtractElementSnapshotOptions {
@@ -107,11 +120,13 @@ export interface FindPickableTargetOptions {
   readonly filter?: (el: Element) => boolean
   readonly ignoreSelector?: string
   readonly doc?: Document
+  readonly pierceShadowDom?: boolean
 }
 
 export interface WalkDomHierarchyOptions {
   readonly ignoreSelector?: string
   readonly preferredChild?: Element | null
+  readonly pierceShadowDom?: boolean
 }
 
 export interface ElementPickerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
@@ -127,10 +142,13 @@ export interface ElementPickerProps extends Omit<HTMLAttributes<HTMLDivElement>,
   readonly containerRef?: RefObject<HTMLElement | null>
   readonly filter?: (el: Element) => boolean
   readonly ignoreSelector?: string
+  readonly pierceShadowDom?: boolean
+  readonly hitTest?: (point: ElementPickerPoint) => ElementPickItem | null
   readonly shortcut?: string | false
   readonly showToolbar?: boolean
   readonly showSelections?: boolean
   readonly renderTrigger?: (ctx: ElementPickerTriggerContext) => ReactNode
+  readonly renderPopover?: (ctx: ElementPickerPopoverContext) => ReactNode
   readonly labels?: Partial<ElementPickerLabels>
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<ElementPickerSlot, string>>

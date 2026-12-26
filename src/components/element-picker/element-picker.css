@@ -1,4 +1,4 @@
-/* Studio-grade ElementPicker overlay, badges, HUD toolbar, and annotation popover inside @layer components.kumi (zero !important, zero global resets). */
+/* Codex-grade ElementPicker overlay, hover/selection chrome, floating HUD toolbar, and floating command capsule inside @layer components.kumi (zero !important, zero global resets). */
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
@@ -56,11 +56,11 @@
   }
 
   .kumi-ep-trigger[data-active='true'] {
-    border-color: var(--kumi-ring);
-    background-color: color-mix(in srgb, var(--kumi-ring) 12%, var(--kumi-surface));
+    border-color: color-mix(in srgb, var(--kumi-ring) 75%, var(--kumi-border-strong));
+    background-color: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface));
     color: var(--kumi-fg);
     box-shadow:
-      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 16%, transparent),
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 15%, transparent),
       var(--kumi-shadow-sm);
   }
 
@@ -86,8 +86,8 @@
     height: 17px;
     padding-inline: 5px;
     border-radius: 999px;
-    background-color: var(--kumi-ring);
-    color: var(--kumi-accent-fg);
+    background-color: var(--kumi-fg);
+    color: var(--kumi-bg);
     font-size: 10.5px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -109,21 +109,34 @@
 
   /* Overlay root (fixed viewport layer, strictly non-blocking) */
   .kumi-ep-overlay {
-    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 8%, transparent);
-    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 13%, transparent);
-    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 6%, transparent);
-    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-fg) 94%, var(--kumi-surface));
+    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 7%, transparent);
+    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 5.5%, transparent);
+    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-fg) 90%, transparent);
     --_kumi-ep-badge-fg: var(--kumi-surface);
     --_kumi-ep-badge-muted: color-mix(in srgb, var(--kumi-surface) 64%, transparent);
     --_kumi-ep-badge-border: color-mix(in srgb, var(--kumi-surface) 14%, transparent);
-    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    --_kumi-ep-badge-shadow:
+      0 8px 20px -6px color-mix(in srgb, #000000 22%, transparent),
+      0 2px 6px -1px color-mix(in srgb, #000000 10%, transparent);
+    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 96%, transparent);
+    --_kumi-ep-capsule-bg: var(--kumi-surface);
+    --_kumi-ep-capsule-border: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 72%,
+      var(--kumi-border)
+    );
+    --_kumi-ep-capsule-pill-bg: color-mix(in srgb, var(--kumi-fg) 6%, transparent);
     --_kumi-ep-hud-shadow:
-      0 14px 36px -8px color-mix(in srgb, #000000 18%, transparent),
-      0 4px 12px -2px color-mix(in srgb, #000000 8%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 70%, transparent);
-    --_kumi-ep-card-shadow:
-      0 18px 44px -10px color-mix(in srgb, #000000 22%, transparent),
-      0 4px 14px -2px color-mix(in srgb, #000000 9%, transparent);
+      0 14px 36px -8px color-mix(in srgb, #000000 16%, transparent),
+      0 4px 12px -2px color-mix(in srgb, #000000 7%, transparent),
+      0 0 0 1px color-mix(in srgb, #000000 3%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 80%, transparent);
+    --_kumi-ep-capsule-shadow:
+      0 18px 44px -10px color-mix(in srgb, #000000 17%, transparent),
+      0 5px 14px -3px color-mix(in srgb, #000000 7%, transparent),
+      0 0 0 1px color-mix(in srgb, #000000 3%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 86%, transparent);
 
     position: fixed;
     inset: 0;
@@ -138,73 +151,100 @@
   .dark .kumi-ep-overlay,
   .kumi-ep-overlay[data-theme='dark'],
   .kumi-ep-overlay.dark {
-    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 12%, transparent);
-    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 18%, transparent);
-    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 9%, transparent);
-    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-bg) 82%, var(--kumi-surface));
+    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 8.5%, transparent);
+    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-surface) 96%, #ffffff 4%);
     --_kumi-ep-badge-fg: var(--kumi-fg);
     --_kumi-ep-badge-muted: var(--kumi-fg-muted);
-    --_kumi-ep-badge-border: color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border-strong));
-    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    --_kumi-ep-badge-border: color-mix(in srgb, #ffffff 12%, var(--kumi-border));
+    --_kumi-ep-badge-shadow:
+      0 10px 24px -6px color-mix(in srgb, #000000 66%, transparent),
+      0 2px 8px -1px color-mix(in srgb, #000000 40%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
+    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 96%, #ffffff 4%);
+    --_kumi-ep-capsule-bg: color-mix(in srgb, var(--kumi-surface) 95%, #ffffff 5%);
+    --_kumi-ep-capsule-border: color-mix(in srgb, #ffffff 14%, var(--kumi-border));
+    --_kumi-ep-capsule-pill-bg: color-mix(in srgb, #ffffff 8%, transparent);
     --_kumi-ep-hud-shadow:
       0 18px 44px -8px color-mix(in srgb, #000000 66%, transparent),
       0 4px 14px -2px color-mix(in srgb, #000000 40%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
-    --_kumi-ep-card-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 9%, transparent);
+    --_kumi-ep-capsule-shadow:
       0 22px 52px -10px color-mix(in srgb, #000000 72%, transparent),
-      0 6px 18px -4px color-mix(in srgb, #000000 44%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 7%, transparent);
+      0 6px 18px -4px color-mix(in srgb, #000000 46%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 9%, transparent);
   }
 
   [data-theme='dark'] [data-theme='light'] .kumi-ep-overlay,
   .dark [data-theme='light'] .kumi-ep-overlay,
   [data-theme='dark'] .kumi-ep-overlay[data-theme='light'],
   .dark .kumi-ep-overlay[data-theme='light'] {
-    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 8%, transparent);
-    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 13%, transparent);
-    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 6%, transparent);
-    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-fg) 94%, var(--kumi-surface));
+    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 7%, transparent);
+    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 5.5%, transparent);
+    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-fg) 94%, transparent);
     --_kumi-ep-badge-fg: var(--kumi-surface);
     --_kumi-ep-badge-muted: color-mix(in srgb, var(--kumi-surface) 64%, transparent);
     --_kumi-ep-badge-border: color-mix(in srgb, var(--kumi-surface) 14%, transparent);
-    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    --_kumi-ep-badge-shadow:
+      0 8px 20px -6px color-mix(in srgb, #000000 22%, transparent),
+      0 2px 6px -1px color-mix(in srgb, #000000 10%, transparent);
+    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 96%, transparent);
+    --_kumi-ep-capsule-bg: var(--kumi-surface);
+    --_kumi-ep-capsule-border: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 72%,
+      var(--kumi-border)
+    );
+    --_kumi-ep-capsule-pill-bg: color-mix(in srgb, var(--kumi-fg) 6%, transparent);
     --_kumi-ep-hud-shadow:
-      0 14px 36px -8px color-mix(in srgb, #000000 18%, transparent),
-      0 4px 12px -2px color-mix(in srgb, #000000 8%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 70%, transparent);
-    --_kumi-ep-card-shadow:
-      0 18px 44px -10px color-mix(in srgb, #000000 22%, transparent),
-      0 4px 14px -2px color-mix(in srgb, #000000 9%, transparent);
+      0 14px 36px -8px color-mix(in srgb, #000000 16%, transparent),
+      0 4px 12px -2px color-mix(in srgb, #000000 7%, transparent),
+      0 0 0 1px color-mix(in srgb, #000000 3%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 80%, transparent);
+    --_kumi-ep-capsule-shadow:
+      0 18px 44px -10px color-mix(in srgb, #000000 17%, transparent),
+      0 5px 14px -3px color-mix(in srgb, #000000 7%, transparent),
+      0 0 0 1px color-mix(in srgb, #000000 3%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 86%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-ep-overlay,
   [data-theme='light'] .dark .kumi-ep-overlay,
   [data-theme='light'] .kumi-ep-overlay[data-theme='dark'],
   [data-theme='light'] .kumi-ep-overlay.dark {
-    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 12%, transparent);
-    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 18%, transparent);
-    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 9%, transparent);
-    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-bg) 82%, var(--kumi-surface));
+    --_kumi-ep-hover-fill: color-mix(in srgb, var(--kumi-ring) 11%, transparent);
+    --_kumi-ep-hover-pinned-fill: color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    --_kumi-ep-sel-fill: color-mix(in srgb, var(--kumi-ring) 8.5%, transparent);
+    --_kumi-ep-badge-bg: color-mix(in srgb, var(--kumi-surface) 96%, #ffffff 4%);
     --_kumi-ep-badge-fg: var(--kumi-fg);
     --_kumi-ep-badge-muted: var(--kumi-fg-muted);
-    --_kumi-ep-badge-border: color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border-strong));
-    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 88%, transparent);
+    --_kumi-ep-badge-border: color-mix(in srgb, #ffffff 12%, var(--kumi-border));
+    --_kumi-ep-badge-shadow:
+      0 10px 24px -6px color-mix(in srgb, #000000 66%, transparent),
+      0 2px 8px -1px color-mix(in srgb, #000000 40%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
+    --_kumi-ep-hud-bg: color-mix(in srgb, var(--kumi-surface) 96%, #ffffff 4%);
+    --_kumi-ep-capsule-bg: color-mix(in srgb, var(--kumi-surface) 95%, #ffffff 5%);
+    --_kumi-ep-capsule-border: color-mix(in srgb, #ffffff 14%, var(--kumi-border));
+    --_kumi-ep-capsule-pill-bg: color-mix(in srgb, #ffffff 8%, transparent);
     --_kumi-ep-hud-shadow:
       0 18px 44px -8px color-mix(in srgb, #000000 66%, transparent),
       0 4px 14px -2px color-mix(in srgb, #000000 40%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
-    --_kumi-ep-card-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 9%, transparent);
+    --_kumi-ep-capsule-shadow:
       0 22px 52px -10px color-mix(in srgb, #000000 72%, transparent),
-      0 6px 18px -4px color-mix(in srgb, #000000 44%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #ffffff 7%, transparent);
+      0 6px 18px -4px color-mix(in srgb, #000000 46%, transparent),
+      inset 0 1px 0 color-mix(in srgb, #ffffff 9%, transparent);
   }
 
-  /* Hover highlight frame with crisp 4-corner crosshair ticks */
+  /* Precision hover highlight frame with subtle 4-corner crosshair ticks */
   .kumi-ep-hover-box {
     position: fixed;
     pointer-events: none;
     border: 1.5px solid var(--kumi-ring);
-    border-radius: 3px;
+    border-radius: 4px;
     background-color: var(--_kumi-ep-hover-fill);
     background-image:
       linear-gradient(to right, var(--kumi-ring), var(--kumi-ring)),
@@ -225,33 +265,33 @@
       bottom right,
       bottom right;
     background-size:
-      7px 2px,
-      2px 7px,
-      7px 2px,
-      2px 7px,
-      7px 2px,
-      2px 7px,
-      7px 2px,
-      2px 7px;
+      6px 2px,
+      2px 6px,
+      6px 2px,
+      2px 6px,
+      6px 2px,
+      2px 6px,
+      6px 2px,
+      2px 6px;
     background-repeat: no-repeat;
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--kumi-surface) 55%, transparent),
-      inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--kumi-surface) 50%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
     transition:
-      top 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      left 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      width 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      height 55ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      top 50ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      left 50ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      width 50ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      height 50ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .kumi-ep-hover-box[data-pinned='true'] {
     background-color: var(--_kumi-ep-hover-pinned-fill);
     box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--kumi-ring) 20%, transparent),
-      inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
+      0 0 0 3px color-mix(in srgb, var(--kumi-ring) 18%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 24%, transparent);
   }
 
-  /* High-contrast floating tag/dimensions badge */
+  /* Crisp floating tag/dimensions pill */
   .kumi-ep-hover-badge {
     position: fixed;
     pointer-events: none;
@@ -259,11 +299,13 @@
     align-items: center;
     gap: 5px;
     max-width: min(340px, calc(100vw - 16px));
-    height: 24px;
+    height: 23px;
     padding-inline: 8px;
     border: 1px solid var(--_kumi-ep-badge-border);
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 7px;
     background-color: var(--_kumi-ep-badge-bg);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
     color: var(--_kumi-ep-badge-fg);
     font-family: var(--kumi-font-mono);
     font-size: 11px;
@@ -271,23 +313,23 @@
     line-height: 1;
     white-space: nowrap;
     overflow: hidden;
-    box-shadow: var(--kumi-shadow-md);
+    box-shadow: var(--_kumi-ep-badge-shadow);
     transition:
-      top 55ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      left 55ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      top 50ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      left 50ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .kumi-ep-badge-tag {
     overflow: hidden;
     text-overflow: ellipsis;
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
 
   .kumi-ep-badge-hint {
-    padding: 1px 5px;
-    border-radius: 3px;
-    background-color: color-mix(in srgb, var(--kumi-ring) 28%, transparent);
+    padding: 1.5px 5px;
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--kumi-ring) 26%, transparent);
     color: var(--_kumi-ep-badge-fg);
     font-family: var(--kumi-font-sans);
     font-size: 10px;
@@ -303,14 +345,14 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Persistent numbered selection boxes */
+  /* Persistent numbered selection boxes & frosted pill badges */
   .kumi-ep-selection-box {
     position: fixed;
     pointer-events: none;
-    border: 1.5px solid var(--kumi-ring);
-    border-radius: 3px;
+    border: 1.5px solid color-mix(in srgb, var(--kumi-ring) 86%, transparent);
+    border-radius: 4px;
     background-color: var(--_kumi-ep-sel-fill);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-surface) 50%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--kumi-surface) 45%, transparent);
   }
 
   .kumi-ep-selection-badge {
@@ -321,10 +363,12 @@
     gap: 5px;
     max-width: min(260px, calc(100vw - 16px));
     height: 22px;
-    padding-inline: 4px 4px;
-    border: 1px solid color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
+    padding-inline: 3.5px 4px;
+    border: 1px solid var(--_kumi-ep-capsule-border);
     border-radius: 999px;
-    background-color: var(--kumi-surface);
+    background-color: var(--_kumi-ep-hud-bg);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-mono);
     font-size: 10.5px;
@@ -341,8 +385,8 @@
     height: 15px;
     padding-inline: 4px;
     border-radius: 999px;
-    background-color: var(--kumi-ring);
-    color: var(--kumi-accent-fg);
+    background-color: var(--kumi-fg);
+    color: var(--kumi-bg);
     font-family: var(--kumi-font-sans);
     font-size: 10px;
     font-weight: 700;
@@ -391,21 +435,37 @@
     outline-offset: 1px;
   }
 
-  /* Inline annotation popover card */
+  /* Codex-style Floating Command Capsule (and bare positioning shell when custom renderPopover is supplied) */
   .kumi-ep-note-popover {
     position: fixed;
     z-index: calc(var(--kumi-z-tooltip, 70) + 20);
     pointer-events: auto;
-    width: min(304px, calc(100vw - 24px));
-    padding: 10px;
-    border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-lg);
-    background-color: var(--kumi-surface);
+  }
+
+  .kumi-ep-note-popover:not([data-custom='true']) {
+    width: min(344px, calc(100vw - 24px));
+    padding: 8px 8px 8px 13px;
+    border: 1px solid var(--_kumi-ep-capsule-border);
+    border-radius: 16px;
+    background-color: var(--_kumi-ep-capsule-bg);
+    backdrop-filter: blur(14px) saturate(165%);
+    -webkit-backdrop-filter: blur(14px) saturate(165%);
     color: var(--kumi-fg);
-    box-shadow: var(--_kumi-ep-card-shadow);
+    box-shadow: var(--_kumi-ep-capsule-shadow);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 5px;
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+    animation: kumi-ep-capsule-in 130ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+
+  .kumi-ep-note-popover:not([data-custom='true']):focus-within {
+    border-color: color-mix(in srgb, var(--kumi-ring) 52%, var(--_kumi-ep-capsule-border));
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--kumi-ring) 13%, transparent),
+      var(--_kumi-ep-capsule-shadow);
   }
 
   .kumi-ep-note-header {
@@ -413,16 +473,23 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    padding-inline-end: 1px;
   }
 
   .kumi-ep-note-tag {
-    padding: 2px 6px;
-    border-radius: var(--kumi-radius-sm);
-    background-color: color-mix(in srgb, var(--kumi-ring) 13%, var(--kumi-surface-subtle));
-    color: var(--kumi-fg);
+    display: inline-flex;
+    align-items: center;
+    max-width: 220px;
+    height: 20px;
+    padding-inline: 6px;
+    border-radius: 6px;
+    background-color: var(--_kumi-ep-capsule-pill-bg);
+    color: color-mix(in srgb, var(--kumi-fg) 84%, var(--kumi-fg-muted));
     font-family: var(--kumi-font-mono);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.015em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -430,8 +497,9 @@
 
   .kumi-ep-note-dims {
     color: var(--kumi-fg-muted);
+    opacity: 0.72;
     font-family: var(--kumi-font-mono);
-    font-size: 10.5px;
+    font-size: 10px;
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
   }
@@ -445,10 +513,11 @@
     height: 22px;
     padding: 0;
     border: 0;
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 999px;
     background-color: transparent;
     color: var(--kumi-fg-muted);
     cursor: pointer;
+    flex-shrink: 0;
     transition:
       background-color 110ms ease,
       color 110ms ease;
@@ -459,92 +528,87 @@
     color: var(--kumi-fg);
   }
 
-  .kumi-ep-note-form {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0;
+  .kumi-ep-note-close:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 1px;
   }
 
-  .kumi-ep-note-input {
-    width: 100%;
-    height: 32px;
+  .kumi-ep-note-form {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
     margin: 0;
-    padding-block: 0;
-    padding-inline: 10px;
-    border: 1px solid var(--kumi-border-strong);
-    border-radius: var(--kumi-radius-md);
-    background-color: var(--kumi-bg);
+    min-height: 28px;
+  }
+
+  /* 100% borderless seamless command input inside the capsule */
+  .kumi-ep-note-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.4;
+    letter-spacing: -0.006em;
+    box-shadow: none;
     outline: none;
-    transition:
-      border-color 110ms ease,
-      box-shadow 110ms ease;
   }
 
   .kumi-ep-note-input::placeholder {
     color: var(--kumi-fg-muted);
+    opacity: 0.72;
   }
 
-  .kumi-ep-note-input:focus {
-    border-color: var(--kumi-ring);
-    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 18%, transparent);
-  }
-
-  .kumi-ep-note-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .kumi-ep-note-btn-secondary,
-  .kumi-ep-note-btn-primary {
+  /* Crisp 28×28 circular solid Submit arrow button (Codex style) */
+  .kumi-ep-note-submit {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    height: 26px;
-    padding-inline: 10px;
-    border-radius: var(--kumi-radius-sm);
-    font-family: var(--kumi-font-sans);
-    font-size: 12px;
-    font-weight: 500;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background-color: var(--kumi-fg);
+    color: var(--kumi-bg);
     cursor: pointer;
     transition:
-      background-color 110ms ease,
-      border-color 110ms ease,
-      opacity 110ms ease;
+      background-color 120ms ease,
+      color 120ms ease,
+      opacity 120ms ease,
+      transform 100ms ease;
   }
 
-  .kumi-ep-note-btn-secondary {
-    border: 1px solid var(--kumi-border);
-    background-color: var(--kumi-surface);
+  .kumi-ep-note-submit:hover {
+    opacity: 0.88;
+  }
+
+  .kumi-ep-note-submit:active {
+    transform: scale(0.94);
+  }
+
+  .kumi-ep-note-submit[data-empty='true'] {
+    background-color: color-mix(in srgb, var(--kumi-fg) 14%, transparent);
     color: var(--kumi-fg-muted);
   }
 
-  .kumi-ep-note-btn-secondary:hover {
-    border-color: var(--kumi-border-strong);
-    background-color: var(--kumi-surface-hover);
-    color: var(--kumi-fg);
+  .kumi-ep-note-submit[data-empty='true']:hover {
+    background-color: var(--kumi-fg);
+    color: var(--kumi-bg);
+    opacity: 0.92;
   }
 
-  .kumi-ep-note-btn-primary {
-    border: 1px solid transparent;
-    background-color: var(--kumi-accent);
-    color: var(--kumi-accent-fg);
-  }
-
-  .kumi-ep-note-btn-primary:hover {
-    opacity: 0.9;
-  }
-
-  .kumi-ep-note-btn-secondary:focus-visible,
-  .kumi-ep-note-btn-primary:focus-visible {
-    outline: 1.5px solid var(--kumi-ring);
+  .kumi-ep-note-submit:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
     outline-offset: 2px;
   }
 
@@ -560,12 +624,12 @@
     align-items: center;
     gap: 8px;
     max-width: calc(100vw - 24px);
-    padding: 6px 10px 6px 12px;
-    border: 1px solid var(--kumi-border-strong);
+    padding: 5px 7px 5px 12px;
+    border: 1px solid var(--_kumi-ep-capsule-border);
     border-radius: 999px;
     background-color: var(--_kumi-ep-hud-bg);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(16px) saturate(170%);
+    -webkit-backdrop-filter: blur(16px) saturate(170%);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     font-size: 12px;
@@ -575,8 +639,8 @@
   }
 
   .kumi-ep-toolbar-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 999px;
     background-color: var(--kumi-ring);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
@@ -585,7 +649,8 @@
   }
 
   .kumi-ep-toolbar-status {
-    font-weight: 600;
+    font-weight: 500;
+    letter-spacing: -0.008em;
     color: var(--kumi-fg);
     max-width: 180px;
     overflow: hidden;
@@ -594,12 +659,12 @@
 
   .kumi-ep-toolbar-sep {
     color: var(--kumi-fg-muted);
-    opacity: 0.5;
+    opacity: 0.42;
   }
 
   .kumi-ep-toolbar-hint {
     color: var(--kumi-fg-muted);
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   .kumi-ep-toolbar-count {
@@ -608,7 +673,7 @@
     height: 20px;
     padding-inline: 8px;
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--kumi-ring) 14%, var(--kumi-surface-subtle));
+    background-color: var(--_kumi-ep-capsule-pill-bg);
     color: var(--kumi-fg);
     font-size: 11px;
     font-weight: 600;
@@ -636,26 +701,25 @@
 
   .kumi-ep-toolbar-btn {
     padding-inline: 8px;
-    border: 1px solid var(--kumi-border);
+    border: 0;
     background-color: transparent;
     color: var(--kumi-fg-muted);
   }
 
   .kumi-ep-toolbar-btn:hover {
-    border-color: var(--kumi-border-strong);
     background-color: var(--kumi-surface-hover);
     color: var(--kumi-fg);
   }
 
   .kumi-ep-toolbar-btn-primary {
     padding-inline: 10px;
-    border: 1px solid transparent;
-    background-color: var(--kumi-accent);
-    color: var(--kumi-accent-fg);
+    border: 0;
+    background-color: var(--kumi-fg);
+    color: var(--kumi-bg);
   }
 
   .kumi-ep-toolbar-btn-primary:hover {
-    opacity: 0.9;
+    opacity: 0.88;
   }
 
   .kumi-ep-toolbar-close {
@@ -688,20 +752,31 @@
     }
   }
 
+  @keyframes kumi-ep-capsule-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .kumi-ep-trigger,
     .kumi-ep-trigger-icon,
     .kumi-ep-hover-box,
     .kumi-ep-hover-badge,
     .kumi-ep-selection-remove,
+    .kumi-ep-note-popover:not([data-custom='true']),
     .kumi-ep-note-close,
-    .kumi-ep-note-input,
-    .kumi-ep-note-btn-secondary,
-    .kumi-ep-note-btn-primary,
+    .kumi-ep-note-submit,
     .kumi-ep-toolbar-btn,
     .kumi-ep-toolbar-btn-primary,
     .kumi-ep-toolbar-close {
       transition: none;
+      animation: none;
     }
 
     .kumi-ep-toolbar-dot {
@@ -718,7 +793,8 @@
 
     .kumi-ep-hover-badge,
     .kumi-ep-selection-badge,
-    .kumi-ep-note-popover,
+    .kumi-ep-note-popover:not([data-custom='true']),
+    .kumi-ep-note-submit,
     .kumi-ep-toolbar,
     .kumi-ep-trigger {
       border: 1px solid CanvasText;

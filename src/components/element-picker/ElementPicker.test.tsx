@@ -8,10 +8,11 @@ import {
   buildDomPath,
   extractElementSnapshot,
   findPickableTarget,
+  getElementBoundingBox,
   walkDomHierarchy
 } from './domUtils.js'
 import { ElementPicker } from './ElementPicker.js'
-import type { ElementPickItem } from './types.js'
+import type { ElementPickerPoint, ElementPickItem } from './types.js'
 
 afterEach(() => {
   cleanup()
@@ -712,5 +713,334 @@ describe('ElementPicker component', () => {
     fireEvent.scroll(window)
     const updatedBox = document.querySelector('[data-slot="hover-box"]')
     expect(updatedBox instanceof HTMLElement && updatedBox.style.top).toBe('90px')
+  })
+
+  it('renders the Codex-style command capsule without a bottom Cancel/Add bar, toggles submit empty state, and commits on Enter', () => {
+    const onPick = vi.fn()
+
+    render(
+      <div>
+        <ElementPicker defaultActive annotatable onPick={onPick} />
+        <button id="deploy-btn" className="primary">
+          Deploy
+        </button>
+      </div>
+    )
+
+    const deployBtn = document.getElementById('deploy-btn')
+    expect(deployBtn).not.toBeNull()
+    if (!deployBtn) return
+    mockRect(deployBtn, { top: 80, left: 40, width: 128, height: 36 })
+
+    fireEvent.click(deployBtn)
+
+    const popover = screen.getByRole('dialog', { name: 'Element annotation' })
+    expect(popover.textContent).toContain('<button#deploy-btn>')
+    expect(popover.textContent).toContain('128×36')
+    // No bottom Cancel/Add action bar — only compact close button + circular arrow submit button
+    expect(popover.querySelector('.kumi-ep-note-actions')).toBeNull()
+
+    const submitBtn = screen.getByRole('button', { name: 'Add' })
+    expect(submitBtn.getAttribute('data-empty')).toBe('true')
+
+    const input = screen.getByLabelText('Instruction for selected element')
+    fireEvent.change(input, { target: { value: 'Tighten horizontal padding' } })
+    expect(submitBtn.getAttribute('data-empty')).toBe('false')
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onPick).toHaveBeenCalledTimes(1)
+    const picked = onPick.mock.calls[0]?.[0] as ElementPickItem | undefined
+    expect(picked?.note).toBe('Tighten horizontal padding')
+  })
+
+  it('renders custom renderPopover inside the positioned popover slot and retains Escape dismissal, click-outside, setNote, submit(override), and cancel', () => {
+    const onPick = vi.fn()
+
+    render(
+      <div>
+        <ElementPicker
+          mode="multiple"
+          defaultActive
+          onPick={onPick}
+          renderPopover={({ item, note, setNote, submit, cancel }) => (
+            <div data-testid="custom-popover-card">
+              <span data-testid="custom-popover-tag">{item.tagName}</span>
+              <input
+                aria-label="Custom note field"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <button type="button" onClick={() => submit()}>
+                Commit Note
+              </button>
+              <button type="button" onClick={() => submit('Quick preset note')}>
+                Quick Preset
+              </button>
+              <button type="button" onClick={cancel}>
+                Dismiss Custom
+              </button>
+            </div>
+          )}
+        />
+        <button id="slot-target">Slot Target</button>
+        <div id="outside-zone">Outside Zone</div>
+      </div>
+    )
+
+    const target = document.getElementById('slot-target')
+    const outside = document.getElementById('outside-zone')
+    expect(target && outside).toBeTruthy()
+    if (!target || !outside) return
+    mockRect(target, { top: 90, left: 60, width: 120, height: 32 })
+
+    // 1. Opens custom popover (not built-in note-input)
+    fireEvent.click(target)
+    const popoverSlot = document.querySelector('[data-slot="note-popover"]')
+    expect(popoverSlot?.getAttribute('data-custom')).toBe('true')
+    expect(document.querySelector('[data-slot="note-input"]')).toBeNull()
+    expect(screen.getByTestId('custom-popover-tag').textContent).toBe('button')
+
+    // 2. Escape still dismisses custom popover while staying active
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('custom-popover-card')).toBeNull()
+    expect(screen.getByRole('toolbar')).toBeTruthy()
+
+    // 3. Click outside dismisses custom popover safely
+    fireEvent.click(target)
+    expect(screen.getByTestId('custom-popover-card')).toBeTruthy()
+    fireEvent.click(outside)
+    expect(screen.queryByTestId('custom-popover-card')).toBeNull()
+
+    // 4. Custom cancel() closes popover
+    fireEvent.click(target)
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Custom' }))
+    expect(screen.queryByTestId('custom-popover-card')).toBeNull()
+
+    // 5. Custom setNote() + submit() commits note
+    fireEvent.click(target)
+    fireEvent.change(screen.getByLabelText('Custom note field'), {
+      target: { value: 'From custom popover' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Commit Note' }))
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect((onPick.mock.calls[0]?.[0] as ElementPickItem | undefined)?.note).toBe(
+      'From custom popover'
+    )
+
+    // 6. submit(noteOverride) overrides note directly
+    fireEvent.click(target)
+    fireEvent.click(screen.getByRole('button', { name: 'Quick Preset' }))
+    expect(onPick).toHaveBeenCalledTimes(2)
+    expect((onPick.mock.calls[1]?.[0] as ElementPickItem | undefined)?.note).toBe(
+      'Quick preset note'
+    )
+  })
+
+  it('pierces open Shadow DOM via pierceShadowDom (default true) and respects pierceShadowDom={false}', () => {
+    const stageRef = createRef<HTMLDivElement>()
+    const onPick = vi.fn()
+
+    render(
+      <div ref={stageRef} id="shadow-stage">
+        <div id="docx-host" />
+        <ElementPicker defaultActive containerRef={stageRef} onPick={onPick} />
+      </div>
+    )
+
+    const stage = stageRef.current
+    const host = document.getElementById('docx-host')
+    expect(stage && host).toBeTruthy()
+    if (!stage || !host) return
+
+    const shadow = host.attachShadow({ mode: 'open' })
+    const innerParagraph = document.createElement('p')
+    innerParagraph.id = 'clause-4'
+    innerParagraph.className = 'docx-clause'
+    innerParagraph.textContent = 'Indemnification clause'
+    shadow.appendChild(innerParagraph)
+    mockRect(innerParagraph, { top: 140, left: 90, width: 320, height: 28 })
+
+    // Unit-level findPickableTarget with mocked elementsFromPoint on document & shadowRoot
+    Object.defineProperty(shadow, 'elementsFromPoint', {
+      configurable: true,
+      value: vi.fn(() => [innerParagraph, host])
+    })
+    const mockDoc = {
+      elementsFromPoint: vi.fn(() => [host, stage])
+    }
+    // Why: Synthetic Document stub provides elementsFromPoint to verify ShadowRoot piercing in jsdom.
+    const docStub = mockDoc as unknown as Document
+
+    expect(findPickableTarget(120, 150, { doc: docStub, root: stage })).toBe(innerParagraph)
+    expect(
+      findPickableTarget(120, 150, { doc: docStub, root: stage, pierceShadowDom: false })
+    ).toBe(host)
+    expect(buildCssSelector(innerParagraph)).toBe('#docx-host >>> #clause-4')
+
+    // Component-level click on inner Shadow DOM node inside containerRef
+    fireEvent.pointerMove(innerParagraph, { clientX: 120, clientY: 150 })
+    expect(document.querySelector('[data-slot="hover-badge"]')?.textContent).toContain('p#clause-4')
+
+    fireEvent.click(innerParagraph, { clientX: 120, clientY: 150 })
+    expect(onPick).toHaveBeenCalledTimes(1)
+    const picked = onPick.mock.calls[0]?.[0] as ElementPickItem | undefined
+    expect(picked?.element).toBe(innerParagraph)
+    expect(picked?.selector).toBe('#docx-host >>> #clause-4')
+    expect(picked?.textPreview).toBe('Indemnification clause')
+  })
+
+  it('pierces same-origin iframes with viewport coordinate translation and ignores cross-origin SecurityError gracefully', () => {
+    render(
+      <div id="iframe-stage">
+        <iframe id="same-origin-frame" title="Same origin preview" />
+        <iframe id="cross-origin-frame" title="Cross origin preview" />
+      </div>
+    )
+
+    const stage = document.getElementById('iframe-stage')
+    const sameFrame = document.getElementById('same-origin-frame')
+    const crossFrame = document.getElementById('cross-origin-frame')
+    expect(stage && sameFrame && crossFrame).toBeTruthy()
+    if (!stage || !sameFrame || !crossFrame) return
+
+    mockRect(sameFrame, { top: 200, left: 100, width: 500, height: 300 })
+
+    // Build same-origin iframe document and inner element
+    const frameDoc = document.implementation.createHTMLDocument('Embedded Preview')
+    const innerHeading = frameDoc.createElement('h2')
+    innerHeading.id = 'frame-heading'
+    innerHeading.textContent = 'Embedded Heading'
+    frameDoc.body.appendChild(innerHeading)
+    mockRect(innerHeading, { top: 40, left: 25, width: 180, height: 24 })
+
+    const frameElementsFromPoint = vi.fn(() => [innerHeading, frameDoc.body])
+    Object.defineProperty(frameDoc, 'elementsFromPoint', {
+      configurable: true,
+      value: frameElementsFromPoint
+    })
+    Object.defineProperty(sameFrame, 'contentDocument', {
+      configurable: true,
+      get: () => frameDoc
+    })
+
+    // Cross-origin iframe throws SecurityError when reading contentDocument
+    Object.defineProperty(crossFrame, 'contentDocument', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('Blocked a frame with origin', 'SecurityError')
+      }
+    })
+
+    const mockDoc = {
+      elementsFromPoint: vi.fn((x: number) => (x < 400 ? [sameFrame, stage] : [crossFrame, stage]))
+    }
+    // Why: Synthetic Document stub provides elementsFromPoint to test same-origin & cross-origin iframe piercing in jsdom.
+    const docStub = mockDoc as unknown as Document
+
+    // Same-origin iframe descends with translated local coordinates (x - 100, y - 200)
+    const found = findPickableTarget(145, 250, { doc: docStub, root: stage })
+    expect(found).toBe(innerHeading)
+    expect(frameElementsFromPoint).toHaveBeenCalledWith(45, 50)
+
+    // Bounding box translates iframe viewport offset pixel-perfectly
+    expect(getElementBoundingBox(innerHeading)).toEqual({
+      top: 240,
+      left: 125,
+      width: 180,
+      height: 24
+    })
+    expect(buildCssSelector(innerHeading)).toBe('#same-origin-frame >>> #frame-heading')
+
+    // Cross-origin iframe catches SecurityError cleanly and falls back to the iframe element itself
+    expect(findPickableTarget(450, 250, { doc: docStub, root: stage })).toBe(crossFrame)
+  })
+
+  it('supports custom hitTest for virtual non-DOM file regions with hover highlight, annotation, and DOM fallback', () => {
+    const onPick = vi.fn()
+    const pdfChartBlock: ElementPickItem = {
+      id: 'pdf-p1-chart',
+      selector: 'pdf://q4-brief.pdf#page=1&block=latency-chart',
+      domPath: ['q4-brief.pdf', 'page-1', 'pdf-figure'],
+      tagName: 'pdf-figure',
+      classList: ['chart'],
+      textPreview: 'Figure 1 — P95 cold-start latency',
+      componentHint: 'Page 1 · Latency Chart',
+      rect: { top: 160, left: 80, width: 360, height: 132 },
+      computedStyles: {
+        display: 'block',
+        position: 'relative',
+        color: '',
+        backgroundColor: '',
+        fontSize: '',
+        fontFamily: '',
+        padding: '',
+        borderRadius: ''
+      }
+    }
+
+    const hitTest = vi.fn((pt: ElementPickerPoint): ElementPickItem | null => {
+      if (pt.x >= 80 && pt.x <= 440 && pt.y >= 160 && pt.y <= 292) {
+        return pdfChartBlock
+      }
+      return null
+    })
+
+    render(
+      <div>
+        <ElementPicker
+          mode="multiple"
+          defaultActive
+          annotatable
+          hitTest={hitTest}
+          onPick={onPick}
+        />
+        <div id="pdf-canvas-surface">Simulated PDF canvas</div>
+        <button id="dom-fallback-btn">DOM Fallback Button</button>
+      </div>
+    )
+
+    const canvasSurface = document.getElementById('pdf-canvas-surface')
+    const fallbackBtn = document.getElementById('dom-fallback-btn')
+    expect(canvasSurface && fallbackBtn).toBeTruthy()
+    if (!canvasSurface || !fallbackBtn) return
+    mockRect(fallbackBtn, { top: 420, left: 40, width: 160, height: 34 })
+
+    // 1. Hover over virtual PDF block coordinates -> highlights virtual rect & badge
+    fireEvent.pointerMove(canvasSurface, { clientX: 200, clientY: 220 })
+    const hoverBox = document.querySelector('[data-slot="hover-box"]')
+    const hoverBadge = document.querySelector('[data-slot="hover-badge"]')
+    expect(hoverBox instanceof HTMLElement && hoverBox.style.top).toBe('160px')
+    expect(hoverBox instanceof HTMLElement && hoverBox.style.width).toBe('360px')
+    expect(hoverBadge?.textContent).toContain('pdf-figure.chart')
+    expect(hoverBadge?.textContent).toContain('Page 1 · Latency Chart')
+    expect(hoverBadge?.textContent).toContain('360×132')
+
+    // 2. Click virtual block -> opens Codex command capsule -> annotate and commit via Enter
+    fireEvent.click(canvasSurface, { clientX: 200, clientY: 220 })
+    const dialog = screen.getByRole('dialog', { name: 'Element annotation' })
+    expect(dialog.textContent).toContain('<pdf-figure.chart>')
+
+    const input = screen.getByLabelText('Instruction for selected element')
+    fireEvent.change(input, { target: { value: 'Highlight Q4 latency drop' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+    const pickedPdf = onPick.mock.calls[0]?.[0] as ElementPickItem | undefined
+    expect(pickedPdf?.id).toBe('pdf-p1-chart')
+    expect(pickedPdf?.selector).toBe('pdf://q4-brief.pdf#page=1&block=latency-chart')
+    expect(pickedPdf?.note).toBe('Highlight Q4 latency drop')
+    expect(document.querySelectorAll('[data-slot="selection-badge"]')).toHaveLength(1)
+
+    // 3. Pointer outside virtual hit regions (hitTest returns null) falls back cleanly to DOM picking
+    fireEvent.pointerMove(fallbackBtn, { clientX: 60, clientY: 430 })
+    expect(document.querySelector('[data-slot="hover-badge"]')?.textContent).toContain(
+      'button#dom-fallback-btn'
+    )
+    fireEvent.click(fallbackBtn, { clientX: 60, clientY: 430 })
+    fireEvent.keyDown(screen.getByLabelText('Instruction for selected element'), { key: 'Enter' })
+    expect(onPick).toHaveBeenCalledTimes(2)
+    expect((onPick.mock.calls[1]?.[0] as ElementPickItem | undefined)?.idAttr).toBe(
+      'dom-fallback-btn'
+    )
   })
 })

@@ -1,6 +1,6 @@
 'use client'
-// Studio-grade DOM / UI Element Picker & visual context extractor with hover overlay, keyboard DOM traversal, click interception, and inline annotations (L2 shell domain).
-import { Check, Crosshair, MessageSquare, Trash2, X } from 'lucide-react'
+// Studio-grade DOM, Shadow DOM, iframe & virtual file-region Element Picker with hover overlay, keyboard traversal, click interception, Codex floating command capsule, and custom popover slot (L2 shell domain).
+import { ArrowUp, Check, Crosshair, MessageSquare, Trash2, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -20,7 +20,9 @@ import {
   formatElementLabel,
   getElementBoundingBox,
   getElementFromEventTarget,
+  getIframeContentDocument,
   isEditableEventTarget,
+  isElementWithinRoot,
   isHardIgnoredElement,
   matchesShortcut,
   resolvePickableElement,
@@ -36,25 +38,27 @@ import {
 } from './types.js'
 
 const EMPTY_SELECTIONS: readonly ElementPickItem[] = []
-const HOVER_BADGE_HEIGHT = 24
+const HOVER_BADGE_HEIGHT = 23
 const HOVER_BADGE_GAP = 6
 const HOVER_BADGE_EST_WIDTH = 220
 const SELECTION_BADGE_HEIGHT = 22
 const SELECTION_BADGE_EST_WIDTH = 180
-const NOTE_POPOVER_WIDTH = 304
-const NOTE_POPOVER_EST_HEIGHT = 136
+const NOTE_POPOVER_WIDTH = 344
+const NOTE_POPOVER_EST_HEIGHT = 86
 const NOTE_POPOVER_GAP = 10
 const VIEWPORT_EDGE_PAD = 8
 
 interface HoverTargetState {
-  readonly element: Element
+  readonly element?: Element
+  readonly virtualItem?: ElementPickItem
   readonly label: string
   readonly componentHint?: string
   readonly rect: ElementBoundingBox
 }
 
 interface NoteDraftState {
-  readonly element: Element
+  readonly element?: Element
+  readonly virtualItem?: ElementPickItem
   readonly snapshot: ElementPickItem
   readonly rect: ElementBoundingBox
 }
@@ -62,7 +66,7 @@ interface NoteDraftState {
 interface PendingPointerSample {
   readonly x: number
   readonly y: number
-  readonly target: EventTarget | null
+  readonly target: Element | null
 }
 
 type BadgePlacement = 'top' | 'bottom' | 'inside'
@@ -83,14 +87,17 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     defaultSelected = EMPTY_SELECTIONS,
     onSelectedChange,
     onPick,
-    annotatable = false,
+    annotatable,
     containerRef,
     filter,
     ignoreSelector,
+    pierceShadowDom = true,
+    hitTest,
     shortcut,
     showToolbar = true,
     showSelections,
     renderTrigger,
+    renderPopover,
     labels: customLabels,
     unstyled = false,
     classNames,
@@ -99,6 +106,8 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     ref,
     ...rest
   } = props
+
+  const isAnnotatable = annotatable ?? renderPopover !== undefined
 
   const rawId = useId()
   const noteInputId = sanitizeDomId('kumi-ep-note', rawId)
@@ -144,6 +153,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
   const [layoutTick, setLayoutTick] = useState(0)
 
   const noteInputRef = useRef<HTMLInputElement | null>(null)
+  const noteTextRef = useRef('')
   const hoverStateRef = useRef<HoverTargetState | null>(null)
   const noteDraftRef = useRef<NoteDraftState | null>(null)
   const selectedItemsRef = useRef<readonly ElementPickItem[]>(selectedItems)
@@ -157,8 +167,10 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     onPick,
     filter,
     ignoreSelector,
+    pierceShadowDom,
+    hitTest,
     mode,
-    annotatable,
+    isAnnotatable,
     setActive,
     updateSelected
   })
@@ -180,28 +192,55 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       onPick,
       filter,
       ignoreSelector,
+      pierceShadowDom,
+      hitTest,
       mode,
-      annotatable,
+      isAnnotatable,
       setActive,
       updateSelected
     }
-  }, [onPick, filter, ignoreSelector, mode, annotatable, setActive, updateSelected])
+  }, [
+    onPick,
+    filter,
+    ignoreSelector,
+    pierceShadowDom,
+    hitTest,
+    mode,
+    isAnnotatable,
+    setActive,
+    updateSelected
+  ])
 
   const getRootElement = useCallback((): Element | null => {
     return containerRef?.current ?? null
   }, [containerRef])
 
+  const handleNoteTextChange = useCallback((next: string) => {
+    noteTextRef.current = next
+    setNoteText(next)
+  }, [])
+
   const toggle = useCallback(() => {
     setActive(!isActive)
   }, [isActive, setActive])
 
+  const cancelPendingPointerRaf = useCallback(() => {
+    if (pointerRafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(pointerRafRef.current)
+      pointerRafRef.current = null
+    }
+    pendingPointerRef.current = null
+  }, [])
+
   const clearHoverAndDraft = useCallback(() => {
+    cancelPendingPointerRaf()
     setHoverState(null)
     setNoteDraft(null)
+    noteTextRef.current = ''
     setNoteText('')
     childStackRef.current = []
     keyboardNavActiveRef.current = false
-  }, [])
+  }, [cancelPendingPointerRaf])
 
   // Reset ephemeral hover and draft state whenever picking mode turns off.
   useEffect(() => {
@@ -210,29 +249,32 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     }
   }, [isActive, clearHoverAndDraft])
 
-  // Focus inline annotation input as soon as the note popover opens.
+  // Focus inline annotation input as soon as the built-in command capsule opens.
   useIsomorphicLayoutEffect(() => {
     if (noteDraft !== null) {
       noteInputRef.current?.focus()
     }
   }, [noteDraft])
 
-  const commitPickedElement = useCallback(
-    (el: Element, note?: string) => {
+  const commitSnapshot = useCallback(
+    (snapshot: ElementPickItem, matchElement: Element | undefined, hadNoteStep: boolean) => {
       const {
         mode: currentMode,
         onPick: handlePick,
         setActive: changeActive,
         updateSelected: changeSelected
       } = callbacksRef.current
-      const rootEl = getRootElement()
       const currentSelected = selectedItemsRef.current
-      const snapshot = extractElementSnapshot(el, { root: rootEl, note })
 
       if (currentMode === 'multiple') {
-        const existingIndex = findMatchingSelectionIndex(currentSelected, el, snapshot.selector)
-        if (existingIndex >= 0 && note === undefined) {
-          // Clicking an already-picked element in non-annotatable multi mode toggles it off cleanly.
+        const existingIndex = findMatchingSelectionIndex(
+          currentSelected,
+          matchElement,
+          snapshot.id,
+          snapshot.selector
+        )
+        if (existingIndex >= 0 && !hadNoteStep) {
+          // Clicking an already-picked item in non-annotatable multi mode toggles it off cleanly.
           const next = currentSelected.filter((_, index) => index !== existingIndex)
           changeSelected(next)
           return
@@ -253,13 +295,30 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       changeSelected([snapshot])
       changeActive(false)
     },
-    [getRootElement]
+    []
+  )
+
+  const commitPickedElement = useCallback(
+    (el: Element, note?: string) => {
+      const rootEl = getRootElement()
+      const snapshot = extractElementSnapshot(el, { root: rootEl, note })
+      commitSnapshot(snapshot, el, note !== undefined)
+    },
+    [commitSnapshot, getRootElement]
+  )
+
+  const commitPickedVirtualItem = useCallback(
+    (item: ElementPickItem, note?: string) => {
+      const snapshot = applyOptionalNote(item, note)
+      commitSnapshot(snapshot, item.element, note !== undefined)
+    },
+    [commitSnapshot]
   )
 
   const beginPickTarget = useCallback(
     (el: Element) => {
-      const { annotatable: isAnnotatable } = callbacksRef.current
-      if (!isAnnotatable) {
+      cancelPendingPointerRaf()
+      if (!callbacksRef.current.isAnnotatable) {
         commitPickedElement(el)
         return
       }
@@ -273,26 +332,60 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
         snapshot,
         rect: snapshot.rect
       })
-      setNoteText(existing?.note ?? '')
+      handleNoteTextChange(existing?.note ?? '')
     },
-    [commitPickedElement, getRootElement]
+    [cancelPendingPointerRaf, commitPickedElement, getRootElement, handleNoteTextChange]
+  )
+
+  const beginPickVirtualItem = useCallback(
+    (item: ElementPickItem) => {
+      cancelPendingPointerRaf()
+      if (!callbacksRef.current.isAnnotatable) {
+        commitPickedVirtualItem(item)
+        return
+      }
+      const existing = selectedItemsRef.current.find(
+        (entry) =>
+          entry.id === item.id ||
+          (item.selector.length > 0 && entry.selector === item.selector) ||
+          (item.element !== undefined && entry.element === item.element)
+      )
+      setNoteDraft({
+        ...(item.element !== undefined ? { element: item.element } : {}),
+        virtualItem: item,
+        snapshot: item,
+        rect: item.rect
+      })
+      handleNoteTextChange(existing?.note ?? item.note ?? '')
+    },
+    [cancelPendingPointerRaf, commitPickedVirtualItem, handleNoteTextChange]
   )
 
   const handleNoteCancel = useCallback(() => {
+    cancelPendingPointerRaf()
     setNoteDraft(null)
-    setNoteText('')
-  }, [])
+    handleNoteTextChange('')
+  }, [cancelPendingPointerRaf, handleNoteTextChange])
 
-  const submitNoteDraft = useCallback(() => {
-    const draft = noteDraftRef.current
-    if (draft === null) {
-      return
-    }
-    const trimmed = noteText.trim()
-    setNoteDraft(null)
-    setNoteText('')
-    commitPickedElement(draft.element, trimmed)
-  }, [commitPickedElement, noteText])
+  const submitNoteDraft = useCallback(
+    (noteOverride?: string) => {
+      const draft = noteDraftRef.current
+      if (draft === null) {
+        return
+      }
+      const rawNote = noteOverride !== undefined ? noteOverride : noteTextRef.current
+      const trimmed = rawNote.trim()
+      cancelPendingPointerRaf()
+      setNoteDraft(null)
+      handleNoteTextChange('')
+      if (draft.virtualItem !== undefined) {
+        commitPickedVirtualItem(draft.virtualItem, trimmed)
+      } else if (draft.element !== undefined) {
+        commitPickedElement(draft.element, trimmed)
+      }
+    },
+    [cancelPendingPointerRaf, commitPickedElement, commitPickedVirtualItem, handleNoteTextChange]
+  )
 
   const handleNoteSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -364,7 +457,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     }
   }, [isActive, noteDraft, containerRef])
 
-  // Active picking interaction listeners: rAF-throttled pointermove, capture click interception, and keyboard UX.
+  // Active picking interaction listeners: rAF-throttled pointermove, capture click interception, Shadow DOM/iframe bridging, hitTest, and keyboard UX.
   useEffect(() => {
     if (!isActive || typeof document === 'undefined') {
       return
@@ -374,14 +467,62 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       root: getRootElement(),
       filter: callbacksRef.current.filter,
       ignoreSelector: callbacksRef.current.ignoreSelector,
+      pierceShadowDom: callbacksRef.current.pierceShadowDom,
       doc: document
     })
+
+    const isInsideScope = (rootEl: Element | null, rawEl: Element | null, x: number, y: number) => {
+      if (rootEl === null) {
+        return true
+      }
+      if (rawEl !== null) {
+        return isElementWithinRoot(rootEl, rawEl)
+      }
+      return isPointWithinBox(x, y, getElementBoundingBox(rootEl))
+    }
+
+    const runVirtualHitTest = (
+      x: number,
+      y: number,
+      rawEl: Element | null,
+      options: FindPickableTargetOptions
+    ): ElementPickItem | null => {
+      const customHitTest = callbacksRef.current.hitTest
+      if (customHitTest === undefined) {
+        return null
+      }
+      if (rawEl !== null && isHardIgnoredElement(rawEl, options.ignoreSelector)) {
+        return null
+      }
+      if (!isInsideScope(options.root ?? null, rawEl, x, y)) {
+        return null
+      }
+      return customHitTest({ x, y })
+    }
 
     const applyPointerSample = (sample: PendingPointerSample) => {
       if (noteDraftRef.current !== null) {
         return
       }
       const options = buildPickOptions()
+      const virtualHit = runVirtualHitTest(sample.x, sample.y, sample.target, options)
+      if (virtualHit !== null) {
+        const prev = hoverStateRef.current
+        if (
+          prev !== null &&
+          prev.virtualItem !== undefined &&
+          prev.virtualItem.id === virtualHit.id &&
+          prev.virtualItem.selector === virtualHit.selector &&
+          boxesEqual(prev.rect, virtualHit.rect)
+        ) {
+          return
+        }
+        childStackRef.current = []
+        keyboardNavActiveRef.current = false
+        setHoverState(createVirtualHoverState(virtualHit))
+        return
+      }
+
       const candidate = resolveEventTarget(sample.x, sample.y, sample.target, options)
       if (candidate === null) {
         if (hoverStateRef.current !== null) {
@@ -393,10 +534,15 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       }
       const nextRect = getElementBoundingBox(candidate)
       const prev = hoverStateRef.current
-      if (prev !== null && prev.element === candidate && boxesEqual(prev.rect, nextRect)) {
+      if (
+        prev !== null &&
+        prev.virtualItem === undefined &&
+        prev.element === candidate &&
+        boxesEqual(prev.rect, nextRect)
+      ) {
         return
       }
-      if (prev === null || prev.element !== candidate) {
+      if (prev === null || prev.element !== candidate || prev.virtualItem !== undefined) {
         childStackRef.current = []
         keyboardNavActiveRef.current = false
       }
@@ -422,59 +568,56 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       }
     }
 
-    const onPointerMove = (event: MouseEvent) => {
-      if (noteDraftRef.current !== null) {
-        return
-      }
-      schedulePointerSample({
-        x: event.clientX,
-        y: event.clientY,
-        target: event.target
-      })
-    }
-
-    const onPointerDown = (event: MouseEvent) => {
+    const handlePointerDownAt = (
+      event: MouseEvent,
+      clientX: number,
+      clientY: number,
+      rawEl: Element | null
+    ) => {
       if (event.button !== 0) {
         return
       }
-      const rawEl = getElementFromEventTarget(event.target)
       if (rawEl !== null && isHardIgnoredElement(rawEl, callbacksRef.current.ignoreSelector)) {
         return
       }
       if (noteDraftRef.current !== null) {
         return
       }
-      const rootEl = getRootElement()
-      if (rootEl !== null && (rawEl === null || !rootEl.contains(rawEl))) {
+      const options = buildPickOptions()
+      if (!isInsideScope(options.root ?? null, rawEl, clientX, clientY)) {
         return
       }
-      const candidate = resolveEventTarget(
-        event.clientX,
-        event.clientY,
-        event.target,
-        buildPickOptions()
-      )
+      const virtualHit = runVirtualHitTest(clientX, clientY, rawEl, options)
+      if (virtualHit !== null) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      const candidate = resolveEventTarget(clientX, clientY, rawEl, options)
       if (candidate !== null) {
         event.preventDefault()
         event.stopPropagation()
       }
     }
 
-    const onClickCapture = (event: MouseEvent) => {
-      const rawEl = getElementFromEventTarget(event.target)
-      if (rawEl !== null && rawEl.closest('[data-kumi-picker-ignore]') !== null) {
+    const handleClickCaptureAt = (
+      event: MouseEvent,
+      clientX: number,
+      clientY: number,
+      rawEl: Element | null
+    ) => {
+      if (rawEl !== null && isHardIgnoredElement(rawEl)) {
         return
       }
 
       if (noteDraftRef.current !== null) {
         const rootEl = getRootElement()
-        if (rootEl === null || (rawEl !== null && rootEl.contains(rawEl))) {
+        if (isInsideScope(rootEl, rawEl, clientX, clientY)) {
           event.preventDefault()
           event.stopPropagation()
           event.stopImmediatePropagation()
-          setNoteDraft(null)
-          setNoteText('')
         }
+        handleNoteCancel()
         return
       }
 
@@ -482,10 +625,26 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       if (rawEl !== null && isHardIgnoredElement(rawEl, options.ignoreSelector)) {
         return
       }
-      if (options.root !== null && options.root !== undefined) {
-        if (rawEl === null || !options.root.contains(rawEl)) {
-          return
-        }
+      if (!isInsideScope(options.root ?? null, rawEl, clientX, clientY)) {
+        return
+      }
+
+      let virtualHit = runVirtualHitTest(clientX, clientY, rawEl, options)
+      if (
+        virtualHit === null &&
+        callbacksRef.current.hitTest !== undefined &&
+        clientX === 0 &&
+        clientY === 0 &&
+        hoverStateRef.current?.virtualItem !== undefined
+      ) {
+        virtualHit = hoverStateRef.current.virtualItem
+      }
+      if (virtualHit !== null) {
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        beginPickVirtualItem(virtualHit)
+        return
       }
 
       const currentHover = hoverStateRef.current
@@ -493,12 +652,13 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       if (
         keyboardNavActiveRef.current &&
         currentHover !== null &&
+        currentHover.element !== undefined &&
         currentHover.element.isConnected &&
-        (rawEl === null || currentHover.element.contains(rawEl))
+        (rawEl === null || isElementWithinRoot(currentHover.element, rawEl))
       ) {
         target = currentHover.element
       } else {
-        target = resolveEventTarget(event.clientX, event.clientY, event.target, options)
+        target = resolveEventTarget(clientX, clientY, rawEl, options)
       }
 
       if (target === null) {
@@ -511,6 +671,35 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       beginPickTarget(target)
     }
 
+    const onPointerMove = (event: MouseEvent) => {
+      if (noteDraftRef.current !== null) {
+        return
+      }
+      schedulePointerSample({
+        x: event.clientX,
+        y: event.clientY,
+        target: getEventTargetElement(event, callbacksRef.current.pierceShadowDom)
+      })
+    }
+
+    const onPointerDown = (event: MouseEvent) => {
+      handlePointerDownAt(
+        event,
+        event.clientX,
+        event.clientY,
+        getEventTargetElement(event, callbacksRef.current.pierceShadowDom)
+      )
+    }
+
+    const onClickCapture = (event: MouseEvent) => {
+      handleClickCaptureAt(
+        event,
+        event.clientX,
+        event.clientY,
+        getEventTargetElement(event, callbacksRef.current.pierceShadowDom)
+      )
+    }
+
     const onKeyDownCapture = (event: KeyboardEvent) => {
       if (event.isComposing) {
         return
@@ -520,8 +709,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
         if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
-          setNoteDraft(null)
-          setNoteText('')
+          handleNoteCancel()
         }
         return
       }
@@ -534,7 +722,32 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       }
 
       const currentHover = hoverStateRef.current
-      if (currentHover === null || !currentHover.element.isConnected) {
+      if (currentHover === null) {
+        return
+      }
+
+      if (event.key === 'Enter') {
+        if (currentHover.virtualItem !== undefined) {
+          event.preventDefault()
+          event.stopPropagation()
+          event.stopImmediatePropagation()
+          beginPickVirtualItem(currentHover.virtualItem)
+          return
+        }
+        if (currentHover.element !== undefined && currentHover.element.isConnected) {
+          event.preventDefault()
+          event.stopPropagation()
+          event.stopImmediatePropagation()
+          beginPickTarget(currentHover.element)
+        }
+        return
+      }
+
+      if (
+        currentHover.virtualItem !== undefined ||
+        currentHover.element === undefined ||
+        !currentHover.element.isConnected
+      ) {
         return
       }
 
@@ -548,7 +761,10 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
           'parent',
           rootEl,
           callbacksRef.current.filter,
-          { ignoreSelector: callbacksRef.current.ignoreSelector }
+          {
+            ignoreSelector: callbacksRef.current.ignoreSelector,
+            pierceShadowDom: callbacksRef.current.pierceShadowDom
+          }
         )
         if (parent !== null) {
           childStackRef.current.push(currentHover.element)
@@ -570,7 +786,8 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
           callbacksRef.current.filter,
           {
             ignoreSelector: callbacksRef.current.ignoreSelector,
-            preferredChild
+            preferredChild,
+            pierceShadowDom: callbacksRef.current.pierceShadowDom
           }
         )
         if (child !== null) {
@@ -580,14 +797,6 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
           keyboardNavActiveRef.current = true
           setHoverState(createHoverState(child, getElementBoundingBox(child)))
         }
-        return
-      }
-
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        event.stopPropagation()
-        event.stopImmediatePropagation()
-        beginPickTarget(currentHover.element)
       }
     }
 
@@ -598,6 +807,62 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     document.addEventListener('click', onClickCapture, { capture: true })
     document.addEventListener('keydown', onKeyDownCapture, { capture: true })
 
+    // Bridge events inside same-origin iframes so hovering and clicking nested document frames align with the top viewport.
+    const iframeCleanups: Array<() => void> = []
+    if (pierceShadowDom) {
+      const scopeNode = getRootElement() ?? document
+      const frames = scopeNode.querySelectorAll('iframe')
+      for (const frame of Array.from(frames)) {
+        if (isHardIgnoredElement(frame, callbacksRef.current.ignoreSelector)) {
+          continue
+        }
+        const frameDoc = getIframeContentDocument(frame)
+        if (frameDoc === null) {
+          continue
+        }
+        const translatePoint = (event: MouseEvent) => {
+          const frameRect = getElementBoundingBox(frame)
+          return {
+            x: event.clientX + frameRect.left + frame.clientLeft,
+            y: event.clientY + frameRect.top + frame.clientTop
+          }
+        }
+        const onFrameMove = (event: MouseEvent) => {
+          if (noteDraftRef.current !== null) return
+          const pt = translatePoint(event)
+          schedulePointerSample({
+            x: pt.x,
+            y: pt.y,
+            target: getEventTargetElement(event, true)
+          })
+        }
+        const onFrameDown = (event: MouseEvent) => {
+          const pt = translatePoint(event)
+          handlePointerDownAt(event, pt.x, pt.y, getEventTargetElement(event, true))
+        }
+        const onFrameClick = (event: MouseEvent) => {
+          const pt = translatePoint(event)
+          handleClickCaptureAt(event, pt.x, pt.y, getEventTargetElement(event, true))
+        }
+
+        frameDoc.addEventListener('pointermove', onFrameMove, { capture: true, passive: true })
+        frameDoc.addEventListener('mousemove', onFrameMove, { capture: true, passive: true })
+        frameDoc.addEventListener('pointerdown', onFrameDown, { capture: true })
+        frameDoc.addEventListener('mousedown', onFrameDown, { capture: true })
+        frameDoc.addEventListener('click', onFrameClick, { capture: true })
+        frameDoc.addEventListener('keydown', onKeyDownCapture, { capture: true })
+
+        iframeCleanups.push(() => {
+          frameDoc.removeEventListener('pointermove', onFrameMove, { capture: true })
+          frameDoc.removeEventListener('mousemove', onFrameMove, { capture: true })
+          frameDoc.removeEventListener('pointerdown', onFrameDown, { capture: true })
+          frameDoc.removeEventListener('mousedown', onFrameDown, { capture: true })
+          frameDoc.removeEventListener('click', onFrameClick, { capture: true })
+          frameDoc.removeEventListener('keydown', onKeyDownCapture, { capture: true })
+        })
+      }
+    }
+
     return () => {
       document.removeEventListener('pointermove', onPointerMove, { capture: true })
       document.removeEventListener('mousemove', onPointerMove, { capture: true })
@@ -605,13 +870,20 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       document.removeEventListener('mousedown', onPointerDown, { capture: true })
       document.removeEventListener('click', onClickCapture, { capture: true })
       document.removeEventListener('keydown', onKeyDownCapture, { capture: true })
-      if (pointerRafRef.current !== null && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(pointerRafRef.current)
-        pointerRafRef.current = null
+      for (const cleanupIframe of iframeCleanups) {
+        cleanupIframe()
       }
-      pendingPointerRef.current = null
+      cancelPendingPointerRaf()
     }
-  }, [isActive, beginPickTarget, getRootElement])
+  }, [
+    isActive,
+    pierceShadowDom,
+    beginPickTarget,
+    beginPickVirtualItem,
+    cancelPendingPointerRaf,
+    getRootElement,
+    handleNoteCancel
+  ])
 
   const shouldShowSelections =
     selectedItems.length > 0 && (showSelections ?? (isActive || mode === 'multiple'))
@@ -626,7 +898,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
 
     const syncRects = () => {
       const currentHover = hoverStateRef.current
-      if (currentHover !== null) {
+      if (currentHover !== null && currentHover.element !== undefined) {
         if (currentHover.element.isConnected) {
           const nextRect = getElementBoundingBox(currentHover.element)
           if (!boxesEqual(currentHover.rect, nextRect)) {
@@ -638,7 +910,11 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
       }
 
       const currentDraft = noteDraftRef.current
-      if (currentDraft !== null && currentDraft.element.isConnected) {
+      if (
+        currentDraft !== null &&
+        currentDraft.element !== undefined &&
+        currentDraft.element.isConnected
+      ) {
         const nextRect = getElementBoundingBox(currentDraft.element)
         if (!boxesEqual(currentDraft.rect, nextRect)) {
           setNoteDraft({ ...currentDraft, rect: nextRect })
@@ -696,7 +972,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
             rect = getElementBoundingBox(liveEl)
           }
         } catch {
-          // Why: Persisted selector from external state may be non-standard; fall back to stored snapshot rect.
+          // Why: Persisted or virtual selectors (e.g. `>>>` or `pdf://`) are not standard querySelector strings; fall back to stored rect.
         }
       }
       const shortLabel = formatSnapshotShortLabel(item)
@@ -710,7 +986,10 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
   const activeHighlight =
     noteDraft !== null
       ? {
-          label: formatElementLabel(noteDraft.element),
+          label:
+            noteDraft.element !== undefined
+              ? formatElementLabel(noteDraft.element)
+              : formatSnapshotShortLabel(noteDraft.snapshot),
           componentHint: noteDraft.snapshot.componentHint,
           rect: noteDraft.rect,
           pinned: true
@@ -733,6 +1012,8 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
     noteDraft !== null ? computePopoverPosition(noteDraft.rect, viewportW, viewportH) : null
 
   const shortcutDisplay = typeof shortcut === 'string' && shortcut.trim().length > 0 ? shortcut : ''
+  const isCustomPopover = renderPopover !== undefined
+  const isNoteEmpty = noteText.trim().length === 0
 
   return (
     <div
@@ -877,7 +1158,7 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
                     height: activeHighlight.rect.height
                   }}
                 />
-                {hoverBadgePos !== null && (
+                {hoverBadgePos !== null && noteDraft === null && (
                   <div
                     data-slot="hover-badge"
                     data-placement={hoverBadgePos.placement}
@@ -913,13 +1194,14 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
               </>
             )}
 
-            {/* Inline note annotation popover */}
+            {/* Codex-style floating command capsule OR host-provided custom renderPopover */}
             {isActive && noteDraft !== null && notePopoverPos !== null && (
               <div
                 role="dialog"
                 aria-label={labels.notePopoverLabel}
                 data-slot="note-popover"
                 data-placement={notePopoverPos.placement}
+                data-custom={isCustomPopover ? 'true' : undefined}
                 data-kumi-picker-ignore=""
                 data-kumi-picker-ui=""
                 className={
@@ -930,66 +1212,70 @@ export function ElementPicker(props: ElementPickerProps): ReactNode {
                   left: notePopoverPos.left
                 }}
               >
-                <div className={cx(!unstyled && 'kumi-ep-note-header') || undefined}>
-                  <span className={cx(!unstyled && 'kumi-ep-note-tag') || undefined}>
-                    {formatElementLabel(noteDraft.element)}
-                  </span>
-                  <span className={cx(!unstyled && 'kumi-ep-note-dims') || undefined}>
-                    {Math.round(noteDraft.rect.width)}×{Math.round(noteDraft.rect.height)}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={labels.cancel}
-                    className={cx(!unstyled && 'kumi-ep-note-close') || undefined}
-                    onClick={handleNoteCancel}
-                  >
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                </div>
-                <form
-                  onSubmit={handleNoteSubmit}
-                  className={cx(!unstyled && 'kumi-ep-note-form') || undefined}
-                >
-                  <input
-                    ref={noteInputRef}
-                    id={noteInputId}
-                    type="text"
-                    value={noteText}
-                    onChange={(event) => setNoteText(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === 'Enter' &&
-                        !event.shiftKey &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault()
-                        submitNoteDraft()
-                      }
-                    }}
-                    placeholder={labels.notePlaceholder}
-                    aria-label={labels.noteInputLabel}
-                    data-slot="note-input"
-                    className={
-                      cx(!unstyled && 'kumi-ep-note-input', classNames?.noteInput) || undefined
-                    }
-                  />
-                  <div className={cx(!unstyled && 'kumi-ep-note-actions') || undefined}>
-                    <button
-                      type="button"
-                      className={cx(!unstyled && 'kumi-ep-note-btn-secondary') || undefined}
-                      onClick={handleNoteCancel}
+                {renderPopover ? (
+                  renderPopover({
+                    item: noteDraft.snapshot,
+                    note: noteText,
+                    setNote: handleNoteTextChange,
+                    submit: submitNoteDraft,
+                    cancel: handleNoteCancel
+                  })
+                ) : (
+                  <>
+                    <div className={cx(!unstyled && 'kumi-ep-note-header') || undefined}>
+                      <span className={cx(!unstyled && 'kumi-ep-note-tag') || undefined}>
+                        {formatDraftHeaderLabel(noteDraft)}
+                      </span>
+                      <span className={cx(!unstyled && 'kumi-ep-note-dims') || undefined}>
+                        {Math.round(noteDraft.rect.width)}×{Math.round(noteDraft.rect.height)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={labels.cancel}
+                        className={cx(!unstyled && 'kumi-ep-note-close') || undefined}
+                        onClick={handleNoteCancel}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <form
+                      onSubmit={handleNoteSubmit}
+                      className={cx(!unstyled && 'kumi-ep-note-form') || undefined}
                     >
-                      {labels.cancel}
-                    </button>
-                    <button
-                      type="submit"
-                      className={cx(!unstyled && 'kumi-ep-note-btn-primary') || undefined}
-                    >
-                      <Check size={12} aria-hidden="true" />
-                      <span>{labels.add}</span>
-                    </button>
-                  </div>
-                </form>
+                      <input
+                        ref={noteInputRef}
+                        id={noteInputId}
+                        type="text"
+                        value={noteText}
+                        onChange={(event) => handleNoteTextChange(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === 'Enter' &&
+                            !event.shiftKey &&
+                            !event.nativeEvent.isComposing
+                          ) {
+                            event.preventDefault()
+                            submitNoteDraft()
+                          }
+                        }}
+                        placeholder={labels.notePlaceholder}
+                        aria-label={labels.noteInputLabel}
+                        data-slot="note-input"
+                        className={
+                          cx(!unstyled && 'kumi-ep-note-input', classNames?.noteInput) || undefined
+                        }
+                      />
+                      <button
+                        type="submit"
+                        aria-label={labels.add}
+                        data-empty={isNoteEmpty ? 'true' : 'false'}
+                        className={cx(!unstyled && 'kumi-ep-note-submit') || undefined}
+                      >
+                        <ArrowUp size={14} strokeWidth={2.25} aria-hidden="true" />
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
             )}
 
@@ -1088,13 +1374,34 @@ function createHoverState(el: Element, rect: ElementBoundingBox): HoverTargetSta
   }
 }
 
+function createVirtualHoverState(item: ElementPickItem): HoverTargetState {
+  return {
+    ...(item.element !== undefined ? { element: item.element } : {}),
+    virtualItem: item,
+    label: formatSnapshotShortLabel(item),
+    ...(item.componentHint ? { componentHint: item.componentHint } : {}),
+    rect: item.rect
+  }
+}
+
+function getEventTargetElement(event: Event, pierceShadowDom: boolean): Element | null {
+  if (pierceShadowDom && typeof event.composedPath === 'function') {
+    const path = event.composedPath()
+    const first = path[0] ?? null
+    const fromPath = getElementFromEventTarget(first)
+    if (fromPath !== null) {
+      return fromPath
+    }
+  }
+  return getElementFromEventTarget(event.target)
+}
+
 function resolveEventTarget(
   clientX: number,
   clientY: number,
-  rawTarget: EventTarget | null,
+  eventEl: Element | null,
   options: FindPickableTargetOptions
 ): Element | null {
-  const eventEl = getElementFromEventTarget(rawTarget)
   if (eventEl !== null && isHardIgnoredElement(eventEl, options.ignoreSelector)) {
     return null
   }
@@ -1126,10 +1433,28 @@ function resolveEventTarget(
 
 function findMatchingSelectionIndex(
   items: readonly ElementPickItem[],
-  el: Element,
+  el: Element | undefined,
+  id: string,
   selector: string
 ): number {
-  return items.findIndex((item) => item.element === el || item.selector === selector)
+  return items.findIndex(
+    (item) =>
+      (el !== undefined && item.element === el) ||
+      item.id === id ||
+      (selector.length > 0 && item.selector === selector)
+  )
+}
+
+function applyOptionalNote(item: ElementPickItem, note?: string): ElementPickItem {
+  if (note === undefined) {
+    return item
+  }
+  const trimmed = note.trim()
+  if (trimmed.length > 0) {
+    return { ...item, note: trimmed }
+  }
+  const { note: _removed, ...rest } = item
+  return rest
 }
 
 function formatSnapshotShortLabel(item: ElementPickItem): string {
@@ -1143,8 +1468,20 @@ function formatSnapshotShortLabel(item: ElementPickItem): string {
   return item.tagName
 }
 
+function formatDraftHeaderLabel(draft: NoteDraftState): string {
+  const core =
+    draft.element !== undefined
+      ? formatElementLabel(draft.element)
+      : formatSnapshotShortLabel(draft.snapshot)
+  return `<${core}>`
+}
+
 function boxesEqual(a: ElementBoundingBox, b: ElementBoundingBox): boolean {
   return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height
+}
+
+function isPointWithinBox(x: number, y: number, box: ElementBoundingBox): boolean {
+  return x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
 }
 
 function computeHoverBadgePosition(

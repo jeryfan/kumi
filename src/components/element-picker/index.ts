@@ -14,6 +14,8 @@ export {
   type ElementComputedSummary,
   type ElementPickerLabels,
   type ElementPickerMode,
+  type ElementPickerPoint,
+  type ElementPickerPopoverContext,
   type ElementPickerProps,
   type ElementPickerSlot,
   type ElementPickerTriggerContext,
