@@ -1,4 +1,4 @@
-// Unit tests for @jeryfan/kumi/workbench (TabbedWorkbench, SidebarWorkbench, Rail, Sidebar, TopBar, Canvas).
+// Unit tests for @jeryfan/kumi/workbench (TabbedWorkbench, SidebarWorkbench, Rail, Sidebar, TopBar, Canvas, Panel, StatusBar, useWorkbench).
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -6,9 +6,14 @@ import { KumiProvider } from '../../provider/index.js'
 import {
   SidebarWorkbench,
   TabbedWorkbench,
+  useWorkbench,
   WorkbenchCanvas,
+  WorkbenchPanel,
   WorkbenchRail,
   WorkbenchSidebar,
+  WorkbenchStatusBar,
+  WorkbenchStatusBarButton,
+  WorkbenchStatusBarItem,
   WorkbenchTopBar,
   type WorkbenchRailItem
 } from './index.js'
@@ -21,6 +26,41 @@ const SAMPLE_ITEMS: readonly WorkbenchRailItem[] = [
   { id: 'disabled', label: 'Disabled', icon: <span>D</span>, disabled: true },
   { id: 'search', label: 'Search', icon: <span>S</span> }
 ]
+
+function ContextInspector() {
+  const {
+    surface,
+    unstyled,
+    rightPanelOpen,
+    setRightPanelOpen,
+    bottomPanelOpen,
+    setBottomPanelOpen
+  } = useWorkbench()
+
+  return (
+    <div>
+      <span data-testid="ctx-state">
+        {`${surface}|${String(unstyled)}|${String(rightPanelOpen)}|${String(bottomPanelOpen)}`}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          setRightPanelOpen(!rightPanelOpen)
+        }}
+      >
+        Toggle Right
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setBottomPanelOpen(!bottomPanelOpen)
+        }}
+      >
+        Toggle Bottom
+      </button>
+    </div>
+  )
+}
 
 describe('@jeryfan/kumi/workbench', () => {
   it('renders TabbedWorkbench standalone without KumiProvider, propagates surface context, and forwards ref/rest', () => {
@@ -851,5 +891,583 @@ describe('@jeryfan/kumi/workbench', () => {
       fireEvent.keyDown(unstyledHandle, { key: 'ArrowRight' })
     }
     expect(unstyledHandle?.getAttribute('aria-valuenow')).toBe('336')
+  })
+
+  it('supports SidebarWorkbench bottomPanel open/collapse, placement beneath main, pointer & keyboard vertical resize, clamp, double-click reset, and Escape/blur rollback', () => {
+    const onBottomPanelHeightChange = vi.fn()
+    const show = false
+    const { rerender } = render(
+      <SidebarWorkbench
+        data-testid="bottom-sidebar-wb"
+        bottomPanel={show && <div>Hidden Bottom</div>}
+      >
+        <WorkbenchCanvas>
+          <div>Editor</div>
+        </WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+
+    const root = screen.getByTestId('bottom-sidebar-wb')
+    expect(root.hasAttribute('data-has-bottom-panel')).toBe(false)
+    expect(root.querySelector('[data-slot="workbench-bottom-panel"]')).toBeNull()
+
+    rerender(
+      <SidebarWorkbench
+        data-testid="bottom-sidebar-wb"
+        sidebar={<WorkbenchSidebar defaultWidth={220}>Files</WorkbenchSidebar>}
+        rightPanel={<div>Inspector</div>}
+        bottomPanel={<div>Terminal Output</div>}
+        bottomPanelOpen={false}
+        onBottomPanelHeightChange={onBottomPanelHeightChange}
+      >
+        <WorkbenchCanvas>
+          <div>Editor</div>
+        </WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+    expect(root.hasAttribute('data-has-bottom-panel')).toBe(false)
+    expect(screen.queryByText('Terminal Output')).toBeNull()
+
+    rerender(
+      <SidebarWorkbench
+        data-testid="bottom-sidebar-wb"
+        sidebar={<WorkbenchSidebar defaultWidth={220}>Files</WorkbenchSidebar>}
+        rightPanel={<div>Inspector</div>}
+        bottomPanel={<div>Terminal Output</div>}
+        defaultBottomPanelHeight={200}
+        bottomPanelMinHeight={120}
+        bottomPanelMaxHeight={400}
+        onBottomPanelHeightChange={onBottomPanelHeightChange}
+      >
+        <WorkbenchCanvas>
+          <div>Editor</div>
+        </WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+
+    expect(root.hasAttribute('data-has-bottom-panel')).toBe(true)
+    const main = root.querySelector('[data-slot="main"]')
+    const bottomPanel = root.querySelector('[data-slot="workbench-bottom-panel"]')
+    expect(bottomPanel).not.toBeNull()
+    expect(bottomPanel?.parentElement).toBe(main)
+    expect(bottomPanel instanceof HTMLElement ? bottomPanel.style.height : null).toBe('200px')
+    expect(screen.getByRole('region', { name: 'Bottom panel' })).toBe(bottomPanel)
+
+    const handle = screen.getByRole('separator', { name: 'Resize bottom panel' })
+    expect(handle.getAttribute('data-slot')).toBe('workbench-bottom-resize-handle')
+    expect(handle.getAttribute('aria-orientation')).toBe('horizontal')
+    expect(handle.getAttribute('aria-valuemin')).toBe('120')
+    expect(handle.getAttribute('aria-valuemax')).toBe('400')
+    expect(handle.getAttribute('aria-valuenow')).toBe('200')
+
+    // ArrowUp grows the bottom panel, Shift+ArrowUp uses large step, ArrowDown shrinks
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('216')
+    expect(onBottomPanelHeightChange).toHaveBeenLastCalledWith(216)
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp', shiftKey: true })
+    expect(handle.getAttribute('aria-valuenow')).toBe('264')
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('248')
+
+    // Horizontal arrows are ignored on vertical separator
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('248')
+
+    // End clamps to max, Home clamps to min, double-click resets to defaultSize (200)
+    fireEvent.keyDown(handle, { key: 'End' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+
+    fireEvent.keyDown(handle, { key: 'Home' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('120')
+
+    fireEvent.doubleClick(handle)
+    expect(handle.getAttribute('aria-valuenow')).toBe('200')
+
+    // Dragging pointer UP (clientY decreases) increases bottom panel height; clamps cleanly
+    fireEvent.pointerDown(handle, { pointerId: 31, button: 0, clientY: 600 })
+    expect(bottomPanel?.hasAttribute('data-resizing')).toBe(true)
+    expect(handle.hasAttribute('data-resizing')).toBe(true)
+    fireEvent.pointerMove(handle, {
+      pointerId: 31,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientY: 540
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('260')
+    fireEvent.pointerMove(handle, {
+      pointerId: 31,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientY: 100
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+    fireEvent.pointerUp(handle, { pointerId: 31, clientY: 100 })
+    expect(bottomPanel?.hasAttribute('data-resizing')).toBe(false)
+    expect(onBottomPanelHeightChange).toHaveBeenLastCalledWith(400)
+
+    // Escape cancels active drag and restores startSize (400)
+    fireEvent.pointerDown(handle, { pointerId: 32, button: 0, clientY: 400 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 32,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientY: 520
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('280')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(bottomPanel?.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+
+    // Window blur cancels active drag and restores startSize (400)
+    fireEvent.pointerDown(handle, { pointerId: 33, button: 0, clientY: 400 })
+    fireEvent.pointerMove(handle, {
+      pointerId: 33,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientY: 480
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('320')
+    fireEvent(window, new Event('blur'))
+    expect(bottomPanel?.hasAttribute('data-resizing')).toBe(false)
+    expect(handle.getAttribute('aria-valuenow')).toBe('400')
+
+    // Disabling bottomPanelResizable mid-drag clears data-resizing and hides handle
+    fireEvent.pointerDown(handle, { pointerId: 34, button: 0, clientY: 400 })
+    expect(bottomPanel?.hasAttribute('data-resizing')).toBe(true)
+    rerender(
+      <SidebarWorkbench
+        data-testid="bottom-sidebar-wb"
+        bottomPanel={<div>Terminal Output</div>}
+        bottomPanelResizable={false}
+      >
+        <WorkbenchCanvas>
+          <div>Editor</div>
+        </WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+    expect(screen.queryByRole('separator', { name: 'Resize bottom panel' })).toBeNull()
+    expect(
+      root.querySelector('[data-slot="workbench-bottom-panel"]')?.hasAttribute('data-resizing')
+    ).toBe(false)
+  })
+
+  it('supports TabbedWorkbench rightPanel and bottomPanel parity (open/collapse, horizontal & vertical resize, controlled height, and unstyled classNames)', () => {
+    const onRightWidthChange = vi.fn()
+    const onBottomHeightChange = vi.fn()
+
+    const { rerender } = render(
+      <KumiProvider dir="ltr">
+        <TabbedWorkbench
+          data-testid="full-tabbed-wb"
+          surface="flat"
+          topBar={<WorkbenchTopBar center={<span>Editor Tabs</span>} />}
+          sidebar={<WorkbenchSidebar defaultWidth={220}>Tree</WorkbenchSidebar>}
+          rightPanel={<div>AI Assistant</div>}
+          defaultRightPanelWidth={320}
+          rightPanelMinWidth={240}
+          rightPanelMaxWidth={500}
+          onRightPanelWidthChange={onRightWidthChange}
+          bottomPanel={<div>Problems</div>}
+          bottomPanelHeight={180}
+          bottomPanelMinHeight={100}
+          bottomPanelMaxHeight={360}
+          bottomPanelLabel="Diagnostics"
+          bottomPanelResizeLabel="Resize diagnostics"
+          onBottomPanelHeightChange={onBottomHeightChange}
+        >
+          <WorkbenchCanvas>
+            <div>Code Editor</div>
+          </WorkbenchCanvas>
+        </TabbedWorkbench>
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('full-tabbed-wb')
+    expect(root.hasAttribute('data-has-right-panel')).toBe(true)
+    expect(root.hasAttribute('data-has-bottom-panel')).toBe(true)
+
+    const body = root.querySelector('[data-slot="body"]')
+    const main = root.querySelector('[data-slot="main"]')
+    const rightPanel = root.querySelector('[data-slot="workbench-right-panel"]')
+    const bottomPanel = root.querySelector('[data-slot="workbench-bottom-panel"]')
+    expect(rightPanel?.parentElement).toBe(body)
+    expect(bottomPanel?.parentElement).toBe(main)
+    expect(screen.getByRole('region', { name: 'Diagnostics' })).toBe(bottomPanel)
+
+    // Horizontal resize on TabbedWorkbench rightPanel
+    const rightHandle = screen.getByRole('separator', { name: 'Resize right panel' })
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('320')
+    fireEvent.pointerDown(rightHandle, { pointerId: 41, button: 0, clientX: 900 })
+    fireEvent.pointerMove(rightHandle, {
+      pointerId: 41,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 840
+    })
+    fireEvent.pointerUp(rightHandle, { pointerId: 41, clientX: 840 })
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('380')
+    expect(onRightWidthChange).toHaveBeenLastCalledWith(380)
+
+    fireEvent.doubleClick(rightHandle)
+    expect(rightHandle.getAttribute('aria-valuenow')).toBe('320')
+
+    // Controlled vertical resize on TabbedWorkbench bottomPanel
+    const bottomHandle = screen.getByRole('separator', { name: 'Resize diagnostics' })
+    expect(bottomHandle.getAttribute('aria-valuenow')).toBe('180')
+    fireEvent.keyDown(bottomHandle, { key: 'ArrowUp' })
+    expect(onBottomHeightChange).toHaveBeenLastCalledWith(196)
+    // Controlled height stays 180 until parent updates prop
+    expect(bottomHandle.getAttribute('aria-valuenow')).toBe('180')
+
+    fireEvent.pointerDown(bottomHandle, { pointerId: 42, button: 0, clientY: 500 })
+    fireEvent.pointerMove(bottomHandle, {
+      pointerId: 42,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientY: 450
+    })
+    fireEvent.pointerUp(bottomHandle, { pointerId: 42, clientY: 450 })
+    expect(onBottomHeightChange).toHaveBeenLastCalledWith(230)
+
+    // Collapsing both panels removes their DOM cleanly
+    rerender(
+      <KumiProvider dir="ltr">
+        <TabbedWorkbench
+          data-testid="full-tabbed-wb"
+          rightPanel={<div>AI Assistant</div>}
+          rightPanelOpen={false}
+          bottomPanel={<div>Problems</div>}
+          bottomPanelOpen={false}
+        >
+          <div>Code Editor</div>
+        </TabbedWorkbench>
+      </KumiProvider>
+    )
+    expect(root.hasAttribute('data-has-right-panel')).toBe(false)
+    expect(root.hasAttribute('data-has-bottom-panel')).toBe(false)
+    expect(screen.queryByText('AI Assistant')).toBeNull()
+    expect(screen.queryByText('Problems')).toBeNull()
+
+    // Unstyled TabbedWorkbench preserves custom slot classNames for right/bottom/statusBar
+    rerender(
+      <TabbedWorkbench
+        data-testid="full-tabbed-wb"
+        unstyled
+        rightPanel={<div>R</div>}
+        bottomPanel={<div>B</div>}
+        statusBar={<div>S</div>}
+        classNames={{
+          root: 'u-root',
+          rightPanel: 'u-right',
+          rightResizeHandle: 'u-right-handle',
+          bottomPanel: 'u-bottom',
+          bottomResizeHandle: 'u-bottom-handle',
+          statusBar: 'u-status'
+        }}
+      >
+        <div>Main</div>
+      </TabbedWorkbench>
+    )
+    const unstyledRoot = screen.getByTestId('full-tabbed-wb')
+    expect(unstyledRoot.className).toBe('u-root')
+    expect(unstyledRoot.querySelector('[data-slot="workbench-right-panel"]')?.className).toBe(
+      'u-right'
+    )
+    expect(
+      unstyledRoot.querySelector('[data-slot="workbench-right-resize-handle"]')?.className
+    ).toBe('u-right-handle')
+    expect(unstyledRoot.querySelector('[data-slot="workbench-bottom-panel"]')?.className).toBe(
+      'u-bottom'
+    )
+    expect(
+      unstyledRoot.querySelector('[data-slot="workbench-bottom-resize-handle"]')?.className
+    ).toBe('u-bottom-handle')
+    expect(unstyledRoot.querySelector('[data-slot="status-bar-slot"]')?.className).toBe('u-status')
+  })
+
+  it('renders WorkbenchStatusBar inside SidebarWorkbench and TabbedWorkbench with item/button helpers, custom role, and compact density', () => {
+    const statusRef = createRef<HTMLElement>()
+    const onBranchClick = vi.fn()
+    const show = false
+
+    const { rerender } = render(
+      <KumiProvider density="compact">
+        <SidebarWorkbench
+          data-testid="status-sidebar-wb"
+          statusBar={
+            <WorkbenchStatusBar
+              ref={statusRef}
+              leading={
+                <WorkbenchStatusBarButton
+                  icon={<span>G</span>}
+                  active
+                  tone="info"
+                  onClick={onBranchClick}
+                >
+                  main
+                </WorkbenchStatusBarButton>
+              }
+              center={<WorkbenchStatusBarItem tone="success">Ready</WorkbenchStatusBarItem>}
+              trailing={
+                <>
+                  <WorkbenchStatusBarItem>Ln 42, Col 8</WorkbenchStatusBarItem>
+                  <WorkbenchStatusBarItem icon={<span>U</span>}>UTF-8</WorkbenchStatusBarItem>
+                </>
+              }
+            />
+          }
+        >
+          <div>Workspace</div>
+        </SidebarWorkbench>
+      </KumiProvider>
+    )
+
+    const root = screen.getByTestId('status-sidebar-wb')
+    expect(root.hasAttribute('data-has-status-bar')).toBe(true)
+    const statusSlot = root.querySelector('[data-slot="status-bar-slot"]')
+    expect(statusSlot?.parentElement).toBe(root)
+
+    const statusBar = screen.getByRole('contentinfo', { name: 'Status bar' })
+    expect(statusRef.current).toBe(statusBar)
+    expect(statusBar.tagName).toBe('FOOTER')
+    expect(statusBar.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(statusBar.getAttribute('data-kumi-density')).toBe('compact')
+
+    const branchBtn = screen.getByRole('button', { name: 'main' })
+    expect(branchBtn.hasAttribute('data-active')).toBe(true)
+    expect(branchBtn.getAttribute('data-tone')).toBe('info')
+    fireEvent.click(branchBtn)
+    expect(onBranchClick).toHaveBeenCalledTimes(1)
+
+    expect(screen.getByText('Ready').getAttribute('data-tone')).toBe('success')
+    expect(screen.getByText('Ln 42, Col 8')).toBeTruthy()
+    expect(screen.getByText('UTF-8')).toBeTruthy()
+
+    // Supports custom role override, ignores boolean false slots, and works in TabbedWorkbench
+    rerender(
+      <TabbedWorkbench
+        data-testid="status-tabbed-wb"
+        statusBar={
+          <WorkbenchStatusBar
+            role="status"
+            ariaLabel="Editor status"
+            leading={show && <span>Hidden</span>}
+            center={show && <span>Hidden</span>}
+            trailing={<span>TypeScript</span>}
+          />
+        }
+      >
+        <div>Editor</div>
+      </TabbedWorkbench>
+    )
+
+    const tabbedRoot = screen.getByTestId('status-tabbed-wb')
+    expect(tabbedRoot.hasAttribute('data-has-status-bar')).toBe(true)
+    const customStatus = screen.getByRole('status', { name: 'Editor status' })
+    expect(customStatus.querySelector('[data-slot="status-bar-leading"]')).toBeNull()
+    expect(customStatus.querySelector('[data-slot="status-bar-center"]')).toBeNull()
+    expect(customStatus.querySelector('[data-slot="status-bar-trailing"]')?.textContent).toBe(
+      'TypeScript'
+    )
+  })
+
+  it('renders WorkbenchPanel with structured header (icon, title, badge, tabs, actions, close), footer, custom header override, and unstyled mode', () => {
+    const panelRef = createRef<HTMLElement>()
+    const onClose = vi.fn()
+
+    const { rerender } = render(
+      <WorkbenchPanel
+        ref={panelRef}
+        data-testid="aux-panel"
+        icon={<span>I</span>}
+        title="Diagnostics"
+        badge={3}
+        tabs={
+          <div role="tablist">
+            <button type="button" role="tab">
+              Problems
+            </button>
+            <button type="button" role="tab">
+              Output
+            </button>
+          </div>
+        }
+        actions={<button type="button">Clear</button>}
+        onClose={onClose}
+        closeLabel="Close diagnostics"
+        footer={<span>3 issues found</span>}
+      >
+        <div>Panel Body Content</div>
+      </WorkbenchPanel>
+    )
+
+    const panel = screen.getByRole('region', { name: 'Diagnostics' })
+    expect(panelRef.current).toBe(panel)
+    expect(panel.hasAttribute('data-kumi-scope')).toBe(true)
+    expect(panel.querySelector('[data-slot="panel-icon"]')?.textContent).toBe('I')
+    expect(panel.querySelector('[data-slot="panel-title"]')?.textContent).toBe('Diagnostics')
+    expect(panel.querySelector('[data-slot="panel-badge"]')?.textContent).toBe('3')
+    expect(panel.querySelector('[data-slot="panel-tabs"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy()
+    expect(panel.querySelector('[data-slot="panel-body"]')?.textContent).toBe('Panel Body Content')
+    expect(panel.querySelector('[data-slot="panel-footer"]')?.textContent).toBe('3 issues found')
+
+    const closeBtn = screen.getByRole('button', { name: 'Close diagnostics' })
+    fireEvent.click(closeBtn)
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    // Custom header override replaces structured header
+    rerender(
+      <WorkbenchPanel
+        data-testid="aux-panel"
+        title="Ignored Title"
+        header={<div>Custom Header Bar</div>}
+        ariaLabel="Custom Panel"
+      >
+        <div>Body</div>
+      </WorkbenchPanel>
+    )
+    expect(screen.getByRole('region', { name: 'Custom Panel' })).toBeTruthy()
+    expect(screen.getByText('Custom Header Bar')).toBeTruthy()
+    expect(screen.queryByText('Ignored Title')).toBeNull()
+    expect(screen.getByTestId('aux-panel').querySelector('[data-slot="panel-footer"]')).toBeNull()
+
+    // Unstyled mode strips default classes while preserving slot classNames and accessible close button
+    rerender(
+      <WorkbenchPanel
+        data-testid="aux-panel"
+        unstyled
+        title="Plain"
+        onClose={onClose}
+        classNames={{
+          root: 'p-root',
+          header: 'p-header',
+          title: 'p-title',
+          closeButton: 'p-close',
+          body: 'p-body'
+        }}
+      >
+        <div>Plain Body</div>
+      </WorkbenchPanel>
+    )
+    const unstyledPanel = screen.getByTestId('aux-panel')
+    expect(unstyledPanel.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(unstyledPanel.className).toBe('p-root')
+    expect(unstyledPanel.querySelector('[data-slot="panel-header"]')?.className).toBe('p-header')
+    expect(unstyledPanel.querySelector('[data-slot="panel-title"]')?.className).toBe('p-title')
+    expect(unstyledPanel.querySelector('[data-slot="panel-close"]')?.className).toBe('p-close')
+    expect(unstyledPanel.querySelector('[data-slot="panel-body"]')?.className).toBe('p-body')
+    expect(unstyledPanel.querySelector('.kumi-icon-btn')).toBeNull()
+  })
+
+  it('renders WorkbenchSidebar structured title and headerActions while preserving custom header override precedence', () => {
+    const { rerender } = render(
+      <WorkbenchSidebar
+        data-testid="titled-sidebar"
+        title="Explorer"
+        headerActions={<button type="button">New File</button>}
+        classNames={{
+          header: 'custom-sb-header',
+          title: 'custom-sb-title',
+          headerActions: 'custom-sb-actions'
+        }}
+      >
+        <div>Tree Items</div>
+      </WorkbenchSidebar>
+    )
+
+    const sidebar = screen.getByTestId('titled-sidebar')
+    const header = sidebar.querySelector('[data-slot="sidebar-header"]')
+    expect(header?.hasAttribute('data-structured')).toBe(true)
+    expect(header?.className).toContain('kumi-workbench-sidebar-header')
+    expect(header?.className).toContain('custom-sb-header')
+
+    const title = sidebar.querySelector('[data-slot="sidebar-title"]')
+    expect(title?.textContent).toBe('Explorer')
+    expect(title?.className).toContain('custom-sb-title')
+
+    const actions = sidebar.querySelector('[data-slot="sidebar-header-actions"]')
+    expect(actions?.className).toContain('custom-sb-actions')
+    expect(screen.getByRole('button', { name: 'New File' })).toBeTruthy()
+
+    // Explicit header prop overrides title & headerActions
+    rerender(
+      <WorkbenchSidebar
+        data-testid="titled-sidebar"
+        title="Ignored"
+        headerActions={<button type="button">Ignored Action</button>}
+        header={<span>Custom Sidebar Header</span>}
+      >
+        <div>Tree Items</div>
+      </WorkbenchSidebar>
+    )
+    const customHeader = screen
+      .getByTestId('titled-sidebar')
+      .querySelector('[data-slot="sidebar-header"]')
+    expect(customHeader?.hasAttribute('data-structured')).toBe(false)
+    expect(screen.getByText('Custom Sidebar Header')).toBeTruthy()
+    expect(screen.queryByText('Ignored')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ignored Action' })).toBeNull()
+  })
+
+  it('exposes live surface, unstyled, and auxiliary panel toggle controls via useWorkbench() in both shells and safe defaults standalone', () => {
+    // Standalone defaults outside any shell
+    const { unmount } = render(<ContextInspector />)
+    expect(screen.getByTestId('ctx-state').textContent).toBe('framed|false|false|false')
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Right' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Bottom' }))
+    expect(screen.getByTestId('ctx-state').textContent).toBe('framed|false|false|false')
+    unmount()
+
+    // Inside SidebarWorkbench: uncontrolled toggling + callback notification
+    const onRightOpenChange = vi.fn()
+    const onBottomOpenChange = vi.fn()
+    const { unmount: unmountSidebar } = render(
+      <SidebarWorkbench
+        surface="flat"
+        rightPanel={<div>Right Content</div>}
+        defaultRightPanelOpen
+        onRightPanelOpenChange={onRightOpenChange}
+        bottomPanel={<div>Bottom Content</div>}
+        defaultBottomPanelOpen={false}
+        onBottomPanelOpenChange={onBottomOpenChange}
+        statusBar={<WorkbenchStatusBar trailing={<ContextInspector />} />}
+      >
+        <div>Main</div>
+      </SidebarWorkbench>
+    )
+
+    expect(screen.getByTestId('ctx-state').textContent).toBe('flat|false|true|false')
+    expect(screen.getByText('Right Content')).toBeTruthy()
+    expect(screen.queryByText('Bottom Content')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Right' }))
+    expect(onRightOpenChange).toHaveBeenLastCalledWith(false)
+    expect(screen.getByTestId('ctx-state').textContent).toBe('flat|false|false|false')
+    expect(screen.queryByText('Right Content')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Bottom' }))
+    expect(onBottomOpenChange).toHaveBeenLastCalledWith(true)
+    expect(screen.getByTestId('ctx-state').textContent).toBe('flat|false|false|true')
+    expect(screen.getByText('Bottom Content')).toBeTruthy()
+    unmountSidebar()
+
+    // Inside TabbedWorkbench: unstyled propagation + panel toggling
+    render(
+      <TabbedWorkbench
+        surface="framed"
+        unstyled
+        rightPanel={<div>Tabbed Right</div>}
+        bottomPanel={<div>Tabbed Bottom</div>}
+      >
+        <ContextInspector />
+      </TabbedWorkbench>
+    )
+    expect(screen.getByTestId('ctx-state').textContent).toBe('framed|true|true|true')
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Bottom' }))
+    expect(screen.getByTestId('ctx-state').textContent).toBe('framed|true|true|false')
+    expect(screen.queryByText('Tabbed Bottom')).toBeNull()
   })
 })

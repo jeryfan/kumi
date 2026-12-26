@@ -1,7 +1,8 @@
 // Unified workbench top chrome header with leading, center (e.g. detached TabGroup.Bar), and trailing slots plus optional desktop drag region.
 import type { ReactNode } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
-import { useWorkbenchContext } from './context.js'
+import { useWorkbench } from './context.js'
 import type { WorkbenchTopBarProps } from './types.js'
 
 export function WorkbenchTopBar({
@@ -15,7 +16,8 @@ export function WorkbenchTopBar({
   ref,
   ...rest
 }: WorkbenchTopBarProps): ReactNode {
-  const shellContext = useWorkbenchContext()
+  const { density } = useKumi()
+  const shellContext = useWorkbench()
   const unstyled = propUnstyled ?? shellContext.unstyled
   const hasLeading = hasRenderableNode(leading)
   const hasTrailing = hasRenderableNode(trailing)
@@ -25,6 +27,7 @@ export function WorkbenchTopBar({
       {...rest}
       ref={ref}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={density === 'compact' ? 'compact' : undefined}
       data-slot="top-bar"
       data-drag-region={windowDragRegion ? '' : undefined}
       className={cx(!unstyled && 'kumi-workbench-topbar', classNames?.root, className) || undefined}

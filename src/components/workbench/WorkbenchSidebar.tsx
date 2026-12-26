@@ -1,7 +1,8 @@
-// Collapsible and pointer/keyboard-resizable workbench sidebar panel supporting LTR and RTL layouts.
+// Collapsible and pointer/keyboard-resizable workbench sidebar panel supporting structured/custom headers and LTR/RTL layouts.
 import type { CSSProperties, ReactNode } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
-import { useWorkbenchContext } from './context.js'
+import { useWorkbench } from './context.js'
 import type { WorkbenchSidebarLabels, WorkbenchSidebarProps } from './types.js'
 import { useResizablePane } from './useResizablePane.js'
 
@@ -22,6 +23,8 @@ export function WorkbenchSidebar({
   minWidth = DEFAULT_MIN_WIDTH,
   maxWidth = DEFAULT_MAX_WIDTH,
   resizable = true,
+  title,
+  headerActions,
   header,
   footer,
   children,
@@ -35,7 +38,8 @@ export function WorkbenchSidebar({
   ref,
   ...rest
 }: WorkbenchSidebarProps): ReactNode {
-  const shellContext = useWorkbenchContext()
+  const { density } = useKumi()
+  const shellContext = useWorkbench()
   const unstyled = propUnstyled ?? shellContext.unstyled
 
   const resolvedAriaLabel =
@@ -44,7 +48,11 @@ export function WorkbenchSidebar({
     resizeLabel ?? labels?.resizeHandle ?? DEFAULT_WORKBENCH_SIDEBAR_LABELS.resizeHandle
 
   const isOpen = open
-  const hasHeader = hasRenderableNode(header)
+  const hasCustomHeader = hasRenderableNode(header)
+  const hasTitle = hasRenderableNode(title)
+  const hasHeaderActions = hasRenderableNode(headerActions)
+  const hasStructuredHeader = !hasCustomHeader && (hasTitle || hasHeaderActions)
+  const hasHeader = hasCustomHeader || hasStructuredHeader
   const hasFooter = hasRenderableNode(footer)
 
   const {
@@ -77,6 +85,7 @@ export function WorkbenchSidebar({
       inert={!isOpen || undefined}
       aria-label={resolvedAriaLabel}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={density === 'compact' ? 'compact' : undefined}
       data-slot="sidebar"
       data-state={isOpen ? 'open' : 'closed'}
       data-resizing={resizing ? '' : undefined}
@@ -88,11 +97,41 @@ export function WorkbenchSidebar({
       {hasHeader ? (
         <div
           data-slot="sidebar-header"
+          data-structured={hasStructuredHeader ? '' : undefined}
           className={
             cx(!unstyled && 'kumi-workbench-sidebar-header', classNames?.header) || undefined
           }
         >
-          {header}
+          {hasCustomHeader ? (
+            header
+          ) : (
+            <>
+              {hasTitle ? (
+                <div
+                  data-slot="sidebar-title"
+                  className={
+                    cx(!unstyled && 'kumi-workbench-sidebar-title', classNames?.title) || undefined
+                  }
+                >
+                  {title}
+                </div>
+              ) : null}
+
+              {hasHeaderActions ? (
+                <div
+                  data-slot="sidebar-header-actions"
+                  className={
+                    cx(
+                      !unstyled && 'kumi-workbench-sidebar-header-actions',
+                      classNames?.headerActions
+                    ) || undefined
+                  }
+                >
+                  {headerActions}
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
 

@@ -11,7 +11,7 @@ import {
 import { TooltipAdapter } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
-import { useWorkbenchContext } from './context.js'
+import { useWorkbench } from './context.js'
 import type { WorkbenchRailItem, WorkbenchRailLabels, WorkbenchRailProps } from './types.js'
 
 export const DEFAULT_WORKBENCH_RAIL_LABELS: WorkbenchRailLabels = {
@@ -38,7 +38,7 @@ export function WorkbenchRail({
   ...rest
 }: WorkbenchRailProps): ReactNode {
   const { density } = useKumi()
-  const shellContext = useWorkbenchContext()
+  const shellContext = useWorkbench()
   const unstyled = propUnstyled ?? shellContext.unstyled
   const resolvedAriaLabel =
     rest['aria-label'] ??

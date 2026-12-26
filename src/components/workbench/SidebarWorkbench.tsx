@@ -1,16 +1,22 @@
-// Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content | Aside] and optional resizable [RightPanel].
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+// Vertical-first SidebarWorkbench application shell: full-height [Rail | Sidebar] beside [Header / Content / BottomPanel | Aside], optional [RightPanel], and full-width [StatusBar].
+import { useMemo, type ReactNode } from 'react'
 import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
-import { WorkbenchContext, type WorkbenchContextValue } from './context.js'
-import type { SidebarWorkbenchProps } from './types.js'
-import { useResizablePane } from './useResizablePane.js'
-
-const DEFAULT_RIGHT_PANEL_WIDTH = 340
-const DEFAULT_RIGHT_PANEL_MIN_WIDTH = 260
-const DEFAULT_RIGHT_PANEL_MAX_WIDTH = 560
-const DEFAULT_RIGHT_PANEL_RESIZE_LABEL = 'Resize right panel'
-const DEFAULT_RIGHT_PANEL_LABEL = 'Right panel'
+import { WorkbenchContext } from './context.js'
+import type { SidebarWorkbenchProps, WorkbenchContextValue } from './types.js'
+import {
+  DEFAULT_BOTTOM_PANEL_HEIGHT,
+  DEFAULT_BOTTOM_PANEL_LABEL,
+  DEFAULT_BOTTOM_PANEL_MAX_HEIGHT,
+  DEFAULT_BOTTOM_PANEL_MIN_HEIGHT,
+  DEFAULT_BOTTOM_PANEL_RESIZE_LABEL,
+  DEFAULT_RIGHT_PANEL_LABEL,
+  DEFAULT_RIGHT_PANEL_MAX_WIDTH,
+  DEFAULT_RIGHT_PANEL_MIN_WIDTH,
+  DEFAULT_RIGHT_PANEL_RESIZE_LABEL,
+  DEFAULT_RIGHT_PANEL_WIDTH,
+  useWorkbenchAuxiliaryPanels
+} from './useWorkbenchAuxiliaryPanels.js'
 
 export function SidebarWorkbench({
   rail,
@@ -29,6 +35,19 @@ export function SidebarWorkbench({
   rightPanelResizable = true,
   rightPanelResizeLabel = DEFAULT_RIGHT_PANEL_RESIZE_LABEL,
   rightPanelLabel = DEFAULT_RIGHT_PANEL_LABEL,
+  bottomPanel,
+  bottomPanelOpen: controlledBottomPanelOpen,
+  defaultBottomPanelOpen = true,
+  onBottomPanelOpenChange,
+  bottomPanelHeight: controlledBottomPanelHeight,
+  defaultBottomPanelHeight = DEFAULT_BOTTOM_PANEL_HEIGHT,
+  onBottomPanelHeightChange,
+  bottomPanelMinHeight = DEFAULT_BOTTOM_PANEL_MIN_HEIGHT,
+  bottomPanelMaxHeight = DEFAULT_BOTTOM_PANEL_MAX_HEIGHT,
+  bottomPanelResizable = true,
+  bottomPanelResizeLabel = DEFAULT_BOTTOM_PANEL_RESIZE_LABEL,
+  bottomPanelLabel = DEFAULT_BOTTOM_PANEL_LABEL,
+  statusBar,
   surface = 'framed',
   unstyled = false,
   className,
@@ -44,39 +63,38 @@ export function SidebarWorkbench({
   const hasHeader = hasRenderableNode(header)
   const hasAside = hasRenderableNode(aside)
   const hasRightPanel = hasRenderableNode(rightPanel)
+  const hasBottomPanel = hasRenderableNode(bottomPanel)
+  const hasStatusBar = hasRenderableNode(statusBar)
   const hasLeadingChrome = hasRail || hasSidebar
 
-  const [uncontrolledRightPanelOpen, setUncontrolledRightPanelOpen] =
-    useState<boolean>(defaultRightPanelOpen)
-  const isRightPanelOpen =
-    controlledRightPanelOpen !== undefined ? controlledRightPanelOpen : uncontrolledRightPanelOpen
-  const showRightPanel = hasRightPanel && isRightPanelOpen
-
-  const setRightPanelOpen = useCallback(
-    (next: boolean) => {
-      if (controlledRightPanelOpen === undefined) {
-        setUncontrolledRightPanelOpen(next)
-      }
-      onRightPanelOpenChange?.(next)
-    },
-    [controlledRightPanelOpen, onRightPanelOpenChange]
-  )
-
   const {
-    currentWidth: currentRightPanelWidth,
-    minWidth: resolvedRightMinWidth,
-    maxWidth: resolvedRightMaxWidth,
-    resizing: rightPanelResizing,
-    handleRef: rightResizeHandleRef,
-    handleProps: rightResizeHandleProps
-  } = useResizablePane({
-    active: showRightPanel && rightPanelResizable,
-    edge: 'start',
-    width: controlledRightPanelWidth,
-    defaultWidth: defaultRightPanelWidth,
-    minWidth: rightPanelMinWidth,
-    maxWidth: rightPanelMaxWidth,
-    onWidthChange: onRightPanelWidthChange
+    showRightPanel,
+    setRightPanelOpen,
+    rightPane,
+    showBottomPanel,
+    setBottomPanelOpen,
+    bottomPane
+  } = useWorkbenchAuxiliaryPanels({
+    hasRightPanel,
+    rightPanelOpen: controlledRightPanelOpen,
+    defaultRightPanelOpen,
+    onRightPanelOpenChange,
+    rightPanelWidth: controlledRightPanelWidth,
+    defaultRightPanelWidth,
+    onRightPanelWidthChange,
+    rightPanelMinWidth,
+    rightPanelMaxWidth,
+    rightPanelResizable,
+    hasBottomPanel,
+    bottomPanelOpen: controlledBottomPanelOpen,
+    defaultBottomPanelOpen,
+    onBottomPanelOpenChange,
+    bottomPanelHeight: controlledBottomPanelHeight,
+    defaultBottomPanelHeight,
+    onBottomPanelHeightChange,
+    bottomPanelMinHeight,
+    bottomPanelMaxHeight,
+    bottomPanelResizable
   })
 
   const contextValue = useMemo<WorkbenchContextValue>(
@@ -84,9 +102,11 @@ export function SidebarWorkbench({
       surface,
       unstyled,
       rightPanelOpen: showRightPanel,
-      setRightPanelOpen
+      setRightPanelOpen,
+      bottomPanelOpen: showBottomPanel,
+      setBottomPanelOpen
     }),
-    [setRightPanelOpen, showRightPanel, surface, unstyled]
+    [setBottomPanelOpen, setRightPanelOpen, showBottomPanel, showRightPanel, surface, unstyled]
   )
 
   return (
@@ -101,6 +121,8 @@ export function SidebarWorkbench({
         data-surface={surface}
         data-has-leading={hasLeadingChrome ? '' : undefined}
         data-has-right-panel={showRightPanel ? '' : undefined}
+        data-has-bottom-panel={showBottomPanel ? '' : undefined}
+        data-has-status-bar={hasStatusBar ? '' : undefined}
         className={
           cx(
             !unstyled && 'kumi-workbench kumi-workbench-sidebar-shell',
@@ -172,6 +194,45 @@ export function SidebarWorkbench({
                 </div>
               ) : null}
             </div>
+
+            {showBottomPanel ? (
+              <section
+                aria-label={bottomPanelLabel}
+                data-slot="workbench-bottom-panel"
+                data-state="open"
+                data-resizing={bottomPane.resizing ? '' : undefined}
+                style={{ height: `${bottomPane.currentSize}px` }}
+                className={
+                  cx(!unstyled && 'kumi-workbench-bottom-panel', classNames?.bottomPanel) ||
+                  undefined
+                }
+              >
+                {bottomPanelResizable ? (
+                  <div
+                    ref={bottomPane.handleRef}
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label={bottomPanelResizeLabel}
+                    aria-valuemin={bottomPane.minSize}
+                    aria-valuemax={bottomPane.maxSize}
+                    aria-valuenow={bottomPane.currentSize}
+                    tabIndex={0}
+                    data-slot="workbench-bottom-resize-handle"
+                    data-resizing={bottomPane.resizing ? '' : undefined}
+                    className={
+                      cx(
+                        !unstyled && 'kumi-workbench-bottom-resize',
+                        classNames?.bottomResizeHandle
+                      ) || undefined
+                    }
+                    {...bottomPane.handleProps}
+                  />
+                ) : null}
+                <div className={cx(!unstyled && 'kumi-workbench-bottom-panel-body') || undefined}>
+                  {bottomPanel}
+                </div>
+              </section>
+            ) : null}
           </div>
 
           {showRightPanel ? (
@@ -179,29 +240,29 @@ export function SidebarWorkbench({
               aria-label={rightPanelLabel}
               data-slot="workbench-right-panel"
               data-state="open"
-              data-resizing={rightPanelResizing ? '' : undefined}
-              style={{ width: `${currentRightPanelWidth}px` }}
+              data-resizing={rightPane.resizing ? '' : undefined}
+              style={{ width: `${rightPane.currentWidth}px` }}
               className={
                 cx(!unstyled && 'kumi-workbench-right-panel', classNames?.rightPanel) || undefined
               }
             >
               {rightPanelResizable ? (
                 <div
-                  ref={rightResizeHandleRef}
+                  ref={rightPane.handleRef}
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={rightPanelResizeLabel}
-                  aria-valuemin={resolvedRightMinWidth}
-                  aria-valuemax={resolvedRightMaxWidth}
-                  aria-valuenow={currentRightPanelWidth}
+                  aria-valuemin={rightPane.minWidth}
+                  aria-valuemax={rightPane.maxWidth}
+                  aria-valuenow={rightPane.currentWidth}
                   tabIndex={0}
                   data-slot="workbench-right-resize-handle"
-                  data-resizing={rightPanelResizing ? '' : undefined}
+                  data-resizing={rightPane.resizing ? '' : undefined}
                   className={
                     cx(!unstyled && 'kumi-workbench-right-resize', classNames?.rightResizeHandle) ||
                     undefined
                   }
-                  {...rightResizeHandleProps}
+                  {...rightPane.handleProps}
                 />
               ) : null}
               <div className={cx(!unstyled && 'kumi-workbench-right-panel-body') || undefined}>
@@ -210,6 +271,17 @@ export function SidebarWorkbench({
             </aside>
           ) : null}
         </div>
+
+        {hasStatusBar ? (
+          <div
+            data-slot="status-bar-slot"
+            className={
+              cx(!unstyled && 'kumi-workbench-statusbar-slot', classNames?.statusBar) || undefined
+            }
+          >
+            {statusBar}
+          </div>
+        ) : null}
       </div>
     </WorkbenchContext>
   )

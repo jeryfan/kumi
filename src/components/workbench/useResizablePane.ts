@@ -1,4 +1,4 @@
-// Internal pointer and keyboard horizontal pane-resize hook for workbench panes (private).
+// Internal pointer and keyboard horizontal/vertical pane-resize hooks for workbench panes (private).
 import {
   useCallback,
   useEffect,
@@ -12,10 +12,19 @@ import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp } from '../../utils/index.js'
 
-const KEYBOARD_STEP = 16
-const KEYBOARD_LARGE_STEP = 48
+export type WorkbenchHorizontalResizeEdge = 'start' | 'end'
+export type WorkbenchVerticalResizeEdge = 'top' | 'bottom'
+export type WorkbenchResizeEdge = WorkbenchHorizontalResizeEdge | WorkbenchVerticalResizeEdge
 
-export type WorkbenchResizeEdge = 'start' | 'end'
+export interface UseResizablePaneHandleProps {
+  readonly onPointerDown: (event: PointerEvent<HTMLDivElement>) => void
+  readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void
+  readonly onPointerUp: (event: PointerEvent<HTMLDivElement>) => void
+  readonly onPointerCancel: (event: PointerEvent<HTMLDivElement>) => void
+  readonly onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => void
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  readonly onDoubleClick: () => void
+}
 
 export interface UseResizablePaneOptions {
   readonly active: boolean
@@ -33,35 +42,109 @@ export interface UseResizablePaneResult {
   readonly maxWidth: number
   readonly resizing: boolean
   readonly handleRef: RefObject<HTMLDivElement | null>
-  readonly handleProps: {
-    readonly onPointerDown: (event: PointerEvent<HTMLDivElement>) => void
-    readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void
-    readonly onPointerUp: (event: PointerEvent<HTMLDivElement>) => void
-    readonly onPointerCancel: (event: PointerEvent<HTMLDivElement>) => void
-    readonly onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => void
-    readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
-    readonly onDoubleClick: () => void
-  }
+  readonly handleProps: UseResizablePaneHandleProps
+}
+
+export interface UseResizableVerticalPaneOptions {
+  readonly active: boolean
+  readonly edge?: WorkbenchVerticalResizeEdge
+  readonly size: number | undefined
+  readonly defaultSize: number
+  readonly minSize: number
+  readonly maxSize: number
+  readonly onSizeChange: ((size: number) => void) | undefined
+}
+
+export interface UseResizableVerticalPaneResult {
+  readonly currentSize: number
+  readonly minSize: number
+  readonly maxSize: number
+  readonly resizing: boolean
+  readonly handleRef: RefObject<HTMLDivElement | null>
+  readonly handleProps: UseResizablePaneHandleProps
 }
 
 export function useResizablePane({
   active,
   edge,
-  width: controlledWidth,
+  width,
   defaultWidth,
   minWidth,
   maxWidth,
   onWidthChange
 }: UseResizablePaneOptions): UseResizablePaneResult {
-  const { dir } = useKumi()
-  const normalizedMin = Math.min(minWidth, maxWidth)
-  const normalizedMax = Math.max(minWidth, maxWidth)
+  const result = useResizableAxis({
+    active,
+    edge,
+    size: width,
+    defaultSize: defaultWidth,
+    minSize: minWidth,
+    maxSize: maxWidth,
+    onSizeChange: onWidthChange
+  })
 
-  const [uncontrolledWidth, setUncontrolledWidth] = useState<number>(() =>
-    clamp(defaultWidth, normalizedMin, normalizedMax)
+  return {
+    currentWidth: result.currentSize,
+    minWidth: result.minSize,
+    maxWidth: result.maxSize,
+    resizing: result.resizing,
+    handleRef: result.handleRef,
+    handleProps: result.handleProps
+  }
+}
+
+export function useResizableVerticalPane({
+  active,
+  edge = 'top',
+  size,
+  defaultSize,
+  minSize,
+  maxSize,
+  onSizeChange
+}: UseResizableVerticalPaneOptions): UseResizableVerticalPaneResult {
+  return useResizableAxis({
+    active,
+    edge,
+    size,
+    defaultSize,
+    minSize,
+    maxSize,
+    onSizeChange
+  })
+}
+
+const KEYBOARD_STEP = 16
+const KEYBOARD_LARGE_STEP = 48
+
+interface UseResizableAxisOptions {
+  readonly active: boolean
+  readonly edge: WorkbenchResizeEdge
+  readonly size: number | undefined
+  readonly defaultSize: number
+  readonly minSize: number
+  readonly maxSize: number
+  readonly onSizeChange: ((size: number) => void) | undefined
+}
+
+function useResizableAxis({
+  active,
+  edge,
+  size: controlledSize,
+  defaultSize,
+  minSize,
+  maxSize,
+  onSizeChange
+}: UseResizableAxisOptions): UseResizableVerticalPaneResult {
+  const { dir } = useKumi()
+  const isVertical = isVerticalEdge(edge)
+  const normalizedMin = Math.min(minSize, maxSize)
+  const normalizedMax = Math.max(minSize, maxSize)
+
+  const [uncontrolledSize, setUncontrolledSize] = useState<number>(() =>
+    clamp(defaultSize, normalizedMin, normalizedMax)
   )
-  const currentWidth = clamp(
-    controlledWidth !== undefined ? controlledWidth : uncontrolledWidth,
+  const currentSize = clamp(
+    controlledSize !== undefined ? controlledSize : uncontrolledSize,
     normalizedMin,
     normalizedMax
   )
@@ -70,25 +153,25 @@ export function useResizablePane({
   const handleRef = useRef<HTMLDivElement | null>(null)
   const dragStateRef = useRef<{
     readonly pointerId: number
-    readonly startX: number
-    readonly startWidth: number
+    readonly startPos: number
+    readonly startSize: number
     readonly dirMultiplier: 1 | -1
   } | null>(null)
 
-  const commitWidth = useCallback(
+  const commitSize = useCallback(
     (next: number) => {
       const clamped = Math.round(clamp(next, normalizedMin, normalizedMax))
-      if (controlledWidth === undefined) {
-        setUncontrolledWidth(clamped)
+      if (controlledSize === undefined) {
+        setUncontrolledSize(clamped)
       }
-      onWidthChange?.(clamped)
+      onSizeChange?.(clamped)
     },
-    [controlledWidth, normalizedMax, normalizedMin, onWidthChange]
+    [controlledSize, normalizedMax, normalizedMin, onSizeChange]
   )
-  const commitWidthRef = useRef(commitWidth)
+  const commitSizeRef = useRef(commitSize)
   useIsomorphicLayoutEffect(() => {
-    commitWidthRef.current = commitWidth
-  }, [commitWidth])
+    commitSizeRef.current = commitSize
+  }, [commitSize])
 
   const releaseDragCapture = useCallback((el: HTMLDivElement | null, pointerId: number) => {
     if (el && typeof el.releasePointerCapture === 'function') {
@@ -120,7 +203,7 @@ export function useResizablePane({
     }
   }, [releaseDragCapture])
 
-  // Pressing Escape or losing window focus during an active pointer resize cancels and restores startWidth.
+  // Pressing Escape or losing window focus during an active pointer resize cancels and restores startSize.
   useEffect(() => {
     if (!resizing) return
     const handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -132,7 +215,7 @@ export function useResizablePane({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(handleRef.current, drag.pointerId)
-      commitWidthRef.current(drag.startWidth)
+      commitSizeRef.current(drag.startSize)
     }
     const handleWindowBlur = () => {
       const drag = dragStateRef.current
@@ -140,7 +223,7 @@ export function useResizablePane({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(handleRef.current, drag.pointerId)
-      commitWidthRef.current(drag.startWidth)
+      commitSizeRef.current(drag.startSize)
     }
     window.addEventListener('keydown', handleWindowKeyDown, true)
     window.addEventListener('blur', handleWindowBlur)
@@ -154,12 +237,12 @@ export function useResizablePane({
     (event: PointerEvent<HTMLDivElement>) => {
       if (!active || event.button !== 0 || dragStateRef.current !== null) return
       event.preventDefault()
-      const isRtl = isElementRtl(event.currentTarget, dir)
+      const isRtl = isVertical ? false : isElementRtl(event.currentTarget, dir)
 
       dragStateRef.current = {
         pointerId: event.pointerId,
-        startX: event.clientX,
-        startWidth: currentWidth,
+        startPos: isVertical ? event.clientY : event.clientX,
+        startSize: currentSize,
         dirMultiplier: getDirectionMultiplier(edge, isRtl)
       }
       setResizing(true)
@@ -169,7 +252,7 @@ export function useResizablePane({
         // Why: jsdom and synthetic pointer events do not support setPointerCapture.
       }
     },
-    [active, currentWidth, dir, edge]
+    [active, currentSize, dir, edge, isVertical]
   )
 
   const onPointerMove = useCallback(
@@ -182,10 +265,11 @@ export function useResizablePane({
         releaseDragCapture(event.currentTarget, event.pointerId)
         return
       }
-      const delta = (event.clientX - drag.startX) * drag.dirMultiplier
-      commitWidth(drag.startWidth + delta)
+      const pos = isVertical ? event.clientY : event.clientX
+      const delta = (pos - drag.startPos) * drag.dirMultiplier
+      commitSize(drag.startSize + delta)
     },
-    [commitWidth, releaseDragCapture]
+    [commitSize, isVertical, releaseDragCapture]
   )
 
   const finishResize = useCallback(
@@ -206,49 +290,77 @@ export function useResizablePane({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(event.currentTarget, event.pointerId)
-      commitWidth(drag.startWidth)
+      commitSize(drag.startSize)
     },
-    [commitWidth, releaseDragCapture]
+    [commitSize, releaseDragCapture]
   )
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!active) return
       const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP
-      const dirMultiplier = getDirectionMultiplier(edge, isElementRtl(event.currentTarget, dir))
+      const dirMultiplier = getDirectionMultiplier(
+        edge,
+        isVertical ? false : isElementRtl(event.currentTarget, dir)
+      )
+
+      if (isVertical) {
+        switch (event.key) {
+          case 'ArrowDown':
+            event.preventDefault()
+            commitSize(currentSize + step * dirMultiplier)
+            break
+          case 'ArrowUp':
+            event.preventDefault()
+            commitSize(currentSize - step * dirMultiplier)
+            break
+          case 'Home':
+            event.preventDefault()
+            commitSize(normalizedMin)
+            break
+          case 'End':
+            event.preventDefault()
+            commitSize(normalizedMax)
+            break
+          default:
+            break
+        }
+        return
+      }
+
       switch (event.key) {
         case 'ArrowRight':
           event.preventDefault()
-          commitWidth(currentWidth + step * dirMultiplier)
+          commitSize(currentSize + step * dirMultiplier)
           break
         case 'ArrowLeft':
           event.preventDefault()
-          commitWidth(currentWidth - step * dirMultiplier)
+          commitSize(currentSize - step * dirMultiplier)
           break
         case 'Home':
           event.preventDefault()
-          commitWidth(normalizedMin)
+          commitSize(normalizedMin)
           break
         case 'End':
           event.preventDefault()
-          commitWidth(normalizedMax)
+          commitSize(normalizedMax)
           break
         default:
           break
       }
     },
-    [active, commitWidth, currentWidth, dir, edge, normalizedMax, normalizedMin]
+    [active, commitSize, currentSize, dir, edge, isVertical, normalizedMax, normalizedMin]
   )
 
   const onDoubleClick = useCallback(() => {
     if (!active) return
-    commitWidth(defaultWidth)
-  }, [active, commitWidth, defaultWidth])
+    commitSize(defaultSize)
+  }, [active, commitSize, defaultSize])
 
   return {
-    currentWidth,
-    minWidth: normalizedMin,
-    maxWidth: normalizedMax,
+    currentSize,
+    minSize: normalizedMin,
+    maxSize: normalizedMax,
     resizing,
     handleRef,
     handleProps: {
@@ -263,7 +375,13 @@ export function useResizablePane({
   }
 }
 
+function isVerticalEdge(edge: WorkbenchResizeEdge): edge is WorkbenchVerticalResizeEdge {
+  return edge === 'top' || edge === 'bottom'
+}
+
 function getDirectionMultiplier(edge: WorkbenchResizeEdge, isRtl: boolean): 1 | -1 {
+  if (edge === 'bottom') return 1
+  if (edge === 'top') return -1
   if (edge === 'end') {
     return isRtl ? -1 : 1
   }
