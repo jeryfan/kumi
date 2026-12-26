@@ -1,5 +1,17 @@
-// Auto-resizing IME-safe prompt composer with / slash commands, @ mentions, attachment thumbnails, OS drag-drop, and Send/Stop control for @jeryfan/kumi/ai.
-import { ArrowUp, AtSign, FileText, Paperclip, Slash, Square, X } from 'lucide-react'
+'use client'
+// Dual-form auto-resizing IME-safe prompt composer with compact pill adaptation, quote preview bar, + action menu, voice states, / slash commands, @ mentions, attachments, OS drag-drop, and Send/Stop control for @jeryfan/kumi/ai.
+import {
+  ArrowUp,
+  AtSign,
+  Check,
+  Loader2,
+  Mic,
+  Paperclip,
+  Plus,
+  Slash,
+  Square,
+  X
+} from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -15,19 +27,24 @@ import {
   type ReactNode
 } from 'react'
 import {
+  DropdownMenuAdapter,
   IconButtonAdapter,
   PortalAdapter,
   SelectAdapter,
   TooltipAdapter,
-  useIsomorphicLayoutEffect
+  useIsomorphicLayoutEffect,
+  type AdapterMenuItem
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
+import { formatAttachmentBytes, resolveAttachmentThumbnailUrl } from './attachmentUtils.js'
+import { renderFileCategoryIcon } from './MessageContentBlocks.js'
 import {
   DEFAULT_AI_LABELS,
   type AgentAttachment,
   type PromptComposerProps,
   type PromptMentionItem,
+  type PromptPlusMenuItem,
   type PromptSlashCommand
 } from './types.js'
 import { sanitizePreviewUrl } from './urlSafety.js'
@@ -35,7 +52,9 @@ import { sanitizePreviewUrl } from './urlSafety.js'
 const EMPTY_ATTACHMENTS: readonly AgentAttachment[] = []
 const EMPTY_SLASH_COMMANDS: readonly PromptSlashCommand[] = []
 const EMPTY_MENTIONS: readonly PromptMentionItem[] = []
+const EMPTY_PLUS_ITEMS: readonly PromptPlusMenuItem[] = []
 const DEFAULT_MAX_HEIGHT = 180
+const DEFAULT_COMPACT_BREAKPOINT = 460
 const SUGGESTIONS_GAP = 8
 const SUGGESTIONS_VIEWPORT_MARGIN = 8
 const SUGGESTIONS_MAX_HEIGHT = 264
@@ -73,6 +92,18 @@ export function PromptComposer({
   disabled = false,
   placeholder,
   maxHeight = DEFAULT_MAX_HEIGHT,
+  layout = 'expanded',
+  compactBreakpoint = DEFAULT_COMPACT_BREAKPOINT,
+  expanded: controlledExpanded,
+  defaultExpanded = false,
+  onExpandedChange,
+  replyingTo = null,
+  onCancelReply,
+  plusMenuItems = EMPTY_PLUS_ITEMS,
+  voiceState = 'idle',
+  voiceDuration,
+  onVoiceToggle,
+  onVoiceCancel,
   attachments = EMPTY_ATTACHMENTS,
   onAttachFiles,
   onRemoveAttachment,
@@ -89,6 +120,8 @@ export function PromptComposer({
   multiple = true,
   leadingSlot,
   trailingSlot,
+  toolbarStart,
+  toolbarEnd,
   labels: customLabels,
   unstyled = false,
   classNames,
@@ -109,6 +142,9 @@ export function PromptComposer({
   const [uncontrolledModel, setUncontrolledModel] = useState(
     () => defaultModelValue ?? modelOptions?.[0]?.value ?? ''
   )
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(defaultExpanded)
+  const [containerNarrow, setContainerNarrow] = useState(false)
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
   const [trigger, setTrigger] = useState<ActiveSuggestionTrigger | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -130,6 +166,52 @@ export function PromptComposer({
   const value = controlledValue !== undefined ? controlledValue : uncontrolledValue
   const resolvedModelValue =
     modelValue !== undefined ? modelValue : uncontrolledModel || (modelOptions?.[0]?.value ?? '')
+
+  // Track container width for 'auto' compact ↔ expanded responsiveness.
+  useEffect(() => {
+    if (layout !== 'auto') {
+      setContainerNarrow(false)
+      return
+    }
+    const el = rootElRef.current
+    if (!el) return
+    const updateWidth = (width: number): void => {
+      if (width > 0) {
+        setContainerNarrow(width <= compactBreakpoint)
+      }
+    }
+    updateWidth(el.getBoundingClientRect().width)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width
+      updateWidth(nextWidth)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [layout, compactBreakpoint])
+
+  const isCompactCapable = layout === 'compact' || (layout === 'auto' && containerNarrow)
+  const hasExpansionContent =
+    value.length > 0 || attachments.length > 0 || Boolean(replyingTo) || voiceState !== 'idle'
+  const isExpanded = !isCompactCapable
+    ? true
+    : controlledExpanded !== undefined
+      ? controlledExpanded
+      : uncontrolledExpanded || hasExpansionContent
+  const isCompactPill = isCompactCapable && !isExpanded
+
+  const setExpandedState = useCallback(
+    (next: boolean) => {
+      if (!isCompactCapable) return
+      if (controlledExpanded === undefined) {
+        setUncontrolledExpanded(next)
+      }
+      if (next !== isExpanded) {
+        onExpandedChange?.(next)
+      }
+    },
+    [isCompactCapable, controlledExpanded, isExpanded, onExpandedChange]
+  )
 
   const handleModelChange = useCallback(
     (next: string) => {
@@ -178,6 +260,11 @@ export function PromptComposer({
   const syncTextareaHeight = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
+    if (isCompactPill) {
+      el.style.height = '24px'
+      el.style.overflowY = 'hidden'
+      return
+    }
     const prevScrollTop = el.scrollTop
     el.style.height = 'auto'
     const scrollH = el.scrollHeight
@@ -188,11 +275,11 @@ export function PromptComposer({
     if (exceedsMax) {
       el.scrollTop = prevScrollTop
     }
-  }, [maxHeight])
+  }, [maxHeight, isCompactPill])
 
   useIsomorphicLayoutEffect(() => {
     syncTextareaHeight()
-  }, [value, syncTextareaHeight])
+  }, [value, isCompactPill, syncTextareaHeight])
 
   // Recompute textarea height when horizontal width changes (e.g., split-pane resize).
   useEffect(() => {
@@ -385,6 +472,9 @@ export function PromptComposer({
     const next = event.target.value
     const caret = event.target.selectionStart ?? next.length
     setValue(next)
+    if (isCompactCapable && !isExpanded && next.length > 0) {
+      setExpandedState(true)
+    }
 
     if (!hasAnySuggestions || isComposingRef.current) {
       if (trigger) setTrigger(null)
@@ -693,6 +783,156 @@ export function PromptComposer({
         position: 'fixed'
       }
 
+  const hasPlusMenu = plusMenuItems.length > 0
+  const adapterPlusMenuItems = useMemo<readonly AdapterMenuItem[]>(() => {
+    if (!hasPlusMenu) return []
+    const items: AdapterMenuItem[] = []
+    if (onAttachFiles) {
+      items.push({
+        id: '__kumi_composer_attach',
+        label: labels.attachFiles,
+        icon: <Paperclip size={13.5} aria-hidden="true" />,
+        disabled,
+        onSelect: () => {
+          if (!disabled) fileInputRef.current?.click()
+        }
+      })
+      items.push({ type: 'separator', id: '__kumi_composer_plus_sep' })
+    }
+    for (const item of plusMenuItems) {
+      items.push({
+        id: item.id,
+        label: item.label,
+        icon: item.icon,
+        shortcut: item.description,
+        disabled: disabled || item.disabled,
+        onSelect: () => {
+          if (!disabled && !item.disabled) item.onSelect()
+        }
+      })
+    }
+    return items
+  }, [hasPlusMenu, onAttachFiles, labels.attachFiles, disabled, plusMenuItems])
+
+  const plusOrAttachControl: ReactNode = hasPlusMenu ? (
+    <DropdownMenuAdapter
+      open={plusMenuOpen}
+      onOpenChange={setPlusMenuOpen}
+      items={adapterPlusMenuItems}
+      disabled={disabled}
+      side="top"
+      align="start"
+      unstyled={unstyled}
+      ariaLabel={labels.moreActions}
+      popupClassName={cx(!unstyled && 'kumi-ai-plus-menu') || undefined}
+      trigger={
+        <button
+          type="button"
+          aria-label={labels.moreActions}
+          disabled={disabled}
+          data-slot="composer-plus"
+          className={
+            cx(
+              !unstyled && 'kumi-icon-btn kumi-ai-composer-icon-btn kumi-ai-composer-plus-btn',
+              classNames?.plusButton
+            ) || undefined
+          }
+        >
+          <Plus size={15} aria-hidden="true" />
+        </button>
+      }
+    />
+  ) : onAttachFiles ? (
+    <IconButtonAdapter
+      label={labels.attachFiles}
+      icon={
+        isCompactPill ? (
+          <Plus size={15} aria-hidden="true" />
+        ) : (
+          <Paperclip size={14} aria-hidden="true" />
+        )
+      }
+      disabled={disabled}
+      unstyled={unstyled}
+      data-slot={isCompactPill ? 'composer-plus' : undefined}
+      className={
+        cx(
+          !unstyled && 'kumi-ai-composer-icon-btn',
+          !unstyled && isCompactPill && 'kumi-ai-composer-plus-btn',
+          isCompactPill && classNames?.plusButton
+        ) || undefined
+      }
+      onClick={() => {
+        if (!disabled) fileInputRef.current?.click()
+      }}
+    />
+  ) : null
+
+  const voiceMicButton: ReactNode =
+    voiceState === 'idle' && onVoiceToggle ? (
+      <IconButtonAdapter
+        label={labels.voiceInput}
+        icon={<Mic size={14.5} aria-hidden="true" />}
+        disabled={disabled}
+        unstyled={unstyled}
+        data-slot="composer-voice-btn"
+        className={
+          cx(
+            !unstyled && 'kumi-ai-composer-icon-btn kumi-ai-composer-voice-btn',
+            classNames?.voiceButton
+          ) || undefined
+        }
+        onClick={() => {
+          if (!disabled) onVoiceToggle()
+        }}
+      />
+    ) : null
+
+  const submitOrStopButton: ReactNode = streaming ? (
+    <TooltipAdapter label={labels.stop} disabled={disabled} unstyled={unstyled}>
+      <button
+        type="button"
+        aria-label={labels.stop}
+        disabled={disabled}
+        data-slot="composer-submit"
+        data-action="stop"
+        className={
+          cx(!unstyled && 'kumi-ai-composer-submit', classNames?.submitButton) || undefined
+        }
+        onClick={() => {
+          if (!disabled) onStop?.()
+        }}
+      >
+        <Square size={11} fill="currentColor" aria-hidden="true" />
+      </button>
+    </TooltipAdapter>
+  ) : (
+    <TooltipAdapter label={labels.send} disabled={!canSubmit} unstyled={unstyled}>
+      <button
+        type="button"
+        aria-label={labels.send}
+        disabled={!canSubmit}
+        data-slot="composer-submit"
+        data-action="send"
+        className={
+          cx(!unstyled && 'kumi-ai-composer-submit', classNames?.submitButton) || undefined
+        }
+        onClick={triggerSubmit}
+      >
+        <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+    </TooltipAdapter>
+  )
+
+  const compactRightControl: ReactNode = streaming
+    ? submitOrStopButton
+    : onVoiceToggle && !canSubmit
+      ? voiceMicButton
+      : submitOrStopButton
+
+  const safeReplyThumb =
+    replyingTo && !replyingTo.deleted ? sanitizePreviewUrl(replyingTo.thumbnailUrl) : undefined
+
   return (
     <div
       {...rest}
@@ -701,6 +941,10 @@ export function PromptComposer({
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
       data-slot="composer-root"
+      data-layout={isCompactPill ? 'compact' : 'expanded'}
+      data-compact-capable={isCompactCapable ? '' : undefined}
+      data-expanded={isExpanded ? '' : undefined}
+      data-voice-state={voiceState !== 'idle' ? voiceState : undefined}
       data-disabled={disabled ? '' : undefined}
       data-streaming={streaming ? '' : undefined}
       data-drop-active={showDropOverlay ? '' : undefined}
@@ -711,16 +955,42 @@ export function PromptComposer({
       onDrop={handleDrop}
       onBlur={(event) => {
         const related = event.relatedTarget instanceof Node ? event.relatedTarget : null
-        if (
-          suggestionsOpen &&
-          (!related ||
-            (!event.currentTarget.contains(related) && !suggestionsRef.current?.contains(related)))
-        ) {
+        const leftComposer =
+          !related ||
+          (!event.currentTarget.contains(related) && !suggestionsRef.current?.contains(related))
+        if (suggestionsOpen && leftComposer) {
           setTrigger(null)
+        }
+        if (
+          leftComposer &&
+          isCompactCapable &&
+          isExpanded &&
+          !plusMenuOpen &&
+          value.trim().length === 0 &&
+          attachments.length === 0 &&
+          !replyingTo &&
+          voiceState === 'idle'
+        ) {
+          setExpandedState(false)
         }
         rest.onBlur?.(event)
       }}
     >
+      {/* Hidden file input kept mounted across compact ↔ expanded transitions */}
+      {onAttachFiles ? (
+        <input
+          ref={fileInputRef}
+          type="file"
+          hidden
+          disabled={disabled}
+          accept={accept}
+          multiple={multiple}
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={handleFileChange}
+        />
+      ) : null}
+
       {/* Portaled / Slash Command & @ Context Mention Suggestion Popover (escapes overflow:hidden ancestors) */}
       {suggestionsOpen ? (
         <PortalAdapter unstyled={unstyled}>
@@ -839,6 +1109,54 @@ export function PromptComposer({
         </PortalAdapter>
       ) : null}
 
+      {/* Quote Reply Preview Bar */}
+      {replyingTo ? (
+        <div
+          data-slot="composer-quote"
+          className={cx(!unstyled && 'kumi-ai-composer-quote', classNames?.quoteBar) || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-ai-quote-bar') || undefined} aria-hidden="true" />
+          {safeReplyThumb ? (
+            <img
+              src={safeReplyThumb}
+              alt=""
+              aria-hidden="true"
+              className={cx(!unstyled && 'kumi-ai-quote-thumb') || undefined}
+            />
+          ) : null}
+          <div className={cx(!unstyled && 'kumi-ai-quote-content') || undefined}>
+            <span className={cx(!unstyled && 'kumi-ai-quote-author') || undefined}>
+              {labels.replyingTo(replyingTo.authorName)}
+            </span>
+            <span
+              data-deleted={replyingTo.deleted ? '' : undefined}
+              className={cx(!unstyled && 'kumi-ai-quote-text') || undefined}
+            >
+              {replyingTo.deleted
+                ? labels.quoteDeleted
+                : replyingTo.previewText ||
+                  (replyingTo.attachmentCount
+                    ? labels.attachmentsLabel(replyingTo.attachmentCount)
+                    : '')}
+            </span>
+          </div>
+          {onCancelReply ? (
+            <button
+              type="button"
+              aria-label={labels.cancelReply}
+              disabled={disabled}
+              className={cx(!unstyled && 'kumi-ai-composer-quote-dismiss') || undefined}
+              onClick={() => {
+                if (!disabled) onCancelReply()
+              }}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Attachments Strip */}
       {attachments.length > 0 ? (
         <div
           data-slot="composer-attachments"
@@ -847,7 +1165,7 @@ export function PromptComposer({
           }
         >
           {attachments.map((att) => {
-            const safeThumb = sanitizePreviewUrl(att.previewUrl)
+            const safeThumb = resolveAttachmentThumbnailUrl(att)
             return (
               <span
                 key={att.id}
@@ -862,14 +1180,14 @@ export function PromptComposer({
                     className={cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined}
                   />
                 ) : (
-                  <FileText size={12} aria-hidden="true" />
+                  renderFileCategoryIcon(att, 12)
                 )}
                 <span className={cx(!unstyled && 'kumi-ai-attachment-name') || undefined}>
                   {att.name}
                 </span>
                 {att.size !== undefined ? (
                   <span className={cx(!unstyled && 'kumi-ai-attachment-size') || undefined}>
-                    {formatFileSize(att.size)}
+                    {formatAttachmentBytes(att.size)}
                   </span>
                 ) : null}
                 {onRemoveAttachment ? (
@@ -891,157 +1209,181 @@ export function PromptComposer({
         </div>
       ) : null}
 
-      <textarea
-        ref={textareaRef}
-        rows={1}
-        value={value}
-        disabled={disabled}
-        role={hasAnySuggestions ? 'combobox' : undefined}
-        aria-label={labels.composerLabel}
-        aria-haspopup={hasAnySuggestions ? 'listbox' : undefined}
-        aria-expanded={hasAnySuggestions ? suggestionsOpen : undefined}
-        aria-controls={hasVisibleListbox ? listboxId : undefined}
-        aria-activedescendant={activeOptionId}
-        aria-autocomplete={hasAnySuggestions ? 'list' : undefined}
-        placeholder={placeholder ?? labels.composerPlaceholder}
-        data-slot="composer-textarea"
-        style={{ maxHeight }}
-        className={cx(!unstyled && 'kumi-ai-composer-textarea', classNames?.textarea) || undefined}
-        onChange={handleTextareaChange}
-        onSelect={handleTextareaSelect}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onCompositionStart={() => {
-          isComposingRef.current = true
-        }}
-        onCompositionEnd={(event) => {
-          isComposingRef.current = false
-          if (hasAnySuggestions) {
-            const next = event.currentTarget.value
-            const caret = event.currentTarget.selectionStart ?? next.length
-            const detected = detectSuggestionTrigger(next, caret, hasSlash, hasMentions)
-            setTrigger(detected)
-            setActiveIndex(0)
-          }
-        }}
-      />
-
-      <div
-        data-slot="composer-footer"
-        className={cx(!unstyled && 'kumi-ai-composer-footer', classNames?.footer) || undefined}
-      >
-        <div className={cx(!unstyled && 'kumi-ai-composer-tools') || undefined}>
-          {onAttachFiles ? (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                hidden
+      {/* Voice Recording / Transcribing Indicator Bar */}
+      {voiceState === 'recording' ? (
+        <div
+          role="status"
+          aria-label={labels.voiceRecording}
+          data-slot="composer-voice"
+          data-voice-state="recording"
+          className={cx(!unstyled && 'kumi-ai-composer-voice', classNames?.voiceBar) || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-ai-voice-wave') || undefined} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          {voiceDuration ? (
+            <span className={cx(!unstyled && 'kumi-ai-voice-duration') || undefined}>
+              {voiceDuration}
+            </span>
+          ) : null}
+          <div className={cx(!unstyled && 'kumi-ai-voice-actions') || undefined}>
+            {onVoiceCancel ? (
+              <button
+                type="button"
+                aria-label={labels.voiceCancel}
                 disabled={disabled}
-                accept={accept}
-                multiple={multiple}
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={handleFileChange}
-              />
+                className={cx(!unstyled && 'kumi-ai-voice-cancel-btn') || undefined}
+                onClick={() => {
+                  if (!disabled) onVoiceCancel()
+                }}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+            {onVoiceToggle ? (
+              <button
+                type="button"
+                aria-label={labels.voiceStop}
+                disabled={disabled}
+                className={cx(!unstyled && 'kumi-ai-voice-done-btn') || undefined}
+                onClick={() => {
+                  if (!disabled) onVoiceToggle()
+                }}
+              >
+                <Check size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : voiceState === 'transcribing' ? (
+        <div
+          role="status"
+          aria-label={labels.voiceTranscribing}
+          data-slot="composer-voice"
+          data-voice-state="transcribing"
+          className={cx(!unstyled && 'kumi-ai-composer-voice', classNames?.voiceBar) || undefined}
+        >
+          <Loader2
+            size={14}
+            aria-hidden="true"
+            className={cx(!unstyled && 'kumi-ai-spin') || undefined}
+          />
+        </div>
+      ) : null}
+
+      {/* Main Input Row (single-line pill when compact & at rest; full-width auto-grow textarea when expanded) */}
+      <div className={cx(!unstyled && 'kumi-ai-composer-main') || undefined}>
+        {isCompactPill ? plusOrAttachControl : null}
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={value}
+          disabled={disabled}
+          role={hasAnySuggestions ? 'combobox' : undefined}
+          aria-label={labels.composerLabel}
+          aria-haspopup={hasAnySuggestions ? 'listbox' : undefined}
+          aria-expanded={hasAnySuggestions ? suggestionsOpen : undefined}
+          aria-controls={hasVisibleListbox ? listboxId : undefined}
+          aria-activedescendant={activeOptionId}
+          aria-autocomplete={hasAnySuggestions ? 'list' : undefined}
+          placeholder={placeholder ?? labels.composerPlaceholder}
+          data-slot="composer-textarea"
+          style={{ maxHeight: isCompactPill ? 24 : maxHeight }}
+          className={
+            cx(!unstyled && 'kumi-ai-composer-textarea', classNames?.textarea) || undefined
+          }
+          onFocus={() => {
+            if (isCompactCapable && !isExpanded && !disabled) {
+              setExpandedState(true)
+            }
+          }}
+          onChange={handleTextareaChange}
+          onSelect={handleTextareaSelect}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onCompositionStart={() => {
+            isComposingRef.current = true
+          }}
+          onCompositionEnd={(event) => {
+            isComposingRef.current = false
+            if (hasAnySuggestions) {
+              const next = event.currentTarget.value
+              const caret = event.currentTarget.selectionStart ?? next.length
+              const detected = detectSuggestionTrigger(next, caret, hasSlash, hasMentions)
+              setTrigger(detected)
+              setActiveIndex(0)
+            }
+          }}
+        />
+        {isCompactPill ? compactRightControl : null}
+      </div>
+
+      {/* Expanded Bottom Toolbar */}
+      {!isCompactPill ? (
+        <div
+          data-slot="composer-footer"
+          className={cx(!unstyled && 'kumi-ai-composer-footer', classNames?.footer) || undefined}
+        >
+          <div className={cx(!unstyled && 'kumi-ai-composer-tools') || undefined}>
+            {plusOrAttachControl}
+            {hasSlash ? (
               <IconButtonAdapter
-                label={labels.attachFiles}
-                icon={<Paperclip size={14} aria-hidden="true" />}
+                label={labels.slashCommands}
+                icon={<Slash size={13.5} aria-hidden="true" />}
+                active={validTrigger?.kind === 'slash'}
                 disabled={disabled}
                 unstyled={unstyled}
                 className={cx(!unstyled && 'kumi-ai-composer-icon-btn') || undefined}
-                onClick={() => {
-                  if (!disabled) fileInputRef.current?.click()
-                }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => openTriggerMenuFromButton('slash')}
               />
-            </>
-          ) : null}
-          {hasSlash ? (
-            <IconButtonAdapter
-              label={labels.slashCommands}
-              icon={<Slash size={13.5} aria-hidden="true" />}
-              active={validTrigger?.kind === 'slash'}
-              disabled={disabled}
-              unstyled={unstyled}
-              className={cx(!unstyled && 'kumi-ai-composer-icon-btn') || undefined}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => openTriggerMenuFromButton('slash')}
-            />
-          ) : null}
-          {hasMentions ? (
-            <IconButtonAdapter
-              label={labels.mentions}
-              icon={<AtSign size={13.5} aria-hidden="true" />}
-              active={validTrigger?.kind === 'mention'}
-              disabled={disabled}
-              unstyled={unstyled}
-              className={cx(!unstyled && 'kumi-ai-composer-icon-btn') || undefined}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => openTriggerMenuFromButton('mention')}
-            />
-          ) : null}
-          {modelOptions && modelOptions.length > 0 ? (
-            <div data-slot="composer-model-selector">
-              <SelectAdapter
-                value={resolvedModelValue}
-                options={modelOptions}
-                onValueChange={handleModelChange}
-                placeholder={modelLabel ?? labels.modelSelector}
-                ariaLabel={modelLabel ?? labels.modelSelector}
+            ) : null}
+            {hasMentions ? (
+              <IconButtonAdapter
+                label={labels.mentions}
+                icon={<AtSign size={13.5} aria-hidden="true" />}
+                active={validTrigger?.kind === 'mention'}
                 disabled={disabled}
-                size="sm"
-                side="top"
-                align="start"
                 unstyled={unstyled}
-                className={
-                  cx(!unstyled && 'kumi-ai-composer-model-select', classNames?.modelSelector) ||
-                  undefined
-                }
+                className={cx(!unstyled && 'kumi-ai-composer-icon-btn') || undefined}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => openTriggerMenuFromButton('mention')}
               />
-            </div>
-          ) : null}
-          {leadingSlot}
-        </div>
+            ) : null}
+            {modelOptions && modelOptions.length > 0 ? (
+              <div data-slot="composer-model-selector">
+                <SelectAdapter
+                  value={resolvedModelValue}
+                  options={modelOptions}
+                  onValueChange={handleModelChange}
+                  placeholder={modelLabel ?? labels.modelSelector}
+                  ariaLabel={modelLabel ?? labels.modelSelector}
+                  disabled={disabled}
+                  size="sm"
+                  side="top"
+                  align="start"
+                  unstyled={unstyled}
+                  className={
+                    cx(!unstyled && 'kumi-ai-composer-model-select', classNames?.modelSelector) ||
+                    undefined
+                  }
+                />
+              </div>
+            ) : null}
+            {toolbarStart}
+            {leadingSlot}
+          </div>
 
-        <div className={cx(!unstyled && 'kumi-ai-composer-actions') || undefined}>
-          {trailingSlot}
-          {streaming ? (
-            <TooltipAdapter label={labels.stop} disabled={disabled} unstyled={unstyled}>
-              <button
-                type="button"
-                aria-label={labels.stop}
-                disabled={disabled}
-                data-slot="composer-submit"
-                data-action="stop"
-                className={
-                  cx(!unstyled && 'kumi-ai-composer-submit', classNames?.submitButton) || undefined
-                }
-                onClick={() => {
-                  if (!disabled) onStop?.()
-                }}
-              >
-                <Square size={11} fill="currentColor" aria-hidden="true" />
-              </button>
-            </TooltipAdapter>
-          ) : (
-            <TooltipAdapter label={labels.send} disabled={!canSubmit} unstyled={unstyled}>
-              <button
-                type="button"
-                aria-label={labels.send}
-                disabled={!canSubmit}
-                data-slot="composer-submit"
-                data-action="send"
-                className={
-                  cx(!unstyled && 'kumi-ai-composer-submit', classNames?.submitButton) || undefined
-                }
-                onClick={triggerSubmit}
-              >
-                <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </TooltipAdapter>
-          )}
+          <div className={cx(!unstyled && 'kumi-ai-composer-actions') || undefined}>
+            {toolbarEnd}
+            {trailingSlot}
+            {voiceMicButton}
+            {submitOrStopButton}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {showDropOverlay ? (
         <div
@@ -1120,10 +1462,4 @@ function resolveElementTheme(el: Element): 'dark' | 'light' | undefined {
     return 'dark'
   }
   return undefined
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }

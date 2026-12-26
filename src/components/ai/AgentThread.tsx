@@ -1,4 +1,5 @@
-// Turnkey stick-to-bottom Agent conversation thread orchestrating messages, ReasoningBlock, collapsible ToolCallGroup timelines, HITL approvals, inline editing, branching, citations, follow-ups, and PromptComposer.
+'use client'
+// Turnkey stick-to-bottom Agent conversation thread orchestrating messages, quotes, structured attachments, AgentProcessTimeline, ReasoningBlock, collapsible ToolCallGroup timelines, HITL approvals, lossless inline editing, branching, citations, follow-ups, and PromptComposer.
 import {
   AlertCircle,
   ArrowDown,
@@ -12,10 +13,10 @@ import {
   Clock,
   Copy,
   FileCode2,
-  FileText,
   Loader2,
   Pencil,
   RefreshCw,
+  Reply,
   RotateCcw,
   ShieldAlert,
   Sparkles
@@ -38,12 +39,19 @@ import {
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx, sanitizeDomId } from '../../utils/index.js'
+import { AgentProcessTimeline } from './AgentProcessTimeline.js'
 import { FallbackMarkdown } from './FallbackMarkdown.js'
+import {
+  MessageAttachmentsGrid,
+  MessageInlineEditor,
+  MessageQuoteBlock
+} from './MessageContentBlocks.js'
 import { ReasoningBlock } from './ReasoningBlock.js'
 import { ToolCallCard } from './ToolCallCard.js'
 import {
   DEFAULT_AI_LABELS,
   type AgentArtifactRef,
+  type AgentAttachment,
   type AgentCollapseLongMessagesOptions,
   type AgentMessage,
   type AgentMessagePart,
@@ -51,14 +59,10 @@ import {
   type AgentThreadProps,
   type AgentToolCallPart,
   type AiLabels,
+  type MessageQuoteRef,
   type ToolCallStatus
 } from './types.js'
-import {
-  formatDurationMs,
-  formatMessageDurationMs,
-  sanitizeExternalUrl,
-  sanitizePreviewUrl
-} from './urlSafety.js'
+import { formatDurationMs, formatMessageDurationMs, sanitizeExternalUrl } from './urlSafety.js'
 
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
@@ -94,11 +98,18 @@ export function AgentThread({
   collapseLongMessages = false,
   onCopyMessage,
   onEditMessage,
+  onEditDraft,
+  onQuoteMessage,
+  onJumpToQuote,
+  onPreviewAttachment,
   onSwitchBranch,
   onRegenerateMessage,
   onRetryMessage,
   onApproveToolCall,
   onRejectToolCall,
+  onApproveStep,
+  onRejectStep,
+  onOpenSubagent,
   onOpenArtifact,
   onClickCitation,
   activeArtifactId,
@@ -132,18 +143,23 @@ export function AgentThread({
   const programmaticTimerRef = useRef<number | null>(null)
   const [showJumpButton, setShowJumpButton] = useState(false)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
   const [expandedMessageKeys, setExpandedMessageKeys] = useState<ReadonlySet<string>>(
     () => new Set()
   )
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editingBranchIndex, setEditingBranchIndex] = useState<number | undefined>(undefined)
   const [editDraft, setEditDraft] = useState('')
+  const [editDraftAttachments, setEditDraftAttachments] = useState<readonly AgentAttachment[]>([])
+  const [editDraftQuote, setEditDraftQuote] = useState<MessageQuoteRef | null>(null)
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const isEditComposingRef = useRef(false)
   const exitEditFocusFrameRef = useRef<number | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
   const copyRequestIdRef = useRef(0)
   const mountedRef = useRef(true)
+
+  const messageIdSet = useMemo(() => new Set(messages.map((m) => m.id)), [messages])
 
   const toggleMessageExpanded = useCallback((key: string) => {
     setExpandedMessageKeys((prev) => {
@@ -173,6 +189,10 @@ export function AgentThread({
         window.clearTimeout(copyTimerRef.current)
         copyTimerRef.current = null
       }
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current)
+        highlightTimerRef.current = null
+      }
       if (exitEditFocusFrameRef.current !== null) {
         window.cancelAnimationFrame(exitEditFocusFrameRef.current)
         exitEditFocusFrameRef.current = null
@@ -181,11 +201,44 @@ export function AgentThread({
     }
   }, [clearProgrammaticScroll])
 
+  const handleJumpToQuote = useCallback(
+    (targetMessageId: string, sourceMessage: AgentMessage) => {
+      onJumpToQuote?.(targetMessageId, sourceMessage)
+      const container = contentRef.current
+      if (container) {
+        const nodes = container.querySelectorAll<HTMLElement>('[data-message-id]')
+        for (const node of Array.from(nodes)) {
+          if (node.dataset.messageId === targetMessageId) {
+            node.scrollIntoView?.({
+              behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+              block: 'center'
+            })
+            break
+          }
+        }
+      }
+      if (messageIdSet.has(targetMessageId)) {
+        setHighlightedMessageId(targetMessageId)
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current)
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          highlightTimerRef.current = null
+          if (mountedRef.current) {
+            setHighlightedMessageId(null)
+          }
+        }, 1600)
+      }
+    },
+    [onJumpToQuote, messageIdSet]
+  )
+
   const exitEditMode = useCallback((messageId: string | null, restoreFocus: boolean) => {
-    isEditComposingRef.current = false
     setEditingMessageId(null)
     setEditingBranchIndex(undefined)
     setEditDraft('')
+    setEditDraftAttachments([])
+    setEditDraftQuote(null)
     if (exitEditFocusFrameRef.current !== null) {
       window.cancelAnimationFrame(exitEditFocusFrameRef.current)
       exitEditFocusFrameRef.current = null
@@ -220,22 +273,23 @@ export function AgentThread({
     return () => window.cancelAnimationFrame(frame)
   }, [editingMessageId])
 
-  // Cancel inline edit if the message disappears, starts streaming, loses onEditMessage, or switches branches.
+  // Cancel inline edit if the message disappears, starts streaming, loses edit callbacks, or switches branches.
   useEffect(() => {
     if (!editingMessageId) return
     const target = messages.find((m) => m.id === editingMessageId)
     if (
-      !onEditMessage ||
+      (!onEditMessage && !onEditDraft) ||
       !target ||
       target.status === 'streaming' ||
       target.branchIndex !== editingBranchIndex
     ) {
-      isEditComposingRef.current = false
       setEditingMessageId(null)
       setEditingBranchIndex(undefined)
       setEditDraft('')
+      setEditDraftAttachments([])
+      setEditDraftQuote(null)
     }
-  }, [editingMessageId, editingBranchIndex, messages, onEditMessage])
+  }, [editingMessageId, editingBranchIndex, messages, onEditMessage, onEditDraft])
 
   const scrollToBottom = useCallback(
     (behavior: ScrollBehavior = 'auto') => {
@@ -335,6 +389,12 @@ export function AgentThread({
           if (part.type === 'text') return `t${part.text.length}`
           if (part.type === 'reasoning') return `r${part.content.length}:${part.status ?? ''}`
           if (part.type === 'tool-call') return `c${part.status}:${part.error?.length ?? 0}`
+          if (part.type === 'process') {
+            const stepSig = part.steps
+              .map((s) => `${s.id}:${s.status}:${s.content?.length ?? 0}`)
+              .join('|')
+            return `p${part.steps.length}:${stepSig}`
+          }
           return `a${part.artifact.id}`
         })
         .join(',')
@@ -610,101 +670,78 @@ export function AgentThread({
 
                 const metaItems = formatMessageMeta(message.meta, labels.tokenCount)
 
+                const canJumpToQuote = Boolean(
+                  message.quote &&
+                  !message.quote.deleted &&
+                  (onJumpToQuote || messageIdSet.has(message.quote.messageId))
+                )
+
                 const messageBodyContent = (
                   <>
-                    {message.attachments && message.attachments.length > 0 ? (
-                      <div className={cx(!unstyled && 'kumi-ai-msg-attachments') || undefined}>
-                        {message.attachments.map((att) => {
-                          const safeThumb = sanitizePreviewUrl(att.previewUrl)
-                          return (
-                            <span
-                              key={att.id}
-                              data-has-preview={safeThumb ? '' : undefined}
-                              className={cx(!unstyled && 'kumi-ai-attachment-chip') || undefined}
-                            >
-                              {safeThumb ? (
-                                <img
-                                  src={safeThumb}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className={
-                                    cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined
-                                  }
-                                />
-                              ) : (
-                                <FileText size={12} aria-hidden="true" />
-                              )}
-                              <span
-                                className={cx(!unstyled && 'kumi-ai-attachment-name') || undefined}
-                              >
-                                {att.name}
-                              </span>
-                            </span>
-                          )
-                        })}
-                      </div>
+                    {!isEditing && message.quote ? (
+                      <MessageQuoteBlock
+                        quote={message.quote}
+                        labels={labels}
+                        onQuoteClick={
+                          canJumpToQuote
+                            ? (targetId) => handleJumpToQuote(targetId, message)
+                            : undefined
+                        }
+                        unstyled={unstyled}
+                        className={classNames?.quote}
+                        slotName="thread-quote"
+                      />
+                    ) : null}
+
+                    {!isEditing && message.attachments && message.attachments.length > 0 ? (
+                      <MessageAttachmentsGrid
+                        attachments={message.attachments}
+                        labels={labels}
+                        onPreviewAttachment={
+                          onPreviewAttachment
+                            ? (att) => onPreviewAttachment(att, message)
+                            : undefined
+                        }
+                        unstyled={unstyled}
+                      />
                     ) : null}
 
                     {isEditing ? (
-                      <div className={cx(!unstyled && 'kumi-ai-edit-wrap') || undefined}>
-                        <textarea
-                          ref={editTextareaRef}
-                          rows={Math.max(2, Math.min(8, editDraft.split('\n').length + 1))}
-                          value={editDraft}
-                          aria-label={labels.edit}
-                          className={cx(!unstyled && 'kumi-ai-edit-textarea') || undefined}
-                          onChange={(event) => setEditDraft(event.target.value)}
-                          onCompositionStart={() => {
-                            isEditComposingRef.current = true
-                          }}
-                          onCompositionEnd={() => {
-                            isEditComposingRef.current = false
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              event.nativeEvent.isComposing ||
-                              isEditComposingRef.current ||
-                              event.keyCode === 229
-                            ) {
-                              return
-                            }
-                            if (event.key === 'Escape') {
-                              event.preventDefault()
-                              event.stopPropagation()
-                              exitEditMode(message.id, true)
-                            } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                              event.preventDefault()
-                              const trimmed = editDraft.trim()
-                              if (trimmed) {
-                                onEditMessage?.(message, trimmed)
-                                exitEditMode(message.id, true)
-                              }
-                            }
-                          }}
-                        />
-                        <div className={cx(!unstyled && 'kumi-ai-edit-actions') || undefined}>
-                          <button
-                            type="button"
-                            className={cx(!unstyled && 'kumi-ai-edit-cancel-btn') || undefined}
-                            onClick={() => exitEditMode(message.id, true)}
-                          >
-                            {labels.cancel}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={editDraft.trim().length === 0}
-                            className={cx(!unstyled && 'kumi-ai-edit-save-btn') || undefined}
-                            onClick={() => {
-                              const trimmed = editDraft.trim()
-                              if (!trimmed) return
-                              onEditMessage?.(message, trimmed)
-                              exitEditMode(message.id, true)
-                            }}
-                          >
-                            {labels.saveAndResend}
-                          </button>
-                        </div>
-                      </div>
+                      <MessageInlineEditor
+                        text={editDraft}
+                        attachments={editDraftAttachments}
+                        quote={editDraftQuote}
+                        labels={labels}
+                        textareaRef={editTextareaRef}
+                        allowAttachmentOnlySave={Boolean(onEditDraft)}
+                        onTextChange={setEditDraft}
+                        onRemoveAttachment={(attachmentId) => {
+                          setEditDraftAttachments((prev) =>
+                            prev.filter((item) => item.id !== attachmentId)
+                          )
+                        }}
+                        onRemoveQuote={() => setEditDraftQuote(null)}
+                        onCancel={() => exitEditMode(message.id, true)}
+                        onSave={() => {
+                          const trimmed = editDraft.trim()
+                          if (
+                            trimmed.length === 0 &&
+                            (!onEditDraft || editDraftAttachments.length === 0)
+                          ) {
+                            return
+                          }
+                          onEditDraft?.(message, {
+                            text: trimmed,
+                            attachments: editDraftAttachments,
+                            quote: editDraftQuote
+                          })
+                          if (trimmed.length > 0) {
+                            onEditMessage?.(message, trimmed)
+                          }
+                          exitEditMode(message.id, true)
+                        }}
+                        unstyled={unstyled}
+                      />
                     ) : (
                       groupedParts.map((entry, gIdx) => {
                         const isLastGroupEntry = gIdx === groupedParts.length - 1
@@ -732,6 +769,36 @@ export function AgentThread({
                         const partKey =
                           part.id ??
                           `${message.id}-b${message.branchIndex ?? 0}-part-${entry.index}`
+
+                        if (part.type === 'process') {
+                          return (
+                            <AgentProcessTimeline
+                              key={partKey}
+                              steps={part.steps}
+                              title={part.title}
+                              turnActive={isStreaming}
+                              onApproveStep={
+                                onApproveStep ? (step) => onApproveStep(step, message) : undefined
+                              }
+                              onRejectStep={
+                                onRejectStep ? (step) => onRejectStep(step, message) : undefined
+                              }
+                              onOpenSubagent={
+                                onOpenSubagent
+                                  ? (subagentId, step) => onOpenSubagent(subagentId, step, message)
+                                  : undefined
+                              }
+                              onOpenArtifact={onOpenArtifact}
+                              labels={labels}
+                              unstyled={unstyled}
+                              classNames={
+                                classNames?.processTimeline
+                                  ? { root: classNames.processTimeline }
+                                  : undefined
+                              }
+                            />
+                          )
+                        }
 
                         if (part.type === 'reasoning') {
                           return (
@@ -995,18 +1062,24 @@ export function AgentThread({
                   </>
                 )
 
+                const isGroupedContinuation =
+                  message.groupPosition === 'middle' || message.groupPosition === 'last'
+
                 return (
                   <article
                     key={message.id}
                     data-slot="thread-message"
+                    data-message-id={message.id}
                     data-role={message.role}
                     data-status={message.status ?? 'complete'}
+                    data-group-position={message.groupPosition ?? 'single'}
+                    data-highlighted={highlightedMessageId === message.id ? '' : undefined}
                     data-editing={isEditing ? '' : undefined}
                     data-collapsed={isCollapsed ? '' : undefined}
                     aria-label={author}
                     className={cx(!unstyled && 'kumi-ai-message', classNames?.message) || undefined}
                   >
-                    {message.role === 'assistant' ? (
+                    {message.role === 'assistant' && !isGroupedContinuation ? (
                       <div className={cx(!unstyled && 'kumi-ai-message-head') || undefined}>
                         <span
                           className={cx(!unstyled && 'kumi-ai-avatar') || undefined}
@@ -1168,7 +1241,17 @@ export function AgentThread({
                           />
                         ) : null}
 
-                        {message.role === 'user' && onEditMessage ? (
+                        {onQuoteMessage ? (
+                          <IconButtonAdapter
+                            label={labels.reply}
+                            icon={<Reply size={13} aria-hidden="true" />}
+                            unstyled={unstyled}
+                            className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
+                            onClick={() => onQuoteMessage(message)}
+                          />
+                        ) : null}
+
+                        {message.role === 'user' && (onEditMessage || onEditDraft) ? (
                           <IconButtonAdapter
                             label={labels.edit}
                             icon={<Pencil size={12.5} aria-hidden="true" />}
@@ -1179,6 +1262,8 @@ export function AgentThread({
                               setEditingMessageId(message.id)
                               setEditingBranchIndex(message.branchIndex)
                               setEditDraft(plainText)
+                              setEditDraftAttachments(message.attachments ?? [])
+                              setEditDraftQuote(message.quote ?? null)
                             }}
                           />
                         ) : null}

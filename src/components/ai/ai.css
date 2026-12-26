@@ -1,11 +1,18 @@
-/* Refined Agent thread, ReasoningBlock, ToolCallCard, and PromptComposer styles inside @layer components.kumi (zero !important). */
+/* Refined Agent thread, MessageBubble, AgentProcessTimeline, ReasoningBlock, ToolCallCard, and PromptComposer styles inside @layer components.kumi (zero !important). */
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
   /* ========================================================================
      Surface Elevation & Nested-Theme Tokens (matches tokens.css cascade)
      ======================================================================== */
-  :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer) {
+  :is(
+    .kumi-ai-thread,
+    .kumi-ai-reasoning,
+    .kumi-ai-tool,
+    .kumi-ai-composer,
+    .kumi-ai-message,
+    .kumi-ai-process
+  ) {
     --_kumi-ai-card-bg: var(--kumi-surface);
     --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
     --_kumi-ai-user-bubble-border: var(--kumi-border);
@@ -18,10 +25,40 @@
     );
   }
 
-  [data-theme='dark'] :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
-  .dark :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
-  :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer)[data-theme='dark'],
-  :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer).dark {
+  [data-theme='dark']
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
+  .dark
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
+  :is(
+    .kumi-ai-thread,
+    .kumi-ai-reasoning,
+    .kumi-ai-tool,
+    .kumi-ai-composer,
+    .kumi-ai-message,
+    .kumi-ai-process
+  )[data-theme='dark'],
+  :is(
+    .kumi-ai-thread,
+    .kumi-ai-reasoning,
+    .kumi-ai-tool,
+    .kumi-ai-composer,
+    .kumi-ai-message,
+    .kumi-ai-process
+  ).dark {
     --_kumi-ai-card-bg: var(--kumi-surface-subtle);
     --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
     --_kumi-ai-user-bubble-border: var(--kumi-border-strong);
@@ -30,8 +67,23 @@
     --_kumi-ai-code-head-bg: var(--kumi-surface-subtle);
   }
 
-  [data-theme='light'] :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
-  :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer)[data-theme='light'] {
+  [data-theme='light']
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
+  :is(
+    .kumi-ai-thread,
+    .kumi-ai-reasoning,
+    .kumi-ai-tool,
+    .kumi-ai-composer,
+    .kumi-ai-message,
+    .kumi-ai-process
+  )[data-theme='light'] {
     --_kumi-ai-card-bg: var(--kumi-surface);
     --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
     --_kumi-ai-user-bubble-border: var(--kumi-border);
@@ -46,14 +98,42 @@
 
   [data-theme='light']
     [data-theme='dark']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
   [data-theme='light']
     .dark
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
   [data-theme='light']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer)[data-theme='dark'],
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    )[data-theme='dark'],
   [data-theme='light']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer).dark {
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ).dark {
     --_kumi-ai-card-bg: var(--kumi-surface-subtle);
     --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
     --_kumi-ai-user-bubble-border: var(--kumi-border-strong);
@@ -64,18 +144,46 @@
 
   [data-theme='light']
     [data-theme='dark']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer)[data-theme='light'],
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    )[data-theme='light'],
   [data-theme='light']
     .dark
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer)[data-theme='light'],
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    )[data-theme='light'],
   [data-theme='light']
     [data-theme='dark']
     [data-theme='light']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer),
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ),
   [data-theme='light']
     .dark
     [data-theme='light']
-    :is(.kumi-ai-thread, .kumi-ai-reasoning, .kumi-ai-tool, .kumi-ai-composer) {
+    :is(
+      .kumi-ai-thread,
+      .kumi-ai-reasoning,
+      .kumi-ai-tool,
+      .kumi-ai-composer,
+      .kumi-ai-message,
+      .kumi-ai-process
+    ) {
     --_kumi-ai-card-bg: var(--kumi-surface);
     --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
     --_kumi-ai-user-bubble-border: var(--kumi-border);
@@ -2255,6 +2363,962 @@
     pointer-events: none;
   }
 
+  /* ========================================================================
+     Dual-Form PromptComposer (Compact Pill <-> Expanded Card, Quote, Voice, + Menu)
+     ======================================================================== */
+  .kumi-ai-composer[data-compact-capable] {
+    transition:
+      border-color 140ms ease,
+      border-radius 180ms ease,
+      padding 160ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .kumi-ai-composer[data-compact-capable][data-expanded] {
+    border-radius: 17px;
+  }
+
+  .kumi-ai-composer[data-layout='compact'] {
+    min-height: 44px;
+    padding: 5px 6px;
+    border-radius: 9999px;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .kumi-ai-composer-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .kumi-ai-composer[data-layout='compact'] .kumi-ai-composer-textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0 4px;
+    line-height: 24px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .kumi-ai-composer[data-layout='compact'] .kumi-ai-composer-plus-btn,
+  .kumi-ai-composer[data-layout='compact'] .kumi-ai-composer-voice-btn,
+  .kumi-ai-composer[data-layout='compact'] .kumi-ai-composer-submit {
+    width: 32px;
+    height: 32px;
+    border-radius: 9999px;
+  }
+
+  .kumi-ai-composer-quote {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
+    min-width: 0;
+  }
+
+  .kumi-ai-composer-quote-dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+
+  .kumi-ai-composer-quote-dismiss:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-composer-quote-dismiss:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-ai-composer-quote-dismiss:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .kumi-ai-composer-voice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 5px 9px;
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border));
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-ring) 7%, var(--kumi-surface-subtle));
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-composer-voice[data-voice-state='transcribing'] {
+    justify-content: center;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-voice-wave {
+    display: inline-flex;
+    align-items: center;
+    gap: 2.5px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .kumi-ai-voice-wave span {
+    display: block;
+    width: 2.5px;
+    height: 100%;
+    border-radius: 9999px;
+    background-color: var(--kumi-ring);
+    transform-origin: center;
+    animation: kumi-ai-voice-bar 900ms ease-in-out infinite;
+  }
+
+  .kumi-ai-voice-wave span:nth-child(2) {
+    animation-delay: 180ms;
+  }
+
+  .kumi-ai-voice-wave span:nth-child(3) {
+    animation-delay: 360ms;
+  }
+
+  @keyframes kumi-ai-voice-bar {
+    0%,
+    100% {
+      transform: scaleY(0.32);
+      opacity: 0.55;
+    }
+    50% {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+
+  .kumi-ai-voice-duration {
+    font-family: var(--kumi-font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-voice-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-inline-start: auto;
+  }
+
+  .kumi-ai-voice-cancel-btn,
+  .kumi-ai-voice-done-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    border-radius: 9999px;
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      opacity 100ms ease;
+  }
+
+  .kumi-ai-voice-cancel-btn {
+    border: 1px solid var(--kumi-border-strong);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-voice-cancel-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-voice-done-btn {
+    border: 1px solid transparent;
+    background-color: var(--kumi-accent);
+    color: var(--kumi-accent-fg);
+  }
+
+  .kumi-ai-voice-done-btn:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+
+  .kumi-ai-voice-cancel-btn:focus-visible,
+  .kumi-ai-voice-done-btn:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-ai-plus-menu .kumi-menu-shortcut {
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ========================================================================
+     MessageBubble: Grouped Corners, Assistant Bubble Style, Highlight Pulse,
+     Quote Reply Block, Image Grid, File Cards & Lossless Inline Editor
+     ======================================================================== */
+  .kumi-ai-message[data-role='user'][data-group-position='first'] .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-end-end-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-ai-message[data-role='user'][data-group-position='middle'] .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-start-end-radius: var(--kumi-radius-sm);
+    border-end-end-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-ai-message[data-role='user'][data-group-position='last'] .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-start-end-radius: var(--kumi-radius-sm);
+    border-end-end-radius: var(--kumi-radius-lg);
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'] .kumi-ai-bubble {
+    width: auto;
+    max-width: min(86%, 640px);
+    padding: 10px 14px;
+    margin-inline-start: 29px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-lg);
+    border-start-start-radius: var(--kumi-radius-sm);
+    background-color: var(--_kumi-ai-card-bg, var(--kumi-surface));
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='first']
+    .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-end-start-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='middle']
+    .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-start-start-radius: var(--kumi-radius-sm);
+    border-end-start-radius: var(--kumi-radius-sm);
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='last']
+    .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    border-start-start-radius: var(--kumi-radius-sm);
+    border-end-start-radius: var(--kumi-radius-lg);
+  }
+
+  .kumi-ai-message[data-highlighted] .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-lg);
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 38%, transparent);
+    animation: kumi-ai-highlight-pulse 1.5s ease-out 1;
+  }
+
+  @keyframes kumi-ai-highlight-pulse {
+    0% {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--kumi-ring) 46%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    }
+  }
+
+  .kumi-ai-quote-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 9px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 110ms ease;
+  }
+
+  .kumi-ai-quote-block[data-interactive='false'] {
+    cursor: default;
+  }
+
+  .kumi-ai-quote-block:not([data-interactive='false']):hover {
+    background-color: color-mix(in srgb, var(--kumi-fg) 7.5%, transparent);
+  }
+
+  .kumi-ai-quote-block:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-ai-quote-bar {
+    width: 2.5px;
+    align-self: stretch;
+    min-height: 20px;
+    border-radius: 9999px;
+    background-color: var(--kumi-ring);
+    flex-shrink: 0;
+  }
+
+  .kumi-ai-quote-block[data-deleted] .kumi-ai-quote-bar {
+    background-color: var(--kumi-border-strong);
+  }
+
+  .kumi-ai-quote-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .kumi-ai-quote-author {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-ai-quote-text {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-ai-quote-text[data-deleted] {
+    font-style: italic;
+    opacity: 0.72;
+  }
+
+  .kumi-ai-quote-thumb {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .kumi-ai-image-grid {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .kumi-ai-image-grid[data-layout='single'] {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 280px;
+  }
+
+  .kumi-ai-image-grid[data-layout='grid-2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 340px;
+  }
+
+  .kumi-ai-image-grid[data-layout='grid-3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 360px;
+  }
+
+  .kumi-ai-image-tile {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    overflow: hidden;
+    background-color: var(--kumi-surface-subtle);
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      opacity 110ms ease;
+  }
+
+  .kumi-ai-image-tile[data-interactive='false'] {
+    cursor: default;
+  }
+
+  .kumi-ai-image-tile:not([data-interactive='false']):hover {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
+    opacity: 0.94;
+  }
+
+  .kumi-ai-image-tile:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  .kumi-ai-image-grid[data-layout='single'] .kumi-ai-image-tile {
+    max-height: 240px;
+  }
+
+  .kumi-ai-image-grid[data-layout='grid-2'] .kumi-ai-image-tile {
+    aspect-ratio: 4 / 3;
+  }
+
+  .kumi-ai-image-grid[data-layout='grid-3'] .kumi-ai-image-tile {
+    aspect-ratio: 1 / 1;
+  }
+
+  .kumi-ai-image-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .kumi-ai-file-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .kumi-ai-file-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 240px;
+    padding: 6px 10px 6px 7px;
+    margin: 0;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--_kumi-ai-user-chip-bg, var(--kumi-surface));
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease;
+  }
+
+  .kumi-ai-file-card[data-interactive='false'] {
+    cursor: default;
+  }
+
+  .kumi-ai-file-card:not([data-interactive='false']):hover {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-ai-file-card:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-ai-file-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-ring) 11%, var(--kumi-surface-subtle));
+    color: var(--kumi-ring);
+    flex-shrink: 0;
+  }
+
+  .kumi-ai-file-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .kumi-ai-file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-file-meta {
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    line-height: 1.25;
+    color: var(--kumi-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-ai-edit-quote {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-ai-edit-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .kumi-ai-edit-add-file {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    border: 1px dashed var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      border-color 100ms ease,
+      color 100ms ease,
+      background-color 100ms ease;
+  }
+
+  .kumi-ai-edit-add-file:hover {
+    border-color: var(--kumi-ring);
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-edit-add-file:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* ========================================================================
+     AgentProcessTimeline (Frameless Timeline & Cards Variants)
+     ======================================================================== */
+  .kumi-ai-process {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+  }
+
+  .kumi-ai-process-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 26px;
+    padding: 2px 7px 2px 4px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      color 100ms ease;
+  }
+
+  .kumi-ai-process-summary:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-ai-process-summary:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-ai-process-summary-lead {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-process-summary-lead[data-status='running'] {
+    color: var(--kumi-info);
+  }
+
+  .kumi-ai-process-summary-lead[data-status='awaiting-approval'] {
+    color: var(--kumi-warning);
+  }
+
+  .kumi-ai-process-summary-lead[data-status='error'] {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-ai-process-icon-stack {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .kumi-ai-process-stack-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 9999px;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-process-stack-dot + .kumi-ai-process-stack-dot {
+    margin-inline-start: -5px;
+  }
+
+  .kumi-ai-process-summary-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-ai-process-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-list {
+    gap: 6px;
+  }
+
+  .kumi-ai-process-step {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  /* Subtle 1px vertical rail connecting timeline step nodes */
+  .kumi-ai-process[data-variant='timeline'] .kumi-ai-process-step:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 11px;
+    top: 22px;
+    bottom: -4px;
+    width: 1px;
+    background-color: var(--kumi-border);
+    pointer-events: none;
+  }
+
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step {
+    padding: 4px 6px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--_kumi-ai-card-bg, var(--kumi-surface));
+  }
+
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step[data-status='awaiting-approval'] {
+    border-color: color-mix(in srgb, var(--kumi-warning) 50%, var(--kumi-border));
+  }
+
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step[data-status='error'] {
+    border-color: color-mix(in srgb, var(--kumi-danger) 48%, var(--kumi-border));
+  }
+
+  .kumi-ai-process-step-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .kumi-ai-process-step-trigger {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 26px;
+    padding: 3px 6px 3px 4px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .kumi-ai-process-step-trigger[data-static] {
+    cursor: default;
+  }
+
+  .kumi-ai-process-step-trigger:hover:not([data-static]) {
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-ai-process-step-trigger:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent);
+    outline-offset: -1px;
+  }
+
+  .kumi-ai-process-step[data-kind='status'] .kumi-ai-process-step-trigger {
+    color: var(--kumi-fg-muted);
+    font-size: 11.5px;
+  }
+
+  .kumi-ai-process-node-icon {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-process-node-icon[data-status='running'] {
+    color: var(--kumi-info);
+  }
+
+  .kumi-ai-process-node-icon[data-status='awaiting-approval'] {
+    color: var(--kumi-warning);
+  }
+
+  .kumi-ai-process-node-icon[data-status='error'] {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-ai-process-node-icon[data-status='success'][data-kind='thinking'] {
+    color: var(--kumi-ring);
+  }
+
+  .kumi-ai-process-node-icon[data-status='success'][data-kind='status'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-ai-process-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .kumi-ai-process-step-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-ai-process-step[data-kind='thinking'] .kumi-ai-process-step-title {
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-ai-process-step-title[data-shimmer] {
+    background: linear-gradient(
+      90deg,
+      var(--kumi-fg-muted) 0%,
+      var(--kumi-fg) 45%,
+      var(--kumi-fg-muted) 90%
+    );
+    background-size: 220% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: kumi-ai-shimmer 1.8s linear infinite;
+  }
+
+  @keyframes kumi-ai-shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -120% 0;
+    }
+  }
+
+  .kumi-ai-process-subtitle {
+    max-width: 260px;
+    padding: 0 5px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    line-height: 1.55;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-ai-mcp-namespace {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    font-family: var(--kumi-font-mono);
+    font-size: 11.75px;
+  }
+
+  .kumi-ai-mcp-server {
+    color: var(--kumi-fg-muted);
+    font-weight: 500;
+  }
+
+  .kumi-ai-mcp-slash {
+    color: var(--kumi-border-strong);
+  }
+
+  .kumi-ai-mcp-tool {
+    color: var(--kumi-fg);
+    font-weight: 600;
+  }
+
+  .kumi-ai-mcp-pill,
+  .kumi-ai-subagent-count {
+    display: inline-flex;
+    align-items: center;
+    height: 17px;
+    padding: 0 5px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 9999px;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .kumi-ai-mcp-pill {
+    border-color: color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border));
+    color: var(--kumi-ring);
+    background-color: color-mix(in srgb, var(--kumi-ring) 8%, transparent);
+  }
+
+  .kumi-ai-process-step-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+
+  .kumi-ai-process-thinking-preview {
+    max-height: 4.65em;
+    margin-inline-start: 24px;
+    padding-inline-start: 10px;
+    border-inline-start: 1.5px solid color-mix(in srgb, var(--kumi-ring) 30%, var(--kumi-border));
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--kumi-fg-muted);
+    white-space: pre-wrap;
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 32%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 32%);
+  }
+
+  .kumi-ai-process-approval {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-inline-start: 24px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--kumi-warning) 36%, var(--kumi-border));
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-warning) 8%, var(--kumi-surface));
+  }
+
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-approval,
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step-body,
+  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-thinking-preview {
+    margin-inline-start: 4px;
+  }
+
+  .kumi-ai-process-step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-inline-start: 24px;
+    padding-block: 2px 6px;
+    min-width: 0;
+  }
+
+  .kumi-ai-process-thinking-full {
+    padding-inline-start: 10px;
+    border-inline-start: 1.5px solid color-mix(in srgb, var(--kumi-ring) 32%, var(--kumi-border));
+    font-size: 12px;
+    line-height: 1.58;
+    color: var(--kumi-fg-muted);
+    white-space: pre-wrap;
+  }
+
+  .kumi-ai-process-content-note {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--kumi-fg-muted);
+    white-space: pre-wrap;
+  }
+
+  .kumi-ai-process-subagent {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--kumi-border);
+    min-width: 0;
+  }
+
   @media (forced-colors: active) {
     .kumi-ai-composer:focus-within,
     .kumi-ai-edit-textarea:focus,
@@ -2262,10 +3326,15 @@
       outline: 2px solid Highlight;
       outline-offset: 1px;
     }
-    .kumi-ai-collapsible-body[data-collapsed] {
+    .kumi-ai-collapsible-body[data-collapsed],
+    .kumi-ai-process-thinking-preview {
       mask-image: none;
       -webkit-mask-image: none;
       border-bottom: 1px dashed CanvasText;
+    }
+    .kumi-ai-process-step-title[data-shimmer] {
+      background: none;
+      color: CanvasText;
     }
   }
 
@@ -2280,7 +3349,8 @@
     gap: 14px;
   }
 
-  .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-message[data-role='user'] .kumi-ai-bubble {
+  .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-message[data-role='user'] .kumi-ai-bubble,
+  .kumi-ai-message[data-kumi-density='compact'][data-role='user'] .kumi-ai-bubble {
     padding: 7px 11px;
   }
 
@@ -2350,7 +3420,12 @@
     padding: 6px 8px;
   }
 
-  .kumi-ai-composer[data-kumi-density='compact'] {
+  .kumi-ai-process[data-kumi-density='compact'] .kumi-ai-process-step-trigger {
+    min-height: 23px;
+    padding: 2px 5px 2px 3px;
+  }
+
+  .kumi-ai-composer[data-kumi-density='compact']:not([data-layout='compact']) {
     gap: 4px;
     padding: 7px 9px 6px;
   }
@@ -2363,11 +3438,27 @@
     .kumi-ai-caret,
     .kumi-ai-streaming-dots span,
     .kumi-ai-reasoning-icon[data-streaming],
-    .kumi-ai-spin {
+    .kumi-ai-spin,
+    .kumi-ai-voice-wave span,
+    .kumi-ai-process-step-title[data-shimmer],
+    .kumi-ai-message[data-highlighted] .kumi-ai-bubble {
       animation: none;
+    }
+    .kumi-ai-process-step-title[data-shimmer] {
+      background: none;
+      color: var(--kumi-fg-muted);
     }
     .kumi-ai-composer,
     .kumi-ai-composer-submit,
+    .kumi-ai-composer-quote-dismiss,
+    .kumi-ai-voice-cancel-btn,
+    .kumi-ai-voice-done-btn,
+    .kumi-ai-quote-block,
+    .kumi-ai-image-tile,
+    .kumi-ai-file-card,
+    .kumi-ai-edit-add-file,
+    .kumi-ai-process-summary,
+    .kumi-ai-process-step-trigger,
     .kumi-ai-reasoning-trigger,
     .kumi-ai-tool-trigger,
     .kumi-ai-tool-artifact-btn,

@@ -9,9 +9,89 @@ export type ToolCallStatus = 'pending' | 'awaiting-approval' | 'running' | 'succ
 export interface AgentAttachment {
   readonly id: string
   readonly name: string
+  readonly kind?: 'image' | 'file'
   readonly mimeType?: string
   readonly size?: number
   readonly previewUrl?: string
+  readonly url?: string
+  readonly thumbnailUrl?: string
+  readonly width?: number
+  readonly height?: number
+  readonly extension?: string
+}
+
+export interface MessageQuoteRef {
+  readonly id?: string
+  readonly messageId: string
+  readonly authorName: string
+  readonly previewText?: string
+  readonly thumbnailUrl?: string
+  readonly attachmentCount?: number
+  readonly deleted?: boolean
+}
+
+export interface EditableMessageDraft {
+  readonly text: string
+  readonly attachments: readonly AgentAttachment[]
+  readonly quote: MessageQuoteRef | null
+}
+
+export type MessageGroupPosition = 'single' | 'first' | 'middle' | 'last'
+export type PromptComposerLayout = 'expanded' | 'compact' | 'auto'
+export type PromptVoiceState = 'idle' | 'recording' | 'transcribing'
+
+export interface PromptPlusMenuItem {
+  readonly id: string
+  readonly label: string
+  readonly description?: string
+  readonly icon?: ReactNode
+  readonly disabled?: boolean
+  readonly onSelect: () => void
+}
+
+export type AgentStepKind = 'thinking' | 'tool' | 'mcp' | 'subagent' | 'status'
+export type AgentStepStatus =
+  | 'pending'
+  | 'running'
+  | 'awaiting-approval'
+  | 'success'
+  | 'error'
+  | 'cancelled'
+
+export interface AgentMcpServerInfo {
+  readonly name: string
+  readonly icon?: ReactNode
+  readonly transport?: 'stdio' | 'sse' | 'http'
+}
+
+export interface AgentStepApproval {
+  readonly reason?: string
+  readonly approveLabel?: string
+  readonly rejectLabel?: string
+}
+
+export interface AgentProcessStep {
+  readonly id: string
+  readonly kind: AgentStepKind
+  readonly title: string
+  readonly subtitle?: string
+  readonly status: AgentStepStatus
+  readonly startedAt?: number
+  readonly durationMs?: number
+  readonly content?: string
+  readonly toolName?: string
+  readonly input?: unknown
+  readonly output?: unknown
+  readonly error?: string
+  readonly mcpServer?: AgentMcpServerInfo
+  readonly approval?: AgentStepApproval
+  readonly subagent?: {
+    readonly id: string
+    readonly name: string
+    readonly steps?: readonly AgentProcessStep[]
+  }
+  readonly icon?: ReactNode
+  readonly artifact?: AgentArtifactRef
 }
 
 export interface AgentArtifactRef {
@@ -75,11 +155,19 @@ export interface AgentArtifactPart {
   readonly artifact: AgentArtifactRef
 }
 
+export interface AgentProcessPart {
+  readonly type: 'process'
+  readonly id?: string
+  readonly steps: readonly AgentProcessStep[]
+  readonly title?: string
+}
+
 export type AgentMessagePart =
   | AgentTextPart
   | AgentReasoningPart
   | AgentToolCallPart
   | AgentArtifactPart
+  | AgentProcessPart
 
 export type AgentInlineEntityKind = 'topic' | 'doc' | 'agent' | 'task' | 'project'
 
@@ -111,6 +199,8 @@ export interface AgentMessage {
   readonly branchIndex?: number
   readonly branchCount?: number
   readonly avatar?: ReactNode
+  readonly quote?: MessageQuoteRef
+  readonly groupPosition?: MessageGroupPosition
 }
 
 export interface AgentStarterPrompt {
@@ -168,18 +258,46 @@ export type ToolCallCardSlot =
 export type PromptComposerSlot =
   | 'root'
   | 'suggestions'
+  | 'quoteBar'
   | 'attachments'
   | 'textarea'
+  | 'voiceBar'
   | 'footer'
+  | 'plusButton'
+  | 'voiceButton'
   | 'modelSelector'
   | 'submitButton'
   | 'dropOverlay'
+export type MessageBubbleSlot =
+  | 'root'
+  | 'header'
+  | 'avatar'
+  | 'author'
+  | 'timestamp'
+  | 'bubble'
+  | 'quote'
+  | 'images'
+  | 'files'
+  | 'body'
+  | 'editor'
+  | 'actions'
+export type AgentProcessTimelineSlot =
+  | 'root'
+  | 'summary'
+  | 'list'
+  | 'step'
+  | 'stepHeader'
+  | 'stepBody'
+  | 'approval'
+  | 'subagent'
 export type AgentThreadSlot =
   | 'root'
   | 'viewport'
   | 'list'
   | 'message'
   | 'bubble'
+  | 'quote'
+  | 'processTimeline'
   | 'toolGroup'
   | 'citations'
   | 'meta'
@@ -249,6 +367,29 @@ export interface AiLabels {
   readonly userDefaultName: string
   readonly systemDefaultName: string
   readonly streamingStopped: string
+  readonly reply: string
+  readonly replyingTo: (author: string) => string
+  readonly cancelReply: string
+  readonly removeQuote: string
+  readonly quoteDeleted: string
+  readonly jumpToQuotedMessage: string
+  readonly moreActions: string
+  readonly voiceInput: string
+  readonly voiceStop: string
+  readonly voiceCancel: string
+  readonly voiceRecording: string
+  readonly voiceTranscribing: string
+  readonly attachmentsLabel: (count: number) => string
+  readonly previewImage: (name: string) => string
+  readonly openFile: (name: string) => string
+  readonly stepCancelled: string
+  readonly mcpBadge: string
+  readonly openSubagent: string
+  readonly subagentSteps: (count: number) => string
+  readonly processSummaryCompleted: (count: number, duration?: string) => string
+  readonly processSummaryRunning: (count: number) => string
+  readonly processSummaryAwaiting: (count: number) => string
+  readonly processSummaryError: (count: number) => string
 }
 
 export type AgentThreadLabels = AiLabels
@@ -307,7 +448,33 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   assistantDefaultName: 'Assistant',
   userDefaultName: 'You',
   systemDefaultName: 'System',
-  streamingStopped: 'Generation stopped'
+  streamingStopped: 'Generation stopped',
+  reply: 'Reply',
+  replyingTo: (author) => `Replying to ${author}`,
+  cancelReply: 'Cancel reply',
+  removeQuote: 'Remove quote',
+  quoteDeleted: 'Original message unavailable',
+  jumpToQuotedMessage: 'Jump to quoted message',
+  moreActions: 'More actions',
+  voiceInput: 'Voice input',
+  voiceStop: 'Finish recording',
+  voiceCancel: 'Cancel recording',
+  voiceRecording: 'Recording',
+  voiceTranscribing: 'Transcribing audio',
+  attachmentsLabel: (count) => (count === 1 ? '1 attachment' : `${count} attachments`),
+  previewImage: (name) => `Preview ${name}`,
+  openFile: (name) => `Open ${name}`,
+  stepCancelled: 'Cancelled',
+  mcpBadge: 'MCP',
+  openSubagent: 'Open subagent',
+  subagentSteps: (count) => (count === 1 ? '1 step' : `${count} steps`),
+  processSummaryCompleted: (count, duration) => {
+    const noun = count === 1 ? 'step' : 'steps'
+    return duration ? `Completed ${count} ${noun} · ${duration}` : `Completed ${count} ${noun}`
+  },
+  processSummaryRunning: (count) => `Working · ${count} ${count === 1 ? 'step' : 'steps'}`,
+  processSummaryAwaiting: (count) => `${count} awaiting approval`,
+  processSummaryError: (count) => `Completed ${count} ${count === 1 ? 'step' : 'steps'} with errors`
 }
 
 export interface ReasoningBlockProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
@@ -377,6 +544,18 @@ export interface PromptComposerProps extends Omit<
   readonly disabled?: boolean
   readonly placeholder?: string
   readonly maxHeight?: number
+  readonly layout?: PromptComposerLayout
+  readonly compactBreakpoint?: number
+  readonly expanded?: boolean
+  readonly defaultExpanded?: boolean
+  readonly onExpandedChange?: (expanded: boolean) => void
+  readonly replyingTo?: MessageQuoteRef | null
+  readonly onCancelReply?: () => void
+  readonly plusMenuItems?: readonly PromptPlusMenuItem[]
+  readonly voiceState?: PromptVoiceState
+  readonly voiceDuration?: string
+  readonly onVoiceToggle?: () => void
+  readonly onVoiceCancel?: () => void
   readonly attachments?: readonly AgentAttachment[]
   readonly onAttachFiles?: (files: readonly File[]) => void
   readonly onRemoveAttachment?: (attachmentId: string) => void
@@ -393,6 +572,8 @@ export interface PromptComposerProps extends Omit<
   readonly multiple?: boolean
   readonly leadingSlot?: ReactNode
   readonly trailingSlot?: ReactNode
+  readonly toolbarStart?: ReactNode
+  readonly toolbarEnd?: ReactNode
   readonly labels?: Partial<
     Pick<
       AiLabels,
@@ -408,10 +589,86 @@ export interface PromptComposerProps extends Omit<
       | 'modelSelector'
       | 'send'
       | 'stop'
+      | 'replyingTo'
+      | 'cancelReply'
+      | 'quoteDeleted'
+      | 'moreActions'
+      | 'voiceInput'
+      | 'voiceStop'
+      | 'voiceCancel'
+      | 'voiceRecording'
+      | 'voiceTranscribing'
+      | 'attachmentsLabel'
     >
   >
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<PromptComposerSlot, string>>
+  readonly ref?: Ref<HTMLDivElement>
+}
+
+export interface MessageBubbleProps extends Omit<
+  HTMLAttributes<HTMLElement>,
+  'content' | 'onCopy'
+> {
+  readonly role: AgentRole
+  readonly content?: string
+  readonly children?: ReactNode
+  readonly authorLabel?: string
+  readonly avatar?: ReactNode
+  readonly timestamp?: string
+  readonly status?: AgentMessageStatus
+  readonly assistantStyle?: 'flat' | 'bubble'
+  readonly groupPosition?: MessageGroupPosition
+  readonly highlighted?: boolean
+  readonly quote?: MessageQuoteRef
+  readonly attachments?: readonly AgentAttachment[]
+  readonly renderMarkdown?: (markdown: string) => ReactNode
+  readonly highlightCode?: (code: string, lang: string) => string
+  readonly onQuoteClick?: (messageId: string) => void
+  readonly onPreviewAttachment?: (attachment: AgentAttachment) => void
+  readonly editing?: boolean
+  readonly defaultEditing?: boolean
+  readonly onEditingChange?: (editing: boolean) => void
+  readonly onEditSubmit?: (draft: EditableMessageDraft) => void
+  readonly onAttachEditFiles?: (
+    files: readonly File[]
+  ) => readonly AgentAttachment[] | Promise<readonly AgentAttachment[]> | void
+  readonly onCopy?: (plainText: string) => void
+  readonly onQuote?: () => void
+  readonly onRegenerate?: () => void
+  readonly actions?: ReactNode
+  readonly hideActions?: boolean
+  readonly hideHeader?: boolean
+  readonly labels?: Partial<AiLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: Partial<Record<MessageBubbleSlot, string>>
+  readonly ref?: Ref<HTMLElement>
+}
+
+export interface AgentProcessTimelineProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children'
+> {
+  readonly steps: readonly AgentProcessStep[]
+  readonly title?: string
+  readonly variant?: 'timeline' | 'cards'
+  readonly turnActive?: boolean
+  readonly autoCollapseOnComplete?: boolean
+  readonly open?: boolean
+  readonly defaultOpen?: boolean
+  readonly onOpenChange?: (open: boolean) => void
+  readonly onApproveStep?: (step: AgentProcessStep) => void
+  readonly onRejectStep?: (step: AgentProcessStep) => void
+  readonly onOpenSubagent?: (subagentId: string, step: AgentProcessStep) => void
+  readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
+  readonly renderStepOutput?: (
+    payload: unknown,
+    section: 'input' | 'output',
+    step: AgentProcessStep
+  ) => ReactNode
+  readonly labels?: Partial<AiLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: Partial<Record<AgentProcessTimelineSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
 }
 
@@ -431,11 +688,22 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly collapseLongMessages?: boolean | AgentCollapseLongMessagesOptions
   readonly onCopyMessage?: (message: AgentMessage, plainText: string) => void
   readonly onEditMessage?: (message: AgentMessage, nextContent: string) => void
+  readonly onEditDraft?: (message: AgentMessage, draft: EditableMessageDraft) => void
+  readonly onQuoteMessage?: (message: AgentMessage) => void
+  readonly onJumpToQuote?: (messageId: string, sourceMessage: AgentMessage) => void
+  readonly onPreviewAttachment?: (attachment: AgentAttachment, message: AgentMessage) => void
   readonly onSwitchBranch?: (message: AgentMessage, nextIndex: number) => void
   readonly onRegenerateMessage?: (message: AgentMessage) => void
   readonly onRetryMessage?: (message: AgentMessage) => void
   readonly onApproveToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
   readonly onRejectToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
+  readonly onApproveStep?: (step: AgentProcessStep, message: AgentMessage) => void
+  readonly onRejectStep?: (step: AgentProcessStep, message: AgentMessage) => void
+  readonly onOpenSubagent?: (
+    subagentId: string,
+    step: AgentProcessStep,
+    message: AgentMessage
+  ) => void
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
   readonly onClickCitation?: (citation: AgentCitation, message: AgentMessage) => void
   readonly activeArtifactId?: string
