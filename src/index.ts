@@ -10,9 +10,17 @@ export {
   type KumiStyle
 } from './provider/index.js'
 export {
+  KUMI_RADIUS_PRESETS,
   KUMI_THEME_TOKEN_KEYS,
+  createCustomThemeOverrides,
+  createThemePreset,
   createThemeVariables,
+  type KumiCreateThemePresetOptions,
+  type KumiCustomThemeOptions,
+  type KumiCustomThemePreset,
+  type KumiRadiusPreset,
   type KumiThemeOverrides,
+  type KumiThemePresetModeOptions,
   type KumiThemeTokenName,
   type KumiThemeVariableName,
   type KumiThemeVariables

@@ -358,16 +358,21 @@ export function getThemePreset(id: KumiThemePresetId): KumiThemePreset {
   return KUMI_THEME_PRESETS[id]
 }
 
+export interface KumiThemePresetPalettes {
+  readonly light: KumiThemeOverrides
+  readonly dark: KumiThemeOverrides
+}
+
 /**
- * Generates typed `--kumi-*` CSS custom property overrides for a preset and light/dark mode,
- * with optional caller overrides applied last. Pass directly into `<KumiProvider style={...}>`.
+ * Generates typed `--kumi-*` CSS custom property overrides for a built-in preset ID or custom preset object
+ * in light/dark mode, with optional caller overrides applied last. Pass directly into `<KumiProvider style={...}>`.
  */
 export function getThemePresetVariables(
-  id: KumiThemePresetId,
+  idOrPreset: KumiThemePresetId | KumiThemePresetPalettes,
   mode: KumiThemeMode = 'light',
   overrides?: KumiThemeOverrides
 ): KumiThemeVariables {
-  const preset = KUMI_THEME_PRESETS[id]
+  const preset = typeof idOrPreset === 'string' ? KUMI_THEME_PRESETS[idOrPreset] : idOrPreset
   const baseOverrides = mode === 'dark' ? preset.dark : preset.light
   if (!overrides) {
     return createThemeVariables(baseOverrides)

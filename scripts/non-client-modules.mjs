@@ -8,6 +8,7 @@
 export const NON_CLIENT_MODULES = [
   'utils/index',
   'utils/utils',
+  'themes/custom',
   'themes/index',
   'themes/presets',
   'themes/tokens',
