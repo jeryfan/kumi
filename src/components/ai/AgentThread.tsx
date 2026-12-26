@@ -1,5 +1,5 @@
 'use client'
-// Turnkey stick-to-bottom Agent conversation thread orchestrating messages, quotes, structured attachments, AgentProcessTimeline, ReasoningBlock, collapsible ToolCallGroup timelines, HITL approvals, lossless inline editing, branching, citations, follow-ups, and PromptComposer.
+// Turnkey stick-to-bottom Agent conversation thread orchestrating messages, quotes, structured attachments, AgentProcessTimeline, ReasoningBlock, collapsible ToolCallGroup timelines, lossless inline editing, branching, citations, follow-ups, and PromptComposer.
 import {
   AlertCircle,
   ArrowDown,
@@ -18,7 +18,6 @@ import {
   RefreshCw,
   Reply,
   RotateCcw,
-  ShieldAlert,
   Sparkles
 } from 'lucide-react'
 import {
@@ -105,10 +104,6 @@ export function AgentThread({
   onSwitchBranch,
   onRegenerateMessage,
   onRetryMessage,
-  onApproveToolCall,
-  onRejectToolCall,
-  onApproveStep,
-  onRejectStep,
   onOpenSubagent,
   onOpenArtifact,
   onClickCitation,
@@ -752,13 +747,10 @@ export function AgentThread({
                             <ToolCallGroup
                               key={groupKey}
                               tools={entry.tools}
-                              message={message}
                               labels={labels}
                               unstyled={unstyled}
                               groupClassName={classNames?.toolGroup}
                               onOpenArtifact={onOpenArtifact}
-                              onApproveToolCall={onApproveToolCall}
-                              onRejectToolCall={onRejectToolCall}
                               renderToolPayload={renderToolPayload}
                             />
                           )
@@ -777,12 +769,6 @@ export function AgentThread({
                               steps={part.steps}
                               title={part.title}
                               turnActive={isStreaming}
-                              onApproveStep={
-                                onApproveStep ? (step) => onApproveStep(step, message) : undefined
-                              }
-                              onRejectStep={
-                                onRejectStep ? (step) => onRejectStep(step, message) : undefined
-                              }
                               onOpenSubagent={
                                 onOpenSubagent
                                   ? (subagentId, step) => onOpenSubagent(subagentId, step, message)
@@ -828,15 +814,6 @@ export function AgentThread({
                               input={part.input}
                               output={part.output}
                               error={part.error}
-                              approvalNote={part.approvalNote}
-                              onApprove={
-                                onApproveToolCall
-                                  ? () => onApproveToolCall(part, message)
-                                  : undefined
-                              }
-                              onReject={
-                                onRejectToolCall ? () => onRejectToolCall(part, message) : undefined
-                              }
                               renderPayload={
                                 renderToolPayload
                                   ? (payload, section) => renderToolPayload(payload, section, part)
@@ -1397,23 +1374,17 @@ export function AgentThread({
 
 function ToolCallGroup({
   tools,
-  message,
   labels,
   unstyled,
   groupClassName,
   onOpenArtifact,
-  onApproveToolCall,
-  onRejectToolCall,
   renderToolPayload
 }: {
   readonly tools: readonly AgentToolCallPart[]
-  readonly message: AgentMessage
   readonly labels: AiLabels
   readonly unstyled: boolean
   readonly groupClassName?: string
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
-  readonly onApproveToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
-  readonly onRejectToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
   readonly renderToolPayload?: (
     payload: unknown,
     section: 'input' | 'output',
@@ -1422,51 +1393,25 @@ function ToolCallGroup({
 }): ReactNode {
   const rawBodyId = useId()
   const bodyId = sanitizeDomId('kumi-ai-tool-group', rawBodyId)
-  const awaitingIds = useMemo(
-    () => tools.filter((t) => t.status === 'awaiting-approval').map((t) => t.id),
-    [tools]
-  )
-  const awaitingCount = awaitingIds.length
   const runningCount = tools.filter((t) => t.status === 'running').length
   const errorCount = tools.filter((t) => t.status === 'error').length
   const aggregateStatus: ToolCallStatus =
-    awaitingCount > 0
-      ? 'awaiting-approval'
-      : runningCount > 0
-        ? 'running'
-        : errorCount > 0
-          ? 'error'
-          : tools.every((t) => t.status === 'success')
-            ? 'success'
-            : 'pending'
+    runningCount > 0
+      ? 'running'
+      : errorCount > 0
+        ? 'error'
+        : tools.every((t) => t.status === 'success')
+          ? 'success'
+          : 'pending'
 
-  const needsAttention =
-    aggregateStatus === 'awaiting-approval' ||
-    aggregateStatus === 'running' ||
-    aggregateStatus === 'error'
+  const needsAttention = aggregateStatus === 'running' || aggregateStatus === 'error'
   const [userChoice, setUserChoice] = useState<boolean | null>(null)
-  const prevAwaitingSetRef = useRef<ReadonlySet<string>>(new Set(awaitingIds))
-
-  // Always expose newly triggered human-in-the-loop approval gates even if the user collapsed the group earlier.
-  useEffect(() => {
-    const prevSet = prevAwaitingSetRef.current
-    const hasNewAwaiting = awaitingIds.some((id) => !prevSet.has(id))
-    prevAwaitingSetRef.current = new Set(awaitingIds)
-    if (hasNewAwaiting) {
-      setUserChoice(null)
-    }
-  }, [awaitingIds])
-
   const isOpen = userChoice !== null ? userChoice : needsAttention
 
   const totalDurationMs = tools.reduce((acc, t) => acc + (t.durationMs ?? 0), 0)
   const hasDuration = tools.some((t) => t.durationMs !== undefined)
   const heading =
-    awaitingCount > 0
-      ? labels.toolGroupAwaiting(awaitingCount)
-      : runningCount > 0
-        ? labels.toolGroupRunning(runningCount)
-        : labels.toolGroupSummary(tools.length)
+    runningCount > 0 ? labels.toolGroupRunning(runningCount) : labels.toolGroupSummary(tools.length)
 
   return (
     <div
@@ -1495,8 +1440,6 @@ function ToolCallGroup({
               aria-hidden="true"
               className={cx(!unstyled && 'kumi-ai-spin') || undefined}
             />
-          ) : aggregateStatus === 'awaiting-approval' ? (
-            <ShieldAlert size={13} aria-hidden="true" />
           ) : aggregateStatus === 'error' ? (
             <AlertCircle size={13} aria-hidden="true" />
           ) : aggregateStatus === 'success' ? (
@@ -1543,9 +1486,6 @@ function ToolCallGroup({
                 input={part.input}
                 output={part.output}
                 error={part.error}
-                approvalNote={part.approvalNote}
-                onApprove={onApproveToolCall ? () => onApproveToolCall(part, message) : undefined}
-                onReject={onRejectToolCall ? () => onRejectToolCall(part, message) : undefined}
                 renderPayload={
                   renderToolPayload
                     ? (payload, section) => renderToolPayload(payload, section, part)

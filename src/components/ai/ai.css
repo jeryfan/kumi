@@ -14,8 +14,68 @@
     .kumi-ai-process
   ) {
     --_kumi-ai-card-bg: var(--kumi-surface);
-    --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
-    --_kumi-ai-user-bubble-border: var(--kumi-border);
+    --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--kumi-surface));
+    --_kumi-ai-user-bubble-sheen: linear-gradient(
+      180deg,
+      color-mix(in srgb, #ffffff 36%, transparent) 0%,
+      transparent 100%
+    );
+    --_kumi-ai-user-bubble-border: color-mix(in srgb, var(--kumi-ring) 18%, var(--kumi-border));
+    --_kumi-ai-user-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-ring) 28%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-user-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 74%, transparent), 0 1px 2px rgba(15, 23, 42, 0.05),
+      0 4px 12px -4px rgba(15, 23, 42, 0.06);
+    --_kumi-ai-user-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 82%, transparent), 0 2px 4px rgba(15, 23, 42, 0.06),
+      0 6px 16px -4px rgba(15, 23, 42, 0.09);
+    --_kumi-ai-assistant-bubble-bg: var(--kumi-surface);
+    --_kumi-ai-assistant-bubble-border: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 70%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 92%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent), 0 1px 3px rgba(15, 23, 42, 0.04),
+      0 6px 16px -8px rgba(15, 23, 42, 0.08);
+    --_kumi-ai-assistant-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 94%, transparent), 0 2px 5px rgba(15, 23, 42, 0.05),
+      0 8px 20px -8px rgba(15, 23, 42, 0.11);
+    --_kumi-ai-quote-bg: color-mix(in srgb, var(--kumi-surface-subtle) 76%, var(--kumi-surface));
+    --_kumi-ai-quote-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 92%,
+      var(--kumi-surface)
+    );
+    --_kumi-ai-quote-border: color-mix(in srgb, var(--kumi-border-strong) 62%, var(--kumi-border));
+    --_kumi-ai-quote-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 68%, transparent), 0 1px 2px rgba(15, 23, 42, 0.025);
+    --_kumi-ai-user-quote-bg: color-mix(in srgb, var(--kumi-surface) 74%, transparent);
+    --_kumi-ai-user-quote-bg-hover: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    --_kumi-ai-user-quote-border: color-mix(in srgb, var(--kumi-ring) 16%, var(--kumi-border));
+    --_kumi-ai-image-inset-border: rgba(15, 23, 42, 0.08);
+    --_kumi-ai-image-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+    --_kumi-ai-image-hover-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+    --_kumi-ai-file-bg: var(--kumi-surface);
+    --_kumi-ai-file-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface) 92%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-ai-file-border: color-mix(in srgb, var(--kumi-border-strong) 68%, var(--kumi-border));
+    --_kumi-ai-file-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 80%, transparent), 0 1px 2px rgba(15, 23, 42, 0.045);
+    --_kumi-ai-file-hover-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent),
+      0 4px 10px -4px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
     --_kumi-ai-user-chip-bg: var(--kumi-surface);
     --_kumi-ai-code-bg: var(--kumi-surface-subtle);
     --_kumi-ai-code-head-bg: color-mix(
@@ -60,8 +120,57 @@
     .kumi-ai-process
   ).dark {
     --_kumi-ai-card-bg: var(--kumi-surface-subtle);
-    --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
-    --_kumi-ai-user-bubble-border: var(--kumi-border-strong);
+    --_kumi-ai-user-bubble-bg: color-mix(
+      in srgb,
+      var(--kumi-ring) 15%,
+      color-mix(in srgb, #ffffff 5%, var(--kumi-surface-subtle))
+    );
+    --_kumi-ai-user-bubble-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    --_kumi-ai-user-bubble-border: color-mix(
+      in srgb,
+      var(--kumi-ring) 22%,
+      color-mix(in srgb, #ffffff 10%, var(--kumi-border))
+    );
+    --_kumi-ai-user-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-ring) 32%,
+      color-mix(in srgb, #ffffff 12%, var(--kumi-border))
+    );
+    --_kumi-ai-user-bubble-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.4),
+      0 6px 18px -6px rgba(0, 0, 0, 0.54);
+    --_kumi-ai-user-bubble-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 2px 6px rgba(0, 0, 0, 0.45),
+      0 8px 22px -6px rgba(0, 0, 0, 0.62);
+    --_kumi-ai-assistant-bubble-bg: color-mix(in srgb, #ffffff 3.5%, var(--kumi-surface-subtle));
+    --_kumi-ai-assistant-bubble-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-assistant-bubble-border-hover: color-mix(in srgb, #ffffff 15%, var(--kumi-border));
+    --_kumi-ai-assistant-bubble-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.36),
+      0 8px 20px -8px rgba(0, 0, 0, 0.54);
+    --_kumi-ai-assistant-bubble-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.42),
+      0 10px 24px -8px rgba(0, 0, 0, 0.62);
+    --_kumi-ai-quote-bg: rgba(255, 255, 255, 0.045);
+    --_kumi-ai-quote-bg-hover: rgba(255, 255, 255, 0.075);
+    --_kumi-ai-quote-border: color-mix(in srgb, #ffffff 9%, var(--kumi-border));
+    --_kumi-ai-quote-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.24);
+    --_kumi-ai-user-quote-bg: color-mix(in srgb, var(--kumi-bg) 44%, transparent);
+    --_kumi-ai-user-quote-bg-hover: color-mix(in srgb, var(--kumi-bg) 58%, transparent);
+    --_kumi-ai-user-quote-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-image-inset-border: rgba(255, 255, 255, 0.12);
+    --_kumi-ai-image-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.48);
+    --_kumi-ai-image-hover-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.6);
+    --_kumi-ai-file-bg: color-mix(in srgb, #ffffff 4.5%, var(--kumi-surface));
+    --_kumi-ai-file-bg-hover: color-mix(in srgb, #ffffff 8%, var(--kumi-surface));
+    --_kumi-ai-file-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-file-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.34);
+    --_kumi-ai-file-hover-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px -3px rgba(0, 0, 0, 0.48);
     --_kumi-ai-user-chip-bg: var(--kumi-surface);
     --_kumi-ai-code-bg: var(--kumi-bg);
     --_kumi-ai-code-head-bg: var(--kumi-surface-subtle);
@@ -85,8 +194,68 @@
     .kumi-ai-process
   )[data-theme='light'] {
     --_kumi-ai-card-bg: var(--kumi-surface);
-    --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
-    --_kumi-ai-user-bubble-border: var(--kumi-border);
+    --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--kumi-surface));
+    --_kumi-ai-user-bubble-sheen: linear-gradient(
+      180deg,
+      color-mix(in srgb, #ffffff 36%, transparent) 0%,
+      transparent 100%
+    );
+    --_kumi-ai-user-bubble-border: color-mix(in srgb, var(--kumi-ring) 18%, var(--kumi-border));
+    --_kumi-ai-user-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-ring) 28%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-user-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 74%, transparent), 0 1px 2px rgba(15, 23, 42, 0.05),
+      0 4px 12px -4px rgba(15, 23, 42, 0.06);
+    --_kumi-ai-user-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 82%, transparent), 0 2px 4px rgba(15, 23, 42, 0.06),
+      0 6px 16px -4px rgba(15, 23, 42, 0.09);
+    --_kumi-ai-assistant-bubble-bg: var(--kumi-surface);
+    --_kumi-ai-assistant-bubble-border: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 70%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 92%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent), 0 1px 3px rgba(15, 23, 42, 0.04),
+      0 6px 16px -8px rgba(15, 23, 42, 0.08);
+    --_kumi-ai-assistant-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 94%, transparent), 0 2px 5px rgba(15, 23, 42, 0.05),
+      0 8px 20px -8px rgba(15, 23, 42, 0.11);
+    --_kumi-ai-quote-bg: color-mix(in srgb, var(--kumi-surface-subtle) 76%, var(--kumi-surface));
+    --_kumi-ai-quote-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 92%,
+      var(--kumi-surface)
+    );
+    --_kumi-ai-quote-border: color-mix(in srgb, var(--kumi-border-strong) 62%, var(--kumi-border));
+    --_kumi-ai-quote-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 68%, transparent), 0 1px 2px rgba(15, 23, 42, 0.025);
+    --_kumi-ai-user-quote-bg: color-mix(in srgb, var(--kumi-surface) 74%, transparent);
+    --_kumi-ai-user-quote-bg-hover: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    --_kumi-ai-user-quote-border: color-mix(in srgb, var(--kumi-ring) 16%, var(--kumi-border));
+    --_kumi-ai-image-inset-border: rgba(15, 23, 42, 0.08);
+    --_kumi-ai-image-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+    --_kumi-ai-image-hover-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+    --_kumi-ai-file-bg: var(--kumi-surface);
+    --_kumi-ai-file-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface) 92%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-ai-file-border: color-mix(in srgb, var(--kumi-border-strong) 68%, var(--kumi-border));
+    --_kumi-ai-file-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 80%, transparent), 0 1px 2px rgba(15, 23, 42, 0.045);
+    --_kumi-ai-file-hover-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent),
+      0 4px 10px -4px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
     --_kumi-ai-user-chip-bg: var(--kumi-surface);
     --_kumi-ai-code-bg: var(--kumi-surface-subtle);
     --_kumi-ai-code-head-bg: color-mix(
@@ -135,8 +304,57 @@
       .kumi-ai-process
     ).dark {
     --_kumi-ai-card-bg: var(--kumi-surface-subtle);
-    --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
-    --_kumi-ai-user-bubble-border: var(--kumi-border-strong);
+    --_kumi-ai-user-bubble-bg: color-mix(
+      in srgb,
+      var(--kumi-ring) 15%,
+      color-mix(in srgb, #ffffff 5%, var(--kumi-surface-subtle))
+    );
+    --_kumi-ai-user-bubble-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    --_kumi-ai-user-bubble-border: color-mix(
+      in srgb,
+      var(--kumi-ring) 22%,
+      color-mix(in srgb, #ffffff 10%, var(--kumi-border))
+    );
+    --_kumi-ai-user-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-ring) 32%,
+      color-mix(in srgb, #ffffff 12%, var(--kumi-border))
+    );
+    --_kumi-ai-user-bubble-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.4),
+      0 6px 18px -6px rgba(0, 0, 0, 0.54);
+    --_kumi-ai-user-bubble-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 2px 6px rgba(0, 0, 0, 0.45),
+      0 8px 22px -6px rgba(0, 0, 0, 0.62);
+    --_kumi-ai-assistant-bubble-bg: color-mix(in srgb, #ffffff 3.5%, var(--kumi-surface-subtle));
+    --_kumi-ai-assistant-bubble-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-assistant-bubble-border-hover: color-mix(in srgb, #ffffff 15%, var(--kumi-border));
+    --_kumi-ai-assistant-bubble-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.36),
+      0 8px 20px -8px rgba(0, 0, 0, 0.54);
+    --_kumi-ai-assistant-bubble-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.42),
+      0 10px 24px -8px rgba(0, 0, 0, 0.62);
+    --_kumi-ai-quote-bg: rgba(255, 255, 255, 0.045);
+    --_kumi-ai-quote-bg-hover: rgba(255, 255, 255, 0.075);
+    --_kumi-ai-quote-border: color-mix(in srgb, #ffffff 9%, var(--kumi-border));
+    --_kumi-ai-quote-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.24);
+    --_kumi-ai-user-quote-bg: color-mix(in srgb, var(--kumi-bg) 44%, transparent);
+    --_kumi-ai-user-quote-bg-hover: color-mix(in srgb, var(--kumi-bg) 58%, transparent);
+    --_kumi-ai-user-quote-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-image-inset-border: rgba(255, 255, 255, 0.12);
+    --_kumi-ai-image-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.48);
+    --_kumi-ai-image-hover-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.6);
+    --_kumi-ai-file-bg: color-mix(in srgb, #ffffff 4.5%, var(--kumi-surface));
+    --_kumi-ai-file-bg-hover: color-mix(in srgb, #ffffff 8%, var(--kumi-surface));
+    --_kumi-ai-file-border: color-mix(in srgb, #ffffff 10%, var(--kumi-border));
+    --_kumi-ai-file-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.34);
+    --_kumi-ai-file-hover-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px -3px rgba(0, 0, 0, 0.48);
     --_kumi-ai-user-chip-bg: var(--kumi-surface);
     --_kumi-ai-code-bg: var(--kumi-bg);
     --_kumi-ai-code-head-bg: var(--kumi-surface-subtle);
@@ -185,8 +403,68 @@
       .kumi-ai-process
     ) {
     --_kumi-ai-card-bg: var(--kumi-surface);
-    --_kumi-ai-user-bubble-bg: var(--kumi-surface-subtle);
-    --_kumi-ai-user-bubble-border: var(--kumi-border);
+    --_kumi-ai-user-bubble-bg: color-mix(in srgb, var(--kumi-ring) 8%, var(--kumi-surface));
+    --_kumi-ai-user-bubble-sheen: linear-gradient(
+      180deg,
+      color-mix(in srgb, #ffffff 36%, transparent) 0%,
+      transparent 100%
+    );
+    --_kumi-ai-user-bubble-border: color-mix(in srgb, var(--kumi-ring) 18%, var(--kumi-border));
+    --_kumi-ai-user-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-ring) 28%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-user-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 74%, transparent), 0 1px 2px rgba(15, 23, 42, 0.05),
+      0 4px 12px -4px rgba(15, 23, 42, 0.06);
+    --_kumi-ai-user-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 82%, transparent), 0 2px 4px rgba(15, 23, 42, 0.06),
+      0 6px 16px -4px rgba(15, 23, 42, 0.09);
+    --_kumi-ai-assistant-bubble-bg: var(--kumi-surface);
+    --_kumi-ai-assistant-bubble-border: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 70%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-border-hover: color-mix(
+      in srgb,
+      var(--kumi-border-strong) 92%,
+      var(--kumi-border)
+    );
+    --_kumi-ai-assistant-bubble-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent), 0 1px 3px rgba(15, 23, 42, 0.04),
+      0 6px 16px -8px rgba(15, 23, 42, 0.08);
+    --_kumi-ai-assistant-bubble-shadow-hover:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 94%, transparent), 0 2px 5px rgba(15, 23, 42, 0.05),
+      0 8px 20px -8px rgba(15, 23, 42, 0.11);
+    --_kumi-ai-quote-bg: color-mix(in srgb, var(--kumi-surface-subtle) 76%, var(--kumi-surface));
+    --_kumi-ai-quote-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface-subtle) 92%,
+      var(--kumi-surface)
+    );
+    --_kumi-ai-quote-border: color-mix(in srgb, var(--kumi-border-strong) 62%, var(--kumi-border));
+    --_kumi-ai-quote-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 68%, transparent), 0 1px 2px rgba(15, 23, 42, 0.025);
+    --_kumi-ai-user-quote-bg: color-mix(in srgb, var(--kumi-surface) 74%, transparent);
+    --_kumi-ai-user-quote-bg-hover: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    --_kumi-ai-user-quote-border: color-mix(in srgb, var(--kumi-ring) 16%, var(--kumi-border));
+    --_kumi-ai-image-inset-border: rgba(15, 23, 42, 0.08);
+    --_kumi-ai-image-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+    --_kumi-ai-image-hover-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+    --_kumi-ai-file-bg: var(--kumi-surface);
+    --_kumi-ai-file-bg-hover: color-mix(
+      in srgb,
+      var(--kumi-surface) 92%,
+      var(--kumi-surface-subtle)
+    );
+    --_kumi-ai-file-border: color-mix(in srgb, var(--kumi-border-strong) 68%, var(--kumi-border));
+    --_kumi-ai-file-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 80%, transparent), 0 1px 2px rgba(15, 23, 42, 0.045);
+    --_kumi-ai-file-hover-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 88%, transparent),
+      0 4px 10px -4px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
     --_kumi-ai-user-chip-bg: var(--kumi-surface);
     --_kumi-ai-code-bg: var(--kumi-surface-subtle);
     --_kumi-ai-code-head-bg: color-mix(
@@ -221,7 +499,7 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 20px 20px 28px;
+    padding: 20px 20px 40px;
   }
 
   .kumi-ai-thread-list {
@@ -240,13 +518,14 @@
   }
 
   /* ========================================================================
-     Messages (Editorial Assistant Flow & Clean User Bubble)
+     Messages (Editorial Assistant Flow & Tactile Sculpted Bubbles)
      ======================================================================== */
   .kumi-ai-message {
     display: flex;
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+    padding-bottom: 4px;
   }
 
   .kumi-ai-message[data-role='user'] {
@@ -298,18 +577,29 @@
 
   .kumi-ai-message[data-role='user'] .kumi-ai-bubble {
     max-width: min(82%, 580px);
-    padding: 10px 14px;
+    padding: 11px 15px;
     border: 1px solid var(--_kumi-ai-user-bubble-border, var(--kumi-border));
-    border-radius: var(--kumi-radius-lg);
-    border-end-end-radius: var(--kumi-radius-sm);
+    border-radius: 16px;
+    border-end-end-radius: 5px;
     background-color: var(--_kumi-ai-user-bubble-bg, var(--kumi-surface-subtle));
+    background-image: var(--_kumi-ai-user-bubble-sheen, none);
     color: var(--kumi-fg);
+    box-shadow: var(--_kumi-ai-user-bubble-shadow, none);
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease,
+      background-color 140ms ease;
+  }
+
+  .kumi-ai-message[data-role='user']:not([data-editing]):hover .kumi-ai-bubble {
+    border-color: var(--_kumi-ai-user-bubble-border-hover, var(--kumi-border-strong));
+    box-shadow: var(--_kumi-ai-user-bubble-shadow-hover, none);
   }
 
   .kumi-ai-message[data-role='user'][data-editing] .kumi-ai-bubble {
     width: min(100%, 580px);
     max-width: min(100%, 580px);
-    padding: 10px;
+    padding: 11px 12px;
   }
 
   .kumi-ai-message[data-role='user'] .kumi-ai-attachment-chip,
@@ -413,10 +703,11 @@
   }
 
   .kumi-ai-message[data-role='system'] .kumi-ai-bubble {
-    padding: 5px 12px;
-    border: 1px solid var(--kumi-border);
+    padding: 5px 13px;
+    border: 1px solid var(--_kumi-ai-quote-border, var(--kumi-border));
     border-radius: 9999px;
-    background-color: var(--kumi-surface-subtle);
+    background-color: var(--_kumi-ai-quote-bg, var(--kumi-surface-subtle));
+    box-shadow: var(--_kumi-ai-quote-shadow, none);
     color: var(--kumi-fg-muted);
     font-size: 11.5px;
   }
@@ -898,10 +1189,6 @@
     overflow: hidden;
   }
 
-  .kumi-ai-tool[data-status='awaiting-approval'] {
-    border-color: color-mix(in srgb, var(--kumi-warning) 52%, var(--kumi-border));
-  }
-
   .kumi-ai-tool[data-status='running'] {
     border-color: color-mix(in srgb, var(--kumi-info) 45%, var(--kumi-border));
   }
@@ -963,9 +1250,6 @@
     color: var(--kumi-fg-muted);
   }
 
-  .kumi-ai-tool-status-icon[data-status='awaiting-approval'] {
-    color: var(--kumi-warning);
-  }
   .kumi-ai-tool-status-icon[data-status='running'] {
     color: var(--kumi-info);
   }
@@ -1027,21 +1311,6 @@
     flex-shrink: 0;
   }
 
-  .kumi-ai-tool-approval-pill {
-    display: inline-flex;
-    align-items: center;
-    flex-shrink: 0;
-    height: 18px;
-    padding: 0 7px;
-    border: 1px solid color-mix(in srgb, var(--kumi-warning) 32%, transparent);
-    border-radius: 9999px;
-    background-color: color-mix(in srgb, var(--kumi-warning) 13%, transparent);
-    color: var(--kumi-warning);
-    font-size: 10.5px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
   .kumi-ai-tool-duration {
     flex-shrink: 0;
     white-space: nowrap;
@@ -1101,95 +1370,6 @@
     white-space: nowrap;
   }
 
-  .kumi-ai-tool-approval {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border-top: 1px solid color-mix(in srgb, var(--kumi-warning) 28%, var(--kumi-border));
-    background-color: color-mix(
-      in srgb,
-      var(--kumi-warning) 7%,
-      var(--_kumi-ai-card-bg, var(--kumi-surface))
-    );
-  }
-
-  .kumi-ai-tool-approval-note {
-    display: inline-flex;
-    align-items: flex-start;
-    gap: 6px;
-    flex: 1 1 180px;
-    min-width: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--kumi-fg);
-  }
-
-  .kumi-ai-tool-approval-note > svg {
-    flex-shrink: 0;
-    margin-top: 2px;
-    color: var(--kumi-warning);
-  }
-
-  .kumi-ai-tool-approval-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    margin-inline-start: auto;
-  }
-
-  .kumi-ai-tool-reject-btn,
-  .kumi-ai-tool-approve-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 9px;
-    margin: 0;
-    border-radius: var(--kumi-radius-sm);
-    font-family: var(--kumi-font-sans);
-    font-size: 11.5px;
-    cursor: pointer;
-    transition:
-      background-color 110ms ease,
-      border-color 110ms ease,
-      color 110ms ease,
-      opacity 110ms ease;
-  }
-
-  .kumi-ai-tool-reject-btn {
-    border: 1px solid var(--kumi-border-strong);
-    background-color: var(--kumi-surface);
-    color: var(--kumi-fg);
-    font-weight: 500;
-  }
-
-  .kumi-ai-tool-reject-btn:hover {
-    border-color: color-mix(in srgb, var(--kumi-danger) 48%, var(--kumi-border-strong));
-    background-color: color-mix(in srgb, var(--kumi-danger) 9%, var(--kumi-surface));
-    color: var(--kumi-danger);
-  }
-
-  .kumi-ai-tool-approve-btn {
-    border: 1px solid transparent;
-    background-color: var(--kumi-accent);
-    color: var(--kumi-accent-fg);
-    font-weight: 600;
-  }
-
-  .kumi-ai-tool-approve-btn:hover {
-    opacity: 0.88;
-  }
-
-  .kumi-ai-tool-reject-btn:focus-visible,
-  .kumi-ai-tool-approve-btn:focus-visible {
-    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 68%, transparent);
-    outline-offset: 1px;
-  }
-
   .kumi-ai-tool-body {
     display: flex;
     flex-direction: column;
@@ -1246,10 +1426,6 @@
     border-radius: var(--kumi-radius-md);
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 68%, var(--kumi-surface));
     overflow: hidden;
-  }
-
-  .kumi-ai-tool-group[data-status='awaiting-approval'] {
-    border-color: color-mix(in srgb, var(--kumi-warning) 50%, var(--kumi-border));
   }
 
   .kumi-ai-tool-group[data-status='running'] {
@@ -2416,9 +2592,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 8px;
-    border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface-subtle));
+    padding: 7px 9px;
+    border: 1px solid var(--_kumi-ai-quote-border, var(--kumi-border));
+    border-radius: 10px;
+    background-color: var(--_kumi-ai-quote-bg, var(--kumi-surface-subtle));
+    box-shadow: var(--_kumi-ai-quote-shadow, none);
     min-width: 0;
   }
 
@@ -2579,61 +2757,95 @@
   }
 
   /* ========================================================================
-     MessageBubble: Grouped Corners, Assistant Bubble Style, Highlight Pulse,
-     Quote Reply Block, Image Grid, File Cards & Lossless Inline Editor
+     MessageBubble: Asymmetric Messenger Geometry, Tactile Assistant Bubble,
+     Highlight Pulse, Quote Reply Card, Framed Image Grid & Elevated File Cards
      ======================================================================== */
   .kumi-ai-message[data-role='user'][data-group-position='first'] .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-end-end-radius: var(--kumi-radius-sm);
+    border-radius: 16px;
+    border-end-end-radius: 6px;
   }
 
   .kumi-ai-message[data-role='user'][data-group-position='middle'] .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-start-end-radius: var(--kumi-radius-sm);
-    border-end-end-radius: var(--kumi-radius-sm);
+    border-radius: 16px;
+    border-start-end-radius: 6px;
+    border-end-end-radius: 6px;
   }
 
   .kumi-ai-message[data-role='user'][data-group-position='last'] .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-start-end-radius: var(--kumi-radius-sm);
-    border-end-end-radius: var(--kumi-radius-lg);
+    border-radius: 16px;
+    border-start-end-radius: 6px;
+    border-end-end-radius: 16px;
   }
 
   .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'] .kumi-ai-bubble {
     width: auto;
     max-width: min(86%, 640px);
-    padding: 10px 14px;
+    padding: 12px 15px;
     margin-inline-start: 29px;
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-lg);
-    border-start-start-radius: var(--kumi-radius-sm);
-    background-color: var(--_kumi-ai-card-bg, var(--kumi-surface));
+    border: 1px solid var(--_kumi-ai-assistant-bubble-border, var(--kumi-border));
+    border-radius: 16px;
+    border-start-start-radius: 5px;
+    background-color: var(--_kumi-ai-assistant-bubble-bg, var(--kumi-surface));
+    box-shadow: var(--_kumi-ai-assistant-bubble-shadow, none);
+    transition:
+      border-color 140ms ease,
+      box-shadow 140ms ease,
+      background-color 140ms ease;
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble']:not([data-editing]):hover
+    .kumi-ai-bubble {
+    border-color: var(--_kumi-ai-assistant-bubble-border-hover, var(--kumi-border-strong));
+    box-shadow: var(--_kumi-ai-assistant-bubble-shadow-hover, none);
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'] .kumi-ai-actions {
+    padding-inline-start: 29px;
   }
 
   .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='first']
     .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-end-start-radius: var(--kumi-radius-sm);
+    border-radius: 16px;
+    border-end-start-radius: 6px;
   }
 
   .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='middle']
     .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-start-start-radius: var(--kumi-radius-sm);
-    border-end-start-radius: var(--kumi-radius-sm);
+    border-radius: 16px;
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
   }
 
   .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-group-position='last']
     .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    border-start-start-radius: var(--kumi-radius-sm);
-    border-end-start-radius: var(--kumi-radius-lg);
+    border-radius: 16px;
+    border-start-start-radius: 6px;
+    border-end-start-radius: 16px;
   }
 
   .kumi-ai-message[data-highlighted] .kumi-ai-bubble {
-    border-radius: var(--kumi-radius-lg);
-    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 38%, transparent);
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 42%, transparent);
     animation: kumi-ai-highlight-pulse 1.5s ease-out 1;
+  }
+
+  .kumi-ai-message[data-role='assistant']:not([data-assistant-style='bubble'])[data-highlighted]
+    .kumi-ai-bubble {
+    border-radius: var(--kumi-radius-md);
+  }
+
+  .kumi-ai-message[data-role='user'][data-highlighted] .kumi-ai-bubble {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 38%, transparent),
+      var(--_kumi-ai-user-bubble-shadow, none);
+  }
+
+  .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'][data-highlighted]
+    .kumi-ai-bubble {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    box-shadow:
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 38%, transparent),
+      var(--_kumi-ai-assistant-bubble-shadow, none);
   }
 
   @keyframes kumi-ai-highlight-pulse {
@@ -2648,18 +2860,27 @@
   .kumi-ai-quote-block {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     width: 100%;
-    padding: 6px 9px;
+    padding: 7px 10px;
     margin: 0;
-    border: 0;
-    border-radius: var(--kumi-radius-sm);
-    background-color: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
+    border: 1px solid var(--_kumi-ai-quote-border, var(--kumi-border));
+    border-radius: 10px;
+    background-color: var(--_kumi-ai-quote-bg, var(--kumi-surface-subtle));
+    box-shadow: var(--_kumi-ai-quote-shadow, none);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     text-align: start;
     cursor: pointer;
-    transition: background-color 110ms ease;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .kumi-ai-message[data-role='user'] .kumi-ai-quote-block {
+    border-color: var(--_kumi-ai-user-quote-border, var(--kumi-border));
+    background-color: var(--_kumi-ai-user-quote-bg, var(--kumi-surface));
   }
 
   .kumi-ai-quote-block[data-interactive='false'] {
@@ -2667,7 +2888,13 @@
   }
 
   .kumi-ai-quote-block:not([data-interactive='false']):hover {
-    background-color: color-mix(in srgb, var(--kumi-fg) 7.5%, transparent);
+    border-color: color-mix(in srgb, var(--kumi-ring) 38%, var(--kumi-border-strong));
+    background-color: var(--_kumi-ai-quote-bg-hover, var(--kumi-surface-hover));
+  }
+
+  .kumi-ai-message[data-role='user'] .kumi-ai-quote-block:not([data-interactive='false']):hover {
+    border-color: color-mix(in srgb, var(--kumi-ring) 42%, var(--kumi-border-strong));
+    background-color: var(--_kumi-ai-user-quote-bg-hover, var(--kumi-surface));
   }
 
   .kumi-ai-quote-block:focus-visible {
@@ -2676,9 +2903,9 @@
   }
 
   .kumi-ai-quote-bar {
-    width: 2.5px;
+    width: 3px;
     align-self: stretch;
-    min-height: 20px;
+    min-height: 24px;
     border-radius: 9999px;
     background-color: var(--kumi-ring);
     flex-shrink: 0;
@@ -2691,7 +2918,7 @@
   .kumi-ai-quote-content {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 1.5px;
     min-width: 0;
     flex: 1 1 auto;
   }
@@ -2700,6 +2927,7 @@
     font-size: 11px;
     font-weight: 600;
     line-height: 1.3;
+    letter-spacing: -0.005em;
     color: var(--kumi-fg);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2708,7 +2936,7 @@
 
   .kumi-ai-quote-text {
     font-size: 11.5px;
-    line-height: 1.35;
+    line-height: 1.38;
     color: var(--kumi-fg-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2721,17 +2949,17 @@
   }
 
   .kumi-ai-quote-thumb {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-sm);
+    border-radius: 7px;
     object-fit: cover;
     flex-shrink: 0;
   }
 
   .kumi-ai-image-grid {
     display: grid;
-    gap: 6px;
+    gap: 7px;
     width: 100%;
   }
 
@@ -2756,14 +2984,23 @@
     width: 100%;
     padding: 0;
     margin: 0;
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-md);
+    border: 0;
+    border-radius: 11px;
     overflow: hidden;
     background-color: var(--kumi-surface-subtle);
+    box-shadow: var(--_kumi-ai-image-shadow, none);
     cursor: pointer;
-    transition:
-      border-color 110ms ease,
-      opacity 110ms ease;
+    transition: box-shadow 150ms ease;
+  }
+
+  .kumi-ai-image-tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--_kumi-ai-image-inset-border, rgba(15, 23, 42, 0.08));
+    pointer-events: none;
+    transition: box-shadow 150ms ease;
   }
 
   .kumi-ai-image-tile[data-interactive='false'] {
@@ -2771,8 +3008,17 @@
   }
 
   .kumi-ai-image-tile:not([data-interactive='false']):hover {
-    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
-    opacity: 0.94;
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--kumi-ring) 32%, transparent),
+      var(--_kumi-ai-image-hover-shadow, none);
+  }
+
+  .kumi-ai-image-tile:not([data-interactive='false']):hover::after {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 36%, transparent);
+  }
+
+  .kumi-ai-image-tile:not([data-interactive='false']):hover .kumi-ai-image-img {
+    transform: scale(1.035);
   }
 
   .kumi-ai-image-tile:focus-visible {
@@ -2797,32 +3043,36 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .kumi-ai-file-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 7px;
   }
 
   .kumi-ai-file-card {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    max-width: 240px;
-    padding: 6px 10px 6px 7px;
+    gap: 9px;
+    max-width: 248px;
+    padding: 7px 11px 7px 8px;
     margin: 0;
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-md);
-    background-color: var(--_kumi-ai-user-chip-bg, var(--kumi-surface));
+    border: 1px solid var(--_kumi-ai-file-border, var(--kumi-border));
+    border-radius: 11px;
+    background-color: var(--_kumi-ai-file-bg, var(--kumi-surface));
+    box-shadow: var(--_kumi-ai-file-shadow, none);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     text-align: start;
     text-decoration: none;
     cursor: pointer;
     transition:
-      border-color 110ms ease,
-      background-color 110ms ease;
+      border-color 130ms ease,
+      background-color 130ms ease,
+      box-shadow 130ms ease,
+      transform 130ms ease;
   }
 
   .kumi-ai-file-card[data-interactive='false'] {
@@ -2830,8 +3080,10 @@
   }
 
   .kumi-ai-file-card:not([data-interactive='false']):hover {
-    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border-strong));
-    background-color: var(--kumi-surface-hover);
+    border-color: color-mix(in srgb, var(--kumi-ring) 48%, var(--kumi-border-strong));
+    background-color: var(--_kumi-ai-file-bg-hover, var(--kumi-surface-hover));
+    box-shadow: var(--_kumi-ai-file-hover-shadow, none);
+    transform: translateY(-1px);
   }
 
   .kumi-ai-file-card:focus-visible {
@@ -2843,9 +3095,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--kumi-radius-sm);
+    width: 30px;
+    height: 30px;
+    border: 1px solid color-mix(in srgb, var(--kumi-ring) 16%, transparent);
+    border-radius: 8px;
     background-color: color-mix(in srgb, var(--kumi-ring) 11%, var(--kumi-surface-subtle));
     color: var(--kumi-ring);
     flex-shrink: 0;
@@ -2855,7 +3108,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 1px;
+    gap: 1.5px;
   }
 
   .kumi-ai-file-name {
@@ -2880,9 +3133,9 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 5px 7px;
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-sm);
+    padding: 6px 8px;
+    border: 1px solid var(--_kumi-ai-quote-border, var(--kumi-border));
+    border-radius: 9px;
     background-color: var(--kumi-surface);
   }
 
@@ -2979,10 +3232,6 @@
     color: var(--kumi-info);
   }
 
-  .kumi-ai-process-summary-lead[data-status='awaiting-approval'] {
-    color: var(--kumi-warning);
-  }
-
   .kumi-ai-process-summary-lead[data-status='error'] {
     color: var(--kumi-danger);
   }
@@ -3054,10 +3303,6 @@
     background-color: var(--_kumi-ai-card-bg, var(--kumi-surface));
   }
 
-  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step[data-status='awaiting-approval'] {
-    border-color: color-mix(in srgb, var(--kumi-warning) 50%, var(--kumi-border));
-  }
-
   .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step[data-status='error'] {
     border-color: color-mix(in srgb, var(--kumi-danger) 48%, var(--kumi-border));
   }
@@ -3121,10 +3366,6 @@
 
   .kumi-ai-process-node-icon[data-status='running'] {
     color: var(--kumi-info);
-  }
-
-  .kumi-ai-process-node-icon[data-status='awaiting-approval'] {
-    color: var(--kumi-warning);
   }
 
   .kumi-ai-process-node-icon[data-status='error'] {
@@ -3266,20 +3507,6 @@
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 32%);
   }
 
-  .kumi-ai-process-approval {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-inline-start: 24px;
-    padding: 8px 10px;
-    border: 1px solid color-mix(in srgb, var(--kumi-warning) 36%, var(--kumi-border));
-    border-radius: var(--kumi-radius-md);
-    background-color: color-mix(in srgb, var(--kumi-warning) 8%, var(--kumi-surface));
-  }
-
-  .kumi-ai-process[data-variant='cards'] .kumi-ai-process-approval,
   .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step-body,
   .kumi-ai-process[data-variant='cards'] .kumi-ai-process-thinking-preview {
     margin-inline-start: 4px;
@@ -3326,6 +3553,9 @@
       outline: 2px solid Highlight;
       outline-offset: 1px;
     }
+    .kumi-ai-image-tile {
+      border: 1px solid CanvasText;
+    }
     .kumi-ai-collapsible-body[data-collapsed],
     .kumi-ai-process-thinking-preview {
       mask-image: none;
@@ -3342,7 +3572,7 @@
      Compact Density Adjustments
      ======================================================================== */
   .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-thread-viewport {
-    padding: 14px 14px 20px;
+    padding: 14px 14px 30px;
   }
 
   .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-thread-list {
@@ -3351,7 +3581,12 @@
 
   .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-message[data-role='user'] .kumi-ai-bubble,
   .kumi-ai-message[data-kumi-density='compact'][data-role='user'] .kumi-ai-bubble {
-    padding: 7px 11px;
+    padding: 8px 12px;
+  }
+
+  .kumi-ai-message[data-kumi-density='compact'][data-role='assistant'][data-assistant-style='bubble']
+    .kumi-ai-bubble {
+    padding: 9px 12px;
   }
 
   .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-composer-dock {
@@ -3416,10 +3651,6 @@
     padding: 5px 8px;
   }
 
-  .kumi-ai-tool[data-kumi-density='compact'] .kumi-ai-tool-approval {
-    padding: 6px 8px;
-  }
-
   .kumi-ai-process[data-kumi-density='compact'] .kumi-ai-process-step-trigger {
     min-height: 23px;
     padding: 2px 5px 2px 3px;
@@ -3448,6 +3679,8 @@
       background: none;
       color: var(--kumi-fg-muted);
     }
+    .kumi-ai-message[data-role='user'] .kumi-ai-bubble,
+    .kumi-ai-message[data-role='assistant'][data-assistant-style='bubble'] .kumi-ai-bubble,
     .kumi-ai-composer,
     .kumi-ai-composer-submit,
     .kumi-ai-composer-quote-dismiss,
@@ -3455,6 +3688,8 @@
     .kumi-ai-voice-done-btn,
     .kumi-ai-quote-block,
     .kumi-ai-image-tile,
+    .kumi-ai-image-tile::after,
+    .kumi-ai-image-img,
     .kumi-ai-file-card,
     .kumi-ai-edit-add-file,
     .kumi-ai-process-summary,
@@ -3473,8 +3708,6 @@
     .kumi-ai-collapse-btn,
     .kumi-ai-branch-btn,
     .kumi-ai-suggestion-item,
-    .kumi-ai-tool-approve-btn,
-    .kumi-ai-tool-reject-btn,
     .kumi-ai-edit-textarea,
     .kumi-ai-edit-cancel-btn,
     .kumi-ai-edit-save-btn,
@@ -3484,6 +3717,8 @@
     .kumi-ai-jump-btn:hover,
     .kumi-ai-starter-card:hover,
     .kumi-ai-followup-chip:hover,
+    .kumi-ai-file-card:not([data-interactive='false']):hover,
+    .kumi-ai-image-tile:not([data-interactive='false']):hover .kumi-ai-image-img,
     .kumi-ai-composer-submit:active:not(:disabled) {
       transform: none;
     }

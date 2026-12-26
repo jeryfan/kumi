@@ -701,9 +701,7 @@ describe('@jeryfan/kumi/ai', () => {
     expect(refObj.current?.classList.contains('kumi-ai-thread')).toBe(false)
   })
 
-  it('renders ToolCallCard awaiting-approval bar with Approve/Reject callbacks and custom renderPayload slot', () => {
-    const onApprove = vi.fn()
-    const onReject = vi.fn()
+  it('renders ToolCallCard with custom renderPayload slot, status indicator, and expandable details', () => {
     const renderPayload = vi.fn((payload: unknown, section: 'input' | 'output') => (
       <div data-testid={`custom-${section}`}>{JSON.stringify(payload)}</div>
     ))
@@ -712,32 +710,19 @@ describe('@jeryfan/kumi/ai', () => {
       <ToolCallCard
         name="run_release_preflight"
         summary="check + verify:pack"
-        status="awaiting-approval"
-        approvalNote="Execute workspace verification scripts?"
-        onApprove={onApprove}
-        onReject={onReject}
+        status="success"
+        defaultOpen
         input={{ dryRun: true }}
         output={{ ok: true }}
         renderPayload={renderPayload}
       />
     )
 
-    // Defaults open when awaiting-approval and renders approval note + Approve/Reject controls
-    expect(screen.getByText('Execute workspace verification scripts?')).toBeTruthy()
     expect(screen.getByTestId('custom-input').textContent).toBe('{"dryRun":true}')
     expect(screen.getByTestId('custom-output').textContent).toBe('{"ok":true}')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(onApprove).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    expect(onReject).toHaveBeenCalledTimes(1)
   })
 
-  it('groups consecutive tool calls into collapsible ToolCallGroup, auto-expands on awaiting-approval, and respects groupToolCalls=false', () => {
-    const onApproveToolCall = vi.fn()
-    const onRejectToolCall = vi.fn()
-
+  it('groups consecutive tool calls into collapsible ToolCallGroup, auto-expands on error, and respects groupToolCalls=false', () => {
     const completedMsg: AgentMessage = {
       id: 'm-group',
       role: 'assistant',
@@ -762,13 +747,7 @@ describe('@jeryfan/kumi/ai', () => {
       ]
     }
 
-    const { container, rerender } = render(
-      <AgentThread
-        messages={[completedMsg]}
-        onApproveToolCall={onApproveToolCall}
-        onRejectToolCall={onRejectToolCall}
-      />
-    )
+    const { container, rerender } = render(<AgentThread messages={[completedMsg]} />)
 
     // Consecutive completed tools collapse into a single summary trigger showing total duration
     const groupTrigger = screen.getByRole('button', { name: /Used 2 tools/i })
@@ -786,9 +765,9 @@ describe('@jeryfan/kumi/ai', () => {
     expect(container.querySelector('[data-slot="tool-group"]')).toBeNull()
     expect(container.querySelectorAll('[data-slot="tool-root"]').length).toBe(2)
 
-    // Awaiting approval inside a tool group auto-expands and forwards Approve/Reject
-    const gatedMsg: AgentMessage = {
-      id: 'm-gated',
+    // Error inside a tool group auto-expands the group cleanly
+    const failedMsg: AgentMessage = {
+      id: 'm-failed',
       role: 'assistant',
       status: 'complete',
       parts: [
@@ -803,23 +782,13 @@ describe('@jeryfan/kumi/ai', () => {
           type: 'tool-call',
           id: 'tc-2',
           name: 'publish_tarball',
-          status: 'awaiting-approval',
-          approvalNote: 'Publish package?'
+          status: 'error',
+          error: 'Registry unreachable'
         }
       ]
     }
-    rerender(
-      <AgentThread
-        messages={[gatedMsg]}
-        onApproveToolCall={onApproveToolCall}
-        onRejectToolCall={onRejectToolCall}
-      />
-    )
-    expect(screen.getByText('Publish package?')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(onApproveToolCall).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    expect(onRejectToolCall).toHaveBeenCalledTimes(1)
+    rerender(<AgentThread messages={[failedMsg]} />)
+    expect(container.querySelectorAll('[data-slot="tool-root"]').length).toBe(2)
   })
 
   it('supports inline user message edit/resend, multi-version branch switching, citations, metadata, follow-ups, and code wrap toggle', () => {
@@ -1100,8 +1069,7 @@ describe('@jeryfan/kumi/ai', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('auto-reopens collapsed ToolCallGroup and ToolCallCard when a tool transitions to awaiting-approval, rejects empty payloads, and preserves inline edit focus across message updates', () => {
-    const onApproveToolCall = vi.fn()
+  it('toggles running ToolCallGroup collapse, renders static header on empty payloads, and guards hostless citations and unstyled live region', () => {
     const onEditMessage = vi.fn()
 
     const initialGroupMsg: AgentMessage = {
@@ -1123,7 +1091,6 @@ describe('@jeryfan/kumi/ai', () => {
     const { rerender, container } = render(
       <AgentThread
         messages={[{ id: 'u-1', role: 'user', content: 'Deploy release' }, initialGroupMsg]}
-        onApproveToolCall={onApproveToolCall}
         onEditMessage={onEditMessage}
       />
     )
@@ -1136,7 +1103,7 @@ describe('@jeryfan/kumi/ai', () => {
     fireEvent.click(groupTrigger)
     expect(groupTrigger.getAttribute('aria-expanded')).toBe('false')
 
-    // Tool t2 dynamically enters awaiting-approval -> group MUST reopen and ToolCallCard MUST open details
+    // Transitioning all tools to success updates summary cleanly
     rerender(
       <AgentThread
         messages={[
@@ -1149,20 +1116,17 @@ describe('@jeryfan/kumi/ai', () => {
                 type: 'tool-call',
                 id: 't2',
                 name: 'deploy',
-                status: 'awaiting-approval',
-                approvalNote: 'Approve production deploy?',
+                status: 'success',
                 input: { env: 'prod' }
               }
             ]
           }
         ]}
-        onApproveToolCall={onApproveToolCall}
         onEditMessage={onEditMessage}
       />
     )
 
-    expect(screen.getByText('Approve production deploy?')).toBeTruthy()
-    expect(screen.getByText(/"env": "prod"/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Used 2 tools/i })).toBeTruthy()
 
     // Empty-string input on ToolCallCard without custom renderPayload must render static header (no disabled button)
     const { container: toolContainer } = render(

@@ -58,7 +58,7 @@ const SLASH_COMMANDS: readonly PromptSlashCommand[] = [
     id: 'mcp',
     command: 'mcp',
     label: 'Inspect MCP Tools',
-    description: 'List connected MCP servers and pending approvals',
+    description: 'List connected MCP servers and live tool schemas',
     insertText: '/mcp '
   }
 ]
@@ -88,7 +88,7 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
     status: 'success',
     durationMs: 1420,
     content:
-      'Checking structured MessageBubble attachment rendering (1/2-4/5+ image grids and file cards), verifying quote-reply scroll & highlight target, and inspecting MCP approval gate before modifying release notes.'
+      'Checking structured MessageBubble attachment rendering (1/2-4/5+ image grids and file cards), verifying quote-reply scroll & highlight target, and inspecting GitHub MCP pull request metadata.'
   },
   {
     id: 'st-read',
@@ -107,7 +107,8 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
     kind: 'mcp',
     title: 'list_pull_requests',
     subtitle: 'jeryfan/kumi · open',
-    status: 'awaiting-approval',
+    status: 'success',
+    durationMs: 310,
     toolName: 'list_pull_requests',
     mcpServer: {
       name: 'github',
@@ -115,10 +116,9 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
       transport: 'http'
     },
     input: { repo: 'jeryfan/kumi', state: 'open', limit: 5 },
-    approval: {
-      reason: 'Read open pull requests from github MCP server to attach release context.',
-      approveLabel: 'Approve MCP',
-      rejectLabel: 'Reject'
+    output: {
+      openPrs: 2,
+      latest: '#48 feat(ai): tactile message bubbles & real-time MCP timeline'
     }
   },
   {
@@ -199,7 +199,7 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
       {
         type: 'text',
         id: 't1',
-        text: `Verified the Phase 2 & Phase 3 contracts across [[doc:ai-spec|AI Suite Blueprint]] and [[task:AI-02|AI-02]].\n\n- **Dual-Form Composer**: Switch to **Mobile Compact** above to test the 44px single-line pill (\`+\` left, mic right) expanding smoothly into the desktop rounded card on focus.\n- **Lossless Edit & Quote**: Hover any message to **Reply** (quotes into the composer) or **Edit** your sent message — image/file attachments and quotes stay intact on resend.\n- **MCP & Subagent Timeline**: Approve or Reject the pending \`github / list_pull_requests\` MCP step directly inline.\n\n\`\`\`ts\nimport { AgentProcessTimeline, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
+        text: `Verified the Phase 2 & Phase 3 contracts across [[doc:ai-spec|AI Suite Blueprint]] and [[task:AI-02|AI-02]].\n\n- **Dual-Form Composer**: Switch to **Mobile Compact** above to test the 44px single-line pill (\`+\` left, mic right) expanding smoothly into the desktop rounded card on focus.\n- **Lossless Edit & Quote**: Hover any message to **Reply** (quotes into the composer) or **Edit** your sent message — image/file attachments and quotes stay intact on resend.\n- **MCP & Subagent Timeline**: Expand the 4-step process above to inspect the live \`github / list_pull_requests\` MCP call payload and nested subagent steps.\n\n\`\`\`ts\nimport { AgentProcessTimeline, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
       }
     ],
     citations: [
@@ -289,7 +289,7 @@ export function AiSuiteDemo(): ReactNode {
     useState<readonly AgentProcessStep[]>(INITIAL_PROCESS_STEPS)
   const [standaloneLive, setStandaloneLive] = useState(false)
   const [eventLog, setEventLog] = useState<string>(
-    'Try Mobile Compact composer, Voice state, Quote reply, Lossless Edit, or MCP Approval.'
+    'Try Mobile Compact composer, Voice state, Quote reply, Lossless Edit, or Live MCP Flow.'
   )
 
   const timersRef = useRef<number[]>([])
@@ -400,34 +400,6 @@ export function AiSuiteDemo(): ReactNode {
     setEventLog(
       `Entity clicked -> kind="${entity.kind}", id="${entity.id}", label="${entity.label}"`
     )
-  }
-
-  const handleStepApproval = (stepId: string, approved: boolean) => {
-    const patchSteps = (steps: readonly AgentProcessStep[]): readonly AgentProcessStep[] =>
-      steps.map((step) =>
-        step.id === stepId
-          ? {
-              ...step,
-              status: approved ? 'success' : 'error',
-              durationMs: approved ? 310 : 45,
-              output: approved
-                ? { openPrs: 2, latest: '#48 feat(ai): dual-form composer & process timeline' }
-                : undefined,
-              error: approved ? undefined : 'Rejected by reviewer'
-            }
-          : step
-      )
-
-    setMessages((prev) =>
-      prev.map((msg) => ({
-        ...msg,
-        parts: msg.parts?.map((part) =>
-          part.type === 'process' ? { ...part, steps: patchSteps(part.steps) } : part
-        )
-      }))
-    )
-    setStandaloneSteps((prev) => patchSteps(prev))
-    setEventLog(`MCP step "${stepId}" ${approved ? 'approved' : 'rejected'}.`)
   }
 
   const handleQuoteMessage = (msg: AgentMessage) => {
@@ -830,8 +802,6 @@ export function AiSuiteDemo(): ReactNode {
             onJumpToQuote={(targetId) => setEventLog(`Jumped & highlighted message "${targetId}".`)}
             onEditDraft={handleEditDraft}
             onPreviewAttachment={(att) => setEventLog(`Preview attachment: ${att.name}`)}
-            onApproveStep={(step) => handleStepApproval(step.id, true)}
-            onRejectStep={(step) => handleStepApproval(step.id, false)}
             onOpenSubagent={(subId) => setEventLog(`Opened subagent view: ${subId}`)}
             followUpPrompts={[
               {
@@ -893,47 +863,66 @@ export function AiSuiteDemo(): ReactNode {
           </div>
         </div>
       ) : viewTab === 'bubble' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
-          <MessageBubble
-            role="user"
-            authorLabel="You"
-            timestamp="10:15"
-            groupPosition="first"
-            content={standaloneBubble.text}
-            attachments={standaloneBubble.attachments}
-            quote={standaloneBubble.quote ?? undefined}
-            onQuoteClick={(id) => setEventLog(`Clicked standalone quote -> ${id}`)}
-            onPreviewAttachment={(att) => setEventLog(`Previewed standalone media: ${att.name}`)}
-            onEditSubmit={(draft) => {
-              setStandaloneBubble(draft)
-              setEventLog(
-                `Standalone MessageBubble edited cleanly (${draft.attachments.length} attachments, quote ${draft.quote ? 'kept' : 'removed'}).`
-              )
-            }}
-            onQuote={() => setEventLog('Quoted standalone user bubble.')}
-          />
-          <MessageBubble
-            role="user"
-            authorLabel="You"
-            timestamp="10:16"
-            groupPosition="last"
-            quote={{
-              messageId: 'deleted-msg',
-              authorName: 'System',
-              deleted: true
-            }}
-            content="Grouped consecutive bubble with tight corners and deleted-quote fallback."
-          />
-          <MessageBubble
-            role="assistant"
-            assistantStyle="bubble"
-            authorLabel="Kumi Assistant"
-            timestamp="10:16"
-            highlightCode={highlightCodeToHtml}
-            content={`Standalone **MessageBubble** works both inside \`AgentThread\` and independently with \`assistantStyle="flat" | "bubble"\`, grouped corners, multi-image grids, and lossless \`EditableMessageDraft\`.`}
-            onQuote={() => setEventLog('Quoted standalone assistant bubble.')}
-            onRegenerate={() => setEventLog('Triggered regenerate on standalone bubble.')}
-          />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-kumi-lg border border-kumi-border bg-kumi-bg/60 p-5 pb-12">
+          <div className="mx-auto flex w-full max-w-[740px] flex-col gap-3">
+            <MessageBubble
+              role="user"
+              authorLabel="You"
+              timestamp="10:15"
+              groupPosition="first"
+              content={standaloneBubble.text}
+              attachments={standaloneBubble.attachments}
+              quote={standaloneBubble.quote ?? undefined}
+              onQuoteClick={(id) => setEventLog(`Clicked standalone quote -> ${id}`)}
+              onPreviewAttachment={(att) => setEventLog(`Previewed standalone media: ${att.name}`)}
+              onEditSubmit={(draft) => {
+                setStandaloneBubble(draft)
+                setEventLog(
+                  `Standalone MessageBubble edited cleanly (${draft.attachments.length} attachments, quote ${draft.quote ? 'kept' : 'removed'}).`
+                )
+              }}
+              onQuote={() => setEventLog('Quoted standalone user bubble.')}
+            />
+            <MessageBubble
+              role="user"
+              authorLabel="You"
+              timestamp="10:15"
+              groupPosition="middle"
+              content="Notice the crisp 1px edge, top specular highlight, and smooth 6px inner corners across consecutive grouped bubbles."
+              onQuote={() => setEventLog('Quoted middle grouped bubble.')}
+            />
+            <MessageBubble
+              role="user"
+              authorLabel="You"
+              timestamp="10:16"
+              groupPosition="last"
+              quote={{
+                messageId: 'deleted-msg',
+                authorName: 'System',
+                deleted: true
+              }}
+              content="Grouped tail bubble with deleted-quote fallback and zero hover-action clipping."
+              onQuote={() => setEventLog('Quoted last grouped bubble.')}
+            />
+            <MessageBubble
+              role="assistant"
+              assistantStyle="bubble"
+              groupPosition="single"
+              authorLabel="Kumi Assistant"
+              timestamp="10:16"
+              highlightCode={highlightCodeToHtml}
+              quote={{
+                messageId: 'sb-1',
+                authorName: 'You',
+                previewText:
+                  'Attached the new architecture diagram & diff preview — click Edit to verify lossless editing.'
+              }}
+              content={`Sculpted **MessageBubble** surfaces work both inside \`AgentThread\` and standalone with \`assistantStyle="flat" | "bubble"\`, asymmetric \`16px / 5px\` messenger corners, framed multi-image grids, elevated file cards, and lossless \`EditableMessageDraft\`.`}
+              onQuoteClick={(id) => setEventLog(`Clicked assistant quote -> ${id}`)}
+              onQuote={() => setEventLog('Quoted standalone assistant bubble.')}
+              onRegenerate={() => setEventLog('Triggered regenerate on standalone bubble.')}
+            />
+          </div>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
@@ -942,8 +931,6 @@ export function AiSuiteDemo(): ReactNode {
             variant={timelineVariant}
             turnActive={standaloneLive}
             autoCollapseOnComplete={false}
-            onApproveStep={(step) => handleStepApproval(step.id, true)}
-            onRejectStep={(step) => handleStepApproval(step.id, false)}
             onOpenSubagent={(subId) => setEventLog(`Opened subagent: ${subId}`)}
           />
         </div>

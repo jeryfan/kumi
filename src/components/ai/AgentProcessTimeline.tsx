@@ -1,5 +1,5 @@
 'use client'
-// Frameless real-time agent execution timeline for thinking, tool, MCP, subagent, and status steps with turn-active spinner guard and inline approvals for @jeryfan/kumi/ai.
+// Frameless real-time agent execution timeline for thinking, tool, MCP, subagent, and status steps with turn-active spinner guard for @jeryfan/kumi/ai.
 import {
   AlertCircle,
   ArrowUpRight,
@@ -14,10 +14,8 @@ import {
   Copy,
   Loader2,
   Plug,
-  ShieldAlert,
   Sparkles,
-  Wrench,
-  X
+  Wrench
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyTextToClipboard } from '../../adapters/index.js'
@@ -36,7 +34,6 @@ import {
 import { formatDurationMs, formatMessageDurationMs } from './urlSafety.js'
 
 interface AggregateStats {
-  readonly awaitingIds: readonly string[]
   readonly runningCount: number
   readonly errorCount: number
   readonly totalDurationMs: number
@@ -52,8 +49,6 @@ export function AgentProcessTimeline({
   open: controlledOpen,
   defaultOpen,
   onOpenChange,
-  onApproveStep,
-  onRejectStep,
   onOpenSubagent,
   onOpenArtifact,
   renderStepOutput,
@@ -71,27 +66,15 @@ export function AgentProcessTimeline({
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
 
   const stats = useMemo(() => collectAggregateStats(steps, turnActive), [steps, turnActive])
-  const hasAwaiting = stats.awaitingIds.length > 0
   const hasError = stats.errorCount > 0
   const hasRunning = turnActive && stats.runningCount > 0
-  const allSettledCleanly = steps.length > 0 && !hasRunning && !hasAwaiting && !hasError
+  const allSettledCleanly = steps.length > 0 && !hasRunning && !hasError
 
   const [userOpenChoice, setUserOpenChoice] = useState<boolean | null>(
     defaultOpen !== undefined ? defaultOpen : null
   )
-  const prevAwaitingRef = useRef<ReadonlySet<string>>(new Set(stats.awaitingIds))
   const prevHasRunningRef = useRef<boolean>(hasRunning)
   const prevAllSettledRef = useRef<boolean>(allSettledCleanly)
-
-  // Always surface newly arrived awaiting-approval steps even if previously collapsed.
-  useEffect(() => {
-    const prevSet = prevAwaitingRef.current
-    const hasNewAwaiting = stats.awaitingIds.some((id) => !prevSet.has(id))
-    prevAwaitingRef.current = new Set(stats.awaitingIds)
-    if (hasNewAwaiting) {
-      setUserOpenChoice(null)
-    }
-  }, [stats.awaitingIds])
 
   // Notify controlled/uncontrolled listeners when auto-collapsing after active steps finish cleanly.
   useEffect(() => {
@@ -121,23 +104,21 @@ export function AgentProcessTimeline({
     onOpenChange
   ])
 
-  const defaultExpanded = autoCollapseOnComplete ? hasRunning || hasAwaiting || hasError : true
+  const defaultExpanded = autoCollapseOnComplete ? hasRunning || hasError : true
   const isOpen =
     controlledOpen !== undefined
       ? controlledOpen
       : userOpenChoice !== null
-        ? userOpenChoice || hasAwaiting
+        ? userOpenChoice
         : defaultExpanded
 
-  const aggregateStatus: AgentStepStatus = hasAwaiting
-    ? 'awaiting-approval'
-    : hasRunning
-      ? 'running'
-      : hasError
-        ? 'error'
-        : steps.every((s) => resolveEffectiveStatus(s.status, turnActive) === 'cancelled')
-          ? 'cancelled'
-          : 'success'
+  const aggregateStatus: AgentStepStatus = hasRunning
+    ? 'running'
+    : hasError
+      ? 'error'
+      : steps.every((s) => resolveEffectiveStatus(s.status, turnActive) === 'cancelled')
+        ? 'cancelled'
+        : 'success'
 
   const distinctKinds = useMemo(() => {
     const seen = new Set<AgentStepKind>()
@@ -160,13 +141,11 @@ export function AgentProcessTimeline({
 
   const summaryText =
     title ??
-    (hasAwaiting
-      ? labels.processSummaryAwaiting(stats.awaitingIds.length)
-      : hasRunning
-        ? labels.processSummaryRunning(steps.length)
-        : hasError
-          ? labels.processSummaryError(steps.length)
-          : labels.processSummaryCompleted(steps.length, formattedTotalDuration))
+    (hasRunning
+      ? labels.processSummaryRunning(steps.length)
+      : hasError
+        ? labels.processSummaryError(steps.length)
+        : labels.processSummaryCompleted(steps.length, formattedTotalDuration))
 
   const toggleTimelineOpen = (): void => {
     const next = !isOpen
@@ -209,8 +188,6 @@ export function AgentProcessTimeline({
               aria-hidden="true"
               className={cx(!unstyled && 'kumi-ai-spin') || undefined}
             />
-          ) : aggregateStatus === 'awaiting-approval' ? (
-            <ShieldAlert size={13} aria-hidden="true" />
           ) : aggregateStatus === 'error' ? (
             <AlertCircle size={13} aria-hidden="true" />
           ) : (
@@ -259,8 +236,6 @@ export function AgentProcessTimeline({
               labels={labels}
               unstyled={unstyled}
               classNames={classNames}
-              onApproveStep={onApproveStep}
-              onRejectStep={onRejectStep}
               onOpenSubagent={onOpenSubagent}
               onOpenArtifact={onOpenArtifact}
               renderStepOutput={renderStepOutput}
@@ -279,8 +254,6 @@ interface ProcessStepNodeProps {
   readonly labels: AiLabels
   readonly unstyled: boolean
   readonly classNames?: Partial<Record<AgentProcessTimelineSlot, string>>
-  readonly onApproveStep?: (step: AgentProcessStep) => void
-  readonly onRejectStep?: (step: AgentProcessStep) => void
   readonly onOpenSubagent?: (subagentId: string, step: AgentProcessStep) => void
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
   readonly renderStepOutput?: (
@@ -297,20 +270,15 @@ function ProcessStepNode({
   labels,
   unstyled,
   classNames,
-  onApproveStep,
-  onRejectStep,
   onOpenSubagent,
   onOpenArtifact,
   renderStepOutput
 }: ProcessStepNodeProps): ReactNode {
   const rawBodyId = useId()
-  const rawApprovalId = useId()
   const bodyId = sanitizeDomId('kumi-ai-step-body', rawBodyId)
-  const approvalId = sanitizeDomId('kumi-ai-step-approval', rawApprovalId)
 
   const effectiveStatus = resolveEffectiveStatus(step.status, turnActive)
   const isRunning = effectiveStatus === 'running'
-  const isAwaiting = effectiveStatus === 'awaiting-approval'
   const isError = effectiveStatus === 'error'
   const isThinking = step.kind === 'thinking'
   const isMcp = step.kind === 'mcp'
@@ -322,10 +290,7 @@ function ProcessStepNode({
     [nestedSteps, turnActive]
   )
   const nestedNeedsAttention = Boolean(
-    nestedStats &&
-    (nestedStats.awaitingIds.length > 0 ||
-      nestedStats.errorCount > 0 ||
-      (turnActive && nestedStats.runningCount > 0))
+    nestedStats && (nestedStats.errorCount > 0 || (turnActive && nestedStats.runningCount > 0))
   )
 
   const hasInput = step.input !== undefined && step.input !== null
@@ -394,13 +359,11 @@ function ProcessStepNode({
     }
   }, [isRunning, step.durationMs, step.startedAt])
 
-  // Auto-open on newly awaiting approval or error; reset thinking expansion when settling cleanly.
+  // Auto-open on error; reset thinking expansion when settling cleanly.
   useEffect(() => {
     const prev = prevStatusRef.current
     prevStatusRef.current = effectiveStatus
-    if (prev !== 'awaiting-approval' && effectiveStatus === 'awaiting-approval') {
-      setUserOpen(true)
-    } else if (prev !== 'error' && effectiveStatus === 'error' && step.error) {
+    if (prev !== 'error' && effectiveStatus === 'error' && step.error) {
       setUserOpen(true)
     } else if (isThinking && prev === 'running' && effectiveStatus === 'success') {
       setUserOpen(false)
@@ -416,16 +379,14 @@ function ProcessStepNode({
     }
   }, [isThinking, isRunning, step.content])
 
-  const defaultStepOpen =
-    isAwaiting || (isError && Boolean(step.error)) || (isSubagent && nestedNeedsAttention)
-  const isStepOpen = isAwaiting ? true : userOpen !== null ? userOpen : defaultStepOpen
+  const defaultStepOpen = (isError && Boolean(step.error)) || (isSubagent && nestedNeedsAttention)
+  const isStepOpen = userOpen !== null ? userOpen : defaultStepOpen
 
   const showThinkingPreview = isThinking && isRunning && hasThinkingContent && !isStepOpen
-  const showApprovalBar = isAwaiting
   const displayMs = step.durationMs ?? (liveElapsedMs > 0 ? liveElapsedMs : undefined)
 
   const toggleStep = (): void => {
-    if (!hasDetails || isAwaiting) return
+    if (!hasDetails) return
     setUserOpen(!isStepOpen)
   }
 
@@ -510,11 +471,6 @@ function ProcessStepNode({
       </span>
 
       <span className={cx(!unstyled && 'kumi-ai-process-step-meta') || undefined}>
-        {isAwaiting ? (
-          <span className={cx(!unstyled && 'kumi-ai-tool-approval-pill') || undefined}>
-            {labels.toolAwaitingApproval}
-          </span>
-        ) : null}
         {!isThinking && displayMs !== undefined ? (
           <span className={cx(!unstyled && 'kumi-ai-tool-duration') || undefined}>
             {formatDurationMs(displayMs)}
@@ -613,49 +569,6 @@ function ProcessStepNode({
           className={cx(!unstyled && 'kumi-ai-process-thinking-preview') || undefined}
         >
           {step.content}
-        </div>
-      ) : null}
-
-      {/* Inline approval bar locked open whenever status === awaiting-approval */}
-      {showApprovalBar ? (
-        <div
-          role="group"
-          aria-label={`${step.toolName ?? step.title}: ${labels.toolAwaitingApproval}`}
-          aria-describedby={approvalId}
-          data-slot="process-approval"
-          className={cx(!unstyled && 'kumi-ai-process-approval', classNames?.approval) || undefined}
-        >
-          <span
-            id={approvalId}
-            className={cx(!unstyled && 'kumi-ai-tool-approval-note') || undefined}
-          >
-            <ShieldAlert size={13} aria-hidden="true" />
-            <span>{step.approval?.reason ?? labels.toolAwaitingApproval}</span>
-          </span>
-          {onApproveStep || onRejectStep ? (
-            <div className={cx(!unstyled && 'kumi-ai-tool-approval-actions') || undefined}>
-              {onRejectStep ? (
-                <button
-                  type="button"
-                  className={cx(!unstyled && 'kumi-ai-tool-reject-btn') || undefined}
-                  onClick={() => onRejectStep(step)}
-                >
-                  <X size={12} aria-hidden="true" />
-                  <span>{step.approval?.rejectLabel ?? labels.reject}</span>
-                </button>
-              ) : null}
-              {onApproveStep ? (
-                <button
-                  type="button"
-                  className={cx(!unstyled && 'kumi-ai-tool-approve-btn') || undefined}
-                  onClick={() => onApproveStep(step)}
-                >
-                  <Check size={12} aria-hidden="true" />
-                  <span>{step.approval?.approveLabel ?? labels.approve}</span>
-                </button>
-              ) : null}
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -768,8 +681,6 @@ function ProcessStepNode({
                   labels={labels}
                   unstyled={unstyled}
                   classNames={classNames}
-                  onApproveStep={onApproveStep}
-                  onRejectStep={onRejectStep}
                   onOpenSubagent={onOpenSubagent}
                   onOpenArtifact={onOpenArtifact}
                   renderStepOutput={renderStepOutput}
@@ -794,7 +705,6 @@ function collectAggregateStats(
   steps: readonly AgentProcessStep[],
   turnActive: boolean
 ): AggregateStats {
-  const awaitingIds: string[] = []
   let runningCount = 0
   let errorCount = 0
   let totalDurationMs = 0
@@ -803,9 +713,7 @@ function collectAggregateStats(
   const visit = (list: readonly AgentProcessStep[], isTopLevel: boolean): void => {
     for (const step of list) {
       const effective = resolveEffectiveStatus(step.status, turnActive)
-      if (effective === 'awaiting-approval') {
-        awaitingIds.push(step.id)
-      } else if (effective === 'running' || effective === 'pending') {
+      if (effective === 'running' || effective === 'pending') {
         runningCount += 1
       } else if (effective === 'error') {
         errorCount += 1
@@ -821,7 +729,7 @@ function collectAggregateStats(
   }
 
   visit(steps, true)
-  return { awaitingIds, runningCount, errorCount, totalDurationMs, hasDuration }
+  return { runningCount, errorCount, totalDurationMs, hasDuration }
 }
 
 function isGenericThinkingTitle(title: string): boolean {
@@ -887,9 +795,6 @@ function renderStepNodeIcon(
       />
     )
   }
-  if (effectiveStatus === 'awaiting-approval') {
-    return <ShieldAlert size={13} aria-hidden="true" />
-  }
   if (effectiveStatus === 'error') {
     return <AlertCircle size={13} aria-hidden="true" />
   }
@@ -917,8 +822,6 @@ function getStepStatusLabel(status: AgentStepStatus, labels: AiLabels): string {
       return labels.toolPending
     case 'running':
       return labels.toolRunning
-    case 'awaiting-approval':
-      return labels.toolAwaitingApproval
     case 'success':
       return labels.toolSuccess
     case 'error':

@@ -4,7 +4,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react'
 export type AgentRole = 'user' | 'assistant' | 'system'
 export type AgentMessageStatus = 'complete' | 'streaming' | 'error' | 'aborted'
 export type ReasoningStatus = 'streaming' | 'complete'
-export type ToolCallStatus = 'pending' | 'awaiting-approval' | 'running' | 'success' | 'error'
+export type ToolCallStatus = 'pending' | 'running' | 'success' | 'error'
 
 export interface AgentAttachment {
   readonly id: string
@@ -50,24 +50,12 @@ export interface PromptPlusMenuItem {
 }
 
 export type AgentStepKind = 'thinking' | 'tool' | 'mcp' | 'subagent' | 'status'
-export type AgentStepStatus =
-  | 'pending'
-  | 'running'
-  | 'awaiting-approval'
-  | 'success'
-  | 'error'
-  | 'cancelled'
+export type AgentStepStatus = 'pending' | 'running' | 'success' | 'error' | 'cancelled'
 
 export interface AgentMcpServerInfo {
   readonly name: string
   readonly icon?: ReactNode
   readonly transport?: 'stdio' | 'sse' | 'http'
-}
-
-export interface AgentStepApproval {
-  readonly reason?: string
-  readonly approveLabel?: string
-  readonly rejectLabel?: string
 }
 
 export interface AgentProcessStep {
@@ -84,7 +72,6 @@ export interface AgentProcessStep {
   readonly output?: unknown
   readonly error?: string
   readonly mcpServer?: AgentMcpServerInfo
-  readonly approval?: AgentStepApproval
   readonly subagent?: {
     readonly id: string
     readonly name: string
@@ -144,7 +131,6 @@ export interface AgentToolCallPart {
   readonly input?: unknown
   readonly output?: unknown
   readonly error?: string
-  readonly approvalNote?: string
   readonly icon?: ReactNode
   readonly artifact?: AgentArtifactRef
 }
@@ -247,14 +233,7 @@ export interface PromptModelOption {
 }
 
 export type ReasoningBlockSlot = 'root' | 'trigger' | 'title' | 'body'
-export type ToolCallCardSlot =
-  | 'root'
-  | 'header'
-  | 'title'
-  | 'status'
-  | 'approval'
-  | 'body'
-  | 'section'
+export type ToolCallCardSlot = 'root' | 'header' | 'title' | 'status' | 'body' | 'section'
 export type PromptComposerSlot =
   | 'root'
   | 'suggestions'
@@ -288,7 +267,6 @@ export type AgentProcessTimelineSlot =
   | 'step'
   | 'stepHeader'
   | 'stepBody'
-  | 'approval'
   | 'subagent'
 export type AgentThreadSlot =
   | 'root'
@@ -318,17 +296,13 @@ export interface AiLabels {
   readonly thoughtFor: (duration: string) => string
   readonly thoughtComplete: string
   readonly toolPending: string
-  readonly toolAwaitingApproval: string
   readonly toolRunning: string
   readonly toolSuccess: string
   readonly toolError: string
   readonly toolInput: string
   readonly toolOutput: string
-  readonly approve: string
-  readonly reject: string
   readonly toolGroupSummary: (count: number) => string
   readonly toolGroupRunning: (count: number) => string
-  readonly toolGroupAwaiting: (count: number) => string
   readonly copy: string
   readonly copied: string
   readonly wrapLines: string
@@ -388,7 +362,6 @@ export interface AiLabels {
   readonly subagentSteps: (count: number) => string
   readonly processSummaryCompleted: (count: number, duration?: string) => string
   readonly processSummaryRunning: (count: number) => string
-  readonly processSummaryAwaiting: (count: number) => string
   readonly processSummaryError: (count: number) => string
 }
 
@@ -400,17 +373,13 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   thoughtFor: (duration) => `Thought for ${duration}`,
   thoughtComplete: 'Reasoning',
   toolPending: 'Pending',
-  toolAwaitingApproval: 'Awaiting approval',
   toolRunning: 'Running',
   toolSuccess: 'Completed',
   toolError: 'Failed',
   toolInput: 'Input',
   toolOutput: 'Output',
-  approve: 'Approve',
-  reject: 'Reject',
   toolGroupSummary: (count) => `Used ${count} tools`,
   toolGroupRunning: (count) => `Running ${count} tools`,
-  toolGroupAwaiting: (count) => `${count} awaiting approval`,
   copy: 'Copy',
   copied: 'Copied',
   wrapLines: 'Wrap lines',
@@ -473,7 +442,6 @@ export const DEFAULT_AI_LABELS: AiLabels = {
     return duration ? `Completed ${count} ${noun} · ${duration}` : `Completed ${count} ${noun}`
   },
   processSummaryRunning: (count) => `Working · ${count} ${count === 1 ? 'step' : 'steps'}`,
-  processSummaryAwaiting: (count) => `${count} awaiting approval`,
   processSummaryError: (count) => `Completed ${count} ${count === 1 ? 'step' : 'steps'} with errors`
 }
 
@@ -499,9 +467,6 @@ export interface ToolCallCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 
   readonly input?: unknown
   readonly output?: unknown
   readonly error?: string
-  readonly approvalNote?: string
-  readonly onApprove?: () => void
-  readonly onReject?: () => void
   readonly renderPayload?: (payload: unknown, section: 'input' | 'output') => ReactNode
   readonly icon?: ReactNode
   readonly artifact?: AgentArtifactRef
@@ -513,14 +478,11 @@ export interface ToolCallCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 
     Pick<
       AiLabels,
       | 'toolPending'
-      | 'toolAwaitingApproval'
       | 'toolRunning'
       | 'toolSuccess'
       | 'toolError'
       | 'toolInput'
       | 'toolOutput'
-      | 'approve'
-      | 'reject'
       | 'copy'
       | 'copied'
       | 'openArtifact'
@@ -657,8 +619,6 @@ export interface AgentProcessTimelineProps extends Omit<
   readonly open?: boolean
   readonly defaultOpen?: boolean
   readonly onOpenChange?: (open: boolean) => void
-  readonly onApproveStep?: (step: AgentProcessStep) => void
-  readonly onRejectStep?: (step: AgentProcessStep) => void
   readonly onOpenSubagent?: (subagentId: string, step: AgentProcessStep) => void
   readonly onOpenArtifact?: (artifact: AgentArtifactRef) => void
   readonly renderStepOutput?: (
@@ -695,10 +655,6 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly onSwitchBranch?: (message: AgentMessage, nextIndex: number) => void
   readonly onRegenerateMessage?: (message: AgentMessage) => void
   readonly onRetryMessage?: (message: AgentMessage) => void
-  readonly onApproveToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
-  readonly onRejectToolCall?: (toolCall: AgentToolCallPart, message: AgentMessage) => void
-  readonly onApproveStep?: (step: AgentProcessStep, message: AgentMessage) => void
-  readonly onRejectStep?: (step: AgentProcessStep, message: AgentMessage) => void
   readonly onOpenSubagent?: (
     subagentId: string,
     step: AgentProcessStep,

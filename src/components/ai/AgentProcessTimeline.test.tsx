@@ -1,4 +1,4 @@
-// Unit and integration tests for AgentProcessTimeline and AgentThread Phase 2/3 integration (thinking preview/settle, concurrent tools, MCP namespace/approval, nested subagents, turnActive guard, error lock-open, cards variant, quote jump highlight, and lossless edit draft).
+// Unit and integration tests for AgentProcessTimeline and AgentThread Phase 2/3 integration (thinking preview/settle, concurrent tools, MCP namespace/payloads, nested subagents, turnActive guard, error lock-open, cards variant, quote jump highlight, and lossless edit draft).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -85,9 +85,7 @@ describe('AgentProcessTimeline', () => {
     expect(screen.getByText('src/components/ai/types.ts')).toBeTruthy()
   })
 
-  it('renders concurrent tool steps, custom renderStepOutput, MCP server namespace, and locked-open approval with Approve/Reject', () => {
-    const onApproveStep = vi.fn()
-    const onRejectStep = vi.fn()
+  it('renders concurrent tool steps, custom renderStepOutput, MCP server namespace/payload inspection, artifact jump, and status milestone', () => {
     const onOpenArtifact = vi.fn()
     const renderStepOutput = vi.fn((payload: unknown, section: 'input' | 'output') => (
       <div data-testid={`custom-${section}`}>{JSON.stringify(payload)}</div>
@@ -105,18 +103,15 @@ describe('AgentProcessTimeline', () => {
       {
         id: 'mcp-1',
         kind: 'mcp',
-        title: 'create_pull_request',
-        toolName: 'create_pull_request',
+        title: 'list_pull_requests',
+        toolName: 'list_pull_requests',
         subtitle: 'jeryfan/kumi',
-        status: 'awaiting-approval',
+        status: 'success',
+        durationMs: 310,
         mcpServer: { name: 'github', transport: 'http' },
-        approval: {
-          reason: 'This tool creates a public pull request on GitHub.',
-          approveLabel: 'Allow PR',
-          rejectLabel: 'Deny PR'
-        },
-        input: { branch: 'feat/ai-phase2' },
-        artifact: { id: 'art-pr', title: 'PR Draft' }
+        input: { repo: 'jeryfan/kumi', state: 'open' },
+        output: { openPrs: 2 },
+        artifact: { id: 'art-pr', title: 'PR Summary' }
       },
       {
         id: 'st-1',
@@ -130,8 +125,6 @@ describe('AgentProcessTimeline', () => {
       <AgentProcessTimeline
         steps={steps}
         turnActive={true}
-        onApproveStep={onApproveStep}
-        onRejectStep={onRejectStep}
         onOpenArtifact={onOpenArtifact}
         renderStepOutput={renderStepOutput}
       />
@@ -141,20 +134,17 @@ describe('AgentProcessTimeline', () => {
     expect(container.querySelectorAll('.kumi-ai-spin').length).toBeGreaterThanOrEqual(1)
     expect(container.textContent).not.toContain('Loading...')
 
-    // MCP namespace + MCP pill badge + locked-open approval bar + custom renderStepOutput
+    // MCP namespace + MCP pill badge + expandable input/output inspection via custom renderStepOutput
     expect(screen.getByText('github')).toBeTruthy()
-    expect(screen.getByText('create_pull_request')).toBeTruthy()
+    expect(screen.getByText('list_pull_requests')).toBeTruthy()
     expect(screen.getByText('MCP')).toBeTruthy()
-    expect(screen.getByText('This tool creates a public pull request on GitHub.')).toBeTruthy()
-    expect(screen.getByTestId('custom-input').textContent).toContain('feat/ai-phase2')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Allow PR' }))
-    expect(onApproveStep).toHaveBeenCalledWith(steps[1])
-    fireEvent.click(screen.getByRole('button', { name: 'Deny PR' }))
-    expect(onRejectStep).toHaveBeenCalledWith(steps[1])
+    fireEvent.click(screen.getByRole('button', { name: /github.*list_pull_requests/i }))
+    expect(screen.getByTestId('custom-input').textContent).toContain('jeryfan/kumi')
+    expect(screen.getByTestId('custom-output').textContent).toContain('"openPrs":2')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open artifact: PR Draft' }))
-    expect(onOpenArtifact).toHaveBeenCalledWith({ id: 'art-pr', title: 'PR Draft' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open artifact: PR Summary' }))
+    expect(onOpenArtifact).toHaveBeenCalledWith({ id: 'art-pr', title: 'PR Summary' })
 
     // Status milestone row renders cleanly
     expect(screen.getByText('Loaded 3 workspace skills')).toBeTruthy()
@@ -231,8 +221,6 @@ describe('AgentThread Phase 2 & Phase 3 integration', () => {
     const onQuoteMessage = vi.fn()
     const onPreviewAttachment = vi.fn()
     const onEditDraft = vi.fn()
-    const onApproveStep = vi.fn()
-    const onRejectStep = vi.fn()
     const onOpenSubagent = vi.fn()
 
     const messages: readonly AgentMessage[] = [
@@ -249,17 +237,19 @@ describe('AgentThread Phase 2 & Phase 3 integration', () => {
               {
                 id: 'p-mcp',
                 kind: 'mcp',
-                title: 'deploy_preview',
-                toolName: 'deploy_preview',
-                status: 'awaiting-approval',
+                title: 'list_deployments',
+                toolName: 'list_deployments',
+                status: 'success',
+                durationMs: 240,
                 mcpServer: { name: 'cloud' },
-                approval: { reason: 'Deploy staging preview?' }
+                output: { active: 1 }
               },
               {
                 id: 'p-sub',
                 kind: 'subagent',
                 title: 'Verifier',
-                status: 'success',
+                status: 'error',
+                error: 'Lint warning detected',
                 subagent: {
                   id: 'sub-ver',
                   name: 'Test Verifier',
@@ -303,20 +293,14 @@ describe('AgentThread Phase 2 & Phase 3 integration', () => {
         onQuoteMessage={onQuoteMessage}
         onPreviewAttachment={onPreviewAttachment}
         onEditDraft={onEditDraft}
-        onApproveStep={onApproveStep}
-        onRejectStep={onRejectStep}
         onOpenSubagent={onOpenSubagent}
       />
     )
 
-    // Process part approvals & subagent callbacks forward (step, message)
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(onApproveStep).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'p-mcp' }),
-      messages[0]
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    expect(onRejectStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'p-mcp' }), messages[0])
+    // Process part renders MCP namespace and forwards subagent callback (subagentId, step, message)
+    expect(screen.getByText('cloud')).toBeTruthy()
+    expect(screen.getByText('list_deployments')).toBeTruthy()
+    expect(screen.getByText('MCP')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open subagent: Test Verifier' }))
     expect(onOpenSubagent).toHaveBeenCalledWith(
       'sub-ver',

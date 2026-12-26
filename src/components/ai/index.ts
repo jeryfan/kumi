@@ -27,7 +27,6 @@ export type {
   AgentReasoningPart,
   AgentRole,
   AgentStarterPrompt,
-  AgentStepApproval,
   AgentStepKind,
   AgentStepStatus,
   AgentTextPart,

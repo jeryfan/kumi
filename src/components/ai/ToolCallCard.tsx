@@ -1,4 +1,4 @@
-// Structured function/tool execution card with HITL approval, expandable input/output inspection, custom payload slot, and artifact jump for @jeryfan/kumi/ai.
+// Structured function/tool execution card with expandable input/output inspection, custom payload slot, and artifact jump for @jeryfan/kumi/ai.
 import {
   AlertCircle,
   ArrowUpRight,
@@ -9,9 +9,7 @@ import {
   Clock,
   Copy,
   Loader2,
-  ShieldAlert,
-  Wrench,
-  X
+  Wrench
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyTextToClipboard } from '../../adapters/index.js'
@@ -28,9 +26,6 @@ export function ToolCallCard({
   input,
   output,
   error,
-  approvalNote,
-  onApprove,
-  onReject,
   renderPayload,
   icon,
   artifact,
@@ -47,18 +42,13 @@ export function ToolCallCard({
 }: ToolCallCardProps): ReactNode {
   const { dir, density } = useKumi()
   const rawBodyId = useId()
-  const rawApprovalNoteId = useId()
   const bodyId = sanitizeDomId('kumi-ai-tool-body', rawBodyId)
-  const approvalNoteId = sanitizeDomId('kumi-ai-tool-approval', rawApprovalNoteId)
   const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(
-    defaultOpen ?? status === 'awaiting-approval'
-  )
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false)
   const [copiedSection, setCopiedSection] = useState<'input' | 'output' | null>(null)
   const copyTimerRef = useRef<number | null>(null)
   const copyRequestIdRef = useRef(0)
   const mountedRef = useRef(true)
-  const prevStatusRef = useRef<ToolCallStatus>(status)
 
   useEffect(() => {
     mountedRef.current = true
@@ -71,19 +61,6 @@ export function ToolCallCard({
     }
   }, [])
 
-  useEffect(() => {
-    const prev = prevStatusRef.current
-    prevStatusRef.current = status
-    if (
-      prev !== 'awaiting-approval' &&
-      status === 'awaiting-approval' &&
-      controlledOpen === undefined &&
-      defaultOpen === undefined
-    ) {
-      setUncontrolledOpen(true)
-    }
-  }, [status, controlledOpen, defaultOpen])
-
   const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
   const hasInput = input !== undefined && input !== null
   const hasOutput = output !== undefined && output !== null
@@ -94,8 +71,6 @@ export function ToolCallCard({
   const showOutput =
     hasOutput && formattedOutput !== null && (Boolean(renderPayload) || formattedOutput.length > 0)
   const hasDetails = Boolean(showInput || showOutput || error)
-  const showApprovalBar =
-    status === 'awaiting-approval' && Boolean(onApprove || onReject || approvalNote)
 
   const toggleOpen = (): void => {
     if (!hasDetails) return
@@ -125,16 +100,14 @@ export function ToolCallCard({
   }
 
   const statusText = getStatusLabel(status, labels)
-  const showApprovalPill = status === 'awaiting-approval'
 
   const triggerInner = (
     <>
       <span
         data-slot="tool-status"
         data-status={status}
-        aria-label={showApprovalPill ? undefined : statusText}
-        aria-hidden={showApprovalPill ? 'true' : undefined}
-        role={showApprovalPill ? undefined : 'img'}
+        aria-label={statusText}
+        role="img"
         className={cx(!unstyled && 'kumi-ai-tool-status-icon', classNames?.status) || undefined}
       >
         {status === 'running' ? (
@@ -143,8 +116,6 @@ export function ToolCallCard({
             aria-hidden="true"
             className={cx(!unstyled && 'kumi-ai-spin') || undefined}
           />
-        ) : status === 'awaiting-approval' ? (
-          <ShieldAlert size={13} aria-hidden="true" />
         ) : status === 'success' ? (
           <CheckCircle2 size={13} aria-hidden="true" />
         ) : status === 'error' ? (
@@ -170,11 +141,6 @@ export function ToolCallCard({
       ) : null}
 
       <span className={cx(!unstyled && 'kumi-ai-tool-meta') || undefined}>
-        {showApprovalPill ? (
-          <span className={cx(!unstyled && 'kumi-ai-tool-approval-pill') || undefined}>
-            {labels.toolAwaitingApproval}
-          </span>
-        ) : null}
         {durationMs !== undefined ? (
           <span className={cx(!unstyled && 'kumi-ai-tool-duration') || undefined}>
             {formatDurationMs(durationMs)}
@@ -242,48 +208,6 @@ export function ToolCallCard({
           </button>
         ) : null}
       </div>
-
-      {showApprovalBar ? (
-        <div
-          role="group"
-          aria-label={`${name}: ${labels.toolAwaitingApproval}`}
-          aria-describedby={approvalNoteId}
-          data-slot="tool-approval"
-          className={cx(!unstyled && 'kumi-ai-tool-approval', classNames?.approval) || undefined}
-        >
-          <span
-            id={approvalNoteId}
-            className={cx(!unstyled && 'kumi-ai-tool-approval-note') || undefined}
-          >
-            <ShieldAlert size={13} aria-hidden="true" />
-            <span>{approvalNote ?? labels.toolAwaitingApproval}</span>
-          </span>
-          {onApprove || onReject ? (
-            <div className={cx(!unstyled && 'kumi-ai-tool-approval-actions') || undefined}>
-              {onReject ? (
-                <button
-                  type="button"
-                  className={cx(!unstyled && 'kumi-ai-tool-reject-btn') || undefined}
-                  onClick={onReject}
-                >
-                  <X size={12} aria-hidden="true" />
-                  <span>{labels.reject}</span>
-                </button>
-              ) : null}
-              {onApprove ? (
-                <button
-                  type="button"
-                  className={cx(!unstyled && 'kumi-ai-tool-approve-btn') || undefined}
-                  onClick={onApprove}
-                >
-                  <Check size={12} aria-hidden="true" />
-                  <span>{labels.approve}</span>
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
 
       {isOpen && hasDetails ? (
         <div
@@ -372,14 +296,12 @@ function getStatusLabel(
   status: ToolCallStatus,
   labels: Pick<
     typeof DEFAULT_AI_LABELS,
-    'toolPending' | 'toolAwaitingApproval' | 'toolRunning' | 'toolSuccess' | 'toolError'
+    'toolPending' | 'toolRunning' | 'toolSuccess' | 'toolError'
   >
 ): string {
   switch (status) {
     case 'pending':
       return labels.toolPending
-    case 'awaiting-approval':
-      return labels.toolAwaitingApproval
     case 'running':
       return labels.toolRunning
     case 'success':
