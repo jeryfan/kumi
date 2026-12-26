@@ -175,7 +175,8 @@ const BUILTIN_SAMPLES: readonly {
           '@jeryfan/kumi/tab-group,shell,None,6820,Pass',
           '@jeryfan/kumi/panel-group,shell,None,9410,Pass',
           '@jeryfan/kumi/command-palette,shell,None,7120,Pass',
-          '@jeryfan/kumi/data-grid,editors,None,12340,Pass',
+          '@jeryfan/kumi/element-picker,shell,None,4860,Pass',
+          '@jeryfan/kumi/image-annotator,viewers,None,9140,Pass',
           '@jeryfan/kumi/canvas,editors,None,18920,Pass',
           '@jeryfan/kumi/ai,ai,None,14210,Pass'
         ].join('\n')

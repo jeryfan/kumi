@@ -31,19 +31,15 @@ import {
 } from './catalog.js'
 import { ComponentDocPage } from './ComponentDocPage.js'
 import { AiSuiteDemo } from './demos/AiDemos.js'
-import {
-  CodeEditorDemo,
-  DataGridDemo,
-  KanbanBoardDemo,
-  MarkdownEditorDemo,
-  PropertyInspectorDemo
-} from './demos/EditorDemos.js'
+import { CanvasDemo } from './demos/CanvasDemo.js'
+import { CodeEditorDemo, MarkdownEditorDemo, PropertyInspectorDemo } from './demos/EditorDemos.js'
+import { ElementPickerDemo } from './demos/ElementPickerDemo.js'
+import { ImageAnnotatorDemo } from './demos/ImageAnnotatorDemo.js'
 import { WorkflowCanvasDemo } from './demos/WorkflowStudioDemo.js'
 import {
   ChatThreadDemo,
   CommandPaletteDemo,
   ContentDemo,
-  FilterBarDemo,
   PanelGroupDemo,
   TabGroupDemo,
   TreeViewDemo,
@@ -89,10 +85,10 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
       return <TreeViewDemo />
     case 'command-palette':
       return <CommandPaletteDemo />
-    case 'filter-bar':
-      return <FilterBarDemo />
     case 'chat-thread':
       return <ChatThreadDemo />
+    case 'element-picker':
+      return <ElementPickerDemo />
     case 'file-viewer':
       return <FileViewerDemo />
     case 'log-viewer':
@@ -101,16 +97,16 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
       return <JsonViewerDemo />
     case 'trace-viewer':
       return <TraceViewerDemo />
+    case 'image-annotator':
+      return <ImageAnnotatorDemo />
     case 'canvas':
+      return <CanvasDemo />
+    case 'workflow':
       return <WorkflowCanvasDemo />
     case 'code-editor':
       return <CodeEditorDemo />
     case 'markdown-editor':
       return <MarkdownEditorDemo />
-    case 'data-grid':
-      return <DataGridDemo />
-    case 'kanban':
-      return <KanbanBoardDemo />
     case 'inspector':
       return <PropertyInspectorDemo />
     case 'ai':

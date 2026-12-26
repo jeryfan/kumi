@@ -68,8 +68,8 @@ export const COMPONENT_DOMAINS = new Map([
   ['content', 'shell'],
   ['tree-view', 'shell'],
   ['command-palette', 'shell'],
-  ['filter-bar', 'shell'],
   ['chat-thread', 'shell'],
+  ['element-picker', 'shell'],
   ['viewer', 'viewers'],
   ['markdown', 'viewers'],
   ['mermaid', 'viewers'],
@@ -82,11 +82,11 @@ export const COMPONENT_DOMAINS = new Map([
   ['log-viewer', 'viewers'],
   ['json-viewer', 'viewers'],
   ['trace-viewer', 'viewers'],
+  ['image-annotator', 'viewers'],
   ['canvas', 'editors'],
+  ['workflow', 'editors'],
   ['code-editor', 'editors'],
   ['markdown-editor', 'editors'],
-  ['data-grid', 'editors'],
-  ['kanban', 'editors'],
   ['inspector', 'editors'],
   ['ai', 'ai']
 ])

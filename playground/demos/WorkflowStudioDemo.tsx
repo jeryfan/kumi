@@ -1,8 +1,8 @@
 // Full generic Workflow Studio showcase demonstrating typed 8-type Start fields, all 7 generic node editors, ENV/CONV panels, Fail Branch, DSL export, and File/Form test runs (playground-only).
 import {
-  Canvas,
-  createCanvasController,
-  createCanvasRegistry,
+  Workflow as Canvas,
+  createWorkflowController as createCanvasController,
+  createWorkflowRegistry as createCanvasRegistry,
   DEFAULT_WORKFLOW_AGGREGATOR_CONFIG,
   DEFAULT_WORKFLOW_CODE_CONFIG,
   DEFAULT_WORKFLOW_HTTP_CONFIG,
@@ -48,7 +48,7 @@ import {
   type WorkflowStartInputField,
   type WorkflowSystemVariableItem,
   type WorkflowVariableDefinition
-} from '@jeryfan/kumi/canvas'
+} from '@jeryfan/kumi/workflow'
 import {
   AlignLeft,
   Braces,
@@ -354,8 +354,8 @@ const NODE_CATALOG: readonly CanvasNodeCatalogItem<WorkflowDemoNodeData>[] = [
     icon: <Layers size={14} />,
     tone: 'info',
     accentColor: NODE_ACCENTS.iteration,
-    defaultWidth: 360,
-    defaultHeight: 210,
+    defaultWidth: 400,
+    defaultHeight: 236,
     resizable: true,
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
@@ -378,8 +378,8 @@ const NODE_CATALOG: readonly CanvasNodeCatalogItem<WorkflowDemoNodeData>[] = [
     icon: <Repeat size={14} />,
     tone: 'info',
     accentColor: NODE_ACCENTS.loop,
-    defaultWidth: 360,
-    defaultHeight: 210,
+    defaultWidth: 400,
+    defaultHeight: 236,
     resizable: true,
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
@@ -524,7 +524,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     id: 'start',
     type: 'start',
     title: 'Start',
-    position: { x: 20, y: 112 },
+    position: { x: 20, y: 120 },
     width: 240,
     tone: 'accent',
     accentColor: NODE_ACCENTS.start,
@@ -540,7 +540,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     id: 'code',
     type: 'code',
     title: 'Score & Normalize',
-    position: { x: 312, y: 124 },
+    position: { x: 296, y: 132 },
     width: 240,
     tone: 'success',
     accentColor: NODE_ACCENTS.code,
@@ -562,7 +562,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     id: 'branch',
     type: 'if-else',
     title: 'Priority Router',
-    position: { x: 604, y: 114 },
+    position: { x: 572, y: 120 },
     width: 240,
     tone: 'info',
     accentColor: NODE_ACCENTS['if-else'],
@@ -590,7 +590,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     id: 'http',
     type: 'http',
     title: 'Escalation Webhook',
-    position: { x: 896, y: 36 },
+    position: { x: 852, y: 18 },
     width: 240,
     tone: 'warning',
     accentColor: NODE_ACCENTS.http,
@@ -615,27 +615,40 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     }
   },
   {
-    id: 'template',
-    type: 'template',
-    title: 'Summary Template',
-    position: { x: 896, y: 224 },
-    width: 240,
-    tone: 'warning',
-    accentColor: NODE_ACCENTS.template,
-    icon: <FileCode2 size={14} />,
+    id: 'iter',
+    type: 'iteration',
+    variant: 'container',
+    title: 'Batch Notify',
+    position: { x: 852, y: 184 },
+    width: 380,
+    height: 228,
+    resizable: true,
+    tone: 'info',
+    accentColor: NODE_ACCENTS.iteration,
+    icon: <Layers size={14} />,
     inputs: [{ id: 'in', label: 'In', side: 'left' }],
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
-    outputsSchema: [{ name: 'output', label: 'Formatted Summary', type: 'string' }],
+    scopedVariables: [
+      { name: 'item', label: 'Current Item', type: 'any' },
+      { name: 'index', label: 'Index', type: 'number' }
+    ],
+    outputsSchema: [{ name: 'output', label: 'Batch Results', type: 'array' }],
     data: {
-      description: 'Render standard non-urgent incident summary.',
-      template: 'Standard ticket logged: {{code.summary}} (queue: {{env.SUPPORT_QUEUE}})'
+      description: 'Fan-out subflow iterating over incident attachments or notification targets.',
+      iterationConfig: {
+        ...DEFAULT_WORKFLOW_ITERATION_CONFIG,
+        mode: 'iteration',
+        inputVariable: 'sys.files',
+        parallel: true,
+        parallelNums: 5
+      }
     }
   },
   {
     id: 'agg',
     type: 'variable-aggregator',
     title: 'Merge Branches',
-    position: { x: 1188, y: 128 },
+    position: { x: 1292, y: 118 },
     width: 240,
     tone: 'accent',
     accentColor: NODE_ACCENTS['variable-aggregator'],
@@ -647,7 +660,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
       description: 'Collect active branch output into a single response variable.',
       aggregatorConfig: {
         groupEnabled: false,
-        variables: ['http.body', 'template.output'],
+        variables: ['http.body', 'iter.output'],
         groups: []
       }
     }
@@ -656,7 +669,7 @@ const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
     id: 'end',
     type: 'end',
     title: 'End Output',
-    position: { x: 1480, y: 128 },
+    position: { x: 1568, y: 118 },
     width: 240,
     tone: 'success',
     accentColor: NODE_ACCENTS.end,
@@ -676,9 +689,9 @@ const INITIAL_EDGES = [
   { id: 'e1', source: 'start', sourcePort: 'out', target: 'code', targetPort: 'in' },
   { id: 'e2', source: 'code', sourcePort: 'out', target: 'branch', targetPort: 'in' },
   { id: 'e3', source: 'branch', sourcePort: 'case-if', target: 'http', targetPort: 'in' },
-  { id: 'e4', source: 'branch', sourcePort: 'else', target: 'template', targetPort: 'in' },
+  { id: 'e4', source: 'branch', sourcePort: 'else', target: 'iter', targetPort: 'in' },
   { id: 'e5', source: 'http', sourcePort: 'out', target: 'agg', targetPort: 'in' },
-  { id: 'e6', source: 'template', sourcePort: 'out', target: 'agg', targetPort: 'in' },
+  { id: 'e6', source: 'iter', sourcePort: 'out', target: 'agg', targetPort: 'in' },
   { id: 'e7', source: 'agg', sourcePort: 'out', target: 'end', targetPort: 'in' }
 ] as const
 
@@ -693,11 +706,11 @@ const canvasRegistry = createCanvasRegistry()
           {fields.slice(0, 5).map((field) => (
             <div
               key={field.id}
-              className="flex h-6 items-center justify-between gap-1.5 rounded-kumi-sm bg-kumi-surface-subtle/85 px-2"
+              className="flex h-6 items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle/90 px-2 ring-1 ring-kumi-border/45 ring-inset"
             >
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <Braces size={11} className="shrink-0 text-kumi-info" aria-hidden="true" />
-                <span className="truncate font-mono text-[10.5px] font-medium text-kumi-fg">
+                <span className="truncate font-mono text-[11px] font-medium text-kumi-fg">
                   {field.variable}
                 </span>
               </span>
@@ -707,7 +720,7 @@ const canvasRegistry = createCanvasRegistry()
                     HIDDEN
                   </span>
                 ) : field.required ? (
-                  <span className="text-[8.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                  <span className="text-[8.5px] font-medium tracking-wider text-kumi-fg-muted uppercase">
                     REQUIRED
                   </span>
                 ) : null}
@@ -732,9 +745,9 @@ const canvasRegistry = createCanvasRegistry()
       const isPython = cfg.language === 'python3'
       return (
         <div className="space-y-1">
-          <div className="flex h-6 items-center justify-between gap-2 rounded-kumi-sm bg-kumi-surface-subtle/85 px-2 text-[10.5px]">
+          <div className="flex h-6 items-center justify-between gap-2 rounded-md bg-kumi-surface-subtle/90 px-2 text-[10.5px] ring-1 ring-kumi-border/45 ring-inset">
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <span className="rounded bg-emerald-500/14 px-1 py-0.5 font-mono text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wide text-emerald-700 dark:text-emerald-300">
                 {isPython ? 'PY' : 'JS'}
               </span>
               <span className="truncate font-medium text-kumi-fg">
@@ -748,7 +761,7 @@ const canvasRegistry = createCanvasRegistry()
           {cfg.outputs.slice(0, 3).map((out) => (
             <div
               key={out.id}
-              className="flex h-6 items-center justify-between gap-1.5 rounded-kumi-sm bg-kumi-surface-subtle/60 px-2"
+              className="flex h-6 items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle/65 px-2 ring-1 ring-kumi-border/35 ring-inset"
             >
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <Braces
@@ -775,39 +788,47 @@ const canvasRegistry = createCanvasRegistry()
       const conditions = firstBranch?.conditions ?? []
       return (
         <div className="space-y-1.5">
-          <div className="relative flex flex-col gap-1 rounded-kumi-sm bg-kumi-surface-subtle/85 px-2 py-1.5">
-            <div className="flex items-center justify-between gap-2 text-[10px]">
-              <span className="font-semibold tracking-wide text-kumi-fg">IF</span>
-              <span className="rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[9px] font-semibold text-kumi-fg-muted">
-                {(firstBranch?.logicalOperator ?? 'and').toUpperCase()}
+          <div className="space-y-1">
+            <div className="relative flex h-6 items-center justify-between px-1">
+              <span className="font-mono text-[9.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+                CASE 1
               </span>
+              <span className="text-[11px] font-semibold tracking-wide text-kumi-fg">IF</span>
+              {renderPort('case-if', 'output')}
             </div>
             {conditions.length === 0 ? (
-              <div className="text-[10px] text-kumi-fg-muted">No conditions</div>
+              <div className="flex h-6 items-center rounded-md bg-kumi-surface-subtle/80 px-2 text-[10px] text-kumi-fg-muted ring-1 ring-kumi-border/40 ring-inset">
+                Condition not set
+              </div>
             ) : (
               <div className="space-y-1">
-                {conditions.slice(0, 2).map((cond) => (
-                  <div
-                    key={cond.id}
-                    className="flex h-5 items-center gap-1 rounded bg-kumi-surface/85 px-1.5 font-mono text-[9.5px]"
-                  >
-                    <Braces size={9.5} className="shrink-0 text-kumi-info" aria-hidden="true" />
-                    <span className="min-w-0 truncate text-kumi-fg">
-                      {cond.variable.split('.').at(-1) || 'var'}
-                    </span>
-                    <span className="shrink-0 text-kumi-fg-muted">{cond.operator}</span>
-                    <span className="min-w-0 truncate font-semibold text-kumi-fg">
-                      {cond.value || '""'}
-                    </span>
+                {conditions.slice(0, 2).map((cond, idx) => (
+                  <div key={cond.id} className="space-y-1">
+                    <div className="flex h-6 items-center gap-1.5 rounded-md bg-kumi-surface-subtle/90 px-2 font-mono text-[10px] ring-1 ring-kumi-border/45 ring-inset">
+                      <Braces size={10} className="shrink-0 text-kumi-info" aria-hidden="true" />
+                      <span className="min-w-0 truncate font-medium text-kumi-fg">
+                        {cond.variable.split('.').at(-1) || 'var'}
+                      </span>
+                      <span className="shrink-0 text-kumi-fg-muted">{cond.operator}</span>
+                      <span className="min-w-0 truncate font-semibold text-kumi-fg">
+                        {cond.value || '""'}
+                      </span>
+                    </div>
+                    {idx < Math.min(conditions.length, 2) - 1 ? (
+                      <div className="flex justify-end pe-1">
+                        <span className="rounded bg-kumi-surface px-1.5 py-0.25 font-mono text-[8.5px] font-bold tracking-wider text-kumi-ring uppercase ring-1 ring-kumi-border/70">
+                          {(firstBranch?.logicalOperator ?? 'and').toUpperCase()}
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>
             )}
-            {renderPort('case-if', 'output')}
           </div>
-          <div className="relative flex h-6 items-center justify-between rounded-kumi-sm bg-kumi-surface-subtle/65 px-2 text-[10px]">
-            <span className="font-semibold tracking-wide text-kumi-fg-muted">ELSE</span>
+          <div className="relative flex h-6 items-center justify-between rounded-md bg-kumi-surface-subtle/60 px-2 ring-1 ring-kumi-border/35 ring-inset">
             <span className="text-[9.5px] text-kumi-fg-muted">Fallback path</span>
+            <span className="text-[11px] font-semibold tracking-wide text-kumi-fg-muted">ELSE</span>
             {renderPort('else', 'output')}
           </div>
         </div>
@@ -824,17 +845,17 @@ const canvasRegistry = createCanvasRegistry()
         HTTP_METHOD_BADGE_CLASSES[cfg.method] ?? 'bg-kumi-ring/15 text-kumi-ring'
       return (
         <div className="space-y-1">
-          <div className="flex h-6 items-center gap-1.5 rounded-kumi-sm bg-kumi-surface-subtle/90 px-1.5">
+          <div className="flex min-h-7 items-center gap-1.5 rounded-md bg-kumi-surface-subtle/90 p-1 ring-1 ring-kumi-border/45 ring-inset">
             <span
-              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wide ${methodClasses}`}
+              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide ring-1 ring-current/15 ring-inset ${methodClasses}`}
             >
               {cfg.method}
             </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-kumi-fg">
+            <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-kumi-fg">
               {cfg.url || 'https://…'}
             </span>
           </div>
-          <div className="flex h-5 items-center justify-between gap-1.5 rounded-kumi-sm bg-kumi-surface-subtle/55 px-2 font-mono text-[9.5px] text-kumi-fg-muted">
+          <div className="flex h-5.5 items-center justify-between gap-1.5 rounded-md bg-kumi-surface-subtle/55 px-2 font-mono text-[9.5px] text-kumi-fg-muted ring-1 ring-kumi-border/30 ring-inset">
             <span className="truncate">
               {node.data.errorConfig?.retryEnabled
                 ? `Retry ×${node.data.errorConfig.maxRetries}`
@@ -845,7 +866,7 @@ const canvasRegistry = createCanvasRegistry()
             </span>
           </div>
           {hasFailBranch ? (
-            <div className="relative flex h-6 items-center justify-between rounded-kumi-sm border border-amber-500/35 bg-amber-500/10 px-2 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300">
+            <div className="relative flex h-6 items-center justify-between rounded-md border border-amber-500/35 bg-amber-500/10 px-2 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300">
               <span className="tracking-wide">ON FAIL</span>
               <span className="font-normal">Error branch</span>
               {renderPort('on-fail', 'output')}
@@ -869,7 +890,7 @@ const canvasRegistry = createCanvasRegistry()
               {varMatches.length} {varMatches.length === 1 ? 'var' : 'vars'}
             </span>
           </div>
-          <div className="rounded-kumi-sm bg-kumi-surface-subtle/85 px-2 py-1.5 font-mono text-[10px] leading-snug text-kumi-fg">
+          <div className="rounded-md bg-kumi-surface-subtle/90 px-2 py-1.5 font-mono text-[10px] leading-snug text-kumi-fg ring-1 ring-kumi-border/45 ring-inset">
             <p className="m-0 line-clamp-2">{tpl || 'No template configured'}</p>
           </div>
         </div>
@@ -884,7 +905,7 @@ const canvasRegistry = createCanvasRegistry()
       return (
         <div className="space-y-1">
           {vars.length === 0 ? (
-            <div className="flex h-6 items-center rounded-kumi-sm bg-kumi-surface-subtle/60 px-2 text-[10px] text-kumi-fg-muted">
+            <div className="flex h-6 items-center rounded-md bg-kumi-surface-subtle/65 px-2 text-[10px] text-kumi-fg-muted ring-1 ring-kumi-border/35 ring-inset">
               No branch variables selected
             </div>
           ) : (
@@ -893,7 +914,7 @@ const canvasRegistry = createCanvasRegistry()
               return (
                 <div
                   key={v}
-                  className="flex h-6 items-center gap-1.5 rounded-kumi-sm bg-kumi-surface-subtle/85 px-2 font-mono text-[10px]"
+                  className="flex h-6 items-center gap-1.5 rounded-md bg-kumi-surface-subtle/90 px-2 font-mono text-[10px] ring-1 ring-kumi-border/45 ring-inset"
                 >
                   <Braces size={10.5} className="shrink-0 text-kumi-info" aria-hidden="true" />
                   {owner ? (
@@ -917,7 +938,7 @@ const canvasRegistry = createCanvasRegistry()
     render: ({ node }) => {
       const items = node.data.assignerItems ?? []
       return (
-        <div className="flex h-6 items-center justify-between rounded-kumi-sm bg-kumi-surface-subtle/80 px-2 text-[10px] text-kumi-fg-muted">
+        <div className="flex h-6 items-center justify-between rounded-md bg-kumi-surface-subtle/85 px-2 text-[10px] text-kumi-fg-muted ring-1 ring-kumi-border/45 ring-inset">
           <span className="font-medium text-kumi-fg">Write State</span>
           <span className="font-mono">
             {items.length} {items.length === 1 ? 'var' : 'vars'}
@@ -932,9 +953,14 @@ const canvasRegistry = createCanvasRegistry()
     render: ({ node }) => {
       const cfg = node.data.iterationConfig ?? DEFAULT_WORKFLOW_ITERATION_CONFIG
       return (
-        <div className="flex items-center justify-between text-[10.5px] text-kumi-fg-muted">
-          <span className="truncate">Input: {cfg.inputVariable || 'unassigned'}</span>
-          <span className="shrink-0 font-mono">
+        <div className="flex items-center justify-between gap-2 text-[10.5px] text-kumi-fg-muted">
+          <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+            <Braces size={10.5} className="shrink-0 text-kumi-info" aria-hidden="true" />
+            <span className="truncate font-mono text-[10px] text-kumi-fg">
+              {cfg.inputVariable || 'unassigned'}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wide text-amber-700 uppercase dark:text-amber-300">
             {cfg.parallel ? `Parallel ×${cfg.parallelNums ?? 5}` : 'Sequential'}
           </span>
         </div>
@@ -947,9 +973,11 @@ const canvasRegistry = createCanvasRegistry()
     render: ({ node }) => {
       const cfg = node.data.iterationConfig ?? DEFAULT_WORKFLOW_ITERATION_CONFIG
       return (
-        <div className="flex items-center justify-between text-[10.5px] text-kumi-fg-muted">
-          <span>Vars: {cfg.loopVariables?.length ?? 0}</span>
-          <span className="font-mono">Max {cfg.maxLoops ?? 10} loops</span>
+        <div className="flex items-center justify-between gap-2 text-[10.5px] text-kumi-fg-muted">
+          <span className="font-mono text-[10px]">{cfg.loopVariables?.length ?? 0} loop vars</span>
+          <span className="shrink-0 rounded-full border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wide text-sky-700 uppercase dark:text-sky-300">
+            Max {cfg.maxLoops ?? 10}
+          </span>
         </div>
       )
     }
@@ -964,7 +992,7 @@ const canvasRegistry = createCanvasRegistry()
           {mappings.map((item) => (
             <div
               key={item.id}
-              className="flex h-6 items-center justify-between gap-2 rounded-kumi-sm bg-kumi-surface-subtle/85 px-2 text-[10px]"
+              className="flex h-6 items-center justify-between gap-2 rounded-md bg-kumi-surface-subtle/90 px-2 text-[10px] ring-1 ring-kumi-border/45 ring-inset"
             >
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <Braces
@@ -974,7 +1002,7 @@ const canvasRegistry = createCanvasRegistry()
                 />
                 <span className="truncate font-mono font-medium text-kumi-fg">{item.name}</span>
               </span>
-              <span className="max-w-[100px] shrink-0 truncate rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] text-kumi-fg-muted">
+              <span className="max-w-[104px] shrink-0 truncate rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[9.5px] text-kumi-fg-muted ring-1 ring-kumi-border/55 ring-inset">
                 {item.variableKey || '—'}
               </span>
             </div>
@@ -987,22 +1015,22 @@ const canvasRegistry = createCanvasRegistry()
     type: 'custom-hook',
     label: 'Custom Plugin Node',
     render: ({ node }) => (
-      <div className="truncate rounded-kumi-sm border border-dashed border-kumi-border bg-kumi-surface-subtle/60 px-2 py-1 font-mono text-[10px] text-kumi-fg-muted">
+      <div className="truncate rounded-md border border-dashed border-kumi-border bg-kumi-surface-subtle/60 px-2 py-1 font-mono text-[10px] text-kumi-fg-muted">
         {node.data.customEndpoint ?? 'plugin://host-extension/v1'}
       </div>
     )
   })
 
 export function WorkflowCanvasDemo(): ReactNode {
-  const controller = useMemo(() => {
-    const ctrl = createCanvasController({
-      initialNodes: INITIAL_NODES,
-      initialEdges: INITIAL_EDGES,
-      initialViewport: { x: 24, y: 40, zoom: 0.72 }
-    })
-    ctrl.selectNodes(['start'])
-    return ctrl
-  }, [])
+  const controller = useMemo(
+    () =>
+      createCanvasController({
+        initialNodes: INITIAL_NODES,
+        initialEdges: INITIAL_EDGES,
+        initialViewport: { x: 24, y: 40, zoom: 0.72 }
+      }),
+    []
+  )
 
   const snapshot = useSyncExternalStore(
     controller.subscribe,
@@ -1150,7 +1178,7 @@ export function WorkflowCanvasDemo(): ReactNode {
       'code.summary': '[PRODUCTION] Checkout webhook timing out in EU region (score 8/10)',
       'http.status_code': 202,
       'http.body': '{"ticketId":"INC-4829","status":"paged"}',
-      'template.output': 'Standard ticket logged: [PRODUCTION] Checkout webhook timing out',
+      'iter.output': ['[PRODUCTION] Checkout webhook timing out — notified #sre-triage'],
       'agg.output': '{"ticketId":"INC-4829","status":"paged"}'
     }
     for (const field of startFields) {
@@ -1341,7 +1369,7 @@ export function WorkflowCanvasDemo(): ReactNode {
           title: 'Priority Router',
           nodeType: 'if-else',
           durationMs: 9,
-          outputs: { matchedBranch: escalate ? 'IF (Escalate)' : 'ELSE (Standard)' }
+          outputs: { matchedBranch: escalate ? 'IF (Escalate)' : 'ELSE (Batch Notify)' }
         },
         escalate
           ? {
@@ -1353,12 +1381,14 @@ export function WorkflowCanvasDemo(): ReactNode {
               outputs: { status_code: 202, body: '{"ticketId":"INC-4829","status":"paged"}' }
             }
           : {
-              nodeId: 'template',
+              nodeId: 'iter',
               edgeIn: 'e4',
-              title: 'Summary Template',
-              nodeType: 'template',
-              durationMs: 14,
-              outputs: { output: `Standard ticket logged: [${env.toUpperCase()}] ${title}` }
+              title: 'Batch Notify',
+              nodeType: 'iteration',
+              durationMs: 42,
+              outputs: {
+                output: [`Batch notification queued: [${env.toUpperCase()}] ${title}`]
+              }
             },
         {
           nodeId: 'agg',
@@ -1369,7 +1399,7 @@ export function WorkflowCanvasDemo(): ReactNode {
           outputs: {
             output: escalate
               ? '{"ticketId":"INC-4829","status":"paged"}'
-              : `Standard ticket logged: [${env.toUpperCase()}] ${title}`
+              : `Batch notification queued: [${env.toUpperCase()}] ${title}`
           }
         },
         {
@@ -1382,7 +1412,7 @@ export function WorkflowCanvasDemo(): ReactNode {
             severity: escalate ? 'high' : 'normal',
             result: escalate
               ? '{"ticketId":"INC-4829","status":"paged"}'
-              : `Standard ticket logged: [${env.toUpperCase()}] ${title}`
+              : `Batch notification queued: [${env.toUpperCase()}] ${title}`
           }
         }
       ]
@@ -1530,6 +1560,16 @@ export function WorkflowCanvasDemo(): ReactNode {
 
   const isWorkflowRunning = activeWorkflowRun?.status === 'running'
   const showNodeDrawer = Boolean(selectedNode) && sideOverlay === 'none'
+  const hasRightOverlay = showNodeDrawer || sideOverlay !== 'none'
+  const canvasViewportPadding = useMemo(
+    () => ({
+      left: 64,
+      top: 64,
+      bottom: varsOpen ? 248 : 24,
+      right: hasRightOverlay ? 452 : 24
+    }),
+    [hasRightOverlay, varsOpen]
+  )
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden p-3">
@@ -1542,6 +1582,7 @@ export function WorkflowCanvasDemo(): ReactNode {
           portLabels={false}
           nodeIconStyle="solid"
           showMinimap
+          viewportPadding={canvasViewportPadding}
           issueCountByNodeId={issueCounts.byNode}
           onRunNode={(node) => handleRunStep(node)}
           onNodeClick={() => {

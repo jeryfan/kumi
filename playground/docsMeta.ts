@@ -443,47 +443,77 @@ export function WorkspaceCommandMenu({ open, onOpenChange }: { open: boolean; on
       }
     ]
   },
-  'filter-bar': {
-    id: 'filter-bar',
+  'element-picker': {
+    id: 'element-picker',
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
-    importStatement: "import { FilterBar, applyFilterRules } from '@jeryfan/kumi/filter-bar'",
-    slots: ['root', 'search', 'chips', 'addRule', 'sort', 'viewSwitcher', 'presets'],
-    usageCode: `import { FilterBar, applyFilterRules } from '@jeryfan/kumi/filter-bar'
+    importStatement:
+      "import { ElementPicker, type ElementPickItem } from '@jeryfan/kumi/element-picker'",
+    slots: [
+      'root',
+      'trigger',
+      'overlay',
+      'hoverBox',
+      'hoverBadge',
+      'selectionBox',
+      'selectionBadge',
+      'notePopover',
+      'noteInput',
+      'toolbar'
+    ],
+    usageCode: `import { ElementPicker, type ElementPickItem } from '@jeryfan/kumi/element-picker'
+import { useRef, useState } from 'react'
 
-export function IssueFilters() {
+export function VisualInspectorBar() {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [picked, setPicked] = useState<readonly ElementPickItem[]>([])
   return (
-    <FilterBar
-      fields={[{ id: 'status', label: 'Status', type: 'select', options: [{ value: 'open', label: 'Open' }] }]}
-      sortOptions={[{ id: 'updated', label: 'Updated' }]}
-      views={[{ id: 'list', label: 'List' }, { id: 'board', label: 'Board' }]}
-    />
+    <div ref={stageRef}>
+      <ElementPicker
+        mode="multiple"
+        annotatable
+        containerRef={stageRef}
+        selected={picked}
+        onSelectedChange={setPicked}
+      />
+    </div>
   )
 }`,
     props: [
       {
-        id: 'fields',
-        prop: 'fields',
-        type: 'readonly FilterFieldDefinition[]',
-        defaultValue: '—',
-        descriptionZh: '可筛选字段结构（文本、数字、单选、日期等操作符自动适配）',
-        descriptionEn: 'Filterable field definitions with type-aware comparison operators'
+        id: 'active',
+        prop: 'active / defaultActive / onActiveChange',
+        type: 'boolean',
+        defaultValue: 'false',
+        descriptionZh: '受控/非受控点选模式开关，激活后悬浮高亮 DOM 并拦截点击框选',
+        descriptionEn:
+          'Controlled/uncontrolled picking toggle with hover highlight and capture-phase click selection'
       },
       {
-        id: 'rules',
-        prop: 'rules',
-        type: 'readonly FilterRule[]',
-        defaultValue: 'undefined',
-        descriptionZh: '受控筛选芯片规则数组（配对 defaultRules / onRulesChange）',
-        descriptionEn: 'Controlled active filter rules paired with defaultRules and onRulesChange'
+        id: 'mode',
+        prop: 'mode',
+        type: "'single' | 'multiple'",
+        defaultValue: "'single'",
+        descriptionZh: '单选立即完成或编号多选批量采集元素快照',
+        descriptionEn: 'Single-pick completion or numbered multi-element capture'
       },
       {
-        id: 'presets',
-        prop: 'presets',
-        type: 'readonly FilterPreset[]',
+        id: 'annotatable',
+        prop: 'annotatable',
+        type: 'boolean',
+        defaultValue: 'false',
+        descriptionZh: '选中元素后就地弹出微批注输入框，附带修改指令或 AI 提示词',
+        descriptionEn:
+          'Opens an inline anchored instruction popover immediately after picking an element'
+      },
+      {
+        id: 'containerRef',
+        prop: 'containerRef',
+        type: 'RefObject<HTMLElement | null>',
         defaultValue: 'undefined',
-        descriptionZh: '一键保存/切换的筛选视图预设',
-        descriptionEn: 'Saved filter/sort view presets'
+        descriptionZh:
+          '将可点选范围限定在指定容器内（省略时覆盖整页并自动忽略带 data-kumi-picker-ignore 元素）',
+        descriptionEn: 'Scopes picking to a target subtree while respecting data-kumi-picker-ignore'
       }
     ]
   },
@@ -678,7 +708,88 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { Canvas, WorkflowToolbar, WorkflowNodeDrawer, WorkflowInputFieldEditor, WorkflowHttpConfigEditor, WorkflowCodeConfigEditor, WorkflowIterationConfigEditor, WorkflowErrorHandlingSection, WorkflowRunPanel } from '@jeryfan/kumi/canvas'",
+      "import { Canvas, type CanvasItem, type CanvasEdge, type CanvasAiContextPayload } from '@jeryfan/kumi/canvas'",
+    slots: [
+      'root',
+      'viewport',
+      'grid',
+      'world',
+      'edgesLayer',
+      'guidesLayer',
+      'framesLayer',
+      'itemsLayer',
+      'item',
+      'frame',
+      'sticky',
+      'note',
+      'image',
+      'link',
+      'resizeHandle',
+      'marquee',
+      'selectionBar',
+      'dock'
+    ],
+    usageCode: `import { Canvas, type CanvasItem, type CanvasEdge } from '@jeryfan/kumi/canvas'
+import { useState } from 'react'
+
+export function SpatialBoard() {
+  const [items, setItems] = useState<readonly CanvasItem[]>([])
+  const [edges, setEdges] = useState<readonly CanvasEdge[]>([])
+  return (
+    <Canvas
+      items={items}
+      onItemsChange={setItems}
+      edges={edges}
+      onEdgesChange={setEdges}
+      onSendToAi={(ctx) => console.log(ctx.markdownContext)}
+    />
+  )
+}`,
+    props: [
+      {
+        id: 'items',
+        prop: 'items / defaultItems / onItemsChange',
+        type: 'readonly CanvasItem[]',
+        defaultValue: '[]',
+        descriptionZh:
+          '支持 sticky / note / image / link / frame / custom 六类空间卡片的对称受控列表',
+        descriptionEn:
+          'Symmetric controlled/uncontrolled list of sticky, note, image, link, frame, and custom items'
+      },
+      {
+        id: 'edges',
+        prop: 'edges / defaultEdges / onEdgesChange',
+        type: 'readonly CanvasEdge[]',
+        defaultValue: '[]',
+        descriptionZh: '自由卡片四边锚点拖拽连线与贝塞尔箭头集合',
+        descriptionEn: 'Freeform Bezier connector arrows created by dragging from 4 card anchors'
+      },
+      {
+        id: 'snapToGuides',
+        prop: 'snapToGuides',
+        type: 'boolean',
+        defaultValue: 'true',
+        descriptionZh: '拖拽卡片时 6px 磁吸对齐与参考线显示（按住 Alt 可临时绕过）',
+        descriptionEn: 'Magnetic 6px alignment snapping with guide lines (hold Alt to bypass)'
+      },
+      {
+        id: 'onSendToAi',
+        prop: 'onSendToAi',
+        type: '(payload: CanvasAiContextPayload) => void',
+        defaultValue: 'undefined',
+        descriptionZh:
+          '多选卡片悬浮条显示「Send to AI」按钮，一键汇总选中卡片与连线语义为结构化 Markdown 上下文',
+        descriptionEn:
+          'Enables Send to AI action in the selection bar, emitting structured markdown context'
+      }
+    ]
+  },
+  workflow: {
+    id: 'workflow',
+    peerBadgeZh: '零必选依赖',
+    peerBadgeEn: 'Zero required peers',
+    importStatement:
+      "import { Workflow, WorkflowToolbar, WorkflowNodeDrawer, WorkflowInputFieldEditor, WorkflowHttpConfigEditor, WorkflowCodeConfigEditor, WorkflowIterationConfigEditor, WorkflowErrorHandlingSection, WorkflowRunPanel } from '@jeryfan/kumi/workflow'",
     slots: [
       'root',
       'viewport',
@@ -691,21 +802,21 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
       'resizeHandle'
     ],
     usageCode: `import {
-  Canvas,
+  Workflow,
   WorkflowToolbar,
   WorkflowNodeDrawer,
   WorkflowInputFieldEditor,
   WorkflowErrorHandlingSection,
   inputFieldsToOutputSchemas,
   inputFieldsToRunFields,
-  createCanvasController,
-  createCanvasRegistry
-} from '@jeryfan/kumi/canvas'
+  createWorkflowController,
+  createWorkflowRegistry
+} from '@jeryfan/kumi/workflow'
 
 export function WorkflowStudio() {
   return (
     <div className="relative h-full w-full">
-      <Canvas
+      <Workflow
         controller={controller}
         registry={registry}
         portLabels={false}
@@ -874,98 +985,71 @@ export function DocAuthoring({ value, onChange }: { value: string; onChange: (v:
       }
     ]
   },
-  'data-grid': {
-    id: 'data-grid',
+  'image-annotator': {
+    id: 'image-annotator',
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
-    importStatement: "import { DataGrid, type DataGridColumn } from '@jeryfan/kumi/data-grid'",
+    importStatement:
+      "import { ImageAnnotator, type ImageAnnotation } from '@jeryfan/kumi/image-annotator'",
     slots: [
       'root',
       'toolbar',
-      'selectionBar',
-      'scrollContainer',
-      'header',
-      'row',
-      'cell',
-      'footer'
+      'stage',
+      'image',
+      'overlay',
+      'pin',
+      'commentPopover',
+      'sidebar',
+      'zoomBar'
     ],
-    usageCode: `import { DataGrid, type DataGridColumn } from '@jeryfan/kumi/data-grid'
+    usageCode: `import { ImageAnnotator, type ImageAnnotation } from '@jeryfan/kumi/image-annotator'
+import { useState } from 'react'
 
-export function MetricsTable({ rows, columns }: { rows: readonly Row[]; columns: readonly DataGridColumn<Row>[] }) {
+export function DesignReviewStage({ src }: { readonly src: string }) {
+  const [annotations, setAnnotations] = useState<readonly ImageAnnotation[]>([])
   return (
-    <DataGrid
-      rows={rows}
-      columns={columns}
-      getRowId={(row) => row.id}
-      selectionMode="multiple"
-      renderSelectionActions={(selected) => (
-        <button type="button">Export ({selected.length})</button>
-      )}
+    <ImageAnnotator
+      src={src}
+      annotations={annotations}
+      onAnnotationsChange={setAnnotations}
+      showSidebar
+      onExport={(items) => console.log(JSON.stringify(items, null, 2))}
     />
   )
 }`,
     props: [
       {
-        id: 'rows',
-        prop: 'rows',
-        type: 'readonly TRow[]',
+        id: 'src',
+        prop: 'src',
+        type: 'string',
         defaultValue: '—',
-        descriptionZh: '虚拟滚动数据源（万级行无卡顿）',
-        descriptionEn: 'Virtualized row dataset supporting large tables smoothly'
+        descriptionZh: '待标注图片地址或 data URI，覆盖层自动按归一化 [0..1] 比例锁定对齐',
+        descriptionEn: 'Target image URL or data URI with locked normalized [0..1] vector overlay'
       },
       {
-        id: 'selectionMode',
-        prop: 'selectionMode',
-        type: "'none' | 'single' | 'multiple'",
-        defaultValue: "'none'",
-        descriptionZh: '行选择模式（悬浮式批量操作条，选中/取消零滚动跳动、零布局抖动）',
-        descriptionEn: 'Row selection with zero-layout-shift floating contextual bar'
+        id: 'annotations',
+        prop: 'annotations / defaultAnnotations / onAnnotationsChange',
+        type: 'readonly ImageAnnotation[]',
+        defaultValue: '[]',
+        descriptionZh: '支持 rect / arrow / pin / freehand 四类矢量标注的对称受控状态',
+        descriptionEn:
+          'Symmetric controlled/uncontrolled normalized annotations (rect, arrow, pin, freehand)'
       },
       {
-        id: 'renderSelectionActions',
-        prop: 'renderSelectionActions',
-        type: '(selectedRows: readonly TRow[]) => ReactNode',
+        id: 'showSidebar',
+        prop: 'showSidebar',
+        type: 'boolean',
+        defaultValue: 'false',
+        descriptionZh: '展开右侧标注清单侧栏，与画布选中态和评论弹层双向联动',
+        descriptionEn: 'Shows collapsible annotation sidebar synchronized with stage selection'
+      },
+      {
+        id: 'onExport',
+        prop: 'onExport',
+        type: '(annotations: readonly ImageAnnotation[]) => void',
         defaultValue: 'undefined',
-        descriptionZh: '选中行后在底部悬浮操作条中渲染批量操作按钮',
-        descriptionEn: 'Renders bulk actions inside the floating selection bar'
-      },
-      {
-        id: 'onCellCommit',
-        prop: 'onCellCommit',
-        type: '(row: TRow, columnId: string, nextValue: string) => void',
-        defaultValue: 'undefined',
-        descriptionZh: '双击或回车触发类型化行内编辑（text / number / select）提交回调',
-        descriptionEn: 'Inline cell edit commit callback supporting text, number, and select'
-      }
-    ]
-  },
-  kanban: {
-    id: 'kanban',
-    peerBadgeZh: '零必选依赖',
-    peerBadgeEn: 'Zero required peers',
-    importStatement: "import { KanbanBoard } from '@jeryfan/kumi/kanban'",
-    slots: ['root', 'toolbar', 'board', 'column', 'card'],
-    usageCode: `import { KanbanBoard } from '@jeryfan/kumi/kanban'
-
-export function SprintBoard() {
-  return <KanbanBoard columns={columns} cards={cards} layout="columns" onMoveCard={handleMove} />
-}`,
-    props: [
-      {
-        id: 'layout',
-        prop: 'layout',
-        type: "'columns' | 'accordion'",
-        defaultValue: "'columns'",
-        descriptionZh: '宽屏横向多列看板与窄侧栏手风琴双布局',
-        descriptionEn: 'Horizontal columns board or narrow-sidebar accordion layout'
-      },
-      {
-        id: 'onMoveCard',
-        prop: 'onMoveCard',
-        type: '(cardId: string, toColumnId: string, toIndex: number) => void',
-        defaultValue: 'undefined',
-        descriptionZh: '拖拽或键盘跨列移动卡片回调',
-        descriptionEn: 'Callback when moving a card across columns or positions'
+        descriptionZh: '提供后自动在工具栏显示 Export 按钮，导出标准化标注数据供协作或 AI 消费',
+        descriptionEn: 'Renders toolbar Export action emitting normalized annotation JSON'
       }
     ]
   },
@@ -1032,7 +1116,6 @@ export function AgentWorkspace() {
         messages={messages}
         onQuoteMessage={setReplyingTo}
         onEditDraft={handleLosslessEdit}
-        onApproveStep={handleApproveMcp}
       />
       <PromptComposer
         layout="auto"
@@ -1079,9 +1162,9 @@ export function AgentWorkspace() {
         type: 'readonly AgentProcessStep[]',
         defaultValue: '—',
         descriptionZh:
-          '实时流式步骤：thinking / tool / mcp（含 Server 命名空间与审批）/ subagent / status',
+          '实时流式步骤：thinking / tool / mcp（含 Server 命名空间）/ subagent / status',
         descriptionEn:
-          'Real-time steps covering thinking, parallel tools, MCP server/approvals, subagents, and status'
+          'Real-time steps covering thinking, parallel tools, MCP server namespace, subagents, and status'
       },
       {
         id: 'timeline-turnActive',

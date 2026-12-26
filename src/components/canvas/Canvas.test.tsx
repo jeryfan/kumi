@@ -1,833 +1,813 @@
-// Component interaction, keyboard, accessibility, RTL, and headless tests for @jeryfan/kumi/canvas.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+// Unit and interaction tests for Canvas freeform spatial board inside @jeryfan/kumi/canvas.
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { KumiProvider } from '../../provider/index.js'
 import {
+  buildAiContextPayload,
+  canRedoCanvasHistory,
+  canUndoCanvasHistory,
+  computeAlignmentSnap,
+  computeCanvasFitViewport,
+  createCanvasHistory,
   Canvas,
-  createCanvasController,
-  createCanvasRegistry,
+  getItemsInsideFrame,
+  isSafeCanvasUrl,
+  pushCanvasHistory,
+  rectsIntersect,
+  redoCanvasHistory,
+  resizeRectByHandle,
+  undoCanvasHistory,
+  type CanvasAiContextPayload,
   type CanvasEdge,
-  type CanvasNode
+  type CanvasItem
 } from './index.js'
 
 afterEach(cleanup)
 
-const DEMO_NODES: readonly CanvasNode[] = [
+const SAFE_RASTER_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAATklEQVR42mPQtvIiCXkXdpGEnm5OIgkxjDpo1EGjDhp10KiDRh006qBRB406aNRBQ8xBXz6+pgq6llNFFTTqoFEHjTpo1EGjDhp1EIkIANeWCNd2H0SoAAAAAElFTkSuQmCC'
+
+const SAMPLE_ITEMS: readonly CanvasItem[] = [
   {
-    id: 'n1',
-    type: 'trigger',
-    title: 'User Trigger',
-    subtitle: 'Entry',
-    position: { x: 60, y: 100 },
-    tone: 'accent',
-    inputs: [],
-    outputs: [{ id: 'out', label: 'Payload' }],
-    data: { note: 'Start payload' }
+    id: 'frame-1',
+    kind: 'frame',
+    x: 40,
+    y: 40,
+    width: 480,
+    height: 320,
+    title: 'Discovery Cluster',
+    color: 'stone',
+    zIndex: 0
   },
   {
-    id: 'n2',
-    type: 'router',
-    title: 'Intent Router',
-    subtitle: 'Branch',
-    position: { x: 400, y: 100 },
-    tone: 'warning',
-    status: 'running',
-    durationMs: 128,
-    inputs: [{ id: 'in', label: 'Input' }],
-    outputs: [
-      { id: 'true', label: 'Match' },
-      { id: 'false', label: 'Fallback' }
-    ],
-    data: { rule: 'score > 0.8' }
+    id: 'sticky-1',
+    kind: 'sticky',
+    x: 80,
+    y: 110,
+    width: 180,
+    height: 150,
+    title: 'Key Finding',
+    content: 'Users group cards spatially before prompting AI.',
+    color: 'amber',
+    zIndex: 1
+  },
+  {
+    id: 'note-1',
+    kind: 'note',
+    x: 290,
+    y: 110,
+    width: 200,
+    height: 170,
+    title: 'Research Brief',
+    content: '## Goals\n- [x] Map visual clusters\n- **Export** structured `markdown`',
+    tags: ['ux', 'ai'],
+    zIndex: 2
+  },
+  {
+    id: 'img-1',
+    kind: 'image',
+    x: 580,
+    y: 60,
+    width: 220,
+    height: 180,
+    title: 'Palette Study',
+    imageUrl: SAFE_RASTER_PNG,
+    imageAlt: 'Studio color swatch',
+    zIndex: 3
+  },
+  {
+    id: 'link-1',
+    kind: 'link',
+    x: 580,
+    y: 270,
+    width: 220,
+    height: 130,
+    title: 'Spatial Interfaces Spec',
+    content: 'Reference architecture for infinite boards.',
+    href: 'https://example.com/spec',
+    domain: 'example.com',
+    tags: ['spec'],
+    zIndex: 4
+  },
+  {
+    id: 'custom-1',
+    kind: 'custom',
+    x: 840,
+    y: 80,
+    width: 180,
+    height: 120,
+    title: 'Custom Widget',
+    data: { metric: '94%' },
+    zIndex: 5
   }
 ]
 
-const DEMO_EDGES: readonly CanvasEdge[] = [
+const SAMPLE_EDGES: readonly CanvasEdge[] = [
   {
-    id: 'e1',
-    source: 'n1',
-    sourcePort: 'out',
-    target: 'n2',
-    targetPort: 'in',
-    label: 'Query',
-    animated: true
+    id: 'edge-1',
+    source: 'sticky-1',
+    target: 'note-1',
+    label: 'informs'
   }
 ]
+
+function mockViewportRect(viewport: Element, width = 1000, height = 700): void {
+  Object.defineProperty(viewport, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+  })
+}
+
+describe('freeCanvasUtils pure helpers', () => {
+  it('validates safe URLs and strictly blocks javascript: and data:image/svg+xml', () => {
+    expect(isSafeCanvasUrl('https://example.com/path')).toBe(true)
+    expect(isSafeCanvasUrl('http://localhost:3000/img.png')).toBe(true)
+    expect(isSafeCanvasUrl('/assets/preview.png')).toBe(true)
+    expect(isSafeCanvasUrl('./local.png')).toBe(true)
+    expect(isSafeCanvasUrl('../parent.webp')).toBe(true)
+    expect(isSafeCanvasUrl(SAFE_RASTER_PNG)).toBe(true)
+    expect(isSafeCanvasUrl('data:image/jpeg;base64,/9j/4AAQ')).toBe(true)
+    expect(isSafeCanvasUrl('data:image/webp;base64,UklGR')).toBe(true)
+    expect(isSafeCanvasUrl('data:image/gif;base64,R0lGOD')).toBe(true)
+
+    expect(isSafeCanvasUrl('javascript:alert(1)')).toBe(false)
+    expect(isSafeCanvasUrl('  JAVASCRIPT:alert(1)')).toBe(false)
+    expect(isSafeCanvasUrl('java\tscript:alert(1)')).toBe(false)
+    expect(isSafeCanvasUrl('data:image/svg+xml;base64,PHN2Zy8+')).toBe(false)
+    expect(isSafeCanvasUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBe(false)
+    expect(isSafeCanvasUrl('data:text/html,<script>alert(1)</script>')).toBe(false)
+    expect(isSafeCanvasUrl('//evil.example/script.js')).toBe(false)
+    expect(isSafeCanvasUrl('')).toBe(false)
+    expect(isSafeCanvasUrl(undefined)).toBe(false)
+  })
+
+  it('resizes rectangles across all 8 directions with minWidth/minHeight clamping', () => {
+    const base = { x: 100, y: 100, width: 200, height: 140 }
+
+    expect(resizeRectByHandle(base, 'e', 40, 0)).toEqual({
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 140
+    })
+    expect(resizeRectByHandle(base, 's', 0, 50)).toEqual({
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 190
+    })
+    expect(resizeRectByHandle(base, 'se', 30, 20)).toEqual({
+      x: 100,
+      y: 100,
+      width: 230,
+      height: 160
+    })
+    expect(resizeRectByHandle(base, 'w', -30, 0)).toEqual({
+      x: 70,
+      y: 100,
+      width: 230,
+      height: 140
+    })
+    expect(resizeRectByHandle(base, 'n', 0, -25)).toEqual({
+      x: 100,
+      y: 75,
+      width: 200,
+      height: 165
+    })
+    expect(resizeRectByHandle(base, 'nw', 20, 15)).toEqual({
+      x: 120,
+      y: 115,
+      width: 180,
+      height: 125
+    })
+    expect(resizeRectByHandle(base, 'ne', 25, -20)).toEqual({
+      x: 100,
+      y: 80,
+      width: 225,
+      height: 160
+    })
+    expect(resizeRectByHandle(base, 'sw', -15, 35)).toEqual({
+      x: 85,
+      y: 100,
+      width: 215,
+      height: 175
+    })
+
+    // Clamping west/north keeps right/bottom edges pinned at x+width=300 and y+height=240.
+    expect(resizeRectByHandle(base, 'nw', 250, 250, { minWidth: 120, minHeight: 80 })).toEqual({
+      x: 180,
+      y: 160,
+      width: 120,
+      height: 80
+    })
+  })
+
+  it('computes magnetic 6px alignment snap and emits vertical & horizontal guide segments', () => {
+    const moving = { x: 104, y: 196, width: 160, height: 100 }
+    const siblings = [
+      { x: 100, y: 40, width: 160, height: 80 }, // left aligns at x=100 (diff -4)
+      { x: 340, y: 200, width: 140, height: 100 } // top aligns at y=200 (diff +4)
+    ]
+
+    const snapped = computeAlignmentSnap(moving, siblings, 6)
+    expect(snapped.x).toBe(100)
+    expect(snapped.y).toBe(200)
+    expect(snapped.dx).toBe(-4)
+    expect(snapped.dy).toBe(4)
+    expect(snapped.guides.some((g) => g.orientation === 'vertical' && g.position === 100)).toBe(
+      true
+    )
+    expect(snapped.guides.some((g) => g.orientation === 'horizontal' && g.position === 200)).toBe(
+      true
+    )
+
+    // Outside 6px threshold should not snap.
+    const far = computeAlignmentSnap({ x: 112, y: 220, width: 160, height: 100 }, siblings, 6)
+    expect(far.dx).toBe(0)
+    expect(far.dy).toBe(0)
+    expect(far.guides).toHaveLength(0)
+  })
+
+  it('detects frame containment, rect intersection, fit viewport, and history undo/redo', () => {
+    const frame = SAMPLE_ITEMS[0]
+    expect(frame).toBeDefined()
+    if (!frame) return
+
+    const inside = getItemsInsideFrame(frame, SAMPLE_ITEMS)
+    expect(inside.map((item) => item.id)).toEqual(['sticky-1', 'note-1'])
+
+    expect(
+      rectsIntersect({ x: 0, y: 0, width: 50, height: 50 }, { x: 40, y: 40, width: 50, height: 50 })
+    ).toBe(true)
+    expect(
+      rectsIntersect({ x: 0, y: 0, width: 50, height: 50 }, { x: 60, y: 60, width: 50, height: 50 })
+    ).toBe(false)
+
+    const fit = computeCanvasFitViewport(SAMPLE_ITEMS, { width: 1000, height: 600 })
+    expect(fit.zoom).toBeGreaterThan(0.2)
+    expect(fit.zoom).toBeLessThanOrEqual(1.15)
+
+    const h0 = createCanvasHistory({ items: SAMPLE_ITEMS.slice(0, 1), edges: [] })
+    expect(canUndoCanvasHistory(h0)).toBe(false)
+    expect(canRedoCanvasHistory(h0)).toBe(false)
+
+    const h1 = pushCanvasHistory(h0, { items: SAMPLE_ITEMS.slice(0, 2), edges: SAMPLE_EDGES })
+    expect(canUndoCanvasHistory(h1)).toBe(true)
+    expect(h1.present.items).toHaveLength(2)
+
+    const hUndo = undoCanvasHistory(h1)
+    expect(hUndo.present.items).toHaveLength(1)
+    expect(canRedoCanvasHistory(hUndo)).toBe(true)
+
+    const hRedo = redoCanvasHistory(hUndo)
+    expect(hRedo.present.items).toHaveLength(2)
+    expect(hRedo.present.edges).toHaveLength(1)
+  })
+
+  it('builds structured AI context payload including frame children and filtered incident edges', () => {
+    const payload = buildAiContextPayload(SAMPLE_ITEMS, SAMPLE_EDGES, ['frame-1'])
+    expect(payload.items.map((item) => item.id)).toEqual(['frame-1', 'sticky-1', 'note-1'])
+    expect(payload.edges).toHaveLength(1)
+    expect(payload.markdownContext).toContain('# Spatial Board Context')
+    expect(payload.markdownContext).toContain('## Frame: Discovery Cluster')
+    expect(payload.markdownContext).toContain('### [Sticky · amber] Key Finding')
+    expect(payload.markdownContext).toContain('Tags: #ux, #ai')
+    expect(payload.markdownContext).toContain('**Key Finding** -> **Research Brief** (informs)')
+  })
+})
 
 describe('<Canvas />', () => {
-  it('renders standalone without KumiProvider with data-kumi-scope, nodes, edges, controls, and minimap', () => {
+  it('renders standalone without KumiProvider with all card kinds, safe image/link, edges, and dock', () => {
     const { container } = render(
       <Canvas
-        defaultNodes={DEMO_NODES}
-        defaultEdges={DEMO_EDGES}
-        fitViewOnMount={false}
-        renderNode={({ node }) => <div data-testid={`body-${node.id}`}>{node.title} body</div>}
+        defaultItems={SAMPLE_ITEMS}
+        defaultEdges={SAMPLE_EDGES}
+        renderItem={(item) =>
+          item.kind === 'custom' ? (
+            <div data-testid="custom-card">{String(item.data?.metric)}</div>
+          ) : undefined
+        }
       />
     )
 
     const root = container.querySelector('[data-slot="root"]')
     expect(root).not.toBeNull()
     expect(root?.hasAttribute('data-kumi-scope')).toBe(true)
-    expect(screen.getByText('User Trigger')).toBeTruthy()
-    expect(screen.getByText('Intent Router')).toBeTruthy()
-    expect(screen.getByTestId('body-n1')).toBeTruthy()
-    expect(screen.getByText('128ms')).toBeTruthy()
-    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(1)
-    expect(container.querySelector('[data-slot="controls"]')).not.toBeNull()
-    expect(container.querySelector('[data-slot="minimap"]')).not.toBeNull()
+    expect(screen.getByText('Discovery Cluster')).toBeTruthy()
+    expect(screen.getByText('Key Finding')).toBeTruthy()
+    expect(screen.getByText('Research Brief')).toBeTruthy()
+    expect(screen.getByText('#ux')).toBeTruthy()
+    expect(screen.getByText('Palette Study')).toBeTruthy()
+    expect(screen.getByText('Spatial Interfaces Spec')).toBeTruthy()
+    expect(screen.getByTestId('custom-card').textContent).toBe('94%')
+
+    const img = container.querySelector('img')
+    expect(img?.getAttribute('src')).toBe(SAFE_RASTER_PNG)
+
+    const link = screen.getByRole('link', { name: 'Open link' })
+    expect(link.getAttribute('href')).toBe('https://example.com/spec')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+
+    expect(container.querySelectorAll('[data-slot="edge"]')).toHaveLength(1)
+    expect(screen.getByText('informs')).toBeTruthy()
+    expect(container.querySelector('[data-slot="dock"]')).not.toBeNull()
   })
 
-  it('supports unstyled mode, custom classNames, ref forwarding, and custom labels', () => {
+  it('adds sticky, note, and frame cards from the bottom studio dock', () => {
+    const onItemsChange = vi.fn()
+    const { container } = render(<Canvas defaultItems={[]} onItemsChange={onItemsChange} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add sticky note (S)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add note card (N)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add frame (F)' }))
+
+    expect(container.querySelectorAll('[data-kind="sticky"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-kind="note"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-kind="frame"]')).toHaveLength(1)
+    expect(onItemsChange).toHaveBeenCalledTimes(3)
+  })
+
+  it('supports 8-direction pointer resizing on a single-selected unlocked card with zoom compensation', () => {
+    const onItemsChange = vi.fn()
+    const { container } = render(
+      <Canvas
+        defaultItems={[SAMPLE_ITEMS[1] as CanvasItem]} // Why: fixture array has known sticky item at index 1.
+        defaultSelectedIds={['sticky-1']}
+        defaultViewport={{ x: 0, y: 0, zoom: 2 }}
+        onItemsChange={onItemsChange}
+      />
+    )
+
+    const handles = container.querySelectorAll('[data-slot="resizeHandle"]')
+    expect(handles).toHaveLength(8)
+
+    const seHandle = screen.getByRole('button', { name: 'Resize se' })
+    fireEvent.pointerDown(seHandle, { button: 0, clientX: 200, clientY: 200 })
+    // At zoom=2, screen delta (80, 40) corresponds to world delta (40, 20).
+    fireEvent.pointerMove(window, { clientX: 280, clientY: 240 })
+    fireEvent.pointerUp(window, { clientX: 280, clientY: 240 })
+
+    const lastCall = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: mock call args are typed as unknown[] by vitest.
+    expect(lastCall[0]?.width).toBe(220)
+    expect(lastCall[0]?.height).toBe(170)
+  })
+
+  it('translates contained items when dragging a Frame while leaving outside cards fixed', () => {
+    const onItemsChange = vi.fn()
+    const { container } = render(
+      <Canvas defaultItems={SAMPLE_ITEMS} snapToGuides={false} onItemsChange={onItemsChange} />
+    )
+
+    const frameEl = container.querySelector('[data-item-id="frame-1"]')
+    expect(frameEl).not.toBeNull()
+    if (!frameEl) return
+
+    fireEvent.pointerDown(frameEl, { button: 0, clientX: 60, clientY: 60 })
+    fireEvent.pointerMove(window, { clientX: 110, clientY: 95 })
+    fireEvent.pointerUp(window, { clientX: 110, clientY: 95 })
+
+    const updated = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: mock call args are typed as unknown[] by vitest.
+    const movedFrame = updated.find((i) => i.id === 'frame-1')
+    const movedSticky = updated.find((i) => i.id === 'sticky-1')
+    const movedNote = updated.find((i) => i.id === 'note-1')
+    const untouchedImg = updated.find((i) => i.id === 'img-1')
+
+    expect(movedFrame?.x).toBe(90)
+    expect(movedFrame?.y).toBe(75)
+    expect(movedSticky?.x).toBe(130)
+    expect(movedSticky?.y).toBe(145)
+    expect(movedNote?.x).toBe(340)
+    expect(movedNote?.y).toBe(145)
+    expect(untouchedImg?.x).toBe(580)
+    expect(untouchedImg?.y).toBe(60)
+  })
+
+  it('supports marquee lasso multi-select and moves the entire selected group together', () => {
+    const onItemsChange = vi.fn()
+    const onSelectedIdsChange = vi.fn()
+    const twoStickies: readonly CanvasItem[] = [
+      {
+        id: 's1',
+        kind: 'sticky',
+        x: 50,
+        y: 50,
+        width: 120,
+        height: 100,
+        title: 'One',
+        color: 'amber'
+      },
+      {
+        id: 's2',
+        kind: 'sticky',
+        x: 220,
+        y: 60,
+        width: 120,
+        height: 100,
+        title: 'Two',
+        color: 'sky'
+      },
+      {
+        id: 's3',
+        kind: 'sticky',
+        x: 600,
+        y: 400,
+        width: 120,
+        height: 100,
+        title: 'Far',
+        color: 'rose'
+      }
+    ]
+
+    const { container } = render(
+      <Canvas
+        defaultItems={twoStickies}
+        snapToGuides={false}
+        onItemsChange={onItemsChange}
+        onSelectedIdsChange={onSelectedIdsChange}
+      />
+    )
+
+    const viewport = container.querySelector('[data-slot="viewport"]')
+    expect(viewport).not.toBeNull()
+    if (!viewport) return
+    mockViewportRect(viewport)
+
+    // Lasso over s1 and s2 (0,0 -> 360,200).
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(window, { clientX: 360, clientY: 200 })
+    expect(container.querySelector('[data-slot="marquee"]')).not.toBeNull()
+    fireEvent.pointerUp(window, { clientX: 360, clientY: 200 })
+
+    expect(onSelectedIdsChange).toHaveBeenLastCalledWith(['s1', 's2'])
+    expect(screen.getByText('2 selected')).toBeTruthy()
+
+    // Drag s1 by (+40, +30) — both s1 and s2 move together.
+    const s1El = container.querySelector('[data-item-id="s1"]')
+    expect(s1El).not.toBeNull()
+    if (!s1El) return
+
+    fireEvent.pointerDown(s1El, { button: 0, clientX: 80, clientY: 80 })
+    fireEvent.pointerMove(window, { clientX: 120, clientY: 110 })
+    fireEvent.pointerUp(window, { clientX: 120, clientY: 110 })
+
+    const updated = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: mock call args are typed as unknown[] by vitest.
+    expect(updated.find((i) => i.id === 's1')).toMatchObject({ x: 90, y: 80 })
+    expect(updated.find((i) => i.id === 's2')).toMatchObject({ x: 260, y: 90 })
+    expect(updated.find((i) => i.id === 's3')).toMatchObject({ x: 600, y: 400 })
+  })
+
+  it('connects two cards via anchor drag and deletes an edge on click + delete button', () => {
+    const onEdgesChange = vi.fn()
+    const pair: readonly CanvasItem[] = [
+      {
+        id: 'a',
+        kind: 'sticky',
+        x: 40,
+        y: 80,
+        width: 160,
+        height: 120,
+        title: 'Alpha',
+        color: 'amber'
+      },
+      { id: 'b', kind: 'note', x: 320, y: 80, width: 180, height: 120, title: 'Beta' }
+    ]
+
+    const { container } = render(
+      <Canvas defaultItems={pair} defaultEdges={[]} onEdgesChange={onEdgesChange} />
+    )
+    const viewport = container.querySelector('[data-slot="viewport"]')
+    expect(viewport).not.toBeNull()
+    if (!viewport) return
+    mockViewportRect(viewport)
+
+    const rightAnchor = container.querySelector('[data-item-id="a"] [data-side="right"]')
+    expect(rightAnchor).not.toBeNull()
+    if (!rightAnchor) return
+
+    fireEvent.pointerDown(rightAnchor, { button: 0, clientX: 200, clientY: 140 })
+    // Move onto card 'b' (x: 320..500, y: 80..200).
+    fireEvent.pointerMove(window, { clientX: 380, clientY: 140 })
+    expect(container.querySelector('[data-item-id="b"]')?.hasAttribute('data-wire-target')).toBe(
+      true
+    )
+    fireEvent.pointerUp(window, { clientX: 380, clientY: 140 })
+
+    expect(container.querySelectorAll('[data-slot="edge"]')).toHaveLength(1)
+    expect(onEdgesChange).toHaveBeenCalledTimes(1)
+
+    // Select the created edge and delete it via its midpoint delete button.
+    const hitPath = container.querySelector('.kumi-free-canvas-edge-hit')
+    expect(hitPath).not.toBeNull()
+    if (!hitPath) return
+    fireEvent.pointerDown(hitPath, { button: 0 })
+
+    const deleteEdgeBtn = screen.getByRole('button', { name: 'Delete connection' })
+    fireEvent.click(deleteEdgeBtn)
+    expect(container.querySelectorAll('[data-slot="edge"]')).toHaveLength(0)
+  })
+
+  it('supports double-click inline editing and guards Delete/Backspace while typing', () => {
+    const onItemsChange = vi.fn()
+    const { container } = render(
+      <Canvas
+        defaultItems={[
+          {
+            id: 's1',
+            kind: 'sticky',
+            x: 60,
+            y: 60,
+            width: 200,
+            height: 160,
+            title: 'Old Title',
+            content: 'Old Body',
+            color: 'sage'
+          }
+        ]}
+        onItemsChange={onItemsChange}
+      />
+    )
+
+    const card = container.querySelector('[data-item-id="s1"]')
+    expect(card).not.toBeNull()
+    if (!card) return
+
+    fireEvent.doubleClick(card)
+    const titleInput = screen.getByPlaceholderText('Title...')
+    const contentArea = screen.getByPlaceholderText('Double-click to write...')
+
+    // Pressing Backspace/Delete inside inputs must NOT delete the card.
+    fireEvent.keyDown(titleInput, { key: 'Backspace' })
+    fireEvent.keyDown(contentArea, { key: 'Delete' })
+    expect(container.querySelector('[data-item-id="s1"]')).not.toBeNull()
+
+    fireEvent.change(titleInput, { target: { value: 'Updated Title' } })
+    fireEvent.change(contentArea, { target: { value: 'Fresh insight content' } })
+    fireEvent.keyDown(contentArea, { key: 'Escape' })
+
+    expect(screen.getByText('Updated Title')).toBeTruthy()
+    expect(screen.getByText('Fresh insight content')).toBeTruthy()
+    expect(onItemsChange).toHaveBeenCalled()
+  })
+
+  it('supports undo and redo via dock buttons and keyboard shortcuts', () => {
+    const { container } = render(<Canvas defaultItems={[]} />)
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root).not.toBeNull()
+    if (!root) return
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add sticky note (S)' }))
+    expect(container.querySelectorAll('[data-slot="item"]')).toHaveLength(1)
+
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true })
+    expect(container.querySelectorAll('[data-slot="item"]')).toHaveLength(0)
+
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true, shiftKey: true })
+    expect(container.querySelectorAll('[data-slot="item"]')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(container.querySelectorAll('[data-slot="item"]')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }))
+    expect(container.querySelectorAll('[data-slot="item"]')).toHaveLength(1)
+  })
+
+  it('provides floating selection bar actions: color change, group into frame, z-order, duplicate, and delete', () => {
+    const items: readonly CanvasItem[] = [
+      {
+        id: 's1',
+        kind: 'sticky',
+        x: 50,
+        y: 60,
+        width: 160,
+        height: 140,
+        title: 'One',
+        color: 'amber',
+        zIndex: 1
+      },
+      {
+        id: 's2',
+        kind: 'sticky',
+        x: 260,
+        y: 60,
+        width: 160,
+        height: 140,
+        title: 'Two',
+        color: 'sky',
+        zIndex: 2
+      }
+    ]
+    const { container } = render(<Canvas defaultItems={items} defaultSelectedIds={['s1', 's2']} />)
+
+    // Change sticky color to violet.
+    fireEvent.click(screen.getByRole('button', { name: 'Set color violet' }))
+    expect(container.querySelector('[data-item-id="s1"]')?.getAttribute('data-color')).toBe(
+      'violet'
+    )
+    expect(container.querySelector('[data-item-id="s2"]')?.getAttribute('data-color')).toBe(
+      'violet'
+    )
+
+    // Group >=2 non-frame items into a new Frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Group into frame' }))
+    expect(container.querySelectorAll('[data-slot="frame"]')).toHaveLength(1)
+
+    // Duplicate selected frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    expect(container.querySelectorAll('[data-slot="frame"]')).toHaveLength(2)
+
+    // Delete duplicated frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(container.querySelectorAll('[data-slot="frame"]')).toHaveLength(1)
+  })
+
+  it('emits structured CanvasAiContextPayload when clicking Send to AI', () => {
+    const onSendToAi = vi.fn<(payload: CanvasAiContextPayload) => void>()
+    render(
+      <Canvas
+        defaultItems={SAMPLE_ITEMS}
+        defaultEdges={SAMPLE_EDGES}
+        defaultSelectedIds={['sticky-1', 'note-1']}
+        onSendToAi={onSendToAi}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }))
+    expect(onSendToAi).toHaveBeenCalledTimes(1)
+    const payload = onSendToAi.mock.calls[0]?.[0]
+    expect(payload?.items.map((item) => item.id)).toEqual(['sticky-1', 'note-1'])
+    expect(payload?.edges).toHaveLength(1)
+    expect(payload?.markdownContext).toContain('Key Finding')
+    expect(payload?.markdownContext).toContain('Research Brief')
+    expect(payload?.markdownContext).toContain('informs')
+  })
+
+  it('blocks javascript: and data:image/svg+xml URLs on Image and Link cards without rendering unsafe DOM attributes', () => {
+    const unsafeItems: readonly CanvasItem[] = [
+      {
+        id: 'bad-img-svg',
+        kind: 'image',
+        x: 20,
+        y: 20,
+        width: 200,
+        height: 160,
+        title: 'Malicious SVG',
+        imageUrl: 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSkvPg=='
+      },
+      {
+        id: 'bad-img-js',
+        kind: 'image',
+        x: 250,
+        y: 20,
+        width: 200,
+        height: 160,
+        title: 'Malicious JS Image',
+        imageUrl: 'javascript:alert(1)'
+      },
+      {
+        id: 'bad-link',
+        kind: 'link',
+        x: 480,
+        y: 20,
+        width: 220,
+        height: 140,
+        title: 'Malicious Link',
+        href: 'javascript:alert(document.cookie)'
+      }
+    ]
+
+    const { container } = render(<Canvas defaultItems={unsafeItems} />)
+
+    expect(container.querySelectorAll('img')).toHaveLength(0)
+    expect(container.querySelectorAll('a')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-unsafe-url]')).toHaveLength(3)
+    expect(screen.getAllByText('Blocked unsafe URL').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('supports unstyled mode, strong-typed classNames, custom labels, ref forwarding, and rest props', () => {
     const refObj: { current: HTMLDivElement | null } = { current: null }
     const { container } = render(
       <Canvas
         ref={refObj}
-        defaultNodes={DEMO_NODES}
-        defaultEdges={DEMO_EDGES}
-        fitViewOnMount={false}
+        data-testid="custom-board"
+        defaultItems={SAMPLE_ITEMS.slice(0, 2)}
         unstyled
         classNames={{
-          root: 'custom-root',
-          node: 'custom-node',
-          controls: 'custom-controls'
+          root: 'my-board-root',
+          item: 'my-board-item',
+          dock: 'my-board-dock'
         }}
-        labels={{ canvasRegion: 'My Flow', fitView: 'Center Graph' }}
+        labels={{
+          boardRegion: 'Moodboard Canvas',
+          addSticky: 'New Post-it'
+        }}
       />
     )
 
     expect(refObj.current).toBeInstanceOf(HTMLDivElement)
+    expect(refObj.current?.getAttribute('data-testid')).toBe('custom-board')
     expect(refObj.current?.hasAttribute('data-kumi-scope')).toBe(false)
-    expect(refObj.current?.classList.contains('kumi-canvas')).toBe(false)
-    expect(refObj.current?.classList.contains('custom-root')).toBe(true)
-    expect(container.querySelectorAll('.custom-node')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'Center Graph' })).toBeTruthy()
+    expect(refObj.current?.classList.contains('kumi-free-canvas')).toBe(false)
+    expect(refObj.current?.classList.contains('my-board-root')).toBe(true)
+    expect(container.querySelectorAll('.my-board-item')).toHaveLength(2)
+    expect(container.querySelector('.my-board-dock')).not.toBeNull()
+    expect(screen.getByRole('region', { name: 'Moodboard Canvas' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New Post-it' })).toBeTruthy()
   })
 
-  it('supports keyboard shortcuts: select all, nudge, duplicate, undo/redo, mode switch, delete, and Escape', () => {
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES
-    })
+  it('handles pan/zoom tools (V/H, zoom buttons, fit view) and readOnly mode cleanly', () => {
+    const onViewportChange = vi.fn()
+    const onSendToAi = vi.fn()
+    const { container } = render(
+      <Canvas
+        defaultItems={SAMPLE_ITEMS.slice(0, 2)}
+        defaultSelectedIds={['sticky-1']}
+        readOnly
+        onViewportChange={onViewportChange}
+        onSendToAi={onSendToAi}
+      />
+    )
 
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
-    const root = container.querySelector('[data-slot="root"]') as HTMLElement
+    const root = container.querySelector('[data-slot="root"]')
+    const viewport = container.querySelector('[data-slot="viewport"]')
+    expect(root).not.toBeNull()
+    expect(viewport).not.toBeNull()
+    if (!root || !viewport) return
 
-    // Switch mode H / V
+    // readOnly hides mutation tools but still permits Send to AI and pan/zoom.
+    expect(screen.queryByRole('button', { name: 'Add sticky note (S)' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Send to AI' })).toBeTruthy()
+
+    // Switch between Hand (H) and Select (V) tools.
     fireEvent.keyDown(root, { key: 'h' })
-    expect(container.querySelector('[data-slot="viewport"]')?.getAttribute('data-mode')).toBe(
-      'hand'
-    )
+    expect(viewport.getAttribute('data-tool')).toBe('hand')
     fireEvent.keyDown(root, { key: 'v' })
-    expect(container.querySelector('[data-slot="viewport"]')?.getAttribute('data-mode')).toBe(
-      'select'
-    )
+    expect(viewport.getAttribute('data-tool')).toBe('select')
 
-    // Select all -> nudge -> undo -> redo
-    fireEvent.keyDown(root, { key: 'a', ctrlKey: true })
-    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1', 'n2'])
-
-    fireEvent.keyDown(root, { key: 'ArrowRight', shiftKey: true })
-    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(76)
-
-    fireEvent.keyDown(root, { key: 'z', ctrlKey: true })
-    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(60)
-
-    fireEvent.keyDown(root, { key: 'z', ctrlKey: true, shiftKey: true })
-    expect(controller.getSnapshot().nodes[0]?.position.x).toBe(76)
-
-    // Duplicate selection
-    fireEvent.keyDown(root, { key: 'd', ctrlKey: true })
-    expect(controller.getSnapshot().nodes).toHaveLength(4)
-
-    // Delete duplicated selection
-    fireEvent.keyDown(root, { key: 'Delete' })
-    expect(controller.getSnapshot().nodes).toHaveLength(2)
-
-    // Escape clears selection
-    act(() => {
-      controller.selectNodes(['n1'])
-    })
-    fireEvent.keyDown(root, { key: 'Escape' })
-    expect(controller.getSnapshot().selectedNodeIds).toEqual([])
+    // Zoom in and reset to 100%.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByText('120%')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom to 100%' }))
+    expect(screen.getByText('100%')).toBeTruthy()
+    expect(onViewportChange).toHaveBeenCalled()
   })
 
-  it('supports toggling collapse, deleting selected edge via midpoint button, and auto-layout from dock', () => {
-    const registry = createCanvasRegistry().register({
-      type: 'llm',
-      label: 'LLM Node',
-      inputs: [{ id: 'in' }],
-      outputs: [{ id: 'out' }]
-    })
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES,
-      registry
-    })
-
-    const { container } = render(
-      <Canvas controller={controller} registry={registry} fitViewOnMount={false} />
-    )
-
-    // Collapse first node
-    const collapseButtons = screen.getAllByRole('button', {
-      name: 'Collapse node'
-    })
-    expect(collapseButtons.length).toBeGreaterThan(0)
-    fireEvent.click(collapseButtons[0] as HTMLElement)
-    expect(controller.getSnapshot().nodes[0]?.collapsed).toBe(true)
-
-    // Select edge -> midpoint delete button appears and removes edge
-    act(() => {
-      controller.selectEdges(['e1'])
-    })
-    const deleteEdgeBtn = screen.getByRole('button', {
-      name: 'Remove connection'
-    })
-    fireEvent.click(deleteEdgeBtn)
-    expect(controller.getSnapshot().edges).toHaveLength(0)
-
-    // Auto layout button works cleanly
-    const layoutBtn = screen.getByRole('button', { name: 'Auto layout' })
-    fireEvent.click(layoutBtn)
-    expect(controller.getSnapshot().nodes).toHaveLength(2)
-
-    // Toggle minimap off/on
-    const minimapToggle = screen.getByRole('button', {
-      name: 'Toggle minimap'
-    })
-    fireEvent.click(minimapToggle)
-    expect(container.querySelector('[data-slot="minimap"]')).toBeNull()
-    fireEvent.click(minimapToggle)
-    expect(container.querySelector('[data-slot="minimap"]')).not.toBeNull()
-  })
-
-  it('preserves dir="ltr" on world stage while reflecting RTL on root chrome and suppresses keyboard shortcuts inside inputs', () => {
-    const onNodesChange = vi.fn()
-    const { container } = render(
-      <KumiProvider dir="rtl">
-        <Canvas
-          defaultNodes={DEMO_NODES}
-          defaultEdges={DEMO_EDGES}
-          fitViewOnMount={false}
-          onNodesChange={onNodesChange}
-          renderNode={({ node }) => <input aria-label={`edit-${node.id}`} defaultValue="abc" />}
-        />
-      </KumiProvider>
-    )
-
-    const root = container.querySelector('[data-slot="root"]') as HTMLElement
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    const world = container.querySelector('[data-slot="world"]') as HTMLElement
-    expect(root.getAttribute('dir')).toBe('rtl')
-    expect(viewport.getAttribute('dir')).toBe('ltr')
-    expect(world.getAttribute('dir')).toBe('ltr')
-
-    // Typing Delete inside an embedded node input must NOT delete nodes
-    const input = screen.getByLabelText('edit-n1')
-    fireEvent.keyDown(input, { key: 'Delete' })
-    expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(2)
-  })
-
-  it('allows hosts to override Canvas root role and aria-roledescription via props and labels', () => {
-    const { container } = render(
-      <Canvas
-        defaultNodes={DEMO_NODES}
-        defaultEdges={DEMO_EDGES}
-        fitViewOnMount={false}
-        role="application"
-        labels={{ canvasRoleDescription: 'custom flow board' }}
-      />
-    )
-    const root = container.querySelector('[data-slot="root"]')
-    expect(root?.getAttribute('role')).toBe('application')
-    expect(root?.getAttribute('aria-roledescription')).toBe('custom flow board')
-  })
-
-  it('does not infinite-loop in controlled declarative mode on add, collapse, or drag', () => {
-    const onNodesChangeSpy = vi.fn()
-    function ControlledHarness() {
-      const [nodes, setNodes] = useState<readonly CanvasNode[]>(DEMO_NODES)
-      return (
-        <Canvas
-          nodes={nodes}
-          defaultEdges={DEMO_EDGES}
-          fitViewOnMount={false}
-          nodeCatalog={[
-            {
-              type: 'step',
-              label: 'Step Node',
-              inputs: [{ id: 'in' }],
-              outputs: [{ id: 'out' }]
-            }
-          ]}
-          onNodesChange={(next) => {
-            onNodesChangeSpy(next)
-            setNodes(next)
-          }}
-        />
-      )
-    }
-
-    const { container } = render(<ControlledHarness />)
-    expect(onNodesChangeSpy).toHaveBeenCalledTimes(0)
-
-    // Collapse first node in controlled mode -> exactly 1 state update, zero render loop
-    const collapseButtons = screen.getAllByRole('button', {
-      name: 'Collapse node'
-    })
-    fireEvent.click(collapseButtons[0] as HTMLElement)
-    expect(onNodesChangeSpy).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('[data-node-id="n1"]')?.hasAttribute('data-collapsed')).toBe(
-      true
-    )
-
-    // Drag second node -> commits cleanly without feedback loop
-    const node2 = container.querySelector('[data-node-id="n2"]') as HTMLElement
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    fireEvent.pointerDown(node2, {
-      button: 0,
-      pointerId: 1,
-      clientX: 100,
-      clientY: 100
-    })
-    fireEvent.pointerMove(viewport, {
-      pointerId: 1,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 140,
-      clientY: 120
-    })
-    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 140, clientY: 120 })
-    expect(onNodesChangeSpy.mock.calls.length).toBeLessThan(5)
-    expect(node2.style.transform).toContain('440px')
-
-    // Add (duplicate) node in controlled mode -> exactly 1 more emission, zero loop
-    const callsBeforeAdd = onNodesChangeSpy.mock.calls.length
-    const root = container.querySelector('[data-slot="root"]') as HTMLElement
-    fireEvent.keyDown(root, { key: 'd', ctrlKey: true })
-    expect(onNodesChangeSpy.mock.calls.length).toBe(callsBeforeAdd + 1)
-    expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(3)
-  })
-
-  it('does not clear selection or start dragging when clicking an input or SVG inside a node card', () => {
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES
-    })
-    const { container } = render(
-      <Canvas
-        controller={controller}
-        fitViewOnMount={false}
-        renderNode={({ node }) => (
-          <div>
-            <input aria-label={`field-${node.id}`} defaultValue="hello" />
-            <button type="button" aria-label={`action-${node.id}`}>
-              <svg data-testid={`icon-${node.id}`} width="12" height="12" viewBox="0 0 12 12">
-                <circle cx="6" cy="6" r="5" />
-              </svg>
-            </button>
-          </div>
-        )}
-      />
-    )
-
-    const input = screen.getByLabelText('field-n1')
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-
-    // PointerDown on embedded input selects the node and does NOT bubble to viewport clearSelection or drag
-    fireEvent.pointerDown(input, {
-      button: 0,
-      pointerId: 2,
-      clientX: 50,
-      clientY: 50
-    })
-    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1'])
-    fireEvent.pointerMove(viewport, {
-      pointerId: 2,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 120,
-      clientY: 90
-    })
-    expect(controller.getSnapshot().nodes[0]?.position).toEqual({
-      x: 60,
-      y: 100
-    })
-
-    // PointerDown on an SVG child inside a button must NOT start dragging or clear selection
-    const svgIcon = screen.getByTestId('icon-n2')
-    fireEvent.pointerDown(svgIcon, {
-      button: 0,
-      pointerId: 3,
-      clientX: 50,
-      clientY: 50
-    })
-    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n2'])
-    fireEvent.pointerMove(viewport, {
-      pointerId: 3,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 150,
-      clientY: 150
-    })
-    expect(controller.getSnapshot().nodes[1]?.position).toEqual({
-      x: 400,
-      y: 100
-    })
-  })
-
-  it('does not leak ArrowDown, Space, or Escape from an open menu into canvas shortcuts', () => {
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES
-    })
-    act(() => {
-      controller.selectNodes(['n1'])
-    })
-
-    const { container } = render(
-      <Canvas
-        controller={controller}
-        fitViewOnMount={false}
-        topStartOverlay={
-          <div role="menu" aria-label="Sample menu">
-            <button type="button" role="menuitem">
-              Menu Action
-            </button>
-          </div>
-        }
-      />
-    )
-
-    const menuItem = screen.getByRole('menuitem', { name: 'Menu Action' })
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-
-    fireEvent.keyDown(menuItem, { key: 'ArrowDown' })
-    expect(controller.getSnapshot().nodes[0]?.position).toEqual({
-      x: 60,
-      y: 100
-    })
-
-    fireEvent.keyDown(menuItem, { code: 'Space', key: ' ' })
-    expect(viewport.getAttribute('data-mode')).toBe('select')
-
-    fireEvent.keyDown(menuItem, { key: 'Escape' })
-    expect(controller.getSnapshot().selectedNodeIds).toEqual(['n1'])
-  })
-
-  it('complies with ARIA 1.2: root uses role="region" and nodes omit invalid aria-selected', () => {
-    const { container } = render(
-      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
-    )
-
-    const root = container.querySelector('[data-slot="root"]')
-    expect(root?.getAttribute('role')).toBe('region')
-    expect(root?.getAttribute('aria-roledescription')).toBe('interactive workflow canvas')
-
-    const nodes = container.querySelectorAll('[data-slot="node"]')
-    expect(nodes).toHaveLength(2)
-    for (const nodeEl of nodes) {
-      expect(nodeEl.getAttribute('role')).toBe('group')
-      expect(nodeEl.getAttribute('aria-roledescription')).toBe('node')
-      expect(nodeEl.hasAttribute('aria-selected')).toBe(false)
-    }
-  })
-
-  it('does not start a wire on port right-click', () => {
-    const { container } = render(
-      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
-    )
-
-    const outPort = container.querySelector('[data-port-key="n1:output:out"]') as HTMLElement
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    expect(outPort).not.toBeNull()
-
-    fireEvent.pointerDown(outPort, {
-      button: 2,
-      pointerId: 4,
-      clientX: 80,
-      clientY: 120
-    })
-    expect(viewport.hasAttribute('data-wiring')).toBe(false)
-    expect(container.querySelector('.kumi-canvas-draft-wire')).toBeNull()
-  })
-
-  it('supports Cmd/Ctrl+C and Cmd/Ctrl+V clipboard copy/paste preserving edges and atomic undo', () => {
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES
-    })
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
-    const root = container.querySelector('[data-slot="root"]') as HTMLElement
-
-    fireEvent.keyDown(root, { key: 'a', ctrlKey: true })
-    fireEvent.keyDown(root, { key: 'c', ctrlKey: true })
-    fireEvent.keyDown(root, { key: 'v', ctrlKey: true })
-
-    expect(controller.getSnapshot().nodes).toHaveLength(4)
-    expect(controller.getSnapshot().edges).toHaveLength(2)
-
-    // Single undo reverts all pasted nodes and edges cleanly.
-    fireEvent.keyDown(root, { key: 'z', ctrlKey: true })
-    expect(controller.getSnapshot().nodes).toHaveLength(2)
-    expect(controller.getSnapshot().edges).toHaveLength(1)
-  })
-
-  it('snaps zoom buttons and +/- keyboard shortcuts to clean preset stops', () => {
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: DEMO_EDGES,
-      initialViewport: { x: 0, y: 0, zoom: 1 }
-    })
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
-    const root = container.querySelector('[data-slot="root"]') as HTMLElement
-
-    fireEvent.keyDown(root, { key: '+' })
-    expect(controller.getSnapshot().viewport.zoom).toBe(1.25)
-
-    fireEvent.keyDown(root, { key: '+' })
-    expect(controller.getSnapshot().viewport.zoom).toBe(1.5)
-
-    fireEvent.keyDown(root, { key: '-' })
-    expect(controller.getSnapshot().viewport.zoom).toBe(1.25)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
-    expect(controller.getSnapshot().viewport.zoom).toBe(1)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
-    expect(controller.getSnapshot().viewport.zoom).toBe(0.75)
-  })
-
-  it('opens anchored node picker or invokes onDropConnectNew when dropping a wire on empty canvas pane', () => {
-    const onDropConnectNew = vi.fn()
-    const controller = createCanvasController({
-      initialNodes: DEMO_NODES,
-      initialEdges: []
-    })
-    const { container, rerender } = render(
-      <Canvas
-        controller={controller}
-        fitViewOnMount={false}
-        onDropConnectNew={onDropConnectNew}
-        nodeCatalog={[
-          {
-            type: 'llm',
-            label: 'LLM Step',
-            category: 'AI',
-            inputs: [{ id: 'in' }],
-            outputs: [{ id: 'out' }]
-          }
-        ]}
-      />
-    )
-
-    const outPort = container.querySelector('[data-port-key="n1:output:out"]') as HTMLElement
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-
-    // 1. With onDropConnectNew callback provided: fires callback with source metadata and drop coordinates.
-    fireEvent.pointerDown(outPort, {
-      button: 0,
-      pointerId: 11,
-      clientX: 100,
-      clientY: 100
-    })
-    fireEvent.pointerMove(viewport, {
-      pointerId: 11,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 280,
-      clientY: 220
-    })
-    fireEvent.pointerUp(viewport, {
-      button: 0,
-      pointerId: 11,
-      clientX: 280,
-      clientY: 220
-    })
-    expect(onDropConnectNew).toHaveBeenCalledTimes(1)
-    expect(onDropConnectNew.mock.calls[0]?.[0]).toMatchObject({
-      fromNodeId: 'n1',
-      fromPortId: 'out',
-      fromKind: 'output'
-    })
-
-    // 2. Without onDropConnectNew: opens anchored wire-drop-picker and connects newly chosen node.
-    rerender(
-      <Canvas
-        controller={controller}
-        fitViewOnMount={false}
-        nodeCatalog={[
-          {
-            type: 'llm',
-            label: 'LLM Step',
-            category: 'AI',
-            inputs: [{ id: 'in' }],
-            outputs: [{ id: 'out' }]
-          }
-        ]}
-      />
-    )
-    fireEvent.pointerDown(outPort, {
-      button: 0,
-      pointerId: 12,
-      clientX: 100,
-      clientY: 100
-    })
-    fireEvent.pointerMove(viewport, {
-      pointerId: 12,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 300,
-      clientY: 240
-    })
-    fireEvent.pointerUp(viewport, {
-      button: 0,
-      pointerId: 12,
-      clientX: 300,
-      clientY: 240
-    })
-
-    const option = screen.getByRole('option', { name: /LLM Step/i })
-    fireEvent.click(option)
-    expect(controller.getSnapshot().nodes).toHaveLength(3)
-    expect(controller.getSnapshot().edges).toHaveLength(1)
-    expect(controller.getSnapshot().edges[0]?.source).toBe('n1')
-  })
-
-  it('renders sub-graph container frames with child count, add-child button, and fail-branch warning arrow markers', () => {
-    const onAddChildNode = vi.fn()
-    const nodesWithContainer: readonly CanvasNode[] = [
+  it('snaps dragged item to sibling alignment guides and suppresses snap while Alt is held', () => {
+    const onItemsChange = vi.fn()
+    const pair: readonly CanvasItem[] = [
       {
-        id: 'iter-1',
-        type: 'iteration',
-        variant: 'container',
-        title: 'Batch Iteration',
-        position: { x: 40, y: 40 },
-        width: 520,
-        height: 300,
-        inputs: [{ id: 'in' }],
-        outputs: [{ id: 'out' }, { id: 'fail-branch', label: 'Fail' }],
-        data: {}
+        id: 'anchor',
+        kind: 'sticky',
+        x: 100,
+        y: 100,
+        width: 160,
+        height: 120,
+        title: 'Anchor',
+        color: 'amber'
       },
       {
-        id: 'child-1',
-        type: 'llm',
-        parentId: 'iter-1',
-        title: 'Inner LLM',
-        position: { x: 80, y: 120 },
-        inputs: [{ id: 'in' }],
-        outputs: [{ id: 'out' }],
-        data: {}
-      },
-      {
-        id: 'fallback-1',
-        type: 'output',
-        title: 'Fallback Handler',
-        position: { x: 640, y: 200 },
-        inputs: [{ id: 'in' }],
-        outputs: [],
-        data: {}
-      }
-    ]
-    const edgesWithFail: readonly CanvasEdge[] = [
-      {
-        id: 'e-fail',
-        source: 'iter-1',
-        sourcePort: 'fail-branch',
-        target: 'fallback-1',
-        targetPort: 'in'
+        id: 'mover',
+        kind: 'sticky',
+        x: 320,
+        y: 260,
+        width: 160,
+        height: 120,
+        title: 'Mover',
+        color: 'sky'
       }
     ]
 
     const { container } = render(
-      <Canvas
-        defaultNodes={nodesWithContainer}
-        defaultEdges={edgesWithFail}
-        onAddChildNode={onAddChildNode}
-        fitViewOnMount={false}
-      />
+      <Canvas defaultItems={pair} snapToGuides onItemsChange={onItemsChange} />
     )
+    const mover = container.querySelector('[data-item-id="mover"]')
+    expect(mover).not.toBeNull()
+    if (!mover) return
 
-    // Container renders before its children in DOM order with child count badge.
-    const renderedNodes = Array.from(container.querySelectorAll('[data-slot="node"]'))
-    expect(renderedNodes[0]?.getAttribute('data-variant')).toBe('container')
-    expect(renderedNodes[0]?.getAttribute('data-node-id')).toBe('iter-1')
-    expect(screen.getByText('1 node')).toBeTruthy()
+    // Drag mover left by -217px so raw x = 103 (within 6px of anchor x = 100) -> snaps to x = 100.
+    fireEvent.pointerDown(mover, { button: 0, clientX: 350, clientY: 300 })
+    fireEvent.pointerMove(window, { clientX: 133, clientY: 300 })
 
-    // Clicking the internal + button invokes onAddChildNode with the container node.
-    fireEvent.click(screen.getByRole('button', { name: 'Add child node: Batch Iteration' }))
-    expect(onAddChildNode).toHaveBeenCalledTimes(1)
-    expect(onAddChildNode.mock.calls[0]?.[0]?.id).toBe('iter-1')
+    expect(container.querySelector('[data-slot="guidesLayer"]')).not.toBeNull()
+    expect(container.querySelectorAll('.kumi-free-canvas-guide-line').length).toBeGreaterThan(0)
+    const snapped = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: mock call args are typed as unknown[] by vitest.
+    expect(snapped.find((i) => i.id === 'mover')?.x).toBe(100)
 
-    // Fail-branch edge references the warning SVG arrow marker instead of idle grey.
-    const edgePath = container.querySelector('[data-slot="edge-path"]')
-    expect(edgePath?.getAttribute('marker-end')).toContain('arrow-warning')
-  })
+    // Holding Alt suppresses snapping so x stays at raw 103 and guide lines disappear.
+    fireEvent.pointerMove(window, { clientX: 133, clientY: 300, altKey: true })
+    expect(container.querySelector('[data-slot="guidesLayer"]')).toBeNull()
+    const unsnapped = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: mock call args are typed as unknown[] by vitest.
+    expect(unsnapped.find((i) => i.id === 'mover')?.x).toBe(103)
 
-  it('splits containers-layer beneath edges-layer and nodes-layer, hides collapsed container descendants & edges, and supports drag-to-reparent and Shift-drag detach', () => {
-    const controller = createCanvasController({
-      initialNodes: [
-        {
-          id: 'iter-1',
-          type: 'iteration',
-          variant: 'container',
-          title: 'Batch Loop',
-          position: { x: 300, y: 80 },
-          width: 460,
-          height: 280,
-          inputs: [{ id: 'in' }],
-          outputs: [{ id: 'out' }],
-          data: {}
-        },
-        {
-          id: 'child-a',
-          type: 'llm',
-          parentId: 'iter-1',
-          title: 'Inner A',
-          position: { x: 340, y: 150 },
-          width: 180,
-          height: 90,
-          inputs: [{ id: 'in' }],
-          outputs: [{ id: 'out' }],
-          data: {}
-        },
-        {
-          id: 'child-b',
-          type: 'code',
-          parentId: 'iter-1',
-          title: 'Inner B',
-          position: { x: 540, y: 150 },
-          width: 180,
-          height: 90,
-          inputs: [{ id: 'in' }],
-          outputs: [{ id: 'out' }],
-          data: {}
-        },
-        {
-          id: 'free-node',
-          type: 'llm',
-          title: 'Free Node',
-          position: { x: 40, y: 150 },
-          width: 180,
-          height: 90,
-          inputs: [{ id: 'in' }],
-          outputs: [{ id: 'out' }],
-          data: {}
-        }
-      ],
-      initialEdges: [
-        {
-          id: 'e-in',
-          source: 'free-node',
-          sourcePort: 'out',
-          target: 'iter-1',
-          targetPort: 'in'
-        },
-        {
-          id: 'e-sub',
-          source: 'child-a',
-          sourcePort: 'out',
-          target: 'child-b',
-          targetPort: 'in'
-        }
-      ],
-      initialViewport: { x: 0, y: 0, zoom: 1 }
-    })
-
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
-    const world = container.querySelector('[data-slot="world"]') as HTMLElement
-    const worldChildren = Array.from(world.children).map((el) => el.getAttribute('data-slot'))
-    const containersIdx = worldChildren.indexOf('containers-layer')
-    const edgesIdx = worldChildren.indexOf('edges-layer')
-    const nodesIdx = worldChildren.indexOf('nodes-layer')
-    expect(containersIdx).toBeGreaterThanOrEqual(0)
-    expect(edgesIdx).toBeGreaterThan(containersIdx)
-    expect(nodesIdx).toBeGreaterThan(edgesIdx)
-
-    // Container renders inside containers-layer; child & free nodes render inside nodes-layer.
-    expect(
-      container.querySelector('[data-slot="containers-layer"] [data-node-id="iter-1"]')
-    ).not.toBeNull()
-    expect(
-      container.querySelector('[data-slot="nodes-layer"] [data-node-id="child-a"]')
-    ).not.toBeNull()
-    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(2)
-
-    // Collapsing container hides all descendants and their edges while keeping child-count summary pill visible.
-    act(() => {
-      controller.toggleNodeCollapse('iter-1', true)
-    })
-    expect(container.querySelector('[data-node-id="child-a"]')).toBeNull()
-    expect(container.querySelector('[data-node-id="child-b"]')).toBeNull()
-    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(1)
-    const countPill = container.querySelector('[data-slot="container-count"]')
-    expect(countPill?.hasAttribute('data-collapsed')).toBe(true)
-    expect(countPill?.textContent).toContain('2 nodes')
-
-    // Expanding container restores children and internal edge cleanly.
-    act(() => {
-      controller.toggleNodeCollapse('iter-1', false)
-    })
-    expect(container.querySelector('[data-node-id="child-a"]')).not.toBeNull()
-    expect(container.querySelectorAll('[data-slot="edge-path"]')).toHaveLength(2)
-
-    // Dragging free-node into expanded iter-1 marks drop-target="true" and reparents atomically on pointerUp.
-    const freeNodeEl = container.querySelector('[data-node-id="free-node"]') as HTMLElement
-    const viewport = container.querySelector('[data-slot="viewport"]') as HTMLElement
-    fireEvent.pointerDown(freeNodeEl, {
-      button: 0,
-      pointerId: 21,
-      clientX: 100,
-      clientY: 180
-    })
-    fireEvent.pointerMove(viewport, {
-      pointerId: 21,
-      pointerType: 'mouse',
-      buttons: 1,
-      clientX: 460,
-      clientY: 220
-    })
-    const containerEl = container.querySelector('[data-node-id="iter-1"]') as HTMLElement
-    expect(containerEl.getAttribute('data-drop-target')).toBe('true')
-    fireEvent.pointerUp(viewport, {
-      button: 0,
-      pointerId: 21,
-      clientX: 460,
-      clientY: 220
-    })
-    expect(containerEl.hasAttribute('data-drop-target')).toBe(false)
-    expect(controller.getSnapshot().nodes.find((n) => n.id === 'free-node')?.parentId).toBe(
-      'iter-1'
-    )
-
-    // Shift-dragging a child outside its parent container bounds detaches without stretching parent.
-    const widthBeforeDetach = controller.getSnapshot().nodes.find((n) => n.id === 'iter-1')?.width
-    const childBEl = container.querySelector('[data-node-id="child-b"]') as HTMLElement
-    fireEvent.pointerDown(childBEl, {
-      button: 0,
-      pointerId: 22,
-      clientX: 600,
-      clientY: 180
-    })
-    fireEvent.pointerMove(viewport, {
-      pointerId: 22,
-      pointerType: 'mouse',
-      buttons: 1,
-      shiftKey: true,
-      clientX: 1200,
-      clientY: 600
-    })
-    fireEvent.pointerUp(viewport, {
-      button: 0,
-      pointerId: 22,
-      shiftKey: true,
-      clientX: 1200,
-      clientY: 600
-    })
-    expect(controller.getSnapshot().nodes.find((n) => n.id === 'child-b')?.parentId).toBeUndefined()
-    expect(controller.getSnapshot().nodes.find((n) => n.id === 'iter-1')?.width).toBe(
-      widthBeforeDetach
-    )
+    fireEvent.pointerUp(window, { clientX: 133, clientY: 300, altKey: true })
   })
 })

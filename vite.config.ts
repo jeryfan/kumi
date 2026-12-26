@@ -124,15 +124,15 @@ export default defineConfig(({ command, mode }) => {
                 { name: 'vendor-viewers', test: /node_modules[\\/](?:marked|@zip\.js)[\\/]/ },
                 {
                   name: 'kumi-shell',
-                  test: /[\\/]src[\\/]components[\\/](?:tab-group|panel-group|workbench|content|tree-view|command-palette|filter-bar|chat-thread)[\\/]/
+                  test: /[\\/]src[\\/]components[\\/](?:tab-group|panel-group|workbench|content|tree-view|command-palette|chat-thread|element-picker)[\\/]/
                 },
                 {
                   name: 'kumi-viewers',
-                  test: /[\\/]src[\\/]components[\\/](?:viewer|pdf|docx|slides|spreadsheet|markdown|mermaid|notebook|archive|log-viewer|json-viewer|trace-viewer)[\\/]/
+                  test: /[\\/]src[\\/]components[\\/](?:viewer|pdf|docx|slides|spreadsheet|markdown|mermaid|notebook|archive|log-viewer|json-viewer|trace-viewer|image-annotator)[\\/]/
                 },
                 {
                   name: 'kumi-editors',
-                  test: /[\\/]src[\\/]components[\\/](?:canvas|code-editor|markdown-editor|data-grid|kanban|inspector)[\\/]/
+                  test: /[\\/]src[\\/]components[\\/](?:canvas|workflow|code-editor|markdown-editor|inspector)[\\/]/
                 },
                 {
                   name: 'kumi-ai',

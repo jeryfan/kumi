@@ -7,8 +7,8 @@
 @import './components/content/content.css';
 @import './components/tree-view/tree-view.css';
 @import './components/command-palette/command-palette.css';
-@import './components/filter-bar/filter-bar.css';
 @import './components/chat-thread/chat-thread.css';
+@import './components/element-picker/element-picker.css';
 @import './components/viewer/viewer.css';
 @import './components/markdown/markdown.css';
 @import './components/mermaid/mermaid.css';
@@ -21,10 +21,10 @@
 @import './components/log-viewer/log-viewer.css';
 @import './components/json-viewer/json-viewer.css';
 @import './components/trace-viewer/trace-viewer.css';
+@import './components/image-annotator/image-annotator.css';
 @import './components/canvas/canvas.css';
+@import './components/workflow/workflow.css';
 @import './components/code-editor/code-editor.css';
 @import './components/markdown-editor/markdown-editor.css';
-@import './components/data-grid/data-grid.css';
-@import './components/kanban/kanban.css';
 @import './components/inspector/inspector.css';
 @import './components/ai/ai.css';

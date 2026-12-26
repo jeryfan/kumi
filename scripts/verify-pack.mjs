@@ -67,19 +67,19 @@ const ZERO_PEER_SUBPATHS = [
   '@jeryfan/kumi/content',
   '@jeryfan/kumi/tree-view',
   '@jeryfan/kumi/command-palette',
-  '@jeryfan/kumi/filter-bar',
   '@jeryfan/kumi/chat-thread',
+  '@jeryfan/kumi/element-picker',
   '@jeryfan/kumi/viewer',
   '@jeryfan/kumi/viewer/sanitize',
   '@jeryfan/kumi/notebook',
   '@jeryfan/kumi/log-viewer',
   '@jeryfan/kumi/json-viewer',
   '@jeryfan/kumi/trace-viewer',
+  '@jeryfan/kumi/image-annotator',
   '@jeryfan/kumi/canvas',
+  '@jeryfan/kumi/workflow',
   '@jeryfan/kumi/code-editor',
   '@jeryfan/kumi/markdown-editor',
-  '@jeryfan/kumi/data-grid',
-  '@jeryfan/kumi/kanban',
   '@jeryfan/kumi/inspector',
   '@jeryfan/kumi/ai'
 ]
@@ -344,7 +344,15 @@ function verifyRscBoundaries(pkgDir, clientEntryJsFiles, nonClientEntryJsFiles) 
 function verifyNodeEsmSmoke(sandbox) {
   const code = `
     import assert from 'node:assert/strict'
-    import { KUMI_THEME_PRESETS, KUMI_THEME_PRESET_IDS, KUMI_THEME_TOKEN_KEYS, createThemeVariables, getThemePresetVariables } from '@jeryfan/kumi/themes'
+    import {
+      KUMI_THEME_PRESETS,
+      KUMI_THEME_PRESET_IDS,
+      KUMI_THEME_TOKEN_KEYS,
+      createCustomThemeOverrides,
+      createThemePreset,
+      createThemeVariables,
+      getThemePresetVariables
+    } from '@jeryfan/kumi/themes'
     import { isSafeViewerUrl, sanitizeHtml, sanitizeMarkdownHtml } from '@jeryfan/kumi/viewer/sanitize'
 
     assert.equal(KUMI_THEME_TOKEN_KEYS.accent, '--kumi-accent')
@@ -355,6 +363,12 @@ function verifyNodeEsmSmoke(sandbox) {
     assert.equal(KUMI_THEME_PRESETS.celadon.id, 'celadon')
     const celadonVars = getThemePresetVariables('celadon', 'light')
     assert.ok(typeof celadonVars['--kumi-ring'] === 'string' && celadonVars['--kumi-ring'].length > 0)
+    const customOverrides = createCustomThemeOverrides({ mode: 'light', accent: '#2563eb', radius: 'round' })
+    assert.equal(customOverrides.accent, '#2563eb')
+    assert.ok(typeof customOverrides.accentFg === 'string' && customOverrides.accentFg.length > 0)
+    const customPreset = createThemePreset({ id: 'studio-blue', name: 'Studio Blue', extends: 'celadon', accent: '#2563eb' })
+    const customVars = getThemePresetVariables(customPreset, 'dark')
+    assert.ok(typeof customVars['--kumi-accent'] === 'string' && customVars['--kumi-accent'].length > 0)
 
     assert.equal(isSafeViewerUrl('https://example.com/a.pdf'), true)
     assert.equal(isSafeViewerUrl('../docs/guide.md'), true)

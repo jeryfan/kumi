@@ -1,4 +1,4 @@
-// Typed catalog of all 27 @jeryfan/kumi components grouped by the 4 architecture domains (playground-only).
+// Typed catalog of all 27 @jeryfan/kumi component modules grouped by the 4 architecture domains (playground-only).
 
 export type ComponentDomainId = 'shell' | 'viewers' | 'editors' | 'ai'
 
@@ -9,17 +9,17 @@ export type ComponentDemoId =
   | 'content'
   | 'tree-view'
   | 'command-palette'
-  | 'filter-bar'
   | 'chat-thread'
+  | 'element-picker'
   | 'file-viewer'
   | 'log-viewer'
   | 'json-viewer'
   | 'trace-viewer'
+  | 'image-annotator'
   | 'canvas'
+  | 'workflow'
   | 'code-editor'
   | 'markdown-editor'
-  | 'data-grid'
-  | 'kanban'
   | 'inspector'
   | 'ai'
 
@@ -114,16 +114,6 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     keywords: ['cmdk', 'search', 'palette', 'shortcuts', 'scopes']
   },
   {
-    id: 'filter-bar',
-    domain: 'shell',
-    title: 'FilterBar',
-    titleZh: '多维筛选',
-    subpath: '@jeryfan/kumi/filter-bar',
-    summaryZh: '结构化芯片规则、排序、保存预设、视图切换与纯函数过滤引擎',
-    summaryEn: 'Structured facet chips, sorting, presets, view switcher, and filter helper',
-    keywords: ['filter', 'facets', 'chips', 'sort', 'presets']
-  },
-  {
     id: 'chat-thread',
     domain: 'shell',
     title: 'ChatThread',
@@ -133,8 +123,19 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     summaryEn: 'Channel & comments variants, reactions, thread replies, pins, and @/# mentions',
     keywords: ['chat', 'comments', 'im', 'thread', 'reactions']
   },
+  {
+    id: 'element-picker',
+    domain: 'shell',
+    title: 'ElementPicker',
+    titleZh: '元素点选器',
+    subpath: '@jeryfan/kumi/element-picker',
+    summaryZh: '悬浮高亮框选页面元素、↑/↓ 父子层级游走、多选编号批注与结构化 DOM 上下文提取',
+    summaryEn:
+      'Live hover/click UI element picker, ↑/↓ DOM hierarchy walk, inline notes, and structured context capture',
+    keywords: ['picker', 'inspect', 'selector', 'dom', 'visual-context', 'overlay']
+  },
 
-  // Viewers (12 components represented across 4 focused playgrounds)
+  // Viewers (13 modules represented across 5 focused playgrounds)
   {
     id: 'file-viewer',
     domain: 'viewers',
@@ -177,18 +178,42 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
       'Hierarchical waterfall timeline, critical path, minimap brush zoom, and span drawer',
     keywords: ['trace', 'waterfall', 'spans', 'telemetry', 'observability']
   },
+  {
+    id: 'image-annotator',
+    domain: 'viewers',
+    title: 'ImageAnnotator',
+    titleZh: '视觉标注器',
+    subpath: '@jeryfan/kumi/image-annotator',
+    summaryZh:
+      '归一化 [0..1] 矢量矩形/箭头/编号图钉/自由画笔、评论弹层、缩放撤销与结构化 JSON 导出',
+    summaryEn:
+      'Normalized [0..1] rect, arrow, numbered pin comments, freehand draw, undo/redo, zoom, and JSON export',
+    keywords: ['image', 'annotate', 'markup', 'pin', 'review', 'screenshot', 'feedback']
+  },
 
-  // Editors (6)
+  // Editors (5)
   {
     id: 'canvas',
     domain: 'editors',
-    title: 'WorkflowCanvas',
-    titleZh: '编排画布',
+    title: 'Canvas',
+    titleZh: '自由画布',
     subpath: '@jeryfan/kumi/canvas',
-    summaryZh: '无限画布、子图容器、拖线加节点、小地图、变量芯片编辑器与悬浮可调宽运行抽屉',
+    summaryZh:
+      '无限自由空间画布、便签/笔记/图片/链接/Frame 画板、8 向拉伸、磁吸参考线、框选连线与发送到 AI',
     summaryEn:
-      'Infinite workflow canvas, subgraph containers, edge-drop add, minimap, variable chips, and floating resizable drawer',
-    keywords: ['workflow', 'graph', 'nodes', 'dag', 'flow']
+      'Infinite freeform spatial canvas with stickies, notes, images, links, frames, 8-way resize, snap guides, and Send to AI',
+    keywords: ['canvas', 'whiteboard', 'board', 'sticky', 'frame', 'spatial', 'moodboard']
+  },
+  {
+    id: 'workflow',
+    domain: 'editors',
+    title: 'Workflow',
+    titleZh: '工作流编排',
+    subpath: '@jeryfan/kumi/workflow',
+    summaryZh: '独立节点编排画布、子图容器、拖线加节点、小地图、变量芯片编辑器与悬浮可调宽运行抽屉',
+    summaryEn:
+      'Independent workflow node orchestration, subgraph containers, edge-drop add, variable chips, and floating resizable drawer',
+    keywords: ['workflow', 'graph', 'nodes', 'dag', 'flow', 'orchestration']
   },
   {
     id: 'code-editor',
@@ -209,27 +234,6 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     summaryZh: 'Write / Split / Preview 三模式、/ 块命令菜单、实时目录大纲与预览注入',
     summaryEn: 'Write/Split/Preview modes, / slash commands, live outline, and custom preview',
     keywords: ['markdown', 'docs', 'writing', 'outline']
-  },
-  {
-    id: 'data-grid',
-    domain: 'editors',
-    title: 'DataGrid',
-    titleZh: '数据网格',
-    subpath: '@jeryfan/kumi/data-grid',
-    summaryZh: '大表虚拟滚动、无跳动悬浮多选栏、多列排序、快速筛选、列宽拖拽、固定列与行内编辑',
-    summaryEn:
-      'Virtualized rows, zero-jump floating selection bar, multi-sort, filtering, column pin/resize, inline edit',
-    keywords: ['table', 'grid', 'spreadsheet', 'virtualized']
-  },
-  {
-    id: 'kanban',
-    domain: 'editors',
-    title: 'KanbanBoard',
-    titleZh: '任务看板',
-    subpath: '@jeryfan/kumi/kanban',
-    summaryZh: '多列拖拽看板（columns）与窄侧栏手风琴（accordion）双形态、WIP 警示与筛选',
-    summaryEn: 'Drag-and-drop columns and narrow-sidebar accordion layouts with WIP limits',
-    keywords: ['board', 'tasks', 'accordion', 'columns', 'wip']
   },
   {
     id: 'inspector',

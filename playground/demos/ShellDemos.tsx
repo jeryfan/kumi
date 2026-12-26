@@ -8,15 +8,6 @@ import {
   type CommandPaletteScope
 } from '@jeryfan/kumi/command-palette'
 import { Content, type ContentShadow } from '@jeryfan/kumi/content'
-import {
-  applyFilterBarRules,
-  FilterBar,
-  type FilterFacet,
-  type FilterPreset,
-  type FilterRule,
-  type FilterSortOption,
-  type FilterSortValue
-} from '@jeryfan/kumi/filter-bar'
 import { LogViewer, type LogEntry } from '@jeryfan/kumi/log-viewer'
 import { createPanelController, PanelGroup } from '@jeryfan/kumi/panel-group'
 import {
@@ -1918,140 +1909,7 @@ export function CommandPaletteDemo(): ReactNode {
 }
 
 /* ============================================================================
- * 7. FilterBar
- * ========================================================================== */
-
-interface PackageEntry {
-  readonly id: string
-  readonly name: string
-  readonly domain: 'shell' | 'viewers' | 'editors' | 'ai'
-  readonly zeroPeer: boolean
-  readonly tests: number
-}
-
-const SAMPLE_PACKAGES: readonly PackageEntry[] = [
-  { id: '1', name: 'TabGroup', domain: 'shell', zeroPeer: true, tests: 54 },
-  { id: '2', name: 'PanelGroup', domain: 'shell', zeroPeer: true, tests: 62 },
-  { id: '3', name: 'FileViewer', domain: 'viewers', zeroPeer: true, tests: 48 },
-  { id: '4', name: 'PdfViewer', domain: 'viewers', zeroPeer: false, tests: 31 },
-  { id: '5', name: 'WorkflowCanvas', domain: 'editors', zeroPeer: true, tests: 74 },
-  { id: '6', name: 'DataGrid', domain: 'editors', zeroPeer: true, tests: 45 },
-  { id: '7', name: 'KanbanBoard', domain: 'editors', zeroPeer: true, tests: 39 },
-  { id: '8', name: 'AgentThread', domain: 'ai', zeroPeer: true, tests: 52 }
-]
-
-const FILTER_FACETS: readonly FilterFacet[] = [
-  {
-    id: 'domain',
-    label: 'Domain',
-    kind: 'multi-select',
-    options: [
-      { value: 'shell', label: 'Shell' },
-      { value: 'viewers', label: 'Viewers' },
-      { value: 'editors', label: 'Editors' },
-      { value: 'ai', label: 'AI' }
-    ]
-  },
-  {
-    id: 'zeroPeer',
-    label: 'Zero Optional Peer',
-    kind: 'boolean',
-    trueLabel: 'Zero Peer',
-    falseLabel: 'Has Peer'
-  }
-]
-
-const FILTER_SORT_OPTIONS: readonly FilterSortOption[] = [
-  { id: 'name', label: 'Name', defaultDirection: 'asc' },
-  { id: 'tests', label: 'Test Count', defaultDirection: 'desc' }
-]
-
-const FILTER_PRESETS: readonly FilterPreset[] = [
-  {
-    id: 'zero-peer-editors',
-    label: 'Zero-Peer Editors',
-    rules: [
-      { id: 'r1', facetId: 'domain', operator: 'includes', values: ['editors'] },
-      { id: 'r2', facetId: 'zeroPeer', operator: 'is', values: ['true'] }
-    ]
-  }
-]
-
-export function FilterBarDemo(): ReactNode {
-  const [rules, setRules] = useState<readonly FilterRule[]>([])
-  const [searchQuery, setSearchQuery] = useState('')
-  const [sort, setSort] = useState<FilterSortValue | null>({ field: 'tests', direction: 'desc' })
-  const [view, setView] = useState('grid')
-
-  const filtered = useMemo(
-    () =>
-      applyFilterBarRules(
-        SAMPLE_PACKAGES,
-        { rules, searchQuery, sort },
-        {
-          fields: {
-            domain: (item) => item.domain,
-            zeroPeer: (item) => item.zeroPeer
-          },
-          getSearchText: (item) => [item.name, item.domain],
-          getSortValue: (item, field) => (field === 'tests' ? item.tests : item.name)
-        }
-      ),
-    [rules, searchQuery, sort]
-  )
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <FilterBar
-        facets={FILTER_FACETS}
-        rules={rules}
-        onRulesChange={setRules}
-        searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
-        sortOptions={FILTER_SORT_OPTIONS}
-        sort={sort}
-        onSortChange={setSort}
-        presets={FILTER_PRESETS}
-        views={[
-          { id: 'grid', label: 'Grid', icon: <LayoutGrid size={13} /> },
-          { id: 'list', label: 'List', icon: <List size={13} /> }
-        ]}
-        activeView={view}
-        onActiveViewChange={setView}
-        resultCount={filtered.length}
-        totalCount={SAMPLE_PACKAGES.length}
-      />
-
-      <div
-        className={
-          view === 'grid'
-            ? 'grid grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-4'
-            : 'flex flex-col gap-2 overflow-y-auto'
-        }
-      >
-        {filtered.map((pkg) => (
-          <div
-            key={pkg.id}
-            className="flex items-center justify-between rounded-kumi-md border border-kumi-border bg-kumi-surface px-3 py-2.5 text-xs"
-          >
-            <div>
-              <div className="font-semibold text-kumi-fg">{pkg.name}</div>
-              <div className="mt-0.5 text-[11px] text-kumi-fg-muted">
-                {pkg.domain} · {pkg.zeroPeer ? 'zero-peer' : 'optional peer'}
-              </div>
-            </div>
-            <span className="rounded-full bg-kumi-surface-subtle px-2 py-0.5 font-mono text-[11px] text-kumi-fg">
-              {pkg.tests} tests
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/* ============================================================================
- * 8. ChatThread
+ * 7. ChatThread
  * ========================================================================== */
 
 const INITIAL_CHAT: readonly ChatMessageItem[] = [
@@ -2077,7 +1935,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm3',
     author: { id: 'u3', name: 'Maya', initials: 'MY', badge: 'Design', avatarColor: '#0f766e' },
-    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 27 components.',
+    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 27 modules.',
     createdAt: '2026-12-24T09:13:00Z',
     timestampLabel: '09:13',
     replyCount: 3,
@@ -2115,7 +1973,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm5',
     author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer', avatarColor: '#4f46e5' },
-    body: 'Added bottom selection-bar clearance to `DataGrid` so rows at the bottom of virtualized tables stay fully visible while bulk actions are open.',
+    body: 'Shipped `ElementPicker` and `ImageAnnotator` alongside custom theme color pickers with zero optional peers.',
     createdAt: '2026-12-24T09:22:00Z',
     timestampLabel: '09:22',
     reactions: [{ emoji: '👍', count: 3, reactedByMe: true }]
