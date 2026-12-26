@@ -4,7 +4,8 @@ import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
+import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+import { XmlParseError } from '../viewer/xml.js'
 import {
   columnIndexToLabel,
   createSheetLookup,
@@ -868,8 +869,8 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
           // Why: Test double satisfying Worker surface for stabilization check.
           return worker as unknown as Worker
         }}
-        initialSheet={0}
-        onSheetChange={() => {}}
+        defaultActiveSheet={0}
+        onActiveSheetChange={() => {}}
       />
     )
     await waitFor(() => {
@@ -881,7 +882,7 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     const canvas = csvView.container.querySelector('.kumi-spreadsheet-canvas') as HTMLElement
     expect(canvas.style.getPropertyValue('--kumi-spreadsheet-zoom')).toBe('3.5')
 
-    // Rerendering with new inline workerSrc factory & onSheetChange does NOT re-spawn Worker.
+    // Rerendering with new inline workerSrc factory & onActiveSheetChange does NOT re-spawn Worker.
     csvView.rerender(
       <SpreadsheetViewer
         source={csvSource}
@@ -893,8 +894,8 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
           // Why: New inline factory reference simulating parent re-render.
           return worker as unknown as Worker
         }}
-        initialSheet={0}
-        onSheetChange={() => {}}
+        defaultActiveSheet={0}
+        onActiveSheetChange={() => {}}
       />
     )
     expect(workers).toHaveLength(1)
@@ -1148,7 +1149,7 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(resolvedEl).toBe(cellB2)
   })
 
-  it('supports controlled activeSheet with symmetric onActiveSheetChange and uncontrolled initialSheet', async () => {
+  it('supports controlled activeSheet with symmetric onActiveSheetChange and uncontrolled defaultActiveSheet', async () => {
     const xlsx = await createSampleXlsx()
     const onActiveSheetChange = vi.fn()
 
@@ -1201,13 +1202,13 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(onActiveSheetChange).toHaveBeenCalledTimes(1)
     controlled.unmount()
 
-    // 2. Uncontrolled mode with initialSheet={1} starts on Details and notifies onActiveSheetChange on click.
+    // 2. Uncontrolled mode with defaultActiveSheet={1} starts on Details and notifies onActiveSheetChange on click.
     const uncontrolledSpy = vi.fn()
     render(
       <SpreadsheetViewer
         source={{ kind: 'bytes', bytes: xlsx }}
         name="uncontrolled.xlsx"
-        initialSheet={1}
+        defaultActiveSheet={1}
         onActiveSheetChange={uncontrolledSpy}
       />
     )

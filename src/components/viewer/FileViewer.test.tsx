@@ -449,8 +449,14 @@ describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', 
     expect(interactiveSrcDoc).not.toMatch(/<!--\s*<script/i)
   })
 
-  it('isolates SVG images inside <img> with managed ObjectURL and never revokes caller URLs', () => {
-    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-svg-1')
+  it('isolates SVG images inside <img> with sanitized managed ObjectURL and never revokes caller URLs', async () => {
+    const createdBlobs: Blob[] = []
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      if (obj instanceof Blob) {
+        createdBlobs.push(obj)
+      }
+      return 'blob:kumi-svg-1'
+    })
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
 
     const svgBlobResource: ViewerResource = {
@@ -459,7 +465,9 @@ describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', 
       source: {
         kind: 'blob',
         blob: new Blob(
-          ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
+          [
+            '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>'
+          ],
           {
             type: 'image/svg+xml'
           }
@@ -473,11 +481,20 @@ describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', 
       </StrictMode>
     )
 
-    const img = container.querySelector('img[alt="vector.svg"]')
-    expect(img).not.toBeNull()
-    expect(img?.getAttribute('src')).toBe('blob:kumi-svg-1')
+    await waitFor(() => {
+      const img = container.querySelector('img[alt="vector.svg"]')
+      expect(img).not.toBeNull()
+      expect(img?.getAttribute('src')).toBe('blob:kumi-svg-1')
+    })
     expect(container.querySelector('[data-slot="image-viewer"] svg')).toBeNull()
     expect(createSpy).toHaveBeenCalled()
+
+    const lastBlob = createdBlobs[createdBlobs.length - 1]
+    expect(lastBlob?.type).toBe('image/svg+xml')
+    const blobText = lastBlob ? new TextDecoder().decode(await lastBlob.arrayBuffer()) : ''
+    expect(blobText.toLowerCase()).not.toContain('<script')
+    expect(blobText).not.toContain('alert(1)')
+    expect(blobText).toContain('<circle')
 
     unmount()
     expect(revokeSpy).toHaveBeenCalledWith('blob:kumi-svg-1')
@@ -497,6 +514,120 @@ describe('Built-in viewers (HtmlViewer, ImageViewer, TextViewer, MediaViewer)', 
     rendered.unmount()
     expect(createSpy).not.toHaveBeenCalled()
     expect(revokeSpy).not.toHaveBeenCalled()
+  })
+
+  it('enforces safe image MIME allowlist and sanitizes SVG text/bytes sources before URL.createObjectURL', async () => {
+    const createdBlobs: Blob[] = []
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      if (obj instanceof Blob) {
+        createdBlobs.push(obj)
+      }
+      return `blob:kumi-safe-${createdBlobs.length}`
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    // 1. Untrusted text/html MIME on a .png bytes/blob resource normalizes to image/png (never text/html).
+    const htmlMimePng = render(
+      <FileViewer
+        resource={{
+          name: 'spoofed.png',
+          mimeType: 'text/html',
+          source: {
+            kind: 'blob',
+            blob: new Blob(['<html><script>alert(1)</script></html>'], { type: 'text/html' })
+          }
+        }}
+      />
+    )
+    expect(createdBlobs.length).toBeGreaterThan(0)
+    expect(createdBlobs[createdBlobs.length - 1]?.type).toBe('image/png')
+    htmlMimePng.unmount()
+
+    // 2. Untrusted image/* MIME with unknown extension is rejected cleanly without calling createObjectURL.
+    createSpy.mockClear()
+    createdBlobs.length = 0
+    const rejectedMime = render(
+      <FileViewer
+        resource={{
+          name: 'payload.unknown',
+          mimeType: 'image/evil+xml',
+          source: { kind: 'text', text: '<script>alert(1)</script>' }
+        }}
+      />
+    )
+    expect(createSpy).not.toHaveBeenCalled()
+    expect(rejectedMime.container.querySelector('img')).toBeNull()
+    expect(await screen.findByText(/Unsupported or untrusted image MIME type/)).toBeTruthy()
+    rejectedMime.unmount()
+
+    // 3. SVG text and bytes sources strip <script>, <foreignObject>, onload, and javascript:/data:text/html hrefs.
+    createSpy.mockClear()
+    createdBlobs.length = 0
+    const maliciousSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)"><script>alert(2)</script><foreignObject width="50" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(3)"/></div></foreignObject><a href="javascript:alert(4)" xlink:href="data:text/html,&lt;script&gt;alert(5)&lt;/script&gt;"><rect width="10" height="10" onclick="alert(6)"/></a></svg>'
+
+    const svgTextView = render(
+      <FileViewer
+        resource={{
+          name: 'attack-text.svg',
+          mimeType: 'image/svg+xml',
+          source: { kind: 'text', text: maliciousSvg }
+        }}
+      />
+    )
+    expect(svgTextView.container.querySelector('img[alt="attack-text.svg"]')).not.toBeNull()
+    const sanitizedTextBlob = createdBlobs[createdBlobs.length - 1]
+    expect(sanitizedTextBlob?.type).toBe('image/svg+xml')
+    const sanitizedText = sanitizedTextBlob
+      ? new TextDecoder().decode(await sanitizedTextBlob.arrayBuffer())
+      : ''
+    expect(sanitizedText.toLowerCase()).not.toContain('<script')
+    expect(sanitizedText.toLowerCase()).not.toContain('<foreignobject')
+    expect(sanitizedText.toLowerCase()).not.toContain('onload')
+    expect(sanitizedText.toLowerCase()).not.toContain('onclick')
+    expect(sanitizedText.toLowerCase()).not.toContain('javascript:')
+    expect(sanitizedText.toLowerCase()).not.toContain('data:text/html')
+    expect(sanitizedText).toContain('<rect')
+    svgTextView.unmount()
+
+    createSpy.mockClear()
+    createdBlobs.length = 0
+    const svgBytesView = render(
+      <FileViewer
+        resource={{
+          name: 'attack-bytes.svg',
+          mimeType: 'image/svg+xml',
+          source: { kind: 'bytes', bytes: new TextEncoder().encode(maliciousSvg) }
+        }}
+      />
+    )
+    expect(svgBytesView.container.querySelector('img[alt="attack-bytes.svg"]')).not.toBeNull()
+    const sanitizedBytesBlob = createdBlobs[createdBlobs.length - 1]
+    const sanitizedBytesText = sanitizedBytesBlob
+      ? new TextDecoder().decode(await sanitizedBytesBlob.arrayBuffer())
+      : ''
+    expect(sanitizedBytesText.toLowerCase()).not.toContain('<script')
+    expect(sanitizedBytesText.toLowerCase()).not.toContain('onload')
+    expect(sanitizedBytesText.toLowerCase()).not.toContain('javascript:')
+    svgBytesView.unmount()
+
+    // 4. Malformed / DOCTYPE XXE SVG is rejected without ever calling URL.createObjectURL.
+    createSpy.mockClear()
+    const xxeSvg = render(
+      <FileViewer
+        resource={{
+          name: 'xxe.svg',
+          mimeType: 'image/svg+xml',
+          source: {
+            kind: 'text',
+            text: '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
+          }
+        }}
+      />
+    )
+    expect(createSpy).not.toHaveBeenCalled()
+    expect(xxeSvg.container.querySelector('img')).toBeNull()
+    xxeSvg.unmount()
   })
 
   it('supports TextViewer find bar matching, next/previous navigation, and truncation notice', () => {
@@ -1032,7 +1163,7 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
     expect(screen.getByTestId('custom-zoom').textContent).toBe('125%')
   })
 
-  it('allows zooming in and out smoothly after clicking Fit page on ZoomableStage', () => {
+  it('allows zooming in and out smoothly after clicking Fit page on ZoomableStage', async () => {
     const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-svg-fit')
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
 
@@ -1055,6 +1186,10 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
         />
       )
 
+      await waitFor(() => {
+        expect(container.querySelector('[data-slot="zoom-viewport"]')).not.toBeNull()
+        expect(container.querySelector('[data-slot="zoom-canvas"]')).not.toBeNull()
+      })
       const viewport = container.querySelector('[data-slot="zoom-viewport"]')
       const content = container.querySelector('[data-slot="zoom-canvas"]')
       expect(viewport).not.toBeNull()

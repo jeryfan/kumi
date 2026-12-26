@@ -75,7 +75,7 @@ export interface PdfViewerOptions {
   /** Controlled 1-based active page number. Pair with `onPageChange` for controlled navigation. */
   readonly page?: number
   /** Initial 1-based page number to display when the document loads in uncontrolled mode (defaults to 1). */
-  readonly initialPage?: number
+  readonly defaultPage?: number
   /** Callback fired whenever the active page or total page count changes. */
   readonly onPageChange?: (page: number, totalPages: number) => void
   /** Whether to expose the hover-reveal page thumbnail rail when pages are loaded (defaults to true). */
@@ -174,7 +174,7 @@ export function PdfViewer({
   cMapUrl,
   standardFontDataUrl,
   page,
-  initialPage,
+  defaultPage,
   onPageChange,
   showThumbnails = true,
   overscan,
@@ -228,7 +228,7 @@ export function PdfViewer({
       cMapUrl,
       standardFontDataUrl,
       page,
-      initialPage,
+      defaultPage,
       onPageChange,
       showThumbnails,
       overscan,
@@ -236,7 +236,7 @@ export function PdfViewer({
     }),
     [
       cMapUrl,
-      initialPage,
+      defaultPage,
       onPageChange,
       overscan,
       page,
@@ -293,7 +293,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const overscan = Math.max(0, options?.overscan ?? DEFAULT_OVERSCAN)
   const controlledPage = options?.page
   const isControlledPage = controlledPage !== undefined
-  const initialPageOption = options?.initialPage ?? 1
+  const defaultPageOption = options?.defaultPage ?? 1
   const onPageChange = options?.onPageChange
   const workerSrcKey = getWorkerSrcKey(options?.workerSrc)
   const pdfLabels = useMemo<PdfViewerLabels>(
@@ -332,7 +332,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   isControlledPageRef.current = isControlledPage
   const zoomRef = useRef<number>(zoom)
   const onPageChangeRef = useRef(onPageChange)
-  const initialPageRef = useRef(initialPageOption)
+  const defaultPageRef = useRef(defaultPageOption)
   const workerSrcRef = useRef(options?.workerSrc)
   const pendingInitialScrollPageRef = useRef<number | null>(null)
   const prevSyncedControlledPageRef = useRef<{
@@ -359,8 +359,8 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   }, [onPageChange])
 
   useEffect(() => {
-    initialPageRef.current = initialPageOption
-  }, [initialPageOption])
+    defaultPageRef.current = defaultPageOption
+  }, [defaultPageOption])
 
   useEffect(() => {
     workerSrcRef.current = options?.workerSrc
@@ -494,7 +494,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       }
 
       const desiredStart =
-        controlledPageRef.current !== undefined ? controlledPageRef.current : initialPageRef.current
+        controlledPageRef.current !== undefined ? controlledPageRef.current : defaultPageRef.current
       const startPage = numPages > 0 ? clamp(Math.trunc(desiredStart), 1, numPages) : 1
       currentPageRef.current = startPage
       pendingInitialScrollPageRef.current = startPage > 1 ? startPage : null
@@ -716,7 +716,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     goToPageRef.current = goToPage
   }, [goToPage])
 
-  // Scroll to initialPage / initial controlled page > 1 once the document finishes loading and the scroll viewport mounts.
+  // Scroll to defaultPage / initial controlled page > 1 once the document finishes loading and the scroll viewport mounts.
   useEffect(() => {
     if (status !== 'ready' || !pdfDocument) return
     const targetPage = pendingInitialScrollPageRef.current

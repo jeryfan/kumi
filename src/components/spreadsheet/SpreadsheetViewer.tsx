@@ -92,11 +92,9 @@ export interface SpreadsheetViewerOptions {
   /** Controlled 0-based active sheet index. When provided, sheet selection is controlled by the host. */
   readonly activeSheet?: number
   /** Initial 0-based active sheet index when uncontrolled (defaults to 0). */
-  readonly initialSheet?: number
-  /** Fired whenever the user selects a sheet (symmetric with `activeSheet` / `initialSheet`). */
+  readonly defaultActiveSheet?: number
+  /** Fired whenever the user selects a sheet (symmetric with `activeSheet` / `defaultActiveSheet`). */
   readonly onActiveSheetChange?: (index: number, name: string) => void
-  /** Legacy alias for `onActiveSheetChange`; fired whenever the active sheet changes. */
-  readonly onSheetChange?: (index: number, name: string) => void
   /** Optional label overrides for spreadsheet-specific UI and ARIA strings. */
   readonly labels?: Partial<SpreadsheetViewerLabels>
 }
@@ -187,9 +185,8 @@ export function SpreadsheetViewer({
   overscanRows,
   overscanCols,
   activeSheet,
-  initialSheet = 0,
+  defaultActiveSheet = 0,
   onActiveSheetChange,
-  onSheetChange,
   labels,
   ...viewerProps
 }: SpreadsheetViewerProps): ReactNode {
@@ -231,20 +228,18 @@ export function SpreadsheetViewer({
       overscanRows,
       overscanCols,
       activeSheet,
-      initialSheet,
+      defaultActiveSheet,
       onActiveSheetChange,
-      onSheetChange,
       labels: spreadsheetLabels
     }),
     [
       activeSheet,
+      defaultActiveSheet,
       format,
-      initialSheet,
       maxCompressionRatio,
       maxEntryCount,
       maxUncompressedBytes,
       onActiveSheetChange,
-      onSheetChange,
       overscanCols,
       overscanRows,
       rowHeight,
@@ -314,9 +309,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const safeOverscanCols = Math.max(1, options?.overscanCols ?? DEFAULT_OVERSCAN_COLS)
   const controlledSheet = options?.activeSheet
   const isControlledSheet = controlledSheet !== undefined
-  const initialSheet = options?.initialSheet ?? 0
+  const defaultActiveSheet = options?.defaultActiveSheet ?? 0
   const onActiveSheetChange = options?.onActiveSheetChange
-  const onSheetChange = options?.onSheetChange
 
   const zoom = clamp(contextZoom, MIN_SPREADSHEET_ZOOM, MAX_SPREADSHEET_ZOOM)
   const scaledRowHeight = Math.max(18, Math.round(safeRowHeight * zoom))
@@ -325,7 +319,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const [loadState, setLoadState] = useState<SpreadsheetLoadState | null>(null)
   const [uncontrolledSheetIndex, setUncontrolledSheetIndex] = useState(() =>
-    Math.max(0, initialSheet)
+    Math.max(0, defaultActiveSheet)
   )
   const [selection, setSelection] = useState<CellSelection>({
     anchor: { row: 0, col: 0 },
@@ -354,8 +348,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   const zoomRef = useRef(zoom)
   const workerSrcRef = useRef(workerSrc)
   const onActiveSheetChangeRef = useRef(onActiveSheetChange)
-  const onSheetChangeRef = useRef(onSheetChange)
-  const initialSheetRef = useRef(initialSheet)
+  const defaultActiveSheetRef = useRef(defaultActiveSheet)
   const prevRenderedSheetRef = useRef<{
     readonly source: ViewerRenderContext['resolvedSource']
     readonly index: number
@@ -374,12 +367,8 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
   }, [onActiveSheetChange])
 
   useEffect(() => {
-    onSheetChangeRef.current = onSheetChange
-  }, [onSheetChange])
-
-  useEffect(() => {
-    initialSheetRef.current = initialSheet
-  }, [initialSheet])
+    defaultActiveSheetRef.current = defaultActiveSheet
+  }, [defaultActiveSheet])
 
   useIsomorphicLayoutEffect(() => {
     dirRef.current = resolveEffectiveDirection(viewportRef.current, dir)
@@ -464,7 +453,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         setLoadState({ source: resolvedSource, workbook })
         const clampedSheet =
           workbook.sheets.length > 0
-            ? clamp(initialSheetRef.current, 0, workbook.sheets.length - 1)
+            ? clamp(defaultActiveSheetRef.current, 0, workbook.sheets.length - 1)
             : 0
         setUncontrolledSheetIndex(clampedSheet)
         setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } })
@@ -859,7 +848,6 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       }
       if (clamped !== safeSheetIndex) {
         onActiveSheetChangeRef.current?.(clamped, targetSheet.name)
-        onSheetChangeRef.current?.(clamped, targetSheet.name)
       }
     },
     [isControlledSheet, safeSheetIndex, workbook]

@@ -5,14 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { notebookViewerPlugin } from '../notebook/index.js'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+import { JsonViewer, jsonViewerPlugin } from './index.js'
 import {
   formatJsonPathSegment,
-  JsonViewer,
-  jsonViewerPlugin,
   parseJsonTextSafe,
   searchJsonValue,
   serializeJsonSafely
-} from './index.js'
+} from './jsonUtils.js'
 
 afterEach(() => {
   cleanup()

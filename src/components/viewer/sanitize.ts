@@ -451,6 +451,8 @@ function updateForeignStack(
   }
 }
 
+const STANDARD_HTML_DOCTYPE_RE = /^<!doctype\s+html\s*>$/i
+
 /**
  * Rewrites `<a href>` / `<area href>` and strips `<base>` / `<meta http-equiv="refresh">` for static
  * `sandbox=""` HTML preview so in-page `#` anchors keep working while silent external navigation is blocked.
@@ -476,11 +478,10 @@ export function rewriteStaticHtmlLinks(html: string): string {
       out.push(html.slice(pos, lt))
     }
 
-    // Preserve HTML comments verbatim without rewriting inside them.
+    // Preserve closed HTML comments verbatim; drop unterminated EOF comments to avoid swallowing injected content.
     if (html.startsWith('<!--', lt)) {
       const end = findCommentEnd(html, lt + 4)
       if (end === -1) {
-        out.push(html.slice(lt))
         break
       }
       out.push(html.slice(lt, end))
@@ -488,23 +489,46 @@ export function rewriteStaticHtmlLinks(html: string): string {
       continue
     }
 
-    // Preserve DOCTYPE / declarations / processing instructions verbatim.
+    // Preserve only standard `<!DOCTYPE html>` verbatim; strip malformed bogus `<!` / `<?` sequences and foreign CDATA.
     if (html[lt + 1] === '!' || html[lt + 1] === '?') {
+      if (isForeignNamespace(foreignStack) && html.startsWith('<![CDATA[', lt)) {
+        const cdataEnd = html.indexOf(']]>', lt + 9)
+        if (cdataEnd === -1) {
+          break
+        }
+        pos = cdataEnd + 3
+        continue
+      }
       const gt = html.indexOf('>', lt + 2)
       if (gt === -1) {
-        out.push(html.slice(lt))
         break
       }
-      out.push(html.slice(lt, gt + 1))
+      const declaration = html.slice(lt, gt + 1)
+      if (STANDARD_HTML_DOCTYPE_RE.test(declaration)) {
+        out.push(declaration)
+      }
+      pos = gt + 1
+      continue
+    }
+
+    // HTML5 §13.2.5.7: `</` followed by a non-ASCII-alpha enters bogus comment state until the next `>` or EOF.
+    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
+      const gt = html.indexOf('>', lt + 2)
+      if (gt === -1) {
+        break
+      }
       pos = gt + 1
       continue
     }
 
     const parsed = scanTagToken(html, lt)
-    if (!parsed) {
+    if (parsed.kind === 'not-tag') {
       out.push('<')
       pos = lt + 1
       continue
+    }
+    if (parsed.kind === 'eof-in-tag') {
+      break
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
@@ -521,18 +545,13 @@ export function rewriteStaticHtmlLinks(html: string): string {
     // and never switches to raw-text/RCDATA scanning.
     // Note: <noscript> is NOT treated as rawtext here because scripts are disabled in static sandbox="" mode.
     if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeStart = findRawCloseTagStart(html, endIndex, tagName)
-      if (closeStart === -1) {
-        out.push(html.slice(lt))
-        break
-      }
-      const closeEnd = html.indexOf('>', closeStart)
+      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
       if (closeEnd === -1) {
         out.push(html.slice(lt))
         break
       }
-      out.push(html.slice(lt, closeEnd + 1))
-      pos = closeEnd + 1
+      out.push(html.slice(lt, closeEnd))
+      pos = closeEnd
       continue
     }
 
@@ -592,7 +611,6 @@ export function stripUnsafeDocumentTags(
     if (html.startsWith('<!--', lt)) {
       const end = findCommentEnd(html, lt + 4)
       if (end === -1) {
-        out.push(html.slice(lt))
         break
       }
       out.push(html.slice(lt, end))
@@ -601,21 +619,43 @@ export function stripUnsafeDocumentTags(
     }
 
     if (html[lt + 1] === '!' || html[lt + 1] === '?') {
+      if (isForeignNamespace(foreignStack) && html.startsWith('<![CDATA[', lt)) {
+        const cdataEnd = html.indexOf(']]>', lt + 9)
+        if (cdataEnd === -1) {
+          break
+        }
+        pos = cdataEnd + 3
+        continue
+      }
       const gt = html.indexOf('>', lt + 2)
       if (gt === -1) {
-        out.push(html.slice(lt))
         break
       }
-      out.push(html.slice(lt, gt + 1))
+      const declaration = html.slice(lt, gt + 1)
+      if (STANDARD_HTML_DOCTYPE_RE.test(declaration)) {
+        out.push(declaration)
+      }
+      pos = gt + 1
+      continue
+    }
+
+    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
+      const gt = html.indexOf('>', lt + 2)
+      if (gt === -1) {
+        break
+      }
       pos = gt + 1
       continue
     }
 
     const parsed = scanTagToken(html, lt)
-    if (!parsed) {
+    if (parsed.kind === 'not-tag') {
       out.push('<')
       pos = lt + 1
       continue
+    }
+    if (parsed.kind === 'eof-in-tag') {
+      break
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
@@ -627,18 +667,13 @@ export function stripUnsafeDocumentTags(
     }
 
     if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeStart = findRawCloseTagStart(html, endIndex, tagName)
-      if (closeStart === -1) {
-        out.push(html.slice(lt))
-        break
-      }
-      const closeEnd = html.indexOf('>', closeStart)
+      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
       if (closeEnd === -1) {
         out.push(html.slice(lt))
         break
       }
-      out.push(html.slice(lt, closeEnd + 1))
-      pos = closeEnd + 1
+      out.push(html.slice(lt, closeEnd))
+      pos = closeEnd
       continue
     }
 
@@ -704,7 +739,7 @@ export function injectIntoDocumentHead(
     }
 
     const parsed = scanTagToken(html, lt)
-    if (!parsed) {
+    if (parsed.kind !== 'tag') {
       break
     }
 
@@ -761,6 +796,19 @@ export function injectBeforeDocumentBodyClose(
     }
 
     if (html[lt + 1] === '!' || html[lt + 1] === '?') {
+      if (isForeignNamespace(contextStack) && html.startsWith('<![CDATA[', lt)) {
+        const cdataEnd = html.indexOf(']]>', lt + 9)
+        if (cdataEnd === -1) break
+        pos = cdataEnd + 3
+        continue
+      }
+      const gt = html.indexOf('>', lt + 2)
+      if (gt === -1) break
+      pos = gt + 1
+      continue
+    }
+
+    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
       const gt = html.indexOf('>', lt + 2)
       if (gt === -1) break
       pos = gt + 1
@@ -768,9 +816,12 @@ export function injectBeforeDocumentBodyClose(
     }
 
     const parsed = scanTagToken(html, lt)
-    if (!parsed) {
+    if (parsed.kind === 'not-tag') {
       pos = lt + 1
       continue
+    }
+    if (parsed.kind === 'eof-in-tag') {
+      break
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
@@ -781,11 +832,9 @@ export function injectBeforeDocumentBodyClose(
     }
 
     if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeStart = findRawCloseTagStart(html, endIndex, tagName)
-      if (closeStart === -1) break
-      const closeEnd = html.indexOf('>', closeStart)
+      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
       if (closeEnd === -1) break
-      pos = closeEnd + 1
+      pos = closeEnd
       continue
     }
 
@@ -838,8 +887,30 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
       continue
     }
 
-    // Drop declarations, CDATA, and processing instructions (<!...>, <?...>).
+    // Drop declarations, foreign CDATA, bogus comments, and processing instructions (<!...>, <?...>).
     if (html[lt + 1] === '!' || html[lt + 1] === '?') {
+      if (
+        dropStack.length > 0 &&
+        isForeignNamespace(dropStack) &&
+        html.startsWith('<![CDATA[', lt)
+      ) {
+        const cdataEnd = html.indexOf(']]>', lt + 9)
+        if (cdataEnd === -1) {
+          break
+        }
+        pos = cdataEnd + 3
+        continue
+      }
+      const gt = html.indexOf('>', lt + 2)
+      if (gt === -1) {
+        break
+      }
+      pos = gt + 1
+      continue
+    }
+
+    // HTML5 §13.2.5.7: `</` followed by a non-ASCII-alpha is a bogus comment closing at the next `>` or EOF.
+    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
       const gt = html.indexOf('>', lt + 2)
       if (gt === -1) {
         break
@@ -849,12 +920,15 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
     }
 
     const parsed = scanTagToken(html, lt)
-    if (!parsed) {
+    if (parsed.kind === 'not-tag') {
       if (dropStack.length === 0) {
         out.push('&lt;')
       }
       pos = lt + 1
       continue
+    }
+    if (parsed.kind === 'eof-in-tag') {
+      break
     }
 
     const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
@@ -1145,15 +1219,19 @@ function isMetaRefresh(attrs: readonly ParsedAttr[]): boolean {
   )
 }
 
-interface ScannedTag {
-  readonly tagName: string
-  readonly isClosing: boolean
-  readonly selfClosing: boolean
-  readonly attrs: readonly ParsedAttr[]
-  readonly endIndex: number
-}
+type ScanTagResult =
+  | { readonly kind: 'not-tag' }
+  | { readonly kind: 'eof-in-tag' }
+  | {
+      readonly kind: 'tag'
+      readonly tagName: string
+      readonly isClosing: boolean
+      readonly selfClosing: boolean
+      readonly attrs: readonly ParsedAttr[]
+      readonly endIndex: number
+    }
 
-function scanTagToken(html: string, start: number): ScannedTag | null {
+function scanTagToken(html: string, start: number): ScanTagResult {
   const len = html.length
   let pos = start + 1
   let isClosing = false
@@ -1165,7 +1243,7 @@ function scanTagToken(html: string, start: number): ScannedTag | null {
 
   const nameStart = pos
   if (pos >= len || !isAsciiAlpha(html.charCodeAt(pos))) {
-    return null
+    return { kind: 'not-tag' }
   }
   pos += 1
   while (pos < len && isTagNameChar(html.charCodeAt(pos))) {
@@ -1174,33 +1252,31 @@ function scanTagToken(html: string, start: number): ScannedTag | null {
 
   const tagName = html.slice(nameStart, pos).toLowerCase()
   const attrs: ParsedAttr[] = []
-  let selfClosing = false
 
   while (pos < len) {
     pos = skipWhitespace(html, pos)
     if (pos >= len) {
-      return null
+      return { kind: 'eof-in-tag' }
     }
     const ch = html[pos]
     if (ch === '>') {
-      return { tagName, isClosing, selfClosing, attrs, endIndex: pos + 1 }
+      return { kind: 'tag', tagName, isClosing, selfClosing: false, attrs, endIndex: pos + 1 }
     }
     if (ch === '/') {
       if (pos + 1 < len && html[pos + 1] === '>') {
-        selfClosing = true
-        return { tagName, isClosing, selfClosing, attrs, endIndex: pos + 2 }
+        return { kind: 'tag', tagName, isClosing, selfClosing: true, attrs, endIndex: pos + 2 }
       }
       pos += 1
       continue
     }
 
     const attrNameStart = pos
-    while (pos < len && isAttrNameChar(html.charCodeAt(pos))) {
+    // HTML5 §13.2.5.32–33: an initial `=` starts the attribute name instead of acting as a value delimiter.
+    if (ch === '=') {
       pos += 1
     }
-    if (pos === attrNameStart) {
+    while (pos < len && isAttrNameChar(html.charCodeAt(pos))) {
       pos += 1
-      continue
     }
     const attrName = html.slice(attrNameStart, pos).toLowerCase()
     pos = skipWhitespace(html, pos)
@@ -1211,21 +1287,28 @@ function scanTagToken(html: string, start: number): ScannedTag | null {
       hasValue = true
       pos += 1
       pos = skipWhitespace(html, pos)
-      if (pos < len && (html[pos] === '"' || html[pos] === "'")) {
+      if (pos >= len) {
+        return { kind: 'eof-in-tag' }
+      }
+      if (html[pos] === '"' || html[pos] === "'") {
         const quote = html[pos]
         pos += 1
         const valStart = pos
         while (pos < len && html[pos] !== quote) {
           pos += 1
         }
-        attrValue = decodeHtmlEntitiesOnce(html.slice(valStart, pos))
-        if (pos < len && html[pos] === quote) {
-          pos += 1
+        if (pos >= len) {
+          return { kind: 'eof-in-tag' }
         }
-      } else {
+        attrValue = decodeHtmlEntitiesOnce(html.slice(valStart, pos))
+        pos += 1
+      } else if (html[pos] !== '>') {
         const valStart = pos
         while (pos < len && !isWhitespaceCode(html.charCodeAt(pos)) && html[pos] !== '>') {
           pos += 1
+        }
+        if (pos >= len) {
+          return { kind: 'eof-in-tag' }
         }
         attrValue = decodeHtmlEntitiesOnce(html.slice(valStart, pos))
       }
@@ -1236,16 +1319,20 @@ function scanTagToken(html: string, start: number): ScannedTag | null {
     }
   }
 
-  return null
+  return { kind: 'eof-in-tag' }
 }
 
 function skipRawElementBody(html: string, start: number, tagName: string): number {
+  return findRawCloseTagEnd(html, start, tagName)
+}
+
+function findRawCloseTagEnd(html: string, start: number, tagName: string): number {
   const closeStart = findRawCloseTagStart(html, start, tagName)
   if (closeStart === -1) {
     return -1
   }
-  const gt = html.indexOf('>', closeStart)
-  return gt === -1 ? -1 : gt + 1
+  const parsedClose = scanTagToken(html, closeStart)
+  return parsedClose.kind === 'tag' ? parsedClose.endIndex : -1
 }
 
 function findRawCloseTagStart(html: string, start: number, tagName: string): number {
@@ -1404,24 +1491,17 @@ function isAsciiAlpha(code: number): boolean {
 }
 
 function isTagNameChar(code: number): boolean {
-  return (
-    isAsciiAlpha(code) ||
-    (code >= 0x30 && code <= 0x39) ||
-    code === 0x2d ||
-    code === 0x3a ||
-    code === 0x5f
-  )
+  // HTML5 §13.2.5.8: tag names terminate only on ASCII whitespace, `/`, or `>`.
+  return !isWhitespaceCode(code) && code !== 0x2f && code !== 0x3e
 }
 
 function isAttrNameChar(code: number): boolean {
+  // HTML5 §13.2.5.33: attribute names terminate only on ASCII whitespace, `/`, `=`, or `>`.
   return (
     !isWhitespaceCode(code) &&
     code !== 0x3d && // =
     code !== 0x3e && // >
-    code !== 0x2f && // /
-    code !== 0x22 && // "
-    code !== 0x27 && // '
-    code !== 0x3c // <
+    code !== 0x2f // /
   )
 }
 

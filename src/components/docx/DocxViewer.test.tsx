@@ -18,7 +18,7 @@ import {
   docxViewerPlugin,
   preflightAndSanitizeDocxZip
 } from './index.js'
-import { hardenRenderedShadowDom, sanitizeDocxCss } from './DocxViewer.js'
+import { applyShadowFindMarks, hardenRenderedShadowDom, sanitizeDocxCss } from './DocxViewer.js'
 
 afterEach(() => {
   cleanup()
@@ -719,5 +719,30 @@ describe('DocxViewer and docxViewerPlugin', () => {
     await expect(preflightAndSanitizeDocxZip(dotDupZip)).rejects.toSatisfy(
       (err: unknown) => err instanceof DocxPreflightError && err.code === 'INVALID_ARCHIVE'
     )
+  })
+
+  it('guards empty queries and skips <style>/<script>/<noscript>/<template> text nodes in applyShadowFindMarks', () => {
+    const root = document.createElement('div')
+    root.innerHTML = [
+      '<style>.kumi { color: red; }</style>',
+      '<script>const kumi = 1;</script>',
+      '<noscript>kumi fallback</noscript>',
+      '<template><p>kumi template</p></template>',
+      '<p>Hello Kumi document with kumi text</p>'
+    ].join('')
+
+    // Empty query must immediately return [] without entering an infinite loop.
+    expect(applyShadowFindMarks(root, '', false)).toEqual([])
+    expect(root.querySelectorAll('mark[data-kumi-find-mark]').length).toBe(0)
+
+    // Matching inside paragraph text creates marks while leaving <style>, <script>, <noscript>, and <template> untouched.
+    const marks = applyShadowFindMarks(root, 'kumi', false)
+    expect(marks.length).toBe(2)
+    expect(marks.map((m) => m.textContent)).toEqual(['Kumi', 'kumi'])
+    expect(root.querySelector('style')?.innerHTML).toBe('.kumi { color: red; }')
+    expect(root.querySelector('style mark')).toBeNull()
+    expect(root.querySelector('script')?.textContent).toBe('const kumi = 1;')
+    expect(root.querySelector('noscript mark')).toBeNull()
+    expect(root.querySelector('template')?.innerHTML).toBe('<p>kumi template</p>')
   })
 })

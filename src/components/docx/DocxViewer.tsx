@@ -1049,19 +1049,43 @@ function clearShadowFindMarks(root: HTMLElement): void {
   root.normalize()
 }
 
-function applyShadowFindMarks(
+const FIND_EXCLUDED_TAGS = new Set(['style', 'script', 'noscript', 'template'])
+
+function hasExcludedFindAncestor(node: Node, root: HTMLElement): boolean {
+  let parent = node.parentNode
+  while (parent && parent !== root) {
+    if (
+      parent.nodeType === Node.ELEMENT_NODE &&
+      FIND_EXCLUDED_TAGS.has(parent.nodeName.toLowerCase())
+    ) {
+      return true
+    }
+    parent = parent.parentNode
+  }
+  return false
+}
+
+export function applyShadowFindMarks(
   root: HTMLElement,
   query: string,
   caseSensitive: boolean
 ): HTMLElement[] {
   const needle = caseSensitive ? query : query.toLowerCase()
+  if (needle.length === 0) {
+    return []
+  }
   const ownerDoc = root.ownerDocument
   const walker = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const textNodes: Text[] = []
 
   let current = walker.nextNode()
   while (current) {
-    if (current.nodeType === Node.TEXT_NODE && current.nodeValue && current.nodeValue.length > 0) {
+    if (
+      current.nodeType === Node.TEXT_NODE &&
+      current.nodeValue &&
+      current.nodeValue.length > 0 &&
+      !hasExcludedFindAncestor(current, root)
+    ) {
       // Why: NodeFilter.SHOW_TEXT + nodeType === Node.TEXT_NODE guarantees a Text node instance.
       textNodes.push(current as Text)
     }

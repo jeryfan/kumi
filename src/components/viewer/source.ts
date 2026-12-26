@@ -194,7 +194,10 @@ export function createManagedObjectUrl(
 
   let blob: Blob
   if (source.kind === 'blob') {
-    blob = source.blob
+    blob =
+      mimeType && source.blob.type !== mimeType
+        ? source.blob.slice(0, source.blob.size, mimeType)
+        : source.blob
   } else if (source.kind === 'bytes') {
     blob = new Blob([copyToArrayBuffer(source.bytes)], {
       type: mimeType ?? 'application/octet-stream'

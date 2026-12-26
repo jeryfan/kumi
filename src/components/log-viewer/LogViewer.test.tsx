@@ -3,17 +3,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
+import { LogViewer, type LogEntry } from './index.js'
 import {
   ALL_LOG_LEVELS,
   countEntriesByLevel,
   filterLogEntries,
   formatDetailsPayload,
   formatLogTimestamp,
-  LogViewer,
   serializeLogEntries,
-  splitHighlightSegments,
-  type LogEntry
-} from './index.js'
+  splitHighlightSegments
+} from './logUtils.js'
 
 afterEach(() => {
   cleanup()

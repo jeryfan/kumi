@@ -139,7 +139,8 @@ export function buildTraceTree(
     if (Number.isFinite(span.startMs)) {
       const duration = sanitizeNonNegative(span.durationMs)
       if (span.startMs < minStartMs) minStartMs = span.startMs
-      if (span.startMs + duration > maxEndMs) maxEndMs = span.startMs + duration
+      const end = span.startMs + duration
+      if (Number.isFinite(end) && end > maxEndMs) maxEndMs = end
     }
   }
 
@@ -148,7 +149,7 @@ export function buildTraceTree(
   for (const span of spanMap.values()) {
     if (!Number.isFinite(span.startMs)) {
       const end = minStartMs + sanitizeNonNegative(span.durationMs)
-      if (end > maxEndMs) maxEndMs = end
+      if (Number.isFinite(end) && end > maxEndMs) maxEndMs = end
     }
   }
   const totalDurationMs = Math.max(0, maxEndMs - minStartMs)
@@ -396,11 +397,14 @@ export function computeRulerTicks(
       { pct: 100, label: '0ms' }
     ]
   }
-  const span = Math.max(0.001, viewEndMs - viewStartMs)
+  const safeSegments = Number.isFinite(segments) && segments >= 1 ? Math.floor(segments) : 4
+  const safeStart = Number.isFinite(viewStartMs) ? viewStartMs : 0
+  const safeEnd = Number.isFinite(viewEndMs) ? viewEndMs : safeStart
+  const span = Math.max(0.001, safeEnd - safeStart)
   const ticks: RulerTick[] = []
-  for (let i = 0; i <= segments; i += 1) {
-    const pct = (i / segments) * 100
-    const ms = viewStartMs + (span * i) / segments
+  for (let i = 0; i <= safeSegments; i += 1) {
+    const pct = (i / safeSegments) * 100
+    const ms = safeStart + (span * i) / safeSegments
     ticks.push({ pct, label: formatTraceDuration(ms) })
   }
   return ticks
@@ -442,33 +446,60 @@ export function formatAttributeValue(value: unknown): string {
   if (value === undefined) return '—'
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (typeof value === 'bigint') return value.toString()
+  if (typeof value === 'symbol' || typeof value === 'function') {
+    return safeStringFallback(value)
+  }
   try {
-    return JSON.stringify(value)
+    const serialized = JSON.stringify(value)
+    return serialized ?? safeStringFallback(value)
   } catch {
-    // Why: Protect detail attribute display against cyclic or non-serializable values.
-    return String(value)
+    // Why: Protect detail attribute display against cyclic, BigInt, null-prototype, or throwing values.
+    return safeStringFallback(value)
   }
 }
 
 export function serializeTracePayload(value: unknown): string {
   if (typeof value === 'string') return value
-  const seen = new WeakSet<object>()
+  return serializeWithCycleDetection(value, 2)
+}
+
+function serializeWithCycleDetection(value: unknown, space?: number): string {
+  const ancestors: object[] = []
   try {
-    return JSON.stringify(
+    const serialized = JSON.stringify(
       value,
-      (_key, val: unknown) => {
+      function replacer(this: unknown, _key: string, val: unknown) {
         if (typeof val === 'bigint') return val.toString()
         if (typeof val === 'object' && val !== null) {
-          if (seen.has(val)) return '[Circular]'
-          seen.add(val)
+          while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+            ancestors.pop()
+          }
+          if (ancestors.includes(val)) return '[Circular]'
+          ancestors.push(val)
         }
         return val
       },
-      2
+      space
     )
+    return serialized ?? safeStringFallback(value)
   } catch {
-    // Why: Fallback safely for exotic host values in built-in JSON payload block.
+    // Why: Fallback safely for exotic host objects (custom throwing toJSON/getters or null-prototype values).
+    return safeStringFallback(value)
+  }
+}
+
+function safeStringFallback(value: unknown): string {
+  if (value === undefined) return 'undefined'
+  if (value === null) return 'null'
+  if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'bigint') return value.toString()
+  if (typeof value === 'function') return value.name ? `[Function: ${value.name}]` : '[Function]'
+  try {
     return String(value)
+  } catch {
+    // Why: Null-prototype objects or objects with throwing toString/Symbol.toPrimitive throw on String(value).
+    return Object.prototype.toString.call(value)
   }
 }
 
@@ -477,14 +508,24 @@ function sanitizeNonNegative(value: number): number {
   return value
 }
 
-function computeMergedChildDuration(
+export function computeMergedChildDuration(
   parentStart: number,
   parentEnd: number,
   children: readonly NormalizedSpanNode[]
 ): number {
-  if (children.length === 0 || parentEnd <= parentStart) return 0
+  if (
+    children.length === 0 ||
+    !Number.isFinite(parentStart) ||
+    !Number.isFinite(parentEnd) ||
+    parentEnd <= parentStart
+  ) {
+    return 0
+  }
   const intervals: Array<[number, number]> = []
   for (const child of children) {
+    if (!Number.isFinite(child.startMs) || !Number.isFinite(child.endMs)) {
+      continue
+    }
     const start = Math.max(parentStart, child.startMs)
     const end = Math.min(parentEnd, child.endMs)
     if (end > start) {
@@ -492,7 +533,7 @@ function computeMergedChildDuration(
     }
   }
   if (intervals.length === 0) return 0
-  intervals.sort((a, b) => a[0] - b[0])
+  intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   let covered = 0
   let curStart = intervals[0]?.[0] ?? 0
   let curEnd = intervals[0]?.[1] ?? 0
@@ -508,7 +549,7 @@ function computeMergedChildDuration(
     }
   }
   covered += curEnd - curStart
-  return covered
+  return Math.min(parentEnd - parentStart, Math.max(0, covered))
 }
 
 /**

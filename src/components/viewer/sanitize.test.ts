@@ -426,4 +426,78 @@ describe('rewriteStaticHtmlLinks', () => {
     expect(sanitized).toBe('<a href="https://evil.test">X</a>')
     expect(elapsedMs).toBeLessThan(1000)
   })
+
+  it('neutralizes HTML5 abrupt/bang comment termination, bogus comments, PIs, and scanTagToken parser desyncs', () => {
+    // Abrupt empty comments (`<!-->`, `<!--->`) and bang-closed comments (`--!>`) close immediately in HTML5.
+    const imgBreakout = sanitizeHtml('<!--><img src=x onerror=alert(1)>-->')
+    expect(imgBreakout.toLowerCase()).not.toContain('onerror')
+    expect(imgBreakout).not.toContain('<!--')
+    expect(imgBreakout).toContain('<img src="x">')
+
+    const scriptBreakout = sanitizeHtml('<!---><script>alert(1)</script>-->')
+    expect(scriptBreakout.toLowerCase()).not.toContain('<script')
+    expect(scriptBreakout).not.toContain('alert(1)')
+    expect(scriptBreakout).not.toContain('<!--')
+
+    const bangCommentBreakout = sanitizeHtml('<!-- foo --!><script>alert(1)</script>-->')
+    expect(bangCommentBreakout.toLowerCase()).not.toContain('<script')
+    expect(bangCommentBreakout).not.toContain('alert(1)')
+    expect(bangCommentBreakout).not.toContain('--!>')
+
+    const bangStaticRewrite = rewriteStaticHtmlLinks(
+      '<!-- foo --!><a href="https://evil.test">Click</a>-->'
+    )
+    expect(bangStaticRewrite).not.toMatch(/\shref="https:\/\/evil\.test"/)
+    expect(bangStaticRewrite).toContain('data-kumi-blocked-href="https://evil.test"')
+
+    // Bogus comments (`<!foo>`) and XML processing instructions (`<?xml ...?>`) are never passed verbatim.
+    for (const fn of [sanitizeHtml, sanitizeMarkdownHtml]) {
+      const cleaned = fn('<!foo bar><?xml version="1.0" encoding="utf-8"?><p>Clean</p>')
+      expect(cleaned).toBe('<p>Clean</p>')
+      expect(cleaned).not.toContain('<!foo')
+      expect(cleaned).not.toContain('<?xml')
+    }
+
+    // rewriteStaticHtmlLinks & stripUnsafeDocumentTags preserve only standard `<!DOCTYPE html>` and strip bogus `<!`/`<?`.
+    const docWithBogus =
+      '<!DOCTYPE html><!foo><!DOCTYPE html SYSTEM "evil"><?xml version="1.0"?><a href="https://evil.test">Go</a><base href="https://evil.test/"><p>ok</p><!unclosed'
+    const rewrittenBogus = rewriteStaticHtmlLinks(docWithBogus)
+    expect(rewrittenBogus.startsWith('<!DOCTYPE html>')).toBe(true)
+    expect(rewrittenBogus).not.toContain('<!foo')
+    expect(rewrittenBogus).not.toContain('SYSTEM')
+    expect(rewrittenBogus).not.toContain('<?xml')
+    expect(rewrittenBogus).not.toContain('<!unclosed')
+    expect(rewrittenBogus).not.toContain('<base')
+    expect(rewrittenBogus).toContain('data-kumi-blocked-href="https://evil.test"')
+
+    const strippedBogus = stripUnsafeDocumentTags(docWithBogus, { scriptingEnabled: true })
+    expect(strippedBogus.startsWith('<!DOCTYPE html>')).toBe(true)
+    expect(strippedBogus).not.toContain('<!foo')
+    expect(strippedBogus).not.toContain('<?xml')
+    expect(strippedBogus).not.toContain('<base')
+
+    // HTML5 tokenizer edge cases in scanTagToken & bogus end-tag comments.
+    const desyncPayloads = [
+      '</1<script><base href="https://evil.test/"><a href="https://evil.test">Go</a>',
+      '<script=1><base href="https://evil.test/"><a href="https://evil.test">Go</a>',
+      '<span x"="><script>" ><base href="https://evil.test/"><a href="https://evil.test">Go</a>',
+      '<script>1</script title="><script>"><base href="https://evil.test/"><a href="https://evil.test">Go</a>'
+    ]
+    for (const payload of desyncPayloads) {
+      const rewritten = rewriteStaticHtmlLinks(payload)
+      expect(rewritten).not.toContain('<base')
+      expect(rewritten).not.toMatch(/\shref="https:\/\/evil\.test"/)
+      expect(rewritten).toContain('data-kumi-blocked-href="https://evil.test"')
+
+      const stripped = stripUnsafeDocumentTags(payload, { scriptingEnabled: true })
+      expect(stripped).not.toContain('<base')
+    }
+
+    // Unclosed quoted attributes and unclosed EOF comments are discarded cleanly matching HTML5 EOF-in-tag.
+    expect(sanitizeHtml('<p>Keep</p><img src="x" title="unclosed')).toBe('<p>Keep</p>')
+    expect(
+      rewriteStaticHtmlLinks('<p>Keep</p><div title="unclosed <a href=https://evil.test>Go</a>')
+    ).toBe('<p>Keep</p>')
+    expect(stripUnsafeDocumentTags('<p>Keep</p><!-- unclosed comment')).toBe('<p>Keep</p>')
+  })
 })

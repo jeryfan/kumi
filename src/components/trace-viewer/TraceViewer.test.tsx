@@ -6,12 +6,14 @@ import { KumiProvider } from '../../provider/index.js'
 import { TraceViewer } from './TraceViewer.js'
 import {
   buildTraceTree,
+  computeMergedChildDuration,
   computeRulerTicks,
   formatAttributeValue,
   formatTraceCost,
   formatTraceDuration,
   formatTraceTokens,
-  serializeTracePayload
+  serializeTracePayload,
+  type NormalizedSpanNode
 } from './traceUtils.js'
 import type { TraceSpan } from './types.js'
 
@@ -861,4 +863,64 @@ describe('TraceViewer', () => {
     fireEvent.pointerDown(minimap, { button: 2, pointerId: 2, clientX: 10 })
     expect(document.querySelector('.kumi-trace-minimap-window')).toBeNull()
   })
+
+  it('handles shared DAG refs, cyclic/exotic payloads, and NaN/non-finite bounds safely in traceUtils', () => {
+    // Shared non-cyclic references must not be falsely flagged as [Circular].
+    const shared = { model: 'gpt-5' }
+    const dagText = serializeTracePayload({ first: shared, second: shared })
+    expect(dagText).not.toContain('[Circular]')
+    expect(JSON.parse(dagText)).toEqual({ first: { model: 'gpt-5' }, second: { model: 'gpt-5' } })
+
+    // True cycles serialize cleanly as [Circular] without throwing.
+    const cyclic: Record<string, unknown> = { ok: true }
+    cyclic.self = cyclic
+    expect(serializeTracePayload(cyclic)).toContain('"[Circular]"')
+    expect(formatAttributeValue(cyclic)).toBe('[object Object]')
+
+    // Top-level undefined, Symbol, Function, BigInt, and hostile null-prototype/throwing objects never throw or return undefined.
+    expect(serializeTracePayload(undefined)).toBe('undefined')
+    expect(serializeTracePayload(Symbol('trace'))).toBe('Symbol(trace)')
+    expect(serializeTracePayload(function sampleFn() {})).toBe('[Function: sampleFn]')
+    expect(formatAttributeValue(42n)).toBe('42')
+    expect(formatAttributeValue(Symbol('attr'))).toBe('Symbol(attr)')
+
+    const hostile = Object.create(null) as Record<string, unknown> // Why: Creating a null-prototype object to test exotic fallback without Object.prototype.toString.
+    hostile.toJSON = () => {
+      throw new Error('boom')
+    }
+    expect(serializeTracePayload(hostile)).toBe('[object Object]')
+    expect(formatAttributeValue(hostile)).toBe('[object Object]')
+
+    // computeMergedChildDuration guards NaN/Infinity bounds and merges overlapping intervals accurately.
+    const children = [
+      makeTestSpanNode('nan-child', Number.NaN, 50),
+      makeTestSpanNode('inf-child', 10, Number.POSITIVE_INFINITY),
+      makeTestSpanNode('c1', 10, 40),
+      makeTestSpanNode('c2', 30, 60),
+      makeTestSpanNode('c3', 80, 120)
+    ]
+    expect(computeMergedChildDuration(Number.NaN, 100, children)).toBe(0)
+    expect(computeMergedChildDuration(0, Number.POSITIVE_INFINITY, children)).toBe(0)
+    // Clamped to [0, 100]: [10, 60] (50) + [80, 100] (20) = 70.
+    expect(computeMergedChildDuration(0, 100, children)).toBe(70)
+
+    // computeRulerTicks handles invalid segments/NaN bounds cleanly.
+    const safeTicks = computeRulerTicks(Number.NaN, Number.NaN, 0)
+    expect(safeTicks.length).toBe(5)
+    expect(safeTicks.every((t) => Number.isFinite(t.pct))).toBe(true)
+  })
 })
+
+function makeTestSpanNode(id: string, startMs: number, endMs: number): NormalizedSpanNode {
+  return {
+    span: { id, name: id, startMs, durationMs: Math.max(0, endMs - startMs) },
+    startMs,
+    durationMs: Math.max(0, endMs - startMs),
+    endMs,
+    subtreeMaxEndMs: endMs,
+    offsetMs: 0,
+    selfTimeMs: 0,
+    parentId: 'p',
+    children: []
+  }
+}

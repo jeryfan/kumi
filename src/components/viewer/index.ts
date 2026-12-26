@@ -1,16 +1,6 @@
 // Public barrel for @jeryfan/kumi/viewer (zero optional peers; explicit named exports only).
-export {
-  HtmlViewer,
-  type HtmlViewerPluginOptions,
-  type HtmlViewerProps
-} from './builtins/HtmlViewer.js'
-export { ImageViewer, type ImageViewerProps } from './builtins/ImageViewer.js'
-export { MediaViewer, type MediaViewerProps } from './builtins/MediaViewer.js'
-export {
-  TextViewer,
-  type TextViewerPluginOptions,
-  type TextViewerProps
-} from './builtins/TextViewer.js'
+export type { HtmlViewerPluginOptions } from './builtins/HtmlViewer.js'
+export type { TextViewerPluginOptions } from './builtins/TextViewer.js'
 export {
   useViewerFindMatch,
   useViewerStageControls,
@@ -84,18 +74,4 @@ export {
 } from './ViewerStateView.js'
 export { ViewerThumbnailRail, type ViewerThumbnailRailProps } from './ViewerThumbnailRail.js'
 export { ViewerToolbar } from './ViewerToolbar.js'
-export {
-  findChild,
-  findChildren,
-  findDescendants,
-  getAttr,
-  getTextContent,
-  parseXml,
-  XmlParseError,
-  type ParseXmlOptions,
-  type XmlElement,
-  type XmlNode,
-  type XmlParseErrorCode,
-  type XmlText
-} from './xml.js'
 export { ZoomableStage, type ZoomableFitMode, type ZoomableStageProps } from './ZoomableStage.js'

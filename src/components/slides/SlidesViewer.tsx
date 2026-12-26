@@ -97,11 +97,11 @@ export interface SlidesViewerOptions {
   readonly maxUncompressedBytes?: number
   readonly maxCompressionRatio?: number
   readonly maxEntryCount?: number
-  /** Controlled 1-based active slide index. Pair with `onSlideChange` for controlled navigation. */
-  readonly slideIndex?: number
-  /** Initial 1-based slide index in uncontrolled mode (defaults to 1). */
-  readonly initialSlide?: number
-  /** Fired whenever the active 1-based slide index or total slide count changes. */
+  /** Controlled 1-based active slide number. Pair with `onSlideChange` for controlled navigation. */
+  readonly slide?: number
+  /** Initial 1-based slide number in uncontrolled mode (defaults to 1). */
+  readonly defaultSlide?: number
+  /** Fired whenever the active 1-based slide number or total slide count changes. */
   readonly onSlideChange?: (index: number, total: number) => void
   /** Whether to show the slide thumbnail sidebar rail (defaults to true). */
   readonly showThumbnails?: boolean
@@ -169,8 +169,8 @@ export function SlidesViewer({
   maxUncompressedBytes,
   maxCompressionRatio,
   maxEntryCount,
-  slideIndex,
-  initialSlide = 1,
+  slide,
+  defaultSlide = 1,
   onSlideChange,
   showThumbnails = true,
   notesOpen,
@@ -250,8 +250,8 @@ export function SlidesViewer({
       maxUncompressedBytes,
       maxCompressionRatio,
       maxEntryCount,
-      slideIndex,
-      initialSlide,
+      slide,
+      defaultSlide,
       onSlideChange,
       showThumbnails,
       notesOpen,
@@ -261,7 +261,7 @@ export function SlidesViewer({
     }),
     [
       defaultNotesOpen,
-      initialSlide,
+      defaultSlide,
       maxCompressionRatio,
       maxEntryCount,
       maxUncompressedBytes,
@@ -269,7 +269,7 @@ export function SlidesViewer({
       onNotesOpenChange,
       onSlideChange,
       showThumbnails,
-      slideIndex,
+      slide,
       slidesLabels,
       workerSrc
     ]
@@ -334,9 +334,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
-  const controlledSlideIndex = options?.slideIndex
-  const isSlideControlled = controlledSlideIndex !== undefined
-  const initialSlide = options?.initialSlide ?? 1
+  const controlledSlide = options?.slide
+  const isSlideControlled = controlledSlide !== undefined
+  const defaultSlide = options?.defaultSlide ?? 1
   const onSlideChange = options?.onSlideChange
   const showThumbnails = options?.showThumbnails ?? true
   const controlledNotesOpen = options?.notesOpen
@@ -349,7 +349,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
 
   const [loadState, setLoadState] = useState<SlidesLoadState | null>(null)
   const [uncontrolledSlideIndex, setUncontrolledSlideIndex] = useState(() =>
-    Math.max(0, Math.trunc(initialSlide) - 1)
+    Math.max(0, Math.trunc(defaultSlide) - 1)
   )
   const [uncontrolledNotesOpen, setUncontrolledNotesOpen] = useState(
     options?.defaultNotesOpen ?? false
@@ -373,7 +373,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const workerSrcRef = useRef(workerSrc)
   const onSlideChangeRef = useRef(onSlideChange)
   const onNotesOpenChangeRef = useRef(onNotesOpenChange)
-  const initialSlideRef = useRef(initialSlide)
+  const defaultSlideRef = useRef(defaultSlide)
   const lastReportedSlideRef = useRef<{ readonly index: number; readonly total: number } | null>(
     null
   )
@@ -395,8 +395,8 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   }, [onNotesOpenChange])
 
   useEffect(() => {
-    initialSlideRef.current = initialSlide
-  }, [initialSlide])
+    defaultSlideRef.current = defaultSlide
+  }, [defaultSlide])
 
   // SlideCanvas already sizes itself to fit stageWrapRef at zoom = 1; keep Fit page at 100% so wheel slide navigation stays active.
   useEffect(() => {
@@ -473,7 +473,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         if (!isSlideControlledRef.current) {
           const clampedInitial =
             deck.slides.length > 0
-              ? clamp(Math.trunc(initialSlideRef.current) - 1, 0, deck.slides.length - 1)
+              ? clamp(Math.trunc(defaultSlideRef.current) - 1, 0, deck.slides.length - 1)
               : 0
           setUncontrolledSlideIndex(clampedInitial)
         }
@@ -509,9 +509,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   useViewerStatus(loadError ? 'error' : deck ? 'ready' : 'loading', loadError)
 
   const totalSlides = deck?.slides.length ?? 0
-  const rawSlideIndex = isSlideControlled
-    ? Math.trunc(controlledSlideIndex) - 1
-    : uncontrolledSlideIndex
+  const rawSlideIndex = isSlideControlled ? Math.trunc(controlledSlide) - 1 : uncontrolledSlideIndex
   const safeSlideIndex = totalSlides > 0 ? clamp(rawSlideIndex, 0, totalSlides - 1) : 0
   slideIndexRef.current = safeSlideIndex
   const currentSlide = deck?.slides[safeSlideIndex] ?? null

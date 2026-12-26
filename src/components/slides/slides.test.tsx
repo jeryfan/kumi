@@ -4,7 +4,8 @@ import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { createViewerRegistry, FileViewer, XmlParseError } from '../viewer/index.js'
+import { createViewerRegistry, FileViewer } from '../viewer/index.js'
+import { XmlParseError } from '../viewer/xml.js'
 import {
   createSlidesWorkerHandler,
   parsePptx,
@@ -655,7 +656,7 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(dialog.hasAttribute('data-kumi-scope')).toBe(false)
   })
 
-  it('stabilizes workerSrc/onSlideChange/initialSlide across re-renders and caps slide count in parsePptx (P1-4 & P2)', async () => {
+  it('stabilizes workerSrc/onSlideChange/defaultSlide across re-renders and caps slide count in parsePptx (P1-4 & P2)', async () => {
     const pptx = await createSamplePptx()
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-stable')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -673,7 +674,7 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
           // Why: Test double satisfying Worker surface for stabilization test.
           return worker as unknown as Worker
         }}
-        initialSlide={1}
+        defaultSlide={1}
         onSlideChange={() => {}}
       />
     )
@@ -693,7 +694,7 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
           // Why: New inline factory reference simulating parent re-render.
           return worker as unknown as Worker
         }}
-        initialSlide={2}
+        defaultSlide={2}
         onSlideChange={() => {}}
       />
     )
@@ -1508,7 +1509,7 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     })
   })
 
-  it('supports controlled slideIndex and controlled notesOpen with symmetric change callbacks', async () => {
+  it('supports controlled slide and controlled notesOpen with symmetric change callbacks', async () => {
     const pptx = await createSamplePptx()
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-ctrl')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -1521,8 +1522,8 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
       <SlidesViewer
         source={source}
         name="controlled.pptx"
-        slideIndex={2}
-        initialSlide={1}
+        slide={2}
+        defaultSlide={1}
         onSlideChange={onSlideChange}
         notesOpen={false}
         defaultNotesOpen
@@ -1537,7 +1538,7 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(onSlideChange).not.toHaveBeenCalled()
     expect(container.querySelector('[data-slot="slides-notes"]')).toBeNull()
 
-    // Pressing ArrowLeft requests slide 1 without mutating internal state until host updates slideIndex.
+    // Pressing ArrowLeft requests slide 1 without mutating internal state until host updates slide.
     const viewerEl = container.querySelector('[data-slot="slides-viewer"]') as HTMLElement
     fireEvent.keyDown(viewerEl, { key: 'ArrowLeft' })
     expect(onSlideChange).toHaveBeenCalledTimes(1)
@@ -1555,8 +1556,8 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
       <SlidesViewer
         source={source}
         name="controlled.pptx"
-        slideIndex={1}
-        initialSlide={1}
+        slide={1}
+        defaultSlide={1}
         onSlideChange={onSlideChange}
         notesOpen
         defaultNotesOpen

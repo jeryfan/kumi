@@ -616,7 +616,7 @@ describe('PdfViewer', () => {
     })
   })
 
-  it('does not destroy or re-parse the PDF when inline workerSrc factory, onPageChange, or initialPage change (P1-2)', async () => {
+  it('does not destroy or re-parse the PDF when inline workerSrc factory, onPageChange, or defaultPage change (P1-2)', async () => {
     const session = createMockPdfSession({
       pages: [{ textItems: [{ str: 'Stable document' }] }]
     })
@@ -633,7 +633,7 @@ describe('PdfViewer', () => {
         name="stable.pdf"
         // Why: Test double satisfying Worker port contract for factory stabilization test.
         workerSrc={() => fakePort as unknown as Worker}
-        initialPage={1}
+        defaultPage={1}
         onPageChange={() => {}}
       />
     )
@@ -649,7 +649,7 @@ describe('PdfViewer', () => {
         name="stable.pdf"
         // Why: New inline factory reference simulating parent component re-render.
         workerSrc={() => fakePort as unknown as Worker}
-        initialPage={2}
+        defaultPage={2}
         onPageChange={() => {}}
       />
     )
@@ -661,7 +661,7 @@ describe('PdfViewer', () => {
     expect(session.destroyTask).not.toHaveBeenCalled()
   })
 
-  it('scrolls to initialPage > 1, preserves scroll on zoom without cleaning up pageProxy, focuses scroll stage, and rotates via pdf.js viewport (P1-3)', async () => {
+  it('scrolls to defaultPage > 1, preserves scroll on zoom without cleaning up pageProxy, focuses scroll stage, and rotates via pdf.js viewport (P1-3)', async () => {
     const pageProxyList = Array.from({ length: 4 }, (_, idx) => ({
       pageNumber: idx + 1,
       rotate: 0,
@@ -708,7 +708,7 @@ describe('PdfViewer', () => {
         source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
         name="rotated.pdf"
         workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
-        initialPage={3}
+        defaultPage={3}
         overscan={0}
       />
     )
@@ -960,7 +960,7 @@ describe('PdfViewer', () => {
     expect(region.getAttribute('tabindex')).toBe('0')
   })
 
-  it('supports controlled page alongside initialPage and onPageChange without internal mutation', async () => {
+  it('supports controlled page alongside defaultPage and onPageChange without internal mutation', async () => {
     const pages: MockPageSpec[] = Array.from({ length: 5 }, (_, idx) => ({
       width: 600,
       height: 800,
@@ -979,7 +979,7 @@ describe('PdfViewer', () => {
         workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
         overscan={0}
         page={2}
-        initialPage={1}
+        defaultPage={1}
         onPageChange={onPageChange}
       />
     )
@@ -1012,7 +1012,7 @@ describe('PdfViewer', () => {
         workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
         overscan={0}
         page={4}
-        initialPage={1}
+        defaultPage={1}
         onPageChange={onPageChange}
       />
     )
