@@ -2126,4 +2126,125 @@ describe('@jeryfan/kumi/ai', () => {
       setIntervalSpy.mockRestore()
     }
   })
+
+  it('invokes only onEditDraft when both onEditDraft and onEditMessage are provided, and deduplicates message.durationMs vs meta.durationMs', () => {
+    const onEditDraft = vi.fn()
+    const onEditMessage = vi.fn()
+
+    const messages: readonly AgentMessage[] = [
+      {
+        id: 'u-both',
+        role: 'user',
+        content: 'Initial prompt',
+        attachments: [{ id: 'a1', name: 'spec.md', size: 128 }]
+      },
+      {
+        id: 'a-dup-dur',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Finished.',
+        durationMs: 900,
+        meta: {
+          model: 'claude-sonnet-4',
+          tokens: 512,
+          durationMs: 1800,
+          cost: '$0.002'
+        }
+      }
+    ]
+
+    const { container } = render(
+      <AgentThread messages={messages} onEditDraft={onEditDraft} onEditMessage={onEditMessage} />
+    )
+
+    // Saving an edit fires ONLY onEditDraft (never double-fires onEditMessage simultaneously)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const editBox = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.change(editBox, { target: { value: 'Updated once' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Resend' }))
+
+    expect(onEditDraft).toHaveBeenCalledTimes(1)
+    expect(onEditDraft).toHaveBeenCalledWith(messages[0], {
+      text: 'Updated once',
+      attachments: messages[0]?.attachments,
+      quote: null
+    })
+    expect(onEditMessage).not.toHaveBeenCalled()
+
+    // Duration is deduplicated (prefers meta.durationMs and renders at most once, never duplicated in thread-meta)
+    const durationNodes = container.querySelectorAll('[data-slot="message-duration"]')
+    expect(durationNodes).toHaveLength(1)
+    expect(durationNodes[0]?.textContent).toBe('1.8s')
+    const metaNode = container.querySelector('[data-slot="thread-meta"]')
+    expect(metaNode?.textContent).toContain('claude-sonnet-4')
+    expect(metaNode?.textContent).toContain('512 tok')
+    expect(metaNode?.textContent).toContain('$0.002')
+    expect(metaNode?.textContent).not.toContain('1.8s')
+    expect(metaNode?.textContent).not.toContain('900ms')
+  })
+
+  it('renders full GFM blocks (H1-H6, tables, strikethrough, task lists, safe images, indented code) and quote-aware highlight HTML in FallbackMarkdown', () => {
+    const md = [
+      '# H1',
+      '##### H5',
+      '###### H6',
+      '',
+      '~~deprecated~~ and ![Good](https://cdn.example.com/a.png) and ![Bad](javascript:alert(1)) and ![Svg](data:image/svg+xml,<svg/>)',
+      '',
+      '| Col A | Col B | Col C |',
+      '| :--- | :---: | ---: |',
+      '| Left | Center | Right |',
+      '',
+      '- [x] Completed task',
+      '- [ ] Pending task',
+      '',
+      '---',
+      '',
+      '    const indented = true',
+      '',
+      '```ts',
+      'a > b',
+      '```'
+    ].join('\n')
+
+    const { container } = render(
+      <AgentThread
+        highlightCode={(_code, lang) =>
+          lang === 'ts'
+            ? '<span class="tok-op" data-op="a>b" style="color: var(--kumi-info)">a &gt; b</span><script>alert(1)</script>'
+            : ''
+        }
+        messages={[{ id: 'a-gfm', role: 'assistant', status: 'complete', content: md }]}
+      />
+    )
+
+    expect(screen.getByRole('heading', { level: 1, name: 'H1' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 5, name: 'H5' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 6, name: 'H6' })).toBeTruthy()
+    expect(container.querySelector('del')?.textContent).toBe('deprecated')
+
+    const imgs = container.querySelectorAll('img.kumi-ai-image')
+    expect(imgs).toHaveLength(1)
+    expect(imgs[0]?.getAttribute('src')).toBe('https://cdn.example.com/a.png')
+
+    const headers = container.querySelectorAll<HTMLElement>('table th')
+    expect(headers).toHaveLength(3)
+    expect(headers[0]?.style.textAlign).toBe('left')
+    expect(headers[1]?.style.textAlign).toBe('center')
+    expect(headers[2]?.style.textAlign).toBe('right')
+
+    const taskItems = container.querySelectorAll('li[data-task-item]')
+    expect(taskItems).toHaveLength(2)
+    expect(taskItems[0]?.getAttribute('data-checked')).toBe('true')
+    expect(taskItems[1]?.getAttribute('data-checked')).toBe('false')
+    expect(container.querySelector('hr.kumi-ai-hr')).not.toBeNull()
+    expect(container.textContent).toContain('const indented = true')
+
+    // Quote-aware tokenizeHtml preserves attributes containing `>` without leaking raw markup
+    const opSpan = container.querySelector('code span.tok-op')
+    expect(opSpan?.getAttribute('data-op')).toBe('a>b')
+    expect(opSpan?.textContent).toBe('a > b')
+    expect(container.textContent).not.toContain('b">')
+    expect(container.querySelector('script')).toBeNull()
+  })
 })

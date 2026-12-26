@@ -8,7 +8,7 @@ import {
   type PointerEvent,
   type RefObject
 } from 'react'
-import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
+import { resolveEffectiveDirection, useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp } from '../../utils/index.js'
 
@@ -250,7 +250,9 @@ function useResizableAxis({
     (event: PointerEvent<HTMLDivElement>) => {
       if (!active || event.button !== 0 || dragStateRef.current !== null) return
       event.preventDefault()
-      const isRtl = isVertical ? false : isElementRtl(event.currentTarget, dir)
+      const isRtl = isVertical
+        ? false
+        : resolveEffectiveDirection(event.currentTarget, dir) === 'rtl'
 
       dragStateRef.current = {
         pointerId: event.pointerId,
@@ -317,7 +319,7 @@ function useResizableAxis({
       const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP
       const dirMultiplier = getDirectionMultiplier(
         edge,
-        isVertical ? false : isElementRtl(event.currentTarget, dir)
+        isVertical ? false : resolveEffectiveDirection(event.currentTarget, dir) === 'rtl'
       )
 
       if (isVertical) {
@@ -402,13 +404,4 @@ function getDirectionMultiplier(edge: WorkbenchResizeEdge, isRtl: boolean): 1 | 
     return isRtl ? -1 : 1
   }
   return isRtl ? 1 : -1
-}
-
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
 }

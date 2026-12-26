@@ -26,7 +26,12 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
-import { ContextMenuAdapter, DropdownMenuAdapter, IconButtonAdapter } from '../../adapters/index.js'
+import {
+  ContextMenuAdapter,
+  DropdownMenuAdapter,
+  IconButtonAdapter,
+  resolveEffectiveDirection
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import type { PanelControllerInternalBridge } from './controller.js'
@@ -180,9 +185,7 @@ export function PanelHeader({
         setTabsOverflow((prev) => (prev.start || prev.end ? { start: false, end: false } : prev))
         return
       }
-      const computedDir =
-        typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
-      const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+      const isRtl = resolveEffectiveDirection(el, dir) === 'rtl'
       const offsetFromStart = isRtl ? Math.abs(el.scrollLeft) : Math.max(0, el.scrollLeft)
       const nextStart = offsetFromStart > 2
       const nextEnd = maxScroll - offsetFromStart > 2
@@ -196,9 +199,7 @@ export function PanelHeader({
       if (maxScroll <= 0) return
       if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
         const prevScrollLeft = el.scrollLeft
-        const computedDir =
-          typeof getComputedStyle === 'function' ? getComputedStyle(el).direction : dir
-        const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+        const isRtl = resolveEffectiveDirection(el, dir) === 'rtl'
         const multiplier =
           event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, el.clientWidth) : 1
         const delta = event.deltaY * multiplier
@@ -524,11 +525,7 @@ export function PanelHeader({
                       )
                       return
                     }
-                    const computedDir =
-                      typeof getComputedStyle === 'function'
-                        ? getComputedStyle(event.currentTarget).direction
-                        : dir
-                    const isRtl = computedDir === 'rtl' || (computedDir !== 'ltr' && dir === 'rtl')
+                    const isRtl = resolveEffectiveDirection(event.currentTarget, dir) === 'rtl'
                     const nextKey = isRtl ? 'ArrowLeft' : 'ArrowRight'
                     const prevKey = isRtl ? 'ArrowRight' : 'ArrowLeft'
                     let nextIdx: number | null = null

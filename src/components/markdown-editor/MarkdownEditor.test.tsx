@@ -116,6 +116,8 @@ describe('markdownRenderer pure utilities', () => {
     expect(sanitizeMarkdownUrl('data:text/html,<script>alert(1)</script>', 'link')).toBeUndefined()
     expect(sanitizeMarkdownUrl('vbscript:msgbox(1)', 'link')).toBeUndefined()
     expect(sanitizeMarkdownUrl('//evil.example/hijack', 'link')).toBeUndefined()
+    expect(sanitizeMarkdownUrl('/\\evil.example/hijack', 'link')).toBeUndefined()
+    expect(sanitizeMarkdownUrl('/&#92;evil.example/hijack', 'link')).toBeUndefined()
 
     expect(sanitizeMarkdownUrl('data:text/html,<script>alert(1)</script>', 'image')).toBeUndefined()
     expect(
@@ -127,7 +129,7 @@ describe('markdownRenderer pure utilities', () => {
     )
   })
 
-  it('renders GFM blocks, GitHub callouts, tables, safe links/images, and sanitized highlightCode HTML', () => {
+  it('renders GFM blocks, indented code, GitHub callouts, tables, safe links/images, and quote-aware sanitized highlightCode HTML', () => {
     const md = [
       '# Welcome',
       '',
@@ -142,6 +144,8 @@ describe('markdownRenderer pure utilities', () => {
       '| :--- | ---: |',
       '| Tables | Ready |',
       '',
+      '    const indented = 42',
+      '',
       '```ts',
       'const x = 1',
       '```',
@@ -153,7 +157,7 @@ describe('markdownRenderer pure utilities', () => {
       <div>
         {renderMarkdownBlocks(md, {
           highlightCode: () =>
-            '<span class="tok-kw" onclick="alert(1)" style="color: var(--kumi-info); background: url(javascript:alert(1))">const</span><script>alert(1)</script> x = 1<img src="x" onerror="alert(1)" />'
+            '<span class="tok-kw" data-op="a>b" onclick="alert(1)" style="color: var(--kumi-info); background: url(javascript:alert(1))">const</span><script>alert(1)</script> x = 1<img src="x" onerror="alert(1)" />'
         })}
       </div>
     )
@@ -181,12 +185,14 @@ describe('markdownRenderer pure utilities', () => {
     expect(container.querySelector('table')).not.toBeNull()
     expect(container.querySelector('th')?.textContent).toBe('Feature')
     expect(container.querySelector('hr')).not.toBeNull()
+    expect(container.querySelectorAll('pre code')).toHaveLength(2)
 
-    // Sanitized highlightCode check: script/img/onclick/url() stripped, safe span class & color preserved
+    // Sanitized highlightCode check: script/img/onclick/url() stripped, safe span class, data-op="a>b" & color preserved
     expect(container.querySelector('script')).toBeNull()
     const kwSpan = container.querySelector('code span.tok-kw')
     expect(kwSpan).not.toBeNull()
     expect(kwSpan?.textContent).toBe('const')
+    expect(kwSpan?.getAttribute('data-op')).toBe('a>b')
     expect(kwSpan?.getAttribute('onclick')).toBeNull()
     expect(kwSpan?.getAttribute('style')).toContain('color')
     expect(kwSpan?.getAttribute('style')).not.toContain('javascript:')

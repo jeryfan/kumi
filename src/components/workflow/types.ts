@@ -517,9 +517,6 @@ export interface WorkflowLabels {
   readonly warningCount: (count: number) => string
   readonly portInput: string
   readonly portOutput: string
-  readonly activeCollaboratorsOnNode: (nodeTitle: string) => string
-  readonly collaboratorEditing: (name: string) => string
-  readonly collaboratorSelected: (name: string) => string
   readonly searchNodes: string
   readonly findNode: string
   readonly connectNextNode: string
@@ -556,8 +553,6 @@ export interface WorkflowLabels {
   readonly emptyDescription: string
   readonly clearSearch: string
   readonly noMatchingNodes: string
-  readonly showCollaboratorCursors: string
-  readonly hideCollaboratorCursors: string
 }
 
 export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
@@ -582,9 +577,6 @@ export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
   warningCount: (count) => `${count} ${count === 1 ? 'warning' : 'warnings'}`,
   portInput: 'input',
   portOutput: 'output',
-  activeCollaboratorsOnNode: (nodeTitle) => `Active collaborators on ${nodeTitle}`,
-  collaboratorEditing: (name) => `${name} (editing)`,
-  collaboratorSelected: (name) => `${name} (selected)`,
   searchNodes: 'Search nodes…',
   findNode: 'Jump to node',
   connectNextNode: 'Add next node',
@@ -620,26 +612,12 @@ export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
   emptyTitle: 'Empty canvas',
   emptyDescription: 'Add a node from the toolbar below to start building.',
   clearSearch: 'Clear search',
-  noMatchingNodes: 'No matching nodes.',
-  showCollaboratorCursors: 'Show collaborator cursors',
-  hideCollaboratorCursors: 'Hide collaborator cursors'
+  noMatchingNodes: 'No matching nodes.'
 }
 
 export interface WorkflowNodeIssueSummary {
   readonly errors: number
   readonly warnings: number
-}
-
-export interface WorkflowCollaborator {
-  readonly id: string
-  readonly name: string
-  readonly color: string
-  readonly avatarUrl?: string
-  readonly cursor?: WorkflowPoint | null
-  readonly selectedNodeIds?: readonly string[]
-  readonly editingNodeId?: string | null
-  readonly isSelf?: boolean
-  readonly lastSeenAt?: number
 }
 
 export interface WorkflowBaseProps extends Omit<
@@ -658,10 +636,6 @@ export interface WorkflowBaseProps extends Omit<
   readonly enableNotes?: boolean
   readonly highlightedNodeIds?: readonly string[]
   readonly issueCountByNodeId?: Readonly<Record<string, WorkflowNodeIssueSummary>>
-  readonly collaborators?: readonly WorkflowCollaborator[]
-  readonly showCollaboratorCursors?: boolean
-  readonly defaultShowCollaboratorCursors?: boolean
-  readonly onShowCollaboratorCursorsChange?: (visible: boolean) => void
   readonly onCursorMove?: (worldPoint: WorkflowPoint | null) => void
   readonly interactionMode?: WorkflowInteractionMode
   readonly defaultInteractionMode?: WorkflowInteractionMode

@@ -18,7 +18,6 @@ import {
   Redo2,
   SendToBack,
   ShieldAlert,
-  Sparkles,
   StickyNote,
   Trash2,
   Undo2,
@@ -45,7 +44,7 @@ import {
   useIsomorphicLayoutEffect
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { clamp, cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
+import { clamp, cx, hasRenderableNode, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
   DEFAULT_CANVAS_LABELS,
   type CanvasAlignGuide,
@@ -64,7 +63,6 @@ import {
   type CanvasViewport
 } from './types.js'
 import {
-  buildAiContextPayload,
   canRedoCanvasHistory,
   canUndoCanvasHistory,
   computeAlignmentSnap,
@@ -181,7 +179,7 @@ export function Canvas(props: CanvasProps): ReactNode {
     viewport: controlledViewport,
     defaultViewport,
     onViewportChange,
-    onSendToAi,
+    renderSelectionActions,
     renderItem,
     toolbarEnd,
     readOnly = false,
@@ -689,15 +687,10 @@ export function Canvas(props: CanvasProps): ReactNode {
     commitChange(nextItems)
   }, [commitChange])
 
-  const handleSendToAi = useCallback(() => {
-    if (!onSendToAi) return
-    const payload = buildAiContextPayload(
-      itemsRef.current,
-      edgesRef.current,
-      selectedIdsRef.current
-    )
-    onSendToAi(payload)
-  }, [onSendToAi])
+  const clearSelection = useCallback(() => {
+    setSelectedEdgeId(null)
+    emitSelectedIds(EMPTY_IDS)
+  }, [emitSelectedIds])
 
   const handleDeleteEdgeById = useCallback(
     (edgeId: string) => {
@@ -1515,6 +1508,24 @@ export function Canvas(props: CanvasProps): ReactNode {
     [items, selectedSet]
   )
 
+  const selectedEdges = useMemo(() => {
+    if (selectedEdgeId !== null) {
+      const matched = edges.find((edge) => edge.id === selectedEdgeId)
+      return matched ? [matched] : EMPTY_EDGES
+    }
+    if (selectedItems.length === 0) return EMPTY_EDGES
+    const includedIds = new Set<string>()
+    for (const item of selectedItems) {
+      includedIds.add(item.id)
+      if (item.kind === 'frame') {
+        for (const child of getItemsInsideFrame(item, items)) {
+          includedIds.add(child.id)
+        }
+      }
+    }
+    return edges.filter((edge) => includedIds.has(edge.source) && includedIds.has(edge.target))
+  }, [edges, items, selectedEdgeId, selectedItems])
+
   const selectedNonFrameCount = useMemo(
     () => selectedItems.filter((item) => item.kind !== 'frame').length,
     [selectedItems]
@@ -1593,6 +1604,21 @@ export function Canvas(props: CanvasProps): ReactNode {
   const linkClassName = slotClass('link', 'kumi-free-canvas-link-inner')
   const anchorClassName = slotClass('anchor', 'kumi-free-canvas-anchor')
   const resizeHandleClassName = slotClass('resizeHandle', 'kumi-free-canvas-resize-handle')
+
+  const selectionActionsNode =
+    selectedItems.length > 0 && renderSelectionActions
+      ? renderSelectionActions({
+          selectedItems,
+          selectedEdges,
+          items,
+          edges,
+          clearSelection
+        })
+      : null
+  const hasSelectionActions = hasRenderableNode(selectionActionsNode)
+  const hasBuiltInSelectionBarControls = selectedItems.length > 1 || !readOnly
+  const showSelectionBar =
+    selectedItems.length > 0 && (hasBuiltInSelectionBarControls || hasSelectionActions)
 
   return (
     <div
@@ -1962,7 +1988,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       ) : null}
 
       {/* Floating Contextual Selection Bar */}
-      {selectedItems.length > 0 ? (
+      {showSelectionBar ? (
         <div
           role="toolbar"
           aria-label={labels.selectionBarLabel}
@@ -2068,18 +2094,12 @@ export function Canvas(props: CanvasProps): ReactNode {
             </>
           ) : null}
 
-          {onSendToAi ? (
+          {hasSelectionActions ? (
             <>
-              <span className={cx(!unstyled && 'kumi-free-canvas-bar-sep')} aria-hidden="true" />
-              <button
-                type="button"
-                data-action="send-to-ai"
-                className={cx(!unstyled && 'kumi-free-canvas-ai-btn')}
-                onClick={handleSendToAi}
-              >
-                <Sparkles size={13} aria-hidden="true" />
-                <span>{labels.sendToAi}</span>
-              </button>
+              {hasBuiltInSelectionBarControls ? (
+                <span className={cx(!unstyled && 'kumi-free-canvas-bar-sep')} aria-hidden="true" />
+              ) : null}
+              {selectionActionsNode}
             </>
           ) : null}
         </div>

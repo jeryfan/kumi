@@ -37,7 +37,6 @@ import {
   type WorkflowKeyValueEntry
 } from './WorkflowConditionBuilder.js'
 import {
-  WorkflowOptionSelect,
   WorkflowParameterSlider,
   WorkflowSection,
   WorkflowSegmentedControl,
@@ -1093,7 +1092,7 @@ export function WorkflowHttpConfigEditor({
         className={cx(!unstyled && 'kumi-wf-http-endpoint', classNames?.endpoint) || undefined}
       >
         <div className={cx(!unstyled && 'kumi-wf-http-method-wrap') || undefined}>
-          <WorkflowOptionSelect
+          <SelectAdapter
             value={config.method}
             options={HTTP_METHOD_OPTIONS}
             size="sm"
@@ -1155,7 +1154,7 @@ export function WorkflowHttpConfigEditor({
               <span className={cx(!unstyled && 'kumi-wf-ne-label') || undefined}>
                 {labels.authType}
               </span>
-              <WorkflowOptionSelect
+              <SelectAdapter
                 value={config.auth.authType ?? 'bearer'}
                 options={authSchemeOptions}
                 size="sm"
@@ -1268,7 +1267,7 @@ export function WorkflowHttpConfigEditor({
         unstyled={unstyled}
         className={classNames?.body}
       >
-        <WorkflowOptionSelect
+        <SelectAdapter
           value={config.bodyType}
           options={bodyTypeOptions}
           size="sm"
@@ -1885,7 +1884,7 @@ export function WorkflowIterationConfigEditor({
               <span className={cx(!unstyled && 'kumi-wf-ne-label') || undefined}>
                 {labels.errorResponseHeading}
               </span>
-              <WorkflowOptionSelect
+              <SelectAdapter
                 value={config.errorResponseMethod ?? 'terminated'}
                 options={errorMethodOptions}
                 size="sm"

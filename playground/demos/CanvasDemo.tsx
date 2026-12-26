@@ -1,13 +1,115 @@
-// Interactive multimodal AI Product Design & Research spatial board showcase for Canvas (playground-only).
+// Interactive multimodal spatial board showcase composing a host AI context action via renderSelectionActions (playground-only).
 import {
   Canvas,
-  type CanvasAiContextPayload,
   type CanvasEdge,
   type CanvasItem,
+  type CanvasSelectionActionsContext,
   type CanvasViewport
 } from '@jeryfan/kumi/canvas'
 import { Check, Copy, RotateCcw, Sparkles, X } from 'lucide-react'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
+
+interface DemoAiContextPayload {
+  readonly items: readonly CanvasItem[]
+  readonly edges: readonly CanvasEdge[]
+  readonly markdownContext: string
+}
+
+function getItemsInsideFrame(
+  frame: CanvasItem,
+  items: readonly CanvasItem[]
+): readonly CanvasItem[] {
+  return items.filter((item) => {
+    if (item.id === frame.id || item.kind === 'frame') return false
+    const cx = item.x + item.width / 2
+    const cy = item.y + item.height / 2
+    return (
+      cx >= frame.x && cx <= frame.x + frame.width && cy >= frame.y && cy <= frame.y + frame.height
+    )
+  })
+}
+
+function formatDemoItemHeading(item: CanvasItem): string {
+  const title = item.title?.trim()
+  if (title) return title
+  return `${item.kind.charAt(0).toUpperCase()}${item.kind.slice(1)} (${item.id})`
+}
+
+function buildDemoAiContext(ctx: CanvasSelectionActionsContext): DemoAiContextPayload {
+  const includedIds = new Set<string>()
+  for (const item of ctx.selectedItems) {
+    includedIds.add(item.id)
+    if (item.kind === 'frame') {
+      for (const child of getItemsInsideFrame(item, ctx.items)) {
+        includedIds.add(child.id)
+      }
+    }
+  }
+  const includedItems = ctx.items.filter((item) => includedIds.has(item.id))
+  const itemById = new Map(includedItems.map((item) => [item.id, item] as const))
+  const relevantEdges = ctx.edges.filter(
+    (edge) => itemById.has(edge.source) && itemById.has(edge.target)
+  )
+
+  const lines: string[] = [
+    '# Spatial Board Context',
+    '',
+    `> ${includedItems.length} ${includedItems.length === 1 ? 'item' : 'items'}, ${relevantEdges.length} ${relevantEdges.length === 1 ? 'connection' : 'connections'}`
+  ]
+
+  const appendCard = (item: CanvasItem): void => {
+    const kindTag = item.kind.charAt(0).toUpperCase() + item.kind.slice(1)
+    const colorMeta = item.color && item.kind === 'sticky' ? ` · ${item.color}` : ''
+    lines.push('', `### [${kindTag}${colorMeta}] ${formatDemoItemHeading(item)}`)
+    if (item.tags && item.tags.length > 0) {
+      lines.push(`Tags: ${item.tags.map((tag) => `#${tag}`).join(', ')}`)
+    }
+    if (item.kind === 'link' && item.href) {
+      lines.push(item.domain ? `URL: ${item.href} (${item.domain})` : `URL: ${item.href}`)
+    }
+    if (item.kind === 'image' && item.imageAlt?.trim()) {
+      lines.push(`Alt: ${item.imageAlt.trim()}`)
+    }
+    if (item.content?.trim()) {
+      lines.push('', item.content.trim())
+    }
+  }
+
+  const assignedIds = new Set<string>()
+  const frames = includedItems.filter((item) => item.kind === 'frame')
+  for (const frame of frames) {
+    assignedIds.add(frame.id)
+    lines.push('', `## Frame: ${formatDemoItemHeading(frame)}`)
+    for (const child of getItemsInsideFrame(frame, includedItems)) {
+      assignedIds.add(child.id)
+      appendCard(child)
+    }
+  }
+
+  const standaloneItems = includedItems.filter((item) => !assignedIds.has(item.id))
+  if (standaloneItems.length > 0) {
+    if (frames.length > 0) lines.push('', '## Standalone Items')
+    for (const item of standaloneItems) appendCard(item)
+  }
+
+  if (relevantEdges.length > 0) {
+    lines.push('', '## Connections')
+    for (const edge of relevantEdges) {
+      const source = itemById.get(edge.source)
+      const target = itemById.get(edge.target)
+      const suffix = edge.label?.trim() ? ` (${edge.label.trim()})` : ''
+      lines.push(
+        `- **${source ? formatDemoItemHeading(source) : edge.source}** -> **${target ? formatDemoItemHeading(target) : edge.target}**${suffix}`
+      )
+    }
+  }
+
+  return {
+    items: includedItems,
+    edges: relevantEdges,
+    markdownContext: lines.join('\n').trim()
+  }
+}
 
 // Valid 48x32 raster PNG color-block moodboard study (offline-safe, passes strict raster URL validation).
 const STUDIO_PALETTE_PNG =
@@ -47,7 +149,7 @@ const INITIAL_ITEMS: readonly CanvasItem[] = [
     height: 146,
     title: 'Product Bet',
     content:
-      'Let teams cluster stickies, notes, images, and links in frames — then send curated clusters straight to AI.',
+      'Let teams cluster stickies, notes, images, and links in frames — then compose custom selection actions.',
     color: 'sage',
     zIndex: 2
   },
@@ -60,7 +162,7 @@ const INITIAL_ITEMS: readonly CanvasItem[] = [
     height: 320,
     title: 'Synthesis Brief',
     content:
-      '## Spatial Context Spec\n- [x] Frame-aware drag & grouping\n- [x] Magnetic 6px guide snapping\n- [ ] Multi-card `markdownContext` eval\n\nPreserve **edge semantics** when serializing selected clusters for LLM synthesis.',
+      '## Spatial Context Spec\n- [x] Frame-aware drag & grouping\n- [x] Magnetic 6px guide snapping\n- [ ] Host `renderSelectionActions` slot\n\nPreserve **edge semantics** when serializing selected clusters for host workflows.',
     tags: ['spatial-ai', 'ux-research', 'q2'],
     zIndex: 3
   },
@@ -100,7 +202,7 @@ const INITIAL_ITEMS: readonly CanvasItem[] = [
     height: 160,
     title: 'Next Experiment',
     content:
-      'Select the whole frame or lasso 2+ cards and click "Send to AI" to inspect the generated Markdown payload.',
+      'Select the whole frame or lasso 2+ cards and click "Send to AI" in the selection bar to inspect the host-composed Markdown payload.',
     color: 'sky',
     zIndex: 6
   }
@@ -141,12 +243,12 @@ export function CanvasDemo(): ReactNode {
   const [edges, setEdges] = useState<readonly CanvasEdge[]>(INITIAL_EDGES)
   const [selectedIds, setSelectedIds] = useState<readonly string[]>(['frame-discovery'])
   const [viewport, setViewport] = useState<CanvasViewport>(INITIAL_VIEWPORT)
-  const [aiPayload, setAiPayload] = useState<CanvasAiContextPayload | null>(null)
+  const [aiPayload, setAiPayload] = useState<DemoAiContextPayload | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const handleSendToAi = useCallback((payload: CanvasAiContextPayload) => {
-    setAiPayload(payload)
+  const handleSendToAi = useCallback((ctx: CanvasSelectionActionsContext) => {
+    setAiPayload(buildDemoAiContext(ctx))
     setDrawerOpen(true)
     setCopied(false)
   }, [])
@@ -188,7 +290,16 @@ export function CanvasDemo(): ReactNode {
           onSelectedIdsChange={setSelectedIds}
           viewport={viewport}
           onViewportChange={setViewport}
-          onSendToAi={handleSendToAi}
+          renderSelectionActions={(ctx) => (
+            <button
+              type="button"
+              onClick={() => handleSendToAi(ctx)}
+              className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-kumi-accent px-2.5 text-[11.5px] font-semibold whitespace-nowrap text-kumi-accent-fg transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/50"
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Send to AI</span>
+            </button>
+          )}
           className="h-full min-h-0 flex-1 border-0 rounded-none"
           toolbarEnd={
             <div className="inline-flex items-center gap-1 rounded-xl border border-kumi-border/65 bg-kumi-surface/90 p-1 shadow-kumi-sm backdrop-blur-md">

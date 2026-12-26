@@ -37,52 +37,6 @@
     white-space: nowrap;
   }
 
-  .kumi-archive-filter {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 8px;
-    height: 24px;
-    border: 1px solid color-mix(in srgb, var(--kumi-border) 88%, transparent);
-    border-radius: 6px;
-    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent);
-    color: var(--kumi-fg-muted);
-    flex: 0 1 220px;
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 120ms ease;
-  }
-
-  .kumi-archive-filter:hover:not(:focus-within) {
-    border-color: var(--kumi-border-strong);
-  }
-
-  .kumi-archive-filter:focus-within {
-    background-color: var(--kumi-surface);
-    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
-    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
-  }
-
-  .kumi-archive-filter-input {
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--kumi-fg);
-    font-family: var(--kumi-font-sans);
-    font-size: 12px;
-    outline: none;
-  }
-
-  .kumi-archive-filter-input::-webkit-search-decoration,
-  .kumi-archive-filter-input::-webkit-search-cancel-button,
-  .kumi-archive-filter-input::-webkit-search-results-button,
-  .kumi-archive-filter-input::-webkit-search-results-decoration {
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
   .kumi-archive-alert {
     display: flex;
     align-items: center;
@@ -285,7 +239,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .kumi-archive-filter,
     .kumi-archive-row {
       transition: none;
     }

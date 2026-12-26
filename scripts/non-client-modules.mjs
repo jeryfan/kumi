@@ -7,12 +7,15 @@
  */
 export const NON_CLIENT_MODULES = [
   'utils/index',
+  'utils/markdown',
   'utils/utils',
   'themes/custom',
   'themes/index',
   'themes/presets',
   'themes/tokens',
   'components/viewer/sanitize',
+  'components/viewer/svgSanitize',
+  'components/viewer/zipPreflight',
   'components/pdf/vite',
   'components/slides/drawingMl',
   'components/slides/worker',

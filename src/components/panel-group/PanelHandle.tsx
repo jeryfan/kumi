@@ -11,7 +11,7 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
-import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
+import { resolveEffectiveDirection, useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx, mergeRefs } from '../../utils/index.js'
 import type { PanelHandleProps, PanelOrientation } from './types.js'
@@ -52,15 +52,6 @@ interface PendingDragMove {
 
 const KEYBOARD_STEP_PERCENT = 2
 const KEYBOARD_LARGE_STEP_PERCENT = 10
-
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
-}
 
 export function PanelHandle({
   disabled = false,
@@ -251,7 +242,7 @@ export function InteractivePanelHandle({
         pointerId: event.pointerId,
         startClientPos: isHorizontal ? event.clientX : event.clientY,
         containerMainPx: containerPx > 0 ? containerPx : 1000,
-        isRtl: isHorizontal ? isElementRtl(el, dir) : false
+        isRtl: isHorizontal ? resolveEffectiveDirection(el, dir) === 'rtl' : false
       }
       setDragging(true)
       onDragStart()
@@ -338,7 +329,7 @@ export function InteractivePanelHandle({
       if (disabled || event.defaultPrevented) return
 
       const step = event.shiftKey ? KEYBOARD_LARGE_STEP_PERCENT : KEYBOARD_STEP_PERCENT
-      const isRtl = isElementRtl(event.currentTarget, dir)
+      const isRtl = resolveEffectiveDirection(event.currentTarget, dir) === 'rtl'
 
       if (isHorizontal) {
         if (event.key === 'ArrowRight') {

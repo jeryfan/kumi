@@ -268,27 +268,55 @@ const INSPECTOR_SECTIONS: readonly InspectorSection[] = [
   },
   {
     id: 'advanced',
-    title: 'Variables & Metadata',
+    title: 'Custom & Metadata',
     fields: [
       {
-        key: 'inputVar',
-        label: 'Upstream Variable',
-        kind: 'variable',
-        defaultValue: 'start.query',
-        variables: [
-          { key: 'start.query', name: 'query', group: 'Start', valueType: 'string' },
-          { key: 'llm.text', name: 'text', group: 'LLM', valueType: 'string' }
-        ]
+        key: 'alignment',
+        label: 'Alignment',
+        kind: 'custom',
+        defaultValue: 'center',
+        description: 'Custom host-rendered segmented picker using InspectorCustomFieldContext.',
+        render: ({ labelId, value, onChange, onFocus, onBlur, disabled, readOnly }) => {
+          const current = typeof value === 'string' ? value : 'center'
+          const options = ['start', 'center', 'end'] as const
+          return (
+            <div
+              role="radiogroup"
+              aria-labelledby={labelId}
+              className="grid grid-cols-3 gap-1 rounded-md border border-kumi-border bg-kumi-surface-subtle p-0.5"
+            >
+              {options.map((opt) => {
+                const active = current === opt
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={disabled || readOnly}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
+                    onClick={() => onChange(opt)}
+                    className={`h-6 rounded-[5px] text-[11px] font-medium capitalize transition-colors ${SOFT_FOCUS} ${
+                      active
+                        ? 'bg-kumi-surface text-kumi-fg shadow-kumi-sm'
+                        : 'text-kumi-fg-muted hover:text-kumi-fg'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                )
+              })}
+            </div>
+          )
+        }
       },
       {
-        key: 'prompt',
-        label: 'Template',
-        kind: 'template',
-        defaultValue: 'Inspect {{start.query}} with {{llm.text}}',
-        variables: [
-          { key: 'start.query', name: 'query', group: 'Start', valueType: 'string' },
-          { key: 'llm.text', name: 'text', group: 'LLM', valueType: 'string' }
-        ]
+        key: 'snippet',
+        label: 'Config JSON',
+        kind: 'code',
+        rows: 3,
+        defaultValue: '{\n  "cache": "stale-while-revalidate"\n}'
       },
       { key: 'tags', label: 'Tags', kind: 'tags', defaultValue: ['react-19', 'esm', 'base-ui'] },
       {
@@ -308,8 +336,8 @@ const INITIAL_INSPECTOR_VALUES: InspectorValues = {
   opacity: 0.92,
   accent: '#5b6b82',
   resizable: true,
-  inputVar: 'start.query',
-  prompt: 'Inspect {{start.query}} with {{llm.text}}',
+  alignment: 'center',
+  snippet: '{\n  "cache": "stale-while-revalidate"\n}',
   tags: ['react-19', 'esm', 'base-ui'],
   headers: [{ key: 'Accept', value: 'application/json' }]
 }

@@ -1,10 +1,8 @@
-// Pure server-safe geometry, magnetic snapping, resize, URL sanitization, history, and AI context helpers for Canvas.
+// Pure server-safe geometry, magnetic snapping, resize, URL sanitization, and history helpers for Canvas.
 import { clamp } from '../../utils/index.js'
 import type {
-  CanvasAiContextPayload,
   CanvasAlignGuide,
   CanvasAnchorSide,
-  CanvasEdge,
   CanvasHistory,
   CanvasHistorySnapshot,
   CanvasItem,
@@ -435,72 +433,6 @@ export function findTargetItemAtWorldPoint(
   return null
 }
 
-export function buildAiContextPayload(
-  items: readonly CanvasItem[],
-  edges: readonly CanvasEdge[],
-  selectedIds?: readonly string[]
-): CanvasAiContextPayload {
-  const includedItems = resolveIncludedAiItems(items, selectedIds)
-  const itemById = new Map<string, CanvasItem>()
-  for (const item of includedItems) {
-    itemById.set(item.id, item)
-  }
-
-  const relevantEdges = edges.filter(
-    (edge) => itemById.has(edge.source) && itemById.has(edge.target)
-  )
-
-  const lines: string[] = [
-    '# Spatial Board Context',
-    '',
-    `> ${includedItems.length} ${includedItems.length === 1 ? 'item' : 'items'}, ${relevantEdges.length} ${relevantEdges.length === 1 ? 'connection' : 'connections'}`
-  ]
-
-  const frames = includedItems.filter((item) => item.kind === 'frame')
-  const assignedIds = new Set<string>()
-
-  for (const frame of frames) {
-    assignedIds.add(frame.id)
-    const children = getItemsInsideFrame(frame, includedItems)
-    lines.push('', `## Frame: ${formatItemHeading(frame)}`)
-    if (frame.content?.trim()) {
-      lines.push('', frame.content.trim())
-    }
-    for (const child of children) {
-      assignedIds.add(child.id)
-      appendMarkdownCard(lines, child)
-    }
-  }
-
-  const standaloneItems = includedItems.filter((item) => !assignedIds.has(item.id))
-  if (standaloneItems.length > 0) {
-    if (frames.length > 0) {
-      lines.push('', '## Standalone Items')
-    }
-    for (const item of standaloneItems) {
-      appendMarkdownCard(lines, item)
-    }
-  }
-
-  if (relevantEdges.length > 0) {
-    lines.push('', '## Connections')
-    for (const edge of relevantEdges) {
-      const sourceItem = itemById.get(edge.source)
-      const targetItem = itemById.get(edge.target)
-      const sourceLabel = sourceItem ? formatItemHeading(sourceItem) : edge.source
-      const targetLabel = targetItem ? formatItemHeading(targetItem) : edge.target
-      const edgeSuffix = edge.label?.trim() ? ` (${edge.label.trim()})` : ''
-      lines.push(`- **${sourceLabel}** -> **${targetLabel}**${edgeSuffix}`)
-    }
-  }
-
-  return {
-    items: includedItems,
-    edges: relevantEdges,
-    markdownContext: lines.join('\n').trim()
-  }
-}
-
 export function createCanvasHistory(initial: CanvasHistorySnapshot): CanvasHistory {
   return {
     past: [],
@@ -600,66 +532,4 @@ function applyAnchorNormal(
 
 function roundCoord(value: number): number {
   return Math.round(value * 10) / 10
-}
-
-function resolveIncludedAiItems(
-  items: readonly CanvasItem[],
-  selectedIds?: readonly string[]
-): readonly CanvasItem[] {
-  if (!selectedIds || selectedIds.length === 0) return items
-  const selectedSet = new Set(selectedIds)
-  const includedIds = new Set<string>()
-
-  for (const item of items) {
-    if (!selectedSet.has(item.id)) continue
-    includedIds.add(item.id)
-    if (item.kind === 'frame') {
-      for (const child of getItemsInsideFrame(item, items)) {
-        includedIds.add(child.id)
-      }
-    }
-  }
-
-  return items.filter((item) => includedIds.has(item.id))
-}
-
-function formatItemHeading(item: CanvasItem): string {
-  const title = item.title?.trim()
-  if (title) return title
-  return `${item.kind.charAt(0).toUpperCase()}${item.kind.slice(1)} (${item.id})`
-}
-
-function appendMarkdownCard(lines: string[], item: CanvasItem): void {
-  const kindTag = item.kind.charAt(0).toUpperCase() + item.kind.slice(1)
-  const colorMeta = item.color && item.kind === 'sticky' ? ` · ${item.color}` : ''
-  lines.push('', `### [${kindTag}${colorMeta}] ${formatItemHeading(item)}`)
-
-  if (item.tags && item.tags.length > 0) {
-    lines.push(`Tags: ${item.tags.map((tag) => `#${tag}`).join(', ')}`)
-  }
-
-  if (item.kind === 'link') {
-    const safeHref = sanitizeCanvasUrl(item.href, { allowDataImage: false })
-    if (safeHref) {
-      const domain = item.domain ?? extractSafeDomain(safeHref)
-      lines.push(domain ? `URL: ${safeHref} (${domain})` : `URL: ${safeHref}`)
-    }
-  }
-
-  if (item.kind === 'image') {
-    if (item.imageAlt?.trim()) {
-      lines.push(`Alt: ${item.imageAlt.trim()}`)
-    }
-    const safeImage = sanitizeCanvasUrl(item.imageUrl)
-    if (safeImage) {
-      const previewUrl = safeImage.toLowerCase().startsWith('data:')
-        ? '[inline raster image]'
-        : safeImage
-      lines.push(`Image: ${previewUrl}`)
-    }
-  }
-
-  if (item.content?.trim()) {
-    lines.push('', item.content.trim())
-  }
 }

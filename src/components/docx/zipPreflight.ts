@@ -1,15 +1,19 @@
-// Streaming ZIP security preflight & sanitization for DOCX archives using @zip.js/zip.js and viewer/xml.ts.
-import {
-  ERR_ENCRYPTED_CENTRAL_DIRECTORY,
-  ERR_UNSAFE_FILENAME,
-  Uint8ArrayReader,
-  Uint8ArrayWriter,
-  ZipReader,
-  ZipWriter,
-  type Entry
-} from '@zip.js/zip.js'
+// Streaming ZIP security preflight & sanitization for DOCX archives using viewer/zipPreflight.ts and viewer/xml.ts.
+import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { isSafeViewerUrl } from '../viewer/sanitize.js'
 import { getAttr, parseXml, XmlParseError, type XmlElement, type XmlNode } from '../viewer/xml.js'
+import {
+  DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+  DEFAULT_ZIP_MAX_ENTRY_COUNT,
+  DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+  readZipEntryMetered,
+  scanZipEntries,
+  throwIfZipAborted,
+  validateSafeZipEntryPath,
+  withZipReader,
+  ZipPreflightError,
+  type ZipSecurityBudget
+} from '../viewer/zipPreflight.js'
 
 export type DocxPreflightErrorCode =
   | 'INVALID_ARCHIVE'
@@ -57,11 +61,8 @@ interface SanitizedZipEntry {
   readonly data: Uint8Array | null
 }
 
-const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-const DEFAULT_MAX_COMPRESSION_RATIO = 100
-const DEFAULT_MAX_ENTRY_COUNT = 2000
-const DEFAULT_RATIO_CHECK_MIN_BYTES = 64 * 1024
-const DRIVE_LETTER_RE = /^[a-zA-Z]:/
+const DEFAULT_DOCX_RATIO_CHECK_MIN_BYTES = 64 * 1024
+const DOCX_ABORT_MESSAGE = 'The DOCX preflight operation was aborted.'
 const REMOTE_URL_PREFIX_RE =
   /^\s*(?:https?:|\/\/|\/\\|\\\\|\\\/|ftp:|file:|javascript:|vbscript:|data:)/i
 
@@ -74,158 +75,108 @@ export async function preflightAndSanitizeDocxZip(
   rawBytes: Uint8Array,
   options: DocxZipPreflightOptions = {}
 ): Promise<DocxPreflightResult> {
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
-  const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
-  const ratioCheckMinBytes = options.ratioCheckMinBytes ?? DEFAULT_RATIO_CHECK_MIN_BYTES
+  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES
+  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_ZIP_MAX_COMPRESSION_RATIO
+  const maxEntryCount = options.maxEntryCount ?? DEFAULT_ZIP_MAX_ENTRY_COUNT
+  const ratioCheckMinBytes = options.ratioCheckMinBytes ?? DEFAULT_DOCX_RATIO_CHECK_MIN_BYTES
   const signal = options.signal
 
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, DOCX_ABORT_MESSAGE)
 
   if (rawBytes.byteLength === 0) {
     throw new DocxPreflightError('INVALID_ARCHIVE', 'DOCX archive is empty.')
   }
 
-  const reader = new ZipReader(new Uint8ArrayReader(rawBytes), {
-    useWebWorkers: false
-  })
+  const budget: ZipSecurityBudget = {
+    archiveByteLength: rawBytes.byteLength,
+    maxUncompressedBytes,
+    maxCompressionRatio,
+    ratioCheckMinBytes,
+    totalBytes: 0
+  }
 
   const sanitizedEntries: SanitizedZipEntry[] = []
   const seenEntryNames = new Set<string>()
-  let entryCount = 0
-  let totalUncompressedBytes = 0
   let strippedExternalRelationships = 0
+  let entryCount = 0
 
   try {
-    const entriesIterator = reader.getEntriesGenerator({ signal })
-
-    while (true) {
-      throwIfAborted(signal)
-      let nextResult: IteratorResult<Entry, boolean>
-      try {
-        nextResult = await entriesIterator.next()
-      } catch (err: unknown) {
-        if (err instanceof DocxPreflightError || isAbortLikeError(err)) {
-          throw err
-        }
-        if (err instanceof Error && err.message === ERR_UNSAFE_FILENAME) {
-          throw new DocxPreflightError(
-            'ZIP_SLIP',
-            `Rejected unsafe ZIP entry path: ${err.message}`,
-            { cause: err }
-          )
-        }
-        if (err instanceof Error && err.message === ERR_ENCRYPTED_CENTRAL_DIRECTORY) {
-          throw new DocxPreflightError(
-            'ENCRYPTED_ARCHIVE',
-            'Encrypted DOCX archives are not supported.',
-            { cause: err }
-          )
-        }
-        throw new DocxPreflightError(
-          'INVALID_ARCHIVE',
-          `Invalid or corrupted DOCX ZIP archive: ${err instanceof Error ? err.message : String(err)}`,
-          { cause: err }
-        )
-      }
-
-      if (nextResult.done) {
-        break
-      }
-
-      const entry = nextResult.value
-      entryCount += 1
-      if (entryCount > maxEntryCount) {
-        throw new DocxPreflightError(
-          'TOO_MANY_ENTRIES',
-          `DOCX archive exceeds maximum allowed entry count (${maxEntryCount}).`
-        )
-      }
-
-      assertSafeZipEntry(entry)
-
-      if (entry.encrypted) {
-        throw new DocxPreflightError(
-          'ENCRYPTED_ARCHIVE',
-          `Encrypted DOCX entry "${entry.filename}" is not supported.`
-        )
-      }
-
-      const normalizedEntryKey = normalizeZipEntryKey(entry.filename)
-      if (seenEntryNames.has(normalizedEntryKey)) {
-        throw new DocxPreflightError(
-          'INVALID_ARCHIVE',
-          `Duplicate ZIP entry "${entry.filename}" is not allowed in DOCX archives.`
-        )
-      }
-      seenEntryNames.add(normalizedEntryKey)
-
-      if (entry.directory) {
-        sanitizedEntries.push({ filename: entry.filename, directory: true, data: null })
-        continue
-      }
-
-      const decompressed = await decompressEntryWithMetering(entry, {
-        archiveTotalCompressedBytes: rawBytes.byteLength,
-        remainingUncompressedBudget: maxUncompressedBytes - totalUncompressedBytes,
-        maxUncompressedBytes,
-        maxCompressionRatio,
-        ratioCheckMinBytes,
-        signal
-      })
-      totalUncompressedBytes += decompressed.byteLength
-
-      let finalBytes = decompressed
-      if (isXmlOrRelsPath(entry.filename)) {
-        const xmlText = new TextDecoder('utf-8').decode(decompressed)
-        let parsedRoot: XmlElement
-        try {
-          parsedRoot = parseXml(xmlText)
-        } catch (err: unknown) {
-          if (err instanceof XmlParseError) {
-            const code =
-              err.code === 'FORBIDDEN_DOCTYPE' || err.code === 'FORBIDDEN_ENTITY'
-                ? 'FORBIDDEN_XML'
-                : 'INVALID_XML'
+    entryCount = await withZipReader(rawBytes, (reader) =>
+      scanZipEntries(reader, {
+        maxEntryCount,
+        rejectEncrypted: true,
+        rejectEmptyPath: true,
+        signal,
+        abortMessage: DOCX_ABORT_MESSAGE,
+        onEntry: async (entry, normalizedPath) => {
+          const normalizedEntryKey = normalizedPath.toLowerCase()
+          if (seenEntryNames.has(normalizedEntryKey)) {
             throw new DocxPreflightError(
-              code,
-              `Blocked unsafe or malformed XML in "${entry.filename}": ${err.message}`,
-              { cause: err }
+              'INVALID_ARCHIVE',
+              `Duplicate ZIP entry "${entry.filename}" is not allowed in DOCX archives.`
             )
           }
-          throw err
-        }
+          seenEntryNames.add(normalizedEntryKey)
 
-        if (isRelsPath(entry.filename)) {
-          const sanitizedRels = sanitizeRelationshipsXml(parsedRoot)
-          if (sanitizedRels.strippedCount > 0) {
-            strippedExternalRelationships += sanitizedRels.strippedCount
-            finalBytes = new TextEncoder().encode(sanitizedRels.xml)
+          if (entry.directory) {
+            sanitizedEntries.push({ filename: entry.filename, directory: true, data: null })
+            return
           }
-        }
-      }
 
-      sanitizedEntries.push({
-        filename: entry.filename,
-        directory: false,
-        data: finalBytes
+          const decompressed = await readZipEntryMetered(entry, budget, {
+            signal,
+            abortMessage: DOCX_ABORT_MESSAGE
+          })
+
+          let finalBytes: Uint8Array = decompressed
+          if (isXmlOrRelsPath(entry.filename)) {
+            const xmlText = new TextDecoder('utf-8').decode(decompressed)
+            let parsedRoot: XmlElement
+            try {
+              parsedRoot = parseXml(xmlText)
+            } catch (err: unknown) {
+              if (err instanceof XmlParseError) {
+                const code =
+                  err.code === 'FORBIDDEN_DOCTYPE' || err.code === 'FORBIDDEN_ENTITY'
+                    ? 'FORBIDDEN_XML'
+                    : 'INVALID_XML'
+                throw new DocxPreflightError(
+                  code,
+                  `Blocked unsafe or malformed XML in "${entry.filename}": ${err.message}`,
+                  { cause: err }
+                )
+              }
+              throw err
+            }
+
+            if (isRelsPath(entry.filename)) {
+              const sanitizedRels = sanitizeRelationshipsXml(parsedRoot)
+              if (sanitizedRels.strippedCount > 0) {
+                strippedExternalRelationships += sanitizedRels.strippedCount
+                finalBytes = new TextEncoder().encode(sanitizedRels.xml)
+              }
+            }
+          }
+
+          sanitizedEntries.push({
+            filename: entry.filename,
+            directory: false,
+            data: finalBytes
+          })
+        }
       })
-    }
-  } finally {
-    try {
-      await reader.close()
-    } catch {
-      // Why: Closing an aborted or failed ZipReader should not overwrite the primary preflight error.
-    }
+    )
+  } catch (err: unknown) {
+    throw toDocxPreflightError(err)
   }
 
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, DOCX_ABORT_MESSAGE)
 
   const sanitizedBytes = await repackageCleanZip(sanitizedEntries, signal)
   return {
     sanitizedBytes,
     entryCount,
-    totalUncompressedBytes,
+    totalUncompressedBytes: budget.totalBytes,
     strippedExternalRelationships
   }
 }
@@ -234,170 +185,27 @@ export async function preflightAndSanitizeDocxZip(
  * Validates that a ZIP entry path cannot perform Zip-Slip traversal, NUL injection, UNC/drive escapes, or symlink attacks.
  */
 export function assertSafeZipEntryPath(filename: string, rawFilename?: Uint8Array): void {
-  if (rawFilename) {
-    for (let i = 0; i < rawFilename.byteLength; i += 1) {
-      if (rawFilename[i] === 0) {
-        throw new DocxPreflightError(
-          'ZIP_SLIP',
-          'Rejected ZIP entry containing a NUL byte in its filename.'
-        )
-      }
-    }
-  }
-
-  if (typeof filename !== 'string' || filename.length === 0) {
-    throw new DocxPreflightError('ZIP_SLIP', 'Rejected ZIP entry with an empty filename.')
-  }
-
-  if (filename.includes('\0')) {
-    throw new DocxPreflightError(
-      'ZIP_SLIP',
-      `Rejected ZIP entry "${filename}" containing a NUL byte.`
-    )
-  }
-
-  if (filename.startsWith('/') || filename.startsWith('\\')) {
-    throw new DocxPreflightError(
-      'ZIP_SLIP',
-      `Rejected absolute or UNC ZIP entry path "${filename}".`
-    )
-  }
-
-  if (DRIVE_LETTER_RE.test(filename)) {
-    throw new DocxPreflightError(
-      'ZIP_SLIP',
-      `Rejected drive-qualified ZIP entry path "${filename}".`
-    )
-  }
-
-  const segments = filename.split(/[/\\]/)
-  for (const segment of segments) {
-    if (segment === '..') {
-      throw new DocxPreflightError('ZIP_SLIP', `Rejected Zip-Slip traversal path "${filename}".`)
-    }
-  }
-}
-
-function assertSafeZipEntry(entry: Entry): void {
-  assertSafeZipEntryPath(entry.filename, entry.rawFilename)
-  if (entry.symlink) {
-    throw new DocxPreflightError(
-      'ZIP_SLIP',
-      `Rejected symlink ZIP entry "${entry.filename}" inside DOCX archive.`
-    )
-  }
-}
-
-function normalizeZipEntryKey(filename: string): string {
-  const parts = filename.replaceAll('\\', '/').split('/')
-  const cleaned: string[] = []
-  for (const part of parts) {
-    if (part.length === 0 || part === '.') {
-      continue
-    }
-    cleaned.push(part)
-  }
-  return cleaned.join('/').toLowerCase()
-}
-
-interface MeteringContext {
-  readonly archiveTotalCompressedBytes: number
-  readonly remainingUncompressedBudget: number
-  readonly maxUncompressedBytes: number
-  readonly maxCompressionRatio: number
-  readonly ratioCheckMinBytes: number
-  readonly signal?: AbortSignal
-}
-
-async function decompressEntryWithMetering(
-  entry: Extract<Entry, { directory: false }>,
-  ctx: MeteringContext
-): Promise<Uint8Array> {
-  const entryController = new AbortController()
-  const onParentAbort = () => {
-    entryController.abort(ctx.signal?.reason)
-  }
-  ctx.signal?.addEventListener('abort', onParentAbort, { once: true })
-
-  const chunks: Uint8Array[] = []
-  let entryBytes = 0
-  let meteringError: DocxPreflightError | null = null
-
-  // Bound compressed basis by the actual input archive length so spoofed central-directory compressedSize cannot hide bombs.
-  const declaredCompressed =
-    Number.isFinite(entry.compressedSize) && entry.compressedSize > 0
-      ? entry.compressedSize
-      : ctx.archiveTotalCompressedBytes
-  const effectiveCompressedBytes = Math.max(
-    1,
-    Math.min(declaredCompressed, ctx.archiveTotalCompressedBytes)
-  )
-
-  const meteredStream = new WritableStream<Uint8Array>({
-    write(chunk) {
-      if (ctx.signal?.aborted) {
-        entryController.abort(ctx.signal.reason)
-        throw createAbortError()
-      }
-      if (!chunk || chunk.byteLength === 0) {
-        return
-      }
-
-      entryBytes += chunk.byteLength
-
-      if (entryBytes > ctx.remainingUncompressedBudget) {
-        const err = new DocxPreflightError(
-          'UNCOMPRESSED_SIZE_EXCEEDED',
-          `DOCX decompressed size exceeds maximum limit (${ctx.maxUncompressedBytes} bytes) while reading "${entry.filename}".`
-        )
-        meteringError = err
-        entryController.abort(err)
-        throw err
-      }
-
-      if (entryBytes >= ctx.ratioCheckMinBytes) {
-        const ratio = entryBytes / effectiveCompressedBytes
-        if (ratio > ctx.maxCompressionRatio) {
-          const err = new DocxPreflightError(
-            'COMPRESSION_RATIO_EXCEEDED',
-            `DOCX entry "${entry.filename}" exceeded maximum compression ratio (${ctx.maxCompressionRatio}:1, observed ${Math.round(ratio)}:1).`
-          )
-          meteringError = err
-          entryController.abort(err)
-          throw err
-        }
-      }
-
-      // Copy chunk defensively in case the decompressor reuses scratch buffers across writes.
-      chunks.push(chunk.slice())
-    }
-  })
-
   try {
-    await entry.getData(meteredStream, {
-      signal: entryController.signal,
-      useWebWorkers: false
-    })
+    validateSafeZipEntryPath(filename, { rawFilename, rejectEmpty: true })
   } catch (err: unknown) {
-    if (meteringError) {
-      throw meteringError
-    }
-    if (err instanceof DocxPreflightError || isAbortLikeError(err)) {
-      throw err
-    }
-    if (ctx.signal?.aborted) {
-      throw createAbortError()
-    }
-    throw new DocxPreflightError(
-      'INVALID_ARCHIVE',
-      `Failed to decompress DOCX entry "${entry.filename}": ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err }
-    )
-  } finally {
-    ctx.signal?.removeEventListener('abort', onParentAbort)
+    throw toDocxPreflightError(err)
   }
+}
 
-  return concatUint8Arrays(chunks, entryBytes)
+function toDocxPreflightError(err: unknown): unknown {
+  if (!(err instanceof ZipPreflightError)) {
+    return err
+  }
+  const codeMap: Readonly<Record<ZipPreflightError['code'], DocxPreflightErrorCode>> = {
+    INVALID_ARCHIVE: 'INVALID_ARCHIVE',
+    ENCRYPTED_ARCHIVE: 'ENCRYPTED_ARCHIVE',
+    ZIP_SLIP: 'ZIP_SLIP',
+    MAX_ENTRIES_EXCEEDED: 'TOO_MANY_ENTRIES',
+    MAX_BYTES_EXCEEDED: 'UNCOMPRESSED_SIZE_EXCEEDED',
+    MAX_ENTRY_BYTES_EXCEEDED: 'UNCOMPRESSED_SIZE_EXCEEDED',
+    MAX_RATIO_EXCEEDED: 'COMPRESSION_RATIO_EXCEEDED'
+  }
+  return new DocxPreflightError(codeMap[err.code], err.message, { cause: err.cause ?? err })
 }
 
 function sanitizeRelationshipsXml(root: XmlElement): {
@@ -515,7 +323,7 @@ async function repackageCleanZip(
   })
 
   for (const entry of entries) {
-    throwIfAborted(signal)
+    throwIfZipAborted(signal, DOCX_ABORT_MESSAGE)
     if (entry.directory) {
       await writer.add(entry.filename, null, { directory: true, signal })
     } else {
@@ -544,39 +352,4 @@ function escapeXmlText(value: string): string {
 
 function escapeXmlAttr(value: string): string {
   return escapeXmlText(value).replace(/"/g, '&quot;').replace(/'/g, '&apos;')
-}
-
-function concatUint8Arrays(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
-  if (chunks.length === 0) {
-    return new Uint8Array(0)
-  }
-  if (chunks.length === 1 && chunks[0]) {
-    return chunks[0]
-  }
-  const merged = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return merged
-}
-
-function createAbortError(): Error {
-  const error = new Error('The DOCX preflight operation was aborted.')
-  error.name = 'AbortError'
-  return error
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
-}
-
-function isAbortLikeError(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === 'AbortError') {
-    return true
-  }
-  return error instanceof Error && error.name === 'AbortError'
 }

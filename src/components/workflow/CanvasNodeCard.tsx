@@ -43,7 +43,6 @@ import {
   resolvePortSide
 } from './geometry.js'
 import type {
-  WorkflowCollaborator,
   WorkflowEdgeStatus,
   WorkflowLabels,
   WorkflowMenuCustomization,
@@ -77,7 +76,6 @@ export interface CanvasNodeCardProps {
   readonly dropTarget?: boolean
   readonly childCount?: number
   readonly issueSummary?: WorkflowNodeIssueSummary
-  readonly activeCollaborators?: readonly WorkflowCollaborator[]
   readonly readOnly: boolean
   readonly contextMenuEnabled: boolean
   readonly portLabels: boolean
@@ -154,7 +152,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   dropTarget = false,
   childCount = 0,
   issueSummary,
-  activeCollaborators,
   readOnly,
   contextMenuEnabled,
   portLabels,
@@ -865,41 +862,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         }
       }}
     >
-      {/* Remote Collaborator Presence Badges */}
-      {activeCollaborators && activeCollaborators.length > 0 ? (
-        <div
-          data-slot="node-collaborators"
-          aria-label={labels.activeCollaboratorsOnNode(node.title)}
-          className={cx(!unstyled && 'kumi-canvas-node-collab-bar') || undefined}
-        >
-          {activeCollaborators.slice(0, 3).map((peer) => {
-            const isEditing = peer.editingNodeId === node.id
-            // Why: Custom CSS variable passes collaborator accent hex without raw inline color overrides.
-            const peerStyle = {
-              '--_kumi-peer-color': peer.color
-            } as CSSProperties
-            return (
-              <span
-                key={peer.id}
-                title={
-                  isEditing
-                    ? labels.collaboratorEditing(peer.name)
-                    : labels.collaboratorSelected(peer.name)
-                }
-                style={peerStyle}
-                className={cx(!unstyled && 'kumi-canvas-node-collab-pill') || undefined}
-              >
-                <span
-                  className={cx(!unstyled && 'kumi-canvas-node-collab-dot') || undefined}
-                  aria-hidden="true"
-                />
-                <span>{peer.name}</span>
-              </span>
-            )
-          })}
-        </div>
-      ) : null}
-
       {/* Floating hover/selected quick-action pill above card */}
       {showFloatingToolbar ? (
         <div

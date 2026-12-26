@@ -18,7 +18,3 @@ export const WorkbenchContext = createContext<WorkbenchContextValue>(DEFAULT_WOR
 export function useWorkbench(): WorkbenchContextValue {
   return useContext(WorkbenchContext)
 }
-
-export function useWorkbenchContext(): WorkbenchContextValue {
-  return useContext(WorkbenchContext)
-}

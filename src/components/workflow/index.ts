@@ -72,7 +72,6 @@ export type { WorkflowAutoLayoutResult } from './layout.js'
 export type {
   WorkflowAddNodeInput,
   WorkflowBaseProps,
-  WorkflowCollaborator,
   WorkflowConnection,
   WorkflowControlledProps,
   WorkflowController,

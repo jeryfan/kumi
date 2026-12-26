@@ -16,6 +16,7 @@ export {
   type AdapterDirection,
   type DirectionAdapterProps
 } from './Direction.js'
+export { hasVisibleBlockingPopup, resolveEffectiveDirection } from './dom.js'
 export { DropdownMenuAdapter, type DropdownMenuAdapterProps } from './DropdownMenu.js'
 export { IconButtonAdapter, type IconButtonAdapterProps } from './IconButton.js'
 export {

@@ -32,7 +32,6 @@ import {
 import { CanvasMinimap } from './CanvasMinimap.js'
 import { CanvasNodeCard } from './CanvasNodeCard.js'
 import {
-  CanvasCollaboratorCursors,
   CanvasSnapGuides,
   CanvasWireDropPicker,
   type WireDropPickerState
@@ -58,7 +57,6 @@ import {
 } from './geometry.js'
 import {
   DEFAULT_WORKFLOW_LABELS,
-  type WorkflowCollaborator,
   type WorkflowConnection,
   type WorkflowController,
   type WorkflowEdge,
@@ -106,10 +104,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
     enableNotes = true,
     highlightedNodeIds,
     issueCountByNodeId,
-    collaborators,
-    showCollaboratorCursors: controlledShowCursors,
-    defaultShowCollaboratorCursors = true,
-    onShowCollaboratorCursorsChange,
     onCursorMove,
     interactionMode: controlledMode,
     defaultInteractionMode = 'select',
@@ -258,16 +252,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
     if (controlledSnapToGrid === undefined) setUncontrolledSnapToGrid(next)
     onSnapToGridChange?.(next)
   }, [snapToGrid, controlledSnapToGrid, onSnapToGridChange])
-
-  const [uncontrolledShowCursors, setUncontrolledShowCursors] = useState(
-    defaultShowCollaboratorCursors
-  )
-  const showCursors = controlledShowCursors ?? uncontrolledShowCursors
-  const toggleCollaboratorCursors = useCallback(() => {
-    const next = !showCursors
-    if (controlledShowCursors === undefined) setUncontrolledShowCursors(next)
-    onShowCollaboratorCursorsChange?.(next)
-  }, [showCursors, controlledShowCursors, onShowCollaboratorCursorsChange])
 
   const [spaceHeld, setSpaceHeld] = useState(false)
   const effectiveMode: WorkflowInteractionMode = spaceHeld ? 'hand' : interactionMode
@@ -1324,30 +1308,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
     return { outgoingStatusByPortByNode: outMap, incomingStatusByPortByNode: inMap }
   }, [snapshot.edges])
 
-  const remoteCollaborators = useMemo(
-    () => (collaborators ?? []).filter((peer) => !peer.isSelf),
-    [collaborators]
-  )
-
-  const collaboratorsByNodeId = useMemo(() => {
-    const map: Record<string, WorkflowCollaborator[]> = {}
-    for (const peer of remoteCollaborators) {
-      const activeIds = new Set<string>(peer.selectedNodeIds ?? [])
-      if (peer.editingNodeId) activeIds.add(peer.editingNodeId)
-      for (const nodeId of activeIds) {
-        const list = map[nodeId] ?? []
-        list.push(peer)
-        map[nodeId] = list
-      }
-    }
-    return map
-  }, [remoteCollaborators])
-
-  const remoteCursorPeers = useMemo(
-    () => (showCursors ? remoteCollaborators.filter((peer) => Boolean(peer.cursor)) : []),
-    [showCursors, remoteCollaborators]
-  )
-
   const highlightedNodeSet = useMemo(() => new Set(highlightedNodeIds ?? []), [highlightedNodeIds])
   const selectedNodeSet = useMemo(
     () => new Set(snapshot.selectedNodeIds),
@@ -1396,7 +1356,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
         dropTarget={node.variant === 'container' && gestures.dropTargetContainerId === node.id}
         childCount={childCountByContainerId[node.id] ?? 0}
         issueSummary={issueCountByNodeId?.[node.id]}
-        activeCollaborators={collaboratorsByNodeId[node.id]}
         readOnly={readOnly}
         contextMenuEnabled={contextMenuEnabled}
         portLabels={portLabels}
@@ -1539,13 +1498,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
         >
           {visibleRegularNodes.map(renderNodeCard)}
         </div>
-
-        {/* Live Collaborator Cursors Layer */}
-        <CanvasCollaboratorCursors
-          peers={remoteCursorPeers}
-          zoom={snapshot.viewport.zoom}
-          unstyled={unstyled}
-        />
 
         {/* Marquee Selection Box */}
         {gestures.marqueeRect ? (
@@ -1694,9 +1646,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
           showMinimap={showMinimap}
           onToggleMinimap={toggleMinimap}
           minimapNode={controlsLayout === 'rail' ? minimapElement : undefined}
-          hasCollaborators={remoteCollaborators.length > 0}
-          showCollaboratorCursors={showCursors}
-          onToggleCollaboratorCursors={toggleCollaboratorCursors}
           readOnly={readOnly}
           hasNodes={snapshot.nodes.length > 0}
           extra={controlsExtra}

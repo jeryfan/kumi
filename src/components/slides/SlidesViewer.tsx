@@ -36,6 +36,7 @@ import {
   type ViewerToolbarAction
 } from '../viewer/index.js'
 import { looksLikeSvgBytes, sanitizeSvgMarkup } from '../viewer/svgSanitize.js'
+import { getWorkerSrcKey, runWorkerRpc } from '../viewer/workerRpc.js'
 import type { SlidesWorkerRequest, SlidesWorkerResponse } from './handler.js'
 import {
   parsePptx,
@@ -142,12 +143,9 @@ interface SlideFindHit {
 
 const WHEEL_FLIP_THRESHOLD_PX = 24
 const WHEEL_FLIP_COOLDOWN_MS = 220
-const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_URL_MAP: ReadonlyMap<string, string> = new Map()
 const EMPTY_HITS: readonly SlideFindHit[] = []
 const EMPTY_THUMBNAILS: readonly ViewerThumbnailItem[] = []
-
-let nextSlidesWorkerRequestId = 1
 
 const SlidesStandaloneOptionsContext = createContext<SlidesViewerOptions | null>(null)
 
@@ -332,7 +330,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const stageControls = useViewerStageControls()
 
   const workerSrc = options?.workerSrc
-  const workerSrcKey = getSlidesWorkerSrcKey(workerSrc)
+  const workerSrcKey = getWorkerSrcKey(workerSrc)
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
@@ -1207,12 +1205,6 @@ function mergeSlidesViewerLabels(overrides?: Partial<SlidesViewerLabels>): Slide
   }
 }
 
-function getSlidesWorkerSrcKey(workerSrc: SlidesViewerOptions['workerSrc']): string {
-  if (workerSrc === undefined || workerSrc === null) return 'none'
-  if (typeof workerSrc === 'function') return 'factory'
-  return `url:${workerSrc}`
-}
-
 function parseSlidesInWorker(
   bytes: Uint8Array,
   workerSrc: string | (() => Worker),
@@ -1224,123 +1216,23 @@ function parseSlidesInWorker(
   signal: AbortSignal,
   registerWorker: (worker: Worker | null) => void
 ): Promise<ParsedPresentation> {
-  return new Promise<ParsedPresentation>((resolve, reject) => {
-    if (signal.aborted) {
-      const err = new Error('PPTX parsing was aborted.')
-      err.name = 'AbortError'
-      reject(err)
-      return
-    }
-
-    let worker: Worker
-    try {
-      if (typeof workerSrc === 'function') {
-        worker = instantiateSlidesWorkerFactory(workerSrc)
-      } else {
-        const trimmed = workerSrc.trim()
-        if (trimmed.length === 0 || UNSAFE_WORKER_SCHEME_RE.test(trimmed)) {
-          throw new Error(
-            `Invalid slides "workerSrc" scheme ("${trimmed}"): provide a local worker URL or "() => Worker" factory.`
-          )
-        }
-        worker = new Worker(trimmed, { type: 'module' })
-      }
-    } catch (err: unknown) {
-      // Why: Convert Worker construction or factory validation failures into rejected promise for FileViewer error state.
-      reject(err instanceof Error ? err : new Error(String(err)))
-      return
-    }
-
-    registerWorker(worker)
-    const requestId = nextSlidesWorkerRequestId
-    nextSlidesWorkerRequestId += 1
-
-    const cleanup = () => {
-      signal.removeEventListener('abort', onAbort)
-      if (typeof worker.removeEventListener === 'function') {
-        worker.removeEventListener('message', onMessage)
-        worker.removeEventListener('error', onError)
-        worker.removeEventListener('messageerror', onMessageError)
-      }
-      worker.terminate()
-      registerWorker(null)
-    }
-
-    const onAbort = () => {
-      cleanup()
-      const err = new Error('PPTX parsing was aborted.')
-      err.name = 'AbortError'
-      reject(err)
-    }
-
-    const onMessage = (event: MessageEvent<SlidesWorkerResponse>) => {
-      const data = event.data
-      if (!data || data.id !== requestId) {
-        return
-      }
-      cleanup()
-      if (data.type === 'result') {
-        resolve(data.deck)
-      } else {
-        reject(new Error(data.message))
-      }
-    }
-
-    const onError = (event: ErrorEvent) => {
-      cleanup()
-      reject(new Error(event.message || 'Slides parser Web Worker failed.'))
-    }
-
-    const onMessageError = () => {
-      cleanup()
-      reject(new Error('Slides parser Web Worker message deserialization failed.'))
-    }
-
-    try {
-      signal.addEventListener('abort', onAbort, { once: true })
-      worker.addEventListener('message', onMessage)
-      worker.addEventListener('error', onError)
-      worker.addEventListener('messageerror', onMessageError)
-
+  return runWorkerRpc<SlidesWorkerRequest, SlidesWorkerResponse, ParsedPresentation>({
+    workerSrc,
+    domainLabel: 'slides',
+    signal,
+    abortMessage: 'PPTX parsing was aborted.',
+    onWorkerChange: registerWorker,
+    buildRequest: (id) => {
       // Always copy binary buffer before transferring so caller's ArrayBuffer is never neutered.
       const bufferCopy = copyToArrayBuffer(bytes)
-      const request: SlidesWorkerRequest = {
-        id: requestId,
-        type: 'parse',
-        buffer: bufferCopy,
-        options
+      return {
+        message: { id, type: 'parse', buffer: bufferCopy, options },
+        transfer: [bufferCopy]
       }
-      worker.postMessage(request, [bufferCopy])
-    } catch (err: unknown) {
-      // Why: Terminate and clean up the worker if attaching listeners or posting the payload fails synchronously.
-      cleanup()
-      reject(err instanceof Error ? err : new Error(String(err)))
-    }
+    },
+    resolveResponse: (data) =>
+      data.type === 'result' ? { ok: true, value: data.deck } : { ok: false, message: data.message }
   })
-}
-
-function instantiateSlidesWorkerFactory(factory: () => Worker): Worker {
-  let created: unknown
-  try {
-    created = factory()
-  } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err)
-    throw new Error(`Slides worker factory threw an error: ${detail}`, { cause: err })
-  }
-  if (
-    !created ||
-    typeof created !== 'object' ||
-    // Why: Runtime validation of caller-supplied Worker factory output before transferring buffers.
-    typeof (created as { postMessage?: unknown }).postMessage !== 'function' ||
-    // Why: Runtime validation ensuring Worker instance supports clean termination on abort/unmount.
-    typeof (created as { terminate?: unknown }).terminate !== 'function'
-  ) {
-    throw new Error(
-      'Invalid slides worker factory: expected "workerSrc()" to return a Web Worker instance with postMessage and terminate.'
-    )
-  }
-  // Why: Validated above to expose postMessage and terminate methods matching the Web Worker contract.
-  return created as Worker
 }
 
 function collectSlideFindHits(

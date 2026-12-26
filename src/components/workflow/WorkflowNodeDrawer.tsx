@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Copy,
   Ellipsis,
-  HelpCircle,
   Play,
   Plus,
   X
@@ -31,7 +30,6 @@ import {
   copyTextToClipboard,
   DropdownMenuAdapter,
   PopoverAdapter,
-  SelectAdapter,
   SliderAdapter,
   SwitchAdapter,
   TooltipAdapter
@@ -141,24 +139,6 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly ref?: Ref<HTMLDivElement>
 }
 
-export interface WorkflowSectionProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
-  readonly title: string
-  readonly badge?: ReactNode
-  readonly hint?: string
-  readonly action?: ReactNode
-  readonly collapsible?: boolean
-  readonly defaultOpen?: boolean
-  readonly open?: boolean
-  readonly onOpenChange?: (open: boolean) => void
-  readonly unstyled?: boolean
-  readonly classNames?: Partial<
-    Record<'root' | 'header' | 'title' | 'badge' | 'hint' | 'action' | 'body', string>
-  >
-  readonly className?: string
-  readonly children?: ReactNode
-  readonly ref?: Ref<HTMLElement>
-}
-
 export interface WorkflowVariableSelectProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'onChange' | 'children'
@@ -197,69 +177,39 @@ export interface WorkflowOptionItem {
   readonly disabled?: boolean
 }
 
-export interface WorkflowOptionSelectProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'id' | 'onChange' | 'children'
-> {
-  readonly id?: string
-  readonly value: string
-  readonly options: readonly WorkflowOptionItem[]
-  readonly onValueChange: (value: string) => void
-  readonly placeholder?: string
-  readonly disabled?: boolean
-  readonly readOnly?: boolean
-  readonly invalid?: boolean
-  readonly ariaLabel?: string
-  readonly size?: 'sm' | 'md'
+export interface WorkflowSectionProps {
+  readonly title: string
+  readonly badge?: ReactNode
+  readonly action?: ReactNode
+  readonly collapsible?: boolean
+  readonly defaultOpen?: boolean
   readonly unstyled?: boolean
-  readonly classNames?: Partial<Record<'root' | 'trigger' | 'popup', string>>
   readonly className?: string
-  readonly ref?: Ref<HTMLDivElement>
+  readonly children?: ReactNode
 }
 
-export interface WorkflowToggleRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+export interface WorkflowToggleRowProps {
   readonly label: string
   readonly description?: string
-  readonly hint?: string
   readonly checked: boolean
   readonly onCheckedChange: (checked: boolean) => void
   readonly disabled?: boolean
-  readonly size?: 'sm' | 'md'
   readonly unstyled?: boolean
-  readonly classNames?: Partial<Record<'root' | 'copy' | 'label' | 'description' | 'hint', string>>
-  readonly className?: string
-  readonly ref?: Ref<HTMLDivElement>
 }
 
-export interface WorkflowParameterSliderProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'onChange' | 'children'
-> {
+export interface WorkflowParameterSliderProps {
   readonly label: string
-  readonly hint?: string
   readonly value: number
   readonly min: number
   readonly max: number
   readonly step?: number
   readonly formatValue?: (value: number) => string
-  readonly enabled?: boolean
-  readonly onEnabledChange?: (enabled: boolean) => void
-  readonly enableLabel?: string
-  readonly labels?: {
-    readonly enableParameter?: (label: string) => string
-  }
   readonly onChange: (value: number) => void
   readonly disabled?: boolean
   readonly unstyled?: boolean
-  readonly classNames?: Partial<Record<'root' | 'header' | 'label' | 'hint' | 'value', string>>
-  readonly className?: string
-  readonly ref?: Ref<HTMLDivElement>
 }
 
-export interface WorkflowSegmentedControlProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children'
-> {
+export interface WorkflowSegmentedControlProps {
   readonly value: string
   readonly options: readonly {
     readonly value: string
@@ -271,9 +221,7 @@ export interface WorkflowSegmentedControlProps extends Omit<
   readonly ariaLabel?: string
   readonly size?: 'sm' | 'md'
   readonly unstyled?: boolean
-  readonly classNames?: Partial<Record<'root' | 'item', string>>
   readonly className?: string
-  readonly ref?: Ref<HTMLDivElement>
 }
 
 const SCOPE_LABELS: Record<WorkflowVariableScope, string> = {
@@ -890,54 +838,34 @@ export function WorkflowNodeDrawer({
 export function WorkflowSection({
   title,
   badge,
-  hint,
   action,
   collapsible = false,
   defaultOpen = true,
-  open: controlledOpen,
-  onOpenChange,
   unstyled = false,
-  classNames,
   className,
-  dir: dirProp,
-  ref,
-  children,
-  ...rest
+  children
 }: WorkflowSectionProps): ReactNode {
-  const { dir, density } = useKumi()
-  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
-  const isOpen = controlledOpen ?? uncontrolledOpen
-
-  const toggle = () => {
-    if (!collapsible) return
-    const next = !isOpen
-    if (controlledOpen === undefined) {
-      setUncontrolledOpen(next)
-    }
-    onOpenChange?.(next)
-  }
+  const [isOpen, setIsOpen] = useState(defaultOpen)
+  const headingContent = (
+    <>
+      <span className={cx(!unstyled && 'kumi-wf-section-title') || undefined}>{title}</span>
+      {badge !== undefined ? (
+        <span className={cx(!unstyled && 'kumi-wf-section-badge') || undefined}>{badge}</span>
+      ) : null}
+    </>
+  )
 
   return (
     <section
-      {...rest}
-      ref={ref}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
-      data-slot="root"
       data-collapsed={collapsible && !isOpen ? '' : undefined}
-      className={cx(!unstyled && 'kumi-wf-section', classNames?.root, className) || undefined}
+      className={cx(!unstyled && 'kumi-wf-section', className) || undefined}
     >
-      <div
-        data-slot="header"
-        className={cx(!unstyled && 'kumi-wf-section-header', classNames?.header) || undefined}
-      >
+      <div className={cx(!unstyled && 'kumi-wf-section-header') || undefined}>
         {collapsible ? (
           <button
             type="button"
             aria-expanded={isOpen}
-            onClick={toggle}
+            onClick={() => setIsOpen((prev) => !prev)}
             className={cx(!unstyled && 'kumi-wf-section-toggle') || undefined}
           >
             {isOpen ? (
@@ -945,64 +873,20 @@ export function WorkflowSection({
             ) : (
               <ChevronRight size={13} aria-hidden="true" />
             )}
-            <span
-              className={cx(!unstyled && 'kumi-wf-section-title', classNames?.title) || undefined}
-            >
-              {title}
-            </span>
-            {badge !== undefined ? (
-              <span
-                className={cx(!unstyled && 'kumi-wf-section-badge', classNames?.badge) || undefined}
-              >
-                {badge}
-              </span>
-            ) : null}
+            {headingContent}
           </button>
         ) : (
           <div className={cx(!unstyled && 'kumi-wf-section-heading') || undefined}>
-            <span
-              className={cx(!unstyled && 'kumi-wf-section-title', classNames?.title) || undefined}
-            >
-              {title}
-            </span>
-            {badge !== undefined ? (
-              <span
-                className={cx(!unstyled && 'kumi-wf-section-badge', classNames?.badge) || undefined}
-              >
-                {badge}
-              </span>
-            ) : null}
+            {headingContent}
           </div>
         )}
-
-        {hint ? (
-          <TooltipAdapter label={hint} unstyled={unstyled}>
-            <button
-              type="button"
-              className={cx(!unstyled && 'kumi-wf-section-hint', classNames?.hint) || undefined}
-              aria-label={hint}
-            >
-              <HelpCircle size={12} aria-hidden="true" />
-            </button>
-          </TooltipAdapter>
-        ) : null}
-
         {action ? (
-          <div
-            className={cx(!unstyled && 'kumi-wf-section-action', classNames?.action) || undefined}
-          >
-            {action}
-          </div>
+          <div className={cx(!unstyled && 'kumi-wf-section-action') || undefined}>{action}</div>
         ) : null}
       </div>
 
       {!collapsible || isOpen ? (
-        <div
-          data-slot="body"
-          className={cx(!unstyled && 'kumi-wf-section-body', classNames?.body) || undefined}
-        >
-          {children}
-        </div>
+        <div className={cx(!unstyled && 'kumi-wf-section-body') || undefined}>{children}</div>
       ) : null}
     </section>
   )
@@ -1157,110 +1041,23 @@ export function WorkflowVariableSelect({
   )
 }
 
-export function WorkflowOptionSelect({
-  id,
-  value,
-  options,
-  onValueChange,
-  placeholder,
-  disabled = false,
-  readOnly = false,
-  invalid = false,
-  ariaLabel,
-  size = 'md',
-  unstyled = false,
-  classNames,
-  className,
-  dir: dirProp,
-  ref,
-  ...rest
-}: WorkflowOptionSelectProps): ReactNode {
-  const { dir, density } = useKumi()
-  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
-
-  return (
-    <div
-      {...rest}
-      ref={ref}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
-      data-slot="root"
-      className={cx(!unstyled && 'kumi-wf-option-select', classNames?.root, className) || undefined}
-    >
-      <SelectAdapter
-        id={id}
-        value={value}
-        options={options}
-        onValueChange={onValueChange}
-        placeholder={placeholder}
-        disabled={disabled}
-        readOnly={readOnly}
-        invalid={invalid}
-        ariaLabel={ariaLabel}
-        size={size}
-        unstyled={unstyled}
-        className={classNames?.trigger}
-        popupClassName={classNames?.popup}
-      />
-    </div>
-  )
-}
-
 export function WorkflowToggleRow({
   label,
   description,
-  hint,
   checked,
   onCheckedChange,
   disabled = false,
-  size = 'sm',
-  unstyled = false,
-  classNames,
-  className,
-  dir: dirProp,
-  ref,
-  ...rest
+  unstyled = false
 }: WorkflowToggleRowProps): ReactNode {
-  const { dir, density } = useKumi()
-  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
   const switchId = useId()
   return (
-    <div
-      {...rest}
-      ref={ref}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
-      data-slot="root"
-      className={cx(!unstyled && 'kumi-wf-toggle-row', classNames?.root, className) || undefined}
-    >
-      <div className={cx(!unstyled && 'kumi-wf-toggle-copy', classNames?.copy) || undefined}>
-        <div className={cx(!unstyled && 'kumi-wf-toggle-label-row') || undefined}>
-          <label
-            htmlFor={switchId}
-            className={cx(!unstyled && 'kumi-wf-toggle-label', classNames?.label) || undefined}
-          >
-            <span>{label}</span>
-          </label>
-          {hint ? (
-            <TooltipAdapter label={hint} unstyled={unstyled}>
-              <button
-                type="button"
-                className={cx(!unstyled && 'kumi-wf-section-hint', classNames?.hint) || undefined}
-                aria-label={hint}
-              >
-                <HelpCircle size={11.5} aria-hidden="true" />
-              </button>
-            </TooltipAdapter>
-          ) : null}
-        </div>
+    <div className={cx(!unstyled && 'kumi-wf-toggle-row') || undefined}>
+      <div className={cx(!unstyled && 'kumi-wf-toggle-copy') || undefined}>
+        <label htmlFor={switchId} className={cx(!unstyled && 'kumi-wf-toggle-label') || undefined}>
+          {label}
+        </label>
         {description ? (
-          <span
-            className={cx(!unstyled && 'kumi-wf-toggle-desc', classNames?.description) || undefined}
-          >
-            {description}
-          </span>
+          <span className={cx(!unstyled && 'kumi-wf-toggle-desc') || undefined}>{description}</span>
         ) : null}
       </div>
       <SwitchAdapter
@@ -1269,7 +1066,7 @@ export function WorkflowToggleRow({
         onCheckedChange={onCheckedChange}
         disabled={disabled}
         ariaLabel={label}
-        size={size}
+        size="sm"
         unstyled={unstyled}
       />
     </div>
@@ -1278,82 +1075,28 @@ export function WorkflowToggleRow({
 
 export function WorkflowParameterSlider({
   label,
-  hint,
   value,
   min,
   max,
-  step = 0.1,
+  step = 1,
   formatValue,
-  enabled,
-  onEnabledChange,
-  enableLabel,
-  labels: customLabels,
   onChange,
   disabled = false,
-  unstyled = false,
-  classNames,
-  className,
-  dir: dirProp,
-  ref,
-  ...rest
+  unstyled = false
 }: WorkflowParameterSliderProps): ReactNode {
-  const { dir, density } = useKumi()
-  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
   const labelId = useId()
-  const isDisabled = disabled || enabled === false
   const formatted = formatValue ? formatValue(value) : String(value)
-  const resolvedEnableLabel =
-    enableLabel ??
-    (customLabels?.enableParameter ? customLabels.enableParameter(label) : `Enable ${label}`)
 
   return (
     <div
-      {...rest}
-      ref={ref}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
-      data-slot="root"
-      data-disabled={isDisabled ? '' : undefined}
-      className={cx(!unstyled && 'kumi-wf-param-slider', classNames?.root, className) || undefined}
+      data-disabled={disabled ? '' : undefined}
+      className={cx(!unstyled && 'kumi-wf-param-slider') || undefined}
     >
-      <div
-        className={cx(!unstyled && 'kumi-wf-param-slider-head', classNames?.header) || undefined}
-      >
-        <div className={cx(!unstyled && 'kumi-wf-param-slider-title') || undefined}>
-          {onEnabledChange !== undefined ? (
-            <SwitchAdapter
-              checked={enabled !== false}
-              onCheckedChange={onEnabledChange}
-              disabled={disabled}
-              ariaLabel={resolvedEnableLabel}
-              size="sm"
-              unstyled={unstyled}
-            />
-          ) : null}
-          <span
-            id={labelId}
-            className={
-              cx(!unstyled && 'kumi-wf-param-slider-label', classNames?.label) || undefined
-            }
-          >
-            {label}
-          </span>
-          {hint ? (
-            <TooltipAdapter label={hint} unstyled={unstyled}>
-              <button
-                type="button"
-                className={cx(!unstyled && 'kumi-wf-section-hint', classNames?.hint) || undefined}
-                aria-label={hint}
-              >
-                <HelpCircle size={11.5} aria-hidden="true" />
-              </button>
-            </TooltipAdapter>
-          ) : null}
-        </div>
-        <span
-          className={cx(!unstyled && 'kumi-wf-param-slider-value', classNames?.value) || undefined}
-        >
+      <div className={cx(!unstyled && 'kumi-wf-param-slider-head') || undefined}>
+        <span id={labelId} className={cx(!unstyled && 'kumi-wf-param-slider-label') || undefined}>
+          {label}
+        </span>
+        <span className={cx(!unstyled && 'kumi-wf-param-slider-value') || undefined}>
           {formatted}
         </span>
       </div>
@@ -1362,7 +1105,7 @@ export function WorkflowParameterSlider({
         min={min}
         max={max}
         step={step}
-        disabled={isDisabled}
+        disabled={disabled}
         ariaLabelledBy={labelId}
         ariaValueText={formatted}
         onValueChange={onChange}
@@ -1379,21 +1122,17 @@ export function WorkflowSegmentedControl({
   ariaLabel,
   size = 'md',
   unstyled = false,
-  classNames,
-  className,
-  dir: dirProp,
-  ref,
-  ...rest
+  className
 }: WorkflowSegmentedControlProps): ReactNode {
-  const { dir, density } = useKumi()
-  const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const { dir } = useKumi()
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
-  const focusableValue = useMemo(() => {
-    const selected = options.find((opt) => opt.value === value && !opt.disabled)
-    if (selected) return selected.value
-    return options.find((opt) => !opt.disabled)?.value
-  }, [options, value])
+  const focusableValue = useMemo(
+    () =>
+      options.find((opt) => opt.value === value && !opt.disabled)?.value ??
+      options.find((opt) => !opt.disabled)?.value,
+    [options, value]
+  )
 
   const handleOptionKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
@@ -1401,11 +1140,10 @@ export function WorkflowSegmentedControl({
       options.forEach((opt, idx) => {
         if (!opt.disabled) enabledIndices.push(idx)
       })
-      if (enabledIndices.length === 0) return
-
       const currentPos = enabledIndices.indexOf(currentIdx)
       if (currentPos < 0) return
-      const isRtl = resolvedDir === 'rtl'
+
+      const isRtl = dir === 'rtl'
       let targetPos: number | null = null
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
         const delta = event.key === 'ArrowRight' && isRtl ? -1 : 1
@@ -1420,31 +1158,23 @@ export function WorkflowSegmentedControl({
       }
       if (targetPos === null) return
       event.preventDefault()
-      const nextOptionIdx = enabledIndices[targetPos]
-      const nextOption = nextOptionIdx !== undefined ? options[nextOptionIdx] : undefined
+      const nextOption = options[enabledIndices[targetPos] ?? -1]
       if (!nextOption) return
       onValueChange(nextOption.value)
       itemRefs.current[nextOption.value]?.focus()
     },
-    [options, resolvedDir, onValueChange]
+    [options, dir, onValueChange]
   )
 
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      {...rest}
-      ref={ref}
-      dir={resolvedDir}
-      data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
-      data-slot="root"
       data-size={size}
-      className={cx(!unstyled && 'kumi-wf-segmented', classNames?.root, className) || undefined}
+      className={cx(!unstyled && 'kumi-wf-segmented', className) || undefined}
     >
       {options.map((opt, idx) => {
         const isSelected = opt.value === value
-        const isFocusable = opt.value === focusableValue
         return (
           <button
             key={opt.value}
@@ -1454,14 +1184,14 @@ export function WorkflowSegmentedControl({
             type="button"
             role="radio"
             aria-checked={isSelected}
-            tabIndex={isFocusable ? 0 : -1}
+            tabIndex={opt.value === focusableValue ? 0 : -1}
             disabled={opt.disabled}
             data-active={isSelected ? '' : undefined}
             onClick={() => {
               if (!opt.disabled) onValueChange(opt.value)
             }}
             onKeyDown={(event) => handleOptionKeyDown(event, idx)}
-            className={cx(!unstyled && 'kumi-wf-segmented-item', classNames?.item) || undefined}
+            className={cx(!unstyled && 'kumi-wf-segmented-item') || undefined}
           >
             {opt.icon ? <span aria-hidden="true">{opt.icon}</span> : null}
             <span>{opt.label}</span>

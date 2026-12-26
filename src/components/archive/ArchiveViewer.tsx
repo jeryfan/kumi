@@ -10,7 +10,6 @@ import {
   FolderOpen,
   Loader2,
   Lock,
-  Search,
   X
 } from 'lucide-react'
 import {
@@ -230,9 +229,21 @@ export function ArchiveViewer({
     return createViewerRegistry().use(plugin)
   }, [])
 
+  const viewerLabels = useMemo<Partial<FileViewerLabels> | undefined>(() => {
+    if (!labels) return undefined
+    if (labels.filterLabel === undefined && labels.filterPlaceholder === undefined) {
+      return labels
+    }
+    return {
+      ...labels,
+      find: labels.find ?? labels.filterLabel,
+      findPlaceholder: labels.findPlaceholder ?? labels.filterPlaceholder
+    }
+  }, [labels])
+
   return (
     <ArchiveStandaloneOptionsContext.Provider value={options}>
-      <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
+      <FileViewer {...viewerProps} labels={viewerLabels} resource={resource} registry={registry} />
     </ArchiveStandaloneOptionsContext.Provider>
   )
 }
@@ -263,7 +274,6 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   const [loadState, setLoadState] = useState<ArchiveLoadState | null>(null)
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(EMPTY_STRING_SET)
-  const [filterText, setFilterText] = useState('')
   const [extractingPath, setExtractingPath] = useState<string | null>(null)
   const [extractError, setExtractError] = useState<string | null>(null)
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
@@ -283,15 +293,8 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   }, [defaultExpandedDepth])
 
   useEffect(() => {
-    if (findOpen) {
-      setFilterText('')
-    }
-  }, [findOpen])
-
-  useEffect(() => {
     extractAbortRef.current?.abort()
     extractAbortRef.current = null
-    setFilterText('')
     setExtractingPath(null)
     setExtractError(null)
     setFocusedPath(null)
@@ -346,22 +349,21 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   useViewerStatus(loadError ? 'error' : archiveIndex ? 'ready' : 'loading', loadError)
 
-  const activeQuery = findOpen ? findQuery : filterText.trim()
-  const activeCaseSensitive = findOpen ? findCaseSensitive : false
+  const activeQuery = findOpen ? findQuery : ''
 
   const visibleNodes = useMemo<readonly FlattenedVisibleNode[]>(() => {
     if (!archiveIndex) return []
-    return flattenArchiveTree(archiveIndex.tree, expandedFolders, activeQuery, activeCaseSensitive)
-  }, [activeCaseSensitive, activeQuery, archiveIndex, expandedFolders])
+    return flattenArchiveTree(archiveIndex.tree, expandedFolders, activeQuery, findCaseSensitive)
+  }, [activeQuery, archiveIndex, expandedFolders, findCaseSensitive])
 
   const matchedPaths = useMemo<readonly string[]>(() => {
-    if (findQuery.length === 0) return []
+    if (activeQuery.length === 0) return []
     return visibleNodes.filter((item) => item.matched).map((item) => item.node.path)
-  }, [findQuery.length, visibleNodes])
+  }, [activeQuery.length, visibleNodes])
 
   useEffect(() => {
     setActiveMatchIdx(0)
-  }, [findQuery, findCaseSensitive, archiveIndex])
+  }, [activeQuery, findCaseSensitive, archiveIndex])
 
   const clampedMatchIdx =
     matchedPaths.length > 0
@@ -396,7 +398,7 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
   }, [matchedPaths.length])
 
   useViewerFindMatch(
-    findQuery.length > 0
+    activeQuery.length > 0
       ? {
           currentIndex: matchedPaths.length > 0 ? clampedMatchIdx + 1 : 0,
           totalMatches: matchedPaths.length,
@@ -611,22 +613,6 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
             )}
           </span>
         </div>
-
-        {!findOpen ? (
-          <label className={cx(!unstyled && 'kumi-archive-filter') || undefined}>
-            <Search size={13} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label={archiveLabels.filterLabel}
-              placeholder={archiveLabels.filterPlaceholder}
-              value={filterText}
-              className={cx(!unstyled && 'kumi-archive-filter-input') || undefined}
-              onChange={(event) => {
-                setFilterText(event.currentTarget.value)
-              }}
-            />
-          </label>
-        ) : null}
       </div>
 
       {extractError ? (

@@ -588,8 +588,17 @@ export interface MessageBubbleProps extends Omit<
     files: readonly File[]
   ) => readonly AgentAttachment[] | Promise<readonly AgentAttachment[]> | void
   readonly onCopy?: (plainText: string) => void
+  readonly copyText?: string
+  readonly allowAttachmentOnlySave?: boolean
+  readonly collapsibleBody?: {
+    readonly id: string
+    readonly collapsed: boolean
+    readonly maxHeight: number
+  }
+  readonly footer?: ReactNode
   readonly onQuote?: () => void
   readonly onRegenerate?: () => void
+  readonly actionsStart?: ReactNode
   readonly actions?: ReactNode
   readonly hideActions?: boolean
   readonly hideHeader?: boolean

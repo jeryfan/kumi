@@ -13,6 +13,7 @@ import {
 } from 'react'
 import {
   DirectionAdapter,
+  resolveEffectiveDirection,
   useAdapterDirection,
   useIsomorphicLayoutEffect
 } from '../../adapters/index.js'
@@ -306,10 +307,7 @@ export function PropertyInspector({
       const step = field.step ?? 1
       let moved = false
       let finished = false
-      const direction =
-        typeof window !== 'undefined' && window.getComputedStyle(labelEl).direction === 'rtl'
-          ? -1
-          : 1
+      const direction = resolveEffectiveDirection(labelEl, effectiveDir) === 'rtl' ? -1 : 1
 
       try {
         labelEl.setPointerCapture?.(pointerId)
@@ -400,7 +398,7 @@ export function PropertyInspector({
       window.addEventListener('pointerup', onEnd)
       window.addEventListener('pointercancel', onEnd)
     },
-    [handleFieldBlur, handleFieldFocus, readOnly, updateFieldValue]
+    [effectiveDir, handleFieldBlur, handleFieldFocus, readOnly, updateFieldValue]
   )
 
   const showToolbar = searchable || (showResetAll && modifiedFields.length > 0 && !readOnly)
@@ -833,12 +831,7 @@ function findElementByIdWithinRoot(root: HTMLElement, id: string): HTMLElement |
 }
 
 function usesNativeLabelElement(field: InspectorField, isLocked: boolean): boolean {
-  if (
-    field.kind === 'kv' ||
-    field.kind === 'variable' ||
-    field.kind === 'readonly' ||
-    field.kind === 'custom'
-  ) {
+  if (field.kind === 'kv' || field.kind === 'readonly' || field.kind === 'custom') {
     return false
   }
   if (field.kind === 'tags' && isLocked) return false

@@ -13,6 +13,11 @@ import {
 import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
+  clearDomFindMarks,
+  highlightDomTextNodes,
+  setActiveDomFindMark
+} from '../viewer/domFind.js'
+import {
   createViewerRegistry,
   FileViewer,
   isAbortError,
@@ -469,7 +474,11 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
       const rawRoots = container.querySelectorAll<HTMLElement>('[data-kumi-raw-html]')
       for (const rawRoot of rawRoots) {
         createdMarks.push(
-          ...highlightNotebookTextNodes(rawRoot, findQuery, findCaseSensitive, unstyled)
+          ...highlightDomTextNodes(rawRoot, findQuery, {
+            caseSensitive: findCaseSensitive,
+            markAttribute: 'data-kumi-find',
+            markClassName: unstyled ? undefined : 'kumi-find-mark'
+          })
         )
       }
     }
@@ -477,7 +486,7 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     setMatchCount(totalMarks)
     setActiveMatchIdx(0)
     return () => {
-      clearNotebookHighlightMarks(createdMarks)
+      clearDomFindMarks(createdMarks)
     }
   }, [
     effectiveError,
@@ -494,17 +503,10 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
     if (!isCurrent || effectiveError || findQuery.length === 0) return
     const container = containerRef.current
     if (!container) return
-    const marks = container.querySelectorAll<HTMLElement>('mark[data-kumi-find]')
-    marks.forEach((mark, idx) => {
-      if (idx === clampedMatchIdx) {
-        mark.setAttribute('data-active', '')
-        if (typeof mark.scrollIntoView === 'function') {
-          mark.scrollIntoView({ block: 'nearest' })
-        }
-      } else {
-        mark.removeAttribute('data-active')
-      }
-    })
+    setActiveDomFindMark(
+      container.querySelectorAll<HTMLElement>('mark[data-kumi-find]'),
+      clampedMatchIdx
+    )
   }, [
     clampedMatchIdx,
     effectiveError,
@@ -1487,81 +1489,6 @@ function skipOscSequence(input: string, start: number): number {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function highlightNotebookTextNodes(
-  container: HTMLElement,
-  query: string,
-  caseSensitive: boolean,
-  unstyled: boolean
-): HTMLElement[] {
-  if (query.length === 0 || typeof document.createTreeWalker !== 'function') {
-    return []
-  }
-  const needle = caseSensitive ? query : query.toLowerCase()
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement
-      if (!parent) return NodeFilter.FILTER_REJECT
-      const tag = parent.tagName
-      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'MARK') {
-        return NodeFilter.FILTER_REJECT
-      }
-      return NodeFilter.FILTER_ACCEPT
-    }
-  })
-
-  const textNodes: Text[] = []
-  let current = walker.nextNode()
-  while (current) {
-    if (current instanceof Text && current.data.length > 0) {
-      textNodes.push(current)
-    }
-    current = walker.nextNode()
-  }
-
-  const createdMarks: HTMLElement[] = []
-  for (const node of textNodes) {
-    const text = node.data
-    const haystack = caseSensitive ? text : text.toLowerCase()
-    if (!haystack.includes(needle)) continue
-    const fragment = document.createDocumentFragment()
-    let pos = 0
-    while (pos <= haystack.length - needle.length) {
-      const idx = haystack.indexOf(needle, pos)
-      if (idx === -1) break
-      if (idx > pos) {
-        fragment.appendChild(document.createTextNode(text.slice(pos, idx)))
-      }
-      const mark = document.createElement('mark')
-      mark.setAttribute('data-kumi-find', '')
-      if (!unstyled) {
-        mark.className = 'kumi-find-mark'
-      }
-      mark.textContent = text.slice(idx, idx + needle.length)
-      fragment.appendChild(mark)
-      createdMarks.push(mark)
-      pos = idx + needle.length
-    }
-    if (pos < text.length) {
-      fragment.appendChild(document.createTextNode(text.slice(pos)))
-    }
-    node.parentNode?.replaceChild(fragment, node)
-  }
-  return createdMarks
-}
-
-function clearNotebookHighlightMarks(marks: readonly HTMLElement[]): void {
-  const parents = new Set<Node>()
-  for (const mark of marks) {
-    const parent = mark.parentNode
-    if (!parent) continue
-    parents.add(parent)
-    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
-  }
-  for (const parent of parents) {
-    parent.normalize()
-  }
 }
 
 function renderNotebookFindText(

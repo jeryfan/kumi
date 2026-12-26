@@ -1,5 +1,5 @@
 // Pure runtime-agnostic XLSX (OOXML via @zip.js/zip.js + xml.ts) and RFC 4180 CSV/TSV parser (zero npm xlsx, zero DOMParser).
-import { Uint8ArrayReader, ZipReader, type Entry, type FileEntry } from '@zip.js/zip.js'
+import type { FileEntry } from '@zip.js/zip.js'
 import {
   findChild,
   findChildren,
@@ -9,6 +9,21 @@ import {
   XmlParseError,
   type XmlElement
 } from '../viewer/xml.js'
+import {
+  DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+  DEFAULT_ZIP_MAX_ENTRY_COUNT,
+  DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+  DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
+  indexZipFileEntries,
+  readZipEntryMetered,
+  resolveArchiveRelativePath,
+  throwIfZipAborted,
+  toUint8Array,
+  validateSafeZipEntryPath,
+  withZipReader,
+  ZipPreflightError,
+  type ZipSecurityBudget
+} from '../viewer/zipPreflight.js'
 
 export type SpreadsheetFormat = 'xlsx' | 'csv' | 'tsv'
 
@@ -19,7 +34,6 @@ export type SpreadsheetParseErrorCode =
   | 'MAX_SHEETS_EXCEEDED'
   | 'MAX_BYTES_EXCEEDED'
   | 'MAX_RATIO_EXCEEDED'
-  | 'ABORTED'
 
 export class SpreadsheetParseError extends Error {
   readonly code: SpreadsheetParseErrorCode
@@ -75,18 +89,7 @@ export interface ParsedWorkbook {
   readonly sheets: readonly ParsedSheet[]
 }
 
-interface ZipSecurityBudget {
-  readonly archiveByteLength: number
-  readonly maxUncompressedBytes: number
-  readonly maxCompressionRatio: number
-  totalBytes: number
-}
-
-const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-const DEFAULT_MAX_COMPRESSION_RATIO = 100
-const DEFAULT_MAX_ENTRY_COUNT = 2_000
 const DEFAULT_MAX_SHEET_COUNT = 200
-const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
 const MIN_XML_NODES = 250_000
 const MAX_XML_NODES = 4_000_000
 const MAX_EXCEL_ROWS = 1_048_576
@@ -97,7 +100,7 @@ const MIN_COLUMN_WIDTH_PX = 76
 const MAX_COLUMN_WIDTH_PX = 340
 const CHAR_WIDTH_PX = 8.2
 const CELL_HORIZONTAL_PADDING_PX = 26
-const DRIVE_LETTER_RE = /^[a-zA-Z]:/
+const SPREADSHEET_ABORT_MESSAGE = 'Spreadsheet parsing was aborted.'
 const CELL_REF_RE = /^([A-Za-z]+)([0-9]+)$/
 const WORKSHEET_FALLBACK_RE = /^xl\/worksheets\/sheet(\d+)\.xml$/i
 
@@ -109,10 +112,10 @@ export async function parseSpreadsheet(
   options: SpreadsheetParseOptions = {}
 ): Promise<ParsedWorkbook> {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
 
   const format = options.format ?? (typeof input === 'string' ? 'csv' : 'xlsx')
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
+  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES
 
   if (format === 'csv' || format === 'tsv') {
     let text: string
@@ -129,7 +132,7 @@ export async function parseSpreadsheet(
       }
       text = new TextDecoder('utf-8').decode(bytes)
     }
-    throwIfAborted(signal)
+    throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
     const sheetName = options.sheetName || (format === 'tsv' ? 'TSV' : 'CSV')
     return parseDelimitedSpreadsheet(text, format === 'tsv' ? '\t' : ',', sheetName, format, {
       maxUncompressedBytes,
@@ -151,16 +154,15 @@ export async function parseXlsx(
   options: SpreadsheetParseOptions = {}
 ): Promise<ParsedWorkbook> {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
 
   const bytes = toUint8Array(input)
   if (bytes.byteLength === 0) {
     throw new SpreadsheetParseError('INVALID_ARCHIVE', 'XLSX archive is empty.')
   }
 
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
-  const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
+  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES
+  const maxEntryCount = options.maxEntryCount ?? DEFAULT_ZIP_MAX_ENTRY_COUNT
   const maxSheetCount = options.maxSheetCount ?? DEFAULT_MAX_SHEET_COUNT
   const maxXmlNodes = Math.max(
     MIN_XML_NODES,
@@ -170,153 +172,106 @@ export async function parseXlsx(
   const budget: ZipSecurityBudget = {
     archiveByteLength: bytes.byteLength,
     maxUncompressedBytes,
-    maxCompressionRatio,
+    maxCompressionRatio: options.maxCompressionRatio ?? DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+    ratioCheckMinBytes: DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
     totalBytes: 0
   }
 
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
-
   try {
-    const fileEntries = new Map<string, FileEntry>()
-    const lowerFileEntries = new Map<string, FileEntry>()
-    let entryCount = 0
-    let declaredTotalBytes = 0
+    return await withZipReader(bytes, async (reader) => {
+      const { fileEntries, findEntry } = await indexZipFileEntries(reader, budget, {
+        maxEntryCount,
+        signal,
+        abortMessage: SPREADSHEET_ABORT_MESSAGE
+      })
 
-    try {
-      for await (const entry of reader.getEntriesGenerator({ signal })) {
-        throwIfAborted(signal)
-        entryCount += 1
-        if (entryCount > maxEntryCount) {
-          throw new SpreadsheetParseError(
-            'MAX_ENTRIES_EXCEEDED',
-            `Spreadsheet archive exceeds maximum allowed entry count (${maxEntryCount}).`
-          )
+      const readTextEntry = async (path: string): Promise<string | null> => {
+        const entry = findEntry(path)
+        if (!entry) {
+          return null
         }
-
-        assertSafeZipEntry(entry)
-        if (entry.encrypted) {
-          throw new SpreadsheetParseError(
-            'INVALID_ARCHIVE',
-            `Encrypted XLSX entry "${entry.filename}" is not supported.`
-          )
-        }
-        const normalizedPath = validateZipEntryPath(entry.filename)
-        if (!entry.directory) {
-          checkDeclaredEntryBounds(entry, declaredTotalBytes, budget)
-          declaredTotalBytes += entry.uncompressedSize
-          fileEntries.set(normalizedPath, entry)
-          lowerFileEntries.set(normalizedPath.toLowerCase(), entry)
-        }
+        const data = await readZipEntryMetered(entry, budget, {
+          signal,
+          abortMessage: SPREADSHEET_ABORT_MESSAGE
+        })
+        return new TextDecoder('utf-8').decode(data)
       }
-    } catch (err: unknown) {
-      if (err instanceof SpreadsheetParseError || isAbortLikeError(err)) {
-        throw err
-      }
-      if (signal?.aborted) {
-        throwIfAborted(signal)
-      }
-      if (isZipJsUnsafeFilenameError(err)) {
-        throw new SpreadsheetParseError(
-          'ZIP_SLIP',
-          'Rejected unsafe ZIP entry path (path traversal or invalid filename).',
-          { cause: err }
-        )
-      }
-      throw new SpreadsheetParseError(
-        'INVALID_ARCHIVE',
-        `Invalid or corrupted XLSX archive: ${err instanceof Error ? err.message : String(err)}`,
-        { cause: err }
-      )
-    }
 
-    const findEntry = (path: string): FileEntry | undefined =>
-      fileEntries.get(path) ?? lowerFileEntries.get(path.toLowerCase())
+      const sharedStringsXml = await readTextEntry('xl/sharedStrings.xml')
+      const sharedStrings = sharedStringsXml
+        ? parseSharedStrings(sharedStringsXml, maxXmlNodes)
+        : []
+      const stylesXml = await readTextEntry('xl/styles.xml')
+      const numberFormatByStyle = stylesXml ? parseStylesNumberFormats(stylesXml) : null
 
-    const readTextEntry = async (path: string): Promise<string | null> => {
-      const entry = findEntry(path)
-      if (!entry) {
-        return null
-      }
-      const data = await readEntryBytesMetered(entry, budget, signal)
-      return new TextDecoder('utf-8').decode(data)
-    }
+      const workbookXml = await readTextEntry('xl/workbook.xml')
+      const relsXml = await readTextEntry('xl/_rels/workbook.xml.rels')
+      const relsLookup = relsXml
+        ? parseWorkbookRelationships(relsXml)
+        : createNullProtoRecord<string>()
 
-    const sharedStringsXml = await readTextEntry('xl/sharedStrings.xml')
-    const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml, maxXmlNodes) : []
-    const stylesXml = await readTextEntry('xl/styles.xml')
-    const numberFormatByStyle = stylesXml ? parseStylesNumberFormats(stylesXml) : null
-
-    const workbookXml = await readTextEntry('xl/workbook.xml')
-    const relsXml = await readTextEntry('xl/_rels/workbook.xml.rels')
-    const relsLookup = relsXml
-      ? parseWorkbookRelationships(relsXml)
-      : createNullProtoRecord<string>()
-
-    const sheetSpecs: Array<{ readonly name: string; readonly path: string }> = []
-    if (workbookXml !== null) {
-      const workbookDoc = parseXml(workbookXml)
-      const sheetsEl = findChild(workbookDoc, 'sheets')
-      if (sheetsEl) {
-        for (const sheetEl of findChildren(sheetsEl, 'sheet')) {
-          const sheetName = getAttr(sheetEl, 'name') ?? `Sheet${sheetSpecs.length + 1}`
-          const rId = getAttr(sheetEl, 'r:id') ?? getAttr(sheetEl, 'id')
-          const target = rId && Object.hasOwn(relsLookup, rId) ? relsLookup[rId] : undefined
-          if (target) {
-            sheetSpecs.push({ name: sheetName, path: target })
+      const sheetSpecs: Array<{ readonly name: string; readonly path: string }> = []
+      if (workbookXml !== null) {
+        const workbookDoc = parseXml(workbookXml)
+        const sheetsEl = findChild(workbookDoc, 'sheets')
+        if (sheetsEl) {
+          for (const sheetEl of findChildren(sheetsEl, 'sheet')) {
+            const sheetName = getAttr(sheetEl, 'name') ?? `Sheet${sheetSpecs.length + 1}`
+            const rId = getAttr(sheetEl, 'r:id') ?? getAttr(sheetEl, 'id')
+            const target = rId && Object.hasOwn(relsLookup, rId) ? relsLookup[rId] : undefined
+            if (target) {
+              sheetSpecs.push({ name: sheetName, path: target })
+            }
           }
         }
       }
-    }
 
-    if (sheetSpecs.length === 0) {
-      const fallbackPaths = collectFallbackWorksheetPaths(fileEntries)
-      for (let i = 0; i < fallbackPaths.length; i += 1) {
-        const path = fallbackPaths[i]
-        if (path) {
-          sheetSpecs.push({ name: `Sheet${i + 1}`, path })
+      if (sheetSpecs.length === 0) {
+        const fallbackPaths = collectFallbackWorksheetPaths(fileEntries)
+        for (let i = 0; i < fallbackPaths.length; i += 1) {
+          const path = fallbackPaths[i]
+          if (path) {
+            sheetSpecs.push({ name: `Sheet${i + 1}`, path })
+          }
         }
       }
-    }
 
-    if (workbookXml === null && sheetSpecs.length === 0) {
-      throw new SpreadsheetParseError(
-        'INVALID_ARCHIVE',
-        'Archive does not contain a valid XLSX workbook.'
-      )
-    }
+      if (workbookXml === null && sheetSpecs.length === 0) {
+        throw new SpreadsheetParseError(
+          'INVALID_ARCHIVE',
+          'Archive does not contain a valid XLSX workbook.'
+        )
+      }
 
-    if (sheetSpecs.length > maxSheetCount) {
-      throw new SpreadsheetParseError(
-        'MAX_SHEETS_EXCEEDED',
-        `Spreadsheet workbook exceeds maximum allowed sheet count (${maxSheetCount}).`
-      )
-    }
+      if (sheetSpecs.length > maxSheetCount) {
+        throw new SpreadsheetParseError(
+          'MAX_SHEETS_EXCEEDED',
+          `Spreadsheet workbook exceeds maximum allowed sheet count (${maxSheetCount}).`
+        )
+      }
 
-    const sheets: ParsedSheet[] = []
-    for (const spec of sheetSpecs) {
-      throwIfAborted(signal)
-      const sheetXml = await readTextEntry(spec.path)
-      if (sheetXml === null) continue
-      const parsedSheet = parseWorksheetXml(
-        spec.name,
-        sheetXml,
-        sharedStrings,
-        numberFormatByStyle,
-        maxXmlNodes
-      )
-      sheets.push(parsedSheet)
-    }
+      const sheets: ParsedSheet[] = []
+      for (const spec of sheetSpecs) {
+        throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
+        const sheetXml = await readTextEntry(spec.path)
+        if (sheetXml === null) continue
+        const parsedSheet = parseWorksheetXml(
+          spec.name,
+          sheetXml,
+          sharedStrings,
+          numberFormatByStyle,
+          maxXmlNodes
+        )
+        sheets.push(parsedSheet)
+      }
 
-    return {
-      format: 'xlsx',
-      sheets
-    }
-  } finally {
-    try {
-      await reader.close()
-    } catch {
-      // Why: Preserve primary parse/abort error when closing an aborted ZipReader.
-    }
+      return {
+        format: 'xlsx',
+        sheets
+      }
+    })
+  } catch (err: unknown) {
+    throw toSpreadsheetParseError(err)
   }
 }
 
@@ -331,7 +286,7 @@ export function parseDelimitedSpreadsheet(
   options: { readonly maxUncompressedBytes?: number; readonly signal?: AbortSignal } = {}
 ): ParsedWorkbook {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
   if (options.maxUncompressedBytes !== undefined) {
     assertStringWithinByteLimit(rawText, options.maxUncompressedBytes)
   }
@@ -381,7 +336,7 @@ export function parseDelimitedSpreadsheet(
 
   for (let i = 0; i < text.length; i += 1) {
     if (signal && (i & 4095) === 0) {
-      throwIfAborted(signal)
+      throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
     }
     const ch = text[i]
     if (inQuotes) {
@@ -428,7 +383,7 @@ export function parseDelimitedSpreadsheet(
     fieldStarted = true
   }
 
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, SPREADSHEET_ABORT_MESSAGE)
 
   // Flush final row if there is any pending field or cell on the last line without a trailing newline.
   if (field.length > 0 || fieldStarted || currentCells.length > 0) {
@@ -519,59 +474,10 @@ export function parseCellReference(
  * Validates a ZIP entry path against Zip-Slip traversal, absolute/UNC paths, drive letters, and NUL bytes.
  */
 export function validateZipEntryPath(rawPath: string): string {
-  if (rawPath.includes('\0')) {
-    throw new SpreadsheetParseError(
-      'ZIP_SLIP',
-      `Rejected ZIP entry containing NUL byte: "${rawPath}"`
-    )
-  }
-  if (rawPath.startsWith('/') || rawPath.startsWith('\\')) {
-    throw new SpreadsheetParseError(
-      'ZIP_SLIP',
-      `Rejected absolute or UNC ZIP entry path: "${rawPath}"`
-    )
-  }
-  if (DRIVE_LETTER_RE.test(rawPath)) {
-    throw new SpreadsheetParseError(
-      'ZIP_SLIP',
-      `Rejected drive-qualified ZIP entry path: "${rawPath}"`
-    )
-  }
-
-  const normalized = rawPath.replaceAll('\\', '/')
-  const cleaned: string[] = []
-  for (const part of normalized.split('/')) {
-    if (part === '..') {
-      throw new SpreadsheetParseError(
-        'ZIP_SLIP',
-        `Rejected path traversal segment ".." in ZIP entry: "${rawPath}"`
-      )
-    }
-    if (part.length === 0 || part === '.') {
-      continue
-    }
-    cleaned.push(part)
-  }
-  return cleaned.join('/')
-}
-
-function assertSafeZipEntry(entry: Entry): void {
-  const rawFilename = entry.rawFilename
-  if (rawFilename) {
-    for (let i = 0; i < rawFilename.byteLength; i += 1) {
-      if (rawFilename[i] === 0) {
-        throw new SpreadsheetParseError(
-          'ZIP_SLIP',
-          'Rejected ZIP entry containing a NUL byte in its raw filename.'
-        )
-      }
-    }
-  }
-  if (entry.symlink) {
-    throw new SpreadsheetParseError(
-      'ZIP_SLIP',
-      `Rejected symlink ZIP entry "${entry.filename}" inside XLSX archive.`
-    )
+  try {
+    return validateSafeZipEntryPath(rawPath)
+  } catch (err: unknown) {
+    throw toSpreadsheetParseError(err)
   }
 }
 
@@ -1191,38 +1097,6 @@ function isWideDisplayCodePoint(code: number): boolean {
   )
 }
 
-function resolveArchiveRelativePath(baseDir: string, target: string): string | null {
-  if (
-    target.includes('\0') ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target) ||
-    target.startsWith('//') ||
-    target.startsWith('\\\\')
-  ) {
-    return null
-  }
-  const normalizedTarget = target.replaceAll('\\', '/')
-  const joined = normalizedTarget.startsWith('/')
-    ? normalizedTarget.slice(1)
-    : `${baseDir}${normalizedTarget}`
-
-  const stack: string[] = []
-  for (const segment of joined.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') {
-      if (stack.length === 0) {
-        throw new SpreadsheetParseError(
-          'ZIP_SLIP',
-          `OOXML relationship target escapes archive root: "${target}"`
-        )
-      }
-      stack.pop()
-    } else {
-      stack.push(segment)
-    }
-  }
-  return stack.join('/')
-}
-
 function collectFallbackWorksheetPaths(entries: ReadonlyMap<string, FileEntry>): string[] {
   const matched: Array<{ readonly path: string; readonly num: number }> = []
   for (const path of entries.keys()) {
@@ -1234,119 +1108,9 @@ function collectFallbackWorksheetPaths(entries: ReadonlyMap<string, FileEntry>):
   return matched.toSorted((a, b) => a.num - b.num).map((item) => item.path)
 }
 
-function checkDeclaredEntryBounds(
-  entry: FileEntry,
-  declaredTotalSoFar: number,
-  budget: ZipSecurityBudget
-): void {
-  if (declaredTotalSoFar + entry.uncompressedSize > budget.maxUncompressedBytes) {
-    throw new SpreadsheetParseError(
-      'MAX_BYTES_EXCEEDED',
-      `Spreadsheet archive exceeds maximum allowed uncompressed size (${budget.maxUncompressedBytes} bytes).`
-    )
-  }
-  if (entry.uncompressedSize >= DEFAULT_RATIO_CHECK_MIN_BYTES) {
-    const effectiveCompressed = getEffectiveCompressedSize(entry, budget.archiveByteLength)
-    if (entry.uncompressedSize / effectiveCompressed > budget.maxCompressionRatio) {
-      throw new SpreadsheetParseError(
-        'MAX_RATIO_EXCEEDED',
-        `Spreadsheet archive entry "${entry.filename}" exceeds compression ratio limit (${budget.maxCompressionRatio}x).`
-      )
-    }
-  }
-}
-
-async function readEntryBytesMetered(
-  entry: FileEntry,
-  budget: ZipSecurityBudget,
-  signal?: AbortSignal
-): Promise<Uint8Array<ArrayBuffer>> {
-  throwIfAborted(signal)
-
-  const chunks: Uint8Array[] = []
-  let entryBytes = 0
-  const effectiveCompressed = getEffectiveCompressedSize(entry, budget.archiveByteLength)
-
-  const writer = new WritableStream<Uint8Array>({
-    write(chunk) {
-      throwIfAborted(signal)
-      if (chunk.byteLength === 0) {
-        return
-      }
-      entryBytes += chunk.byteLength
-      budget.totalBytes += chunk.byteLength
-
-      if (budget.totalBytes > budget.maxUncompressedBytes) {
-        throw new SpreadsheetParseError(
-          'MAX_BYTES_EXCEEDED',
-          `Decompressed spreadsheet size exceeds limit (${budget.maxUncompressedBytes} bytes).`
-        )
-      }
-
-      if (
-        entryBytes >= DEFAULT_RATIO_CHECK_MIN_BYTES &&
-        entryBytes / effectiveCompressed > budget.maxCompressionRatio
-      ) {
-        throw new SpreadsheetParseError(
-          'MAX_RATIO_EXCEEDED',
-          `Spreadsheet entry "${entry.filename}" exceeds compression ratio limit (${budget.maxCompressionRatio}x).`
-        )
-      }
-
-      const copy = new Uint8Array(chunk.byteLength)
-      copy.set(chunk)
-      chunks.push(copy)
-    }
-  })
-
-  try {
-    await entry.getData(writer, { useWebWorkers: false, signal })
-  } catch (err: unknown) {
-    if (err instanceof SpreadsheetParseError || isAbortLikeError(err)) {
-      throw err
-    }
-    if (signal?.aborted) {
-      throwIfAborted(signal)
-    }
-    throw new SpreadsheetParseError(
-      'INVALID_ARCHIVE',
-      `Failed to decompress XLSX entry "${entry.filename}": ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err }
-    )
-  }
-  throwIfAborted(signal)
-  return concatChunks(chunks, entryBytes)
-}
-
-function getEffectiveCompressedSize(entry: FileEntry, archiveByteLength: number): number {
-  const reported = entry.compressedSize > 0 ? entry.compressedSize : 1
-  return Math.max(1, Math.min(reported, Math.max(1, archiveByteLength)))
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
-  const merged = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return merged
-}
-
 function createNullProtoRecord<T>(): Record<string, T> {
   // Why: Null-prototype dictionary prevents __proto__/constructor/prototype sheet or relationship names from polluting Object.prototype.
   return Object.create(null) as Record<string, T>
-}
-
-function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
-  if (ArrayBuffer.isView(input)) {
-    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
-  }
-  return new Uint8Array(input)
-}
-
-function isZipJsUnsafeFilenameError(err: unknown): boolean {
-  return err instanceof Error && /unsafe filename/i.test(err.message)
 }
 
 function assertStringWithinByteLimit(text: string, maxBytes: number): void {
@@ -1378,17 +1142,18 @@ function assertStringWithinByteLimit(text: string, maxBytes: number): void {
   }
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    const error = new Error('Spreadsheet parsing was aborted.')
-    error.name = 'AbortError'
-    throw error
+function toSpreadsheetParseError(err: unknown): unknown {
+  if (!(err instanceof ZipPreflightError)) {
+    return err
   }
-}
-
-function isAbortLikeError(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === 'AbortError') {
-    return true
+  const codeMap: Readonly<Record<ZipPreflightError['code'], SpreadsheetParseErrorCode>> = {
+    INVALID_ARCHIVE: 'INVALID_ARCHIVE',
+    ENCRYPTED_ARCHIVE: 'INVALID_ARCHIVE',
+    ZIP_SLIP: 'ZIP_SLIP',
+    MAX_ENTRIES_EXCEEDED: 'MAX_ENTRIES_EXCEEDED',
+    MAX_BYTES_EXCEEDED: 'MAX_BYTES_EXCEEDED',
+    MAX_ENTRY_BYTES_EXCEEDED: 'MAX_BYTES_EXCEEDED',
+    MAX_RATIO_EXCEEDED: 'MAX_RATIO_EXCEEDED'
   }
-  return error instanceof Error && error.name === 'AbortError'
+  return new SpreadsheetParseError(codeMap[err.code], err.message, { cause: err.cause ?? err })
 }

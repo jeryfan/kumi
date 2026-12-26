@@ -12,7 +12,6 @@ import {
   Search,
   StickyNote,
   Undo2,
-  Users,
   Workflow,
   X
 } from 'lucide-react'
@@ -65,9 +64,6 @@ export interface CanvasControlsProps {
   readonly showMinimap: boolean
   readonly onToggleMinimap: () => void
   readonly minimapNode?: ReactNode
-  readonly hasCollaborators?: boolean
-  readonly showCollaboratorCursors?: boolean
-  readonly onToggleCollaboratorCursors?: () => void
   readonly readOnly: boolean
   readonly hasNodes: boolean
   readonly extra?: ReactNode
@@ -103,9 +99,6 @@ export function CanvasControls({
   showMinimap,
   onToggleMinimap,
   minimapNode,
-  hasCollaborators = false,
-  showCollaboratorCursors = true,
-  onToggleCollaboratorCursors,
   readOnly,
   hasNodes,
   extra,
@@ -349,21 +342,6 @@ export function CanvasControls({
     </PopoverAdapter>
   )
 
-  const cursorToggleButton =
-    hasCollaborators && onToggleCollaboratorCursors ? (
-      <IconButtonAdapter
-        label={
-          showCollaboratorCursors ? labels.hideCollaboratorCursors : labels.showCollaboratorCursors
-        }
-        icon={<Users size={13.5} />}
-        active={showCollaboratorCursors}
-        aria-pressed={showCollaboratorCursors}
-        unstyled={unstyled}
-        className={cx(!unstyled && 'kumi-canvas-dock-btn') || undefined}
-        onClick={onToggleCollaboratorCursors}
-      />
-    ) : null
-
   if (layout === 'rail') {
     return (
       <>
@@ -547,8 +525,6 @@ export function CanvasControls({
                 className={cx(!unstyled && 'kumi-canvas-dock-btn') || undefined}
                 onClick={onToggleMinimap}
               />
-
-              {cursorToggleButton}
             </div>
 
             {/* Undo / Redo pill */}
@@ -763,8 +739,6 @@ export function CanvasControls({
         className={cx(!unstyled && 'kumi-canvas-dock-btn') || undefined}
         onClick={onToggleMinimap}
       />
-
-      {cursorToggleButton}
 
       {extra ? (
         <>

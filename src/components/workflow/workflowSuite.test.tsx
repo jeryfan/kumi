@@ -6,12 +6,7 @@ import { KumiProvider } from '../../provider/index.js'
 import { Workflow } from './Workflow.js'
 import { createWorkflowController } from './controller.js'
 import { createWorkflowRegistry } from './registry.js'
-import type {
-  WorkflowCollaborator,
-  WorkflowEdge,
-  WorkflowNode,
-  WorkflowNodeCatalogItem
-} from './types.js'
+import type { WorkflowEdge, WorkflowNode, WorkflowNodeCatalogItem } from './types.js'
 import { VariableInspector } from './VariableInspector.js'
 import { WorkflowChecklist } from './WorkflowChecklist.js'
 import {
@@ -37,11 +32,8 @@ import {
 } from './WorkflowInputFieldEditor.js'
 import {
   WorkflowNodeDrawer,
-  WorkflowOptionSelect,
-  WorkflowParameterSlider,
   WorkflowSection,
   WorkflowSegmentedControl,
-  WorkflowToggleRow,
   WorkflowVariableSelect
 } from './WorkflowNodeDrawer.js'
 import {
@@ -715,7 +707,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(controller.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.type).toBe('llm')
   })
 
-  it('renders rail layout, inline branch ports via renderPort, collaborator cursors, and node presence badges', () => {
+  it('renders rail layout, inline branch ports via renderPort, and bottom overlay slot', () => {
     const registry = createWorkflowRegistry().register({
       type: 'branch',
       label: 'Branch',
@@ -751,16 +743,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       ]
     })
 
-    const peers: readonly WorkflowCollaborator[] = [
-      {
-        id: 'peer-2',
-        name: 'Maya',
-        color: '#7A5AF8',
-        cursor: { x: 240, y: 180 },
-        editingNodeId: 'n-branch'
-      }
-    ]
-
     const { container } = render(
       <Workflow
         controller={controller}
@@ -768,7 +750,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         controlsLayout="rail"
         portLabels={false}
         nodeIconStyle="solid"
-        collaborators={peers}
         bottomOverlay={<button type="button">Bottom Dock Pill</button>}
         fitViewOnMount={false}
       />
@@ -779,10 +760,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(screen.getByText('Routes high-confidence requests')).toBeTruthy()
     // Inline branch ports render inside the custom rows, not duplicated in generic port rows.
     expect(container.querySelectorAll('[data-inline-port]')).toHaveLength(4)
-    // Collaborator cursor + node presence pill both render cleanly.
-    expect(container.querySelector('[data-slot="collaborator-cursors"]')).not.toBeNull()
-    expect(container.querySelector('[data-slot="node-collaborators"]')).not.toBeNull()
-    expect(screen.getAllByText('Maya').length).toBeGreaterThanOrEqual(2)
   })
 
   it('supports WorkflowEnvPanel CRUD, secret masking, and validation', () => {
@@ -1809,13 +1786,8 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     }
   })
 
-  it('renders all 6 WorkflowNodeDrawer sub-controls standalone with data-kumi-scope, ref, ...rest, classNames, keyboard hints, and roving radiogroup', () => {
-    const sectionRef: { current: HTMLElement | null } = { current: null }
+  it('renders WorkflowVariableSelect standalone with data-kumi-scope, ref, ...rest, classNames, labels, and supports roving radiogroup on WorkflowSegmentedControl', () => {
     const varRef: { current: HTMLDivElement | null } = { current: null }
-    const optRef: { current: HTMLDivElement | null } = { current: null }
-    const toggleRef: { current: HTMLDivElement | null } = { current: null }
-    const sliderRef: { current: HTMLDivElement | null } = { current: null }
-    const segRef: { current: HTMLDivElement | null } = { current: null }
     const onSegmentChange = vi.fn()
 
     const groups: readonly WorkflowVariableGroup[] = [
@@ -1829,102 +1801,32 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     const { rerender } = render(
       <div>
-        <WorkflowSection
-          ref={sectionRef}
-          title="General"
-          hint="Section help"
-          data-testid="standalone-section"
-          classNames={{ root: 'sec-root', body: 'sec-body' }}
-        >
-          <WorkflowVariableSelect
-            ref={varRef}
-            value="sys.query"
-            groups={groups}
-            onChange={vi.fn()}
-            data-testid="standalone-var"
-            labels={{ clearVariable: 'Reset var' }}
-            classNames={{ root: 'var-root', clear: 'var-clear' }}
-          />
-          <WorkflowOptionSelect
-            ref={optRef}
-            value="a"
-            options={[
-              { value: 'a', label: 'Alpha' },
-              { value: 'b', label: 'Beta' }
-            ]}
-            onValueChange={vi.fn()}
-            ariaLabel="Choice"
-            data-testid="standalone-opt"
-            classNames={{ root: 'opt-root' }}
-          />
-          <WorkflowToggleRow
-            ref={toggleRef}
-            label="Streaming"
-            hint="Stream tokens"
-            checked
-            onCheckedChange={vi.fn()}
-            data-testid="standalone-toggle"
-            classNames={{ root: 'tog-root' }}
-          />
-          <WorkflowParameterSlider
-            ref={sliderRef}
-            label="Temp"
-            hint="Randomness"
-            value={0.5}
-            min={0}
-            max={1}
-            enabled
-            onEnabledChange={vi.fn()}
-            labels={{ enableParameter: (l) => `Toggle ${l}` }}
-            onChange={vi.fn()}
-            data-testid="standalone-slider"
-            classNames={{ root: 'sld-root' }}
-          />
-          <WorkflowSegmentedControl
-            ref={segRef}
-            value="one"
-            options={[
-              { value: 'one', label: 'One' },
-              { value: 'two', label: 'Two' },
-              { value: 'three', label: 'Three' }
-            ]}
-            onValueChange={onSegmentChange}
-            ariaLabel="Mode"
-            data-testid="standalone-seg"
-            classNames={{ root: 'seg-root', item: 'seg-item' }}
-          />
-        </WorkflowSection>
+        <WorkflowVariableSelect
+          ref={varRef}
+          value="sys.query"
+          groups={groups}
+          onChange={vi.fn()}
+          data-testid="standalone-var"
+          labels={{ clearVariable: 'Reset var' }}
+          classNames={{ root: 'var-root', clear: 'var-clear' }}
+        />
+        <WorkflowSegmentedControl
+          value="one"
+          options={[
+            { value: 'one', label: 'One' },
+            { value: 'two', label: 'Two' },
+            { value: 'three', label: 'Three' }
+          ]}
+          onValueChange={onSegmentChange}
+          ariaLabel="Mode"
+        />
       </div>
     )
 
-    for (const el of [
-      sectionRef.current,
-      varRef.current,
-      optRef.current,
-      toggleRef.current,
-      sliderRef.current,
-      segRef.current
-    ]) {
-      expect(el).not.toBeNull()
-      expect(el?.hasAttribute('data-kumi-scope')).toBe(true)
-    }
-
-    expect(screen.getByTestId('standalone-section').classList.contains('sec-root')).toBe(true)
+    expect(varRef.current).not.toBeNull()
+    expect(varRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
     expect(screen.getByTestId('standalone-var').classList.contains('var-root')).toBe(true)
-    expect(screen.getByTestId('standalone-opt').classList.contains('opt-root')).toBe(true)
-    expect(screen.getByTestId('standalone-toggle').classList.contains('tog-root')).toBe(true)
-    expect(screen.getByTestId('standalone-slider').classList.contains('sld-root')).toBe(true)
-    expect(screen.getByTestId('standalone-seg').classList.contains('seg-root')).toBe(true)
-
-    // Custom label overrides on VariableSelect clear and ParameterSlider switch.
     expect(screen.getByRole('button', { name: 'Reset var' })).toBeTruthy()
-    expect(screen.getByRole('switch', { name: 'Toggle Temp' })).toBeTruthy()
-
-    // Hint triggers are keyboard-focusable buttons and ToggleRow hint is not nested inside <label>.
-    const toggleHint = screen.getByRole('button', { name: 'Stream tokens' })
-    expect(toggleHint.closest('label')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Section help' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Randomness' })).toBeTruthy()
 
     // Roving tabIndex + keyboard navigation on WorkflowSegmentedControl.
     const radios = within(screen.getByRole('radiogroup', { name: 'Mode' })).getAllByRole('radio')
@@ -1938,16 +1840,15 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     // Unstyled omits data-kumi-scope cleanly.
     rerender(
-      <WorkflowSegmentedControl
-        ref={segRef}
+      <WorkflowVariableSelect
+        ref={varRef}
         unstyled
-        value="one"
-        options={[{ value: 'one', label: 'One' }]}
-        onValueChange={vi.fn()}
-        ariaLabel="Mode"
+        value="sys.query"
+        groups={groups}
+        onChange={vi.fn()}
       />
     )
-    expect(segRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(varRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
   })
 
   it('wires WAI-ARIA tablist/tabpanel & density on WorkflowNodeDrawer and suppresses Safari IME keys in WorkflowTemplateEditor', () => {
@@ -2023,7 +1924,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(onTemplateChange).toHaveBeenCalledWith('')
   })
 
-  it('wires custom labels across CanvasNodeCard and VariableInspector with collaborator presence badges', () => {
+  it('wires custom labels across CanvasNodeCard and VariableInspector', () => {
     const customNodes: readonly WorkflowNode[] = [
       {
         id: 'c1',
@@ -2056,14 +1957,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         data: { text: 'Note' }
       }
     ]
-    const peers: readonly WorkflowCollaborator[] = [
-      {
-        id: 'p1',
-        name: 'Alice',
-        color: '#1D4ED8',
-        editingNodeId: 'n1'
-      }
-    ]
 
     render(
       <div>
@@ -2071,16 +1964,13 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
           defaultNodes={customNodes}
           defaultEdges={[]}
           fitViewOnMount={false}
-          collaborators={peers}
           issueCountByNodeId={{ n1: { errors: 2, warnings: 0 } }}
           labels={{
             portInput: '输入',
             portOutput: '输出',
             noteTitle: '便签标题',
             containerSubflow: '子流程',
-            errorCount: (c) => `${c} 个错误`,
-            activeCollaboratorsOnNode: (t) => `${t} 协作者`,
-            collaboratorEditing: (n) => `${n} 编辑中`
+            errorCount: (c) => `${c} 个错误`
           }}
         />
         <VariableInspector
@@ -2115,8 +2005,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(screen.getByLabelText('便签标题')).toBeTruthy()
     expect(screen.getByText('子流程')).toBeTruthy()
     expect(screen.getByLabelText('2 个错误')).toBeTruthy()
-    expect(screen.getByLabelText('Child 协作者')).toBeTruthy()
-    expect(screen.getByTitle('Alice 编辑中')).toBeTruthy()
     expect(screen.getAllByText('密钥').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '显示密钥' })).toBeTruthy()
   })

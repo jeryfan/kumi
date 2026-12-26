@@ -15,6 +15,7 @@ import {
 } from 'react'
 import {
   ContextMenuAdapter,
+  hasVisibleBlockingPopup,
   useIsomorphicLayoutEffect,
   VISUALLY_HIDDEN_STYLE,
   type AdapterVirtualAnchor
@@ -932,67 +933,6 @@ function resolveResizeEdges(resizable: ContentProps['resizable']): readonly Cont
     }
   }
   return unique
-}
-
-const BLOCKING_POPUP_SELECTOR =
-  '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-const VISIBLE_BLOCKING_POPUP_SELECTOR =
-  '[role="menu"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="dialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="alertdialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="listbox"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"])'
-
-function hasVisibleBlockingPopup(): boolean {
-  const hasLayout =
-    typeof document.documentElement?.getClientRects === 'function' &&
-    document.documentElement.getClientRects().length > 0
-  const active = document.activeElement
-  let checkedActivePopup: Element | null = null
-  if (active instanceof Element) {
-    checkedActivePopup = active.closest(BLOCKING_POPUP_SELECTOR)
-    if (checkedActivePopup && isPopupVisible(checkedActivePopup, hasLayout)) {
-      return true
-    }
-  }
-  const popups = document.querySelectorAll(VISIBLE_BLOCKING_POPUP_SELECTOR)
-  for (const popup of popups) {
-    if (popup === checkedActivePopup) continue
-    if (isPopupVisible(popup, hasLayout)) {
-      return true
-    }
-  }
-  return false
-}
-
-function isPopupVisible(el: Element, hasLayout: boolean): boolean {
-  if (!el.isConnected) return false
-  if (
-    el.hasAttribute('hidden') ||
-    el.hasAttribute('data-closed') ||
-    el.hasAttribute('inert') ||
-    el.getAttribute('aria-hidden') === 'true'
-  ) {
-    return false
-  }
-  if (
-    el instanceof HTMLElement &&
-    (el.style.display === 'none' || el.style.visibility === 'hidden')
-  ) {
-    return false
-  }
-  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) {
-    return false
-  }
-  if (hasLayout && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-    return false
-  }
-  if (typeof getComputedStyle === 'function') {
-    const style = getComputedStyle(el)
-    if (style.display === 'none' || style.visibility === 'hidden') {
-      return false
-    }
-  }
-  return true
 }
 
 function parseComputedPx(value: string | undefined): number | undefined {

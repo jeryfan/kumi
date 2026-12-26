@@ -1,5 +1,6 @@
 // SSR-safe external store controller for PanelGroup: tree commands, tiling, undo/redo, spatial focus, hit-testing, and serialization.
 import type { ReactNode } from 'react'
+import { resolveEffectiveDirection } from '../../adapters/dom.js'
 import { computeCollapseToggle, computeInitialSizes, normalizeSizes } from './constraints.js'
 import { getInternalRegistryMap, type InternalPanelTypeDefinition } from './registry.js'
 import {
@@ -168,15 +169,7 @@ export function createPanelController<TMap extends object = Record<string, unkno
   const panelElements = new Map<string, HTMLElement>()
   const preCollapseSizes = new Map<string, number>()
 
-  const isEffectiveRtl = (): boolean => {
-    if (!groupElement) return false
-    if (typeof getComputedStyle === 'function') {
-      const computedDir = getComputedStyle(groupElement).direction
-      if (computedDir === 'rtl') return true
-      if (computedDir === 'ltr') return false
-    }
-    return groupElement.closest('[dir]')?.getAttribute('dir') === 'rtl'
-  }
+  const isEffectiveRtl = (): boolean => resolveEffectiveDirection(groupElement, 'ltr') === 'rtl'
 
   const mapPhysicalEdgeToTreeEdge = (edge: PanelSplitEdge): PanelSplitEdge => {
     if (!isEffectiveRtl()) return edge

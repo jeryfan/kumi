@@ -12,8 +12,6 @@ export type InspectorFieldKind =
   | 'color'
   | 'tags'
   | 'kv'
-  | 'variable'
-  | 'template'
   | 'readonly'
   | 'custom'
 
@@ -24,14 +22,6 @@ export interface InspectorOption {
   readonly label: string
   readonly description?: string
   readonly disabled?: boolean
-}
-
-export interface InspectorVariableOption {
-  readonly key: string
-  readonly name: string
-  readonly group?: string
-  readonly valueType?: string
-  readonly description?: string
 }
 
 export interface InspectorKvEntry {
@@ -81,7 +71,6 @@ export interface InspectorField {
   /** Opt-in Tab/Shift+Tab indentation for `kind: 'code'` fields (defaults to `false` so Tab navigates fields per WCAG 2.1.2). */
   readonly captureTab?: boolean
   readonly options?: readonly InspectorOption[]
-  readonly variables?: readonly InspectorVariableOption[]
   readonly swatches?: readonly string[]
   readonly keyPlaceholder?: string
   readonly valuePlaceholder?: string
@@ -135,14 +124,6 @@ export interface InspectorLabels {
   readonly kvValueLabel: (label: string, index: number) => string
   readonly colorPickerLabel: (label: string) => string
   readonly scrubHint: string
-  readonly variablePlaceholder: string
-  readonly insertVariable: string
-  readonly searchVariables: string
-  readonly noVariables: string
-  readonly clearVariable: string
-  readonly unresolvedVariable: string
-  readonly variablesGroup: string
-  readonly templateSlashHint: string
 }
 
 export type InspectorSlot =

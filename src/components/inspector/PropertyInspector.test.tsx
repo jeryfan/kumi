@@ -415,46 +415,65 @@ describe('PropertyInspector', () => {
     expect(screen.getByRole('group', { name: 'Input fields' })).toBeTruthy()
   })
 
-  it('supports variable picker and template fields with variable insertion and unresolved ref detection', () => {
-    const onChange = vi.fn()
-    const variableSections: readonly InspectorSection[] = [
+  it('renders kind="custom" fields with full InspectorCustomFieldContext, validation, dirty reset, and focus transactions', () => {
+    const onValuesChange = vi.fn()
+    const onFieldFocus = vi.fn()
+    const onFieldBlur = vi.fn()
+    const customSections: readonly InspectorSection[] = [
       {
-        id: 'vars',
-        title: 'Bindings',
+        id: 'custom',
+        title: 'Custom Controls',
         fields: [
           {
-            key: 'sourceVar',
-            label: 'Query source',
-            kind: 'variable',
-            defaultValue: '',
-            variables: [
-              {
-                key: 'start.query',
-                name: 'query',
-                group: 'Start',
-                valueType: 'string'
-              },
-              {
-                key: 'kb.score',
-                name: 'score',
-                group: 'Knowledge',
-                valueType: 'number'
-              }
-            ]
-          },
-          {
-            key: 'prompt',
-            label: 'Prompt template',
-            kind: 'template',
-            defaultValue: 'Check {{unknown.key}}',
-            variables: [
-              {
-                key: 'start.query',
-                name: 'query',
-                group: 'Start',
-                valueType: 'string'
-              }
-            ]
+            key: 'alignment',
+            label: 'Alignment',
+            kind: 'custom',
+            defaultValue: 'center',
+            description: 'Horizontal placement inside container',
+            validate: (val) => (val === 'end' ? 'End alignment requires wide layout' : null),
+            render: ({
+              id,
+              labelId,
+              describedBy,
+              invalid,
+              value,
+              disabled,
+              readOnly,
+              modified,
+              onChange,
+              onReset,
+              onFocus,
+              onBlur
+            }) => (
+              <div
+                id={id}
+                role="radiogroup"
+                aria-labelledby={labelId}
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                data-modified={modified ? 'true' : undefined}
+              >
+                {(['start', 'center', 'end'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === option}
+                    disabled={disabled || readOnly}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
+                    onClick={() => onChange(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+                {modified ? (
+                  <button type="button" onClick={onReset}>
+                    Inline reset
+                  </button>
+                ) : null}
+              </div>
+            )
           }
         ]
       }
@@ -462,81 +481,44 @@ describe('PropertyInspector', () => {
 
     render(
       <KumiProvider>
-        <PropertyInspector sections={variableSections} onValuesChange={onChange} />
+        <PropertyInspector
+          sections={customSections}
+          onValuesChange={onValuesChange}
+          onFieldFocus={onFieldFocus}
+          onFieldBlur={onFieldBlur}
+        />
       </KumiProvider>
     )
 
-    // Pick a variable in 'variable' field.
-    fireEvent.click(screen.getByRole('button', { name: 'Query source' }))
-    fireEvent.click(screen.getByRole('option', { name: /score/i }))
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceVar: 'kb.score' }),
-      expect.objectContaining({ key: 'sourceVar', value: 'kb.score' })
-    )
+    const group = screen.getByRole('radiogroup', { name: 'Alignment' })
+    expect(group.getAttribute('aria-describedby')).toBeTruthy()
+    expect(group.getAttribute('data-modified')).toBeNull()
 
-    // Clear the selected variable cleanly.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear variable' }))
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceVar: '' }),
-      expect.objectContaining({ key: 'sourceVar', value: '' })
-    )
+    const endRadio = screen.getByRole('radio', { name: 'end' })
+    fireEvent.focus(endRadio)
+    expect(onFieldFocus).toHaveBeenCalledWith('alignment')
+    fireEvent.click(endRadio)
 
-    // Template field flags unresolved ref and inserts upstream variable via {x} picker.
-    const unresolvedChip = screen.getByTitle('Unresolved variable')
-    expect(unresolvedChip.textContent).toContain('unknown.key')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Insert variable' }))
-    fireEvent.click(screen.getByRole('option', { name: /query/i }))
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        prompt: expect.stringContaining('{{start.query}}')
-      }),
-      expect.objectContaining({ key: 'prompt' })
+    expect(onValuesChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ alignment: 'end' }),
+      expect.objectContaining({ key: 'alignment', value: 'end', source: 'edit' })
     )
+    expect(group.getAttribute('aria-invalid')).toBe('true')
+    expect(group.getAttribute('data-modified')).toBe('true')
+    expect(screen.getByRole('alert').textContent).toContain('End alignment requires wide layout')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inline reset' }))
+    expect(onValuesChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ alignment: 'center' }),
+      expect.objectContaining({ key: 'alignment', value: 'center', source: 'reset' })
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    fireEvent.blur(endRadio)
+    expect(onFieldBlur).toHaveBeenCalledWith('alignment')
   })
 
-  it('flags unresolved bindings when variables list is explicitly empty (disconnected node)', () => {
-    render(
-      <PropertyInspector
-        sections={[
-          {
-            id: 'bindings',
-            title: 'Bindings',
-            fields: [
-              {
-                key: 'sourceVar',
-                label: 'Source variable',
-                kind: 'variable',
-                variables: []
-              },
-              {
-                key: 'prompt',
-                label: 'Prompt',
-                kind: 'template',
-                variables: []
-              }
-            ]
-          }
-        ]}
-        values={{
-          sourceVar: 'deleted.field',
-          prompt: 'Hello {{deleted.field}}'
-        }}
-      />
-    )
-
-    const varTrigger = screen.getByRole('button', { name: 'Source variable' })
-    expect(varTrigger.hasAttribute('data-unresolved')).toBe(true)
-    expect(varTrigger.getAttribute('aria-invalid')).toBe('true')
-
-    const unresolvedEls = screen.getAllByTitle('Unresolved variable')
-    expect(unresolvedEls.length).toBe(2)
-    const unresolvedChip = unresolvedEls.find((el) => el.tagName === 'SPAN')
-    expect(unresolvedChip?.textContent).toContain('deleted.field')
-    expect(unresolvedChip?.hasAttribute('data-unresolved')).toBe(true)
-  })
-
-  it('supports custom labels.templateSlashHint and opt-in captureTab Tab/Shift+Tab indentation with Escape exit on kind="code" textareas', () => {
+  it('supports opt-in captureTab Tab/Shift+Tab indentation with Escape exit on kind="code" textareas', () => {
     const onChange = vi.fn()
     render(
       <PropertyInspector
@@ -545,13 +527,6 @@ describe('PropertyInspector', () => {
             id: 'dev',
             title: 'Developer',
             fields: [
-              {
-                key: 'prompt',
-                label: 'Prompt',
-                kind: 'template',
-                defaultValue: '',
-                variables: [{ key: 'input.text', name: 'text', group: 'Start' }]
-              },
               {
                 key: 'script',
                 label: 'Script',
@@ -562,13 +537,9 @@ describe('PropertyInspector', () => {
             ]
           }
         ]}
-        labels={{ templateSlashHint: 'Press / for vars' }}
         onValuesChange={onChange}
       />
     )
-
-    expect(screen.getByText('Press / for vars')).toBeTruthy()
-    expect(screen.queryByText('Type /')).toBeNull()
 
     // Why: Narrow HTMLElement to HTMLTextAreaElement for selectionStart/selectionEnd assertions.
     const codeArea = screen.getByLabelText('Script') as HTMLTextAreaElement
@@ -730,7 +701,7 @@ describe('PropertyInspector', () => {
     expect(onChange.mock.calls.length).toBe(callsAfterRelease)
   })
 
-  it('propagates standalone dir="rtl" via DirectionAdapter to portaled SelectAdapter and VariablePickerPopover', async () => {
+  it('propagates standalone dir="rtl" via DirectionAdapter to portaled SelectAdapter', async () => {
     render(
       <PropertyInspector
         dir="rtl"
@@ -760,7 +731,7 @@ describe('PropertyInspector', () => {
     expect(betaOpt.closest('[dir="rtl"]')).toBeTruthy()
   })
 
-  it('guards TagsControl and VariablePickerPopover during CJK IME composition', () => {
+  it('guards TagsControl during CJK IME composition', () => {
     const onChange = vi.fn()
     render(
       <PropertyInspector
@@ -774,13 +745,6 @@ describe('PropertyInspector', () => {
                 label: 'Tags',
                 kind: 'tags',
                 defaultValue: ['existing']
-              },
-              {
-                key: 'varField',
-                label: 'Binding',
-                kind: 'variable',
-                defaultValue: '',
-                variables: [{ key: 'node.out', name: 'out' }]
               }
             ]
           }
@@ -801,60 +765,6 @@ describe('PropertyInspector', () => {
       expect.objectContaining({ tags: ['existing', '日本語'] }),
       expect.objectContaining({ key: 'tags' })
     )
-
-    onChange.mockClear()
-
-    // VariablePickerPopover ignores Enter while IME composing
-    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
-    const search = screen.getByRole('combobox', { name: 'Search variables…' })
-    fireEvent.compositionStart(search)
-    fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onChange).not.toHaveBeenCalled()
-    fireEvent.compositionEnd(search)
-    fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({ varField: 'node.out' }),
-      expect.objectContaining({ key: 'varField', value: 'node.out' })
-    )
-  })
-
-  it('does not hijack Home/End in VariablePickerPopover search input and supports custom labels.variablesGroup', () => {
-    render(
-      <PropertyInspector
-        sections={[
-          {
-            id: 'vars',
-            title: 'Vars',
-            fields: [
-              {
-                key: 'binding',
-                label: 'Binding',
-                kind: 'variable',
-                defaultValue: '',
-                variables: [
-                  { key: 'a', name: 'alpha' },
-                  { key: 'b', name: 'beta' }
-                ]
-              }
-            ]
-          }
-        ]}
-        labels={{ variablesGroup: 'Inputs' }}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
-    expect(screen.getByText('Inputs')).toBeTruthy()
-    expect(screen.queryByText('Variables')).toBeNull()
-
-    const search = screen.getByRole('combobox', { name: 'Search variables…' })
-    const homeEvt = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })
-    search.dispatchEvent(homeEvt)
-    expect(homeEvt.defaultPrevented).toBe(false)
-
-    const endEvt = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
-    search.dispatchEvent(endEvt)
-    expect(endEvt.defaultPrevented).toBe(false)
   })
 
   it('preserves React 19 ref cleanup callback via mergeRefs', () => {
@@ -907,59 +817,6 @@ describe('PropertyInspector', () => {
     const wrappers = container.querySelectorAll('.kumi-inspector-number-wrap')
     expect(wrappers[0]?.getAttribute('data-readonly')).toBeNull()
     expect(wrappers[1]?.getAttribute('data-readonly')).toBe('true')
-  })
-
-  it('guards template slash trigger during IME composition and resets open picker when readOnly toggles on', () => {
-    const onValuesChange = vi.fn()
-    const sections: readonly InspectorSection[] = [
-      {
-        id: 'tpl',
-        title: 'Template',
-        fields: [
-          {
-            key: 'prompt',
-            label: 'Prompt',
-            kind: 'template',
-            defaultValue: 'Hi ',
-            variables: [{ key: 'user.name', name: 'name', group: 'User', valueType: 'string' }]
-          }
-        ]
-      }
-    ]
-
-    const { rerender } = render(
-      <KumiProvider>
-        <PropertyInspector sections={sections} onValuesChange={onValuesChange} />
-      </KumiProvider>
-    )
-
-    const textarea = screen.getByLabelText('Prompt') as HTMLTextAreaElement // Why: template field renders a native textarea control.
-
-    // Typing `/` during IME composition must NOT open the variable picker
-    fireEvent.compositionStart(textarea)
-    fireEvent.change(textarea, { target: { value: 'Hi /', selectionStart: 4 } })
-    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
-    fireEvent.compositionEnd(textarea)
-
-    // Typing `/` after composition ends opens the variable picker cleanly
-    fireEvent.change(textarea, { target: { value: 'Hi / ', selectionStart: 5 } })
-    fireEvent.change(textarea, { target: { value: 'Hi / /', selectionStart: 6 } })
-    expect(screen.getByRole('listbox', { name: 'Insert variable' })).toBeTruthy()
-
-    // Locking the inspector closes the picker and prevents stale reopen on unlock
-    rerender(
-      <KumiProvider>
-        <PropertyInspector sections={sections} readOnly onValuesChange={onValuesChange} />
-      </KumiProvider>
-    )
-    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
-
-    rerender(
-      <KumiProvider>
-        <PropertyInspector sections={sections} readOnly={false} onValuesChange={onValuesChange} />
-      </KumiProvider>
-    )
-    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
   })
 
   it('fires both onValuesChange and onResetAll when resetting all modified fields', () => {
@@ -1056,64 +913,7 @@ describe('PropertyInspector', () => {
     )
   })
 
-  it('navigates grouped variable options with ArrowDown/ArrowUp in rendered grouped order', () => {
-    const onValuesChange = vi.fn()
-    render(
-      <KumiProvider>
-        <PropertyInspector
-          sections={[
-            {
-              id: 'vars',
-              title: 'Bindings',
-              fields: [
-                {
-                  key: 'sourceVar',
-                  label: 'Source variable',
-                  kind: 'variable',
-                  defaultValue: '',
-                  // Interleaved groups: rendered order is Alpha (a1, a2) then Beta (b1).
-                  variables: [
-                    { key: 'alpha.one', name: 'one', group: 'Alpha' },
-                    { key: 'beta.first', name: 'first', group: 'Beta' },
-                    { key: 'alpha.two', name: 'two', group: 'Alpha' }
-                  ]
-                }
-              ]
-            }
-          ]}
-          onValuesChange={onValuesChange}
-        />
-      </KumiProvider>
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Source variable' }))
-    const search = screen.getByRole('combobox', { name: 'Search variables…' })
-    const options = screen.getAllByRole('option')
-    expect(options.map((el) => el.textContent)).toEqual(['one', 'two', 'first'])
-
-    // Initial active is Alpha/one (index 0)
-    expect(options[0]?.hasAttribute('data-active')).toBe(true)
-
-    // ArrowDown moves to rendered second item Alpha/two (NOT unsorted array index 1 Beta/first)
-    fireEvent.keyDown(search, { key: 'ArrowDown' })
-    expect(options[1]?.hasAttribute('data-active')).toBe(true)
-    expect(search.getAttribute('aria-activedescendant')).toBe(options[1]?.id)
-
-    // ArrowDown again moves to Beta/first
-    fireEvent.keyDown(search, { key: 'ArrowDown' })
-    expect(options[2]?.hasAttribute('data-active')).toBe(true)
-
-    // ArrowUp returns to Alpha/two and Enter picks alpha.two
-    fireEvent.keyDown(search, { key: 'ArrowUp' })
-    expect(options[1]?.hasAttribute('data-active')).toBe(true)
-    fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onValuesChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceVar: 'alpha.two' }),
-      expect.objectContaining({ key: 'sourceVar', value: 'alpha.two' })
-    )
-  })
-
-  it('does not preventDefault on Tab by default for kind="code" fields and uses valid ARIA elements for options and readonly fields', () => {
+  it('does not preventDefault on Tab by default for kind="code" fields and uses valid ARIA elements for readonly and custom fields', () => {
     const onValuesChange = vi.fn()
     render(
       <KumiProvider>
@@ -1130,20 +930,26 @@ describe('PropertyInspector', () => {
                   defaultValue: 'return 1'
                 },
                 {
-                  key: 'binding',
-                  label: 'Binding',
-                  kind: 'variable',
-                  defaultValue: '',
-                  variables: [
-                    { key: 'ctx.user', name: 'user', group: 'Context', valueType: 'string' },
-                    { key: 'ctx.role', name: 'role', group: 'Context', valueType: 'string' }
-                  ]
-                },
-                {
                   key: 'nodeId',
                   label: 'Node ID',
                   kind: 'readonly',
                   defaultValue: 'node-42'
+                },
+                {
+                  key: 'customMeta',
+                  label: 'Custom meta',
+                  kind: 'custom',
+                  defaultValue: 'v1',
+                  render: ({ labelId, value, readOnly, disabled }) => (
+                    <div
+                      role="group"
+                      aria-labelledby={labelId}
+                      data-readonly={readOnly ? 'true' : undefined}
+                      data-disabled={disabled ? 'true' : undefined}
+                    >
+                      {String(value)}
+                    </div>
+                  )
                 }
               ]
             }
@@ -1166,30 +972,12 @@ describe('PropertyInspector', () => {
     expect(codeArea.value).toBe('return 1')
     expect(onValuesChange).not.toHaveBeenCalled()
 
-    // Readonly field uses semantic role="group" (not non-semantic <span aria-labelledby>)
+    // Readonly and custom fields use semantic role="group" (not non-semantic <span aria-labelledby>)
     const readonlyGroup = screen.getByRole('group', { name: 'Node ID' })
     expect(readonlyGroup.tagName).toBe('DIV')
     expect(readonlyGroup.textContent).toBe('node-42')
+    const customGroup = screen.getByRole('group', { name: 'Custom meta' })
+    expect(customGroup.textContent).toBe('v1')
     expect(document.querySelectorAll('span[aria-label], span[aria-labelledby]')).toHaveLength(0)
-
-    // Variable picker options are <div role="option" tabIndex={-1}>, never <button role="option">
-    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
-    const listbox = screen.getByRole('listbox', { name: 'Binding' })
-    const options = screen.getAllByRole('option')
-    expect(options).toHaveLength(2)
-    for (const opt of options) {
-      expect(opt.tagName).toBe('DIV')
-      expect(opt.getAttribute('tabindex')).toBe('-1')
-    }
-    expect(listbox.querySelectorAll('button[role="option"]')).toHaveLength(0)
-
-    // Clicking <div role="option"> still selects cleanly
-    const secondOpt = options[1]
-    if (!secondOpt) throw new Error('Expected second variable option')
-    fireEvent.click(secondOpt)
-    expect(onValuesChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ binding: 'ctx.role' }),
-      expect.objectContaining({ key: 'binding', value: 'ctx.role' })
-    )
   })
 })

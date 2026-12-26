@@ -136,11 +136,11 @@ const registry = createViewerRegistry()
 
 ### 开发者工作面（`editors`）
 
-- **`Canvas`**（`@jeryfan/kumi/canvas`）：纯粹的无限自由空间画布，支持便签（6 色明暗调色板）、结构化笔记、图片卡片、链接卡片、Frame 画板（拖动自动联动内部卡片）、8 向自由缩放、6px 磁吸参考线、四边锚点贝塞尔连线、框选多选悬浮操作条与「Send to AI」结构化 Markdown 上下文导出。
+- **`Canvas`**（`@jeryfan/kumi/canvas`）：纯粹的无限自由空间画布，支持便签（6 色明暗调色板）、结构化笔记、图片卡片、链接卡片、Frame 画板（拖动自动联动内部卡片）、8 向自由缩放、6px 磁吸参考线、四边锚点贝塞尔连线、框选多选悬浮操作条以及宿主可扩展的 `renderSelectionActions` 动作插槽。
 - **`Workflow`**（`@jeryfan/kumi/workflow`）：独立的工作流节点编排与调试套件（底层复用 `canvas/viewport.ts` 视口原语），支持子图容器（`Iteration` / `Loop` 双触发添加子节点与自动避让下游兄弟节点）、拖线加节点、内联分支端口、小地图、DAG 拓扑校验、行内彩色变量芯片编辑器（`WorkflowTemplateEditor`）、8 大字段类型构建器、7 大通用内置节点配置器（不内置 LLM 节点）、浮层配置与运行抽屉（`WorkflowNodeDrawer`、`WorkflowRunPanel`、`WorkflowChecklist`、`WorkflowEnvPanel`、`VariableInspector`）。
 - **`CodeEditor`**（`@jeryfan/kumi/code-editor`）：零依赖多语言语法高亮代码编辑器，支持行号与错误/警告诊断槽位、智能缩进与括号自动补全、Unicode 安全查找替换、工具栏与纯函数 `tokenizeCode` / `highlightCodeToHtml`。
 - **`MarkdownEditor`**（`@jeryfan/kumi/markdown-editor`）：零依赖 Markdown 编辑器，支持 Write / Split / Preview 三模式、格式工具栏、`/` 块命令菜单、可交互复选框、实时目录大纲（`OutlinePanel`）与自定义 `renderPreview` 注入。
-- **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 14 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签、键值对、上游变量选择器 `variable` 与 `{{node.field}}` 模板插值 `template`），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
+- **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 12 类通用控件（含文本/代码、数字标签拖拽 scrub、选择器、滑块、开关、色板、标签、键值对、只读展示与 `custom` 宿主自定义控件插槽），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
 
 ### AI 交互表面（`ai`）
 

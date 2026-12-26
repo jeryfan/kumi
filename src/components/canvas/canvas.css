@@ -6,27 +6,8 @@
      FreeCanvas — Freeform Multimodal Spatial Board
      ===================================================================== */
   .kumi-free-canvas {
-    --kumi-fc-bg: color-mix(in srgb, var(--kumi-surface-subtle) 86%, var(--kumi-border));
-    --kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
-    --kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
-    --kumi-fc-card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -3px rgba(16, 24, 40, 0.06);
-    --kumi-fc-card-shadow-hover:
-      0 12px 26px -6px rgba(16, 24, 40, 0.12), 0 3px 8px -2px rgba(16, 24, 40, 0.06);
-    --kumi-fc-card-shadow-drag:
-      0 22px 44px -10px rgba(16, 24, 40, 0.2), 0 6px 14px -4px rgba(16, 24, 40, 0.1);
-    --kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    --kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, var(--kumi-border-strong));
-    --kumi-fc-guide: var(--kumi-ring);
-    --_fc-sticky-mix: 12%;
-    --_fc-sticky-border-mix: 32%;
-    --_fc-frame-mix: 6%;
-    --_fc-frame-border-mix: 28%;
-    --_fc-palette-amber: #d97706;
-    --_fc-palette-rose: #e11d48;
-    --_fc-palette-sage: #15803d;
-    --_fc-palette-sky: #2563eb;
-    --_fc-palette-violet: #7c3aed;
-    --_fc-palette-stone: #78716c;
+    --_kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
+    --_kumi-fc-guide: var(--kumi-ring);
 
     isolation: isolate;
     container-type: size;
@@ -36,7 +17,7 @@
     height: 100%;
     min-height: 280px;
     overflow: hidden;
-    background-color: var(--kumi-fc-bg);
+    background-color: var(--_kumi-fc-bg);
     color: var(--kumi-fg);
     font-family: var(--kumi-font-sans);
     outline: none;
@@ -44,93 +25,61 @@
     -webkit-user-select: none;
   }
 
-  /* 4-tier light/dark cascade for FreeCanvas tokens and studio palettes */
-  [data-theme='dark'] .kumi-free-canvas,
-  .dark .kumi-free-canvas,
-  .kumi-free-canvas[data-theme='dark'],
-  .kumi-free-canvas.dark {
-    --kumi-fc-bg: color-mix(in srgb, var(--kumi-bg) 94%, var(--kumi-surface));
-    --kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
-    --kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 12%, var(--kumi-border));
-    --kumi-fc-card-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -6px rgba(0, 0, 0, 0.54),
-      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 7%, transparent);
-    --kumi-fc-card-shadow-hover:
-      0 2px 6px rgba(0, 0, 0, 0.52), 0 14px 30px -6px rgba(0, 0, 0, 0.64),
-      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 9%, transparent);
-    --kumi-fc-card-shadow-drag:
-      0 24px 48px -10px rgba(0, 0, 0, 0.74),
-      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 11%, transparent);
-    --kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
-    --kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 52%, transparent);
-    --_fc-sticky-mix: 16%;
-    --_fc-sticky-border-mix: 38%;
-    --_fc-frame-mix: 8%;
-    --_fc-frame-border-mix: 34%;
-    --_fc-palette-amber: #f5b942;
-    --_fc-palette-rose: #fb7185;
-    --_fc-palette-sage: #4ade80;
-    --_fc-palette-sky: #60a5fa;
-    --_fc-palette-violet: #a78bfa;
-    --_fc-palette-stone: #a8a29e;
-  }
-
+  /* Folded light/dark token cascade supporting nested theme scopes */
+  .kumi-free-canvas,
   [data-theme='light'] .kumi-free-canvas,
   .kumi-free-canvas[data-theme='light'],
-  [data-theme='dark'] [data-theme='light'] .kumi-free-canvas,
-  .dark [data-theme='light'] .kumi-free-canvas,
-  [data-theme='dark'] .kumi-free-canvas[data-theme='light'],
-  .dark .kumi-free-canvas[data-theme='light'] {
-    --kumi-fc-bg: color-mix(in srgb, var(--kumi-surface-subtle) 86%, var(--kumi-border));
-    --kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
-    --kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
-    --kumi-fc-card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -3px rgba(16, 24, 40, 0.06);
-    --kumi-fc-card-shadow-hover:
+  :is([data-theme='dark'], .dark) [data-theme='light'] .kumi-free-canvas,
+  :is([data-theme='dark'], .dark) .kumi-free-canvas[data-theme='light'] {
+    --_kumi-fc-bg: color-mix(in srgb, var(--kumi-surface-subtle) 86%, var(--kumi-border));
+    --_kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
+    --_kumi-fc-card-shadow:
+      0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -3px rgba(16, 24, 40, 0.06);
+    --_kumi-fc-card-shadow-hover:
       0 12px 26px -6px rgba(16, 24, 40, 0.12), 0 3px 8px -2px rgba(16, 24, 40, 0.06);
-    --kumi-fc-card-shadow-drag:
+    --_kumi-fc-card-shadow-drag:
       0 22px 44px -10px rgba(16, 24, 40, 0.2), 0 6px 14px -4px rgba(16, 24, 40, 0.1);
-    --kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
-    --kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, var(--kumi-border-strong));
-    --_fc-sticky-mix: 12%;
-    --_fc-sticky-border-mix: 32%;
-    --_fc-frame-mix: 6%;
-    --_fc-frame-border-mix: 28%;
-    --_fc-palette-amber: #d97706;
-    --_fc-palette-rose: #e11d48;
-    --_fc-palette-sage: #15803d;
-    --_fc-palette-sky: #2563eb;
-    --_fc-palette-violet: #7c3aed;
-    --_fc-palette-stone: #78716c;
+    --_kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
+    --_kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, var(--kumi-border-strong));
+    --_kumi-fc-sticky-mix: 12%;
+    --_kumi-fc-sticky-border-mix: 32%;
+    --_kumi-fc-frame-mix: 6%;
+    --_kumi-fc-frame-border-mix: 28%;
+    --_kumi-fc-palette-amber: #d97706;
+    --_kumi-fc-palette-rose: #e11d48;
+    --_kumi-fc-palette-sage: #15803d;
+    --_kumi-fc-palette-sky: #2563eb;
+    --_kumi-fc-palette-violet: #7c3aed;
+    --_kumi-fc-palette-stone: #78716c;
   }
 
-  [data-theme='light'] [data-theme='dark'] .kumi-free-canvas,
-  [data-theme='light'] .dark .kumi-free-canvas,
-  [data-theme='light'] .kumi-free-canvas[data-theme='dark'],
-  [data-theme='light'] .kumi-free-canvas.dark {
-    --kumi-fc-bg: color-mix(in srgb, var(--kumi-bg) 94%, var(--kumi-surface));
-    --kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
-    --kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 12%, var(--kumi-border));
-    --kumi-fc-card-shadow:
+  :is([data-theme='dark'], .dark) .kumi-free-canvas,
+  .kumi-free-canvas:is([data-theme='dark'], .dark),
+  [data-theme='light'] :is([data-theme='dark'], .dark) .kumi-free-canvas,
+  [data-theme='light'] .kumi-free-canvas:is([data-theme='dark'], .dark) {
+    --_kumi-fc-bg: color-mix(in srgb, var(--kumi-bg) 94%, var(--kumi-surface));
+    --_kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 12%, var(--kumi-border));
+    --_kumi-fc-card-shadow:
       0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -6px rgba(0, 0, 0, 0.54),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 7%, transparent);
-    --kumi-fc-card-shadow-hover:
+    --_kumi-fc-card-shadow-hover:
       0 2px 6px rgba(0, 0, 0, 0.52), 0 14px 30px -6px rgba(0, 0, 0, 0.64),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 9%, transparent);
-    --kumi-fc-card-shadow-drag:
+    --_kumi-fc-card-shadow-drag:
       0 24px 48px -10px rgba(0, 0, 0, 0.74),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 11%, transparent);
-    --kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
-    --kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 52%, transparent);
-    --_fc-sticky-mix: 16%;
-    --_fc-sticky-border-mix: 38%;
-    --_fc-frame-mix: 8%;
-    --_fc-frame-border-mix: 34%;
-    --_fc-palette-amber: #f5b942;
-    --_fc-palette-rose: #fb7185;
-    --_fc-palette-sage: #4ade80;
-    --_fc-palette-sky: #60a5fa;
-    --_fc-palette-violet: #a78bfa;
-    --_fc-palette-stone: #a8a29e;
+    --_kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
+    --_kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 52%, transparent);
+    --_kumi-fc-sticky-mix: 16%;
+    --_kumi-fc-sticky-border-mix: 38%;
+    --_kumi-fc-frame-mix: 8%;
+    --_kumi-fc-frame-border-mix: 34%;
+    --_kumi-fc-palette-amber: #f5b942;
+    --_kumi-fc-palette-rose: #fb7185;
+    --_kumi-fc-palette-sage: #4ade80;
+    --_kumi-fc-palette-sky: #60a5fa;
+    --_kumi-fc-palette-violet: #a78bfa;
+    --_kumi-fc-palette-stone: #a8a29e;
   }
 
   .kumi-free-canvas:focus-visible {
@@ -165,7 +114,7 @@
     pointer-events: none;
     background-image: radial-gradient(
       circle,
-      var(--kumi-fc-dot) var(--_kumi-fc-dot-size, 1.1px),
+      var(--_kumi-fc-dot) var(--_kumi-fc-dot-size, 1.1px),
       transparent var(--_kumi-fc-dot-size, 1.1px)
     );
   }
@@ -192,14 +141,22 @@
   }
 
   .kumi-free-canvas-frame {
-    --_fc-tint: var(--_fc-palette-stone);
+    --_kumi-fc-tint: var(--_kumi-fc-palette-stone);
     position: absolute;
     top: 0;
     left: 0;
     border: 1.25px dashed
-      color-mix(in srgb, var(--_fc-tint) var(--_fc-frame-border-mix), var(--kumi-border-strong));
+      color-mix(
+        in srgb,
+        var(--_kumi-fc-tint) var(--_kumi-fc-frame-border-mix),
+        var(--kumi-border-strong)
+      );
     border-radius: 18px;
-    background-color: color-mix(in srgb, var(--_fc-tint) var(--_fc-frame-mix), var(--kumi-surface));
+    background-color: color-mix(
+      in srgb,
+      var(--_kumi-fc-tint) var(--_kumi-fc-frame-mix),
+      var(--kumi-surface)
+    );
     cursor: grab;
     transition:
       border-color 120ms ease,
@@ -207,23 +164,23 @@
       background-color 120ms ease;
   }
 
-  .kumi-free-canvas-frame[data-color='amber'] {
-    --_fc-tint: var(--_fc-palette-amber);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='amber'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-amber);
   }
-  .kumi-free-canvas-frame[data-color='rose'] {
-    --_fc-tint: var(--_fc-palette-rose);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='rose'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-rose);
   }
-  .kumi-free-canvas-frame[data-color='sage'] {
-    --_fc-tint: var(--_fc-palette-sage);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='sage'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-sage);
   }
-  .kumi-free-canvas-frame[data-color='sky'] {
-    --_fc-tint: var(--_fc-palette-sky);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='sky'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-sky);
   }
-  .kumi-free-canvas-frame[data-color='violet'] {
-    --_fc-tint: var(--_fc-palette-violet);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='violet'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-violet);
   }
-  .kumi-free-canvas-frame[data-color='stone'] {
-    --_fc-tint: var(--_fc-palette-stone);
+  :is(.kumi-free-canvas-frame, .kumi-free-canvas-item[data-kind='sticky'])[data-color='stone'] {
+    --_kumi-fc-tint: var(--_kumi-fc-palette-stone);
   }
 
   .kumi-free-canvas-frame[data-selected] {
@@ -249,7 +206,7 @@
     gap: 6px;
     max-width: calc(100% - 28px);
     padding: 4px 10px;
-    border: 1px solid color-mix(in srgb, var(--_fc-tint) 24%, var(--kumi-border));
+    border: 1px solid color-mix(in srgb, var(--_kumi-fc-tint) 24%, var(--kumi-border));
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
     color: var(--kumi-fg);
@@ -290,7 +247,7 @@
     height: 17px;
     padding-inline: 5px;
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--_fc-tint) 16%, transparent);
+    background-color: color-mix(in srgb, var(--_kumi-fc-tint) 16%, transparent);
     color: var(--kumi-fg-muted);
     font-size: 10px;
     font-weight: 600;
@@ -320,7 +277,7 @@
 
   .kumi-free-canvas-edge-path {
     fill: none;
-    stroke: var(--kumi-fc-edge);
+    stroke: var(--_kumi-fc-edge);
     stroke-width: 1.85;
     stroke-linecap: round;
     pointer-events: none;
@@ -345,7 +302,7 @@
   }
 
   .kumi-free-canvas-edge-arrow[data-variant='idle'] {
-    fill: var(--kumi-fc-edge);
+    fill: var(--_kumi-fc-edge);
   }
   .kumi-free-canvas-edge-arrow[data-variant='hover'],
   .kumi-free-canvas-edge-arrow[data-variant='selected'] {
@@ -447,17 +404,17 @@
   }
 
   .kumi-free-canvas-item {
-    --_fc-tint: var(--_fc-palette-amber);
+    --_kumi-fc-tint: var(--_kumi-fc-palette-amber);
     position: absolute;
     top: 0;
     left: 0;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--kumi-fc-card-border);
+    border: 1px solid var(--_kumi-fc-card-border);
     border-radius: 14px;
     background-color: var(--kumi-surface);
     color: var(--kumi-fg);
-    box-shadow: var(--kumi-fc-card-shadow);
+    box-shadow: var(--_kumi-fc-card-shadow);
     cursor: grab;
     transition:
       border-color 120ms ease,
@@ -467,21 +424,21 @@
 
   .kumi-free-canvas-item:hover {
     border-color: color-mix(in srgb, var(--kumi-fg) 16%, var(--kumi-border-strong));
-    box-shadow: var(--kumi-fc-card-shadow-hover);
+    box-shadow: var(--_kumi-fc-card-shadow-hover);
   }
 
   .kumi-free-canvas-item[data-selected] {
     border-color: var(--kumi-ring);
     box-shadow:
       0 0 0 1.5px var(--kumi-ring),
-      var(--kumi-fc-card-shadow-hover);
+      var(--_kumi-fc-card-shadow-hover);
   }
 
   .kumi-free-canvas-item[data-dragging] {
     cursor: grabbing;
     box-shadow:
       0 0 0 1.5px var(--kumi-ring),
-      var(--kumi-fc-card-shadow-drag);
+      var(--_kumi-fc-card-shadow-drag);
   }
 
   .kumi-free-canvas-item[data-editing] {
@@ -498,41 +455,22 @@
     border-color: var(--kumi-ring);
     box-shadow:
       0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 38%, transparent),
-      var(--kumi-fc-card-shadow-hover);
+      var(--_kumi-fc-card-shadow-hover);
   }
 
   /* Tactile Sticky Note Palette */
   .kumi-free-canvas-item[data-kind='sticky'] {
     background-color: color-mix(
       in srgb,
-      var(--_fc-tint) var(--_fc-sticky-mix),
+      var(--_kumi-fc-tint) var(--_kumi-fc-sticky-mix),
       var(--kumi-surface)
     );
     border-color: color-mix(
       in srgb,
-      var(--_fc-tint) var(--_fc-sticky-border-mix),
+      var(--_kumi-fc-tint) var(--_kumi-fc-sticky-border-mix),
       var(--kumi-border)
     );
     border-radius: 12px;
-  }
-
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='amber'] {
-    --_fc-tint: var(--_fc-palette-amber);
-  }
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='rose'] {
-    --_fc-tint: var(--_fc-palette-rose);
-  }
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='sage'] {
-    --_fc-tint: var(--_fc-palette-sage);
-  }
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='sky'] {
-    --_fc-tint: var(--_fc-palette-sky);
-  }
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='violet'] {
-    --_fc-tint: var(--_fc-palette-violet);
-  }
-  .kumi-free-canvas-item[data-kind='sticky'][data-color='stone'] {
-    --_fc-tint: var(--_fc-palette-stone);
   }
 
   .kumi-free-canvas-item[data-kind='sticky'][data-selected] {
@@ -554,7 +492,7 @@
     justify-content: space-between;
     gap: 6px;
     padding-bottom: 6px;
-    border-bottom: 1px solid color-mix(in srgb, var(--_fc-tint) 22%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--_kumi-fc-tint) 22%, transparent);
   }
 
   .kumi-free-canvas-sticky-title {
@@ -951,7 +889,7 @@
   .kumi-free-canvas-anchor[data-side='top'] {
     top: -6px;
     left: 50%;
-    margin-left: -5.5px;
+    margin-inline-start: -5.5px;
   }
   .kumi-free-canvas-anchor[data-side='right'] {
     right: -6px;
@@ -961,7 +899,7 @@
   .kumi-free-canvas-anchor[data-side='bottom'] {
     bottom: -6px;
     left: 50%;
-    margin-left: -5.5px;
+    margin-inline-start: -5.5px;
   }
   .kumi-free-canvas-anchor[data-side='left'] {
     left: -6px;
@@ -999,7 +937,7 @@
   .kumi-free-canvas-resize-handle[data-handle='n'] {
     top: -5px;
     left: 50%;
-    margin-left: -4.5px;
+    margin-inline-start: -4.5px;
     cursor: ns-resize;
   }
   .kumi-free-canvas-resize-handle[data-handle='ne'] {
@@ -1021,7 +959,7 @@
   .kumi-free-canvas-resize-handle[data-handle='s'] {
     bottom: -5px;
     left: 50%;
-    margin-left: -4.5px;
+    margin-inline-start: -4.5px;
     cursor: ns-resize;
   }
   .kumi-free-canvas-resize-handle[data-handle='sw'] {
@@ -1049,7 +987,7 @@
   }
 
   .kumi-free-canvas-guide-line {
-    stroke: var(--kumi-fc-guide);
+    stroke: var(--_kumi-fc-guide);
     stroke-width: 1;
     stroke-dasharray: 4 3;
     vector-effect: non-scaling-stroke;
@@ -1109,7 +1047,7 @@
     padding: 5px 8px;
     border: 1px solid var(--kumi-border-strong);
     border-radius: 999px;
-    background-color: var(--kumi-fc-dock-bg);
+    background-color: var(--_kumi-fc-dock-bg);
     backdrop-filter: blur(16px) saturate(1.35);
     -webkit-backdrop-filter: blur(16px) saturate(1.35);
     box-shadow: var(--kumi-shadow-md);
@@ -1149,22 +1087,22 @@
   }
 
   .kumi-free-canvas-color-dot[data-color='amber'] {
-    background-color: var(--_fc-palette-amber);
+    background-color: var(--_kumi-fc-palette-amber);
   }
   .kumi-free-canvas-color-dot[data-color='rose'] {
-    background-color: var(--_fc-palette-rose);
+    background-color: var(--_kumi-fc-palette-rose);
   }
   .kumi-free-canvas-color-dot[data-color='sage'] {
-    background-color: var(--_fc-palette-sage);
+    background-color: var(--_kumi-fc-palette-sage);
   }
   .kumi-free-canvas-color-dot[data-color='sky'] {
-    background-color: var(--_fc-palette-sky);
+    background-color: var(--_kumi-fc-palette-sky);
   }
   .kumi-free-canvas-color-dot[data-color='violet'] {
-    background-color: var(--_fc-palette-violet);
+    background-color: var(--_kumi-fc-palette-violet);
   }
   .kumi-free-canvas-color-dot[data-color='stone'] {
-    background-color: var(--_fc-palette-stone);
+    background-color: var(--_kumi-fc-palette-stone);
   }
 
   .kumi-free-canvas-color-dot:hover {
@@ -1219,35 +1157,6 @@
     background-color: color-mix(in srgb, var(--kumi-danger) 12%, transparent);
   }
 
-  .kumi-free-canvas-ai-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding-inline: 11px;
-    border: 0;
-    border-radius: 999px;
-    background-color: var(--kumi-accent);
-    color: var(--kumi-accent-fg);
-    font-family: var(--kumi-font-sans);
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: -0.005em;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      opacity 120ms ease,
-      transform 100ms ease;
-  }
-
-  .kumi-free-canvas-ai-btn:hover {
-    opacity: 0.9;
-  }
-
-  .kumi-free-canvas-ai-btn:active {
-    transform: scale(0.98);
-  }
-
   /* Bottom Floating Studio Dock */
   .kumi-free-canvas-dock {
     position: absolute;
@@ -1264,7 +1173,7 @@
     padding: 5px 7px;
     border: 1px solid var(--kumi-border-strong);
     border-radius: var(--kumi-radius-lg);
-    background-color: var(--kumi-fc-dock-bg);
+    background-color: var(--_kumi-fc-dock-bg);
     backdrop-filter: blur(16px) saturate(1.35);
     -webkit-backdrop-filter: blur(16px) saturate(1.35);
     box-shadow: var(--kumi-shadow-md);
@@ -1333,7 +1242,6 @@
   .kumi-free-canvas-dock-btn:focus-visible,
   .kumi-free-canvas-zoom-readout:focus-visible,
   .kumi-free-canvas-bar-action:focus-visible,
-  .kumi-free-canvas-ai-btn:focus-visible,
   .kumi-free-canvas-color-dot:focus-visible,
   .kumi-free-canvas-anchor:focus-visible,
   .kumi-free-canvas-resize-handle:focus-visible,

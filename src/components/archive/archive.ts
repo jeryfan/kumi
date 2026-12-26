@@ -1,5 +1,18 @@
 // Pure ZIP directory indexer, hierarchical tree builder, Zip-Slip guard, and streaming metered single-entry extractor.
-import { Uint8ArrayReader, ZipReader, type Entry, type FileEntry } from '@zip.js/zip.js'
+import type { FileEntry } from '@zip.js/zip.js'
+import {
+  DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+  DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+  DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
+  readZipEntryMetered,
+  scanZipEntries,
+  throwIfZipAborted,
+  toUint8Array,
+  validateSafeZipEntryPath,
+  withZipReader,
+  ZipPreflightError,
+  type ZipSecurityBudget
+} from '../viewer/zipPreflight.js'
 
 export type ArchiveErrorCode =
   | 'INVALID_ARCHIVE'
@@ -10,7 +23,6 @@ export type ArchiveErrorCode =
   | 'MAX_RATIO_EXCEEDED'
   | 'ENTRY_NOT_FOUND'
   | 'ENCRYPTED_ENTRY'
-  | 'ABORTED'
 
 export class ArchiveError extends Error {
   readonly code: ArchiveErrorCode
@@ -88,12 +100,9 @@ type MutableTreeNode =
   | { readonly kind: 'folder'; readonly data: MutableFolderNode }
   | { readonly kind: 'file'; readonly data: MutableFileNode }
 
-const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-const DEFAULT_MAX_COMPRESSION_RATIO = 100
 const DEFAULT_MAX_ENTRY_COUNT = 10_000
 const DEFAULT_MAX_ENTRY_EXTRACT_BYTES = 25 * 1024 * 1024
-const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
-const DRIVE_LETTER_RE = /^[a-zA-Z]:/
+const ARCHIVE_ABORT_MESSAGE = 'Archive operation was aborted.'
 
 /**
  * Reads a ZIP archive central directory without decompressing entries, validating Zip-Slip, entry count,
@@ -104,99 +113,66 @@ export async function readArchiveIndex(
   options: ArchiveSecurityOptions = {}
 ): Promise<ArchiveDirectoryIndex> {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, ARCHIVE_ABORT_MESSAGE)
 
   const bytes = toUint8Array(input)
   if (bytes.byteLength === 0) {
     throw new ArchiveError('INVALID_ARCHIVE', 'ZIP archive is empty.')
   }
 
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
+  const budget: ZipSecurityBudget = {
+    archiveByteLength: bytes.byteLength,
+    maxUncompressedBytes: options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+    maxCompressionRatio: options.maxCompressionRatio ?? DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+    ratioCheckMinBytes: DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
+    totalBytes: 0
+  }
   const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
 
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
-
+  const entries: ArchiveEntrySummary[] = []
   try {
-    const entries: ArchiveEntrySummary[] = []
-    let entryCount = 0
-    let declaredUncompressedBytes = 0
-
-    try {
-      for await (const entry of reader.getEntriesGenerator({ signal })) {
-        throwIfAborted(signal)
-        entryCount += 1
-        if (entryCount > maxEntryCount) {
-          throw new ArchiveError(
-            'MAX_ENTRIES_EXCEEDED',
-            `Archive exceeds maximum allowed entry count (${maxEntryCount}).`
-          )
-        }
-
-        assertSafeArchiveEntry(entry)
-        const normalizedPath = validateArchiveEntryPath(entry.filename)
-        if (normalizedPath.length === 0) {
-          continue
-        }
-
-        if (!entry.directory) {
-          declaredUncompressedBytes += entry.uncompressedSize
-
-          if (declaredUncompressedBytes > maxUncompressedBytes) {
-            throw new ArchiveError(
-              'MAX_BYTES_EXCEEDED',
-              `Archive exceeds maximum allowed uncompressed size (${maxUncompressedBytes} bytes).`
-            )
+    await withZipReader(bytes, (reader) =>
+      scanZipEntries(reader, {
+        maxEntryCount,
+        checkDeclaredBounds: budget,
+        signal,
+        abortMessage: ARCHIVE_ABORT_MESSAGE,
+        onEntry: (entry, normalizedPath) => {
+          if (normalizedPath.length === 0) {
+            return
           }
-
-          if (entry.uncompressedSize >= DEFAULT_RATIO_CHECK_MIN_BYTES) {
-            const effectiveCompressed = getEffectiveCompressedSize(entry, bytes.byteLength)
-            if (entry.uncompressedSize / effectiveCompressed > maxCompressionRatio) {
-              throw new ArchiveError(
-                'MAX_RATIO_EXCEEDED',
-                `Archive entry "${entry.filename}" exceeds compression ratio limit (${maxCompressionRatio}x).`
-              )
-            }
-          }
+          const baseName = normalizedPath.split('/').pop() ?? normalizedPath
+          entries.push({
+            path: normalizedPath,
+            name: baseName,
+            directory: entry.directory,
+            uncompressedSize: entry.directory ? 0 : entry.uncompressedSize,
+            compressedSize: entry.directory ? 0 : entry.compressedSize,
+            encrypted: entry.encrypted,
+            lastModified: entry.lastModDate instanceof Date ? entry.lastModDate : null
+          })
         }
+      })
+    )
+  } catch (err: unknown) {
+    throw toArchiveError(err)
+  }
 
-        const baseName = normalizedPath.split('/').pop() ?? normalizedPath
-        entries.push({
-          path: normalizedPath,
-          name: baseName,
-          directory: entry.directory,
-          uncompressedSize: entry.directory ? 0 : entry.uncompressedSize,
-          compressedSize: entry.directory ? 0 : entry.compressedSize,
-          encrypted: entry.encrypted,
-          lastModified: entry.lastModDate instanceof Date ? entry.lastModDate : null
-        })
-      }
-    } catch (err: unknown) {
-      throw toArchiveReadError(err, 'Invalid or corrupted ZIP archive.')
-    }
+  const { tree, totalFiles, totalFolders } = buildArchiveTree(entries)
+  let totalUncompressedBytes = 0
+  let totalCompressedBytes = 0
+  for (const node of tree) {
+    totalUncompressedBytes += node.uncompressedSize
+    totalCompressedBytes += node.compressedSize
+  }
 
-    const { tree, totalFiles, totalFolders } = buildArchiveTree(entries)
-    let totalUncompressedBytes = 0
-    let totalCompressedBytes = 0
-    for (const node of tree) {
-      totalUncompressedBytes += node.uncompressedSize
-      totalCompressedBytes += node.compressedSize
-    }
-
-    return {
-      entries,
-      tree,
-      totalFiles,
-      totalFolders,
-      totalUncompressedBytes,
-      totalCompressedBytes
-    }
-  } finally {
-    try {
-      await reader.close()
-    } catch {
-      // Why: Preserve primary parse/abort error when closing an aborted ZipReader.
-    }
+  return {
+    entries,
+    tree,
+    totalFiles,
+    totalFolders,
+    totalUncompressedBytes,
+    totalCompressedBytes
   }
 }
 
@@ -210,7 +186,7 @@ export async function extractArchiveEntry(
   options: ArchiveSecurityOptions = {}
 ): Promise<ExtractedArchiveEntry> {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, ARCHIVE_ABORT_MESSAGE)
 
   const normalizedTarget = validateArchiveEntryPath(targetPath)
   const bytes = toUint8Array(input)
@@ -218,137 +194,66 @@ export async function extractArchiveEntry(
     throw new ArchiveError('INVALID_ARCHIVE', 'ZIP archive is empty.')
   }
 
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
+  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES
   const maxEntryExtractBytes = options.maxEntryExtractBytes ?? DEFAULT_MAX_ENTRY_EXTRACT_BYTES
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
+  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_ZIP_MAX_COMPRESSION_RATIO
   const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
-  const effectiveByteLimit = Math.min(maxEntryExtractBytes, maxUncompressedBytes)
 
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
-
-  try {
-    let matchedEntry: FileEntry | null = null
-    let entryCount = 0
-
-    try {
-      for await (const entry of reader.getEntriesGenerator({ signal })) {
-        throwIfAborted(signal)
-        entryCount += 1
-        if (entryCount > maxEntryCount) {
-          throw new ArchiveError(
-            'MAX_ENTRIES_EXCEEDED',
-            `Archive exceeds maximum allowed entry count (${maxEntryCount}).`
-          )
-        }
-
-        assertSafeArchiveEntry(entry)
-        const normalizedPath = validateArchiveEntryPath(entry.filename)
-        if (!entry.directory && normalizedPath === normalizedTarget) {
-          matchedEntry = entry
-        }
-      }
-    } catch (err: unknown) {
-      throw toArchiveReadError(err, 'Invalid or corrupted ZIP archive.')
-    }
-
-    if (!matchedEntry) {
-      throw new ArchiveError('ENTRY_NOT_FOUND', `Archive entry not found: "${normalizedTarget}".`)
-    }
-
-    if (matchedEntry.encrypted) {
-      throw new ArchiveError(
-        'ENCRYPTED_ENTRY',
-        `Archive entry "${normalizedTarget}" is password-protected and cannot be extracted.`
-      )
-    }
-
-    const effectiveCompressed = getEffectiveCompressedSize(matchedEntry, bytes.byteLength)
-    const chunks: Uint8Array[] = []
-    let actualBytes = 0
-
-    const writer = new WritableStream<Uint8Array>({
-      write(chunk) {
-        throwIfAborted(signal)
-        if (chunk.byteLength === 0) {
-          return
-        }
-        actualBytes += chunk.byteLength
-
-        if (actualBytes > maxEntryExtractBytes) {
-          throw new ArchiveError(
-            'MAX_ENTRY_EXTRACT_BYTES_EXCEEDED',
-            `Entry "${normalizedTarget}" exceeds single-file extraction limit (${maxEntryExtractBytes} bytes).`
-          )
-        }
-
-        if (actualBytes > effectiveByteLimit) {
-          throw new ArchiveError(
-            'MAX_BYTES_EXCEEDED',
-            `Entry "${normalizedTarget}" exceeds maximum uncompressed size (${effectiveByteLimit} bytes).`
-          )
-        }
-
-        if (
-          actualBytes >= DEFAULT_RATIO_CHECK_MIN_BYTES &&
-          actualBytes / effectiveCompressed > maxCompressionRatio
-        ) {
-          throw new ArchiveError(
-            'MAX_RATIO_EXCEEDED',
-            `Entry "${normalizedTarget}" exceeds compression ratio limit (${maxCompressionRatio}x).`
-          )
-        }
-
-        const copy = new Uint8Array(chunk.byteLength)
-        copy.set(chunk)
-        chunks.push(copy)
-      }
-    })
-
-    try {
-      await matchedEntry.getData(writer, { useWebWorkers: false, signal })
-    } catch (err: unknown) {
-      throw toArchiveReadError(
-        err,
-        `Failed to read archive entry "${normalizedTarget}" from ZIP archive.`
-      )
-    }
-    throwIfAborted(signal)
-
-    const merged = concatChunks(chunks, actualBytes)
-    const name = normalizedTarget.split('/').pop() ?? normalizedTarget
-    const extension = getFileExtension(name)
-    const mimeType = inferMimeTypeFromFilename(name)
-
-    return {
-      path: normalizedTarget,
-      name,
-      extension,
-      mimeType,
-      bytes: merged
-    }
-  } finally {
-    try {
-      await reader.close()
-    } catch {
-      // Why: Preserve primary parse/abort error when closing an aborted ZipReader.
-    }
+  const budget: ZipSecurityBudget = {
+    archiveByteLength: bytes.byteLength,
+    maxUncompressedBytes,
+    maxCompressionRatio,
+    ratioCheckMinBytes: DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
+    totalBytes: 0
   }
-}
 
-function assertSafeArchiveEntry(entry: Entry): void {
-  const rawFilename = entry.rawFilename
-  if (rawFilename) {
-    for (let i = 0; i < rawFilename.byteLength; i += 1) {
-      if (rawFilename[i] === 0) {
+  let extractedBytes: Uint8Array<ArrayBuffer>
+  try {
+    extractedBytes = await withZipReader(bytes, async (reader) => {
+      let matchedEntry: FileEntry | null = null
+      await scanZipEntries(reader, {
+        maxEntryCount,
+        signal,
+        abortMessage: ARCHIVE_ABORT_MESSAGE,
+        onEntry: (entry, normalizedPath) => {
+          if (!entry.directory && normalizedPath === normalizedTarget) {
+            matchedEntry = entry
+          }
+        }
+      })
+
+      if (!matchedEntry) {
+        throw new ArchiveError('ENTRY_NOT_FOUND', `Archive entry not found: "${normalizedTarget}".`)
+      }
+
+      const fileEntry: FileEntry = matchedEntry
+      if (fileEntry.encrypted) {
         throw new ArchiveError(
-          'ZIP_SLIP',
-          'Rejected archive entry containing a NUL byte in its raw filename.'
+          'ENCRYPTED_ENTRY',
+          `Archive entry "${normalizedTarget}" is password-protected and cannot be extracted.`
         )
       }
-    }
+
+      return await readZipEntryMetered(fileEntry, budget, {
+        maxEntryBytes: maxEntryExtractBytes,
+        signal,
+        abortMessage: ARCHIVE_ABORT_MESSAGE
+      })
+    })
+  } catch (err: unknown) {
+    throw toArchiveError(err)
   }
-  if (entry.symlink) {
-    throw new ArchiveError('ZIP_SLIP', `Rejected symlink entry "${entry.filename}" inside archive.`)
+
+  const name = normalizedTarget.split('/').pop() ?? normalizedTarget
+  const extension = getFileExtension(name)
+  const mimeType = inferMimeTypeFromFilename(name)
+
+  return {
+    path: normalizedTarget,
+    name,
+    extension,
+    mimeType,
+    bytes: extractedBytes
   }
 }
 
@@ -356,31 +261,11 @@ function assertSafeArchiveEntry(entry: Entry): void {
  * Validates a ZIP entry path against Zip-Slip traversal, absolute/UNC paths, drive letters, and NUL bytes.
  */
 export function validateArchiveEntryPath(rawPath: string): string {
-  if (rawPath.includes('\0')) {
-    throw new ArchiveError('ZIP_SLIP', `Rejected archive entry containing NUL byte: "${rawPath}"`)
+  try {
+    return validateSafeZipEntryPath(rawPath)
+  } catch (err: unknown) {
+    throw toArchiveError(err)
   }
-  if (rawPath.startsWith('/') || rawPath.startsWith('\\')) {
-    throw new ArchiveError('ZIP_SLIP', `Rejected absolute or UNC archive entry path: "${rawPath}"`)
-  }
-  if (DRIVE_LETTER_RE.test(rawPath)) {
-    throw new ArchiveError('ZIP_SLIP', `Rejected drive-qualified archive entry path: "${rawPath}"`)
-  }
-
-  const normalized = rawPath.replaceAll('\\', '/')
-  const cleaned: string[] = []
-  for (const segment of normalized.split('/')) {
-    if (segment === '..') {
-      throw new ArchiveError(
-        'ZIP_SLIP',
-        `Rejected path traversal segment ".." in archive entry: "${rawPath}"`
-      )
-    }
-    if (segment.length === 0 || segment === '.') {
-      continue
-    }
-    cleaned.push(segment)
-  }
-  return cleaned.join('/')
 }
 
 /**
@@ -597,58 +482,18 @@ function getFileExtension(filename: string): string {
   return base.slice(dot + 1).toLowerCase()
 }
 
-function getEffectiveCompressedSize(entry: FileEntry, archiveByteLength: number): number {
-  const reported = entry.compressedSize > 0 ? entry.compressedSize : 1
-  return Math.max(1, Math.min(reported, Math.max(1, archiveByteLength)))
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
-  const merged = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return merged
-}
-
-function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
-  if (ArrayBuffer.isView(input)) {
-    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
-  }
-  return new Uint8Array(input)
-}
-
-function toArchiveReadError(err: unknown, fallbackMessage: string): unknown {
-  if (err instanceof ArchiveError || isArchiveAbortError(err)) {
+function toArchiveError(err: unknown): unknown {
+  if (!(err instanceof ZipPreflightError)) {
     return err
   }
-  if (isZipJsUnsafeFilenameError(err)) {
-    return new ArchiveError(
-      'ZIP_SLIP',
-      'Rejected unsafe archive entry path (path traversal or invalid filename).',
-      { cause: err }
-    )
+  const codeMap: Readonly<Record<ZipPreflightError['code'], ArchiveErrorCode>> = {
+    INVALID_ARCHIVE: 'INVALID_ARCHIVE',
+    ENCRYPTED_ARCHIVE: 'INVALID_ARCHIVE',
+    ZIP_SLIP: 'ZIP_SLIP',
+    MAX_ENTRIES_EXCEEDED: 'MAX_ENTRIES_EXCEEDED',
+    MAX_BYTES_EXCEEDED: 'MAX_BYTES_EXCEEDED',
+    MAX_ENTRY_BYTES_EXCEEDED: 'MAX_ENTRY_EXTRACT_BYTES_EXCEEDED',
+    MAX_RATIO_EXCEEDED: 'MAX_RATIO_EXCEEDED'
   }
-  const detail = err instanceof Error && err.message.trim().length > 0 ? ` (${err.message})` : ''
-  return new ArchiveError('INVALID_ARCHIVE', `${fallbackMessage}${detail}`, { cause: err })
-}
-
-function isArchiveAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === 'AbortError') {
-    return true
-  }
-  return err instanceof Error && err.name === 'AbortError'
-}
-
-function isZipJsUnsafeFilenameError(err: unknown): boolean {
-  return err instanceof Error && /unsafe filename/i.test(err.message)
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    const error = new Error('Archive operation was aborted.')
-    error.name = 'AbortError'
-    throw error
-  }
+  return new ArchiveError(codeMap[err.code], err.message, { cause: err.cause ?? err })
 }

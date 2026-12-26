@@ -186,9 +186,9 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     titleZh: '自由画布',
     subpath: '@jeryfan/kumi/canvas',
     summaryZh:
-      '无限自由空间画布、便签/笔记/图片/链接/Frame 画板、8 向拉伸、磁吸参考线、框选连线与发送到 AI',
+      '无限自由空间画布、便签/笔记/图片/链接/Frame 画板、8 向拉伸、磁吸参考线、框选连线与自定义选区动作槽位',
     summaryEn:
-      'Infinite freeform spatial canvas with stickies, notes, images, links, frames, 8-way resize, snap guides, and Send to AI',
+      'Infinite freeform spatial canvas with stickies, notes, images, links, frames, 8-way resize, snap guides, and custom selection actions',
     keywords: ['canvas', 'whiteboard', 'board', 'sticky', 'frame', 'spatial', 'moodboard']
   },
   {
@@ -228,8 +228,8 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     title: 'PropertyInspector',
     titleZh: '属性检视',
     subpath: '@jeryfan/kumi/inspector',
-    summaryZh: '14 类无原生表单控件、数字拖拽 scrub、上游变量与模板插值、脏值重置',
-    summaryEn: '14 schema-driven controls, number scrub, variable/template fields, and dirty reset',
+    summaryZh: '12 类无原生表单控件、数字拖拽 scrub、自定义字段槽位与脏值重置',
+    summaryEn: '12 schema-driven controls, number scrub, custom fields, and dirty reset',
     keywords: ['properties', 'form', 'schema', 'scrub', 'controls']
   },
 

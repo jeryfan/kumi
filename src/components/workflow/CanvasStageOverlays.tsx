@@ -1,12 +1,11 @@
 'use client'
-// Internal Canvas stage visual overlays: snap alignment hairlines, remote collaborator cursors, and wire drop-on-pane node picker (private).
+// Internal Canvas stage visual overlays: snap alignment hairlines and wire drop-on-pane node picker (private).
 import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { PortalAdapter } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import { CanvasNodePickerPanel } from './CanvasNodePicker.js'
 import type { SnapGuideLine } from './geometry.js'
 import type {
-  WorkflowCollaborator,
   WorkflowLabels,
   WorkflowNodeCatalogItem,
   WorkflowPoint,
@@ -61,62 +60,6 @@ export function CanvasSnapGuides({
         )
       )}
     </svg>
-  )
-}
-
-export interface CanvasCollaboratorCursorsProps {
-  readonly peers: readonly WorkflowCollaborator[]
-  readonly zoom: number
-  readonly unstyled: boolean
-}
-
-export function CanvasCollaboratorCursors({
-  peers,
-  zoom,
-  unstyled
-}: CanvasCollaboratorCursorsProps): ReactNode {
-  if (peers.length === 0) return null
-  return (
-    <div
-      data-slot="collaborator-cursors"
-      aria-hidden="true"
-      className={cx(!unstyled && 'kumi-canvas-cursors-layer') || undefined}
-    >
-      {peers.map((peer) => {
-        if (!peer.cursor) return null
-        // Why: Custom CSS variable passes collaborator cursor color without inline color hacks.
-        const cursorStyle = {
-          transform: `translate3d(${peer.cursor.x}px, ${peer.cursor.y}px, 0) scale(${1 / Math.max(0.25, zoom)})`,
-          '--_kumi-peer-color': peer.color
-        } as CSSProperties
-        return (
-          <div
-            key={peer.id}
-            style={cursorStyle}
-            className={cx(!unstyled && 'kumi-canvas-remote-cursor') || undefined}
-          >
-            <svg
-              width="15"
-              height="17"
-              viewBox="0 0 15 17"
-              fill="none"
-              className={cx(!unstyled && 'kumi-canvas-remote-cursor-arrow') || undefined}
-            >
-              <path
-                d="M1.2 1.2L13.5 7.4L7.7 9.2L5.6 15.3L1.2 1.2Z"
-                fill="currentColor"
-                stroke="var(--kumi-surface)"
-                strokeWidth="1.2"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className={cx(!unstyled && 'kumi-canvas-remote-cursor-label') || undefined}>
-              {peer.name}
-            </span>
-          </div>
-        )
-      })}
-    </div>
   )
 }
 

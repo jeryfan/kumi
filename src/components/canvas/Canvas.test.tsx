@@ -2,11 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildAiContextPayload,
   Canvas,
-  type CanvasAiContextPayload,
   type CanvasEdge,
-  type CanvasItem
+  type CanvasItem,
+  type CanvasSelectionActionsContext
 } from './index.js'
 import {
   canRedoCanvasHistory,
@@ -312,17 +311,6 @@ describe('freeCanvasUtils pure helpers', () => {
     const hRedo = redoCanvasHistory(hUndo)
     expect(hRedo.present.items).toHaveLength(2)
     expect(hRedo.present.edges).toHaveLength(1)
-  })
-
-  it('builds structured AI context payload including frame children and filtered incident edges', () => {
-    const payload = buildAiContextPayload(SAMPLE_ITEMS, SAMPLE_EDGES, ['frame-1'])
-    expect(payload.items.map((item) => item.id)).toEqual(['frame-1', 'sticky-1', 'note-1'])
-    expect(payload.edges).toHaveLength(1)
-    expect(payload.markdownContext).toContain('# Spatial Board Context')
-    expect(payload.markdownContext).toContain('## Frame: Discovery Cluster')
-    expect(payload.markdownContext).toContain('### [Sticky · amber] Key Finding')
-    expect(payload.markdownContext).toContain('Tags: #ux, #ai')
-    expect(payload.markdownContext).toContain('**Key Finding** -> **Research Brief** (informs)')
   })
 })
 
@@ -670,25 +658,37 @@ describe('<Canvas />', () => {
     expect(container.querySelectorAll('[data-slot="frame"]')).toHaveLength(1)
   })
 
-  it('emits structured CanvasAiContextPayload when clicking Send to AI', () => {
-    const onSendToAi = vi.fn<(payload: CanvasAiContextPayload) => void>()
-    render(
+  it('renders custom selection bar actions with selectedItems, selectedEdges, items, edges, and clearSelection', () => {
+    const onExport = vi.fn<(ctx: CanvasSelectionActionsContext) => void>()
+    const { container } = render(
       <Canvas
         defaultItems={SAMPLE_ITEMS}
         defaultEdges={SAMPLE_EDGES}
         defaultSelectedIds={['sticky-1', 'note-1']}
-        onSendToAi={onSendToAi}
+        renderSelectionActions={(ctx) => (
+          <>
+            <button type="button" onClick={() => onExport(ctx)}>
+              Export cluster
+            </button>
+            <button type="button" onClick={ctx.clearSelection}>
+              Clear selection
+            </button>
+          </>
+        )}
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }))
-    expect(onSendToAi).toHaveBeenCalledTimes(1)
-    const payload = onSendToAi.mock.calls[0]?.[0]
-    expect(payload?.items.map((item) => item.id)).toEqual(['sticky-1', 'note-1'])
-    expect(payload?.edges).toHaveLength(1)
-    expect(payload?.markdownContext).toContain('Key Finding')
-    expect(payload?.markdownContext).toContain('Research Brief')
-    expect(payload?.markdownContext).toContain('informs')
+    fireEvent.click(screen.getByRole('button', { name: 'Export cluster' }))
+    expect(onExport).toHaveBeenCalledTimes(1)
+    const ctx = onExport.mock.calls[0]?.[0]
+    expect(ctx?.selectedItems.map((item) => item.id)).toEqual(['sticky-1', 'note-1'])
+    expect(ctx?.selectedEdges).toHaveLength(1)
+    expect(ctx?.selectedEdges[0]?.id).toBe('edge-1')
+    expect(ctx?.items).toHaveLength(SAMPLE_ITEMS.length)
+    expect(ctx?.edges).toHaveLength(SAMPLE_EDGES.length)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(container.querySelector('[data-slot="selectionBar"]')).toBeNull()
   })
 
   it('blocks javascript: and data:image/svg+xml URLs on Image and Link cards without rendering unsafe DOM attributes', () => {
@@ -766,14 +766,18 @@ describe('<Canvas />', () => {
 
   it('handles pan/zoom tools (V/H, zoom buttons, fit view) and readOnly mode cleanly', () => {
     const onViewportChange = vi.fn()
-    const onSendToAi = vi.fn()
+    const onCustomAction = vi.fn()
     const { container } = render(
       <Canvas
         defaultItems={SAMPLE_ITEMS.slice(0, 2)}
         defaultSelectedIds={['sticky-1']}
         readOnly
         onViewportChange={onViewportChange}
-        onSendToAi={onSendToAi}
+        renderSelectionActions={(ctx) => (
+          <button type="button" onClick={() => onCustomAction(ctx.selectedItems)}>
+            Inspect selection
+          </button>
+        )}
       />
     )
 
@@ -783,10 +787,11 @@ describe('<Canvas />', () => {
     expect(viewport).not.toBeNull()
     if (!root || !viewport) return
 
-    // readOnly hides mutation tools but still permits Send to AI and pan/zoom.
+    // readOnly hides mutation tools but still permits renderSelectionActions and pan/zoom.
     expect(screen.queryByRole('button', { name: 'Add sticky note (S)' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Send to AI' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect selection' }))
+    expect(onCustomAction).toHaveBeenCalledTimes(1)
 
     // Switch between Hand (H) and Select (V) tools.
     fireEvent.keyDown(root, { key: 'h' })
@@ -1058,6 +1063,6 @@ describe('<Canvas />', () => {
 
   it('exposes only the converged public Canvas barrel without internal geometry/history helpers', async () => {
     const publicExports = Object.keys(await import('./index.js')).toSorted()
-    expect(publicExports).toEqual(['Canvas', 'DEFAULT_CANVAS_LABELS', 'buildAiContextPayload'])
+    expect(publicExports).toEqual(['Canvas', 'DEFAULT_CANVAS_LABELS'])
   })
 })

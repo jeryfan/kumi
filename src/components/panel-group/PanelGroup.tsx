@@ -13,6 +13,7 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react'
+import { hasVisibleBlockingPopup } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx, mergeRefs } from '../../utils/index.js'
 import { BranchView } from './BranchView.js'
@@ -847,59 +848,6 @@ function DeclarativePanelGroup({
       </div>
     </div>
   )
-}
-
-const BLOCKING_POPUP_SELECTOR =
-  '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-const VISIBLE_BLOCKING_POPUP_SELECTOR =
-  '[role="menu"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="dialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="alertdialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
-  '[role="listbox"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"])'
-
-function isPopupVisible(el: Element, hasLayout: boolean): boolean {
-  if (!el.isConnected) return false
-  if (
-    el.hasAttribute('hidden') ||
-    el.hasAttribute('data-closed') ||
-    el.hasAttribute('inert') ||
-    el.getAttribute('aria-hidden') === 'true'
-  ) {
-    return false
-  }
-  if (
-    el instanceof HTMLElement &&
-    (el.style.display === 'none' || el.style.visibility === 'hidden')
-  ) {
-    return false
-  }
-  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) return false
-  if (hasLayout && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-    return false
-  }
-  if (typeof getComputedStyle === 'function') {
-    const style = getComputedStyle(el)
-    if (style.display === 'none' || style.visibility === 'hidden') return false
-  }
-  return true
-}
-
-function hasVisibleBlockingPopup(): boolean {
-  const hasLayout =
-    typeof document.documentElement?.getClientRects === 'function' &&
-    document.documentElement.getClientRects().length > 0
-  const active = document.activeElement
-  let checkedActivePopup: Element | null = null
-  if (active instanceof Element) {
-    checkedActivePopup = active.closest(BLOCKING_POPUP_SELECTOR)
-    if (checkedActivePopup && isPopupVisible(checkedActivePopup, hasLayout)) return true
-  }
-  const popups = document.querySelectorAll(VISIBLE_BLOCKING_POPUP_SELECTOR)
-  for (const popup of popups) {
-    if (popup === checkedActivePopup) continue
-    if (isPopupVisible(popup, hasLayout)) return true
-  }
-  return false
 }
 
 function parseDeclarativeChildren(children: ReactNode): DeclarativeStructure {

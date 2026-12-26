@@ -705,7 +705,7 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { Canvas, type CanvasItem, type CanvasEdge, type CanvasAiContextPayload } from '@jeryfan/kumi/canvas'",
+      "import { Canvas, type CanvasItem, type CanvasEdge, type CanvasSelectionActionsContext } from '@jeryfan/kumi/canvas'",
     slots: [
       'root',
       'viewport',
@@ -738,7 +738,11 @@ export function SpatialBoard() {
       onItemsChange={setItems}
       edges={edges}
       onEdgesChange={setEdges}
-      onSendToAi={(ctx) => console.log(ctx.markdownContext)}
+      renderSelectionActions={(ctx) => (
+        <button type="button" onClick={() => console.log(ctx.selectedItems, ctx.selectedEdges)}>
+          Export ({ctx.selectedItems.length})
+        </button>
+      )}
     />
   )
 }`,
@@ -770,14 +774,14 @@ export function SpatialBoard() {
         descriptionEn: 'Magnetic 6px alignment snapping with guide lines (hold Alt to bypass)'
       },
       {
-        id: 'onSendToAi',
-        prop: 'onSendToAi',
-        type: '(payload: CanvasAiContextPayload) => void',
+        id: 'renderSelectionActions',
+        prop: 'renderSelectionActions',
+        type: '(ctx: CanvasSelectionActionsContext) => ReactNode',
         defaultValue: 'undefined',
         descriptionZh:
-          '多选卡片悬浮条显示「Send to AI」按钮，一键汇总选中卡片与连线语义为结构化 Markdown 上下文',
+          '在多选悬浮操作条尾部注入宿主自定义动作（透传 selectedItems、selectedEdges、items、edges 与 clearSelection）',
         descriptionEn:
-          'Enables Send to AI action in the selection bar, emitting structured markdown context'
+          'Renders custom host actions in the contextual selection bar with selectedItems, selectedEdges, items, edges, and clearSelection'
       }
     ]
   },
@@ -1000,9 +1004,10 @@ export function TokenEditor() {
         prop: 'sections',
         type: 'readonly InspectorSection[]',
         defaultValue: '—',
-        descriptionZh: '声明式分组属性结构，内置 14 类无原生控件（含数字拖拽 scrub 与变量选择器）',
+        descriptionZh:
+          '声明式分组属性结构，内置 12 类通用控件（含数字拖拽 scrub 与 custom 自定义插槽）',
         descriptionEn:
-          'Declarative sections with 14 non-native schema controls including number scrub'
+          'Declarative sections with 12 general-purpose schema controls including number scrub and custom render slot'
       },
       {
         id: 'values',

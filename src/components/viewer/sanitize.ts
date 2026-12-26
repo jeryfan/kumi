@@ -458,126 +458,7 @@ const STANDARD_HTML_DOCTYPE_RE = /^<!doctype\s+html\s*>$/i
  * `sandbox=""` HTML preview so in-page `#` anchors keep working while silent external navigation is blocked.
  */
 export function rewriteStaticHtmlLinks(html: string): string {
-  if (typeof html !== 'string' || html.length === 0) {
-    return ''
-  }
-
-  const rawTextTags = getDocumentRawTextTags(false)
-  const foreignStack: string[] = []
-  const out: string[] = []
-  const len = html.length
-  let pos = 0
-
-  while (pos < len) {
-    const lt = html.indexOf('<', pos)
-    if (lt === -1) {
-      out.push(html.slice(pos))
-      break
-    }
-    if (lt > pos) {
-      out.push(html.slice(pos, lt))
-    }
-
-    // Preserve closed HTML comments verbatim; drop unterminated EOF comments to avoid swallowing injected content.
-    if (html.startsWith('<!--', lt)) {
-      const end = findCommentEnd(html, lt + 4)
-      if (end === -1) {
-        break
-      }
-      out.push(html.slice(lt, end))
-      pos = end
-      continue
-    }
-
-    // Preserve only standard `<!DOCTYPE html>` verbatim; strip malformed bogus `<!` / `<?` sequences and foreign CDATA.
-    if (html[lt + 1] === '!' || html[lt + 1] === '?') {
-      if (isForeignNamespace(foreignStack) && html.startsWith('<![CDATA[', lt)) {
-        const cdataEnd = html.indexOf(']]>', lt + 9)
-        if (cdataEnd === -1) {
-          break
-        }
-        pos = cdataEnd + 3
-        continue
-      }
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      const declaration = html.slice(lt, gt + 1)
-      if (STANDARD_HTML_DOCTYPE_RE.test(declaration)) {
-        out.push(declaration)
-      }
-      pos = gt + 1
-      continue
-    }
-
-    // HTML5 §13.2.5.7: `</` followed by a non-ASCII-alpha enters bogus comment state until the next `>` or EOF.
-    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      pos = gt + 1
-      continue
-    }
-
-    const parsed = scanTagToken(html, lt)
-    if (parsed.kind === 'not-tag') {
-      out.push('<')
-      pos = lt + 1
-      continue
-    }
-    if (parsed.kind === 'eof-in-tag') {
-      break
-    }
-
-    const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
-    const inForeign = isForeignNamespace(foreignStack)
-
-    // HTML5 <plaintext> switches the tokenizer to PLAINTEXT until EOF with no closing tag.
-    if (!isClosing && !inForeign && tagName === 'plaintext') {
-      out.push(html.slice(lt))
-      break
-    }
-
-    // Keep HTML-namespace raw text elements (<style>, <script>, <iframe>, <textarea>, <title>, etc.)
-    // untouched until their closing tag. Inside foreign content (<svg>/<math>), HTML5 stays in Data state
-    // and never switches to raw-text/RCDATA scanning.
-    // Note: <noscript> is NOT treated as rawtext here because scripts are disabled in static sandbox="" mode.
-    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
-      if (closeEnd === -1) {
-        out.push(html.slice(lt))
-        break
-      }
-      out.push(html.slice(lt, closeEnd))
-      pos = closeEnd
-      continue
-    }
-
-    updateForeignStack(foreignStack, tagName, isClosing, selfClosing, attrs)
-
-    // Strip <base> and <meta http-equiv="refresh"> to prevent anchor hijacking or redirects.
-    if (!isClosing && tagName === 'base') {
-      pos = endIndex
-      continue
-    }
-    if (!isClosing && tagName === 'meta' && isMetaRefresh(attrs)) {
-      pos = endIndex
-      continue
-    }
-
-    if (!isClosing && (tagName === 'a' || tagName === 'area')) {
-      out.push(serializeStaticRewrittenLinkTag(tagName, attrs, selfClosing))
-      pos = endIndex
-      continue
-    }
-
-    out.push(html.slice(lt, endIndex))
-    pos = endIndex
-  }
-
-  return out.join('')
+  return processDocumentHtml(html, false, true)
 }
 
 /**
@@ -588,107 +469,7 @@ export function stripUnsafeDocumentTags(
   html: string,
   options: HtmlDocumentProcessOptions = {}
 ): string {
-  if (typeof html !== 'string' || html.length === 0) {
-    return ''
-  }
-
-  const rawTextTags = getDocumentRawTextTags(options.scriptingEnabled ?? true)
-  const foreignStack: string[] = []
-  const out: string[] = []
-  const len = html.length
-  let pos = 0
-
-  while (pos < len) {
-    const lt = html.indexOf('<', pos)
-    if (lt === -1) {
-      out.push(html.slice(pos))
-      break
-    }
-    if (lt > pos) {
-      out.push(html.slice(pos, lt))
-    }
-
-    if (html.startsWith('<!--', lt)) {
-      const end = findCommentEnd(html, lt + 4)
-      if (end === -1) {
-        break
-      }
-      out.push(html.slice(lt, end))
-      pos = end
-      continue
-    }
-
-    if (html[lt + 1] === '!' || html[lt + 1] === '?') {
-      if (isForeignNamespace(foreignStack) && html.startsWith('<![CDATA[', lt)) {
-        const cdataEnd = html.indexOf(']]>', lt + 9)
-        if (cdataEnd === -1) {
-          break
-        }
-        pos = cdataEnd + 3
-        continue
-      }
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      const declaration = html.slice(lt, gt + 1)
-      if (STANDARD_HTML_DOCTYPE_RE.test(declaration)) {
-        out.push(declaration)
-      }
-      pos = gt + 1
-      continue
-    }
-
-    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      pos = gt + 1
-      continue
-    }
-
-    const parsed = scanTagToken(html, lt)
-    if (parsed.kind === 'not-tag') {
-      out.push('<')
-      pos = lt + 1
-      continue
-    }
-    if (parsed.kind === 'eof-in-tag') {
-      break
-    }
-
-    const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
-    const inForeign = isForeignNamespace(foreignStack)
-
-    if (!isClosing && !inForeign && tagName === 'plaintext') {
-      out.push(html.slice(lt))
-      break
-    }
-
-    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
-      if (closeEnd === -1) {
-        out.push(html.slice(lt))
-        break
-      }
-      out.push(html.slice(lt, closeEnd))
-      pos = closeEnd
-      continue
-    }
-
-    updateForeignStack(foreignStack, tagName, isClosing, selfClosing, attrs)
-
-    if (!isClosing && (tagName === 'base' || (tagName === 'meta' && isMetaRefresh(attrs)))) {
-      pos = endIndex
-      continue
-    }
-
-    out.push(html.slice(lt, endIndex))
-    pos = endIndex
-  }
-
-  return out.join('')
+  return processDocumentHtml(html, options.scriptingEnabled ?? true, false)
 }
 
 /**
@@ -776,81 +557,225 @@ export function injectBeforeDocumentBodyClose(
   snippet: string,
   options: HtmlDocumentProcessOptions = {}
 ): string {
-  const rawTextTags = getDocumentRawTextTags(options.scriptingEnabled ?? true)
-  const contextStack: string[] = []
-  const len = html.length
-  let pos = 0
   let lastBodyCloseStart: number | null = null
 
-  while (pos < len) {
-    const lt = html.indexOf('<', pos)
-    if (lt === -1) {
-      break
-    }
-
-    if (html.startsWith('<!--', lt)) {
-      const end = findCommentEnd(html, lt + 4)
-      if (end === -1) break
-      pos = end
-      continue
-    }
-
-    if (html[lt + 1] === '!' || html[lt + 1] === '?') {
-      if (isForeignNamespace(contextStack) && html.startsWith('<![CDATA[', lt)) {
-        const cdataEnd = html.indexOf(']]>', lt + 9)
-        if (cdataEnd === -1) break
-        pos = cdataEnd + 3
-        continue
+  scanDocumentTokens(html, {
+    scriptingEnabled: options.scriptingEnabled ?? true,
+    trackTemplate: true,
+    onTag: (token, contextStack) => {
+      if (token.isClosing && token.tagName === 'body' && contextStack.length === 0) {
+        lastBodyCloseStart = token.start
       }
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) break
-      pos = gt + 1
-      continue
     }
-
-    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) break
-      pos = gt + 1
-      continue
-    }
-
-    const parsed = scanTagToken(html, lt)
-    if (parsed.kind === 'not-tag') {
-      pos = lt + 1
-      continue
-    }
-    if (parsed.kind === 'eof-in-tag') {
-      break
-    }
-
-    const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
-    const inForeign = isForeignNamespace(contextStack)
-
-    if (!isClosing && !inForeign && tagName === 'plaintext') {
-      break
-    }
-
-    if (!isClosing && !inForeign && rawTextTags.has(tagName)) {
-      const closeEnd = findRawCloseTagEnd(html, endIndex, tagName)
-      if (closeEnd === -1) break
-      pos = closeEnd
-      continue
-    }
-
-    updateForeignStack(contextStack, tagName, isClosing, selfClosing, attrs, true)
-
-    if (isClosing && tagName === 'body' && contextStack.length === 0) {
-      lastBodyCloseStart = lt
-    }
-
-    pos = endIndex
-  }
+  })
 
   if (lastBodyCloseStart !== null) {
     return `${html.slice(0, lastBodyCloseStart)}${snippet}${html.slice(lastBodyCloseStart)}`
   }
   return `${html}${snippet}`
+}
+
+interface ScannedTagToken {
+  readonly kind: 'tag'
+  readonly start: number
+  readonly end: number
+  readonly tagName: string
+  readonly isClosing: boolean
+  readonly selfClosing: boolean
+  readonly attrs: readonly ParsedAttr[]
+}
+
+type ScannedMarkupToken =
+  | { readonly kind: 'eof' }
+  | { readonly kind: 'comment'; readonly start: number; readonly end: number }
+  | { readonly kind: 'cdata'; readonly start: number; readonly end: number }
+  | { readonly kind: 'declaration'; readonly start: number; readonly end: number }
+  | { readonly kind: 'bogus-comment'; readonly start: number; readonly end: number }
+  | { readonly kind: 'not-tag'; readonly start: number; readonly end: number }
+  | ScannedTagToken
+
+interface ScanDocumentTokensOptions {
+  readonly scriptingEnabled: boolean
+  readonly trackTemplate?: boolean
+  readonly onText?: (start: number, end: number) => void
+  readonly onComment?: (start: number, end: number) => void
+  readonly onDeclaration?: (start: number, end: number) => void
+  readonly onStrayLt?: () => void
+  readonly onRawBlock?: (start: number, end: number) => void
+  readonly onTag: (token: ScannedTagToken, contextStack: readonly string[]) => void
+}
+
+function processDocumentHtml(
+  html: string,
+  scriptingEnabled: boolean,
+  rewriteLinks: boolean
+): string {
+  if (typeof html !== 'string' || html.length === 0) {
+    return ''
+  }
+
+  const out: string[] = []
+  scanDocumentTokens(html, {
+    scriptingEnabled,
+    onText: (start, end) => {
+      out.push(html.slice(start, end))
+    },
+    onComment: (start, end) => {
+      out.push(html.slice(start, end))
+    },
+    onDeclaration: (start, end) => {
+      const declaration = html.slice(start, end)
+      if (STANDARD_HTML_DOCTYPE_RE.test(declaration)) {
+        out.push(declaration)
+      }
+    },
+    onStrayLt: () => {
+      out.push('<')
+    },
+    onRawBlock: (start, end) => {
+      out.push(html.slice(start, end))
+    },
+    onTag: (token) => {
+      if (
+        !token.isClosing &&
+        (token.tagName === 'base' || (token.tagName === 'meta' && isMetaRefresh(token.attrs)))
+      ) {
+        return
+      }
+      if (rewriteLinks && !token.isClosing && (token.tagName === 'a' || token.tagName === 'area')) {
+        out.push(serializeStaticRewrittenLinkTag(token.tagName, token.attrs, token.selfClosing))
+        return
+      }
+      out.push(html.slice(token.start, token.end))
+    }
+  })
+
+  return out.join('')
+}
+
+function scanDocumentTokens(html: string, options: ScanDocumentTokensOptions): void {
+  const {
+    scriptingEnabled,
+    trackTemplate = false,
+    onText,
+    onComment,
+    onDeclaration,
+    onStrayLt,
+    onRawBlock,
+    onTag
+  } = options
+  const rawTextTags = getDocumentRawTextTags(scriptingEnabled)
+  const contextStack: string[] = []
+  const len = html.length
+  let pos = 0
+
+  while (pos < len) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) {
+      onText?.(pos, len)
+      break
+    }
+    if (lt > pos) {
+      onText?.(pos, lt)
+    }
+
+    const inForeign = isForeignNamespace(contextStack)
+    const token = scanNextMarkupToken(html, lt, inForeign)
+    if (token.kind === 'eof') {
+      break
+    }
+    if (token.kind === 'comment') {
+      onComment?.(token.start, token.end)
+      pos = token.end
+      continue
+    }
+    if (token.kind === 'cdata' || token.kind === 'bogus-comment') {
+      pos = token.end
+      continue
+    }
+    if (token.kind === 'declaration') {
+      onDeclaration?.(token.start, token.end)
+      pos = token.end
+      continue
+    }
+    if (token.kind === 'not-tag') {
+      onStrayLt?.()
+      pos = token.end
+      continue
+    }
+
+    // HTML5 <plaintext> switches the tokenizer to PLAINTEXT until EOF with no closing tag.
+    if (!token.isClosing && !inForeign && token.tagName === 'plaintext') {
+      onRawBlock?.(token.start, len)
+      break
+    }
+
+    // Keep HTML-namespace raw text elements (<style>, <script>, <iframe>, <textarea>, <title>, etc.)
+    // untouched until their closing tag. Inside foreign content (<svg>/<math>), HTML5 stays in Data state
+    // and never switches to raw-text/RCDATA scanning.
+    if (!token.isClosing && !inForeign && rawTextTags.has(token.tagName)) {
+      const closeEnd = findRawCloseTagEnd(html, token.end, token.tagName)
+      if (closeEnd === -1) {
+        onRawBlock?.(token.start, len)
+        break
+      }
+      onRawBlock?.(token.start, closeEnd)
+      pos = closeEnd
+      continue
+    }
+
+    updateForeignStack(
+      contextStack,
+      token.tagName,
+      token.isClosing,
+      token.selfClosing,
+      token.attrs,
+      trackTemplate
+    )
+    onTag(token, contextStack)
+    pos = token.end
+  }
+}
+
+function scanNextMarkupToken(html: string, lt: number, inForeign: boolean): ScannedMarkupToken {
+  // HTML5 comments (<!-- ... -->, <!-- ... --!>, <!-->, <!--->); drop unterminated EOF comments.
+  if (html.startsWith('<!--', lt)) {
+    const end = findCommentEnd(html, lt + 4)
+    return end === -1 ? { kind: 'eof' } : { kind: 'comment', start: lt, end }
+  }
+
+  // Declarations, foreign CDATA, bogus comments, and processing instructions (<!...>, <?...>).
+  if (html[lt + 1] === '!' || html[lt + 1] === '?') {
+    if (inForeign && html.startsWith('<![CDATA[', lt)) {
+      const cdataEnd = html.indexOf(']]>', lt + 9)
+      return cdataEnd === -1 ? { kind: 'eof' } : { kind: 'cdata', start: lt, end: cdataEnd + 3 }
+    }
+    const gt = html.indexOf('>', lt + 2)
+    return gt === -1 ? { kind: 'eof' } : { kind: 'declaration', start: lt, end: gt + 1 }
+  }
+
+  // HTML5 §13.2.5.7: `</` followed by a non-ASCII-alpha enters bogus comment state until the next `>` or EOF.
+  if (html[lt + 1] === '/' && lt + 2 < html.length && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
+    const gt = html.indexOf('>', lt + 2)
+    return gt === -1 ? { kind: 'eof' } : { kind: 'bogus-comment', start: lt, end: gt + 1 }
+  }
+
+  const parsed = scanTagToken(html, lt)
+  if (parsed.kind === 'not-tag') {
+    return { kind: 'not-tag', start: lt, end: lt + 1 }
+  }
+  if (parsed.kind === 'eof-in-tag') {
+    return { kind: 'eof' }
+  }
+  return {
+    kind: 'tag',
+    start: lt,
+    end: parsed.endIndex,
+    tagName: parsed.tagName,
+    isClosing: parsed.isClosing,
+    selfClosing: parsed.selfClosing,
+    attrs: parsed.attrs
+  }
 }
 
 function runSanitizer(html: string, options: SanitizeOptions): string {
@@ -877,62 +802,29 @@ function runSanitizer(html: string, options: SanitizeOptions): string {
       out.push(escapeHtmlText(decodeHtmlEntitiesOnce(html.slice(pos, lt))))
     }
 
-    // Drop comments completely (<!-- ... -->, <!-- ... --!>, <!-->, <!--->).
-    if (html.startsWith('<!--', lt)) {
-      const end = findCommentEnd(html, lt + 4)
-      if (end === -1) {
-        break
-      }
-      pos = end
+    const token = scanNextMarkupToken(html, lt, isForeignNamespace(dropStack))
+    if (token.kind === 'eof') {
+      break
+    }
+    if (
+      token.kind === 'comment' ||
+      token.kind === 'cdata' ||
+      token.kind === 'declaration' ||
+      token.kind === 'bogus-comment'
+    ) {
+      pos = token.end
       continue
     }
-
-    // Drop declarations, foreign CDATA, bogus comments, and processing instructions (<!...>, <?...>).
-    if (html[lt + 1] === '!' || html[lt + 1] === '?') {
-      if (
-        dropStack.length > 0 &&
-        isForeignNamespace(dropStack) &&
-        html.startsWith('<![CDATA[', lt)
-      ) {
-        const cdataEnd = html.indexOf(']]>', lt + 9)
-        if (cdataEnd === -1) {
-          break
-        }
-        pos = cdataEnd + 3
-        continue
-      }
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      pos = gt + 1
-      continue
-    }
-
-    // HTML5 §13.2.5.7: `</` followed by a non-ASCII-alpha is a bogus comment closing at the next `>` or EOF.
-    if (html[lt + 1] === '/' && lt + 2 < len && !isAsciiAlpha(html.charCodeAt(lt + 2))) {
-      const gt = html.indexOf('>', lt + 2)
-      if (gt === -1) {
-        break
-      }
-      pos = gt + 1
-      continue
-    }
-
-    const parsed = scanTagToken(html, lt)
-    if (parsed.kind === 'not-tag') {
+    if (token.kind === 'not-tag') {
       if (dropStack.length === 0) {
         out.push('&lt;')
       }
-      pos = lt + 1
+      pos = token.end
       continue
     }
-    if (parsed.kind === 'eof-in-tag') {
-      break
-    }
 
-    const { tagName, isClosing, selfClosing, attrs, endIndex } = parsed
-    pos = endIndex
+    const { tagName, isClosing, selfClosing, attrs } = token
+    pos = token.end
 
     // HTML5 void dangerous tags (<meta>, <link>, <base>, <embed>, <frame>) have no closing tag; drop without pushing dropStack.
     if (VOID_DROP_TAGS.has(tagName)) {

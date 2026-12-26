@@ -302,8 +302,10 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(new TextDecoder().decode(data)).toBe('Hello from inside the ZIP archive!')
     }
 
-    // Inline filter isolates manifest.json
-    fireEvent.change(screen.getByLabelText(DEFAULT_ARCHIVE_VIEWER_LABELS.filterLabel), {
+    // Unified Find bar isolates manifest.json (no redundant inline header search bar)
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByLabelText('Find...'), {
       target: { value: 'manifest' }
     })
     expect(screen.getByText('manifest.json')).toBeTruthy()
@@ -429,7 +431,7 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     })
   })
 
-  it('supports roving-tabindex keyboard tree navigation, Enter/Space activation, clears inline filter when Find opens, ignores defaultExpandedDepth prop changes, and delays download URL revoke by 10s', async () => {
+  it('supports roving-tabindex keyboard tree navigation, Enter/Space activation, restores tree when Find closes, ignores defaultExpandedDepth prop changes, and delays download URL revoke by 10s', async () => {
     const bytes = await createSampleArchive()
     const source = { kind: 'bytes' as const, bytes }
 
@@ -497,13 +499,13 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     }
     expect(document.activeElement?.textContent).toContain('docs')
 
-    // Typing into inline filter then opening Find clears stale filterText so all entries remain visible!
-    fireEvent.change(screen.getByLabelText('Filter archive entries'), {
+    // Opening Find renders a single search input; filtering isolates matches and closing Find restores all entries!
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    expect(screen.getAllByRole('searchbox')).toHaveLength(1)
+    fireEvent.change(screen.getByLabelText('Find...'), {
       target: { value: 'manifest' }
     })
     expect(screen.queryByText('app.ts')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
-    expect(screen.getByText('app.ts')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close find' }))
     expect(screen.getByText('app.ts')).toBeTruthy()
 
@@ -613,7 +615,8 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     })
 
     // Filtering recomputes visible sibling setsize/posinset accurately without gaps.
-    fireEvent.change(screen.getByLabelText('Filter archive entries'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByLabelText('Find...'), {
       target: { value: 'notes.txt' }
     })
     expect(attrs('docs')).toEqual({ level: '1', posinset: '1', setsize: '1', expanded: 'true' })
@@ -710,7 +713,8 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
       expect(screen.getByText('manifest.json')).toBeTruthy()
     })
 
-    fireEvent.change(screen.getByLabelText(DEFAULT_ARCHIVE_VIEWER_LABELS.filterLabel), {
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    fireEvent.change(screen.getByLabelText('Find...'), {
       target: { value: 'no-such-file-xyz' }
     })
     expect(screen.getByText(DEFAULT_ARCHIVE_VIEWER_LABELS.noMatches)).toBeTruthy()
@@ -773,7 +777,8 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     })
 
     expect(screen.getByText(/FILES=2\|FOLDERS=1\|SIZE=/)).toBeTruthy()
-    const filterInput = screen.getByLabelText('Search ZIP entries')
+    fireEvent.click(screen.getByRole('button', { name: 'Search ZIP entries' }))
+    const filterInput = screen.getByLabelText('Type path...')
     expect(filterInput.getAttribute('placeholder')).toBe('Type path...')
 
     // Custom encrypted badge label

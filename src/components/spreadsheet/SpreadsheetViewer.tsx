@@ -40,6 +40,7 @@ import {
   type ViewerRenderContext,
   type ViewerResource
 } from '../viewer/index.js'
+import { getWorkerSrcKey, runWorkerRpc } from '../viewer/workerRpc.js'
 import type { SpreadsheetWorkerRequest, SpreadsheetWorkerResponse } from './handler.js'
 import {
   columnIndexToLabel,
@@ -152,12 +153,9 @@ const MAX_COPY_CELLS = 10_000
 const MAX_SUM_CELLS = 50_000
 const MAX_VIRTUAL_CANVAS_HEIGHT = 15_000_000
 const COPIED_NOTICE_MS = 1800
-const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
 const EMPTY_CELL_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map()
 const EMPTY_NUMERIC_LOOKUP: ReadonlyMap<number, ReadonlyMap<number, number>> = new Map()
-
-let nextSpreadsheetWorkerRequestId = 1
 
 const SpreadsheetStandaloneOptionsContext = createContext<SpreadsheetViewerOptions | null>(null)
 
@@ -298,7 +296,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   const resolvedFormat = options?.format ?? inferSpreadsheetFormat(resource)
   const workerSrc = options?.workerSrc
-  const workerSrcKey = getSpreadsheetWorkerSrcKey(workerSrc)
+  const workerSrcKey = getWorkerSrcKey(workerSrc)
   const maxUncompressedBytes = options?.maxUncompressedBytes
   const maxCompressionRatio = options?.maxCompressionRatio
   const maxEntryCount = options?.maxEntryCount
@@ -1707,119 +1705,25 @@ function parseSpreadsheetInWorker(
   signal: AbortSignal,
   registerWorker: (worker: Worker | null) => void
 ): Promise<ParsedWorkbook> {
-  return new Promise<ParsedWorkbook>((resolve, reject) => {
-    if (signal.aborted) {
-      const err = new Error('Spreadsheet parsing was aborted.')
-      err.name = 'AbortError'
-      reject(err)
-      return
-    }
-
-    let worker: Worker
-    try {
-      if (typeof workerSrc === 'function') {
-        const created: unknown = workerSrc()
-        if (!isValidWorker(created)) {
-          throw new Error(
-            'Invalid spreadsheet "workerSrc" factory return value: expected a Worker object with postMessage() and terminate().'
-          )
-        }
-        worker = created
-      } else {
-        const trimmed = workerSrc.trim()
-        if (trimmed.length === 0 || UNSAFE_WORKER_SCHEME_RE.test(trimmed)) {
-          throw new Error(
-            `Invalid spreadsheet "workerSrc" scheme ("${trimmed}"): provide a local worker URL or "() => Worker" factory.`
-          )
-        }
-        worker = new Worker(trimmed, { type: 'module' })
-      }
-    } catch (err: unknown) {
-      // Why: Convert Worker construction failures (e.g. invalid URL, invalid factory return, or CSP block) into rejected promise for error state.
-      reject(err instanceof Error ? err : new Error(String(err)))
-      return
-    }
-
-    registerWorker(worker)
-    const requestId = nextSpreadsheetWorkerRequestId
-    nextSpreadsheetWorkerRequestId += 1
-
-    const cleanup = () => {
-      signal.removeEventListener('abort', onAbort)
-      worker.removeEventListener('message', onMessage)
-      worker.removeEventListener('error', onError)
-      worker.removeEventListener('messageerror', onMessageError)
-      worker.terminate()
-      registerWorker(null)
-    }
-
-    const onAbort = () => {
-      cleanup()
-      const err = new Error('Spreadsheet parsing was aborted.')
-      err.name = 'AbortError'
-      reject(err)
-    }
-
-    const onMessage = (event: MessageEvent<SpreadsheetWorkerResponse>) => {
-      const data = event.data
-      if (!data || data.id !== requestId) {
-        return
-      }
-      cleanup()
-      if (data.type === 'result') {
-        resolve(data.workbook)
-      } else {
-        reject(new Error(data.message))
-      }
-    }
-
-    const onError = (event: ErrorEvent) => {
-      cleanup()
-      reject(new Error(event.message || 'Spreadsheet parser Web Worker failed.'))
-    }
-
-    const onMessageError = () => {
-      cleanup()
-      reject(new Error('Spreadsheet parser Web Worker message deserialization failed.'))
-    }
-
-    try {
-      signal.addEventListener('abort', onAbort, { once: true })
-      worker.addEventListener('message', onMessage)
-      worker.addEventListener('error', onError)
-      worker.addEventListener('messageerror', onMessageError)
-
+  return runWorkerRpc<SpreadsheetWorkerRequest, SpreadsheetWorkerResponse, ParsedWorkbook>({
+    workerSrc,
+    domainLabel: 'spreadsheet',
+    signal,
+    abortMessage: 'Spreadsheet parsing was aborted.',
+    onWorkerChange: registerWorker,
+    buildRequest: (id) => {
       // Always copy binary buffer before transferring so caller's ArrayBuffer is never neutered.
       const bufferCopy = copyToArrayBuffer(bytes)
-      const request: SpreadsheetWorkerRequest = {
-        id: requestId,
-        type: 'parse',
-        format,
-        buffer: bufferCopy,
-        options
+      return {
+        message: { id, type: 'parse', format, buffer: bufferCopy, options },
+        transfer: [bufferCopy]
       }
-      worker.postMessage(request, [bufferCopy])
-    } catch (err: unknown) {
-      // Why: Ensure worker listeners and instance are cleaned up if dispatch fails synchronously.
-      cleanup()
-      reject(err instanceof Error ? err : new Error(String(err)))
-    }
+    },
+    resolveResponse: (data) =>
+      data.type === 'result'
+        ? { ok: true, value: data.workbook }
+        : { ok: false, message: data.message }
   })
-}
-
-function isValidWorker(value: unknown): value is Worker {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'postMessage' in value &&
-    typeof value.postMessage === 'function' &&
-    'terminate' in value &&
-    typeof value.terminate === 'function' &&
-    'addEventListener' in value &&
-    typeof value.addEventListener === 'function' &&
-    'removeEventListener' in value &&
-    typeof value.removeEventListener === 'function'
-  )
 }
 
 function collectSheetFindHits(
@@ -1922,12 +1826,6 @@ function parseFallbackNumericDisplay(value: string): number | null {
   const parsed = Number(cleaned)
   if (!Number.isFinite(parsed)) return null
   return isPercent ? parsed / 100 : parsed
-}
-
-function getSpreadsheetWorkerSrcKey(workerSrc: SpreadsheetViewerOptions['workerSrc']): string {
-  if (workerSrc === undefined || workerSrc === null) return 'none'
-  if (typeof workerSrc === 'function') return 'factory'
-  return `url:${workerSrc}`
 }
 
 function resolveEffectiveDirection(

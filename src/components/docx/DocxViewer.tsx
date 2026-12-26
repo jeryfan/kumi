@@ -9,6 +9,11 @@ import {
 } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
+  clearDomFindMarksInRoot,
+  highlightDomTextNodes,
+  setActiveDomFindMark
+} from '../viewer/domFind.js'
+import {
   copyToArrayBuffer,
   createViewerRegistry,
   FileViewer,
@@ -457,7 +462,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     const containers = containersRef.current
     if (!containers) return
 
-    clearShadowFindMarks(containers.bodyContainer)
+    clearDomFindMarksInRoot(containers.bodyContainer, 'data-kumi-find-mark')
     marksRef.current = []
 
     if (status !== 'ready' || findQuery.length === 0) {
@@ -476,7 +481,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     setActiveMatchIdx(0)
 
     return () => {
-      clearShadowFindMarks(containers.bodyContainer)
+      clearDomFindMarksInRoot(containers.bodyContainer, 'data-kumi-find-mark')
       marksRef.current = []
     }
   }, [findCaseSensitive, findQuery, state.renderVersion, status])
@@ -486,19 +491,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
 
   // Sync active match highlight attribute and scroll the active match into view.
   useEffect(() => {
-    const marks = marksRef.current
-    for (let i = 0; i < marks.length; i += 1) {
-      const mark = marks[i]
-      if (!mark) continue
-      if (i === clampedMatchIdx) {
-        mark.setAttribute('data-active', '')
-        if (typeof mark.scrollIntoView === 'function') {
-          mark.scrollIntoView({ block: 'nearest' })
-        }
-      } else {
-        mark.removeAttribute('data-active')
-      }
-    }
+    setActiveDomFindMark(marksRef.current, clampedMatchIdx)
   }, [clampedMatchIdx, findCaseSensitive, findQuery, matchCount, state.renderVersion, status])
 
   const handleNextMatch = useCallback(() => {
@@ -1073,91 +1066,13 @@ function stripControlChars(input: string): string {
   return result
 }
 
-function clearShadowFindMarks(root: HTMLElement): void {
-  const existing = root.querySelectorAll('mark[data-kumi-find-mark]')
-  for (const mark of existing) {
-    const parent = mark.parentNode
-    if (!parent) continue
-    while (mark.firstChild) {
-      parent.insertBefore(mark.firstChild, mark)
-    }
-    parent.removeChild(mark)
-  }
-  root.normalize()
-}
-
-const FIND_EXCLUDED_TAGS = new Set(['style', 'script', 'noscript', 'template'])
-
-function hasExcludedFindAncestor(node: Node, root: HTMLElement): boolean {
-  let parent = node.parentNode
-  while (parent && parent !== root) {
-    if (
-      parent.nodeType === Node.ELEMENT_NODE &&
-      FIND_EXCLUDED_TAGS.has(parent.nodeName.toLowerCase())
-    ) {
-      return true
-    }
-    parent = parent.parentNode
-  }
-  return false
-}
-
 export function applyShadowFindMarks(
   root: HTMLElement,
   query: string,
   caseSensitive: boolean
 ): HTMLElement[] {
-  const needle = caseSensitive ? query : query.toLowerCase()
-  if (needle.length === 0) {
-    return []
-  }
-  const ownerDoc = root.ownerDocument
-  const walker = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  const textNodes: Text[] = []
-
-  let current = walker.nextNode()
-  while (current) {
-    if (
-      current.nodeType === Node.TEXT_NODE &&
-      current.nodeValue &&
-      current.nodeValue.length > 0 &&
-      !hasExcludedFindAncestor(current, root)
-    ) {
-      // Why: NodeFilter.SHOW_TEXT + nodeType === Node.TEXT_NODE guarantees a Text node instance.
-      textNodes.push(current as Text)
-    }
-    current = walker.nextNode()
-  }
-
-  const createdMarks: HTMLElement[] = []
-
-  for (const textNode of textNodes) {
-    const original = textNode.nodeValue ?? ''
-    const haystack = caseSensitive ? original : original.toLowerCase()
-    if (!haystack.includes(needle)) {
-      continue
-    }
-
-    const fragment = ownerDoc.createDocumentFragment()
-    let cursor = 0
-    while (cursor <= haystack.length - needle.length) {
-      const idx = haystack.indexOf(needle, cursor)
-      if (idx === -1) break
-      if (idx > cursor) {
-        fragment.appendChild(ownerDoc.createTextNode(original.slice(cursor, idx)))
-      }
-      const mark = ownerDoc.createElement('mark')
-      mark.setAttribute('data-kumi-find-mark', '')
-      mark.textContent = original.slice(idx, idx + needle.length)
-      fragment.appendChild(mark)
-      createdMarks.push(mark)
-      cursor = idx + needle.length
-    }
-    if (cursor < original.length) {
-      fragment.appendChild(ownerDoc.createTextNode(original.slice(cursor)))
-    }
-    textNode.parentNode?.replaceChild(fragment, textNode)
-  }
-
-  return createdMarks
+  return highlightDomTextNodes(root, query, {
+    caseSensitive,
+    markAttribute: 'data-kumi-find-mark'
+  })
 }

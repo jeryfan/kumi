@@ -47,8 +47,13 @@ export function MessageBubble({
   onEditSubmit,
   onAttachEditFiles,
   onCopy,
+  copyText,
+  allowAttachmentOnlySave = true,
+  collapsibleBody,
+  footer,
   onQuote,
   onRegenerate,
+  actionsStart,
   actions,
   hideActions = false,
   hideHeader,
@@ -61,11 +66,18 @@ export function MessageBubble({
 }: MessageBubbleProps): ReactNode {
   const { dir, density } = useKumi()
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
-  const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
+  const labels = useMemo(
+    () =>
+      customLabels && customLabels !== DEFAULT_AI_LABELS
+        ? { ...DEFAULT_AI_LABELS, ...customLabels }
+        : DEFAULT_AI_LABELS,
+    [customLabels]
+  )
 
+  const editSeedText = copyText ?? content ?? ''
   const [uncontrolledEditing, setUncontrolledEditing] = useState(defaultEditing)
   const isEditing = controlledEditing !== undefined ? controlledEditing : uncontrolledEditing
-  const [draftText, setDraftText] = useState(() => content ?? '')
+  const [draftText, setDraftText] = useState(() => editSeedText)
   const [draftAttachments, setDraftAttachments] = useState<readonly AgentAttachment[]>(
     () => attachments
   )
@@ -79,10 +91,10 @@ export function MessageBubble({
   const focusFrameRef = useRef<number | null>(null)
   const mountedRef = useRef(true)
   const wasEditingRef = useRef(false)
-  const latestEditSourceRef = useRef({ content, attachments, quote })
+  const latestEditSourceRef = useRef({ text: editSeedText, attachments, quote })
 
   useIsomorphicLayoutEffect(() => {
-    latestEditSourceRef.current = { content, attachments, quote }
+    latestEditSourceRef.current = { text: editSeedText, attachments, quote }
   })
 
   useEffect(() => {
@@ -106,11 +118,11 @@ export function MessageBubble({
     wasEditingRef.current = isEditing
     if (!enteringEdit) return
     const {
-      content: nextContent,
+      text: nextText,
       attachments: nextAttachments,
       quote: nextQuote
     } = latestEditSourceRef.current
-    setDraftText(nextContent ?? '')
+    setDraftText(nextText)
     setDraftAttachments(nextAttachments)
     setDraftQuote(nextQuote ?? null)
     const frame = window.requestAnimationFrame(() => {
@@ -147,11 +159,11 @@ export function MessageBubble({
   )
 
   const handleOpenEdit = useCallback(() => {
-    setDraftText(content ?? '')
+    setDraftText(editSeedText)
     setDraftAttachments(attachments)
     setDraftQuote(quote ?? null)
     setEditingState(true)
-  }, [content, attachments, quote, setEditingState])
+  }, [editSeedText, attachments, quote, setEditingState])
 
   const handleCancelEdit = useCallback(() => {
     setEditingState(false, true)
@@ -159,14 +171,21 @@ export function MessageBubble({
 
   const handleSaveEdit = useCallback(() => {
     const trimmed = draftText.trim()
-    if (trimmed.length === 0 && draftAttachments.length === 0) return
+    if (trimmed.length === 0 && (!allowAttachmentOnlySave || draftAttachments.length === 0)) return
     onEditSubmit?.({
       text: trimmed,
       attachments: draftAttachments,
       quote: draftQuote
     })
     setEditingState(false, true)
-  }, [draftText, draftAttachments, draftQuote, onEditSubmit, setEditingState])
+  }, [
+    draftText,
+    draftAttachments,
+    draftQuote,
+    allowAttachmentOnlySave,
+    onEditSubmit,
+    setEditingState
+  ])
 
   const handleAttachEditFiles = useCallback(
     (files: readonly File[]) => {
@@ -198,7 +217,7 @@ export function MessageBubble({
     [onAttachEditFiles]
   )
 
-  const plainText = (content ?? '').trim()
+  const plainText = editSeedText.trim()
   const handleCopy = useCallback(() => {
     onCopy?.(plainText)
     const requestId = copyRequestIdRef.current + 1
@@ -230,12 +249,14 @@ export function MessageBubble({
   const showHeader =
     hideHeader !== undefined ? !hideHeader : role === 'assistant' && !isGroupedContinuation
   const isStreaming = status === 'streaming'
+  const isCollapsed = Boolean(collapsibleBody?.collapsed)
 
   const showCopyAction = plainText.length > 0
   const showQuoteAction = Boolean(onQuote)
   const showEditAction = Boolean(onEditSubmit)
   const showRegenerateAction = Boolean(onRegenerate)
   const hasAnyAction =
+    Boolean(actionsStart) ||
     showCopyAction ||
     showQuoteAction ||
     showEditAction ||
@@ -243,21 +264,78 @@ export function MessageBubble({
     Boolean(actions) ||
     (role === 'user' && Boolean(timestamp))
 
+  const surfaceBody = (
+    <>
+      {quote ? (
+        <MessageQuoteBlock
+          quote={quote}
+          labels={labels}
+          onQuoteClick={onQuoteClick}
+          unstyled={unstyled}
+          className={classNames?.quote}
+        />
+      ) : null}
+
+      <MessageAttachmentsGrid
+        attachments={attachments}
+        labels={labels}
+        onPreviewAttachment={onPreviewAttachment}
+        unstyled={unstyled}
+        imagesClassName={classNames?.images}
+        filesClassName={classNames?.files}
+      />
+
+      {content && content.length > 0 ? (
+        <div
+          data-slot="bubble-body"
+          className={cx(!unstyled && 'kumi-ai-text-part', classNames?.body) || undefined}
+        >
+          {renderMarkdown ? (
+            <>
+              {renderMarkdown(content)}
+              {isStreaming ? (
+                <span
+                  className={cx(!unstyled && 'kumi-ai-caret') || undefined}
+                  aria-hidden="true"
+                />
+              ) : null}
+            </>
+          ) : (
+            <FallbackMarkdown
+              text={content}
+              highlightCode={highlightCode}
+              copyLabel={labels.copy}
+              copiedLabel={labels.copied}
+              wrapLabel={labels.wrapLines}
+              unwrapLabel={labels.unwrapLines}
+              codeDefaultLanguage={labels.codeDefaultLanguage}
+              streaming={isStreaming}
+              unstyled={unstyled}
+            />
+          )}
+        </div>
+      ) : null}
+
+      {children}
+    </>
+  )
+
   return (
     <article
+      data-slot="bubble-root"
       {...rest}
       ref={ref}
       dir={resolvedDir}
       aria-label={rest['aria-label'] ?? author}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
-      data-slot="bubble-root"
       data-role={role}
       data-status={status}
       data-assistant-style={role === 'assistant' ? assistantStyle : undefined}
       data-group-position={groupPosition}
       data-highlighted={highlighted ? '' : undefined}
       data-editing={isEditing ? '' : undefined}
+      data-collapsed={isCollapsed ? '' : undefined}
       className={cx(!unstyled && 'kumi-ai-message', classNames?.root, className) || undefined}
     >
       {showHeader ? (
@@ -300,7 +378,7 @@ export function MessageBubble({
             quote={draftQuote}
             labels={labels}
             textareaRef={editTextareaRef}
-            allowAttachmentOnlySave={true}
+            allowAttachmentOnlySave={allowAttachmentOnlySave}
             onTextChange={setDraftText}
             onRemoveAttachment={(attachmentId) => {
               setDraftAttachments((prev) => prev.filter((item) => item.id !== attachmentId))
@@ -312,61 +390,25 @@ export function MessageBubble({
             unstyled={unstyled}
             className={classNames?.editor}
           />
+        ) : collapsibleBody ? (
+          <div
+            id={collapsibleBody.id}
+            data-slot="message-body"
+            data-collapsed={collapsibleBody.collapsed ? '' : undefined}
+            style={
+              collapsibleBody.collapsed
+                ? { maxHeight: collapsibleBody.maxHeight, overflow: 'hidden' }
+                : undefined
+            }
+            className={cx(!unstyled && 'kumi-ai-collapsible-body') || undefined}
+          >
+            {surfaceBody}
+          </div>
         ) : (
-          <>
-            {quote ? (
-              <MessageQuoteBlock
-                quote={quote}
-                labels={labels}
-                onQuoteClick={onQuoteClick}
-                unstyled={unstyled}
-                className={classNames?.quote}
-              />
-            ) : null}
-
-            <MessageAttachmentsGrid
-              attachments={attachments}
-              labels={labels}
-              onPreviewAttachment={onPreviewAttachment}
-              unstyled={unstyled}
-              imagesClassName={classNames?.images}
-              filesClassName={classNames?.files}
-            />
-
-            {content && content.length > 0 ? (
-              <div
-                data-slot="bubble-body"
-                className={cx(!unstyled && 'kumi-ai-text-part', classNames?.body) || undefined}
-              >
-                {renderMarkdown ? (
-                  <>
-                    {renderMarkdown(content)}
-                    {isStreaming ? (
-                      <span
-                        className={cx(!unstyled && 'kumi-ai-caret') || undefined}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </>
-                ) : (
-                  <FallbackMarkdown
-                    text={content}
-                    highlightCode={highlightCode}
-                    copyLabel={labels.copy}
-                    copiedLabel={labels.copied}
-                    wrapLabel={labels.wrapLines}
-                    unwrapLabel={labels.unwrapLines}
-                    codeDefaultLanguage={labels.codeDefaultLanguage}
-                    streaming={isStreaming}
-                    unstyled={unstyled}
-                  />
-                )}
-              </div>
-            ) : null}
-
-            {children}
-          </>
+          surfaceBody
         )}
+
+        {footer}
       </div>
 
       {!hideActions && !isStreaming && !isEditing && role !== 'system' && hasAnyAction ? (
@@ -374,6 +416,8 @@ export function MessageBubble({
           data-slot="bubble-actions"
           className={cx(!unstyled && 'kumi-ai-actions', classNames?.actions) || undefined}
         >
+          {actionsStart}
+
           {role === 'user' && timestamp ? (
             <span
               data-slot="bubble-timestamp"

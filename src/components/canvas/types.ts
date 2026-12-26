@@ -50,10 +50,12 @@ export interface CanvasAlignGuide {
   readonly end: number
 }
 
-export interface CanvasAiContextPayload {
+export interface CanvasSelectionActionsContext {
+  readonly selectedItems: readonly CanvasItem[]
+  readonly selectedEdges: readonly CanvasEdge[]
   readonly items: readonly CanvasItem[]
   readonly edges: readonly CanvasEdge[]
-  readonly markdownContext: string
+  readonly clearSelection: () => void
 }
 
 export interface CanvasHistorySnapshot {
@@ -110,7 +112,6 @@ export interface CanvasLabels {
   readonly zoomIn: string
   readonly zoomReset: string
   readonly fitView: string
-  readonly sendToAi: string
   readonly groupIntoFrame: string
   readonly bringForward: string
   readonly sendBackward: string
@@ -150,7 +151,6 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   zoomIn: 'Zoom in',
   zoomReset: 'Reset zoom to 100%',
   fitView: 'Fit view',
-  sendToAi: 'Send to AI',
   groupIntoFrame: 'Group into frame',
   bringForward: 'Bring forward',
   sendBackward: 'Send backward',
@@ -193,7 +193,7 @@ export interface CanvasProps extends Omit<
   readonly viewport?: CanvasViewport
   readonly defaultViewport?: CanvasViewport
   readonly onViewportChange?: (viewport: CanvasViewport) => void
-  readonly onSendToAi?: (payload: CanvasAiContextPayload) => void
+  readonly renderSelectionActions?: (ctx: CanvasSelectionActionsContext) => ReactNode
   readonly renderItem?: (item: CanvasItem, ctx: CanvasItemRenderContext) => ReactNode
   readonly toolbarEnd?: ReactNode
   readonly readOnly?: boolean

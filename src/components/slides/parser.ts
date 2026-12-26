@@ -1,5 +1,5 @@
 // Pure runtime-agnostic PPTX OOXML parser using @zip.js/zip.js and pure TS streaming XML (zero DOMParser, zero React).
-import { Uint8ArrayReader, ZipReader, type Entry, type FileEntry } from '@zip.js/zip.js'
+import type { FileEntry } from '@zip.js/zip.js'
 import {
   findChild,
   findChildren,
@@ -9,6 +9,21 @@ import {
   parseXml,
   type XmlElement
 } from '../viewer/xml.js'
+import {
+  DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+  DEFAULT_ZIP_MAX_ENTRY_COUNT,
+  DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+  DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
+  indexZipFileEntries,
+  readZipEntryMetered,
+  resolveArchiveRelativePath,
+  throwIfZipAborted,
+  toUint8Array,
+  validateSafeZipEntryPath,
+  withZipReader,
+  ZipPreflightError,
+  type ZipSecurityBudget
+} from '../viewer/zipPreflight.js'
 import {
   DEFAULT_PARSED_THEME,
   DEFAULT_SCHEME_COLOR_MAP,
@@ -34,7 +49,6 @@ export type SlidesParseErrorCode =
   | 'MAX_SLIDES_EXCEEDED'
   | 'MAX_BYTES_EXCEEDED'
   | 'MAX_RATIO_EXCEEDED'
-  | 'ABORTED'
 
 export class SlidesParseError extends Error {
   readonly code: SlidesParseErrorCode
@@ -173,13 +187,6 @@ export interface ParsedPresentation {
   readonly slides: readonly ParsedSlide[]
 }
 
-interface ZipSecurityBudget {
-  readonly archiveByteLength: number
-  readonly maxUncompressedBytes: number
-  readonly maxCompressionRatio: number
-  totalBytes: number
-}
-
 interface OoxmlRelationship {
   readonly id: string
   readonly type: string
@@ -296,17 +303,13 @@ interface WalkShapeTreeContext {
   readonly unsupportedSet: Set<string>
 }
 
-const DEFAULT_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
-const DEFAULT_MAX_COMPRESSION_RATIO = 100
-const DEFAULT_MAX_ENTRY_COUNT = 2_000
 const DEFAULT_MAX_SLIDE_COUNT = 500
-const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
 const DEFAULT_SLIDE_WIDTH_PX = 960
 const DEFAULT_SLIDE_HEIGHT_PX = 540
 const EMU_PER_PIXEL = 9525
 const MAX_GROUP_DEPTH = 32
 const MAX_CUSTOM_PATH_COMMANDS_PER_SLIDE = 20_000
-const DRIVE_LETTER_RE = /^[a-zA-Z]:/
+const SLIDES_ABORT_MESSAGE = 'PPTX parsing was aborted.'
 const SLIDE_FILE_RE = /^ppt\/slides\/slide(\d+)\.xml$/i
 const SUPPORTED_MC_REQUIRES = new Set(['a', 'p', 'r', 'v'])
 const RECOGNIZED_TREE_TAGS = new Set([
@@ -335,222 +338,178 @@ export async function parsePptx(
   options: SlidesParseOptions = {}
 ): Promise<ParsedPresentation> {
   const signal = options.signal
-  throwIfAborted(signal)
+  throwIfZipAborted(signal, SLIDES_ABORT_MESSAGE)
 
   const bytes = toUint8Array(input)
   if (bytes.byteLength === 0) {
     throw new SlidesParseError('INVALID_ARCHIVE', 'PPTX archive is empty.')
   }
 
-  const maxUncompressedBytes = options.maxUncompressedBytes ?? DEFAULT_MAX_UNCOMPRESSED_BYTES
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO
-  const maxEntryCount = options.maxEntryCount ?? DEFAULT_MAX_ENTRY_COUNT
+  const maxEntryCount = options.maxEntryCount ?? DEFAULT_ZIP_MAX_ENTRY_COUNT
   const maxSlideCount = options.maxSlideCount ?? DEFAULT_MAX_SLIDE_COUNT
-
   const budget: ZipSecurityBudget = {
     archiveByteLength: bytes.byteLength,
-    maxUncompressedBytes,
-    maxCompressionRatio,
+    maxUncompressedBytes: options.maxUncompressedBytes ?? DEFAULT_ZIP_MAX_UNCOMPRESSED_BYTES,
+    maxCompressionRatio: options.maxCompressionRatio ?? DEFAULT_ZIP_MAX_COMPRESSION_RATIO,
+    ratioCheckMinBytes: DEFAULT_ZIP_RATIO_CHECK_MIN_BYTES,
     totalBytes: 0
   }
 
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
-
   try {
-    const fileEntries = new Map<string, FileEntry>()
-    const lowerFileEntries = new Map<string, FileEntry>()
-    let entryCount = 0
-    let declaredTotalBytes = 0
+    return await withZipReader(bytes, async (reader) => {
+      const { fileEntries, findEntry } = await indexZipFileEntries(reader, budget, {
+        maxEntryCount,
+        signal,
+        abortMessage: SLIDES_ABORT_MESSAGE
+      })
 
-    try {
-      for await (const entry of reader.getEntriesGenerator({ signal })) {
-        throwIfAborted(signal)
-        entryCount += 1
-        if (entryCount > maxEntryCount) {
-          throw new SlidesParseError(
-            'MAX_ENTRIES_EXCEEDED',
-            `Archive exceeds maximum allowed entry count (${maxEntryCount}).`
-          )
+      const readTextEntry = async (path: string): Promise<string | null> => {
+        const entry = findEntry(path)
+        if (!entry) {
+          return null
+        }
+        const data = await readZipEntryMetered(entry, budget, {
+          signal,
+          abortMessage: SLIDES_ABORT_MESSAGE
+        })
+        return new TextDecoder('utf-8').decode(data)
+      }
+
+      const mediaCache = new Map<string, Uint8Array<ArrayBuffer> | null>()
+      const readMediaBytes = async (path: string): Promise<Uint8Array<ArrayBuffer> | null> => {
+        const cacheKey = path.toLowerCase()
+        if (mediaCache.has(cacheKey)) {
+          return mediaCache.get(cacheKey) ?? null
+        }
+        const entry = findEntry(path)
+        if (!entry) {
+          mediaCache.set(cacheKey, null)
+          return null
+        }
+        const data = await readZipEntryMetered(entry, budget, {
+          signal,
+          abortMessage: SLIDES_ABORT_MESSAGE
+        })
+        mediaCache.set(cacheKey, data)
+        return data
+      }
+
+      const relsCache = new Map<string, ReadonlyMap<string, OoxmlRelationship>>()
+      const readRels = async (
+        partPath: string
+      ): Promise<ReadonlyMap<string, OoxmlRelationship>> => {
+        const cacheKey = partPath.toLowerCase()
+        const cached = relsCache.get(cacheKey)
+        if (cached) return cached
+        const relsPath = deriveRelsPath(partPath)
+        const relsXml = await readTextEntry(relsPath)
+        const parsed = relsXml
+          ? parseRelationships(relsXml, getDirectoryPrefix(partPath))
+          : EMPTY_RELS
+        relsCache.set(cacheKey, parsed)
+        return parsed
+      }
+
+      const archiveCtx: ArchiveContext = {
+        findEntry,
+        readTextEntry,
+        readMediaBytes,
+        readRels,
+        themeCache: new Map(),
+        masterCache: new Map(),
+        layoutCache: new Map(),
+        notesCache: new Map(),
+        signal
+      }
+
+      const presentationXmlStr = await readTextEntry('ppt/presentation.xml')
+      let slideWidthPx = DEFAULT_SLIDE_WIDTH_PX
+      let slideHeightPx = DEFAULT_SLIDE_HEIGHT_PX
+      const slidePaths: string[] = []
+      let presentationRels: ReadonlyMap<string, OoxmlRelationship> = EMPTY_RELS
+
+      if (presentationXmlStr !== null) {
+        const presentationDoc = parseXml(presentationXmlStr)
+        const sldSz = findChild(presentationDoc, 'sldSz')
+        if (sldSz) {
+          const cxAttr = Number.parseInt(getAttr(sldSz, 'cx') ?? '', 10)
+          const cyAttr = Number.parseInt(getAttr(sldSz, 'cy') ?? '', 10)
+          if (Number.isFinite(cxAttr) && cxAttr > 0 && Number.isFinite(cyAttr) && cyAttr > 0) {
+            slideWidthPx = Math.max(320, Math.round(cxAttr / EMU_PER_PIXEL))
+            slideHeightPx = Math.max(180, Math.round(cyAttr / EMU_PER_PIXEL))
+          }
         }
 
-        assertSafeZipEntry(entry)
-        if (entry.encrypted) {
-          throw new SlidesParseError(
-            'INVALID_ARCHIVE',
-            `Encrypted PPTX entry "${entry.filename}" is not supported.`
-          )
-        }
-        const normalizedPath = validateZipEntryPath(entry.filename)
-        if (!entry.directory) {
-          checkDeclaredEntryBounds(entry, declaredTotalBytes, budget)
-          declaredTotalBytes += entry.uncompressedSize
-          fileEntries.set(normalizedPath, entry)
-          lowerFileEntries.set(normalizedPath.toLowerCase(), entry)
-        }
-      }
-    } catch (err: unknown) {
-      if (err instanceof SlidesParseError || isAbortLikeError(err, signal)) {
-        throw err
-      }
-      if (isZipJsUnsafeFilenameError(err)) {
-        throw new SlidesParseError(
-          'ZIP_SLIP',
-          'Rejected unsafe ZIP entry path (path traversal or invalid filename).',
-          { cause: err }
-        )
-      }
-      throw new SlidesParseError(
-        'INVALID_ARCHIVE',
-        `Invalid or corrupted PPTX archive: ${err instanceof Error ? err.message : String(err)}`,
-        { cause: err }
-      )
-    }
-
-    const findEntry = (path: string): FileEntry | undefined =>
-      fileEntries.get(path) ?? lowerFileEntries.get(path.toLowerCase())
-
-    const readTextEntry = async (path: string): Promise<string | null> => {
-      const entry = findEntry(path)
-      if (!entry) {
-        return null
-      }
-      const data = await readEntryBytesMetered(entry, budget, signal)
-      return new TextDecoder('utf-8').decode(data)
-    }
-
-    const mediaCache = new Map<string, Uint8Array<ArrayBuffer> | null>()
-    const readMediaBytes = async (path: string): Promise<Uint8Array<ArrayBuffer> | null> => {
-      const cacheKey = path.toLowerCase()
-      if (mediaCache.has(cacheKey)) {
-        return mediaCache.get(cacheKey) ?? null
-      }
-      const entry = findEntry(path)
-      if (!entry) {
-        mediaCache.set(cacheKey, null)
-        return null
-      }
-      const data = await readEntryBytesMetered(entry, budget, signal)
-      mediaCache.set(cacheKey, data)
-      return data
-    }
-
-    const relsCache = new Map<string, ReadonlyMap<string, OoxmlRelationship>>()
-    const readRels = async (partPath: string): Promise<ReadonlyMap<string, OoxmlRelationship>> => {
-      const cacheKey = partPath.toLowerCase()
-      const cached = relsCache.get(cacheKey)
-      if (cached) return cached
-      const relsPath = deriveRelsPath(partPath)
-      const relsXml = await readTextEntry(relsPath)
-      const parsed = relsXml
-        ? parseRelationships(relsXml, getDirectoryPrefix(partPath))
-        : EMPTY_RELS
-      relsCache.set(cacheKey, parsed)
-      return parsed
-    }
-
-    const archiveCtx: ArchiveContext = {
-      findEntry,
-      readTextEntry,
-      readMediaBytes,
-      readRels,
-      themeCache: new Map(),
-      masterCache: new Map(),
-      layoutCache: new Map(),
-      notesCache: new Map(),
-      signal
-    }
-
-    const presentationXmlStr = await readTextEntry('ppt/presentation.xml')
-    let slideWidthPx = DEFAULT_SLIDE_WIDTH_PX
-    let slideHeightPx = DEFAULT_SLIDE_HEIGHT_PX
-    const slidePaths: string[] = []
-    let presentationRels: ReadonlyMap<string, OoxmlRelationship> = EMPTY_RELS
-
-    if (presentationXmlStr !== null) {
-      const presentationDoc = parseXml(presentationXmlStr)
-      const sldSz = findChild(presentationDoc, 'sldSz')
-      if (sldSz) {
-        const cxAttr = Number.parseInt(getAttr(sldSz, 'cx') ?? '', 10)
-        const cyAttr = Number.parseInt(getAttr(sldSz, 'cy') ?? '', 10)
-        if (Number.isFinite(cxAttr) && cxAttr > 0 && Number.isFinite(cyAttr) && cyAttr > 0) {
-          slideWidthPx = Math.max(320, Math.round(cxAttr / EMU_PER_PIXEL))
-          slideHeightPx = Math.max(180, Math.round(cyAttr / EMU_PER_PIXEL))
-        }
-      }
-
-      presentationRels = await readRels('ppt/presentation.xml')
-      const sldIdLst = findChild(presentationDoc, 'sldIdLst')
-      if (sldIdLst) {
-        for (const sldId of findChildren(sldIdLst, 'sldId')) {
-          const rId = getAttr(sldId, 'r:id') ?? getAttr(sldId, 'id')
-          if (!rId) continue
-          const rel = presentationRels.get(rId)
-          if (rel && rel.target) {
-            slidePaths.push(rel.target)
+        presentationRels = await readRels('ppt/presentation.xml')
+        const sldIdLst = findChild(presentationDoc, 'sldIdLst')
+        if (sldIdLst) {
+          for (const sldId of findChildren(sldIdLst, 'sldId')) {
+            const rId = getAttr(sldId, 'r:id') ?? getAttr(sldId, 'id')
+            if (!rId) continue
+            const rel = presentationRels.get(rId)
+            if (rel && rel.target) {
+              slidePaths.push(rel.target)
+            }
           }
         }
       }
-    }
 
-    if (slidePaths.length === 0) {
-      const discovered = collectFallbackSlidePaths(fileEntries)
-      for (const p of discovered) {
-        slidePaths.push(p)
+      if (slidePaths.length === 0) {
+        const discovered = collectFallbackSlidePaths(fileEntries)
+        for (const p of discovered) {
+          slidePaths.push(p)
+        }
       }
-    }
 
-    if (presentationXmlStr === null && slidePaths.length === 0) {
-      throw new SlidesParseError(
-        'INVALID_ARCHIVE',
-        'Archive does not contain a valid PPTX presentation.'
+      if (presentationXmlStr === null && slidePaths.length === 0) {
+        throw new SlidesParseError(
+          'INVALID_ARCHIVE',
+          'Archive does not contain a valid PPTX presentation.'
+        )
+      }
+
+      if (slidePaths.length > maxSlideCount) {
+        throw new SlidesParseError(
+          'MAX_SLIDES_EXCEEDED',
+          `Presentation exceeds maximum allowed slide count (${maxSlideCount}).`
+        )
+      }
+
+      const presentationTheme = await loadThemeForPart(
+        presentationRels,
+        archiveCtx,
+        DEFAULT_PARSED_THEME
       )
-    }
 
-    if (slidePaths.length > maxSlideCount) {
-      throw new SlidesParseError(
-        'MAX_SLIDES_EXCEEDED',
-        `Presentation exceeds maximum allowed slide count (${maxSlideCount}).`
-      )
-    }
+      const slides: ParsedSlide[] = []
+      for (let i = 0; i < slidePaths.length; i += 1) {
+        throwIfZipAborted(signal, SLIDES_ABORT_MESSAGE)
+        const slidePath = slidePaths[i]
+        if (!slidePath) continue
+        const slideXmlStr = await readTextEntry(slidePath)
+        if (slideXmlStr === null) continue
 
-    const presentationTheme = await loadThemeForPart(
-      presentationRels,
-      archiveCtx,
-      DEFAULT_PARSED_THEME
-    )
+        const slideDoc = parseXml(slideXmlStr)
+        const slideRels = await readRels(slidePath)
+        const parsedSlide = await parseSlideDocument({
+          slideIndex: slides.length + 1,
+          slideDoc,
+          slideRels,
+          presentationTheme,
+          archiveCtx
+        })
+        slides.push(parsedSlide)
+      }
 
-    const slides: ParsedSlide[] = []
-    for (let i = 0; i < slidePaths.length; i += 1) {
-      throwIfAborted(signal)
-      const slidePath = slidePaths[i]
-      if (!slidePath) continue
-      const slideXmlStr = await readTextEntry(slidePath)
-      if (slideXmlStr === null) continue
-
-      const slideDoc = parseXml(slideXmlStr)
-      const slideRels = await readRels(slidePath)
-      const parsedSlide = await parseSlideDocument({
-        slideIndex: slides.length + 1,
-        slideDoc,
-        slideRels,
-        presentationTheme,
-        archiveCtx
-      })
-      slides.push(parsedSlide)
-    }
-
-    return {
-      slideWidthPx,
-      slideHeightPx,
-      aspectRatio: slideWidthPx / slideHeightPx,
-      slides
-    }
-  } finally {
-    try {
-      await reader.close()
-    } catch {
-      // Why: Preserve primary parse/abort error when closing an aborted ZipReader.
-    }
+      return {
+        slideWidthPx,
+        slideHeightPx,
+        aspectRatio: slideWidthPx / slideHeightPx,
+        slides
+      }
+    })
+  } catch (err: unknown) {
+    throw toSlidesParseError(err)
   }
 }
 
@@ -558,52 +517,10 @@ export async function parsePptx(
  * Validates a ZIP entry path against Zip-Slip traversal, absolute/UNC paths, drive letters, and NUL bytes.
  */
 export function validateZipEntryPath(rawPath: string): string {
-  if (rawPath.includes('\0')) {
-    throw new SlidesParseError('ZIP_SLIP', `Rejected ZIP entry containing NUL byte: "${rawPath}"`)
-  }
-  if (rawPath.startsWith('/') || rawPath.startsWith('\\')) {
-    throw new SlidesParseError('ZIP_SLIP', `Rejected absolute or UNC ZIP entry path: "${rawPath}"`)
-  }
-  if (DRIVE_LETTER_RE.test(rawPath)) {
-    throw new SlidesParseError('ZIP_SLIP', `Rejected drive-qualified ZIP entry path: "${rawPath}"`)
-  }
-
-  const normalized = rawPath.replaceAll('\\', '/')
-  const parts = normalized.split('/')
-  const cleaned: string[] = []
-  for (const part of parts) {
-    if (part === '..') {
-      throw new SlidesParseError(
-        'ZIP_SLIP',
-        `Rejected path traversal segment ".." in ZIP entry: "${rawPath}"`
-      )
-    }
-    if (part.length === 0 || part === '.') {
-      continue
-    }
-    cleaned.push(part)
-  }
-
-  return cleaned.join('/')
-}
-
-function assertSafeZipEntry(entry: Entry): void {
-  const rawFilename = entry.rawFilename
-  if (rawFilename) {
-    for (let i = 0; i < rawFilename.byteLength; i += 1) {
-      if (rawFilename[i] === 0) {
-        throw new SlidesParseError(
-          'ZIP_SLIP',
-          'Rejected ZIP entry containing a NUL byte in its raw filename.'
-        )
-      }
-    }
-  }
-  if (entry.symlink) {
-    throw new SlidesParseError(
-      'ZIP_SLIP',
-      `Rejected symlink ZIP entry "${entry.filename}" inside PPTX archive.`
-    )
+  try {
+    return validateSafeZipEntryPath(rawPath)
+  } catch (err: unknown) {
+    throw toSlidesParseError(err)
   }
 }
 
@@ -1919,38 +1836,6 @@ function parseRelationships(relsXml: string, baseDir: string): Map<string, Ooxml
   return map
 }
 
-function resolveArchiveRelativePath(baseDir: string, target: string): string | null {
-  if (
-    target.includes('\0') ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target) ||
-    target.startsWith('//') ||
-    target.startsWith('\\\\')
-  ) {
-    return null
-  }
-  const normalizedTarget = target.replaceAll('\\', '/')
-  const joined = normalizedTarget.startsWith('/')
-    ? normalizedTarget.slice(1)
-    : `${baseDir}${normalizedTarget}`
-
-  const stack: string[] = []
-  for (const segment of joined.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') {
-      if (stack.length === 0) {
-        throw new SlidesParseError(
-          'ZIP_SLIP',
-          `OOXML relationship target escapes archive root: "${target}"`
-        )
-      }
-      stack.pop()
-    } else {
-      stack.push(segment)
-    }
-  }
-  return stack.join('/')
-}
-
 function deriveRelsPath(partPath: string): string {
   const lastSlash = partPath.lastIndexOf('/')
   if (lastSlash === -1) {
@@ -1973,102 +1858,6 @@ function collectFallbackSlidePaths(entries: ReadonlyMap<string, FileEntry>): str
     }
   }
   return matched.toSorted((a, b) => a.num - b.num).map((item) => item.path)
-}
-
-function checkDeclaredEntryBounds(
-  entry: FileEntry,
-  declaredTotalSoFar: number,
-  budget: ZipSecurityBudget
-): void {
-  if (declaredTotalSoFar + entry.uncompressedSize > budget.maxUncompressedBytes) {
-    throw new SlidesParseError(
-      'MAX_BYTES_EXCEEDED',
-      `Archive exceeds maximum allowed uncompressed size (${budget.maxUncompressedBytes} bytes).`
-    )
-  }
-  if (entry.uncompressedSize >= DEFAULT_RATIO_CHECK_MIN_BYTES) {
-    const effectiveCompressed = getEffectiveCompressedSize(entry, budget.archiveByteLength)
-    if (entry.uncompressedSize / effectiveCompressed > budget.maxCompressionRatio) {
-      throw new SlidesParseError(
-        'MAX_RATIO_EXCEEDED',
-        `Archive entry "${entry.filename}" exceeds maximum compression ratio (${budget.maxCompressionRatio}x).`
-      )
-    }
-  }
-}
-
-async function readEntryBytesMetered(
-  entry: FileEntry,
-  budget: ZipSecurityBudget,
-  signal?: AbortSignal
-): Promise<Uint8Array<ArrayBuffer>> {
-  throwIfAborted(signal)
-
-  const chunks: Uint8Array[] = []
-  let entryBytes = 0
-  const effectiveCompressed = getEffectiveCompressedSize(entry, budget.archiveByteLength)
-
-  const writer = new WritableStream<Uint8Array>({
-    write(chunk) {
-      throwIfAborted(signal)
-      if (chunk.byteLength === 0) {
-        return
-      }
-      entryBytes += chunk.byteLength
-      budget.totalBytes += chunk.byteLength
-
-      if (budget.totalBytes > budget.maxUncompressedBytes) {
-        throw new SlidesParseError(
-          'MAX_BYTES_EXCEEDED',
-          `Decompressed archive size exceeds limit (${budget.maxUncompressedBytes} bytes).`
-        )
-      }
-
-      if (
-        entryBytes >= DEFAULT_RATIO_CHECK_MIN_BYTES &&
-        entryBytes / effectiveCompressed > budget.maxCompressionRatio
-      ) {
-        throw new SlidesParseError(
-          'MAX_RATIO_EXCEEDED',
-          `Archive entry "${entry.filename}" exceeds compression ratio limit (${budget.maxCompressionRatio}x).`
-        )
-      }
-
-      const copy = new Uint8Array(chunk.byteLength)
-      copy.set(chunk)
-      chunks.push(copy)
-    }
-  })
-
-  try {
-    await entry.getData(writer, { useWebWorkers: false, signal })
-  } catch (err: unknown) {
-    if (err instanceof SlidesParseError || isAbortLikeError(err, signal)) {
-      throw err
-    }
-    throw new SlidesParseError(
-      'INVALID_ARCHIVE',
-      `Failed to decompress PPTX entry "${entry.filename}": ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err }
-    )
-  }
-  throwIfAborted(signal)
-  return concatChunks(chunks, entryBytes)
-}
-
-function getEffectiveCompressedSize(entry: FileEntry, archiveByteLength: number): number {
-  const reported = entry.compressedSize > 0 ? entry.compressedSize : 1
-  return Math.max(1, Math.min(reported, Math.max(1, archiveByteLength)))
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
-  const merged = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return merged
 }
 
 function inferImageMimeType(filename: string): string {
@@ -2110,37 +1899,18 @@ function isOoxmlEnabled(value: string | undefined): boolean {
   return value !== '0' && value !== 'false'
 }
 
-function toUint8Array(input: Uint8Array | ArrayBuffer): Uint8Array {
-  if (ArrayBuffer.isView(input)) {
-    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+function toSlidesParseError(err: unknown): unknown {
+  if (!(err instanceof ZipPreflightError)) {
+    return err
   }
-  return new Uint8Array(input)
-}
-
-function isZipJsUnsafeFilenameError(err: unknown): boolean {
-  return err instanceof Error && /unsafe filename/i.test(err.message)
-}
-
-function isAbortLikeError(err: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) {
-    return true
+  const codeMap: Readonly<Record<ZipPreflightError['code'], SlidesParseErrorCode>> = {
+    INVALID_ARCHIVE: 'INVALID_ARCHIVE',
+    ENCRYPTED_ARCHIVE: 'INVALID_ARCHIVE',
+    ZIP_SLIP: 'ZIP_SLIP',
+    MAX_ENTRIES_EXCEEDED: 'MAX_ENTRIES_EXCEEDED',
+    MAX_BYTES_EXCEEDED: 'MAX_BYTES_EXCEEDED',
+    MAX_ENTRY_BYTES_EXCEEDED: 'MAX_BYTES_EXCEEDED',
+    MAX_RATIO_EXCEEDED: 'MAX_RATIO_EXCEEDED'
   }
-  if (err instanceof Error && err.name === 'AbortError') {
-    return true
-  }
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    // Why: Narrowing unknown thrown DOMException-like objects across worker/node runtimes without DOM lib assumptions.
-    (err as { readonly name?: unknown }).name === 'AbortError'
-  )
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    const error = new Error('PPTX parsing was aborted.')
-    error.name = 'AbortError'
-    throw error
-  }
+  return new SlidesParseError(codeMap[err.code], err.message, { cause: err.cause ?? err })
 }
