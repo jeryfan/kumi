@@ -761,7 +761,7 @@ export function PromptComposer({
       window.removeEventListener('scroll', onScroll, true)
       observer?.disconnect()
     }
-  }, [suggestionsOpen, value, suggestionOptions.length, updateSuggestionsAnchor, syncListOverflow])
+  }, [suggestionsOpen, hasVisibleListbox, updateSuggestionsAnchor, syncListOverflow])
 
   useIsomorphicLayoutEffect(() => {
     if (suggestionsOpen) {
@@ -1039,10 +1039,9 @@ export function PromptComposer({
                   const isActive = idx === clampedActiveIndex
                   const key = opt.kind === 'slash' ? `s-${opt.item.id}` : `m-${opt.item.id}`
                   return (
-                    <button
+                    <div
                       key={key}
                       id={`${listboxId}-opt-${idx}`}
-                      type="button"
                       role="option"
                       tabIndex={-1}
                       aria-selected={isActive}
@@ -1093,7 +1092,7 @@ export function PromptComposer({
                           </span>
                         ) : null}
                       </span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -1273,7 +1272,7 @@ export function PromptComposer({
           role={hasAnySuggestions ? 'combobox' : undefined}
           aria-label={labels.composerLabel}
           aria-haspopup={hasAnySuggestions ? 'listbox' : undefined}
-          aria-expanded={hasAnySuggestions ? suggestionsOpen : undefined}
+          aria-expanded={hasAnySuggestions ? hasVisibleListbox : undefined}
           aria-controls={hasVisibleListbox ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           aria-autocomplete={hasAnySuggestions ? 'list' : undefined}

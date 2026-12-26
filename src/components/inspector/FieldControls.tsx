@@ -160,6 +160,9 @@ function TextareaControl({
     readonly start: number
     readonly end: number
   } | null>(null)
+  const tabFocusEscapeRef = useRef(false)
+  const [tabFocusMode, setTabFocusMode] = useState(false)
+  const captureTab = isCode && field.captureTab === true
 
   useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
@@ -170,21 +173,60 @@ function TextareaControl({
   }, [textValue])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (!isCode || disabled || readOnly) return
+    if (!captureTab || disabled || readOnly) return
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return
 
-    event.preventDefault()
-    const el = event.currentTarget
-    const start = el.selectionStart ?? textValue.length
-    const end = el.selectionEnd ?? start
-    const result = applyCodeTabIndent(textValue, start, end, event.shiftKey)
-    if (!result) return
-    pendingSelectionRef.current = {
-      start: result.nextStart,
-      end: result.nextEnd
+    if (
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'm'
+    ) {
+      event.preventDefault()
+      tabFocusEscapeRef.current = false
+      setTabFocusMode((prev) => !prev)
+      return
     }
-    onChange(result.nextValue)
+
+    if (
+      event.key === 'Escape' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      tabFocusEscapeRef.current = true
+      return
+    }
+
+    if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (tabFocusMode || tabFocusEscapeRef.current) {
+        tabFocusEscapeRef.current = false
+        return
+      }
+      event.preventDefault()
+      const el = event.currentTarget
+      const start = el.selectionStart ?? textValue.length
+      const end = el.selectionEnd ?? start
+      const result = applyCodeTabIndent(textValue, start, end, event.shiftKey)
+      if (!result) return
+      pendingSelectionRef.current = {
+        start: result.nextStart,
+        end: result.nextEnd
+      }
+      onChange(result.nextValue)
+      return
+    }
+
+    if (
+      event.key !== 'Shift' &&
+      event.key !== 'Control' &&
+      event.key !== 'Alt' &&
+      event.key !== 'Meta'
+    ) {
+      tabFocusEscapeRef.current = false
+    }
   }
 
   return (
@@ -199,10 +241,24 @@ function TextareaControl({
       spellCheck={isCode ? false : undefined}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
+      data-tab-focus-mode={captureTab && tabFocusMode ? '' : undefined}
       onFocus={onFocus}
-      onBlur={onBlur}
-      onKeyDown={isCode ? handleKeyDown : undefined}
-      onChange={(event) => onChange(event.target.value)}
+      onBlur={() => {
+        tabFocusEscapeRef.current = false
+        onBlur()
+      }}
+      onMouseDown={
+        captureTab
+          ? () => {
+              tabFocusEscapeRef.current = false
+            }
+          : undefined
+      }
+      onKeyDown={captureTab ? handleKeyDown : undefined}
+      onChange={(event) => {
+        tabFocusEscapeRef.current = false
+        onChange(event.target.value)
+      }}
       className={
         cx(!unstyled && 'kumi-inspector-textarea', !unstyled && isCode && 'kumi-inspector-code') ||
         undefined
@@ -1283,14 +1339,15 @@ function ReadonlyControl({
 }: FieldControlProps): ReactNode {
   const formatted = field.formatValue ? field.formatValue(value) : formatReadonlyValue(value)
   return (
-    <span
+    <div
       id={controlId}
+      role="group"
       aria-labelledby={labelId}
       aria-describedby={describedBy}
       className={cx(!unstyled && 'kumi-inspector-readonly') || undefined}
     >
       {formatted}
-    </span>
+    </div>
   )
 }
 
@@ -1485,53 +1542,61 @@ function VariablePickerPopover({
               {labels.noVariables}
             </div>
           ) : (
-            grouped.map(([groupName, items]) => (
-              <div
-                key={groupName}
-                className={cx(!unstyled && 'kumi-inspector-var-group') || undefined}
-              >
-                <div className={cx(!unstyled && 'kumi-inspector-var-group-title') || undefined}>
-                  {groupName}
-                </div>
-                {items.map(({ option, flatIndex }) => {
-                  const isActive = flatIndex === clampedIndex
-                  const isSelected = selectedKey === option.key
-                  return (
-                    <button
-                      key={option.key}
-                      id={`${listboxId}-opt-${flatIndex}`}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={isSelected}
-                      data-active={isActive ? '' : undefined}
-                      data-selected={isSelected ? '' : undefined}
-                      className={cx(!unstyled && 'kumi-inspector-var-item') || undefined}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => setActiveIndex(flatIndex)}
-                      onClick={() => {
-                        onSelect(option)
-                        handleOpenChange(false)
-                      }}
-                    >
-                      <Braces
-                        size={11.5}
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-inspector-var-brace') || undefined}
-                      />
-                      <span className={cx(!unstyled && 'kumi-inspector-var-name') || undefined}>
-                        {option.name}
-                      </span>
-                      {option.valueType ? (
-                        <span className={cx(!unstyled && 'kumi-inspector-var-type') || undefined}>
-                          {option.valueType.toUpperCase()}
+            grouped.map(([groupName, items], groupIndex) => {
+              const groupLabelId = `${listboxId}-group-${groupIndex}`
+              return (
+                <div
+                  key={groupName}
+                  role="group"
+                  aria-labelledby={groupLabelId}
+                  className={cx(!unstyled && 'kumi-inspector-var-group') || undefined}
+                >
+                  <div
+                    id={groupLabelId}
+                    role="presentation"
+                    className={cx(!unstyled && 'kumi-inspector-var-group-title') || undefined}
+                  >
+                    {groupName}
+                  </div>
+                  {items.map(({ option, flatIndex }) => {
+                    const isActive = flatIndex === clampedIndex
+                    const isSelected = selectedKey === option.key
+                    return (
+                      <div
+                        key={option.key}
+                        id={`${listboxId}-opt-${flatIndex}`}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={isSelected}
+                        data-active={isActive ? '' : undefined}
+                        data-selected={isSelected ? '' : undefined}
+                        className={cx(!unstyled && 'kumi-inspector-var-item') || undefined}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onClick={() => {
+                          onSelect(option)
+                          handleOpenChange(false)
+                        }}
+                      >
+                        <Braces
+                          size={11.5}
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-inspector-var-brace') || undefined}
+                        />
+                        <span className={cx(!unstyled && 'kumi-inspector-var-name') || undefined}>
+                          {option.name}
                         </span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            ))
+                        {option.valueType ? (
+                          <span className={cx(!unstyled && 'kumi-inspector-var-type') || undefined}>
+                            {option.valueType.toUpperCase()}
+                          </span>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })
           )}
         </div>
       </div>

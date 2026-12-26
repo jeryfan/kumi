@@ -2,7 +2,11 @@
 // Standalone structured message bubble with quote reply cards, adaptive image grids, file cards, grouped corners, and lossless inline edit/resend for @jeryfan/kumi/ai.
 import { Check, Copy, Pencil, RefreshCw, Reply, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { copyTextToClipboard, IconButtonAdapter } from '../../adapters/index.js'
+import {
+  copyTextToClipboard,
+  IconButtonAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import { FallbackMarkdown } from './FallbackMarkdown.js'
@@ -76,7 +80,10 @@ export function MessageBubble({
   const mountedRef = useRef(true)
   const wasEditingRef = useRef(false)
   const latestEditSourceRef = useRef({ content, attachments, quote })
-  latestEditSourceRef.current = { content, attachments, quote }
+
+  useIsomorphicLayoutEffect(() => {
+    latestEditSourceRef.current = { content, attachments, quote }
+  })
 
   useEffect(() => {
     mountedRef.current = true

@@ -2,7 +2,11 @@
 import { renderAsync } from 'docx-preview'
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  ModalOverlayAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
   copyToArrayBuffer,
@@ -19,6 +23,7 @@ import {
   type ViewerRenderContext,
   type ViewerResource
 } from '../viewer/index.js'
+import { useStableViewerSource } from '../viewer/useStableViewerSource.js'
 import { preflightAndSanitizeDocxZip } from './zipPreflight.js'
 
 export interface DocxViewerOptions {
@@ -163,15 +168,16 @@ export function DocxViewer({
   breakPages = true,
   ...viewerProps
 }: DocxViewerProps): ReactNode {
+  const stableSource = useStableViewerSource(source)
   const resource = useMemo<ViewerResource>(
     () => ({
       name,
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       extension: 'docx',
       size,
-      source
+      source: stableSource
     }),
-    [name, size, source]
+    [name, size, stableSource]
   )
 
   const options = useMemo<DocxViewerOptions>(
@@ -225,7 +231,6 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   const containersRef = useRef<ShadowContainers | null>(null)
   const marksRef = useRef<HTMLElement[]>([])
   const zoomRef = useRef(zoom)
-  zoomRef.current = zoom
 
   const [state, setState] = useState<DocxRenderState>({
     source: resolvedSource,
@@ -248,7 +253,10 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   const breakPages = options?.breakPages ?? true
 
   const unstyledRef = useRef(unstyled)
-  unstyledRef.current = unstyled
+  useIsomorphicLayoutEffect(() => {
+    zoomRef.current = zoom
+    unstyledRef.current = unstyled
+  }, [unstyled, zoom])
 
   useEffect(() => {
     const host = shadowHostRef.current

@@ -371,9 +371,11 @@ describe('@jeryfan/kumi/content', () => {
     expect(screen.getByTestId('ctx-maximized').textContent).toBe('false')
 
     const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
-    // In RTL, logical right (inset-inline-end) widens on ArrowLeft by 12px step
-    fireEvent.keyDown(rightHandle, { key: 'ArrowLeft' })
+    // Even in RTL, physical right edge stays on the right: ArrowRight widens by 12px and ArrowLeft narrows.
+    fireEvent.keyDown(rightHandle, { key: 'ArrowRight' })
     expect(root.style.width).toBe('312px')
+    fireEvent.keyDown(rightHandle, { key: 'ArrowLeft' })
+    expect(root.style.width).toBe('300px')
     expect(container).toBeTruthy()
   })
 
@@ -677,17 +679,13 @@ describe('@jeryfan/kumi/content', () => {
     expect(cssWithoutComments).toMatch(
       /\.kumi-content-resize-bottom::after\s*\{[^}]*bottom:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
     )
+    expect(cssWithoutComments).toMatch(/\.kumi-content-resize-left\s*\{[^}]*left:\s*-4px;/)
     expect(cssWithoutComments).toMatch(
-      /\.kumi-content-resize-left\s*\{[^}]*inset-inline-start:\s*-4px;/
+      /\.kumi-content-resize-left::after\s*\{[^}]*left:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
     )
+    expect(cssWithoutComments).toMatch(/\.kumi-content-resize-right\s*\{[^}]*right:\s*-4px;/)
     expect(cssWithoutComments).toMatch(
-      /\.kumi-content-resize-left::after\s*\{[^}]*inset-inline-start:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
-    )
-    expect(cssWithoutComments).toMatch(
-      /\.kumi-content-resize-right\s*\{[^}]*inset-inline-end:\s*-4px;/
-    )
-    expect(cssWithoutComments).toMatch(
-      /\.kumi-content-resize-right::after\s*\{[^}]*inset-inline-end:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
+      /\.kumi-content-resize-right::after\s*\{[^}]*right:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
     )
     // Dark mode scroll shadow derives from --kumi-bg rather than light --kumi-fg
     expect(cssWithoutComments).toContain(
@@ -695,5 +693,65 @@ describe('@jeryfan/kumi/content', () => {
     )
     expect(cssWithoutComments).toContain('@media (forced-colors: active)')
     expect(cssWithoutComments).toContain('@media (prefers-reduced-motion: reduce)')
+  })
+
+  it('preserves physical left/right pointer resize semantics in RTL and reads getComputedStyle only once on pointerdown', () => {
+    render(
+      <div dir="rtl">
+        <Content
+          data-testid="rtl-physical-content"
+          resizable={['left', 'right']}
+          defaultWidth={300}
+          minWidth={180}
+          maxResizeWidth={500}
+          style={{ maxWidth: '420px' }}
+        >
+          <div>RTL Physical Body</div>
+        </Content>
+      </div>
+    )
+
+    const root = screen.getByTestId('rtl-physical-content')
+    const rightHandle = screen.getByRole('separator', { name: 'Resize right edge' })
+    const leftHandle = screen.getByRole('separator', { name: 'Resize left edge' })
+    const computedSpy = vi.spyOn(window, 'getComputedStyle')
+
+    // Dragging physical right handle rightward (+60px) widens in RTL, clamped by CSS maxWidth (420px)
+    fireEvent.pointerDown(rightHandle, { pointerId: 1, button: 0, clientX: 300, clientY: 100 })
+    expect(computedSpy).toHaveBeenCalledTimes(1)
+
+    fireEvent.pointerMove(rightHandle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 360,
+      clientY: 100
+    })
+    fireEvent.pointerMove(rightHandle, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 500,
+      clientY: 100
+    })
+    fireEvent.pointerUp(rightHandle, { pointerId: 1, clientX: 500, clientY: 100 })
+
+    // Zero getComputedStyle calls during pointermove
+    expect(computedSpy).toHaveBeenCalledTimes(1)
+    expect(root.style.width).toBe('420px')
+
+    // Dragging physical left handle rightward (+40px) narrows width in RTL (420 -> 380)
+    fireEvent.pointerDown(leftHandle, { pointerId: 2, button: 0, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(leftHandle, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 140,
+      clientY: 100
+    })
+    fireEvent.pointerUp(leftHandle, { pointerId: 2, clientX: 140, clientY: 100 })
+
+    expect(computedSpy).toHaveBeenCalledTimes(2)
+    expect(root.style.width).toBe('380px')
   })
 })

@@ -1,3 +1,4 @@
+'use client'
 // Turnkey Markdown editor with formatting toolbar, "/" slash block menu, TOC outline, split preview, interactive checklists, and document stats (@jeryfan/kumi/markdown-editor).
 import {
   Bold,
@@ -30,7 +31,8 @@ import {
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode
+  type ReactNode,
+  type RefObject
 } from 'react'
 import {
   IconButtonAdapter,
@@ -80,6 +82,12 @@ interface PendingSelection {
   readonly start: number
   readonly end: number
   readonly focus: boolean
+}
+
+interface CaretMirrorNodes {
+  readonly mirror: HTMLDivElement
+  readonly textNode: Text
+  readonly marker: HTMLSpanElement
 }
 
 export function MarkdownEditor({
@@ -135,6 +143,7 @@ export function MarkdownEditor({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
   const [slashTrigger, setSlashTrigger] = useState<SlashTriggerMatch | null>(null)
   const [slashActiveIndex, setSlashActiveIndex] = useState(0)
+  const [tabFocusMode, setTabFocusMode] = useState(false)
   const [slashPosition, setSlashPosition] = useState<SlashMenuPosition>({
     top: 44,
     left: 24,
@@ -146,7 +155,9 @@ export function MarkdownEditor({
   const previewPaneRef = useRef<HTMLDivElement | null>(null)
   const modeButtonRefs = useRef<Partial<Record<MarkdownEditorMode, HTMLButtonElement | null>>>({})
   const isComposingRef = useRef(false)
+  const tabFocusEscapeRef = useRef(false)
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
+  const caretMirrorRef = useRef<CaretMirrorNodes | null>(null)
   const scrollSyncLockRef = useRef<'editor' | 'preview' | null>(null)
   const scrollSyncTimerRef = useRef<number | null>(null)
 
@@ -163,6 +174,10 @@ export function MarkdownEditor({
     () => () => {
       if (scrollSyncTimerRef.current !== null) {
         window.clearTimeout(scrollSyncTimerRef.current)
+      }
+      if (caretMirrorRef.current) {
+        caretMirrorRef.current.mirror.remove()
+        caretMirrorRef.current = null
       }
     },
     []
@@ -497,7 +512,7 @@ export function MarkdownEditor({
   )
 
   const updateSlashPopupPosition = useCallback((el: HTMLTextAreaElement, triggerIndex: number) => {
-    const coords = estimateTextareaCaretPosition(el, triggerIndex)
+    const coords = estimateTextareaCaretPosition(el, triggerIndex, caretMirrorRef)
     const rect = el.getBoundingClientRect()
     const viewportWidth =
       typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024
@@ -580,6 +595,7 @@ export function MarkdownEditor({
   }, [slashListboxId, slashMenuOpen])
 
   const handleTextareaChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+    tabFocusEscapeRef.current = false
     const next = event.target.value
     const caret = event.target.selectionStart ?? next.length
     setValue(next)
@@ -601,9 +617,12 @@ export function MarkdownEditor({
     }
 
     const detected = detectSlashTrigger(next, caret)
+    const needsPositionMeasure =
+      detected !== null &&
+      (!validSlashTrigger || detected.startIndex !== validSlashTrigger.startIndex)
     setSlashTrigger(detected)
     setSlashActiveIndex(0)
-    if (detected) {
+    if (needsPositionMeasure) {
       updateSlashPopupPosition(event.target, detected.startIndex)
     }
   }
@@ -655,6 +674,7 @@ export function MarkdownEditor({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
+        tabFocusEscapeRef.current = false
         setSlashTrigger(null)
         return
       }
@@ -675,38 +695,61 @@ export function MarkdownEditor({
     const mod = event.metaKey || event.ctrlKey
     const lowerKey = event.key.toLowerCase()
 
-    // 2. Save shortcut (Cmd/Ctrl + S)
+    // 2. Save shortcut (Cmd/Ctrl + S) — guarded against readOnly and disabled modes
     if (mod && !event.altKey && lowerKey === 's') {
       event.preventDefault()
-      if (!disabled) {
+      if (!disabled && !readOnly) {
         onSave?.(value)
+      }
+      return
+    }
+
+    // Ctrl+M toggles WCAG 2.1.2 Tab-Focus mode so Tab / Shift+Tab moves focus cleanly out of the editor.
+    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && lowerKey === 'm') {
+      if (!disabled) {
+        event.preventDefault()
+        tabFocusEscapeRef.current = false
+        setTabFocusMode((prev) => !prev)
       }
       return
     }
 
     if (!canFormat) return
 
+    // Escape (when slash menu is closed) arms a one-shot Tab focus exit.
+    if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey) {
+      tabFocusEscapeRef.current = true
+      return
+    }
+
     // 3. Inline formatting shortcuts (Cmd/Ctrl + B / I / K)
     if (mod && !event.altKey && !event.shiftKey) {
       if (lowerKey === 'b') {
         event.preventDefault()
+        tabFocusEscapeRef.current = false
         wrapSelection('**', '**', labels.boldPlaceholder)
         return
       }
       if (lowerKey === 'i') {
         event.preventDefault()
+        tabFocusEscapeRef.current = false
         wrapSelection('*', '*', labels.italicPlaceholder)
         return
       }
       if (lowerKey === 'k') {
         event.preventDefault()
+        tabFocusEscapeRef.current = false
         insertLink()
         return
       }
     }
 
-    // 4. Tab / Shift+Tab indent & outdent
-    if (event.key === 'Tab') {
+    // 4. Tab / Shift+Tab indent & outdent (yields to native focus traversal when Tab-Focus is armed/active)
+    if (event.key === 'Tab' && !mod && !event.altKey) {
+      if (tabFocusMode || tabFocusEscapeRef.current) {
+        tabFocusEscapeRef.current = false
+        return
+      }
       event.preventDefault()
       const el = event.currentTarget
       const start = clamp(el.selectionStart ?? 0, 0, value.length)
@@ -758,6 +801,10 @@ export function MarkdownEditor({
       const next = `${value.slice(0, blockStart)}${replacement}${value.slice(blockEnd)}`
       applyEdit(next, start + INDENT_UNIT.length, end + INDENT_UNIT.length)
       return
+    }
+
+    if (!isModifierKey(event.key)) {
+      tabFocusEscapeRef.current = false
     }
 
     // 5. Smart Enter list & checklist continuation (exits empty list item cleanly)
@@ -982,6 +1029,7 @@ export function MarkdownEditor({
       data-mode={mode}
       data-readonly={readOnly ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
+      data-tab-focus-mode={tabFocusMode ? '' : undefined}
       className={cx(!unstyled && 'kumi-markdown-editor', classNames?.root, className) || undefined}
     >
       {toolbar ? (
@@ -1226,6 +1274,9 @@ export function MarkdownEditor({
               onKeyDown={handleTextareaKeyDown}
               onSelect={handleTextareaSelect}
               onClick={handleTextareaSelect}
+              onMouseDown={() => {
+                tabFocusEscapeRef.current = false
+              }}
               onScroll={handleEditorScroll}
               onCompositionStart={() => {
                 isComposingRef.current = true
@@ -1245,6 +1296,7 @@ export function MarkdownEditor({
                 }
               }}
               onBlur={() => {
+                tabFocusEscapeRef.current = false
                 setSlashTrigger(null)
               }}
               readOnly={readOnly}
@@ -1252,6 +1304,7 @@ export function MarkdownEditor({
               spellCheck={spellCheck}
               placeholder={placeholder ?? labels.placeholder}
               aria-label={labels.editorInputLabel}
+              data-tab-focus-mode={tabFocusMode ? '' : undefined}
               role={slashMenuOpen ? 'combobox' : undefined}
               aria-haspopup={slashMenuOpen ? 'listbox' : undefined}
               aria-expanded={slashMenuOpen ? true : undefined}
@@ -1442,9 +1495,36 @@ function computeListContinuation(
   return null
 }
 
+function isModifierKey(key: string): boolean {
+  return key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta'
+}
+
+function getOrCreateCaretMirror(mirrorRef: RefObject<CaretMirrorNodes | null>): CaretMirrorNodes {
+  if (mirrorRef.current) {
+    return mirrorRef.current
+  }
+  const mirror = document.createElement('div')
+  mirror.setAttribute('aria-hidden', 'true')
+  mirror.style.position = 'absolute'
+  mirror.style.visibility = 'hidden'
+  mirror.style.pointerEvents = 'none'
+  mirror.style.top = '0'
+  mirror.style.left = '-9999px'
+  mirror.style.whiteSpace = 'pre-wrap'
+  mirror.style.wordWrap = 'break-word'
+  mirror.style.boxSizing = 'border-box'
+  const textNode = document.createTextNode('')
+  const marker = document.createElement('span')
+  mirror.append(textNode, marker)
+  const nodes: CaretMirrorNodes = { mirror, textNode, marker }
+  mirrorRef.current = nodes
+  return nodes
+}
+
 function estimateTextareaCaretPosition(
   textarea: HTMLTextAreaElement,
-  index: number
+  index: number,
+  mirrorRef: RefObject<CaretMirrorNodes | null>
 ): { readonly top: number; readonly left: number; readonly lineTop: number } {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return { top: 44, left: 24, lineTop: 20 }
@@ -1473,16 +1553,8 @@ function estimateTextareaCaretPosition(
     }
   }
 
-  const mirror = document.createElement('div')
-  mirror.style.position = 'absolute'
-  mirror.style.visibility = 'hidden'
-  mirror.style.pointerEvents = 'none'
-  mirror.style.top = '0'
-  mirror.style.left = '-9999px'
+  const { mirror, textNode, marker } = getOrCreateCaretMirror(mirrorRef)
   mirror.style.direction = effectiveDirection
-  mirror.style.whiteSpace = 'pre-wrap'
-  mirror.style.wordWrap = 'break-word'
-  mirror.style.boxSizing = 'border-box'
   mirror.style.width = `${textarea.clientWidth}px`
   mirror.style.font = computed.font
   mirror.style.fontFamily = computed.fontFamily
@@ -1496,19 +1568,20 @@ function estimateTextareaCaretPosition(
   mirror.style.tabSize = computed.tabSize
 
   const beforeText = textarea.value.slice(0, index)
-  mirror.textContent = beforeText
-  const marker = document.createElement('span')
+  textNode.data = beforeText
   marker.textContent = '/'
-  mirror.appendChild(marker)
 
   let markerTop = 0
   let markerLeft = 0
-  document.body.appendChild(mirror)
+  if (!mirror.isConnected) {
+    document.body.appendChild(mirror)
+  }
   try {
     markerTop = marker.offsetTop
     markerLeft = marker.offsetLeft
   } finally {
-    document.body.removeChild(mirror)
+    textNode.data = ''
+    marker.textContent = ''
   }
 
   if (markerTop === 0 && markerLeft === 0 && beforeText.length > 0) {

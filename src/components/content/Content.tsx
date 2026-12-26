@@ -42,6 +42,13 @@ export const DEFAULT_CONTENT_LABELS: ContentLabels = {
   resizeHandle: (edge: ContentResizeEdge) => `Resize ${edge} edge`
 }
 
+interface DragBounds {
+  readonly minWidth: number
+  readonly maxWidth: number
+  readonly minHeight: number
+  readonly maxHeight: number
+}
+
 interface ResizeGesture {
   readonly pointerId: number
   readonly edge: ContentResizeEdge
@@ -51,6 +58,7 @@ interface ResizeGesture {
   readonly startHeight: number
   readonly initialWidth: number | undefined
   readonly initialHeight: number | undefined
+  readonly bounds: DragBounds
 }
 
 interface ActiveContextMenuState {
@@ -107,7 +115,7 @@ export function Content({
   onDrop,
   ...rest
 }: ContentProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { density } = useKumi()
   const labels = useMemo<ContentLabels>(
     () =>
       labelOverrides ? { ...DEFAULT_CONTENT_LABELS, ...labelOverrides } : DEFAULT_CONTENT_LABELS,
@@ -416,20 +424,25 @@ export function Content({
     (
       edge: ContentResizeEdge,
       nextWidth: number | undefined,
-      nextHeight: number | undefined
+      nextHeight: number | undefined,
+      bounds?: DragBounds
     ): ContentSize => {
       let resolvedWidth = currentWidth
       let resolvedHeight = currentHeight
 
       if (nextWidth !== undefined) {
-        resolvedWidth = clampWidth(nextWidth)
+        resolvedWidth = bounds
+          ? Math.round(clamp(nextWidth, bounds.minWidth, bounds.maxWidth))
+          : clampWidth(nextWidth)
         if (controlledWidth === undefined) {
           setUncontrolledWidth(resolvedWidth)
         }
         onWidthChange?.(resolvedWidth)
       }
       if (nextHeight !== undefined) {
-        resolvedHeight = clampHeight(nextHeight)
+        resolvedHeight = bounds
+          ? Math.round(clamp(nextHeight, bounds.minHeight, bounds.maxHeight))
+          : clampHeight(nextHeight)
         if (controlledHeight === undefined) {
           setUncontrolledHeight(resolvedHeight)
         }
@@ -468,6 +481,7 @@ export function Content({
       const rect = rootEl?.getBoundingClientRect()
       const startWidth = currentWidth ?? Math.round(rect?.width ?? minWidth)
       const startHeight = currentHeight ?? Math.round(rect?.height ?? minHeight)
+      const bounds = resolveDragBounds(rootEl, minWidth, maxResizeWidth, minHeight, maxResizeHeight)
 
       gestureRef.current = {
         pointerId: event.pointerId,
@@ -477,7 +491,8 @@ export function Content({
         startWidth,
         startHeight,
         initialWidth: currentWidth,
-        initialHeight: currentHeight
+        initialHeight: currentHeight,
+        bounds
       }
       activeHandleElRef.current = event.currentTarget
       latestSizeRef.current = {
@@ -494,7 +509,7 @@ export function Content({
         }
       }
     },
-    [currentHeight, currentWidth, minHeight, minWidth]
+    [currentHeight, currentWidth, maxResizeHeight, maxResizeWidth, minHeight, minWidth]
   )
 
   const handleResizePointerMove = useCallback(
@@ -509,19 +524,19 @@ export function Content({
 
       const dx = event.clientX - gesture.startX
       const dy = event.clientY - gesture.startY
-      const dirSign = isElementRtl(rootElRef.current, dir) ? -1 : 1
 
+      // Resize handles are positioned physically (left/right/top/bottom) in both LTR and RTL.
       if (gesture.edge === 'right') {
-        applyResizedDimension(gesture.edge, gesture.startWidth + dx * dirSign, undefined)
+        applyResizedDimension(gesture.edge, gesture.startWidth + dx, undefined, gesture.bounds)
       } else if (gesture.edge === 'left') {
-        applyResizedDimension(gesture.edge, gesture.startWidth - dx * dirSign, undefined)
+        applyResizedDimension(gesture.edge, gesture.startWidth - dx, undefined, gesture.bounds)
       } else if (gesture.edge === 'bottom') {
-        applyResizedDimension(gesture.edge, undefined, gesture.startHeight + dy)
+        applyResizedDimension(gesture.edge, undefined, gesture.startHeight + dy, gesture.bounds)
       } else {
-        applyResizedDimension(gesture.edge, undefined, gesture.startHeight - dy)
+        applyResizedDimension(gesture.edge, undefined, gesture.startHeight - dy, gesture.bounds)
       }
     },
-    [applyResizedDimension, dir, finishActiveResize]
+    [applyResizedDimension, finishActiveResize]
   )
 
   const finishResizeGesture = useCallback(
@@ -559,7 +574,6 @@ export function Content({
       const baseWidth = currentWidth ?? Math.round(rect?.width ?? minWidth)
       const baseHeight = currentHeight ?? Math.round(rect?.height ?? minHeight)
       const isHorizontal = edge === 'left' || edge === 'right'
-      const dirSign = isElementRtl(event.currentTarget, dir) ? -1 : 1
 
       if (event.key === 'Home') {
         event.preventDefault()
@@ -578,7 +592,7 @@ export function Content({
         }
       } else if (isHorizontal && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
         event.preventDefault()
-        const rawDelta = (event.key === 'ArrowRight' ? step : -step) * dirSign
+        const rawDelta = event.key === 'ArrowRight' ? step : -step
         const delta = edge === 'right' ? rawDelta : -rawDelta
         const nextSize = applyResizedDimension(edge, baseWidth + delta, undefined)
         onResizeEnd?.(nextSize, edge)
@@ -594,7 +608,6 @@ export function Content({
       applyResizedDimension,
       currentHeight,
       currentWidth,
-      dir,
       maxResizeHeight,
       maxResizeWidth,
       minHeight,
@@ -982,13 +995,38 @@ function isPopupVisible(el: Element, hasLayout: boolean): boolean {
   return true
 }
 
-function isElementRtl(el: HTMLElement | null, fallbackDir: 'ltr' | 'rtl'): boolean {
-  if (el && typeof getComputedStyle === 'function') {
-    const computed = getComputedStyle(el).direction
-    if (computed === 'rtl') return true
-    if (computed === 'ltr') return false
-  }
-  return fallbackDir === 'rtl'
+function parseComputedPx(value: string | undefined): number | undefined {
+  if (!value || !value.endsWith('px')) return undefined
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+function resolveDragBounds(
+  el: HTMLElement | null,
+  propMinWidth: number,
+  propMaxWidth: number | undefined,
+  propMinHeight: number,
+  propMaxHeight: number | undefined
+): DragBounds {
+  const computed = el && typeof getComputedStyle === 'function' ? getComputedStyle(el) : null
+  const cssMinWidth = parseComputedPx(computed?.minWidth)
+  const cssMaxWidth = parseComputedPx(computed?.maxWidth)
+  const cssMinHeight = parseComputedPx(computed?.minHeight)
+  const cssMaxHeight = parseComputedPx(computed?.maxHeight)
+
+  const minW = Math.max(propMinWidth, cssMinWidth ?? 0)
+  const propUpperW =
+    propMaxWidth !== undefined ? Math.max(minW, propMaxWidth) : Number.POSITIVE_INFINITY
+  const maxW =
+    cssMaxWidth !== undefined ? Math.max(minW, Math.min(propUpperW, cssMaxWidth)) : propUpperW
+
+  const minH = Math.max(propMinHeight, cssMinHeight ?? 0)
+  const propUpperH =
+    propMaxHeight !== undefined ? Math.max(minH, propMaxHeight) : Number.POSITIVE_INFINITY
+  const maxH =
+    cssMaxHeight !== undefined ? Math.max(minH, Math.min(propUpperH, cssMaxHeight)) : propUpperH
+
+  return { minWidth: minW, maxWidth: maxW, minHeight: minH, maxHeight: maxH }
 }
 
 function isFileDragEvent(event: DragEvent<HTMLDivElement>): boolean {

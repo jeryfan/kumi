@@ -156,6 +156,21 @@ export function WorkbenchRail({
   const hasFooterItems = Boolean(footerItems && footerItems.length > 0)
   const hasFooter = hasFooterItems || hasRenderableNode(footer)
 
+  // Guarantee at most one aria-current="page" across both primary and footer sections.
+  const winningFooterCurrentId = useMemo<string | null>(() => {
+    if (!footerItems || footerItems.length === 0) return null
+    let fallbackActiveId: string | null = null
+    for (const item of footerItems) {
+      const isFooterActive =
+        item.active ??
+        (activeFooterId !== undefined && activeFooterId !== null && item.id === activeFooterId)
+      if (!isFooterActive) continue
+      if (!item.disabled) return item.id
+      if (fallbackActiveId === null) fallbackActiveId = item.id
+    }
+    return fallbackActiveId
+  }, [activeFooterId, footerItems])
+
   return (
     <nav
       {...rest}
@@ -181,6 +196,7 @@ export function WorkbenchRail({
       >
         {items.map((item, index) => {
           const isActive = item.id === currentActiveId
+          const isCurrentPage = winningFooterCurrentId === null && isActive
           const isFocusable = item.id === focusableId
           const hasTooltip = showTooltips && !item.disabled
           const button = (
@@ -191,7 +207,7 @@ export function WorkbenchRail({
               disabled={item.disabled}
               tabIndex={item.disabled ? -1 : isFocusable ? 0 : -1}
               aria-label={item.label}
-              aria-current={isActive ? 'page' : undefined}
+              aria-current={isCurrentPage ? 'page' : undefined}
               title={hasTooltip ? undefined : (item.title ?? item.label)}
               data-slot="rail-item"
               data-item-id={item.id}
@@ -260,6 +276,7 @@ export function WorkbenchRail({
               (activeFooterId !== undefined &&
                 activeFooterId !== null &&
                 item.id === activeFooterId)
+            const isCurrentPage = item.id === winningFooterCurrentId
             const hasTooltip = showTooltips && !item.disabled
             const button = (
               <button
@@ -267,7 +284,7 @@ export function WorkbenchRail({
                 type="button"
                 disabled={item.disabled}
                 aria-label={item.label}
-                aria-current={isActive ? 'page' : undefined}
+                aria-current={isCurrentPage ? 'page' : undefined}
                 title={hasTooltip ? undefined : (item.title ?? item.label)}
                 data-slot="rail-item"
                 data-item-id={item.id}

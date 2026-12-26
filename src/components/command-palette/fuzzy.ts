@@ -43,19 +43,19 @@ export function scoreFuzzyMatch(text: string, rawQuery: string): FuzzyMatchResul
   if (text.length === 0) return null
 
   const normalized = buildNormalizedMap(text)
-  const queryNorm = query.replace(/\s+/g, '').toLowerCase()
-  const queryRawLower = query.toLowerCase()
-  if (queryNorm.length === 0) return { score: 0, ranges: [] }
+  const queryNormChars = Array.from(query.replace(/\s+/g, '').toLowerCase())
+  const queryRawLowerChars = Array.from(query.toLowerCase())
+  if (queryNormChars.length === 0) return { score: 0, ranges: [] }
 
-  // 1. Scan all exact contiguous occurrences (including whitespace) and pick the highest-scoring boundary hit.
+  // 1. Scan all exact contiguous code-point occurrences (including whitespace) and pick the highest-scoring boundary hit.
   let bestExact: FuzzyMatchResult | null = null
   let searchPos = 0
-  while (searchPos <= normalized.lower.length - queryRawLower.length) {
-    const idx = normalized.lower.indexOf(queryRawLower, searchPos)
+  while (searchPos <= normalized.lowerChars.length - queryRawLowerChars.length) {
+    const idx = indexOfCharSequence(normalized.lowerChars, queryRawLowerChars, searchPos)
     if (idx < 0) break
     const origStart = normalized.toOrigStart[idx] ?? 0
-    const origEnd = normalized.toOrigEnd[idx + queryRawLower.length - 1] ?? text.length
-    let score = 70 + queryRawLower.length * 15
+    const origEnd = normalized.toOrigEnd[idx + queryRawLowerChars.length - 1] ?? text.length
+    let score = 70 + queryRawLowerChars.length * 15
     if (origStart === 0) score += 42
     else if (isWordBoundary(text, origStart)) score += 26
     score -= Math.min(20, origStart * 0.5)
@@ -67,40 +67,53 @@ export function scoreFuzzyMatch(text: string, rawQuery: string): FuzzyMatchResul
   if (bestExact) return bestExact
 
   // 2. Quick subsequence existence check before DP.
-  if (!isSubsequence(normalized.lower, queryNorm)) return null
+  if (!isSubsequence(normalized.lowerChars, queryNormChars)) return null
 
   // 3. Exact DP subsequence matcher (zero false negatives; guarantees optimal contiguous & boundary alignment).
-  if (normalized.lower.length <= MAX_DP_TEXT_LEN && queryNorm.length <= MAX_DP_QUERY_LEN) {
-    return runDpSubsequenceMatch(text, normalized, queryNorm)
+  if (
+    normalized.lowerChars.length <= MAX_DP_TEXT_LEN &&
+    queryNormChars.length <= MAX_DP_QUERY_LEN
+  ) {
+    return runDpSubsequenceMatch(text, normalized, queryNormChars)
   }
 
   // Fallback linear scan for unusually long strings beyond DP bounds.
-  return runLinearSubsequenceMatch(text, normalized, queryNorm)
+  return runLinearSubsequenceMatch(text, normalized, queryNormChars)
 }
 
 export function splitTextByRanges(
   text: string,
   ranges: readonly MatchRange[]
 ): readonly HighlightChunk[] {
-  if (ranges.length === 0) return [{ text, matched: false }]
+  if (ranges.length === 0 || text.length === 0) return [{ text, matched: false }]
   const merged = mergeRanges(ranges)
+  const codePoints = Array.from(text)
   const chunks: HighlightChunk[] = []
-  let cursor = 0
-  for (const [start, end] of merged) {
-    const clampedStart = Math.max(cursor, Math.min(text.length, start))
-    const clampedEnd = Math.max(clampedStart, Math.min(text.length, end))
-    if (clampedStart > cursor) {
-      chunks.push({ text: text.slice(cursor, clampedStart), matched: false })
+  let offset = 0
+  let rangeIdx = 0
+
+  for (const cp of codePoints) {
+    const cpStart = offset
+    const cpEnd = offset + cp.length
+    offset = cpEnd
+
+    while (rangeIdx < merged.length) {
+      const current = merged[rangeIdx]
+      if (!current || current[1] > cpStart) break
+      rangeIdx += 1
     }
-    if (clampedEnd > clampedStart) {
-      chunks.push({ text: text.slice(clampedStart, clampedEnd), matched: true })
+
+    const active = merged[rangeIdx]
+    const isMatched = Boolean(active && active[0] < cpEnd && active[1] > cpStart)
+    const prev = chunks[chunks.length - 1]
+    if (prev && prev.matched === isMatched) {
+      chunks[chunks.length - 1] = { text: prev.text + cp, matched: isMatched }
+    } else {
+      chunks.push({ text: cp, matched: isMatched })
     }
-    cursor = clampedEnd
   }
-  if (cursor < text.length) {
-    chunks.push({ text: text.slice(cursor), matched: false })
-  }
-  return chunks
+
+  return chunks.length > 0 ? chunks : [{ text, matched: false }]
 }
 
 export function rankCommandItems(
@@ -188,25 +201,46 @@ export function rankCommandItems(
 }
 
 interface NormalizedTextMap {
-  readonly lower: string
+  readonly lowerChars: readonly string[]
   readonly toOrigStart: readonly number[]
   readonly toOrigEnd: readonly number[]
 }
 
 function buildNormalizedMap(text: string): NormalizedTextMap {
-  let lower = ''
+  const lowerChars: string[] = []
   const toOrigStart: number[] = []
   const toOrigEnd: number[] = []
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i] ?? ''
-    const folded = ch.toLowerCase()
-    for (let j = 0; j < folded.length; j += 1) {
-      lower += folded[j] ?? ''
-      toOrigStart.push(i)
-      toOrigEnd.push(i + 1)
+  let offset = 0
+  for (const cp of Array.from(text)) {
+    const nextOffset = offset + cp.length
+    const folded = cp.toLowerCase()
+    for (const foldedCp of Array.from(folded)) {
+      lowerChars.push(foldedCp)
+      toOrigStart.push(offset)
+      toOrigEnd.push(nextOffset)
     }
+    offset = nextOffset
   }
-  return { lower, toOrigStart, toOrigEnd }
+  return { lowerChars, toOrigStart, toOrigEnd }
+}
+
+function indexOfCharSequence(
+  haystack: readonly string[],
+  needle: readonly string[],
+  fromIndex: number
+): number {
+  const maxStart = haystack.length - needle.length
+  for (let start = Math.max(0, fromIndex); start <= maxStart; start += 1) {
+    let matched = true
+    for (let offset = 0; offset < needle.length; offset += 1) {
+      if (haystack[start + offset] !== needle[offset]) {
+        matched = false
+        break
+      }
+    }
+    if (matched) return start
+  }
+  return -1
 }
 
 function isWordBoundary(text: string, index: number): boolean {
@@ -219,10 +253,17 @@ function isWordBoundary(text: string, index: number): boolean {
   return false
 }
 
-function isSubsequence(haystack: string, needle: string): boolean {
+function isSubsequence(haystack: readonly string[], needle: readonly string[]): boolean {
   let hi = 0
   for (let ni = 0; ni < needle.length; ni += 1) {
-    const found = haystack.indexOf(needle[ni] ?? '', hi)
+    const target = needle[ni]
+    let found = -1
+    for (let idx = hi; idx < haystack.length; idx += 1) {
+      if (haystack[idx] === target) {
+        found = idx
+        break
+      }
+    }
     if (found < 0) return false
     hi = found + 1
   }
@@ -232,13 +273,13 @@ function isSubsequence(haystack: string, needle: string): boolean {
 function runDpSubsequenceMatch(
   origText: string,
   normalized: NormalizedTextMap,
-  query: string
+  queryChars: readonly string[]
 ): FuzzyMatchResult | null {
-  const n = normalized.lower.length
-  const m = query.length
+  const n = normalized.lowerChars.length
+  const m = queryChars.length
   const NEG_INF = -1e9
 
-  // matchScore[qi * n + ti] = best score matching query[0..qi] ending at normalized.lower[ti]
+  // matchScore[qi * n + ti] = best score matching queryChars[0..qi] ending at normalized.lowerChars[ti]
   // bestPrefix[qi * n + ti] = max_{k <= ti} matchScore[qi * n + k]
   const matchScore = new Float64Array(m * n)
   const bestPrefix = new Float64Array(m * n)
@@ -250,14 +291,14 @@ function runDpSubsequenceMatch(
   prevChoice.fill(-1)
 
   for (let qi = 0; qi < m; qi += 1) {
-    const qCh = query[qi]
+    const qCh = queryChars[qi]
     const rowOff = qi * n
     const prevRowOff = (qi - 1) * n
     let runningBest = NEG_INF
     let runningIdx = -1
 
     for (let ti = 0; ti < n; ti += 1) {
-      if (normalized.lower[ti] === qCh) {
+      if (normalized.lowerChars[ti] === qCh) {
         const origIdx = normalized.toOrigStart[ti] ?? ti
         const charBonus = 8 + (origIdx === 0 ? 28 : isWordBoundary(origText, origIdx) ? 18 : 0)
 
@@ -319,13 +360,20 @@ function runDpSubsequenceMatch(
 function runLinearSubsequenceMatch(
   origText: string,
   normalized: NormalizedTextMap,
-  query: string
+  queryChars: readonly string[]
 ): FuzzyMatchResult | null {
   const rawRanges: MatchRange[] = []
   let from = 0
   let score = 0
-  for (let qi = 0; qi < query.length; qi += 1) {
-    const hit = normalized.lower.indexOf(query[qi] ?? '', from)
+  for (let qi = 0; qi < queryChars.length; qi += 1) {
+    const target = queryChars[qi]
+    let hit = -1
+    for (let idx = from; idx < normalized.lowerChars.length; idx += 1) {
+      if (normalized.lowerChars[idx] === target) {
+        hit = idx
+        break
+      }
+    }
     if (hit < 0) return null
     const start = normalized.toOrigStart[hit] ?? hit
     const end = normalized.toOrigEnd[hit] ?? start + 1

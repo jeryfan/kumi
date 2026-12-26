@@ -1223,4 +1223,89 @@ describe('<Workflow />', () => {
         ?.hasAttribute('data-open')
     ).toBe(true)
   })
+
+  it('exposes interactive edges and node ports/resizers to keyboard navigation with Enter/Space and Delete/Backspace', () => {
+    const onEdgesChange = vi.fn()
+    const onNodesChange = vi.fn()
+    const resizableNodes: readonly WorkflowNode[] = [
+      ...DEMO_NODES,
+      {
+        id: 'n3',
+        type: 'note',
+        variant: 'note',
+        title: 'Design Note',
+        position: { x: 80, y: 320 },
+        width: 240,
+        height: 150,
+        resizable: true,
+        inputs: [],
+        outputs: [],
+        data: { text: 'Notes' }
+      }
+    ]
+    const registry = createWorkflowRegistry().register({
+      type: 'action',
+      label: 'HTTP Action',
+      inputs: [{ id: 'in', label: 'In' }],
+      outputs: [{ id: 'out', label: 'Out' }]
+    })
+
+    const { container } = render(
+      <Workflow
+        defaultNodes={resizableNodes}
+        defaultEdges={DEMO_EDGES}
+        registry={registry}
+        fitViewOnMount={false}
+        onEdgesChange={onEdgesChange}
+        onNodesChange={onNodesChange}
+      />
+    )
+
+    // Interactive edges SVG is NOT aria-hidden; hit target is a focusable button with ARIA label.
+    const edgesSvg = container.querySelector('[data-slot="edges-layer"]')
+    expect(edgesSvg?.hasAttribute('aria-hidden')).toBe(false)
+
+    const edgeHit = container.querySelector('[data-edge-id="e1"] .kumi-canvas-edge-hit')
+    expect(edgeHit).not.toBeNull()
+    if (!edgeHit) return
+    expect(edgeHit.getAttribute('role')).toBe('button')
+    expect(edgeHit.getAttribute('tabindex')).toBe('0')
+    expect(edgeHit.getAttribute('aria-label')).toContain('User Trigger')
+    expect(edgeHit.getAttribute('aria-label')).toContain('Intent Router')
+    expect(edgeHit.getAttribute('aria-label')).toContain('Query')
+
+    // Enter selects edge; Delete removes it.
+    fireEvent.keyDown(edgeHit, { key: 'Enter' })
+    expect(container.querySelector('[data-edge-id="e1"]')?.hasAttribute('data-selected')).toBe(true)
+    fireEvent.keyDown(edgeHit, { key: 'Delete' })
+    expect(container.querySelector('[data-edge-id="e1"]')).toBeNull()
+    expect(onEdgesChange).toHaveBeenLastCalledWith([])
+
+    // Port handles expose role=button, tabIndex=0, aria-label, and Enter/Space keyboard trigger.
+    const outPort = container.querySelector<HTMLButtonElement>(
+      '[data-node-id="n1"] [data-slot="port"][data-port-id="out"]'
+    )
+    expect(outPort).not.toBeNull()
+    if (!outPort) return
+    expect(outPort.getAttribute('role')).toBe('button')
+    expect(outPort.getAttribute('tabindex')).toBe('0')
+    expect(outPort.getAttribute('aria-label')).toBe('User Trigger output Payload')
+
+    fireEvent.keyDown(outPort, { key: 'Enter' })
+    expect(outPort.getAttribute('aria-expanded')).toBe('true')
+
+    // Resizable node handle is keyboard focusable and resizes via Arrow keys.
+    const resizer = container.querySelector<HTMLElement>(
+      '[data-node-id="n3"] .kumi-canvas-node-resizer'
+    )
+    expect(resizer).not.toBeNull()
+    if (!resizer) return
+    expect(resizer.getAttribute('role')).toBe('button')
+    expect(resizer.getAttribute('tabindex')).toBe('0')
+    expect(resizer.getAttribute('aria-label')).toBe('Resize Design Note')
+
+    fireEvent.keyDown(resizer, { key: 'ArrowRight' })
+    const updatedNodes = onNodesChange.mock.calls.at(-1)?.[0] as readonly WorkflowNode[] // Why: vitest mock call args are typed as unknown[].
+    expect(updatedNodes.find((n) => n.id === 'n3')?.width).toBe(256)
+  })
 })

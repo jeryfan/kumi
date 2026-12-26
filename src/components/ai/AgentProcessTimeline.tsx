@@ -33,6 +33,8 @@ import {
 } from './types.js'
 import { formatDurationMs, formatMessageDurationMs } from './urlSafety.js'
 
+const LIVE_TIMER_INTERVAL_MS = 250
+
 interface AggregateStats {
   readonly runningCount: number
   readonly errorCount: number
@@ -69,6 +71,20 @@ export function AgentProcessTimeline({
   const hasError = stats.errorCount > 0
   const hasRunning = turnActive && stats.runningCount > 0
   const allSettledCleanly = steps.length > 0 && !hasRunning && !hasError
+  const needsLiveClock = useMemo(() => hasRunningTimedStep(steps, turnActive), [steps, turnActive])
+  const [clockNow, setClockNow] = useState<number>(() => Date.now())
+
+  // Single consolidated 250ms timer for all running steps in this timeline (zero intervals when idle).
+  useEffect(() => {
+    if (!needsLiveClock) return
+    setClockNow(Date.now())
+    const timer = window.setInterval(() => {
+      setClockNow(Date.now())
+    }, LIVE_TIMER_INTERVAL_MS)
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [needsLiveClock])
 
   const [userOpenChoice, setUserOpenChoice] = useState<boolean | null>(
     defaultOpen !== undefined ? defaultOpen : null
@@ -232,6 +248,7 @@ export function AgentProcessTimeline({
               key={step.id}
               step={step}
               turnActive={turnActive}
+              nowMs={needsLiveClock ? clockNow : undefined}
               depth={0}
               labels={labels}
               unstyled={unstyled}
@@ -250,6 +267,7 @@ export function AgentProcessTimeline({
 interface ProcessStepNodeProps {
   readonly step: AgentProcessStep
   readonly turnActive: boolean
+  readonly nowMs?: number
   readonly depth: number
   readonly labels: AiLabels
   readonly unstyled: boolean
@@ -266,6 +284,7 @@ interface ProcessStepNodeProps {
 function ProcessStepNode({
   step,
   turnActive,
+  nowMs,
   depth,
   labels,
   unstyled,
@@ -316,13 +335,10 @@ function ProcessStepNode({
   )
 
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
-  const [liveElapsedMs, setLiveElapsedMs] = useState<number>(() =>
-    step.durationMs !== undefined
-      ? step.durationMs
-      : isRunning && step.startedAt !== undefined
-        ? Math.max(0, Date.now() - step.startedAt)
-        : 0
+  const [fallbackOriginMs, setFallbackOriginMs] = useState<number | null>(() =>
+    isRunning && step.durationMs === undefined && step.startedAt === undefined ? Date.now() : null
   )
+  const [settledElapsedMs, setSettledElapsedMs] = useState<number>(0)
   const [copiedSection, setCopiedSection] = useState<'input' | 'output' | null>(null)
 
   const copyTimerRef = useRef<number | null>(null)
@@ -342,22 +358,20 @@ function ProcessStepNode({
     }
   }, [])
 
-  // Live timer while thinking or tool step is actively running without explicit durationMs.
+  // Capture local start time if startedAt wasn't provided, and snapshot final elapsed time upon exit.
   useEffect(() => {
     if (!isRunning || step.durationMs !== undefined) return
-    const origin = step.startedAt ?? Date.now()
-    setLiveElapsedMs(Math.max(0, Date.now() - origin))
-    const timer = window.setInterval(() => {
-      setLiveElapsedMs(Math.max(0, Date.now() - origin))
-    }, 100)
+    const origin = step.startedAt ?? fallbackOriginMs ?? Date.now()
+    if (step.startedAt === undefined && fallbackOriginMs === null) {
+      setFallbackOriginMs(origin)
+    }
     return () => {
-      window.clearInterval(timer)
       const elapsed = Math.max(0, Date.now() - origin)
       if (elapsed > 0) {
-        setLiveElapsedMs(elapsed)
+        setSettledElapsedMs(elapsed)
       }
     }
-  }, [isRunning, step.durationMs, step.startedAt])
+  }, [isRunning, step.durationMs, step.startedAt, fallbackOriginMs])
 
   // Auto-open on error; reset thinking expansion when settling cleanly.
   useEffect(() => {
@@ -383,6 +397,11 @@ function ProcessStepNode({
   const isStepOpen = userOpen !== null ? userOpen : defaultStepOpen
 
   const showThinkingPreview = isThinking && isRunning && hasThinkingContent && !isStepOpen
+  const originMs = step.startedAt ?? fallbackOriginMs
+  const liveElapsedMs =
+    isRunning && step.durationMs === undefined && originMs !== null
+      ? Math.max(0, (nowMs ?? originMs) - originMs)
+      : settledElapsedMs
   const displayMs = step.durationMs ?? (liveElapsedMs > 0 ? liveElapsedMs : undefined)
 
   const toggleStep = (): void => {
@@ -677,6 +696,7 @@ function ProcessStepNode({
                   key={child.id}
                   step={child}
                   turnActive={turnActive}
+                  nowMs={nowMs}
                   depth={depth + 1}
                   labels={labels}
                   unstyled={unstyled}
@@ -692,6 +712,19 @@ function ProcessStepNode({
       ) : null}
     </div>
   )
+}
+
+function hasRunningTimedStep(steps: readonly AgentProcessStep[], turnActive: boolean): boolean {
+  if (!turnActive) return false
+  for (const step of steps) {
+    if (step.status === 'running' && step.durationMs === undefined) {
+      return true
+    }
+    if (step.subagent?.steps && hasRunningTimedStep(step.subagent.steps, turnActive)) {
+      return true
+    }
+  }
+  return false
 }
 
 function resolveEffectiveStatus(status: AgentStepStatus, turnActive: boolean): AgentStepStatus {

@@ -300,6 +300,7 @@ export interface AiLabels {
   readonly codeDefaultLanguage: string
   readonly tokenCount: (count: number) => string
   readonly escapeKey: string
+  readonly submitShortcutKey?: string
   readonly edit: string
   readonly saveAndResend: string
   readonly cancel: string
@@ -377,6 +378,7 @@ export const DEFAULT_AI_LABELS: AiLabels = {
   codeDefaultLanguage: 'code',
   tokenCount: (count) => `${count.toLocaleString('en-US')} tok`,
   escapeKey: 'Esc',
+  submitShortcutKey: 'Ctrl/⌘↵',
   edit: 'Edit',
   saveAndResend: 'Save & Resend',
   cancel: 'Cancel',

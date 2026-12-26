@@ -1,5 +1,5 @@
 // Unit and interaction tests for @jeryfan/kumi/log-viewer (LogViewer & pure logUtils).
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -345,5 +345,144 @@ describe('LogViewer', () => {
     )
     expect(region.getAttribute('data-kumi-density')).toBe('comfortable')
     expect(region.classList.contains('kumi-log')).toBe(true)
+  })
+
+  it('counts only filter-matching appended entries in unreadCount when follow is paused', () => {
+    const { rerender } = render(
+      <LogViewer entries={SAMPLE_LOGS} defaultLevels={['error']} defaultFollow={false} />
+    )
+    expect(screen.queryByText(/\+\d+ new/)).toBeNull()
+
+    // Appending non-matching info/warn entries must NOT increment unreadCount.
+    const withNonMatching: readonly LogEntry[] = [
+      ...SAMPLE_LOGS,
+      { id: 'l6', timestamp: BASE_MS + 3000, level: 'info', message: 'Noise info' },
+      { id: 'l7', timestamp: BASE_MS + 3100, level: 'warn', message: 'Noise warn' }
+    ]
+    rerender(
+      <LogViewer entries={withNonMatching} defaultLevels={['error']} defaultFollow={false} />
+    )
+    expect(screen.queryByText(/\+\d+ new/)).toBeNull()
+
+    // Appending 1 info + 1 error entry increments unreadCount by only 1 (the matching error).
+    const withOneError: readonly LogEntry[] = [
+      ...withNonMatching,
+      { id: 'l8', timestamp: BASE_MS + 3200, level: 'info', message: 'More noise' },
+      { id: 'l9', timestamp: BASE_MS + 3300, level: 'error', message: 'Disk full' }
+    ]
+    rerender(<LogViewer entries={withOneError} defaultLevels={['error']} defaultFollow={false} />)
+    expect(screen.getByText('+1 new')).toBeTruthy()
+  })
+
+  it('does not flip follow back on from incidental bottom scrolls after explicit pause, until scrolling up and back to bottom or clicking Jump to latest', () => {
+    const onFollowChange = vi.fn()
+    const { container } = render(
+      <LogViewer entries={SAMPLE_LOGS} defaultFollow={true} onFollowChange={onFollowChange} />
+    )
+    const viewport = container.querySelector('.kumi-log-viewport') as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement for scroll geometry simulation.
+    expect(viewport).not.toBeNull()
+    if (!viewport) return
+
+    Object.defineProperty(viewport, 'clientHeight', { value: 200, configurable: true })
+    Object.defineProperty(viewport, 'scrollHeight', { value: 1000, configurable: true })
+    viewport.scrollTop = 800
+
+    // Explicitly pause follow via toolbar button while at bottom.
+    const followBtn = screen.getByRole('button', { name: 'Auto-follow latest output' })
+    fireEvent.click(followBtn)
+    expect(followBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(onFollowChange).toHaveBeenLastCalledWith(false)
+    onFollowChange.mockClear()
+
+    // Clear programmatic scroll guard and emit incidental scroll events within bottom threshold.
+    fireEvent.wheel(viewport)
+    viewport.scrollTop = 795
+    fireEvent.scroll(viewport)
+    viewport.scrollTop = 800
+    fireEvent.scroll(viewport)
+    expect(followBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(onFollowChange).not.toHaveBeenCalled()
+
+    // Controlled follow={false} also stays paused on incidental bottom scrolls.
+    // Actively scrolling up away from bottom and then back down to bottom re-engages follow.
+    viewport.scrollTop = 200
+    fireEvent.scroll(viewport)
+    expect(followBtn.getAttribute('aria-pressed')).toBe('false')
+
+    viewport.scrollTop = 800
+    fireEvent.scroll(viewport)
+    expect(followBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(onFollowChange).toHaveBeenCalledWith(true)
+  })
+
+  it('resets and recomputes virtualized maxRowWidth when entries shrink or dataset identity changes', () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver
+    let rowObserverCb: ResizeObserverCallback | null = null
+    const observedRows = new Set<Element>()
+    class MockResizeObserver {
+      private readonly cb: ResizeObserverCallback
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element): void {
+        if (target.classList.contains('kumi-log-row')) {
+          rowObserverCb = this.cb
+          observedRows.add(target)
+        }
+      }
+      unobserve(target: Element): void {
+        observedRows.delete(target)
+      }
+      disconnect(): void {
+        observedRows.clear()
+      }
+    }
+    // Why: Injecting deterministic ResizeObserver test double to control row scrollWidth measurements.
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
+
+    try {
+      const makeLogs = (prefix: string, count: number): LogEntry[] =>
+        Array.from({ length: count }, (_, i) => ({
+          id: `${prefix}-${i}`,
+          timestamp: BASE_MS + i * 10,
+          level: 'info' as const,
+          message: `Message ${prefix} ${i}`
+        }))
+
+      const wideDataset = makeLogs('wide', 60)
+      const { container, rerender } = render(
+        <LogViewer entries={wideDataset} defaultFollow={false} virtualizeThreshold={20} />
+      )
+
+      const firstRow = container.querySelector('.kumi-log-row') as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement to mock scrollWidth.
+      expect(firstRow).not.toBeNull()
+      if (!firstRow) return
+
+      Object.defineProperty(firstRow, 'scrollWidth', { value: 1400, configurable: true })
+      const triggerObserver = () => {
+        if (!rowObserverCb) return
+        const entry = {
+          target: firstRow,
+          contentRect: { height: 28, width: 1400 } as DOMRectReadOnly, // Why: minimal ResizeObserverEntry rect for test.
+          borderBoxSize: [{ blockSize: 28, inlineSize: 1400 }] as unknown as ResizeObserverSize[] // Why: minimal ResizeObserverSize for test.
+        } as unknown as ResizeObserverEntry // Why: minimal ResizeObserverEntry for test.
+        rowObserverCb([entry], {} as ResizeObserver) // Why: minimal ResizeObserver handle for test.
+      }
+      fireEvent.scroll(container.querySelector('.kumi-log-viewport') as HTMLElement) // Why: ensure viewport mounted.
+      act(() => {
+        triggerObserver()
+      })
+
+      const canvas = container.querySelector('.kumi-log-canvas') as HTMLDivElement | null // Why: inspect virtual canvas width style.
+      expect(canvas?.style.width).toBe('1400px')
+
+      // Replace with a brand-new dataset of shorter rows (same length, different identity) -> maxRowWidth must reset!
+      const narrowDataset = makeLogs('narrow', 60)
+      rerender(<LogViewer entries={narrowDataset} defaultFollow={false} virtualizeThreshold={20} />)
+      const updatedCanvas = container.querySelector('.kumi-log-canvas') as HTMLDivElement | null // Why: inspect virtual canvas width after reset.
+      expect(updatedCanvas?.style.width).toBe('')
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver
+    }
   })
 })

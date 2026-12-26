@@ -1,5 +1,6 @@
 // Public TypeScript contracts for PanelGroup (N-ary tree nodes, constraints, controller, registry, menus, and dual-mode props).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type PanelGroupSlot =
   | 'root'
@@ -277,6 +278,7 @@ export interface PanelGroupSharedProps extends Omit<
   'children' | 'contextMenu' | 'draggable'
 > {
   readonly variant?: PanelVariant
+  readonly density?: KumiDensity
   readonly labels?: Partial<PanelGroupLabels>
   readonly unstyled?: boolean
   readonly classNames?: PanelGroupClassNames

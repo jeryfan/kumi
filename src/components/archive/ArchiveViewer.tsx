@@ -336,7 +336,6 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
       controller.abort()
       extractAbortRef.current?.abort()
       extractAbortRef.current = null
-      setExtractingPath(null)
     }
   }, [maxCompressionRatio, maxEntryCount, maxUncompressedBytes, resolvedSource])
 

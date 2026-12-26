@@ -1984,4 +1984,146 @@ describe('@jeryfan/kumi/ai', () => {
     expect(fnLabelNode?.textContent).toBe('耗时 39s')
     expect(fnLabelNode?.getAttribute('aria-label')).toBe('耗时 39s')
   })
+
+  it('memoizes settled messages so streaming updates to the active message do not re-render earlier messages', () => {
+    const renderCounts = new Map<string, number>()
+    const renderMarkdown = (markdown: string, message: AgentMessage) => {
+      renderCounts.set(message.id, (renderCounts.get(message.id) ?? 0) + 1)
+      return <p>{markdown}</p>
+    }
+
+    const settledUser: AgentMessage = {
+      id: 'u-1',
+      role: 'user',
+      status: 'complete',
+      content: 'Explain memoization.'
+    }
+    const settledAssistant: AgentMessage = {
+      id: 'a-1',
+      role: 'assistant',
+      status: 'complete',
+      content: 'Settled earlier reply.'
+    }
+    const streamingV1: AgentMessage = {
+      id: 'a-2',
+      role: 'assistant',
+      status: 'streaming',
+      content: 'Token 1'
+    }
+
+    const { rerender } = render(
+      <AgentThread
+        messages={[settledUser, settledAssistant, streamingV1]}
+        renderMarkdown={renderMarkdown}
+        onCopyMessage={() => undefined}
+        onQuoteMessage={() => undefined}
+      />
+    )
+
+    expect(renderCounts.get('u-1')).toBe(1)
+    expect(renderCounts.get('a-1')).toBe(1)
+    expect(renderCounts.get('a-2')).toBe(1)
+
+    // Stream two updates to a-2 while passing fresh inline event callbacks on each render.
+    rerender(
+      <AgentThread
+        messages={[settledUser, settledAssistant, { ...streamingV1, content: 'Token 1 Token 2' }]}
+        renderMarkdown={renderMarkdown}
+        onCopyMessage={() => undefined}
+        onQuoteMessage={() => undefined}
+      />
+    )
+    rerender(
+      <AgentThread
+        messages={[
+          settledUser,
+          settledAssistant,
+          { ...streamingV1, content: 'Token 1 Token 2 Token 3' }
+        ]}
+        renderMarkdown={renderMarkdown}
+        onCopyMessage={() => undefined}
+        onQuoteMessage={() => undefined}
+      />
+    )
+
+    expect(renderCounts.get('u-1')).toBe(1)
+    expect(renderCounts.get('a-1')).toBe(1)
+    expect(renderCounts.get('a-2')).toBe(3)
+  })
+
+  it('consolidates live AgentProcessTimeline timers to a single 250ms interval and renders platform-neutral edit shortcut hint', () => {
+    const setIntervalSpy = vi.spyOn(window, 'setInterval')
+    try {
+      const runningMessage: AgentMessage = {
+        id: 'a-proc',
+        role: 'assistant',
+        status: 'streaming',
+        parts: [
+          {
+            type: 'process',
+            id: 'proc-1',
+            steps: [
+              {
+                id: 's1',
+                kind: 'thinking',
+                title: 'Planning',
+                status: 'running',
+                content: 'Step 1'
+              },
+              { id: 's2', kind: 'tool', title: 'Search', status: 'running' },
+              {
+                id: 's3',
+                kind: 'subagent',
+                title: 'Researcher',
+                status: 'running',
+                subagent: {
+                  id: 'sub-1',
+                  name: 'Researcher',
+                  steps: [
+                    { id: 'sub-s1', kind: 'tool', title: 'Read file', status: 'running' },
+                    { id: 'sub-s2', kind: 'tool', title: 'Parse AST', status: 'running' }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+
+      const editableUser: AgentMessage = {
+        id: 'u-edit',
+        role: 'user',
+        status: 'complete',
+        content: 'Draft prompt'
+      }
+
+      const { container, rerender } = render(
+        <AgentThread messages={[editableUser, runningMessage]} onEditMessage={() => undefined} />
+      )
+
+      // 5 simultaneously running steps across parent + nested subagent MUST spawn only ONE 250ms interval.
+      const intervalCalls = setIntervalSpy.mock.calls.filter(
+        ([, delay]) => typeof delay === 'number'
+      )
+      expect(intervalCalls).toHaveLength(1)
+      expect(intervalCalls[0]?.[1]).toBe(250)
+
+      // Open inline editor and verify platform-neutral shortcut hint (not hardcoded Mac-only ⌘↵).
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      const hint = container.querySelector('.kumi-ai-edit-hint')
+      expect(hint?.textContent).toContain('Ctrl/⌘↵')
+
+      // Custom label override works cleanly.
+      rerender(
+        <AgentThread
+          messages={[editableUser, runningMessage]}
+          onEditMessage={() => undefined}
+          labels={{ submitShortcutKey: 'Ctrl+Enter' }}
+        />
+      )
+      expect(container.querySelector('.kumi-ai-edit-hint')?.textContent).toContain('Ctrl+Enter')
+    } finally {
+      setIntervalSpy.mockRestore()
+    }
+  })
 })

@@ -365,12 +365,14 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const zoomRef = useRef(zoom)
   const slideIndexRef = useRef(uncontrolledSlideIndex)
   const isSlideControlledRef = useRef(isSlideControlled)
-  isSlideControlledRef.current = isSlideControlled
   const notesOpen = isNotesControlled ? controlledNotesOpen : uncontrolledNotesOpen
   const notesOpenRef = useRef(notesOpen)
-  notesOpenRef.current = notesOpen
   const isNotesControlledRef = useRef(isNotesControlled)
-  isNotesControlledRef.current = isNotesControlled
+  useIsomorphicLayoutEffect(() => {
+    isSlideControlledRef.current = isSlideControlled
+    notesOpenRef.current = notesOpen
+    isNotesControlledRef.current = isNotesControlled
+  }, [isNotesControlled, isSlideControlled, notesOpen])
   const lastWheelFlipRef = useRef(0)
   const workerSrcRef = useRef(workerSrc)
   const onSlideChangeRef = useRef(onSlideChange)
@@ -601,7 +603,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const totalSlides = deck?.slides.length ?? 0
   const rawSlideIndex = isSlideControlled ? Math.trunc(controlledSlide) - 1 : uncontrolledSlideIndex
   const safeSlideIndex = totalSlides > 0 ? clamp(rawSlideIndex, 0, totalSlides - 1) : 0
-  slideIndexRef.current = safeSlideIndex
+  useIsomorphicLayoutEffect(() => {
+    slideIndexRef.current = safeSlideIndex
+  }, [safeSlideIndex])
   const currentSlide = deck?.slides[safeSlideIndex] ?? null
   const deckHasNotes = Boolean(deck?.slides.some((slide) => slide.notes.trim().length > 0))
 
@@ -712,7 +716,9 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const activeFindHitInNotes = activeFindHit?.inNotes ?? false
 
   const goToSlideRef = useRef(goToSlide)
-  goToSlideRef.current = goToSlide
+  useIsomorphicLayoutEffect(() => {
+    goToSlideRef.current = goToSlide
+  }, [goToSlide])
 
   useEffect(() => {
     if (activeFindHitSlide !== null) {

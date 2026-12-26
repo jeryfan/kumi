@@ -453,27 +453,27 @@
 
   .kumi-content-resize-left {
     inset-block: max(6px, var(--_kumi-content-radius));
-    inset-inline-start: -4px;
+    left: -4px;
     width: 8px;
     cursor: ew-resize;
   }
 
   .kumi-content-resize-left::after {
     inset-block: 0;
-    inset-inline-start: calc(4px - var(--_kumi-content-border-w));
+    left: calc(4px - var(--_kumi-content-border-w));
     width: 2px;
   }
 
   .kumi-content-resize-right {
     inset-block: max(6px, var(--_kumi-content-radius));
-    inset-inline-end: -4px;
+    right: -4px;
     width: 8px;
     cursor: ew-resize;
   }
 
   .kumi-content-resize-right::after {
     inset-block: 0;
-    inset-inline-end: calc(4px - var(--_kumi-content-border-w));
+    right: calc(4px - var(--_kumi-content-border-w));
     width: 2px;
   }
 

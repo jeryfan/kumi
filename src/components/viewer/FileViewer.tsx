@@ -10,7 +10,11 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
-import { IconButtonAdapter, VISUALLY_HIDDEN_STYLE } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  useIsomorphicLayoutEffect,
+  VISUALLY_HIDDEN_STYLE
+} from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   ViewerContextProvider,
@@ -82,6 +86,7 @@ interface ScopedStage1State {
 }
 
 interface ScopedPluginStatusState {
+  readonly identityKey: string | null
   readonly source: ViewerResource['source']
   readonly pluginId: string
   readonly attemptKey: number
@@ -169,11 +174,13 @@ export function FileViewer({
   const railHoverOpenRef = useRef(false)
   const railOpenedExplicitlyRef = useRef(false)
   const railDockedRef = useRef(railDocked)
-  railDockedRef.current = railDocked
   const defaultZoomRef = useRef(defaultZoom)
-  defaultZoomRef.current = defaultZoom
   const resourceRef = useRef(resource)
-  resourceRef.current = resource
+  useIsomorphicLayoutEffect(() => {
+    railDockedRef.current = railDocked
+    defaultZoomRef.current = defaultZoom
+    resourceRef.current = resource
+  }, [defaultZoom, railDocked, resource])
 
   const isTransientCurrent =
     scopedTransient.identityKey === resourceIdentityKey && scopedTransient.source === resourceSource
@@ -369,7 +376,7 @@ export function FileViewer({
 
   const pluginInitialStatus = plugin?.initialStatus ?? 'ready'
 
-  // Stage 2 status initializes deterministically from `plugin.initialStatus ?? 'ready'` for each (source, pluginId, attemptKey).
+  // Stage 2 status initializes deterministically from `plugin.initialStatus ?? 'ready'` for each (identityKey, source, pluginId, attemptKey).
   const currentPluginStatus: { readonly status: ViewerStatus; readonly error?: Error } =
     useMemo(() => {
       if (!resourceSource || !pluginId) {
@@ -377,6 +384,7 @@ export function FileViewer({
       }
       if (
         pluginStatusState &&
+        pluginStatusState.identityKey === resourceIdentityKey &&
         pluginStatusState.source === resourceSource &&
         pluginStatusState.pluginId === pluginId &&
         pluginStatusState.attemptKey === attemptKey
@@ -384,7 +392,14 @@ export function FileViewer({
         return { status: pluginStatusState.status, error: pluginStatusState.error }
       }
       return { status: pluginInitialStatus }
-    }, [attemptKey, pluginId, pluginInitialStatus, pluginStatusState, resourceSource])
+    }, [
+      attemptKey,
+      pluginId,
+      pluginInitialStatus,
+      pluginStatusState,
+      resourceIdentityKey,
+      resourceSource
+    ])
 
   // Derive unified effective status and error across Stage 1 and Stage 2.
   let effectiveStatus: ViewerStatus
@@ -449,6 +464,7 @@ export function FileViewer({
       setPluginStatusState((prev) => {
         if (
           prev &&
+          prev.identityKey === resourceIdentityKey &&
           prev.source === resourceSource &&
           prev.pluginId === pluginId &&
           prev.attemptKey === attemptKey &&
@@ -457,10 +473,17 @@ export function FileViewer({
         ) {
           return prev
         }
-        return { source: resourceSource, pluginId, attemptKey, status, error }
+        return {
+          identityKey: resourceIdentityKey,
+          source: resourceSource,
+          pluginId,
+          attemptKey,
+          status,
+          error
+        }
       })
     },
-    [attemptKey, pluginId, resourceSource]
+    [attemptKey, pluginId, resourceIdentityKey, resourceSource]
   )
 
   const syncFindMatch = useCallback(

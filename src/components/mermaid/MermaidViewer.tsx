@@ -22,6 +22,7 @@ import {
   useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
+  ViewerStateView,
   ZoomableStage,
   type FileViewerLabels,
   type StandaloneViewerProps,
@@ -30,6 +31,7 @@ import {
   type ViewerResource,
   type ViewerToolbarAction
 } from '../viewer/index.js'
+import { useStableViewerSource } from '../viewer/useStableViewerSource.js'
 
 export type MermaidThemeOption = 'auto' | 'default' | 'dark' | 'forest' | 'neutral'
 
@@ -501,15 +503,16 @@ export function MermaidViewer({
   className,
   ...viewerProps
 }: MermaidViewerProps): ReactNode {
+  const stableSource = useStableViewerSource(source)
   const resource = useMemo<ViewerResource>(
     () => ({
       name,
       mimeType: 'text/vnd.mermaid',
       extension: 'mmd',
       size,
-      source
+      source: stableSource
     }),
-    [name, size, source]
+    [name, size, stableSource]
   )
 
   const mermaidLabels = useMemo<Partial<MermaidViewerLabels> | undefined>(() => {
@@ -607,12 +610,17 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [themeRevision, setThemeRevision] = useState(0)
+  const [retryNonce, setRetryNonce] = useState(0)
+  const handleRetry = useCallback(() => {
+    setRetryNonce((n) => n + 1)
+  }, [])
   const [state, setState] = useState<{
     readonly source: ViewerRenderContext['resolvedSource']
     readonly sourceVersion: number
     readonly theme: MermaidThemeOption
     readonly status: 'loading' | 'ready' | 'error'
     readonly code: string
+    readonly codeLoaded: boolean
     readonly svg: string
     readonly error?: Error
   }>({
@@ -621,6 +629,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     theme: themeOption,
     status: 'loading',
     code: resolvedSource.kind === 'text' ? resolvedSource.text : '',
+    codeLoaded: resolvedSource.kind === 'text',
     svg: ''
   })
 
@@ -654,6 +663,8 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
   useEffect(() => {
     const controller = new AbortController()
     let active = true
+    let loadedCode = resolvedSource.kind === 'text' ? resolvedSource.text : ''
+    let hasLoadedCode = resolvedSource.kind === 'text'
 
     setState((prev) => {
       const sameSource = prev.source === resolvedSource
@@ -667,7 +678,8 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
         sourceVersion: nextVersion,
         theme: themeOption,
         status: 'loading',
-        code: resolvedSource.kind === 'text' ? resolvedSource.text : prev.code,
+        code: resolvedSource.kind === 'text' ? resolvedSource.text : sameSource ? prev.code : '',
+        codeLoaded: resolvedSource.kind === 'text' ? true : sameSource ? prev.codeLoaded : false,
         svg: ''
       }
     })
@@ -675,6 +687,8 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
     const run = async () => {
       const code = await readSourceAsText(resolvedSource, { signal: controller.signal })
       if (!active || controller.signal.aborted) return
+      loadedCode = code
+      hasLoadedCode = true
 
       const trimmed = code.trim()
       if (trimmed.length === 0) {
@@ -714,6 +728,7 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
         theme: themeOption,
         status: 'ready',
         code,
+        codeLoaded: true,
         svg: sanitizedSvg
       }))
     }
@@ -726,7 +741,8 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
         sourceVersion: prev.source === resolvedSource ? prev.sourceVersion : prev.sourceVersion + 1,
         theme: themeOption,
         status: 'error',
-        code: resolvedSource.kind === 'text' ? resolvedSource.text : '',
+        code: loadedCode,
+        codeLoaded: hasLoadedCode,
         svg: '',
         error
       }))
@@ -736,14 +752,19 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
       active = false
       controller.abort()
     }
-  }, [mermaidLabels.emptySource, renderId, resolvedSource, themeOption, themeRevision])
+  }, [mermaidLabels.emptySource, renderId, resolvedSource, retryNonce, themeOption, themeRevision])
 
   const isCurrent = state.source === resolvedSource && state.theme === themeOption
   const status = isCurrent ? state.status : 'loading'
   const error = isCurrent ? state.error : undefined
+  const codeLoaded = isCurrent ? state.codeLoaded : resolvedSource.kind === 'text'
   const sourceVersion = state.sourceVersion
 
-  useViewerStatus(status, error)
+  // When raw diagram text loaded successfully (even if Mermaid syntax rendering failed), keep FileViewer in 'ready'
+  // so the Source toggle toolbar button remains accessible for inspecting broken diagram syntax.
+  const reportedStatus: 'loading' | 'ready' | 'error' =
+    status === 'error' && codeLoaded ? 'ready' : status
+  useViewerStatus(reportedStatus, reportedStatus === 'error' ? error : undefined)
 
   const toolbarActions = useMemo<readonly ViewerToolbarAction[]>(
     () => [
@@ -789,6 +810,15 @@ export function MermaidDiagram({ context, options }: MermaidDiagramProps): React
             <code>{isCurrent ? state.code : ''}</code>
           </pre>
         </div>
+      ) : status === 'error' && codeLoaded ? (
+        <ViewerStateView
+          kind="error"
+          resource={resource}
+          error={error}
+          onRetry={handleRetry}
+          labels={labels}
+          unstyled={unstyled}
+        />
       ) : status === 'ready' ? (
         <ZoomableStage
           zoom={zoom}

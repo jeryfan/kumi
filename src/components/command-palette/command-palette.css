@@ -622,6 +622,24 @@
     padding: 4px 10px;
   }
 
+  .kumi-cmd-scope-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--_kumi-cmd-footer-bg);
+    color: var(--kumi-fg-muted);
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-scope-row {
+    min-height: 28px;
+    padding: 4px 10px;
+  }
+
   .kumi-cmd-hints {
     display: inline-flex;
     align-items: center;

@@ -267,4 +267,81 @@ describe('PromptComposer Phase 2 upgrades', () => {
     expect(plusBtn?.classList.contains('kumi-ai-composer-plus-btn')).toBe(true)
     expect(plusBtn?.classList.contains('custom-plus-btn')).toBe(true)
   })
+
+  it('pairs combobox aria-expanded strictly with a rendered listbox, renders div options, and avoids recreating ResizeObserver per keystroke', () => {
+    const slashCommands = [
+      { id: 'sum', command: 'summarize', label: 'Summarize', description: 'Condense text' },
+      { id: 'sup', command: 'support', label: 'Support', description: 'Draft reply' }
+    ]
+    const onSelectSlashCommand = vi.fn()
+    let observerCount = 0
+    const OriginalResizeObserver = globalThis.ResizeObserver
+
+    class CountingResizeObserver {
+      constructor() {
+        observerCount += 1
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      configurable: true,
+      writable: true,
+      value: CountingResizeObserver
+    })
+
+    try {
+      render(
+        <PromptComposer
+          layout="expanded"
+          slashCommands={slashCommands}
+          onSelectSlashCommand={onSelectSlashCommand}
+        />
+      )
+
+      const combobox = screen.getByRole('combobox')
+      expect(combobox.getAttribute('aria-expanded')).toBe('false')
+      expect(combobox.getAttribute('aria-controls')).toBeNull()
+
+      // Typing '/' opens the listbox with div[role="option"] items and paired aria-expanded/aria-controls.
+      fireEvent.change(combobox, { target: { value: '/', selectionStart: 1 } })
+      const listbox = screen.getByRole('listbox', { name: 'Slash commands' })
+      expect(combobox.getAttribute('aria-expanded')).toBe('true')
+      expect(combobox.getAttribute('aria-controls')).toBe(listbox.id)
+
+      const options = screen.getAllByRole('option')
+      expect(options).toHaveLength(2)
+      for (const option of options) {
+        expect(option.tagName).toBe('DIV')
+        expect(option.getAttribute('tabindex')).toBe('-1')
+      }
+
+      const observerCountWhenOpen = observerCount
+
+      // Filtering while the listbox remains open must NOT tear down & recreate ResizeObserver per keystroke.
+      fireEvent.change(combobox, { target: { value: '/s', selectionStart: 2 } })
+      fireEvent.change(combobox, { target: { value: '/su', selectionStart: 3 } })
+      fireEvent.change(combobox, { target: { value: '/sum', selectionStart: 4 } })
+      expect(observerCount).toBe(observerCountWhenOpen)
+
+      // Non-matching query hides the listbox and sets aria-expanded="false" with no dangling aria-controls.
+      fireEvent.change(combobox, { target: { value: '/zzz', selectionStart: 4 } })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(combobox.getAttribute('aria-expanded')).toBe('false')
+      expect(combobox.getAttribute('aria-controls')).toBeNull()
+
+      // Back to matching query and click the div option to select it cleanly.
+      fireEvent.change(combobox, { target: { value: '/sum', selectionStart: 4 } })
+      fireEvent.click(screen.getByRole('option', { name: /\/summarize/i }))
+      expect(onSelectSlashCommand).toHaveBeenCalledWith(slashCommands[0])
+    } finally {
+      Object.defineProperty(globalThis, 'ResizeObserver', {
+        configurable: true,
+        writable: true,
+        value: OriginalResizeObserver
+      })
+    }
+  })
 })

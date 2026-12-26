@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import { useViewerStageControls } from './context.js'
 
@@ -91,19 +92,22 @@ export function ZoomableStage({
   } | null>(null)
   const lastFitRequestKeyRef = useRef(fitRequestKey)
   const fitRequestKeyRef = useRef(fitRequestKey)
-  fitRequestKeyRef.current = fitRequestKey
   const appliedAutoFitKeyRef = useRef<string | number | undefined>(undefined)
   const manualZoomOverrideRef = useRef(false)
 
   const currentZoom = clamp(controlledZoom ?? uncontrolledZoom, minZoom, maxZoom)
-  const isControlledRef = useRef(controlledZoom !== undefined)
-  isControlledRef.current = controlledZoom !== undefined
+  const isControlled = controlledZoom !== undefined
+  const isControlledRef = useRef(isControlled)
   const onZoomChangeRef = useRef(onZoomChange)
-  onZoomChangeRef.current = onZoomChange
   const onFitModeChangeRef = useRef(onFitModeChange)
-  onFitModeChangeRef.current = onFitModeChange
   const stageControlsRef = useRef(stageControls)
-  stageControlsRef.current = stageControls
+  useIsomorphicLayoutEffect(() => {
+    fitRequestKeyRef.current = fitRequestKey
+    isControlledRef.current = isControlled
+    onZoomChangeRef.current = onZoomChange
+    onFitModeChangeRef.current = onFitModeChange
+    stageControlsRef.current = stageControls
+  }, [fitRequestKey, isControlled, onFitModeChange, onZoomChange, stageControls])
 
   const commitZoom = useCallback(
     (nextZoom: number) => {

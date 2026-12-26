@@ -1177,4 +1177,34 @@ describe('NotebookViewer', () => {
     expect(sanitizedText.toLowerCase()).not.toContain('javascript:')
     expect(sanitizedText).toContain('<circle')
   })
+
+  it('stabilizes inline url source props so parent re-renders do not re-fetch the notebook', async () => {
+    const ipynb = makeNotebookJson([
+      { id: 'c1', cell_type: 'markdown', source: 'Inline URL Notebook' }
+    ])
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(ipynb, { status: 200 }))
+
+    const { rerender } = render(
+      <NotebookViewer
+        source={{ kind: 'url', url: 'https://example.test/analysis.ipynb' }}
+        name="analysis.ipynb"
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Inline URL Notebook')).toBeTruthy()
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <NotebookViewer
+        source={{ kind: 'url', url: 'https://example.test/analysis.ipynb' }}
+        name="analysis.ipynb"
+      />
+    )
+    await Promise.resolve()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
 })

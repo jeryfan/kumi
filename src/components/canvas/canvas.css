@@ -333,7 +333,8 @@
     stroke-dasharray: 6 4;
   }
 
-  .kumi-free-canvas-edge-group[data-hovered] .kumi-free-canvas-edge-path {
+  .kumi-free-canvas-edge-group[data-hovered] .kumi-free-canvas-edge-path,
+  .kumi-free-canvas-edge-group:focus-within .kumi-free-canvas-edge-path {
     stroke: var(--kumi-ring);
     stroke-width: 2.25;
   }
@@ -1326,6 +1327,9 @@
     color: var(--kumi-fg);
   }
 
+  .kumi-free-canvas-frame:focus-visible,
+  .kumi-free-canvas-item:focus-visible,
+  .kumi-free-canvas-edge-hit:focus-visible,
   .kumi-free-canvas-dock-btn:focus-visible,
   .kumi-free-canvas-zoom-readout:focus-visible,
   .kumi-free-canvas-bar-action:focus-visible,

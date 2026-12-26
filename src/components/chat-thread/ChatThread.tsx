@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
@@ -35,6 +36,7 @@ import {
   DropdownMenuAdapter,
   prefersReducedMotion,
   TooltipAdapter,
+  useIsomorphicLayoutEffect,
   type AdapterMenuItem
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
@@ -59,7 +61,8 @@ const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
 const ISO_DATETIME_NO_TZ_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/
 const SHORT_TIME_RE = /^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?$/
-const INLINE_TOKEN_RE = /(^|\s)(@[\w.-]+|#[\w.-]+)/g
+const INLINE_TOKEN_RE =
+  /(^|[\s([{（【「『,，。、;；:：!！?？\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])(@[\p{L}\p{M}\p{N}_.-]+|#[\p{L}\p{M}\p{N}_.-]+)/gu
 
 export function ChatThread({
   messages,
@@ -112,12 +115,41 @@ export function ChatThread({
   const mountedRef = useRef(true)
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const editComposingRef = useRef(false)
+  const messageElementsRef = useRef<Map<string, HTMLElement>>(new Map())
+  const messageRefCallbacksRef = useRef<Map<string, (el: HTMLElement | null) => void>>(new Map())
+  const pendingEditFocusReturnIdRef = useRef<string | null>(null)
 
   const [showJumpButton, setShowJumpButton] = useState(false)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [openMenuMessageId, setOpenMenuMessageId] = useState<string | null>(null)
+
+  const getMessageRef = useCallback((messageId: string) => {
+    let cb = messageRefCallbacksRef.current.get(messageId)
+    if (!cb) {
+      cb = (el: HTMLElement | null) => {
+        if (el) {
+          messageElementsRef.current.set(messageId, el)
+        } else {
+          messageElementsRef.current.delete(messageId)
+        }
+      }
+      messageRefCallbacksRef.current.set(messageId, cb)
+    }
+    return cb
+  }, [])
+
+  useEffect(() => {
+    if (messageRefCallbacksRef.current.size > Math.max(64, messages.length * 2)) {
+      const liveIds = new Set(messages.map((m) => m.id))
+      for (const id of messageRefCallbacksRef.current.keys()) {
+        if (!liveIds.has(id)) {
+          messageRefCallbacksRef.current.delete(id)
+        }
+      }
+    }
+  }, [messages])
 
   const clearProgrammaticScroll = useCallback(() => {
     programmaticScrollRef.current = false
@@ -152,10 +184,33 @@ export function ChatThread({
     return () => window.cancelAnimationFrame(frame)
   }, [editingMessageId])
 
+  useIsomorphicLayoutEffect(() => {
+    if (editingMessageId !== null) return
+    const targetId = pendingEditFocusReturnIdRef.current
+    if (!targetId) return
+    pendingEditFocusReturnIdRef.current = null
+    const articleEl = messageElementsRef.current.get(targetId)
+    if (!articleEl) return
+    const moreBtn = articleEl.querySelector<HTMLElement>(
+      '[data-slot="chat-thread-actions"] [data-action="more"]:not(:disabled)'
+    )
+    const fallbackAction = articleEl.querySelector<HTMLElement>(
+      '[data-slot="chat-thread-actions"] button:not(:disabled)'
+    )
+    if (moreBtn) {
+      moreBtn.focus()
+    } else if (fallbackAction) {
+      fallbackAction.focus()
+    } else {
+      articleEl.focus()
+    }
+  }, [editingMessageId])
+
   useEffect(() => {
     if (!editingMessageId) return
     const exists = messages.some((m) => m.id === editingMessageId)
     if (!exists || !onEditMessage) {
+      pendingEditFocusReturnIdRef.current = null
       setEditingMessageId(null)
       setEditDraft('')
     }
@@ -311,14 +366,18 @@ export function ChatThread({
   }, [])
 
   const cancelInlineEdit = useCallback(() => {
+    if (editingMessageId) {
+      pendingEditFocusReturnIdRef.current = editingMessageId
+    }
     setEditingMessageId(null)
     setEditDraft('')
-  }, [])
+  }, [editingMessageId])
 
   const submitInlineEdit = useCallback(
     (message: ChatMessageItem) => {
       const trimmed = editDraft.trim()
       if (!trimmed) return
+      pendingEditFocusReturnIdRef.current = message.id
       onEditMessage?.(message.id, trimmed)
       setEditingMessageId(null)
       setEditDraft('')
@@ -529,6 +588,8 @@ export function ChatThread({
                       ) : null}
 
                       <article
+                        ref={getMessageRef(message.id)}
+                        tabIndex={-1}
                         data-slot="chat-thread-message"
                         data-message-id={message.id}
                         data-grouped={isGrouped ? '' : undefined}
@@ -540,67 +601,24 @@ export function ChatThread({
                           cx(!unstyled && 'kumi-chat-message', classNames?.message) || undefined
                         }
                       >
-                        {/* Hover quick-action toolbar */}
+                        {/* Hover quick-action toolbar with roving tabIndex (1 Tab stop per message) */}
                         {!isEditing ? (
-                          <div
-                            role="toolbar"
-                            aria-label={labels.messageActions}
-                            data-slot="chat-thread-actions"
-                            className={
-                              cx(!unstyled && 'kumi-chat-actions', classNames?.actions) || undefined
+                          <MessageActionToolbar
+                            message={message}
+                            labels={labels}
+                            quickReactions={quickReactions}
+                            menuItems={menuItems}
+                            isMenuOpen={openMenuMessageId === message.id}
+                            onMenuOpenChange={(nextOpen) =>
+                              setOpenMenuMessageId(nextOpen ? message.id : null)
                             }
-                          >
-                            {onToggleReaction
-                              ? quickReactions.map((emoji) => (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    aria-label={labels.quickReact(emoji)}
-                                    className={
-                                      cx(!unstyled && 'kumi-chat-action-emoji') || undefined
-                                    }
-                                    onClick={() => onToggleReaction(message.id, emoji)}
-                                  >
-                                    {emoji}
-                                  </button>
-                                ))
-                              : null}
-
-                            {onOpenThread ? (
-                              <TooltipAdapter label={labels.replyInThread} unstyled={unstyled}>
-                                <button
-                                  type="button"
-                                  aria-label={labels.replyInThread}
-                                  className={cx(!unstyled && 'kumi-chat-action-btn') || undefined}
-                                  onClick={() => onOpenThread(message)}
-                                >
-                                  <MessageSquare size={13.5} aria-hidden="true" />
-                                </button>
-                              </TooltipAdapter>
-                            ) : null}
-
-                            {renderMessageActions ? renderMessageActions(message) : null}
-
-                            <DropdownMenuAdapter
-                              open={openMenuMessageId === message.id}
-                              onOpenChange={(nextOpen) =>
-                                setOpenMenuMessageId(nextOpen ? message.id : null)
-                              }
-                              items={menuItems}
-                              align="end"
-                              unstyled={unstyled}
-                              ariaLabel={labels.moreActions}
-                              trigger={
-                                <button
-                                  type="button"
-                                  aria-label={labels.moreActions}
-                                  className={cx(!unstyled && 'kumi-chat-action-btn') || undefined}
-                                >
-                                  <MoreHorizontal size={14} aria-hidden="true" />
-                                </button>
-                              }
-                            />
-                          </div>
+                            onToggleReaction={onToggleReaction}
+                            onOpenThread={onOpenThread}
+                            renderMessageActions={renderMessageActions}
+                            isRtl={isRtl}
+                            unstyled={unstyled}
+                            className={classNames?.actions}
+                          />
                         ) : null}
 
                         {/* Left Gutter: Avatar or Grouped Hover Timestamp */}
@@ -981,6 +999,187 @@ export function ChatThread({
     <DirectionAdapter direction={explicitDir}>{threadNode}</DirectionAdapter>
   ) : (
     threadNode
+  )
+}
+
+interface MessageActionToolbarProps {
+  readonly message: ChatMessageItem
+  readonly labels: ChatThreadLabels
+  readonly quickReactions: readonly string[]
+  readonly menuItems: readonly AdapterMenuItem[]
+  readonly isMenuOpen: boolean
+  readonly onMenuOpenChange: (open: boolean) => void
+  readonly onToggleReaction?: (messageId: string, emoji: string) => void
+  readonly onOpenThread?: (message: ChatMessageItem) => void
+  readonly renderMessageActions?: (message: ChatMessageItem) => ReactNode
+  readonly isRtl: boolean
+  readonly unstyled: boolean
+  readonly className?: string
+}
+
+const TOOLBAR_CONTROL_SELECTOR = 'button:not(:disabled), a[href]'
+
+function queryToolbarControls(toolbar: HTMLDivElement | null): HTMLElement[] {
+  if (!toolbar) return []
+  return Array.from(toolbar.querySelectorAll<HTMLElement>(TOOLBAR_CONTROL_SELECTOR))
+}
+
+function syncToolbarTabIndexes(controls: readonly HTMLElement[], activeIndex: number): void {
+  if (controls.length === 0) return
+  const clamped = Math.max(0, Math.min(activeIndex, controls.length - 1))
+  for (let i = 0; i < controls.length; i += 1) {
+    const control = controls[i]
+    if (!control) continue
+    const nextTabIndex = i === clamped ? 0 : -1
+    if (control.tabIndex !== nextTabIndex) {
+      control.tabIndex = nextTabIndex
+    }
+  }
+}
+
+function MessageActionToolbar({
+  message,
+  labels,
+  quickReactions,
+  menuItems,
+  isMenuOpen,
+  onMenuOpenChange,
+  onToggleReaction,
+  onOpenThread,
+  renderMessageActions,
+  isRtl,
+  unstyled,
+  className
+}: MessageActionToolbarProps): ReactNode {
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+
+  const customActionsNode = renderMessageActions ? renderMessageActions(message) : null
+  const reactionCount = onToggleReaction ? quickReactions.length : 0
+  const replyIndex = reactionCount
+  const builtInCountBeforeMore = reactionCount + (onOpenThread ? 1 : 0)
+  // Without custom actions, we know the exact slot indices at SSR/initial render time.
+  const moreIndex = builtInCountBeforeMore
+  const resolvedBuiltInActive =
+    customActionsNode === null ? Math.min(activeIndex, builtInCountBeforeMore) : activeIndex
+
+  useIsomorphicLayoutEffect(() => {
+    const controls = queryToolbarControls(toolbarRef.current)
+    syncToolbarTabIndexes(controls, activeIndex)
+  }, [activeIndex, reactionCount, onOpenThread, customActionsNode])
+
+  const handleFocus = (event: ReactFocusEvent<HTMLDivElement>): void => {
+    const controls = queryToolbarControls(toolbarRef.current)
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (!target) return
+    const idx = controls.indexOf(target)
+    if (idx < 0) return
+    syncToolbarTabIndexes(controls, idx)
+    setActiveIndex(idx)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    ) {
+      return
+    }
+
+    const controls = queryToolbarControls(toolbarRef.current)
+    if (controls.length <= 1) return
+
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const currentIdx = activeEl ? controls.indexOf(activeEl) : -1
+    const baseIdx = currentIdx >= 0 ? currentIdx : Math.min(activeIndex, controls.length - 1)
+
+    const nextKey = isRtl ? 'ArrowLeft' : 'ArrowRight'
+    const prevKey = isRtl ? 'ArrowRight' : 'ArrowLeft'
+    let nextIdx: number | null = null
+
+    if (event.key === nextKey) {
+      nextIdx = (baseIdx + 1) % controls.length
+    } else if (event.key === prevKey) {
+      nextIdx = (baseIdx - 1 + controls.length) % controls.length
+    } else if (event.key === 'Home') {
+      nextIdx = 0
+    } else if (event.key === 'End') {
+      nextIdx = controls.length - 1
+    }
+
+    if (nextIdx === null) return
+    const targetControl = controls[nextIdx]
+    if (!targetControl) return
+    event.preventDefault()
+    syncToolbarTabIndexes(controls, nextIdx)
+    setActiveIndex(nextIdx)
+    targetControl.focus()
+  }
+
+  return (
+    <div
+      ref={toolbarRef}
+      role="toolbar"
+      aria-label={labels.messageActions}
+      data-slot="chat-thread-actions"
+      className={cx(!unstyled && 'kumi-chat-actions', className) || undefined}
+      onFocus={handleFocus}
+      onKeyDown={handleKeyDown}
+    >
+      {onToggleReaction
+        ? quickReactions.map((emoji, idx) => (
+            <button
+              key={emoji}
+              type="button"
+              tabIndex={idx === resolvedBuiltInActive ? 0 : -1}
+              aria-label={labels.quickReact(emoji)}
+              className={cx(!unstyled && 'kumi-chat-action-emoji') || undefined}
+              onClick={() => onToggleReaction(message.id, emoji)}
+            >
+              {emoji}
+            </button>
+          ))
+        : null}
+
+      {onOpenThread ? (
+        <TooltipAdapter label={labels.replyInThread} unstyled={unstyled}>
+          <button
+            type="button"
+            tabIndex={replyIndex === resolvedBuiltInActive ? 0 : -1}
+            aria-label={labels.replyInThread}
+            className={cx(!unstyled && 'kumi-chat-action-btn') || undefined}
+            onClick={() => onOpenThread(message)}
+          >
+            <MessageSquare size={13.5} aria-hidden="true" />
+          </button>
+        </TooltipAdapter>
+      ) : null}
+
+      {customActionsNode}
+
+      <DropdownMenuAdapter
+        open={isMenuOpen}
+        onOpenChange={onMenuOpenChange}
+        items={menuItems}
+        align="end"
+        unstyled={unstyled}
+        ariaLabel={labels.moreActions}
+        trigger={
+          <button
+            type="button"
+            data-action="more"
+            tabIndex={customActionsNode === null && moreIndex === resolvedBuiltInActive ? 0 : -1}
+            aria-label={labels.moreActions}
+            className={cx(!unstyled && 'kumi-chat-action-btn') || undefined}
+          >
+            <MoreHorizontal size={14} aria-hidden="true" />
+          </button>
+        }
+      />
+    </div>
   )
 }
 

@@ -66,6 +66,7 @@ interface ComputedEdgeRender {
   readonly selected: boolean
   readonly incidentSelected: boolean
   readonly hovered: boolean
+  readonly ariaLabel: string
 }
 
 export const CanvasEdges = memo(function CanvasEdges({
@@ -149,12 +150,17 @@ export const CanvasEdges = memo(function CanvasEdges({
         measuredPortOffsets
       )
       const geometry = computeEdgeGeometry(sourcePoint, targetPoint, edgeStyle)
+      const edgeLabelText = edge.label?.trim()
+      const ariaLabel = edgeLabelText
+        ? `Connection from ${sourceNode.title} to ${targetNode.title}: ${edgeLabelText}`
+        : `Connection from ${sourceNode.title} to ${targetNode.title}`
       items.push({
         edge,
         geometry,
         selected: selectedSet.has(edge.id),
         incidentSelected: selectedNodeSet.has(edge.source) || selectedNodeSet.has(edge.target),
-        hovered: hoveredEdgeId === edge.id || openInsertEdgeId === edge.id
+        hovered: hoveredEdgeId === edge.id || openInsertEdgeId === edge.id,
+        ariaLabel
       })
     }
     return items
@@ -197,9 +203,8 @@ export const CanvasEdges = memo(function CanvasEdges({
       <svg
         data-slot="edges-layer"
         className={cx(!unstyled && 'kumi-canvas-edges-svg', classNames?.edgesLayer) || undefined}
-        aria-hidden="true"
       >
-        <defs>
+        <defs aria-hidden="true">
           {(
             [
               'idle',
@@ -232,7 +237,7 @@ export const CanvasEdges = memo(function CanvasEdges({
           ))}
         </defs>
 
-        {computedEdges.map(({ edge, geometry, selected, incidentSelected, hovered }) => {
+        {computedEdges.map(({ edge, geometry, selected, incidentSelected, hovered, ariaLabel }) => {
           const isRunning = edge.status === 'running' || edge.animated
           const isFailBranch = edge.sourcePort === 'fail-branch' || edge.sourcePort === 'on-fail'
           const markerVariant = selected
@@ -267,10 +272,16 @@ export const CanvasEdges = memo(function CanvasEdges({
               onPointerEnter={() => handleEdgePointerEnter(edge.id)}
               onPointerLeave={() => handleEdgePointerLeave(edge.id)}
             >
-              {/* Wide invisible hit target for comfortable pointer hover & click */}
+              {/* Wide invisible hit target for comfortable pointer hover, click, and keyboard focus */}
               <path
                 d={geometry.path}
+                role="button"
+                tabIndex={0}
+                aria-label={ariaLabel}
+                aria-pressed={selected}
                 className={cx(!unstyled && 'kumi-canvas-edge-hit') || undefined}
+                onFocus={() => handleEdgePointerEnter(edge.id)}
+                onBlur={() => handleEdgePointerLeave(edge.id)}
                 onPointerDown={(event) => {
                   event.stopPropagation()
                 }}
@@ -278,10 +289,28 @@ export const CanvasEdges = memo(function CanvasEdges({
                   event.stopPropagation()
                   onSelectEdge(edge, event.shiftKey || event.metaKey || event.ctrlKey)
                 }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onSelectEdge(edge, event.shiftKey || event.metaKey || event.ctrlKey)
+                    return
+                  }
+                  if (
+                    (event.key === 'Delete' || event.key === 'Backspace') &&
+                    !readOnly &&
+                    edge.deletable !== false
+                  ) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onDeleteEdge(edge.id)
+                  }
+                }}
               />
               {/* Visible stroke path */}
               <path
                 d={geometry.path}
+                aria-hidden="true"
                 data-slot="edge-path"
                 markerEnd={`url(#${markerPrefix}-arrow-${markerVariant})`}
                 className={
@@ -292,6 +321,7 @@ export const CanvasEdges = memo(function CanvasEdges({
               {isRunning ? (
                 <path
                   d={geometry.path}
+                  aria-hidden="true"
                   className={cx(!unstyled && 'kumi-canvas-edge-flow') || undefined}
                 />
               ) : null}
@@ -302,6 +332,7 @@ export const CanvasEdges = memo(function CanvasEdges({
         {draftGeometry ? (
           <path
             d={draftGeometry.path}
+            aria-hidden="true"
             data-snapped={draftWire?.snappedTarget ? '' : undefined}
             className={cx(!unstyled && 'kumi-canvas-draft-wire') || undefined}
           />

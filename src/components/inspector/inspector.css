@@ -1174,6 +1174,7 @@
     font-size: 11.5px;
     text-align: start;
     cursor: pointer;
+    user-select: none;
     transition: background-color 100ms ease;
   }
 

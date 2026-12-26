@@ -1,5 +1,5 @@
 // Unit and interaction tests for @jeryfan/kumi/markdown-editor (parser, renderer, toolbar, slash menu, outline, checklists, and contracts).
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -1157,5 +1157,158 @@ describe('MarkdownEditor interactions', () => {
     const mailLink = screen.getByRole('link', { name: 'team@example.com' })
     expect(mailLink.getAttribute('href')).toBe('MAILTO:team@example.com')
     expect(mailLink.getAttribute('target')).toBeNull()
+  })
+
+  it('supports WCAG 2.1.2 Escape -> Tab one-shot exit and Ctrl+M Tab-Focus toggle without trapping keyboard users', () => {
+    render(<MarkdownEditor defaultValue="hello" defaultMode="write" data-testid="md-tab-escape" />)
+    const root = screen.getByTestId('md-tab-escape')
+    const textarea = getEditorTextarea()
+    textarea.focus()
+    textarea.setSelectionRange(0, 0)
+
+    const dispatchKey = (init: KeyboardEventInit): KeyboardEvent => {
+      const evt = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      act(() => {
+        textarea.dispatchEvent(evt)
+      })
+      return evt
+    }
+
+    // Normal Tab indents and prevents default
+    const normalTab = dispatchKey({ key: 'Tab' })
+    expect(normalTab.defaultPrevented).toBe(true)
+    expect(textarea.value).toBe('  hello')
+
+    // Escape when slash menu is closed arms one-shot Tab focus escape
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    const escapedTab = dispatchKey({ key: 'Tab' })
+    expect(escapedTab.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe('  hello')
+
+    // Following Tab resumes indentation automatically
+    textarea.setSelectionRange(0, 0)
+    const resumedTab = dispatchKey({ key: 'Tab' })
+    expect(resumedTab.defaultPrevented).toBe(true)
+    expect(textarea.value).toBe('    hello')
+
+    // Escape -> Shift -> Shift+Tab moves focus backwards without preventing default
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    fireEvent.keyDown(textarea, { key: 'Shift', shiftKey: true })
+    const escapedShiftTab = dispatchKey({ key: 'Tab', shiftKey: true })
+    expect(escapedShiftTab.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe('    hello')
+
+    // Arrow key clears the Escape arm
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    fireEvent.keyDown(textarea, { key: 'ArrowLeft' })
+    expect(dispatchKey({ key: 'Tab' }).defaultPrevented).toBe(true)
+
+    // Escape when slash menu is open closes the slash menu WITHOUT arming Tab escape
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    expect(screen.getByRole('listbox', { name: 'Insert block' })).toBeTruthy()
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    expect(screen.queryByRole('listbox', { name: 'Insert block' })).toBeNull()
+    expect(dispatchKey({ key: 'Tab' }).defaultPrevented).toBe(true)
+
+    // Ctrl+M toggles persistent Tab-Focus mode
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(false)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(false)
+    fireEvent.keyDown(textarea, { key: 'm', ctrlKey: true })
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(true)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(true)
+    expect(dispatchKey({ key: 'Tab' }).defaultPrevented).toBe(false)
+    expect(dispatchKey({ key: 'Tab', shiftKey: true }).defaultPrevented).toBe(false)
+
+    // Ctrl+M toggles back off and restores indentation
+    fireEvent.keyDown(textarea, { key: 'm', ctrlKey: true })
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(false)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(false)
+    expect(dispatchKey({ key: 'Tab' }).defaultPrevented).toBe(true)
+  })
+
+  it('guards onSave on Cmd/Ctrl+S when readOnly is true', () => {
+    const onSave = vi.fn()
+    render(<MarkdownEditor defaultValue="# Locked" defaultMode="write" readOnly onSave={onSave} />)
+    const textarea = getEditorTextarea()
+
+    const saveEvt = new KeyboardEvent('keydown', {
+      key: 's',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    act(() => {
+      textarea.dispatchEvent(saveEvt)
+    })
+    expect(saveEvt.defaultPrevented).toBe(true)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('renders SlashMenu options as non-button <div role="option" tabIndex={-1}> elements while keeping click and hover selection intact', () => {
+    render(<MarkdownEditor defaultValue="" defaultMode="write" />)
+    const textarea = getEditorTextarea()
+
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } })
+    const listbox = screen.getByRole('listbox', { name: 'Insert block' })
+    const options = within(listbox).getAllByRole('option')
+    expect(options.length).toBeGreaterThan(0)
+    for (const option of options) {
+      expect(option.tagName).toBe('DIV')
+      expect(option.getAttribute('tabindex')).toBe('-1')
+    }
+    expect(listbox.querySelectorAll('button[role="option"]')).toHaveLength(0)
+
+    const secondOption = options[1]
+    if (!secondOption) throw new Error('Expected at least two slash options')
+    fireEvent.mouseEnter(secondOption)
+    expect(secondOption.getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(secondOption)
+    expect(textarea.value).toBe('## ')
+  })
+
+  it('lazily creates and reuses a single cached caret mirror only when slash menu opens, and removes it on unmount', () => {
+    const { unmount } = render(<MarkdownEditor defaultValue="" defaultMode="write" />)
+    const textarea = getEditorTextarea()
+    Object.defineProperty(textarea, 'clientWidth', { configurable: true, value: 420 })
+
+    let mirrorAppends = 0
+    const origAppendChild = document.body.appendChild.bind(document.body)
+    const appendSpy = vi
+      .spyOn(document.body, 'appendChild')
+      .mockImplementation(<T extends Node>(node: T): T => {
+        if (node instanceof HTMLDivElement && node.style.left === '-9999px') {
+          mirrorAppends += 1
+        }
+        return origAppendChild(node)
+      })
+
+    try {
+      // Regular typing never creates or appends a mirror element
+      fireEvent.change(textarea, { target: { value: 'hello world', selectionStart: 11 } })
+      expect(mirrorAppends).toBe(0)
+
+      // Opening slash menu creates and appends the cached mirror exactly once
+      fireEvent.change(textarea, { target: { value: 'hello /', selectionStart: 7 } })
+      expect(mirrorAppends).toBe(1)
+
+      // Typing filter characters reuses position without creating/appending another mirror
+      fireEvent.change(textarea, { target: { value: 'hello /ca', selectionStart: 9 } })
+      fireEvent.change(textarea, { target: { value: 'hello /cal', selectionStart: 10 } })
+      expect(mirrorAppends).toBe(1)
+
+      // Dismissing and reopening at a new position reuses the same cached mirror node
+      fireEvent.keyDown(textarea, { key: 'Escape' })
+      fireEvent.change(textarea, { target: { value: 'hello world /', selectionStart: 13 } })
+      expect(mirrorAppends).toBe(1)
+
+      // Unmounting removes the cached mirror from document.body cleanly
+      unmount()
+      const leftoverMirrors = Array.from(document.body.querySelectorAll('div')).filter(
+        (el) => el.style.left === '-9999px'
+      )
+      expect(leftoverMirrors).toHaveLength(0)
+    } finally {
+      appendSpy.mockRestore()
+    }
   })
 })

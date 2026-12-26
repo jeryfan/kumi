@@ -22,18 +22,21 @@ import {
 } from 'lucide-react'
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
-  type ReactNode
+  type ReactNode,
+  type RefObject
 } from 'react'
 import {
   copyTextToClipboard,
   IconButtonAdapter,
   prefersReducedMotion,
+  useIsomorphicLayoutEffect,
   VISUALLY_HIDDEN_STYLE
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
@@ -51,10 +54,12 @@ import {
   DEFAULT_AI_LABELS,
   type AgentArtifactRef,
   type AgentAttachment,
+  type AgentCitation,
   type AgentCollapseLongMessagesOptions,
   type AgentMessage,
   type AgentMessagePart,
   type AgentMessageStatus,
+  type AgentProcessStep,
   type AgentThreadProps,
   type AgentToolCallPart,
   type AiLabels,
@@ -67,6 +72,7 @@ const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
 const DEFAULT_COLLAPSE_MAX_HEIGHT = 260
 const DEFAULT_COLLAPSE_MIN_CHARS = 520
+const EMPTY_ATTACHMENTS: readonly AgentAttachment[] = []
 
 interface ResolvedCollapseConfig {
   readonly maxHeight: number
@@ -121,7 +127,10 @@ export function AgentThread({
 }: AgentThreadProps): ReactNode {
   const { dir, density } = useKumi()
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
-  const labels = useMemo(() => ({ ...DEFAULT_AI_LABELS, ...customLabels }), [customLabels])
+  const labels = useMemo(
+    () => (customLabels ? { ...DEFAULT_AI_LABELS, ...customLabels } : DEFAULT_AI_LABELS),
+    [customLabels]
+  )
   const collapseConfig = useMemo(
     () => resolveCollapseConfig(collapseLongMessages),
     [collapseLongMessages]
@@ -153,6 +162,49 @@ export function AgentThread({
   const mountedRef = useRef(true)
 
   const messageIdSet = useMemo(() => new Set(messages.map((m) => m.id)), [messages])
+  const messageIdSetRef = useRef(messageIdSet)
+  const callbacksRef = useRef({
+    onCopyMessage,
+    onEditMessage,
+    onEditDraft,
+    onQuoteMessage,
+    onJumpToQuote,
+    onPreviewAttachment,
+    onSwitchBranch,
+    onRegenerateMessage,
+    onRetryMessage,
+    onOpenSubagent,
+    onOpenArtifact,
+    onClickCitation
+  })
+  const editStateRef = useRef({
+    editDraft,
+    editDraftAttachments,
+    editDraftQuote
+  })
+
+  useIsomorphicLayoutEffect(() => {
+    messageIdSetRef.current = messageIdSet
+    callbacksRef.current = {
+      onCopyMessage,
+      onEditMessage,
+      onEditDraft,
+      onQuoteMessage,
+      onJumpToQuote,
+      onPreviewAttachment,
+      onSwitchBranch,
+      onRegenerateMessage,
+      onRetryMessage,
+      onOpenSubagent,
+      onOpenArtifact,
+      onClickCitation
+    }
+    editStateRef.current = {
+      editDraft,
+      editDraftAttachments,
+      editDraftQuote
+    }
+  })
 
   const toggleMessageExpanded = useCallback((key: string) => {
     setExpandedMessageKeys((prev) => {
@@ -194,37 +246,34 @@ export function AgentThread({
     }
   }, [clearProgrammaticScroll])
 
-  const handleJumpToQuote = useCallback(
-    (targetMessageId: string, sourceMessage: AgentMessage) => {
-      onJumpToQuote?.(targetMessageId, sourceMessage)
-      const container = contentRef.current
-      if (container) {
-        const nodes = container.querySelectorAll<HTMLElement>('[data-message-id]')
-        for (const node of Array.from(nodes)) {
-          if (node.dataset.messageId === targetMessageId) {
-            node.scrollIntoView?.({
-              behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-              block: 'center'
-            })
-            break
-          }
+  const handleJumpToQuote = useCallback((targetMessageId: string, sourceMessage: AgentMessage) => {
+    callbacksRef.current.onJumpToQuote?.(targetMessageId, sourceMessage)
+    const container = contentRef.current
+    if (container) {
+      const nodes = container.querySelectorAll<HTMLElement>('[data-message-id]')
+      for (const node of Array.from(nodes)) {
+        if (node.dataset.messageId === targetMessageId) {
+          node.scrollIntoView?.({
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+            block: 'center'
+          })
+          break
         }
       }
-      if (messageIdSet.has(targetMessageId)) {
-        setHighlightedMessageId(targetMessageId)
-        if (highlightTimerRef.current !== null) {
-          window.clearTimeout(highlightTimerRef.current)
-        }
-        highlightTimerRef.current = window.setTimeout(() => {
-          highlightTimerRef.current = null
-          if (mountedRef.current) {
-            setHighlightedMessageId(null)
-          }
-        }, 1600)
+    }
+    if (messageIdSetRef.current.has(targetMessageId)) {
+      setHighlightedMessageId(targetMessageId)
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current)
       }
-    },
-    [onJumpToQuote, messageIdSet]
-  )
+      highlightTimerRef.current = window.setTimeout(() => {
+        highlightTimerRef.current = null
+        if (mountedRef.current) {
+          setHighlightedMessageId(null)
+        }
+      }, 1600)
+    }
+  }, [])
 
   const exitEditMode = useCallback((messageId: string | null, restoreFocus: boolean) => {
     setEditingMessageId(null)
@@ -482,33 +531,128 @@ export function AgentThread({
     labels.toolSuccess
   ])
 
-  const handleCopy = useCallback(
-    (message: AgentMessage) => {
-      const plain = extractMessagePlainText(message)
-      onCopyMessage?.(message, plain)
-      const requestId = copyRequestIdRef.current + 1
-      copyRequestIdRef.current = requestId
-      void copyTextToClipboard(plain).then((ok) => {
-        if (!ok || !mountedRef.current || copyRequestIdRef.current !== requestId) {
-          return
-        }
-        setCopiedMessageId(message.id)
-        if (copyTimerRef.current !== null) {
-          window.clearTimeout(copyTimerRef.current)
-        }
-        copyTimerRef.current = window.setTimeout(() => {
-          copyTimerRef.current = null
-          setCopiedMessageId(null)
-        }, 1600)
-      })
+  const handleCopy = useCallback((message: AgentMessage) => {
+    const plain = extractMessagePlainText(message)
+    callbacksRef.current.onCopyMessage?.(message, plain)
+    const requestId = copyRequestIdRef.current + 1
+    copyRequestIdRef.current = requestId
+    void copyTextToClipboard(plain).then((ok) => {
+      if (!ok || !mountedRef.current || copyRequestIdRef.current !== requestId) {
+        return
+      }
+      setCopiedMessageId(message.id)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        setCopiedMessageId(null)
+      }, 1600)
+    })
+  }, [])
+
+  const handleQuoteMessage = useCallback((message: AgentMessage) => {
+    callbacksRef.current.onQuoteMessage?.(message)
+  }, [])
+
+  const handlePreviewAttachment = useCallback(
+    (attachment: AgentAttachment, message: AgentMessage) => {
+      callbacksRef.current.onPreviewAttachment?.(attachment, message)
     },
-    [onCopyMessage]
+    []
+  )
+
+  const handleSwitchBranch = useCallback((message: AgentMessage, nextIndex: number) => {
+    callbacksRef.current.onSwitchBranch?.(message, nextIndex)
+  }, [])
+
+  const handleRegenerateMessage = useCallback((message: AgentMessage) => {
+    callbacksRef.current.onRegenerateMessage?.(message)
+  }, [])
+
+  const handleRetryMessage = useCallback((message: AgentMessage) => {
+    callbacksRef.current.onRetryMessage?.(message)
+  }, [])
+
+  const handleOpenSubagent = useCallback(
+    (subagentId: string, step: AgentProcessStep, message: AgentMessage) => {
+      callbacksRef.current.onOpenSubagent?.(subagentId, step, message)
+    },
+    []
+  )
+
+  const handleOpenArtifact = useCallback((artifact: AgentArtifactRef) => {
+    callbacksRef.current.onOpenArtifact?.(artifact)
+  }, [])
+
+  const handleClickCitation = useCallback((citation: AgentCitation, message: AgentMessage) => {
+    callbacksRef.current.onClickCitation?.(citation, message)
+  }, [])
+
+  const handleStartEdit = useCallback((message: AgentMessage, plainText: string) => {
+    setEditingMessageId(message.id)
+    setEditingBranchIndex(message.branchIndex)
+    setEditDraft(plainText)
+    setEditDraftAttachments(message.attachments ?? [])
+    setEditDraftQuote(message.quote ?? null)
+  }, [])
+
+  const handleRemoveEditAttachment = useCallback((attachmentId: string) => {
+    setEditDraftAttachments((prev) => prev.filter((item) => item.id !== attachmentId))
+  }, [])
+
+  const handleRemoveEditQuote = useCallback(() => {
+    setEditDraftQuote(null)
+  }, [])
+
+  const handleCancelEdit = useCallback(
+    (messageId: string) => {
+      exitEditMode(messageId, true)
+    },
+    [exitEditMode]
+  )
+
+  const handleSaveEdit = useCallback(
+    (message: AgentMessage) => {
+      const {
+        editDraft: draftText,
+        editDraftAttachments: draftAtts,
+        editDraftQuote: draftQuote
+      } = editStateRef.current
+      const trimmed = draftText.trim()
+      const { onEditDraft: editDraftHandler, onEditMessage: editMessageHandler } =
+        callbacksRef.current
+      if (trimmed.length === 0 && (!editDraftHandler || draftAtts.length === 0)) {
+        return
+      }
+      editDraftHandler?.(message, {
+        text: trimmed,
+        attachments: draftAtts,
+        quote: draftQuote
+      })
+      if (trimmed.length > 0) {
+        editMessageHandler?.(message, trimmed)
+      }
+      exitEditMode(message.id, true)
+    },
+    [exitEditMode]
   )
 
   const showFollowUps =
     !hasStreamingMessage &&
     messages.length > 0 &&
     Boolean(followUpPrompts && followUpPrompts.length > 0)
+
+  const hasQuoteMessage = Boolean(onQuoteMessage)
+  const hasPreviewAttachment = Boolean(onPreviewAttachment)
+  const hasSwitchBranch = Boolean(onSwitchBranch)
+  const hasEditHandler = Boolean(onEditMessage || onEditDraft)
+  const hasEditDraftHandler = Boolean(onEditDraft)
+  const hasRegenerateMessage = Boolean(onRegenerateMessage)
+  const hasRetryMessage = Boolean(onRetryMessage)
+  const hasOpenSubagent = Boolean(onOpenSubagent)
+  const hasOpenArtifact = Boolean(onOpenArtifact)
+  const hasClickCitation = Boolean(onClickCitation)
 
   return (
     <div
@@ -605,691 +749,77 @@ export function AgentThread({
           ) : (
             <>
               {messages.map((message, msgIndex) => {
-                const parts = resolveMessageParts(message)
-                const groupedParts = groupConsecutiveToolParts(parts, groupToolCalls)
-                const isStreaming = message.status === 'streaming'
-                const isCopied = copiedMessageId === message.id
                 const isEditing = editingMessageId === message.id
-                const plainText = extractMessagePlainText(message)
-                const author =
-                  message.authorLabel ??
-                  (message.role === 'user'
-                    ? labels.userDefaultName
-                    : message.role === 'assistant'
-                      ? labels.assistantDefaultName
-                      : labels.systemDefaultName)
-
-                const branchCount = message.branchCount ?? 0
-                const showBranchSwitcher = branchCount > 1 && Boolean(onSwitchBranch)
-                const safeBranchIdx =
-                  branchCount > 1
-                    ? Math.max(0, Math.min(branchCount - 1, message.branchIndex ?? 0))
-                    : 0
-
                 const collapseKey = `${message.id}:${message.branchIndex ?? 0}`
-                const collapseBodyId = `${bodyIdPrefix}-${msgIndex}`
-                const canCollapse =
-                  collapseConfig !== null &&
-                  message.role === 'assistant' &&
-                  !isStreaming &&
-                  plainText.length > collapseConfig.minChars
-                const isCollapsed = canCollapse && !expandedMessageKeys.has(collapseKey)
-                const useCollapsibleWrapper =
-                  collapseConfig !== null && message.role === 'assistant'
-
-                const validDurationMs =
-                  message.role === 'assistant' &&
-                  typeof message.durationMs === 'number' &&
-                  Number.isFinite(message.durationMs) &&
-                  message.durationMs >= 0
-                    ? message.durationMs
-                    : undefined
-                const formattedDuration =
-                  validDurationMs !== undefined
-                    ? formatMessageDurationMs(validDurationMs)
-                    : undefined
-                const durationText =
-                  formattedDuration !== undefined
-                    ? typeof labels.duration === 'function'
-                      ? labels.duration(formattedDuration)
-                      : formattedDuration
-                    : undefined
-                const durationAriaLabel =
-                  formattedDuration !== undefined
-                    ? typeof labels.duration === 'function'
-                      ? durationText
-                      : `${labels.duration}: ${formattedDuration}`
-                    : undefined
-
-                const metaItems = formatMessageMeta(message.meta, labels.tokenCount)
-
                 const canJumpToQuote = Boolean(
                   message.quote &&
                   !message.quote.deleted &&
                   (onJumpToQuote || messageIdSet.has(message.quote.messageId))
                 )
-
-                const messageBodyContent = (
-                  <>
-                    {!isEditing && message.quote ? (
-                      <MessageQuoteBlock
-                        quote={message.quote}
-                        labels={labels}
-                        onQuoteClick={
-                          canJumpToQuote
-                            ? (targetId) => handleJumpToQuote(targetId, message)
-                            : undefined
-                        }
-                        unstyled={unstyled}
-                        className={classNames?.quote}
-                        slotName="thread-quote"
-                      />
-                    ) : null}
-
-                    {!isEditing && message.attachments && message.attachments.length > 0 ? (
-                      <MessageAttachmentsGrid
-                        attachments={message.attachments}
-                        labels={labels}
-                        onPreviewAttachment={
-                          onPreviewAttachment
-                            ? (att) => onPreviewAttachment(att, message)
-                            : undefined
-                        }
-                        unstyled={unstyled}
-                      />
-                    ) : null}
-
-                    {isEditing ? (
-                      <MessageInlineEditor
-                        text={editDraft}
-                        attachments={editDraftAttachments}
-                        quote={editDraftQuote}
-                        labels={labels}
-                        textareaRef={editTextareaRef}
-                        allowAttachmentOnlySave={Boolean(onEditDraft)}
-                        onTextChange={setEditDraft}
-                        onRemoveAttachment={(attachmentId) => {
-                          setEditDraftAttachments((prev) =>
-                            prev.filter((item) => item.id !== attachmentId)
-                          )
-                        }}
-                        onRemoveQuote={() => setEditDraftQuote(null)}
-                        onCancel={() => exitEditMode(message.id, true)}
-                        onSave={() => {
-                          const trimmed = editDraft.trim()
-                          if (
-                            trimmed.length === 0 &&
-                            (!onEditDraft || editDraftAttachments.length === 0)
-                          ) {
-                            return
-                          }
-                          onEditDraft?.(message, {
-                            text: trimmed,
-                            attachments: editDraftAttachments,
-                            quote: editDraftQuote
-                          })
-                          if (trimmed.length > 0) {
-                            onEditMessage?.(message, trimmed)
-                          }
-                          exitEditMode(message.id, true)
-                        }}
-                        unstyled={unstyled}
-                      />
-                    ) : (
-                      groupedParts.map((entry, gIdx) => {
-                        const isLastGroupEntry = gIdx === groupedParts.length - 1
-
-                        if (entry.kind === 'tool-group') {
-                          const groupKey = `${message.id}-b${message.branchIndex ?? 0}-tg-${entry.startIndex}-${entry.tools[0]?.id ?? gIdx}`
-                          return (
-                            <ToolCallGroup
-                              key={groupKey}
-                              tools={entry.tools}
-                              labels={labels}
-                              unstyled={unstyled}
-                              groupClassName={classNames?.toolGroup}
-                              onOpenArtifact={onOpenArtifact}
-                              renderToolPayload={renderToolPayload}
-                            />
-                          )
-                        }
-
-                        const part = entry.part
-                        const isLastPart = entry.index === parts.length - 1 && isLastGroupEntry
-                        const partKey =
-                          part.id ??
-                          `${message.id}-b${message.branchIndex ?? 0}-part-${entry.index}`
-
-                        if (part.type === 'process') {
-                          return (
-                            <AgentProcessTimeline
-                              key={partKey}
-                              steps={part.steps}
-                              title={part.title}
-                              turnActive={isStreaming}
-                              onOpenSubagent={
-                                onOpenSubagent
-                                  ? (subagentId, step) => onOpenSubagent(subagentId, step, message)
-                                  : undefined
-                              }
-                              onOpenArtifact={onOpenArtifact}
-                              labels={labels}
-                              unstyled={unstyled}
-                              classNames={
-                                classNames?.processTimeline
-                                  ? { root: classNames.processTimeline }
-                                  : undefined
-                              }
-                            />
-                          )
-                        }
-
-                        if (part.type === 'reasoning') {
-                          return (
-                            <ReasoningBlock
-                              key={partKey}
-                              title={part.title}
-                              content={part.content}
-                              status={
-                                part.status ??
-                                (isStreaming && isLastPart ? 'streaming' : 'complete')
-                              }
-                              durationMs={part.durationMs}
-                              labels={labels}
-                              unstyled={unstyled}
-                            />
-                          )
-                        }
-
-                        if (part.type === 'tool-call') {
-                          return (
-                            <ToolCallCard
-                              key={partKey}
-                              name={part.name}
-                              summary={part.summary}
-                              status={part.status}
-                              durationMs={part.durationMs}
-                              input={part.input}
-                              output={part.output}
-                              error={part.error}
-                              renderPayload={
-                                renderToolPayload
-                                  ? (payload, section) => renderToolPayload(payload, section, part)
-                                  : undefined
-                              }
-                              icon={part.icon}
-                              artifact={part.artifact}
-                              onOpenArtifact={onOpenArtifact}
-                              labels={labels}
-                              unstyled={unstyled}
-                            />
-                          )
-                        }
-
-                        if (part.type === 'artifact') {
-                          const isActiveArtifact = activeArtifactId === part.artifact.id
-                          const artifactCardBody = (
-                            <>
-                              <span
-                                className={cx(!unstyled && 'kumi-ai-artifact-icon') || undefined}
-                                aria-hidden="true"
-                              >
-                                {part.artifact.icon ?? <FileCode2 size={15} aria-hidden="true" />}
-                              </span>
-                              <span
-                                className={cx(!unstyled && 'kumi-ai-artifact-info') || undefined}
-                              >
-                                <span
-                                  className={cx(!unstyled && 'kumi-ai-artifact-title') || undefined}
-                                >
-                                  {part.artifact.title}
-                                </span>
-                                {part.artifact.subtitle || part.artifact.kind ? (
-                                  <span
-                                    className={cx(!unstyled && 'kumi-ai-artifact-sub') || undefined}
-                                  >
-                                    {part.artifact.subtitle ?? part.artifact.kind}
-                                  </span>
-                                ) : null}
-                              </span>
-                              {onOpenArtifact ? (
-                                <ArrowUpRight
-                                  size={14}
-                                  className={cx(!unstyled && 'kumi-ai-artifact-arrow') || undefined}
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                            </>
-                          )
-
-                          if (!onOpenArtifact) {
-                            return (
-                              <div
-                                key={partKey}
-                                data-slot="artifact-card"
-                                data-active={isActiveArtifact ? '' : undefined}
-                                data-interactive="false"
-                                className={
-                                  cx(
-                                    !unstyled && 'kumi-ai-artifact-card',
-                                    classNames?.artifactCard
-                                  ) || undefined
-                                }
-                              >
-                                {artifactCardBody}
-                              </div>
-                            )
-                          }
-
-                          return (
-                            <button
-                              key={partKey}
-                              type="button"
-                              data-slot="artifact-card"
-                              data-active={isActiveArtifact ? '' : undefined}
-                              aria-label={`${labels.openArtifact}: ${part.artifact.title}`}
-                              className={
-                                cx(
-                                  !unstyled && 'kumi-ai-artifact-card',
-                                  classNames?.artifactCard
-                                ) || undefined
-                              }
-                              onClick={() => onOpenArtifact(part.artifact)}
-                            >
-                              {artifactCardBody}
-                            </button>
-                          )
-                        }
-
-                        const showInlineCaret = isStreaming && isLastPart
-                        return (
-                          <div
-                            key={partKey}
-                            className={cx(!unstyled && 'kumi-ai-text-part') || undefined}
-                          >
-                            {renderMarkdown ? (
-                              <>
-                                {renderMarkdown(part.text, message)}
-                                {showInlineCaret ? (
-                                  <span
-                                    className={cx(!unstyled && 'kumi-ai-caret') || undefined}
-                                    aria-hidden="true"
-                                  />
-                                ) : null}
-                              </>
-                            ) : (
-                              <FallbackMarkdown
-                                text={part.text}
-                                highlightCode={highlightCode}
-                                copyLabel={labels.copy}
-                                copiedLabel={labels.copied}
-                                wrapLabel={labels.wrapLines}
-                                unwrapLabel={labels.unwrapLines}
-                                codeDefaultLanguage={labels.codeDefaultLanguage}
-                                streaming={showInlineCaret}
-                                unstyled={unstyled}
-                              />
-                            )}
-                          </div>
-                        )
-                      })
-                    )}
-
-                    {isStreaming && parts.length === 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className={cx(!unstyled && 'kumi-ai-streaming-dots') || undefined}
-                      >
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                    ) : null}
-
-                    {/* Inline Citation Chips */}
-                    {!isEditing && message.citations && message.citations.length > 0 ? (
-                      <div
-                        role="group"
-                        data-slot="thread-citations"
-                        aria-label={labels.citations}
-                        className={
-                          cx(!unstyled && 'kumi-ai-citations', classNames?.citations) || undefined
-                        }
-                      >
-                        {message.citations.map((citation, cIdx) => {
-                          const handleCitationActivate = (): void => {
-                            if (onClickCitation) {
-                              onClickCitation(citation, message)
-                            } else if (citation.artifact && onOpenArtifact) {
-                              onOpenArtifact(citation.artifact)
-                            }
-                          }
-                          const isClickable = Boolean(
-                            onClickCitation || (citation.artifact && onOpenArtifact)
-                          )
-                          const safeHref = sanitizeExternalUrl(citation.href)
-                          const chipInner = (
-                            <>
-                              <span
-                                className={cx(!unstyled && 'kumi-ai-citation-index') || undefined}
-                              >
-                                {cIdx + 1}
-                              </span>
-                              <span
-                                className={cx(!unstyled && 'kumi-ai-citation-label') || undefined}
-                              >
-                                {citation.label}
-                              </span>
-                              {isClickable || safeHref ? (
-                                <ArrowUpRight
-                                  size={11}
-                                  aria-hidden="true"
-                                  className={cx(!unstyled && 'kumi-ai-citation-arrow') || undefined}
-                                />
-                              ) : null}
-                            </>
-                          )
-
-                          if (isClickable) {
-                            return (
-                              <button
-                                key={citation.id}
-                                type="button"
-                                title={citation.excerpt ?? citation.title ?? citation.label}
-                                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                                onClick={handleCitationActivate}
-                              >
-                                {chipInner}
-                              </button>
-                            )
-                          }
-                          if (safeHref) {
-                            return (
-                              <a
-                                key={citation.id}
-                                href={safeHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={citation.excerpt ?? citation.title ?? citation.label}
-                                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                              >
-                                {chipInner}
-                              </a>
-                            )
-                          }
-                          return (
-                            <span
-                              key={citation.id}
-                              data-interactive="false"
-                              title={citation.excerpt ?? citation.title ?? citation.label}
-                              className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
-                            >
-                              {chipInner}
-                            </span>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-                  </>
-                )
-
-                const isGroupedContinuation =
-                  message.groupPosition === 'middle' || message.groupPosition === 'last'
-
                 return (
-                  <article
+                  <AgentThreadMessageItem
                     key={message.id}
-                    data-slot="thread-message"
-                    data-message-id={message.id}
-                    data-role={message.role}
-                    data-status={message.status ?? 'complete'}
-                    data-group-position={message.groupPosition ?? 'single'}
-                    data-highlighted={highlightedMessageId === message.id ? '' : undefined}
-                    data-editing={isEditing ? '' : undefined}
-                    data-collapsed={isCollapsed ? '' : undefined}
-                    aria-label={author}
-                    className={cx(!unstyled && 'kumi-ai-message', classNames?.message) || undefined}
-                  >
-                    {message.role === 'assistant' && !isGroupedContinuation ? (
-                      <div className={cx(!unstyled && 'kumi-ai-message-head') || undefined}>
-                        <span
-                          className={cx(!unstyled && 'kumi-ai-avatar') || undefined}
-                          aria-hidden="true"
-                        >
-                          {message.avatar ?? <Sparkles size={12.5} aria-hidden="true" />}
-                        </span>
-                        <span className={cx(!unstyled && 'kumi-ai-author') || undefined}>
-                          {author}
-                        </span>
-                        {message.timestamp ? (
-                          <span className={cx(!unstyled && 'kumi-ai-timestamp') || undefined}>
-                            {message.timestamp}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <div
-                      data-slot="thread-bubble"
-                      className={cx(!unstyled && 'kumi-ai-bubble', classNames?.bubble) || undefined}
-                    >
-                      {useCollapsibleWrapper ? (
-                        <div
-                          id={collapseBodyId}
-                          data-slot="message-body"
-                          data-collapsed={isCollapsed ? '' : undefined}
-                          style={
-                            isCollapsed
-                              ? { maxHeight: collapseConfig.maxHeight, overflow: 'hidden' }
-                              : undefined
-                          }
-                          className={cx(!unstyled && 'kumi-ai-collapsible-body') || undefined}
-                        >
-                          {messageBodyContent}
-                        </div>
-                      ) : (
-                        messageBodyContent
-                      )}
-
-                      {message.status === 'aborted' ? (
-                        <div className={cx(!unstyled && 'kumi-ai-aborted-note') || undefined}>
-                          {labels.streamingStopped}
-                        </div>
-                      ) : null}
-
-                      {message.status === 'error' ? (
-                        <div
-                          role="alert"
-                          className={cx(!unstyled && 'kumi-ai-error-banner') || undefined}
-                        >
-                          <AlertCircle size={14} aria-hidden="true" />
-                          <span>{message.errorMessage ?? labels.toolError}</span>
-                          {onRetryMessage ? (
-                            <button
-                              type="button"
-                              className={cx(!unstyled && 'kumi-ai-retry-btn') || undefined}
-                              onClick={() => onRetryMessage(message)}
-                            >
-                              <RotateCcw size={12} aria-hidden="true" />
-                              <span>{labels.retry}</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {!isStreaming && !isEditing && message.role !== 'system' ? (
-                      <div
-                        data-slot="thread-actions"
-                        className={
-                          cx(!unstyled && 'kumi-ai-actions', classNames?.actions) || undefined
-                        }
-                      >
-                        {showBranchSwitcher ? (
-                          <div
-                            data-slot="branch-switcher"
-                            className={
-                              cx(
-                                !unstyled && 'kumi-ai-branch-switcher',
-                                classNames?.branchSwitcher
-                              ) || undefined
-                            }
-                          >
-                            <button
-                              type="button"
-                              aria-label={labels.previousVersion}
-                              disabled={safeBranchIdx <= 0}
-                              className={cx(!unstyled && 'kumi-ai-branch-btn') || undefined}
-                              onClick={() => onSwitchBranch?.(message, safeBranchIdx - 1)}
-                            >
-                              <ChevronLeft
-                                size={12}
-                                aria-hidden="true"
-                                className={cx(!unstyled && 'kumi-ai-branch-chevron') || undefined}
-                              />
-                            </button>
-                            <span className={cx(!unstyled && 'kumi-ai-branch-count') || undefined}>
-                              {`${safeBranchIdx + 1} / ${branchCount}`}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={labels.nextVersion}
-                              disabled={safeBranchIdx >= branchCount - 1}
-                              className={cx(!unstyled && 'kumi-ai-branch-btn') || undefined}
-                              onClick={() => onSwitchBranch?.(message, safeBranchIdx + 1)}
-                            >
-                              <ChevronRight
-                                size={12}
-                                aria-hidden="true"
-                                className={cx(!unstyled && 'kumi-ai-branch-chevron') || undefined}
-                              />
-                            </button>
-                          </div>
-                        ) : null}
-
-                        {canCollapse ? (
-                          <button
-                            type="button"
-                            data-slot="collapse-toggle"
-                            aria-expanded={!isCollapsed}
-                            aria-controls={collapseBodyId}
-                            className={
-                              cx(!unstyled && 'kumi-ai-collapse-btn', classNames?.collapseToggle) ||
-                              undefined
-                            }
-                            onClick={() => toggleMessageExpanded(collapseKey)}
-                          >
-                            {isCollapsed ? (
-                              <ChevronDown size={12.5} aria-hidden="true" />
-                            ) : (
-                              <ChevronUp size={12.5} aria-hidden="true" />
-                            )}
-                            <span>
-                              {isCollapsed ? labels.expandMessage : labels.collapseMessage}
-                            </span>
-                          </button>
-                        ) : null}
-
-                        {message.role === 'user' && message.timestamp ? (
-                          <span className={cx(!unstyled && 'kumi-ai-timestamp') || undefined}>
-                            {message.timestamp}
-                          </span>
-                        ) : null}
-
-                        {plainText.length > 0 ? (
-                          <IconButtonAdapter
-                            label={isCopied ? labels.copied : labels.copy}
-                            icon={
-                              isCopied ? (
-                                <Check size={13} aria-hidden="true" />
-                              ) : (
-                                <Copy size={13} aria-hidden="true" />
-                              )
-                            }
-                            unstyled={unstyled}
-                            className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
-                            onClick={() => handleCopy(message)}
-                          />
-                        ) : null}
-
-                        {onQuoteMessage ? (
-                          <IconButtonAdapter
-                            label={labels.reply}
-                            icon={<Reply size={13} aria-hidden="true" />}
-                            unstyled={unstyled}
-                            className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
-                            onClick={() => onQuoteMessage(message)}
-                          />
-                        ) : null}
-
-                        {message.role === 'user' && (onEditMessage || onEditDraft) ? (
-                          <IconButtonAdapter
-                            label={labels.edit}
-                            icon={<Pencil size={12.5} aria-hidden="true" />}
-                            data-edit-message-id={message.id}
-                            unstyled={unstyled}
-                            className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
-                            onClick={() => {
-                              setEditingMessageId(message.id)
-                              setEditingBranchIndex(message.branchIndex)
-                              setEditDraft(plainText)
-                              setEditDraftAttachments(message.attachments ?? [])
-                              setEditDraftQuote(message.quote ?? null)
-                            }}
-                          />
-                        ) : null}
-
-                        {message.role === 'assistant' && onRegenerateMessage ? (
-                          <IconButtonAdapter
-                            label={labels.regenerate}
-                            icon={<RefreshCw size={13} aria-hidden="true" />}
-                            unstyled={unstyled}
-                            className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
-                            onClick={() => onRegenerateMessage(message)}
-                          />
-                        ) : null}
-
-                        {renderMessageActions ? renderMessageActions(message) : null}
-
-                        {durationText ? (
-                          <span
-                            data-slot="message-duration"
-                            aria-label={durationAriaLabel}
-                            title={durationAriaLabel}
-                            className={
-                              cx(!unstyled && 'kumi-ai-duration', classNames?.duration) || undefined
-                            }
-                          >
-                            <Clock size={11.5} aria-hidden="true" />
-                            <span>{durationText}</span>
-                          </span>
-                        ) : null}
-
-                        {metaItems.length > 0 ? (
-                          <div
-                            data-slot="thread-meta"
-                            className={
-                              cx(!unstyled && 'kumi-ai-meta', classNames?.meta) || undefined
-                            }
-                          >
-                            {metaItems.map((item, mIdx) => (
-                              <Fragment key={`${item}-${mIdx}`}>
-                                {mIdx > 0 ? (
-                                  <span
-                                    className={cx(!unstyled && 'kumi-ai-meta-sep') || undefined}
-                                    aria-hidden="true"
-                                  >
-                                    ·
-                                  </span>
-                                ) : null}
-                                <span>{item}</span>
-                              </Fragment>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </article>
+                    message={message}
+                    collapseBodyId={`${bodyIdPrefix}-${msgIndex}`}
+                    collapseMaxHeight={collapseConfig?.maxHeight}
+                    collapseMinChars={collapseConfig?.minChars}
+                    isExpanded={expandedMessageKeys.has(collapseKey)}
+                    isCopied={copiedMessageId === message.id}
+                    isHighlighted={highlightedMessageId === message.id}
+                    isEditing={isEditing}
+                    canJumpToQuote={canJumpToQuote}
+                    editDraft={isEditing ? editDraft : ''}
+                    editDraftAttachments={isEditing ? editDraftAttachments : EMPTY_ATTACHMENTS}
+                    editDraftQuote={isEditing ? editDraftQuote : null}
+                    editTextareaRef={editTextareaRef}
+                    groupToolCalls={groupToolCalls}
+                    activeArtifactId={activeArtifactId}
+                    labels={labels}
+                    unstyled={unstyled}
+                    messageClassName={classNames?.message}
+                    bubbleClassName={classNames?.bubble}
+                    quoteClassName={classNames?.quote}
+                    processTimelineClassName={classNames?.processTimeline}
+                    toolGroupClassName={classNames?.toolGroup}
+                    artifactCardClassName={classNames?.artifactCard}
+                    citationsClassName={classNames?.citations}
+                    actionsClassName={classNames?.actions}
+                    branchSwitcherClassName={classNames?.branchSwitcher}
+                    collapseToggleClassName={classNames?.collapseToggle}
+                    durationClassName={classNames?.duration}
+                    metaClassName={classNames?.meta}
+                    renderMarkdown={renderMarkdown}
+                    highlightCode={highlightCode}
+                    renderToolPayload={renderToolPayload}
+                    renderMessageActions={renderMessageActions}
+                    hasQuoteMessage={hasQuoteMessage}
+                    hasPreviewAttachment={hasPreviewAttachment}
+                    hasSwitchBranch={hasSwitchBranch}
+                    hasEditHandler={hasEditHandler}
+                    hasEditDraftHandler={hasEditDraftHandler}
+                    hasRegenerateMessage={hasRegenerateMessage}
+                    hasRetryMessage={hasRetryMessage}
+                    hasOpenSubagent={hasOpenSubagent}
+                    hasOpenArtifact={hasOpenArtifact}
+                    hasClickCitation={hasClickCitation}
+                    onCopy={handleCopy}
+                    onJumpToQuote={handleJumpToQuote}
+                    onQuoteMessage={handleQuoteMessage}
+                    onPreviewAttachment={handlePreviewAttachment}
+                    onSwitchBranch={handleSwitchBranch}
+                    onRegenerateMessage={handleRegenerateMessage}
+                    onRetryMessage={handleRetryMessage}
+                    onOpenSubagent={handleOpenSubagent}
+                    onOpenArtifact={handleOpenArtifact}
+                    onClickCitation={handleClickCitation}
+                    onToggleExpanded={toggleMessageExpanded}
+                    onStartEdit={handleStartEdit}
+                    onEditDraftTextChange={setEditDraft}
+                    onRemoveEditAttachment={handleRemoveEditAttachment}
+                    onRemoveEditQuote={handleRemoveEditQuote}
+                    onCancelEdit={handleCancelEdit}
+                    onSaveEdit={handleSaveEdit}
+                  />
                 )
               })}
 
@@ -1365,6 +895,721 @@ export function AgentThread({
     </div>
   )
 }
+
+interface AgentThreadMessageItemProps {
+  readonly message: AgentMessage
+  readonly collapseBodyId: string
+  readonly collapseMaxHeight?: number
+  readonly collapseMinChars?: number
+  readonly isExpanded: boolean
+  readonly isCopied: boolean
+  readonly isHighlighted: boolean
+  readonly isEditing: boolean
+  readonly canJumpToQuote: boolean
+  readonly editDraft: string
+  readonly editDraftAttachments: readonly AgentAttachment[]
+  readonly editDraftQuote: MessageQuoteRef | null
+  readonly editTextareaRef: RefObject<HTMLTextAreaElement | null>
+  readonly groupToolCalls: boolean
+  readonly activeArtifactId?: string
+  readonly labels: AiLabels
+  readonly unstyled: boolean
+  readonly messageClassName?: string
+  readonly bubbleClassName?: string
+  readonly quoteClassName?: string
+  readonly processTimelineClassName?: string
+  readonly toolGroupClassName?: string
+  readonly artifactCardClassName?: string
+  readonly citationsClassName?: string
+  readonly actionsClassName?: string
+  readonly branchSwitcherClassName?: string
+  readonly collapseToggleClassName?: string
+  readonly durationClassName?: string
+  readonly metaClassName?: string
+  readonly renderMarkdown?: AgentThreadProps['renderMarkdown']
+  readonly highlightCode?: AgentThreadProps['highlightCode']
+  readonly renderToolPayload?: AgentThreadProps['renderToolPayload']
+  readonly renderMessageActions?: AgentThreadProps['renderMessageActions']
+  readonly hasQuoteMessage: boolean
+  readonly hasPreviewAttachment: boolean
+  readonly hasSwitchBranch: boolean
+  readonly hasEditHandler: boolean
+  readonly hasEditDraftHandler: boolean
+  readonly hasRegenerateMessage: boolean
+  readonly hasRetryMessage: boolean
+  readonly hasOpenSubagent: boolean
+  readonly hasOpenArtifact: boolean
+  readonly hasClickCitation: boolean
+  readonly onCopy: (message: AgentMessage) => void
+  readonly onJumpToQuote: (targetMessageId: string, sourceMessage: AgentMessage) => void
+  readonly onQuoteMessage: (message: AgentMessage) => void
+  readonly onPreviewAttachment: (attachment: AgentAttachment, message: AgentMessage) => void
+  readonly onSwitchBranch: (message: AgentMessage, nextIndex: number) => void
+  readonly onRegenerateMessage: (message: AgentMessage) => void
+  readonly onRetryMessage: (message: AgentMessage) => void
+  readonly onOpenSubagent: (
+    subagentId: string,
+    step: AgentProcessStep,
+    message: AgentMessage
+  ) => void
+  readonly onOpenArtifact: (artifact: AgentArtifactRef) => void
+  readonly onClickCitation: (citation: AgentCitation, message: AgentMessage) => void
+  readonly onToggleExpanded: (collapseKey: string) => void
+  readonly onStartEdit: (message: AgentMessage, plainText: string) => void
+  readonly onEditDraftTextChange: (nextText: string) => void
+  readonly onRemoveEditAttachment: (attachmentId: string) => void
+  readonly onRemoveEditQuote: () => void
+  readonly onCancelEdit: (messageId: string) => void
+  readonly onSaveEdit: (message: AgentMessage) => void
+}
+
+const AgentThreadMessageItem = memo(function AgentThreadMessageItem({
+  message,
+  collapseBodyId,
+  collapseMaxHeight,
+  collapseMinChars,
+  isExpanded,
+  isCopied,
+  isHighlighted,
+  isEditing,
+  canJumpToQuote,
+  editDraft,
+  editDraftAttachments,
+  editDraftQuote,
+  editTextareaRef,
+  groupToolCalls,
+  activeArtifactId,
+  labels,
+  unstyled,
+  messageClassName,
+  bubbleClassName,
+  quoteClassName,
+  processTimelineClassName,
+  toolGroupClassName,
+  artifactCardClassName,
+  citationsClassName,
+  actionsClassName,
+  branchSwitcherClassName,
+  collapseToggleClassName,
+  durationClassName,
+  metaClassName,
+  renderMarkdown,
+  highlightCode,
+  renderToolPayload,
+  renderMessageActions,
+  hasQuoteMessage,
+  hasPreviewAttachment,
+  hasSwitchBranch,
+  hasEditHandler,
+  hasEditDraftHandler,
+  hasRegenerateMessage,
+  hasRetryMessage,
+  hasOpenSubagent,
+  hasOpenArtifact,
+  hasClickCitation,
+  onCopy,
+  onJumpToQuote,
+  onQuoteMessage,
+  onPreviewAttachment,
+  onSwitchBranch,
+  onRegenerateMessage,
+  onRetryMessage,
+  onOpenSubagent,
+  onOpenArtifact,
+  onClickCitation,
+  onToggleExpanded,
+  onStartEdit,
+  onEditDraftTextChange,
+  onRemoveEditAttachment,
+  onRemoveEditQuote,
+  onCancelEdit,
+  onSaveEdit
+}: AgentThreadMessageItemProps): ReactNode {
+  const parts = resolveMessageParts(message)
+  const groupedParts = groupConsecutiveToolParts(parts, groupToolCalls)
+  const isStreaming = message.status === 'streaming'
+  const plainText = extractMessagePlainText(message)
+  const author =
+    message.authorLabel ??
+    (message.role === 'user'
+      ? labels.userDefaultName
+      : message.role === 'assistant'
+        ? labels.assistantDefaultName
+        : labels.systemDefaultName)
+
+  const branchCount = message.branchCount ?? 0
+  const showBranchSwitcher = branchCount > 1 && hasSwitchBranch
+  const safeBranchIdx =
+    branchCount > 1 ? Math.max(0, Math.min(branchCount - 1, message.branchIndex ?? 0)) : 0
+
+  const collapseKey = `${message.id}:${message.branchIndex ?? 0}`
+  const hasCollapseConfig = collapseMaxHeight !== undefined && collapseMinChars !== undefined
+  const canCollapse =
+    hasCollapseConfig &&
+    message.role === 'assistant' &&
+    !isStreaming &&
+    plainText.length > collapseMinChars
+  const isCollapsed = canCollapse && !isExpanded
+  const useCollapsibleWrapper = hasCollapseConfig && message.role === 'assistant'
+
+  const validDurationMs =
+    message.role === 'assistant' &&
+    typeof message.durationMs === 'number' &&
+    Number.isFinite(message.durationMs) &&
+    message.durationMs >= 0
+      ? message.durationMs
+      : undefined
+  const formattedDuration =
+    validDurationMs !== undefined ? formatMessageDurationMs(validDurationMs) : undefined
+  const durationText =
+    formattedDuration !== undefined
+      ? typeof labels.duration === 'function'
+        ? labels.duration(formattedDuration)
+        : formattedDuration
+      : undefined
+  const durationAriaLabel =
+    formattedDuration !== undefined
+      ? typeof labels.duration === 'function'
+        ? durationText
+        : `${labels.duration}: ${formattedDuration}`
+      : undefined
+
+  const metaItems = formatMessageMeta(message.meta, labels.tokenCount)
+  const artifactHandler = hasOpenArtifact ? onOpenArtifact : undefined
+
+  const messageBodyContent = (
+    <>
+      {!isEditing && message.quote ? (
+        <MessageQuoteBlock
+          quote={message.quote}
+          labels={labels}
+          onQuoteClick={canJumpToQuote ? (targetId) => onJumpToQuote(targetId, message) : undefined}
+          unstyled={unstyled}
+          className={quoteClassName}
+          slotName="thread-quote"
+        />
+      ) : null}
+
+      {!isEditing && message.attachments && message.attachments.length > 0 ? (
+        <MessageAttachmentsGrid
+          attachments={message.attachments}
+          labels={labels}
+          onPreviewAttachment={
+            hasPreviewAttachment ? (att) => onPreviewAttachment(att, message) : undefined
+          }
+          unstyled={unstyled}
+        />
+      ) : null}
+
+      {isEditing ? (
+        <MessageInlineEditor
+          text={editDraft}
+          attachments={editDraftAttachments}
+          quote={editDraftQuote}
+          labels={labels}
+          textareaRef={editTextareaRef}
+          allowAttachmentOnlySave={hasEditDraftHandler}
+          onTextChange={onEditDraftTextChange}
+          onRemoveAttachment={onRemoveEditAttachment}
+          onRemoveQuote={onRemoveEditQuote}
+          onCancel={() => onCancelEdit(message.id)}
+          onSave={() => onSaveEdit(message)}
+          unstyled={unstyled}
+        />
+      ) : (
+        groupedParts.map((entry, gIdx) => {
+          const isLastGroupEntry = gIdx === groupedParts.length - 1
+
+          if (entry.kind === 'tool-group') {
+            const groupKey = `${message.id}-b${message.branchIndex ?? 0}-tg-${entry.startIndex}-${entry.tools[0]?.id ?? gIdx}`
+            return (
+              <ToolCallGroup
+                key={groupKey}
+                tools={entry.tools}
+                labels={labels}
+                unstyled={unstyled}
+                groupClassName={toolGroupClassName}
+                onOpenArtifact={artifactHandler}
+                renderToolPayload={renderToolPayload}
+              />
+            )
+          }
+
+          const part = entry.part
+          const isLastPart = entry.index === parts.length - 1 && isLastGroupEntry
+          const partKey =
+            part.id ?? `${message.id}-b${message.branchIndex ?? 0}-part-${entry.index}`
+
+          if (part.type === 'process') {
+            return (
+              <AgentProcessTimeline
+                key={partKey}
+                steps={part.steps}
+                title={part.title}
+                turnActive={isStreaming}
+                onOpenSubagent={
+                  hasOpenSubagent
+                    ? (subagentId, step) => onOpenSubagent(subagentId, step, message)
+                    : undefined
+                }
+                onOpenArtifact={artifactHandler}
+                labels={labels}
+                unstyled={unstyled}
+                classNames={
+                  processTimelineClassName ? { root: processTimelineClassName } : undefined
+                }
+              />
+            )
+          }
+
+          if (part.type === 'reasoning') {
+            return (
+              <ReasoningBlock
+                key={partKey}
+                title={part.title}
+                content={part.content}
+                status={part.status ?? (isStreaming && isLastPart ? 'streaming' : 'complete')}
+                durationMs={part.durationMs}
+                labels={labels}
+                unstyled={unstyled}
+              />
+            )
+          }
+
+          if (part.type === 'tool-call') {
+            return (
+              <ToolCallCard
+                key={partKey}
+                name={part.name}
+                summary={part.summary}
+                status={part.status}
+                durationMs={part.durationMs}
+                input={part.input}
+                output={part.output}
+                error={part.error}
+                renderPayload={
+                  renderToolPayload
+                    ? (payload, section) => renderToolPayload(payload, section, part)
+                    : undefined
+                }
+                icon={part.icon}
+                artifact={part.artifact}
+                onOpenArtifact={artifactHandler}
+                labels={labels}
+                unstyled={unstyled}
+              />
+            )
+          }
+
+          if (part.type === 'artifact') {
+            const isActiveArtifact = activeArtifactId === part.artifact.id
+            const artifactCardBody = (
+              <>
+                <span
+                  className={cx(!unstyled && 'kumi-ai-artifact-icon') || undefined}
+                  aria-hidden="true"
+                >
+                  {part.artifact.icon ?? <FileCode2 size={15} aria-hidden="true" />}
+                </span>
+                <span className={cx(!unstyled && 'kumi-ai-artifact-info') || undefined}>
+                  <span className={cx(!unstyled && 'kumi-ai-artifact-title') || undefined}>
+                    {part.artifact.title}
+                  </span>
+                  {part.artifact.subtitle || part.artifact.kind ? (
+                    <span className={cx(!unstyled && 'kumi-ai-artifact-sub') || undefined}>
+                      {part.artifact.subtitle ?? part.artifact.kind}
+                    </span>
+                  ) : null}
+                </span>
+                {hasOpenArtifact ? (
+                  <ArrowUpRight
+                    size={14}
+                    className={cx(!unstyled && 'kumi-ai-artifact-arrow') || undefined}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </>
+            )
+
+            if (!hasOpenArtifact) {
+              return (
+                <div
+                  key={partKey}
+                  data-slot="artifact-card"
+                  data-active={isActiveArtifact ? '' : undefined}
+                  data-interactive="false"
+                  className={
+                    cx(!unstyled && 'kumi-ai-artifact-card', artifactCardClassName) || undefined
+                  }
+                >
+                  {artifactCardBody}
+                </div>
+              )
+            }
+
+            return (
+              <button
+                key={partKey}
+                type="button"
+                data-slot="artifact-card"
+                data-active={isActiveArtifact ? '' : undefined}
+                aria-label={`${labels.openArtifact}: ${part.artifact.title}`}
+                className={
+                  cx(!unstyled && 'kumi-ai-artifact-card', artifactCardClassName) || undefined
+                }
+                onClick={() => onOpenArtifact(part.artifact)}
+              >
+                {artifactCardBody}
+              </button>
+            )
+          }
+
+          const showInlineCaret = isStreaming && isLastPart
+          return (
+            <div key={partKey} className={cx(!unstyled && 'kumi-ai-text-part') || undefined}>
+              {renderMarkdown ? (
+                <>
+                  {renderMarkdown(part.text, message)}
+                  {showInlineCaret ? (
+                    <span
+                      className={cx(!unstyled && 'kumi-ai-caret') || undefined}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <FallbackMarkdown
+                  text={part.text}
+                  highlightCode={highlightCode}
+                  copyLabel={labels.copy}
+                  copiedLabel={labels.copied}
+                  wrapLabel={labels.wrapLines}
+                  unwrapLabel={labels.unwrapLines}
+                  codeDefaultLanguage={labels.codeDefaultLanguage}
+                  streaming={showInlineCaret}
+                  unstyled={unstyled}
+                />
+              )}
+            </div>
+          )
+        })
+      )}
+
+      {isStreaming && parts.length === 0 ? (
+        <span aria-hidden="true" className={cx(!unstyled && 'kumi-ai-streaming-dots') || undefined}>
+          <span />
+          <span />
+          <span />
+        </span>
+      ) : null}
+
+      {/* Inline Citation Chips */}
+      {!isEditing && message.citations && message.citations.length > 0 ? (
+        <div
+          role="group"
+          data-slot="thread-citations"
+          aria-label={labels.citations}
+          className={cx(!unstyled && 'kumi-ai-citations', citationsClassName) || undefined}
+        >
+          {message.citations.map((citation, cIdx) => {
+            const handleCitationActivate = (): void => {
+              if (hasClickCitation) {
+                onClickCitation(citation, message)
+              } else if (citation.artifact && hasOpenArtifact) {
+                onOpenArtifact(citation.artifact)
+              }
+            }
+            const isClickable = Boolean(hasClickCitation || (citation.artifact && hasOpenArtifact))
+            const safeHref = sanitizeExternalUrl(citation.href)
+            const chipInner = (
+              <>
+                <span className={cx(!unstyled && 'kumi-ai-citation-index') || undefined}>
+                  {cIdx + 1}
+                </span>
+                <span className={cx(!unstyled && 'kumi-ai-citation-label') || undefined}>
+                  {citation.label}
+                </span>
+                {isClickable || safeHref ? (
+                  <ArrowUpRight
+                    size={11}
+                    aria-hidden="true"
+                    className={cx(!unstyled && 'kumi-ai-citation-arrow') || undefined}
+                  />
+                ) : null}
+              </>
+            )
+
+            if (isClickable) {
+              return (
+                <button
+                  key={citation.id}
+                  type="button"
+                  title={citation.excerpt ?? citation.title ?? citation.label}
+                  className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+                  onClick={handleCitationActivate}
+                >
+                  {chipInner}
+                </button>
+              )
+            }
+            if (safeHref) {
+              return (
+                <a
+                  key={citation.id}
+                  href={safeHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={citation.excerpt ?? citation.title ?? citation.label}
+                  className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+                >
+                  {chipInner}
+                </a>
+              )
+            }
+            return (
+              <span
+                key={citation.id}
+                data-interactive="false"
+                title={citation.excerpt ?? citation.title ?? citation.label}
+                className={cx(!unstyled && 'kumi-ai-citation-chip') || undefined}
+              >
+                {chipInner}
+              </span>
+            )
+          })}
+        </div>
+      ) : null}
+    </>
+  )
+
+  const isGroupedContinuation =
+    message.groupPosition === 'middle' || message.groupPosition === 'last'
+
+  return (
+    <article
+      data-slot="thread-message"
+      data-message-id={message.id}
+      data-role={message.role}
+      data-status={message.status ?? 'complete'}
+      data-group-position={message.groupPosition ?? 'single'}
+      data-highlighted={isHighlighted ? '' : undefined}
+      data-editing={isEditing ? '' : undefined}
+      data-collapsed={isCollapsed ? '' : undefined}
+      aria-label={author}
+      className={cx(!unstyled && 'kumi-ai-message', messageClassName) || undefined}
+    >
+      {message.role === 'assistant' && !isGroupedContinuation ? (
+        <div className={cx(!unstyled && 'kumi-ai-message-head') || undefined}>
+          <span className={cx(!unstyled && 'kumi-ai-avatar') || undefined} aria-hidden="true">
+            {message.avatar ?? <Sparkles size={12.5} aria-hidden="true" />}
+          </span>
+          <span className={cx(!unstyled && 'kumi-ai-author') || undefined}>{author}</span>
+          {message.timestamp ? (
+            <span className={cx(!unstyled && 'kumi-ai-timestamp') || undefined}>
+              {message.timestamp}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        data-slot="thread-bubble"
+        className={cx(!unstyled && 'kumi-ai-bubble', bubbleClassName) || undefined}
+      >
+        {useCollapsibleWrapper ? (
+          <div
+            id={collapseBodyId}
+            data-slot="message-body"
+            data-collapsed={isCollapsed ? '' : undefined}
+            style={isCollapsed ? { maxHeight: collapseMaxHeight, overflow: 'hidden' } : undefined}
+            className={cx(!unstyled && 'kumi-ai-collapsible-body') || undefined}
+          >
+            {messageBodyContent}
+          </div>
+        ) : (
+          messageBodyContent
+        )}
+
+        {message.status === 'aborted' ? (
+          <div className={cx(!unstyled && 'kumi-ai-aborted-note') || undefined}>
+            {labels.streamingStopped}
+          </div>
+        ) : null}
+
+        {message.status === 'error' ? (
+          <div role="alert" className={cx(!unstyled && 'kumi-ai-error-banner') || undefined}>
+            <AlertCircle size={14} aria-hidden="true" />
+            <span>{message.errorMessage ?? labels.toolError}</span>
+            {hasRetryMessage ? (
+              <button
+                type="button"
+                className={cx(!unstyled && 'kumi-ai-retry-btn') || undefined}
+                onClick={() => onRetryMessage(message)}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                <span>{labels.retry}</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {!isStreaming && !isEditing && message.role !== 'system' ? (
+        <div
+          data-slot="thread-actions"
+          className={cx(!unstyled && 'kumi-ai-actions', actionsClassName) || undefined}
+        >
+          {showBranchSwitcher ? (
+            <div
+              data-slot="branch-switcher"
+              className={
+                cx(!unstyled && 'kumi-ai-branch-switcher', branchSwitcherClassName) || undefined
+              }
+            >
+              <button
+                type="button"
+                aria-label={labels.previousVersion}
+                disabled={safeBranchIdx <= 0}
+                className={cx(!unstyled && 'kumi-ai-branch-btn') || undefined}
+                onClick={() => onSwitchBranch(message, safeBranchIdx - 1)}
+              >
+                <ChevronLeft
+                  size={12}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-ai-branch-chevron') || undefined}
+                />
+              </button>
+              <span className={cx(!unstyled && 'kumi-ai-branch-count') || undefined}>
+                {`${safeBranchIdx + 1} / ${branchCount}`}
+              </span>
+              <button
+                type="button"
+                aria-label={labels.nextVersion}
+                disabled={safeBranchIdx >= branchCount - 1}
+                className={cx(!unstyled && 'kumi-ai-branch-btn') || undefined}
+                onClick={() => onSwitchBranch(message, safeBranchIdx + 1)}
+              >
+                <ChevronRight
+                  size={12}
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-ai-branch-chevron') || undefined}
+                />
+              </button>
+            </div>
+          ) : null}
+
+          {canCollapse ? (
+            <button
+              type="button"
+              data-slot="collapse-toggle"
+              aria-expanded={!isCollapsed}
+              aria-controls={collapseBodyId}
+              className={
+                cx(!unstyled && 'kumi-ai-collapse-btn', collapseToggleClassName) || undefined
+              }
+              onClick={() => onToggleExpanded(collapseKey)}
+            >
+              {isCollapsed ? (
+                <ChevronDown size={12.5} aria-hidden="true" />
+              ) : (
+                <ChevronUp size={12.5} aria-hidden="true" />
+              )}
+              <span>{isCollapsed ? labels.expandMessage : labels.collapseMessage}</span>
+            </button>
+          ) : null}
+
+          {message.role === 'user' && message.timestamp ? (
+            <span className={cx(!unstyled && 'kumi-ai-timestamp') || undefined}>
+              {message.timestamp}
+            </span>
+          ) : null}
+
+          {plainText.length > 0 ? (
+            <IconButtonAdapter
+              label={isCopied ? labels.copied : labels.copy}
+              icon={
+                isCopied ? (
+                  <Check size={13} aria-hidden="true" />
+                ) : (
+                  <Copy size={13} aria-hidden="true" />
+                )
+              }
+              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
+              onClick={() => onCopy(message)}
+            />
+          ) : null}
+
+          {hasQuoteMessage ? (
+            <IconButtonAdapter
+              label={labels.reply}
+              icon={<Reply size={13} aria-hidden="true" />}
+              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
+              onClick={() => onQuoteMessage(message)}
+            />
+          ) : null}
+
+          {message.role === 'user' && hasEditHandler ? (
+            <IconButtonAdapter
+              label={labels.edit}
+              icon={<Pencil size={12.5} aria-hidden="true" />}
+              data-edit-message-id={message.id}
+              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
+              onClick={() => onStartEdit(message, plainText)}
+            />
+          ) : null}
+
+          {message.role === 'assistant' && hasRegenerateMessage ? (
+            <IconButtonAdapter
+              label={labels.regenerate}
+              icon={<RefreshCw size={13} aria-hidden="true" />}
+              unstyled={unstyled}
+              className={cx(!unstyled && 'kumi-ai-action-btn') || undefined}
+              onClick={() => onRegenerateMessage(message)}
+            />
+          ) : null}
+
+          {renderMessageActions ? renderMessageActions(message) : null}
+
+          {durationText ? (
+            <span
+              data-slot="message-duration"
+              aria-label={durationAriaLabel}
+              title={durationAriaLabel}
+              className={cx(!unstyled && 'kumi-ai-duration', durationClassName) || undefined}
+            >
+              <Clock size={11.5} aria-hidden="true" />
+              <span>{durationText}</span>
+            </span>
+          ) : null}
+
+          {metaItems.length > 0 ? (
+            <div
+              data-slot="thread-meta"
+              className={cx(!unstyled && 'kumi-ai-meta', metaClassName) || undefined}
+            >
+              {metaItems.map((item, mIdx) => (
+                <Fragment key={`${item}-${mIdx}`}>
+                  {mIdx > 0 ? (
+                    <span
+                      className={cx(!unstyled && 'kumi-ai-meta-sep') || undefined}
+                      aria-hidden="true"
+                    >
+                      ·
+                    </span>
+                  ) : null}
+                  <span>{item}</span>
+                </Fragment>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
+  )
+})
 
 function ToolCallGroup({
   tools,

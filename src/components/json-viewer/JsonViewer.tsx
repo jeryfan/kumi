@@ -869,7 +869,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
                 return (
                   <div
                     key={node.path}
-                    role="none"
+                    role="group"
                     data-selected={isSelected ? 'true' : undefined}
                     data-matched={isMatched ? 'true' : undefined}
                     data-active-match={isActiveMatch ? 'true' : undefined}

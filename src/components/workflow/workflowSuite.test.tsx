@@ -413,6 +413,34 @@ describe('VariableInspector', () => {
       expect.objectContaining({ key: 'n-kb.confidence' })
     )
   })
+
+  it('renders a single outer ARIA listbox with role=group and aria-labelledby group headers for keyboard navigation', () => {
+    const { container } = render(<VariableInspector groups={groups} />)
+
+    const listboxes = screen.getAllByRole('listbox')
+    expect(listboxes).toHaveLength(1)
+    const listbox = listboxes[0]
+    expect(listbox?.getAttribute('data-slot')).toBe('sidebar')
+
+    const groupEls = container.querySelectorAll('[data-slot="group"]')
+    expect(groupEls).toHaveLength(2)
+    for (const groupEl of groupEls) {
+      expect(groupEl.getAttribute('role')).toBe('group')
+      const labelledBy = groupEl.getAttribute('aria-labelledby')
+      expect(labelledBy).toBeTruthy()
+      const labelNode = labelledBy ? document.getElementById(labelledBy) : null
+      expect(labelNode).not.toBeNull()
+      expect(labelNode?.textContent?.trim().length).toBeGreaterThan(0)
+    }
+
+    // ArrowDown traverses options across groups inside the single listbox.
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(3)
+    options[0]?.focus()
+    expect(document.activeElement).toBe(options[0])
+    fireEvent.keyDown(options[0] as HTMLElement, { key: 'ArrowDown' }) // Why: test asserted options length is 3 above.
+    expect(document.activeElement).toBe(options[1])
+  })
 })
 
 describe('WorkflowRunPanel & WorkflowChecklist', () => {

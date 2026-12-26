@@ -25,6 +25,8 @@ export interface SlidesPresentationOverlayProps {
 const WHEEL_FLIP_THRESHOLD_PX = 24
 const WHEEL_FLIP_COOLDOWN_MS = 220
 const PRESENTATION_HUD_HIDE_MS = 2500
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export function SlidesPresentationOverlay({
   deck,
@@ -44,6 +46,7 @@ export function SlidesPresentationOverlay({
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const [overlayNode, setOverlayNode] = useState<HTMLDivElement | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const restoreInertRef = useRef<(() => void) | null>(null)
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hudVisibleRef = useRef(true)
   const lastWheelRef = useRef(0)
@@ -98,7 +101,7 @@ export function SlidesPresentationOverlay({
     }
   }, [hasSlide])
 
-  // Capture triggering activeElement on open and restore focus + clear HUD timer cleanly on close/unmount.
+  // Capture triggering activeElement on open and restore inert + focus + clear HUD timer cleanly on close/unmount.
   useEffect(() => {
     if (!hasSlide || typeof document === 'undefined') {
       return
@@ -111,6 +114,8 @@ export function SlidesPresentationOverlay({
         clearTimeout(hudTimerRef.current)
         hudTimerRef.current = null
       }
+      // Restore background inert state before restoring focus so focus() succeeds on elements outside the portal.
+      restoreInertRef.current?.()
       const previousFocus = previousFocusRef.current
       previousFocusRef.current = null
       if (previousFocus && previousFocus.isConnected) {
@@ -118,6 +123,70 @@ export function SlidesPresentationOverlay({
       }
     }
   }, [bumpHud, hasSlide])
+
+  // Mark direct document.body sibling elements outside the overlay root as inert while open, saving & restoring prior state.
+  useEffect(() => {
+    if (!overlayNode || typeof document === 'undefined' || !document.body) {
+      return
+    }
+    let cursor: Node | null = overlayNode
+    let overlayRoot: HTMLElement | null = null
+    while (cursor) {
+      if (cursor.parentNode === document.body && cursor instanceof HTMLElement) {
+        overlayRoot = cursor
+        break
+      }
+      if (cursor.parentNode) {
+        cursor = cursor.parentNode
+      } else if (typeof ShadowRoot !== 'undefined' && cursor instanceof ShadowRoot) {
+        cursor = cursor.host
+      } else {
+        break
+      }
+    }
+    if (!overlayRoot) {
+      return
+    }
+
+    const saved = new Map<
+      HTMLElement,
+      { readonly prevProp: boolean; readonly prevAttr: string | null; readonly addedAttr: boolean }
+    >()
+    for (const child of Array.from(document.body.children)) {
+      if (!(child instanceof HTMLElement)) continue
+      if (child === overlayRoot || child.contains(overlayNode)) continue
+      const prevProp = Boolean(child.inert)
+      const prevAttr = child.getAttribute('inert')
+      child.inert = true
+      const addedAttr = !child.hasAttribute('inert')
+      if (addedAttr) {
+        child.setAttribute('inert', '')
+      }
+      saved.set(child, { prevProp, prevAttr, addedAttr })
+    }
+
+    let restored = false
+    const restoreInert = () => {
+      if (restored) return
+      restored = true
+      for (const [el, prev] of saved) {
+        el.inert = prev.prevProp
+        if (prev.prevAttr !== null) {
+          el.setAttribute('inert', prev.prevAttr)
+        } else if (prev.addedAttr || !prev.prevProp) {
+          el.removeAttribute('inert')
+        }
+      }
+    }
+    restoreInertRef.current = restoreInert
+
+    return () => {
+      restoreInert()
+      if (restoreInertRef.current === restoreInert) {
+        restoreInertRef.current = null
+      }
+    }
+  }, [overlayNode])
 
   // Move keyboard focus into the overlay as soon as PortalAdapter mounts the dialog node (including deferred RefObject hosts).
   useEffect(() => {
@@ -152,8 +221,8 @@ export function SlidesPresentationOverlay({
         const overlay = overlayRef.current
         if (!overlay) return
         const focusables = Array.from(
-          overlay.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
-        )
+          overlay.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => !el.closest('[hidden], [inert]'))
         if (focusables.length === 0) {
           event.preventDefault()
           overlay.focus({ preventScroll: true })
@@ -196,7 +265,7 @@ export function SlidesPresentationOverlay({
         if (
           event.key === ' ' &&
           event.target instanceof HTMLElement &&
-          event.target.closest('button')
+          event.target.closest('button, input, select, textarea')
         ) {
           return
         }

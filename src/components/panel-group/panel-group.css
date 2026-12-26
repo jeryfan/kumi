@@ -52,6 +52,11 @@
     --kumi-panel-header-height: 32px;
   }
 
+  .kumi-panel-group[data-kumi-density='comfortable'] {
+    --kumi-panel-gap: 8px;
+    --kumi-panel-header-height: 36px;
+  }
+
   .kumi-panel-group[data-variant='cards'] {
     padding: var(--kumi-panel-gap);
     background-color: var(--kumi-bg);
@@ -448,6 +453,12 @@
     height: 22px;
     padding: 0 6px;
     font-size: 11.5px;
+  }
+
+  .kumi-panel-group[data-kumi-density='comfortable'] .kumi-panel-tab {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
   }
 
   .kumi-panel-tab:hover {

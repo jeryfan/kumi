@@ -13,6 +13,7 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react'
+import { useKumi } from '../../provider/index.js'
 import { cx, mergeRefs } from '../../utils/index.js'
 import { BranchView } from './BranchView.js'
 import {
@@ -75,6 +76,7 @@ export function PanelGroup(props: PanelGroupProps): ReactNode {
 function ControllerPanelGroup({
   controller,
   variant = 'cards',
+  density: propDensity,
   headerMode = 'auto',
   closeButtonVisibility = 'auto',
   draggable = false,
@@ -103,6 +105,8 @@ function ControllerPanelGroup({
   onDrop,
   ...rest
 }: PanelGroupControllerProps): ReactNode {
+  const { density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -280,6 +284,7 @@ function ControllerPanelGroup({
       {...rest}
       ref={setMergedRootRef}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="root"
       data-variant={variant}
       data-resizing={resizing ? '' : undefined}
@@ -359,6 +364,7 @@ function ControllerPanelGroup({
 function DeclarativePanelGroup({
   orientation = 'horizontal',
   variant = 'cards',
+  density: propDensity,
   sizes: controlledSizes,
   defaultSizes,
   onSizesChange,
@@ -371,6 +377,8 @@ function DeclarativePanelGroup({
   children,
   ...rest
 }: PanelGroupDeclarativeProps): ReactNode {
+  const { density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const rootElRef = useRef<HTMLDivElement | null>(null)
   const dragDraftRef = useRef<DeclarativeDragDraft | null>(null)
   const preCollapseRef = useRef<Map<string, number>>(new Map())
@@ -584,6 +592,7 @@ function DeclarativePanelGroup({
       {...rest}
       ref={setMergedRootRef}
       data-kumi-scope={unstyled ? undefined : ''}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="root"
       data-variant={variant}
       data-orientation={orientation}
@@ -689,7 +698,7 @@ function DeclarativePanelGroup({
                     hasUserResizedRef.current = true
                     setResizing(true)
                   }}
-                  onDragMove={(deltaPercent) => {
+                  onDragMove={(deltaPercent, cachedMainPx) => {
                     const draft = dragDraftRef.current
                     if (!draft) return
                     const computed = computePairResize(
@@ -698,7 +707,7 @@ function DeclarativePanelGroup({
                       deltaPercent,
                       constraintsList,
                       draft.startCollapsed,
-                      getMainPx()
+                      cachedMainPx
                     )
                     for (let i = 0; i < structure.panels.length; i += 1) {
                       const panel = structure.panels[i]

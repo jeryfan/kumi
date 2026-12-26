@@ -18,6 +18,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -26,7 +27,7 @@ import {
 } from 'react'
 import { copyTextToClipboard } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, sanitizeDomId } from '../../utils/index.js'
 import {
   DEFAULT_VARIABLE_INSPECTOR_LABELS,
   type VariableInspectorProps,
@@ -61,6 +62,7 @@ export function VariableInspector({
 }: VariableInspectorProps): ReactNode {
   const { dir, density } = useKumi()
   const resolvedDir = dirProp ?? (dir === 'rtl' ? 'rtl' : undefined)
+  const groupIdPrefix = useId()
   const labels = useMemo(
     () => ({ ...DEFAULT_VARIABLE_INSPECTOR_LABELS, ...customLabels }),
     [customLabels]
@@ -370,7 +372,7 @@ export function VariableInspector({
           <div
             ref={sidebarRef}
             data-slot="sidebar"
-            role="navigation"
+            role="listbox"
             aria-label={labels.title}
             className={cx(!unstyled && 'kumi-wf-vars-sidebar', classNames?.sidebar) || undefined}
             onKeyDown={handleSidebarKeyDown}
@@ -380,128 +382,138 @@ export function VariableInspector({
                 {labels.noMatches}
               </div>
             ) : (
-              filteredGroups.map((group) => (
-                <div
-                  key={group.id}
-                  data-slot="group"
-                  data-scope={group.scope}
-                  className={cx(!unstyled && 'kumi-wf-vars-group', classNames?.group) || undefined}
-                >
-                  <div className={cx(!unstyled && 'kumi-wf-vars-group-head') || undefined}>
-                    <span className={cx(!unstyled && 'kumi-wf-vars-group-title') || undefined}>
-                      {group.icon ? (
-                        <span
-                          className={cx(!unstyled && 'kumi-wf-vars-group-icon') || undefined}
-                          aria-hidden="true"
-                        >
-                          {group.icon}
-                        </span>
-                      ) : (
-                        <span
-                          className={cx(!unstyled && 'kumi-wf-vars-scope-tag') || undefined}
-                          data-scope={group.scope}
-                        >
-                          {formatScopeTag(group.scope, labels)}
-                        </span>
-                      )}
-                      <span className={cx(!unstyled && 'kumi-wf-vars-group-name') || undefined}>
-                        {group.title}
-                      </span>
-                      {group.nodeStatus && group.nodeStatus !== 'idle' ? (
-                        <span
-                          data-status={group.nodeStatus}
-                          className={cx(!unstyled && 'kumi-wf-vars-status-dot') || undefined}
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                    </span>
-
-                    {group.nodeId && (onFocusNode || onRunNode) ? (
-                      <span className={cx(!unstyled && 'kumi-wf-vars-group-actions') || undefined}>
-                        {onFocusNode ? (
-                          <button
-                            type="button"
-                            aria-label={`${labels.focusNode}: ${group.title}`}
-                            title={labels.focusNode}
-                            className={cx(!unstyled && 'kumi-wf-vars-micro-btn') || undefined}
-                            onClick={() => {
-                              if (group.nodeId) onFocusNode(group.nodeId)
-                            }}
-                          >
-                            <Crosshair size={11} aria-hidden="true" />
-                          </button>
-                        ) : null}
-                        {onRunNode ? (
-                          <button
-                            type="button"
-                            aria-label={`${labels.runNode}: ${group.title}`}
-                            title={labels.runNode}
-                            className={cx(!unstyled && 'kumi-wf-vars-micro-btn') || undefined}
-                            onClick={() => {
-                              if (group.nodeId) onRunNode(group.nodeId)
-                            }}
-                          >
-                            <Play size={10.5} fill="currentColor" aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </span>
-                    ) : null}
-                  </div>
-
+              filteredGroups.map((group, groupIdx) => {
+                const groupLabelId = sanitizeDomId(`${groupIdPrefix}-group-${groupIdx}`, group.id)
+                return (
                   <div
-                    role="listbox"
-                    aria-label={group.title}
-                    className={cx(!unstyled && 'kumi-wf-vars-group-items') || undefined}
+                    key={group.id}
+                    data-slot="group"
+                    data-scope={group.scope}
+                    role="group"
+                    aria-labelledby={groupLabelId}
+                    className={
+                      cx(!unstyled && 'kumi-wf-vars-group', classNames?.group) || undefined
+                    }
                   >
-                    {group.variables.map((variable) => {
-                      const isSelected = selectedVariable?.key === variable.key
-                      return (
-                        <button
-                          key={variable.key}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          data-slot="item"
-                          data-selected={isSelected ? '' : undefined}
-                          data-overridden={variable.overridden ? '' : undefined}
-                          className={
-                            cx(!unstyled && 'kumi-wf-vars-item', classNames?.item) || undefined
-                          }
-                          onClick={() => selectVariable(variable)}
+                    <div className={cx(!unstyled && 'kumi-wf-vars-group-head') || undefined}>
+                      <span className={cx(!unstyled && 'kumi-wf-vars-group-title') || undefined}>
+                        {group.icon ? (
+                          <span
+                            className={cx(!unstyled && 'kumi-wf-vars-group-icon') || undefined}
+                            aria-hidden="true"
+                          >
+                            {group.icon}
+                          </span>
+                        ) : (
+                          <span
+                            className={cx(!unstyled && 'kumi-wf-vars-scope-tag') || undefined}
+                            data-scope={group.scope}
+                          >
+                            {formatScopeTag(group.scope, labels)}
+                          </span>
+                        )}
+                        <span
+                          id={groupLabelId}
+                          className={cx(!unstyled && 'kumi-wf-vars-group-name') || undefined}
                         >
-                          {variable.secret ? (
-                            <Lock
-                              size={11}
-                              aria-hidden="true"
-                              className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
-                            />
-                          ) : (
-                            <Braces
-                              size={11.5}
-                              aria-hidden="true"
-                              className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
-                            />
-                          )}
-                          <span className={cx(!unstyled && 'kumi-wf-vars-item-name') || undefined}>
-                            {variable.name}
-                          </span>
-                          {variable.overridden ? (
-                            <span
-                              role="img"
-                              title={labels.overriddenBadge}
-                              aria-label={labels.overriddenBadge}
-                              className={cx(!unstyled && 'kumi-wf-vars-mock-dot') || undefined}
-                            />
+                          {group.title}
+                        </span>
+                        {group.nodeStatus && group.nodeStatus !== 'idle' ? (
+                          <span
+                            data-status={group.nodeStatus}
+                            className={cx(!unstyled && 'kumi-wf-vars-status-dot') || undefined}
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </span>
+
+                      {group.nodeId && (onFocusNode || onRunNode) ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-wf-vars-group-actions') || undefined}
+                        >
+                          {onFocusNode ? (
+                            <button
+                              type="button"
+                              aria-label={`${labels.focusNode}: ${group.title}`}
+                              title={labels.focusNode}
+                              className={cx(!unstyled && 'kumi-wf-vars-micro-btn') || undefined}
+                              onClick={() => {
+                                if (group.nodeId) onFocusNode(group.nodeId)
+                              }}
+                            >
+                              <Crosshair size={11} aria-hidden="true" />
+                            </button>
                           ) : null}
-                          <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
-                            {variable.secret ? labels.secretTag : formatTypeTag(variable.type)}
-                          </span>
-                        </button>
-                      )
-                    })}
+                          {onRunNode ? (
+                            <button
+                              type="button"
+                              aria-label={`${labels.runNode}: ${group.title}`}
+                              title={labels.runNode}
+                              className={cx(!unstyled && 'kumi-wf-vars-micro-btn') || undefined}
+                              onClick={() => {
+                                if (group.nodeId) onRunNode(group.nodeId)
+                              }}
+                            >
+                              <Play size={10.5} fill="currentColor" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className={cx(!unstyled && 'kumi-wf-vars-group-items') || undefined}>
+                      {group.variables.map((variable) => {
+                        const isSelected = selectedVariable?.key === variable.key
+                        return (
+                          <button
+                            key={variable.key}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            data-slot="item"
+                            data-selected={isSelected ? '' : undefined}
+                            data-overridden={variable.overridden ? '' : undefined}
+                            className={
+                              cx(!unstyled && 'kumi-wf-vars-item', classNames?.item) || undefined
+                            }
+                            onClick={() => selectVariable(variable)}
+                          >
+                            {variable.secret ? (
+                              <Lock
+                                size={11}
+                                aria-hidden="true"
+                                className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
+                              />
+                            ) : (
+                              <Braces
+                                size={11.5}
+                                aria-hidden="true"
+                                className={cx(!unstyled && 'kumi-wf-vars-item-brace') || undefined}
+                              />
+                            )}
+                            <span
+                              className={cx(!unstyled && 'kumi-wf-vars-item-name') || undefined}
+                            >
+                              {variable.name}
+                            </span>
+                            {variable.overridden ? (
+                              <span
+                                role="img"
+                                title={labels.overriddenBadge}
+                                aria-label={labels.overriddenBadge}
+                                className={cx(!unstyled && 'kumi-wf-vars-mock-dot') || undefined}
+                              />
+                            ) : null}
+                            <span className={cx(!unstyled && 'kumi-wf-vars-type-tag') || undefined}>
+                              {variable.secret ? labels.secretTag : formatTypeTag(variable.type)}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
 

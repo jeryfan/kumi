@@ -127,7 +127,7 @@ export function WorkbenchStatusBarItem({
 
 export function WorkbenchStatusBarButton({
   icon,
-  active = false,
+  active,
   tone = 'default',
   unstyled: propUnstyled,
   className,
@@ -145,6 +145,7 @@ export function WorkbenchStatusBarButton({
       {...rest}
       ref={ref}
       type={type}
+      aria-pressed={rest['aria-pressed'] ?? (active !== undefined ? active : undefined)}
       data-slot="status-bar-button"
       data-active={active ? '' : undefined}
       data-tone={tone === 'default' ? undefined : tone}

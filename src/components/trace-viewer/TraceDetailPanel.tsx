@@ -188,6 +188,7 @@ export function TraceDetailPanel({
             {span.name}
           </span>
           <span
+            role="status"
             data-status={status}
             aria-label={`${labels.detailStatus}: ${labels.formatStatus(status)}`}
             className={cx(!unstyled && 'kumi-trace-status-pill') || undefined}

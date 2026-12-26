@@ -202,10 +202,18 @@ describe('JsonViewer', () => {
     expect(targetItem).not.toBeNull()
     if (!targetItem) return
 
-    // Copy buttons MUST NOT be nested inside role="treeitem" (prevents nested-interactive violation).
+    // Copy buttons MUST NOT be nested inside role="treeitem" (prevents nested-interactive violation),
+    // and every direct child of role="tree" MUST be a valid role="treeitem" or role="group" (prevents aria-required-children violation).
     expect(targetItem.querySelector('button')).toBeNull()
     const targetRow = targetItem.parentElement
-    expect(targetRow?.getAttribute('role')).toBe('none')
+    expect(targetRow?.getAttribute('role')).toBe('group')
+
+    const tree = screen.getByRole('tree')
+    expect(tree.children.length).toBeGreaterThan(0)
+    for (const child of Array.from(tree.children)) {
+      const role = child.getAttribute('role')
+      expect(role === 'treeitem' || role === 'group').toBe(true)
+    }
 
     fireEvent.click(targetItem)
 

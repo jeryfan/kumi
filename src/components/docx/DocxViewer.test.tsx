@@ -841,4 +841,43 @@ describe('DocxViewer and docxViewerPlugin', () => {
       expect(screen.getByRole('button', { name: 'Zoom (80%)' }).textContent).toBe('80%')
     })
   })
+
+  it('stabilizes inline url source props so parent re-renders do not re-fetch the DOCX file', async () => {
+    const docxBytes = await buildMinimalDocx({ paragraphs: ['Cached DOCX body'] })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(new Uint8Array(docxBytes), {
+          status: 200,
+          headers: {
+            'Content-Type':
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          }
+        })
+    )
+
+    const { rerender } = render(
+      <DocxViewer
+        data-testid="docx-inline-url"
+        source={{ kind: 'url', url: 'https://example.test/report.docx' }}
+        name="report.docx"
+      />
+    )
+
+    const root = screen.getByTestId('docx-inline-url')
+    await waitFor(() => {
+      expect(root.getAttribute('data-viewer-status')).toBe('ready')
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Re-render with a fresh inline source object referencing the same URL -> must NOT re-fetch.
+    rerender(
+      <DocxViewer
+        data-testid="docx-inline-url"
+        source={{ kind: 'url', url: 'https://example.test/report.docx' }}
+        name="report.docx"
+      />
+    )
+    await Promise.resolve()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
 })

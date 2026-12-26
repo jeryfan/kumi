@@ -68,6 +68,7 @@ export interface MessageInlineEditorProps {
     | 'attachFiles'
     | 'attachmentsLabel'
     | 'escapeKey'
+    | 'submitShortcutKey'
   >
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>
   readonly allowAttachmentOnlySave?: boolean
@@ -493,7 +494,7 @@ export function MessageInlineEditor({
           <span className={cx(!unstyled && 'kumi-ai-edit-hint') || undefined} aria-hidden="true">
             <span>{labels.escapeKey}</span>
             <span className={cx(!unstyled && 'kumi-ai-edit-hint-dot') || undefined}>·</span>
-            <span>⌘↵</span>
+            <span>{labels.submitShortcutKey ?? 'Ctrl/⌘↵'}</span>
           </span>
         </div>
 

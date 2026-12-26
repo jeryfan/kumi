@@ -491,26 +491,36 @@ export function ChatComposer({
     const spaceBelow = Math.max(0, vh - rect.bottom - SUGGESTIONS_GAP - SUGGESTIONS_VIEWPORT_MARGIN)
     const placeBelow = spaceAbove < 120 && spaceBelow > spaceAbove
 
-    if (placeBelow) {
-      setAnchorRect({
-        left,
-        width,
-        placement: 'bottom',
-        top: rect.bottom + SUGGESTIONS_GAP,
-        maxHeight: Math.min(SUGGESTIONS_MAX_HEIGHT, Math.max(100, spaceBelow))
-      })
-    } else {
-      setAnchorRect({
-        left,
-        width,
-        placement: 'top',
-        bottom: Math.max(SUGGESTIONS_VIEWPORT_MARGIN, vh - rect.top + SUGGESTIONS_GAP),
-        maxHeight: Math.min(
-          SUGGESTIONS_MAX_HEIGHT,
-          Math.max(100, spaceAbove || SUGGESTIONS_MAX_HEIGHT)
-        )
-      })
-    }
+    const nextRect: SuggestionsAnchorRect = placeBelow
+      ? {
+          left,
+          width,
+          placement: 'bottom',
+          top: rect.bottom + SUGGESTIONS_GAP,
+          maxHeight: Math.min(SUGGESTIONS_MAX_HEIGHT, Math.max(100, spaceBelow))
+        }
+      : {
+          left,
+          width,
+          placement: 'top',
+          bottom: Math.max(SUGGESTIONS_VIEWPORT_MARGIN, vh - rect.top + SUGGESTIONS_GAP),
+          maxHeight: Math.min(
+            SUGGESTIONS_MAX_HEIGHT,
+            Math.max(100, spaceAbove || SUGGESTIONS_MAX_HEIGHT)
+          )
+        }
+
+    setAnchorRect((prev) =>
+      prev &&
+      prev.left === nextRect.left &&
+      prev.width === nextRect.width &&
+      prev.maxHeight === nextRect.maxHeight &&
+      prev.placement === nextRect.placement &&
+      prev.top === nextRect.top &&
+      prev.bottom === nextRect.bottom
+        ? prev
+        : nextRect
+    )
   }, [])
 
   useIsomorphicLayoutEffect(() => {
@@ -519,18 +529,29 @@ export function ChatComposer({
       return
     }
     updateSuggestionsAnchor()
-    const onViewportChange = (): void => updateSuggestionsAnchor()
-    window.addEventListener('resize', onViewportChange)
-    window.addEventListener('scroll', onViewportChange, true)
+    let rafId: number | null = null
+    const scheduleAnchorUpdate = (): void => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        updateSuggestionsAnchor()
+      })
+    }
+    window.addEventListener('resize', scheduleAnchorUpdate, { passive: true })
+    window.addEventListener('scroll', scheduleAnchorUpdate, { capture: true, passive: true })
     const el = rootElRef.current
     const observer =
-      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onViewportChange) : null
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleAnchorUpdate) : null
     if (el && observer) {
       observer.observe(el)
     }
     return () => {
-      window.removeEventListener('resize', onViewportChange)
-      window.removeEventListener('scroll', onViewportChange, true)
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      window.removeEventListener('resize', scheduleAnchorUpdate)
+      window.removeEventListener('scroll', scheduleAnchorUpdate, true)
       observer?.disconnect()
     }
   }, [suggestionsOpen, value, candidates.length, updateSuggestionsAnchor])
@@ -862,6 +883,9 @@ export function ChatComposer({
   )
 }
 
+const AUTOCOMPLETE_TRIGGER_RE =
+  /(?:^|[\s([{<"'，。、；：！？（）【】「」『』\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])([@#])([\p{L}\p{M}\p{N}_.-]*)$/u
+
 function detectAutocompleteTrigger(
   text: string,
   caret: number,
@@ -869,27 +893,21 @@ function detectAutocompleteTrigger(
   enableChannel: boolean
 ): ActiveAutocompleteTrigger | null {
   if (caret <= 0) return null
-  let idx = caret - 1
-  while (idx >= 0) {
-    const ch = text[idx]
-    if (ch === undefined || /\s/.test(ch)) {
-      return null
-    }
-    if ((ch === '@' && enableMention) || (ch === '#' && enableChannel)) {
-      const prev = idx > 0 ? text[idx - 1] : ''
-      if (prev === '' || /\s/.test(prev ?? '')) {
-        return {
-          kind: ch === '@' ? 'mention' : 'channel',
-          startIndex: idx,
-          endIndex: caret,
-          query: text.slice(idx + 1, caret)
-        }
-      }
-      return null
-    }
-    idx -= 1
+  const beforeCaret = text.slice(0, caret)
+  const match = AUTOCOMPLETE_TRIGGER_RE.exec(beforeCaret)
+  if (!match) return null
+  const symbol = match[1]
+  const query = match[2] ?? ''
+  if (symbol === '@' && !enableMention) return null
+  if (symbol === '#' && !enableChannel) return null
+  if (symbol !== '@' && symbol !== '#') return null
+  const startIndex = caret - query.length - 1
+  return {
+    kind: symbol === '@' ? 'mention' : 'channel',
+    startIndex,
+    endIndex: caret,
+    query
   }
-  return null
 }
 
 function hasFileTransfer(event: ReactDragEvent<HTMLDivElement>): boolean {

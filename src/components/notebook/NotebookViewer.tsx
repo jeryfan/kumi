@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import {
   createViewerRegistry,
@@ -32,6 +33,7 @@ import {
   type ViewerToolbarAction
 } from '../viewer/index.js'
 import { sanitizeSvgMarkup } from '../viewer/svgSanitize.js'
+import { useStableViewerSource } from '../viewer/useStableViewerSource.js'
 
 export type NotebookViewMode = 'rendered' | 'source'
 
@@ -191,15 +193,16 @@ export function NotebookViewer({
   labels,
   ...viewerProps
 }: NotebookViewerProps): ReactNode {
+  const stableSource = useStableViewerSource(source)
   const resource = useMemo<ViewerResource>(
     () => ({
       name,
       mimeType: 'application/x-ipynb+json',
       extension: 'ipynb',
       size,
-      source
+      source: stableSource
     }),
-    [name, size, source]
+    [name, size, stableSource]
   )
 
   const notebookLabels = useMemo<Partial<NotebookViewerLabels> | undefined>(() => {
@@ -316,8 +319,11 @@ export function NotebookDocument({ context, options }: NotebookDocumentProps): R
   const isControlledViewMode = options?.viewMode !== undefined
   const viewMode: NotebookViewMode = isControlledViewMode ? options.viewMode : uncontrolledViewMode
 
-  const onViewModeChangeRef = useRef(options?.onViewModeChange)
-  onViewModeChangeRef.current = options?.onViewModeChange
+  const onViewModeChange = options?.onViewModeChange
+  const onViewModeChangeRef = useRef(onViewModeChange)
+  useIsomorphicLayoutEffect(() => {
+    onViewModeChangeRef.current = onViewModeChange
+  }, [onViewModeChange])
 
   const toggleViewMode = useCallback(() => {
     const next: NotebookViewMode = viewMode === 'rendered' ? 'source' : 'rendered'

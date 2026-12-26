@@ -193,6 +193,7 @@ export function useCanvasGestures({
   setWireDropPicker
 }: UseCanvasGesturesOptions): UseCanvasGesturesResult {
   const gestureRef = useRef<ActiveGesture | null>(null)
+  const gestureViewportRectRef = useRef<DOMRect | null>(null)
   const [draggingNodeIds, setDraggingNodeIds] = useState<ReadonlySet<string>>(() => new Set())
   const [dropTargetContainerId, setDropTargetContainerId] = useState<string | null>(null)
   const dropTargetContainerIdRef = useRef<string | null>(null)
@@ -286,11 +287,12 @@ export function useCanvasGestures({
       const g = gestureRef.current
       if (!g) return
       gestureRef.current = null
+      gestureViewportRectRef.current = null
       setIsPanning(false)
       setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
       updateDropTargetContainer(null)
       setMarqueeRect(null)
-      setActiveSnapGuides([])
+      setActiveSnapGuides((prev) => (prev.length === 0 ? prev : []))
       updateDraftWire(null)
       setWireOrigin(null)
       if (rollbackTransaction && (g.kind === 'drag-nodes' || g.kind === 'resize-node')) {
@@ -365,6 +367,7 @@ export function useCanvasGestures({
     if (event.button === 1 || (event.button === 0 && effectiveMode === 'hand')) {
       event.preventDefault()
       userAdjustedViewportRef.current = true
+      gestureViewportRectRef.current = viewportEl.getBoundingClientRect()
       gestureRef.current = {
         kind: 'pan',
         pointerId: event.pointerId,
@@ -381,6 +384,7 @@ export function useCanvasGestures({
     // Left click on empty canvas in Select mode -> Marquee selection.
     if (event.button === 0) {
       const rect = viewportEl.getBoundingClientRect()
+      gestureViewportRectRef.current = rect
       const startWorld = screenToWorld(
         { x: event.clientX, y: event.clientY },
         rect,
@@ -416,6 +420,7 @@ export function useCanvasGestures({
       if (effectiveMode === 'hand') {
         event.preventDefault()
         userAdjustedViewportRef.current = true
+        gestureViewportRectRef.current = viewportEl.getBoundingClientRect()
         gestureRef.current = {
           kind: 'pan',
           pointerId: event.pointerId,
@@ -473,6 +478,7 @@ export function useCanvasGestures({
       }
 
       event.preventDefault()
+      gestureViewportRectRef.current = viewportEl.getBoundingClientRect()
       gestureRef.current = {
         kind: 'drag-nodes',
         pointerId: event.pointerId,
@@ -507,6 +513,7 @@ export function useCanvasGestures({
       flushArrowNudge()
       event.preventDefault()
       activeController.beginTransaction()
+      gestureViewportRectRef.current = viewportRef.current?.getBoundingClientRect() ?? null
       gestureRef.current = {
         kind: 'resize-node',
         pointerId: event.pointerId,
@@ -517,7 +524,14 @@ export function useCanvasGestures({
       }
       captureViewportPointer(event.pointerId)
     },
-    [readOnly, activeController, flushArrowNudge, measuredSizesRef, captureViewportPointer]
+    [
+      readOnly,
+      activeController,
+      flushArrowNudge,
+      measuredSizesRef,
+      viewportRef,
+      captureViewportPointer
+    ]
   )
 
   const handleStartPortWire = useCallback(
@@ -543,6 +557,7 @@ export function useCanvasGestures({
         y: originPos.y,
         side: getOppositePortSide(originPos.side)
       }
+      gestureViewportRectRef.current = viewportRef.current?.getBoundingClientRect() ?? null
       gestureRef.current = {
         kind: 'wire',
         pointerId: event.pointerId,
@@ -570,14 +585,18 @@ export function useCanvasGestures({
       setWireDropPicker,
       measuredSizesRef,
       measuredPortOffsetsRef,
+      viewportRef,
       captureViewportPointer
     ]
   )
 
   const handleViewportPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const viewportEl = viewportRef.current
+    const g = gestureRef.current
+    const activeGestureRect = g ? gestureViewportRectRef.current : null
+
     if (viewportEl && onCursorMove) {
-      const rect = viewportEl.getBoundingClientRect()
+      const rect = activeGestureRect ?? viewportEl.getBoundingClientRect()
       const worldPoint = screenToWorld(
         { x: event.clientX, y: event.clientY },
         rect,
@@ -589,7 +608,6 @@ export function useCanvasGestures({
       })
     }
 
-    const g = gestureRef.current
     if (!g || g.pointerId !== event.pointerId) return
     if (event.pointerType === 'mouse' && event.buttons === 0) {
       cancelActiveGesture(true)
@@ -611,7 +629,7 @@ export function useCanvasGestures({
     }
 
     if (g.kind === 'marquee') {
-      const rect = viewportEl.getBoundingClientRect()
+      const rect = activeGestureRect ?? viewportEl.getBoundingClientRect()
       const currentWorld = screenToWorld(
         { x: event.clientX, y: event.clientY },
         rect,
@@ -701,7 +719,7 @@ export function useCanvasGestures({
         }
       }
 
-      setActiveSnapGuides(guides)
+      setActiveSnapGuides((prev) => (prev.length === 0 && guides.length === 0 ? prev : guides))
       const nextPositions: Record<string, WorkflowPoint> = {}
       for (const id of g.nodeIds) {
         const startPos = g.startPositions[id]
@@ -744,7 +762,7 @@ export function useCanvasGestures({
     }
 
     if (g.kind === 'wire') {
-      const rect = viewportEl.getBoundingClientRect()
+      const rect = activeGestureRect ?? viewportEl.getBoundingClientRect()
       const cursorWorld = screenToWorld({ x: event.clientX, y: event.clientY }, rect, snap.viewport)
       const originNode = snap.nodes.find((n) => n.id === g.fromNodeId)
       if (!originNode) return
@@ -936,11 +954,12 @@ export function useCanvasGestures({
     }
 
     gestureRef.current = null
+    gestureViewportRectRef.current = null
     setIsPanning(false)
     setDraggingNodeIds((prev) => (prev.size > 0 ? new Set() : prev))
     updateDropTargetContainer(null)
     setMarqueeRect(null)
-    setActiveSnapGuides([])
+    setActiveSnapGuides((prev) => (prev.length === 0 ? prev : []))
     updateDraftWire(null)
     setWireOrigin(null)
   }

@@ -1104,7 +1104,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
       const maxRow = activeSheet.rowCount - 1
       const maxCol = activeSheet.colCount - 1
-      const extend = event.shiftKey && event.key !== 'Tab' && event.key !== 'Enter'
+      const extend = event.shiftKey && event.key !== 'Enter'
       const originRow = extend ? normalizedSelection.focusRow : normalizedSelection.anchorRow
       const originCol = extend ? normalizedSelection.focusCol : normalizedSelection.anchorCol
       const originMerge = !extend ? mergeIndex.findMergeAt(originRow, originCol) : undefined
@@ -1149,9 +1149,6 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
           break
         case 'ArrowLeft':
           stepHorizontal(-stepRight)
-          break
-        case 'Tab':
-          stepHorizontal(event.shiftKey ? -stepRight : stepRight)
           break
         case 'Enter':
           stepVertical(event.shiftKey ? -1 : 1)
@@ -2026,14 +2023,15 @@ function SpreadsheetFormulaBar({
       data-slot="spreadsheet-formula-bar"
       className={cx(!unstyled && 'kumi-spreadsheet-formula-bar') || undefined}
     >
-      <span
+      <output
         data-slot="spreadsheet-active-ref"
         aria-label={sheetLabels.activeCell}
+        aria-live="off"
         title={cellRef}
         className={cx(!unstyled && 'kumi-spreadsheet-formula-ref') || undefined}
       >
         {cellRef}
-      </span>
+      </output>
       <span
         aria-hidden="true"
         className={cx(!unstyled && 'kumi-spreadsheet-formula-divider') || undefined}

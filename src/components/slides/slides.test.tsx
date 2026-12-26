@@ -1868,4 +1868,95 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     unmount()
     expect(revokedUrls).toContain('blob:kumi-slide-lifecycle-2')
   })
+
+  it('marks background body siblings inert while SlidesPresentationOverlay is open, preserves pre-existing inert siblings, and traps focus across non-button focusables', async () => {
+    const pptx = await createSamplePptx()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kumi-slide-inert')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const externalSibling = document.createElement('div')
+    externalSibling.setAttribute('data-testid', 'external-sibling')
+    document.body.appendChild(externalSibling)
+
+    const preInertSibling = document.createElement('div')
+    preInertSibling.setAttribute('data-testid', 'pre-inert-sibling')
+    preInertSibling.inert = true
+    preInertSibling.setAttribute('inert', '')
+    document.body.appendChild(preInertSibling)
+
+    try {
+      const { container, unmount } = render(
+        <SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="inert-trap.pptx" />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+      })
+
+      expect(Boolean(container.inert)).toBe(false)
+      expect(container.hasAttribute('inert')).toBe(false)
+      expect(Boolean(externalSibling.inert)).toBe(false)
+      expect(externalSibling.hasAttribute('inert')).toBe(false)
+      expect(preInertSibling.inert).toBe(true)
+
+      const fullscreenBtn = screen.getByRole('button', { name: 'Fullscreen' })
+      fullscreenBtn.focus()
+      fireEvent.click(fullscreenBtn)
+
+      const dialog = await screen.findByRole('dialog')
+      // Direct body siblings outside the overlay root are marked inert while open.
+      expect(container.inert).toBe(true)
+      expect(container.hasAttribute('inert')).toBe(true)
+      expect(externalSibling.inert).toBe(true)
+      expect(externalSibling.hasAttribute('inert')).toBe(true)
+      expect(preInertSibling.inert).toBe(true)
+      expect(Boolean(dialog.parentElement?.inert)).toBe(false)
+      expect(dialog.parentElement?.hasAttribute('inert')).toBe(false)
+
+      // Inject a link inside the overlay (simulating a slide hyperlink) and verify Tab/Shift+Tab cycle includes non-button focusables.
+      const slideLink = document.createElement('a')
+      slideLink.href = 'https://example.com'
+      slideLink.textContent = 'Reference link'
+      dialog.prepend(slideLink)
+
+      const exitBtn = dialog.querySelector(
+        'button[aria-label="Exit fullscreen"]'
+      ) as HTMLButtonElement | null // Why: narrowing Element to HTMLButtonElement for focus trap verification inside dialog.
+      expect(exitBtn).not.toBeNull()
+      if (!exitBtn) return
+      exitBtn.focus()
+      expect(document.activeElement).toBe(exitBtn)
+
+      fireEvent.keyDown(window, { key: 'Tab' })
+      expect(document.activeElement).toBe(slideLink)
+
+      fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(exitBtn)
+
+      // Escape closes overlay and restores prior inert states (non-inert siblings cleared, pre-inert preserved).
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+      })
+      expect(container.inert).toBe(false)
+      expect(container.hasAttribute('inert')).toBe(false)
+      expect(externalSibling.inert).toBe(false)
+      expect(externalSibling.hasAttribute('inert')).toBe(false)
+      expect(preInertSibling.inert).toBe(true)
+      expect(preInertSibling.hasAttribute('inert')).toBe(true)
+      expect(document.activeElement).toBe(fullscreenBtn)
+
+      // Unmount while open also restores inert cleanly.
+      fireEvent.click(fullscreenBtn)
+      await screen.findByRole('dialog')
+      expect(externalSibling.inert).toBe(true)
+      unmount()
+      expect(externalSibling.inert).toBe(false)
+      expect(externalSibling.hasAttribute('inert')).toBe(false)
+      expect(preInertSibling.inert).toBe(true)
+    } finally {
+      externalSibling.remove()
+      preInertSibling.remove()
+    }
+  })
 })

@@ -26,6 +26,7 @@ import {
   X
 } from 'lucide-react'
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -38,7 +39,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { IconButtonAdapter, TooltipAdapter } from '../../adapters/index.js'
+import {
+  IconButtonAdapter,
+  TooltipAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, mergeRefs, sanitizeDomId } from '../../utils/index.js'
 import {
@@ -237,6 +242,7 @@ export function Canvas(props: CanvasProps): ReactNode {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
   const [editingDraft, setEditingDraft] = useState<EditingDraft | null>(null)
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null)
 
   const rootRef = useRef<HTMLDivElement | null>(null)
   const viewportElRef = useRef<HTMLDivElement | null>(null)
@@ -245,31 +251,39 @@ export function Canvas(props: CanvasProps): ReactNode {
   const idCounterRef = useRef(0)
 
   const itemsRef = useRef(items)
-  itemsRef.current = items
   const edgesRef = useRef(edges)
-  edgesRef.current = edges
   const selectedIdsRef = useRef(selectedIds)
-  selectedIdsRef.current = selectedIds
   const viewportRef = useRef(viewport)
-  viewportRef.current = viewport
   const historyRef = useRef(history)
-  historyRef.current = history
   const readOnlyRef = useRef(readOnly)
-  readOnlyRef.current = readOnly
   const snapToGuidesRef = useRef(snapToGuides)
-  snapToGuidesRef.current = snapToGuides
   const minZoomRef = useRef(minZoom)
-  minZoomRef.current = minZoom
   const maxZoomRef = useRef(maxZoom)
-  maxZoomRef.current = maxZoom
+  const editingDraftRef = useRef(editingDraft)
+  const selectedEdgeIdRef = useRef(selectedEdgeId)
+  const orderedItemIdsRef = useRef<readonly string[]>(EMPTY_IDS)
   const onItemsChangeRef = useRef(onItemsChange)
-  onItemsChangeRef.current = onItemsChange
   const onEdgesChangeRef = useRef(onEdgesChange)
-  onEdgesChangeRef.current = onEdgesChange
   const onSelectedIdsChangeRef = useRef(onSelectedIdsChange)
-  onSelectedIdsChangeRef.current = onSelectedIdsChange
   const onViewportChangeRef = useRef(onViewportChange)
-  onViewportChangeRef.current = onViewportChange
+
+  useIsomorphicLayoutEffect(() => {
+    itemsRef.current = items
+    edgesRef.current = edges
+    selectedIdsRef.current = selectedIds
+    viewportRef.current = viewport
+    historyRef.current = history
+    readOnlyRef.current = readOnly
+    snapToGuidesRef.current = snapToGuides
+    minZoomRef.current = minZoom
+    maxZoomRef.current = maxZoom
+    editingDraftRef.current = editingDraft
+    selectedEdgeIdRef.current = selectedEdgeId
+    onItemsChangeRef.current = onItemsChange
+    onEdgesChangeRef.current = onEdgesChange
+    onSelectedIdsChangeRef.current = onSelectedIdsChange
+    onViewportChangeRef.current = onViewportChange
+  })
 
   const isItemsControlled = controlledItems !== undefined
   const isEdgesControlled = controlledEdges !== undefined
@@ -536,6 +550,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       setSelectedEdgeId(null)
       commitChange(nextItems)
       emitSelectedIds([id])
+      setFocusedItemId(id)
       setTool('select')
     },
     [commitChange, emitSelectedIds, labels, nextGeneratedId]
@@ -561,13 +576,14 @@ export function Canvas(props: CanvasProps): ReactNode {
       emitSelectedIds(currentSelected.filter((id) => !removedIds.has(id)))
       return
     }
-    if (selectedEdgeId) {
-      const nextEdges = edgesRef.current.filter((edge) => edge.id !== selectedEdgeId)
+    const activeEdgeId = selectedEdgeIdRef.current
+    if (activeEdgeId) {
+      const nextEdges = edgesRef.current.filter((edge) => edge.id !== activeEdgeId)
       if (nextEdges.length === edgesRef.current.length) return
       setSelectedEdgeId(null)
       commitChange(itemsRef.current, nextEdges)
     }
-  }, [commitChange, emitSelectedIds, selectedEdgeId])
+  }, [commitChange, emitSelectedIds])
 
   const handleDuplicateSelection = useCallback(() => {
     if (readOnlyRef.current) return
@@ -688,19 +704,27 @@ export function Canvas(props: CanvasProps): ReactNode {
       if (readOnlyRef.current) return
       const nextEdges = edgesRef.current.filter((edge) => edge.id !== edgeId)
       if (nextEdges.length === edgesRef.current.length) return
-      if (selectedEdgeId === edgeId) {
+      if (selectedEdgeIdRef.current === edgeId) {
         setSelectedEdgeId(null)
       }
       commitChange(itemsRef.current, nextEdges)
     },
-    [commitChange, selectedEdgeId]
+    [commitChange]
   )
 
   // Track global Space key for temporary hand-pan tool.
   useEffect(() => {
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat) return
+      if (event.code !== 'Space' || event.repeat || event.defaultPrevented) return
       if (isEditableTarget(event.target)) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          '[data-item-id], [data-edge-id], button, a[href], [role="button"], [role="menuitem"]'
+        )
+      ) {
+        return
+      }
       const root = rootRef.current
       if (!root || !root.contains(document.activeElement)) return
       event.preventDefault()
@@ -1042,17 +1066,19 @@ export function Canvas(props: CanvasProps): ReactNode {
       }
       if (event.button !== 0) return
 
+      const activeDraft = editingDraftRef.current
       // Allow inline edit controls and links to handle clicks cleanly.
-      if (editingDraft?.id === item.id) {
+      if (activeDraft?.id === item.id) {
         event.stopPropagation()
         return
       }
 
       event.stopPropagation()
-      if (editingDraft) {
-        commitEditingDraft(editingDraft)
+      if (activeDraft) {
+        commitEditingDraft(activeDraft)
       }
-      rootRef.current?.focus({ preventScroll: true })
+      setFocusedItemId(item.id)
+      event.currentTarget.focus({ preventScroll: true })
       setSelectedEdgeId(null)
 
       const currentSelected = selectedIdsRef.current
@@ -1099,7 +1125,7 @@ export function Canvas(props: CanvasProps): ReactNode {
         hasMoved: false
       }
     },
-    [commitEditingDraft, editingDraft, emitSelectedIds, spacePressed, tool]
+    [commitEditingDraft, emitSelectedIds, spacePressed, tool]
   )
 
   const handleResizePointerDown = useCallback(
@@ -1149,6 +1175,178 @@ export function Canvas(props: CanvasProps): ReactNode {
       })
     },
     [clientToWorldPoint]
+  )
+
+  const nudgeSelectedItems = useCallback(
+    (key: string, shiftKey: boolean): boolean => {
+      if (readOnlyRef.current) return false
+      const selectedSet = new Set(selectedIdsRef.current)
+      if (selectedSet.size === 0) return false
+      const step = shiftKey ? 24 : 8
+      const dx = key === 'ArrowRight' ? step : key === 'ArrowLeft' ? -step : 0
+      const dy = key === 'ArrowDown' ? step : key === 'ArrowUp' ? -step : 0
+      const movingSet = new Set<string>()
+      for (const candidate of itemsRef.current) {
+        if (!selectedSet.has(candidate.id) || candidate.locked) continue
+        movingSet.add(candidate.id)
+        if (candidate.kind === 'frame') {
+          for (const child of getItemsInsideFrame(candidate, itemsRef.current)) {
+            if (!child.locked) movingSet.add(child.id)
+          }
+        }
+      }
+      if (movingSet.size === 0) return false
+      const nextItems = itemsRef.current.map((item) =>
+        movingSet.has(item.id) ? { ...item, x: item.x + dx, y: item.y + dy } : item
+      )
+      commitChange(nextItems)
+      return true
+    },
+    [commitChange]
+  )
+
+  const focusCanvasItemElement = useCallback((itemId: string) => {
+    setFocusedItemId(itemId)
+    const root = rootRef.current
+    if (!root) return
+    const candidates = root.querySelectorAll<HTMLElement>('[data-item-id]')
+    for (const el of candidates) {
+      if (el.dataset.itemId === itemId) {
+        el.focus({ preventScroll: true })
+        break
+      }
+    }
+  }, [])
+
+  const handleItemFocus = useCallback((itemId: string) => {
+    setFocusedItemId(itemId)
+  }, [])
+
+  const handleItemBlur = useCallback(
+    (event: FocusEvent<HTMLDivElement>, itemId: string) => {
+      const currentDraft = editingDraftRef.current
+      if (currentDraft?.id !== itemId) return
+      const nextFocus = event.relatedTarget
+      if (nextFocus instanceof Node && event.currentTarget.contains(nextFocus)) {
+        return
+      }
+      commitEditingDraft(currentDraft)
+    },
+    [commitEditingDraft]
+  )
+
+  const handleUpdateEditingDraft = useCallback(
+    (patch: Partial<Pick<EditingDraft, 'title' | 'content'>>) => {
+      setEditingDraft((prev) => (prev ? { ...prev, ...patch } : prev))
+    },
+    []
+  )
+
+  const handleItemKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>, item: CanvasItem) => {
+      if (isEditableTarget(event.target)) {
+        return
+      }
+
+      const isSelfTarget = event.target === event.currentTarget
+      const activeDraft = editingDraftRef.current
+
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (activeDraft) {
+          commitEditingDraft(activeDraft)
+        } else {
+          setSelectedEdgeId(null)
+          emitSelectedIds(EMPTY_IDS)
+        }
+        return
+      }
+
+      if ((event.key === 'Enter' || event.key === ' ') && isSelfTarget) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (activeDraft?.id === item.id) return
+        const currentSelected = selectedIdsRef.current
+        const isCurrentlySelected = currentSelected.includes(item.id)
+        if (event.shiftKey) {
+          setSelectedEdgeId(null)
+          emitSelectedIds(
+            isCurrentlySelected
+              ? currentSelected.filter((id) => id !== item.id)
+              : [...currentSelected, item.id]
+          )
+        } else if (isCurrentlySelected) {
+          startEditingItem(item)
+        } else {
+          setSelectedEdgeId(null)
+          emitSelectedIds([item.id])
+        }
+        return
+      }
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !activeDraft) {
+        event.preventDefault()
+        event.stopPropagation()
+        handleDeleteSelection()
+        return
+      }
+
+      if (
+        !activeDraft &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown' ||
+          event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight')
+      ) {
+        if (selectedIdsRef.current.length > 0) {
+          event.preventDefault()
+          event.stopPropagation()
+          nudgeSelectedItems(event.key, event.shiftKey)
+          return
+        }
+        if (isSelfTarget) {
+          const orderedIds = orderedItemIdsRef.current
+          const currentIdx = orderedIds.indexOf(item.id)
+          if (currentIdx >= 0 && orderedIds.length > 1) {
+            event.preventDefault()
+            event.stopPropagation()
+            const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1
+            const nextId = orderedIds[(currentIdx + delta + orderedIds.length) % orderedIds.length]
+            if (nextId) {
+              focusCanvasItemElement(nextId)
+            }
+          }
+        }
+        return
+      }
+
+      if (
+        isSelfTarget &&
+        !activeDraft &&
+        selectedIdsRef.current.length === 0 &&
+        (event.key === 'Home' || event.key === 'End')
+      ) {
+        const orderedIds = orderedItemIdsRef.current
+        const nextId = event.key === 'Home' ? orderedIds[0] : orderedIds[orderedIds.length - 1]
+        if (nextId) {
+          event.preventDefault()
+          event.stopPropagation()
+          focusCanvasItemElement(nextId)
+        }
+      }
+    },
+    [
+      commitEditingDraft,
+      emitSelectedIds,
+      focusCanvasItemElement,
+      handleDeleteSelection,
+      nudgeSelectedItems,
+      startEditingItem
+    ]
   )
 
   const handleRootKeyDown = useCallback(
@@ -1248,32 +1446,13 @@ export function Canvas(props: CanvasProps): ReactNode {
             event.key === 'ArrowLeft' ||
             event.key === 'ArrowRight')
         ) {
-          const selectedSet = new Set(selectedIdsRef.current)
-          if (selectedSet.size === 0) return
+          if (selectedIdsRef.current.length === 0) return
           event.preventDefault()
-          const step = event.shiftKey ? 16 : 4
-          const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0
-          const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0
-          const movingSet = new Set<string>()
-          for (const candidate of itemsRef.current) {
-            if (!selectedSet.has(candidate.id) || candidate.locked) continue
-            movingSet.add(candidate.id)
-            if (candidate.kind === 'frame') {
-              for (const child of getItemsInsideFrame(candidate, itemsRef.current)) {
-                if (!child.locked) movingSet.add(child.id)
-              }
-            }
-          }
-          if (movingSet.size === 0) return
-          const nextItems = itemsRef.current.map((item) =>
-            movingSet.has(item.id) ? { ...item, x: item.x + dx, y: item.y + dy } : item
-          )
-          commitChange(nextItems)
+          nudgeSelectedItems(event.key, event.shiftKey)
         }
       }
     },
     [
-      commitChange,
       emitSelectedIds,
       handleAddItem,
       handleDeleteSelection,
@@ -1283,6 +1462,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       handleUndo,
       handleZoomIn,
       handleZoomOut,
+      nudgeSelectedItems,
       userOnKeyDown
     ]
   )
@@ -1305,6 +1485,30 @@ export function Canvas(props: CanvasProps): ReactNode {
     cards.sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
     return { frameItems: frames, cardItems: cards, itemById: byId }
   }, [items])
+
+  const orderedItemIds = useMemo<readonly string[]>(
+    () => [...frameItems.map((frame) => frame.id), ...cardItems.map((card) => card.id)],
+    [cardItems, frameItems]
+  )
+
+  useIsomorphicLayoutEffect(() => {
+    orderedItemIdsRef.current = orderedItemIds
+  }, [orderedItemIds])
+
+  const activeTabItemId = useMemo<string | null>(() => {
+    if (focusedItemId && itemById.has(focusedItemId)) return focusedItemId
+    const firstSelected = selectedIds.find((id) => itemById.has(id))
+    if (firstSelected) return firstSelected
+    return orderedItemIds[0] ?? null
+  }, [focusedItemId, itemById, orderedItemIds, selectedIds])
+
+  const frameChildCountById = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const frame of frameItems) {
+      map.set(frame.id, getItemsInsideFrame(frame, items).length)
+    }
+    return map
+  }, [frameItems, items])
 
   const selectedItems = useMemo(
     () => items.filter((item) => selectedSet.has(item.id)),
@@ -1335,16 +1539,22 @@ export function Canvas(props: CanvasProps): ReactNode {
       readonly path: string
       readonly midX: number
       readonly midY: number
+      readonly ariaLabel: string
     }> = []
     for (const edge of edges) {
       const source = itemById.get(edge.source)
       const target = itemById.get(edge.target)
       if (!source || !target) continue
       const geom = computeCanvasEdgePath(source, target)
-      list.push({ edge, path: geom.path, midX: geom.midX, midY: geom.midY })
+      const sourceLabel = getItemAriaLabel(source, labels)
+      const targetLabel = getItemAriaLabel(target, labels)
+      const ariaLabel = edge.label?.trim()
+        ? `Connection from ${sourceLabel} to ${targetLabel}: ${edge.label.trim()}`
+        : `Connection from ${sourceLabel} to ${targetLabel}`
+      list.push({ edge, path: geom.path, midX: geom.midX, midY: geom.midY, ariaLabel })
     }
     return list
-  }, [edges, itemById])
+  }, [edges, itemById, labels])
 
   const effectiveMode: CanvasTool = spacePressed ? 'hand' : tool
   const canUndo = canUndoCanvasHistory(history)
@@ -1374,370 +1584,15 @@ export function Canvas(props: CanvasProps): ReactNode {
     [classNames, unstyled]
   )
 
-  const renderResizeHandles = (item: CanvasItem, isSingleSelected: boolean): ReactNode => {
-    if (readOnly || item.locked || !isSingleSelected || editingDraft?.id === item.id) {
-      return null
-    }
-    return CANVAS_RESIZE_HANDLES.map((handle) => (
-      <button
-        key={handle}
-        type="button"
-        data-slot="resizeHandle"
-        data-handle={handle}
-        aria-label={labels.resizeHandle(handle)}
-        className={slotClass('resizeHandle', 'kumi-free-canvas-resize-handle')}
-        onPointerDown={(event) => handleResizePointerDown(event, item, handle)}
-      />
-    ))
-  }
-
-  const handleCardBlur = (event: FocusEvent<HTMLDivElement>, itemId: string) => {
-    if (editingDraft?.id !== itemId) return
-    const nextFocus = event.relatedTarget
-    if (nextFocus instanceof Node && event.currentTarget.contains(nextFocus)) {
-      return
-    }
-    commitEditingDraft(editingDraft)
-  }
-
-  const renderCardContent = (item: CanvasItem, isSelected: boolean): ReactNode => {
-    const isEditing = editingDraft?.id === item.id
-    if (renderItem) {
-      const custom = renderItem(item, { selected: isSelected, editing: isEditing })
-      if (custom !== undefined && custom !== null) {
-        return custom
-      }
-    }
-
-    if (item.kind === 'sticky') {
-      return (
-        <div data-slot="sticky" className={slotClass('sticky', 'kumi-free-canvas-sticky-inner')}>
-          <div className={cx(!unstyled && 'kumi-free-canvas-card-head')}>
-            {isEditing ? (
-              <input
-                type="text"
-                aria-label={labels.titlePlaceholder}
-                placeholder={labels.titlePlaceholder}
-                value={editingDraft.title}
-                autoFocus
-                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
-                onPointerDown={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  setEditingDraft((prev) => (prev ? { ...prev, title: event.target.value } : prev))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'Enter') {
-                    event.preventDefault()
-                    commitEditingDraft(editingDraft)
-                  }
-                }}
-              />
-            ) : (
-              <span className={cx(!unstyled && 'kumi-free-canvas-sticky-title')}>
-                {item.title || labels.untitledSticky}
-              </span>
-            )}
-            {item.locked ? (
-              <Lock
-                size={12}
-                aria-hidden="true"
-                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
-              />
-            ) : null}
-          </div>
-          {isEditing ? (
-            <textarea
-              aria-label={labels.contentPlaceholder}
-              placeholder={labels.contentPlaceholder}
-              value={editingDraft.content}
-              className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
-              onPointerDown={(event) => event.stopPropagation()}
-              onChange={(event) =>
-                setEditingDraft((prev) => (prev ? { ...prev, content: event.target.value } : prev))
-              }
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Escape' ||
-                  ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
-                ) {
-                  event.preventDefault()
-                  commitEditingDraft(editingDraft)
-                }
-              }}
-            />
-          ) : (
-            <div className={cx(!unstyled && 'kumi-free-canvas-sticky-body')}>
-              {item.content || (
-                <span className={cx(!unstyled && 'kumi-free-canvas-placeholder')}>
-                  {labels.contentPlaceholder}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )
-    }
-
-    if (item.kind === 'note') {
-      return (
-        <div data-slot="note" className={slotClass('note', 'kumi-free-canvas-note-inner')}>
-          <div className={cx(!unstyled && 'kumi-free-canvas-note-head')}>
-            <FileText
-              size={14}
-              aria-hidden="true"
-              className={cx(!unstyled && 'kumi-free-canvas-note-icon')}
-            />
-            {isEditing ? (
-              <input
-                type="text"
-                aria-label={labels.titlePlaceholder}
-                placeholder={labels.titlePlaceholder}
-                value={editingDraft.title}
-                autoFocus
-                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
-                onPointerDown={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  setEditingDraft((prev) => (prev ? { ...prev, title: event.target.value } : prev))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'Enter') {
-                    event.preventDefault()
-                    commitEditingDraft(editingDraft)
-                  }
-                }}
-              />
-            ) : (
-              <span className={cx(!unstyled && 'kumi-free-canvas-note-title')}>
-                {item.title || labels.untitledNote}
-              </span>
-            )}
-            {item.locked ? (
-              <Lock
-                size={12}
-                aria-hidden="true"
-                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
-              />
-            ) : null}
-          </div>
-          {isEditing ? (
-            <textarea
-              aria-label={labels.contentPlaceholder}
-              placeholder={labels.contentPlaceholder}
-              value={editingDraft.content}
-              className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
-              onPointerDown={(event) => event.stopPropagation()}
-              onChange={(event) =>
-                setEditingDraft((prev) => (prev ? { ...prev, content: event.target.value } : prev))
-              }
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Escape' ||
-                  ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
-                ) {
-                  event.preventDefault()
-                  commitEditingDraft(editingDraft)
-                }
-              }}
-            />
-          ) : (
-            <div className={cx(!unstyled && 'kumi-free-canvas-note-body')}>
-              {item.content ? (
-                renderStructuredNoteContent(item.content, unstyled)
-              ) : (
-                <span className={cx(!unstyled && 'kumi-free-canvas-placeholder')}>
-                  {labels.contentPlaceholder}
-                </span>
-              )}
-            </div>
-          )}
-          {item.tags && item.tags.length > 0 ? (
-            <div className={cx(!unstyled && 'kumi-free-canvas-tags')}>
-              {item.tags.map((tag) => (
-                <span key={tag} className={cx(!unstyled && 'kumi-free-canvas-tag')}>
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      )
-    }
-
-    if (item.kind === 'image') {
-      const hasUrl = Boolean(item.imageUrl?.trim())
-      const safeImageUrl = sanitizeCanvasUrl(item.imageUrl)
-      return (
-        <div data-slot="image" className={slotClass('image', 'kumi-free-canvas-image-inner')}>
-          <div className={cx(!unstyled && 'kumi-free-canvas-image-stage')}>
-            {safeImageUrl ? (
-              <img
-                src={safeImageUrl}
-                alt={item.imageAlt ?? item.title ?? labels.untitledImage}
-                draggable={false}
-                className={cx(!unstyled && 'kumi-free-canvas-image-media')}
-              />
-            ) : hasUrl ? (
-              <div data-unsafe-url="" className={cx(!unstyled && 'kumi-free-canvas-unsafe-box')}>
-                <ShieldAlert size={18} aria-hidden="true" />
-                <span>{labels.unsafeUrlBlocked}</span>
-              </div>
-            ) : (
-              <div className={cx(!unstyled && 'kumi-free-canvas-image-empty')}>
-                <ImageIcon size={22} aria-hidden="true" />
-              </div>
-            )}
-          </div>
-          <div className={cx(!unstyled && 'kumi-free-canvas-image-caption')}>
-            {isEditing ? (
-              <input
-                type="text"
-                aria-label={labels.titlePlaceholder}
-                placeholder={labels.titlePlaceholder}
-                value={editingDraft.title}
-                autoFocus
-                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
-                onPointerDown={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  setEditingDraft((prev) => (prev ? { ...prev, title: event.target.value } : prev))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'Enter') {
-                    event.preventDefault()
-                    commitEditingDraft(editingDraft)
-                  }
-                }}
-              />
-            ) : (
-              <span className={cx(!unstyled && 'kumi-free-canvas-image-title')}>
-                {item.title || labels.untitledImage}
-              </span>
-            )}
-            {item.locked ? (
-              <Lock
-                size={12}
-                aria-hidden="true"
-                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
-              />
-            ) : null}
-          </div>
-        </div>
-      )
-    }
-
-    if (item.kind === 'link') {
-      const hasHref = Boolean(item.href?.trim())
-      const safeHrefUrl = sanitizeCanvasUrl(item.href, { allowDataImage: false })
-      const resolvedDomain = item.domain ?? extractSafeDomain(safeHrefUrl)
-      return (
-        <div data-slot="link" className={slotClass('link', 'kumi-free-canvas-link-inner')}>
-          <div className={cx(!unstyled && 'kumi-free-canvas-link-top')}>
-            <span className={cx(!unstyled && 'kumi-free-canvas-link-badge')}>
-              <Globe size={13} aria-hidden="true" />
-            </span>
-            <span className={cx(!unstyled && 'kumi-free-canvas-link-domain')}>
-              {resolvedDomain ||
-                (hasHref && !safeHrefUrl ? labels.unsafeUrlBlocked : labels.untitledLink)}
-            </span>
-            {safeHrefUrl ? (
-              <a
-                href={safeHrefUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={labels.openLink}
-                className={cx(!unstyled && 'kumi-free-canvas-link-open')}
-                onPointerDown={(event) => event.stopPropagation()}
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-              </a>
-            ) : hasHref ? (
-              <span
-                data-unsafe-url=""
-                className={cx(!unstyled && 'kumi-free-canvas-unsafe-pill')}
-                title={labels.unsafeUrlBlocked}
-              >
-                <ShieldAlert size={12} aria-hidden="true" />
-              </span>
-            ) : null}
-          </div>
-          {isEditing ? (
-            <>
-              <input
-                type="text"
-                aria-label={labels.titlePlaceholder}
-                placeholder={labels.titlePlaceholder}
-                value={editingDraft.title}
-                autoFocus
-                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
-                onPointerDown={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  setEditingDraft((prev) => (prev ? { ...prev, title: event.target.value } : prev))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'Enter') {
-                    event.preventDefault()
-                    commitEditingDraft(editingDraft)
-                  }
-                }}
-              />
-              <textarea
-                aria-label={labels.contentPlaceholder}
-                placeholder={labels.contentPlaceholder}
-                value={editingDraft.content}
-                className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
-                onPointerDown={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  setEditingDraft((prev) =>
-                    prev ? { ...prev, content: event.target.value } : prev
-                  )
-                }
-                onKeyDown={(event) => {
-                  if (
-                    event.key === 'Escape' ||
-                    ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
-                  ) {
-                    event.preventDefault()
-                    commitEditingDraft(editingDraft)
-                  }
-                }}
-              />
-            </>
-          ) : (
-            <>
-              <div className={cx(!unstyled && 'kumi-free-canvas-link-title')}>
-                {item.title || labels.untitledLink}
-              </div>
-              {item.content ? (
-                <p className={cx(!unstyled && 'kumi-free-canvas-link-desc')}>{item.content}</p>
-              ) : null}
-            </>
-          )}
-          {item.tags && item.tags.length > 0 ? (
-            <div className={cx(!unstyled && 'kumi-free-canvas-tags')}>
-              {item.tags.map((tag) => (
-                <span key={tag} className={cx(!unstyled && 'kumi-free-canvas-tag')}>
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      )
-    }
-
-    // Fallback for kind === 'custom' without a custom renderItem.
-    return (
-      <div className={cx(!unstyled && 'kumi-free-canvas-note-inner')}>
-        <div className={cx(!unstyled && 'kumi-free-canvas-note-head')}>
-          <span className={cx(!unstyled && 'kumi-free-canvas-note-title')}>
-            {item.title || item.id}
-          </span>
-        </div>
-        {item.content ? (
-          <div className={cx(!unstyled && 'kumi-free-canvas-note-body')}>{item.content}</div>
-        ) : null}
-      </div>
-    )
-  }
+  const frameClassName =
+    cx(!unstyled && 'kumi-free-canvas-frame', classNames?.item, classNames?.frame) || undefined
+  const itemClassName = slotClass('item', 'kumi-free-canvas-item')
+  const stickyClassName = slotClass('sticky', 'kumi-free-canvas-sticky-inner')
+  const noteClassName = slotClass('note', 'kumi-free-canvas-note-inner')
+  const imageClassName = slotClass('image', 'kumi-free-canvas-image-inner')
+  const linkClassName = slotClass('link', 'kumi-free-canvas-link-inner')
+  const anchorClassName = slotClass('anchor', 'kumi-free-canvas-anchor')
+  const resizeHandleClassName = slotClass('resizeHandle', 'kumi-free-canvas-resize-handle')
 
   return (
     <div
@@ -1786,73 +1641,32 @@ export function Canvas(props: CanvasProps): ReactNode {
             {frameItems.map((frame) => {
               const isSelected = selectedSet.has(frame.id)
               const isSingleSelected = isSelected && selectedIds.length === 1
-              const isEditing = editingDraft?.id === frame.id
-              const childCount = getItemsInsideFrame(frame, items).length
+              const itemDraft = editingDraft?.id === frame.id ? editingDraft : null
+              const childCount = frameChildCountById.get(frame.id) ?? 0
               return (
-                <div
+                <CanvasFrameItem
                   key={frame.id}
-                  data-slot="frame"
-                  data-item-id={frame.id}
-                  data-kind="frame"
-                  data-color={frame.color ?? 'stone'}
-                  data-selected={isSelected ? '' : undefined}
-                  data-dragging={draggingIds.has(frame.id) ? '' : undefined}
-                  data-locked={frame.locked ? '' : undefined}
-                  className={
-                    cx(
-                      !unstyled && 'kumi-free-canvas-frame',
-                      classNames?.item,
-                      classNames?.frame
-                    ) || undefined
-                  }
-                  style={{
-                    transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
-                    width: frame.width,
-                    height: frame.height
-                  }}
-                  onPointerDown={(event) => handleItemPointerDown(event, frame)}
-                  onDoubleClick={(event) => {
-                    event.stopPropagation()
-                    startEditingItem(frame)
-                  }}
-                  onBlur={(event) => handleCardBlur(event, frame.id)}
-                >
-                  <div className={cx(!unstyled && 'kumi-free-canvas-frame-pill')}>
-                    <Frame size={12} aria-hidden="true" />
-                    {isEditing ? (
-                      <input
-                        type="text"
-                        aria-label={labels.titlePlaceholder}
-                        value={editingDraft.title}
-                        autoFocus
-                        className={cx(!unstyled && 'kumi-free-canvas-frame-title-input')}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onChange={(event) =>
-                          setEditingDraft((prev) =>
-                            prev ? { ...prev, title: event.target.value } : prev
-                          )
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape' || event.key === 'Enter') {
-                            event.preventDefault()
-                            commitEditingDraft(editingDraft)
-                          }
-                        }}
-                      />
-                    ) : (
-                      <span className={cx(!unstyled && 'kumi-free-canvas-frame-title')}>
-                        {frame.title || labels.untitledFrame}
-                      </span>
-                    )}
-                    {childCount > 0 ? (
-                      <span className={cx(!unstyled && 'kumi-free-canvas-frame-count')}>
-                        {childCount}
-                      </span>
-                    ) : null}
-                    {frame.locked ? <Lock size={11} aria-hidden="true" /> : null}
-                  </div>
-                  {renderResizeHandles(frame, isSingleSelected)}
-                </div>
+                  frame={frame}
+                  isSelected={isSelected}
+                  isSingleSelected={isSingleSelected}
+                  isDragging={draggingIds.has(frame.id)}
+                  isTabStop={activeTabItemId === frame.id}
+                  childCount={childCount}
+                  editingDraft={itemDraft}
+                  readOnly={readOnly}
+                  unstyled={unstyled}
+                  labels={labels}
+                  frameClassName={frameClassName}
+                  resizeHandleClassName={resizeHandleClassName}
+                  onItemPointerDown={handleItemPointerDown}
+                  onStartEditingItem={startEditingItem}
+                  onItemBlur={handleItemBlur}
+                  onItemFocus={handleItemFocus}
+                  onItemKeyDown={handleItemKeyDown}
+                  onUpdateEditingDraft={handleUpdateEditingDraft}
+                  onCommitEditingDraft={commitEditingDraft}
+                  onResizePointerDown={handleResizePointerDown}
+                />
               )
             })}
           </div>
@@ -1861,9 +1675,8 @@ export function Canvas(props: CanvasProps): ReactNode {
           <svg
             data-slot="edgesLayer"
             className={slotClass('edgesLayer', 'kumi-free-canvas-edges-svg')}
-            aria-hidden="true"
           >
-            <defs>
+            <defs aria-hidden="true">
               <marker
                 id={markerIdleId}
                 viewBox="0 0 10 10"
@@ -1911,7 +1724,7 @@ export function Canvas(props: CanvasProps): ReactNode {
               </marker>
             </defs>
 
-            {renderedEdges.map(({ edge, path }) => {
+            {renderedEdges.map(({ edge, path, ariaLabel }) => {
               const isEdgeSelected = selectedEdgeId === edge.id
               const isEdgeHovered = hoveredEdgeId === edge.id
               const markerUrl = isEdgeSelected
@@ -1930,20 +1743,47 @@ export function Canvas(props: CanvasProps): ReactNode {
                 >
                   <path
                     d={path}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={ariaLabel}
+                    aria-pressed={isEdgeSelected}
                     className={cx(!unstyled && 'kumi-free-canvas-edge-hit')}
                     onPointerEnter={() => setHoveredEdgeId(edge.id)}
                     onPointerLeave={() =>
                       setHoveredEdgeId((prev) => (prev === edge.id ? null : prev))
                     }
+                    onFocus={() => setHoveredEdgeId(edge.id)}
+                    onBlur={() => setHoveredEdgeId((prev) => (prev === edge.id ? null : prev))}
                     onPointerDown={(event) => {
                       event.stopPropagation()
                       emitSelectedIds(EMPTY_IDS)
                       setSelectedEdgeId(edge.id)
                       rootRef.current?.focus({ preventScroll: true })
                     }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        emitSelectedIds(EMPTY_IDS)
+                        setSelectedEdgeId(edge.id)
+                        return
+                      }
+                      if (event.key === 'Delete' || event.key === 'Backspace') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        handleDeleteEdgeById(edge.id)
+                        return
+                      }
+                      if (event.key === 'Escape' && isEdgeSelected) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        setSelectedEdgeId(null)
+                      }
+                    }}
                   />
                   <path
                     d={path}
+                    aria-hidden="true"
                     markerEnd={markerUrl}
                     data-dashed={edge.dashed ? '' : undefined}
                     className={cx(!unstyled && 'kumi-free-canvas-edge-path')}
@@ -1959,6 +1799,7 @@ export function Canvas(props: CanvasProps): ReactNode {
                   wiringState.sourceSide,
                   wiringState.cursorWorld
                 )}
+                aria-hidden="true"
                 markerEnd={`url(#${markerSelectedId})`}
                 data-snapped={wiringState.targetId ? '' : undefined}
                 className={cx(!unstyled && 'kumi-free-canvas-draft-wire')}
@@ -2018,53 +1859,39 @@ export function Canvas(props: CanvasProps): ReactNode {
             {cardItems.map((item) => {
               const isSelected = selectedSet.has(item.id)
               const isSingleSelected = isSelected && selectedIds.length === 1
-              const isEditing = editingDraft?.id === item.id
+              const itemDraft = editingDraft?.id === item.id ? editingDraft : null
               const isWireTarget = wiringState?.targetId === item.id
               return (
-                <div
+                <CanvasCardItem
                   key={item.id}
-                  data-slot="item"
-                  data-item-id={item.id}
-                  data-kind={item.kind}
-                  data-color={item.color}
-                  data-selected={isSelected ? '' : undefined}
-                  data-editing={isEditing ? '' : undefined}
-                  data-dragging={draggingIds.has(item.id) ? '' : undefined}
-                  data-locked={item.locked ? '' : undefined}
-                  data-wire-target={isWireTarget ? '' : undefined}
-                  className={slotClass('item', 'kumi-free-canvas-item')}
-                  style={{
-                    transform: `translate3d(${item.x}px, ${item.y}px, 0)`,
-                    width: item.width,
-                    height: item.height
-                  }}
-                  onPointerDown={(event) => handleItemPointerDown(event, item)}
-                  onDoubleClick={(event) => {
-                    event.stopPropagation()
-                    startEditingItem(item)
-                  }}
-                  onBlur={(event) => handleCardBlur(event, item.id)}
-                >
-                  {renderCardContent(item, isSelected)}
-
-                  {/* 4 Subtle Connector Anchor Dots */}
-                  {!readOnly && !isEditing
-                    ? CANVAS_ANCHOR_SIDES.map((side) => (
-                        <button
-                          key={side}
-                          type="button"
-                          data-slot="anchor"
-                          data-side={side}
-                          aria-label={labels.connectFrom}
-                          className={slotClass('anchor', 'kumi-free-canvas-anchor')}
-                          onPointerDown={(event) => handleAnchorPointerDown(event, item, side)}
-                        />
-                      ))
-                    : null}
-
-                  {/* 8-Direction Resize Handles */}
-                  {renderResizeHandles(item, isSingleSelected)}
-                </div>
+                  item={item}
+                  isSelected={isSelected}
+                  isSingleSelected={isSingleSelected}
+                  isDragging={draggingIds.has(item.id)}
+                  isWireTarget={isWireTarget}
+                  isTabStop={activeTabItemId === item.id}
+                  editingDraft={itemDraft}
+                  readOnly={readOnly}
+                  unstyled={unstyled}
+                  labels={labels}
+                  itemClassName={itemClassName}
+                  stickyClassName={stickyClassName}
+                  noteClassName={noteClassName}
+                  imageClassName={imageClassName}
+                  linkClassName={linkClassName}
+                  anchorClassName={anchorClassName}
+                  resizeHandleClassName={resizeHandleClassName}
+                  renderItem={renderItem}
+                  onItemPointerDown={handleItemPointerDown}
+                  onStartEditingItem={startEditingItem}
+                  onItemBlur={handleItemBlur}
+                  onItemFocus={handleItemFocus}
+                  onItemKeyDown={handleItemKeyDown}
+                  onUpdateEditingDraft={handleUpdateEditingDraft}
+                  onCommitEditingDraft={commitEditingDraft}
+                  onResizePointerDown={handleResizePointerDown}
+                  onAnchorPointerDown={handleAnchorPointerDown}
+                />
               )
             })}
           </div>
@@ -2378,6 +2205,650 @@ export function Canvas(props: CanvasProps): ReactNode {
       </div>
     </div>
   )
+}
+
+interface CanvasFrameItemProps {
+  readonly frame: CanvasItem
+  readonly isSelected: boolean
+  readonly isSingleSelected: boolean
+  readonly isDragging: boolean
+  readonly isTabStop: boolean
+  readonly childCount: number
+  readonly editingDraft: EditingDraft | null
+  readonly readOnly: boolean
+  readonly unstyled: boolean
+  readonly labels: CanvasLabels
+  readonly frameClassName: string | undefined
+  readonly resizeHandleClassName: string | undefined
+  readonly onItemPointerDown: (event: ReactPointerEvent<HTMLDivElement>, item: CanvasItem) => void
+  readonly onStartEditingItem: (item: CanvasItem) => void
+  readonly onItemBlur: (event: FocusEvent<HTMLDivElement>, itemId: string) => void
+  readonly onItemFocus: (itemId: string) => void
+  readonly onItemKeyDown: (event: KeyboardEvent<HTMLDivElement>, item: CanvasItem) => void
+  readonly onUpdateEditingDraft: (patch: Partial<Pick<EditingDraft, 'title' | 'content'>>) => void
+  readonly onCommitEditingDraft: (draft: EditingDraft | null) => void
+  readonly onResizePointerDown: (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    item: CanvasItem,
+    handle: CanvasResizeHandle
+  ) => void
+}
+
+const CanvasFrameItem = memo(function CanvasFrameItem({
+  frame,
+  isSelected,
+  isSingleSelected,
+  isDragging,
+  isTabStop,
+  childCount,
+  editingDraft,
+  readOnly,
+  unstyled,
+  labels,
+  frameClassName,
+  resizeHandleClassName,
+  onItemPointerDown,
+  onStartEditingItem,
+  onItemBlur,
+  onItemFocus,
+  onItemKeyDown,
+  onUpdateEditingDraft,
+  onCommitEditingDraft,
+  onResizePointerDown
+}: CanvasFrameItemProps): ReactNode {
+  const frameElRef = useRef<HTMLDivElement | null>(null)
+  const isEditing = editingDraft !== null
+
+  return (
+    <div
+      ref={frameElRef}
+      role="group"
+      aria-roledescription="canvas frame"
+      aria-label={getItemAriaLabel(frame, labels)}
+      aria-selected={isSelected}
+      tabIndex={isTabStop ? 0 : -1}
+      data-slot="frame"
+      data-item-id={frame.id}
+      data-kind="frame"
+      data-color={frame.color ?? 'stone'}
+      data-selected={isSelected ? '' : undefined}
+      data-dragging={isDragging ? '' : undefined}
+      data-locked={frame.locked ? '' : undefined}
+      className={frameClassName}
+      style={{
+        transform: `translate3d(${frame.x}px, ${frame.y}px, 0)`,
+        width: frame.width,
+        height: frame.height
+      }}
+      onPointerDown={(event) => onItemPointerDown(event, frame)}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        onStartEditingItem(frame)
+      }}
+      onFocus={() => onItemFocus(frame.id)}
+      onBlur={(event) => onItemBlur(event, frame.id)}
+      onKeyDown={(event) => onItemKeyDown(event, frame)}
+    >
+      <div className={cx(!unstyled && 'kumi-free-canvas-frame-pill')}>
+        <Frame size={12} aria-hidden="true" />
+        {isEditing ? (
+          <input
+            type="text"
+            aria-label={labels.titlePlaceholder}
+            value={editingDraft.title}
+            autoFocus
+            className={cx(!unstyled && 'kumi-free-canvas-frame-title-input')}
+            onPointerDown={(event) => event.stopPropagation()}
+            onChange={(event) => onUpdateEditingDraft({ title: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' || event.key === 'Enter') {
+                event.preventDefault()
+                event.stopPropagation()
+                onCommitEditingDraft(editingDraft)
+                frameElRef.current?.focus({ preventScroll: true })
+              }
+            }}
+          />
+        ) : (
+          <span className={cx(!unstyled && 'kumi-free-canvas-frame-title')}>
+            {frame.title || labels.untitledFrame}
+          </span>
+        )}
+        {childCount > 0 ? (
+          <span className={cx(!unstyled && 'kumi-free-canvas-frame-count')}>{childCount}</span>
+        ) : null}
+        {frame.locked ? <Lock size={11} aria-hidden="true" /> : null}
+      </div>
+      {renderItemResizeHandles(
+        frame,
+        isSingleSelected,
+        isEditing,
+        readOnly,
+        labels,
+        resizeHandleClassName,
+        onResizePointerDown
+      )}
+    </div>
+  )
+})
+
+interface CanvasCardItemProps {
+  readonly item: CanvasItem
+  readonly isSelected: boolean
+  readonly isSingleSelected: boolean
+  readonly isDragging: boolean
+  readonly isWireTarget: boolean
+  readonly isTabStop: boolean
+  readonly editingDraft: EditingDraft | null
+  readonly readOnly: boolean
+  readonly unstyled: boolean
+  readonly labels: CanvasLabels
+  readonly itemClassName: string | undefined
+  readonly stickyClassName: string | undefined
+  readonly noteClassName: string | undefined
+  readonly imageClassName: string | undefined
+  readonly linkClassName: string | undefined
+  readonly anchorClassName: string | undefined
+  readonly resizeHandleClassName: string | undefined
+  readonly renderItem: CanvasProps['renderItem']
+  readonly onItemPointerDown: (event: ReactPointerEvent<HTMLDivElement>, item: CanvasItem) => void
+  readonly onStartEditingItem: (item: CanvasItem) => void
+  readonly onItemBlur: (event: FocusEvent<HTMLDivElement>, itemId: string) => void
+  readonly onItemFocus: (itemId: string) => void
+  readonly onItemKeyDown: (event: KeyboardEvent<HTMLDivElement>, item: CanvasItem) => void
+  readonly onUpdateEditingDraft: (patch: Partial<Pick<EditingDraft, 'title' | 'content'>>) => void
+  readonly onCommitEditingDraft: (draft: EditingDraft | null) => void
+  readonly onResizePointerDown: (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    item: CanvasItem,
+    handle: CanvasResizeHandle
+  ) => void
+  readonly onAnchorPointerDown: (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    item: CanvasItem,
+    side: CanvasAnchorSide
+  ) => void
+}
+
+const CanvasCardItem = memo(function CanvasCardItem({
+  item,
+  isSelected,
+  isSingleSelected,
+  isDragging,
+  isWireTarget,
+  isTabStop,
+  editingDraft,
+  readOnly,
+  unstyled,
+  labels,
+  itemClassName,
+  stickyClassName,
+  noteClassName,
+  imageClassName,
+  linkClassName,
+  anchorClassName,
+  resizeHandleClassName,
+  renderItem,
+  onItemPointerDown,
+  onStartEditingItem,
+  onItemBlur,
+  onItemFocus,
+  onItemKeyDown,
+  onUpdateEditingDraft,
+  onCommitEditingDraft,
+  onResizePointerDown,
+  onAnchorPointerDown
+}: CanvasCardItemProps): ReactNode {
+  const cardElRef = useRef<HTMLDivElement | null>(null)
+  const isEditing = editingDraft !== null
+
+  const finishInlineEdit = (draft: EditingDraft): void => {
+    onCommitEditingDraft(draft)
+    cardElRef.current?.focus({ preventScroll: true })
+  }
+
+  const renderCardBody = (): ReactNode => {
+    if (renderItem) {
+      const custom = renderItem(item, { selected: isSelected, editing: isEditing })
+      if (custom !== undefined && custom !== null) {
+        return custom
+      }
+    }
+
+    if (item.kind === 'sticky') {
+      return (
+        <div data-slot="sticky" className={stickyClassName}>
+          <div className={cx(!unstyled && 'kumi-free-canvas-card-head')}>
+            {editingDraft ? (
+              <input
+                type="text"
+                aria-label={labels.titlePlaceholder}
+                placeholder={labels.titlePlaceholder}
+                value={editingDraft.title}
+                autoFocus
+                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
+                onPointerDown={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdateEditingDraft({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' || event.key === 'Enter') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    finishInlineEdit(editingDraft)
+                  }
+                }}
+              />
+            ) : (
+              <span className={cx(!unstyled && 'kumi-free-canvas-sticky-title')}>
+                {item.title || labels.untitledSticky}
+              </span>
+            )}
+            {item.locked ? (
+              <Lock
+                size={12}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
+              />
+            ) : null}
+          </div>
+          {editingDraft ? (
+            <textarea
+              aria-label={labels.contentPlaceholder}
+              placeholder={labels.contentPlaceholder}
+              value={editingDraft.content}
+              className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
+              onPointerDown={(event) => event.stopPropagation()}
+              onChange={(event) => onUpdateEditingDraft({ content: event.target.value })}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Escape' ||
+                  ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
+                ) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  finishInlineEdit(editingDraft)
+                }
+              }}
+            />
+          ) : (
+            <div className={cx(!unstyled && 'kumi-free-canvas-sticky-body')}>
+              {item.content || (
+                <span className={cx(!unstyled && 'kumi-free-canvas-placeholder')}>
+                  {labels.contentPlaceholder}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (item.kind === 'note') {
+      return (
+        <div data-slot="note" className={noteClassName}>
+          <div className={cx(!unstyled && 'kumi-free-canvas-note-head')}>
+            <FileText
+              size={14}
+              aria-hidden="true"
+              className={cx(!unstyled && 'kumi-free-canvas-note-icon')}
+            />
+            {editingDraft ? (
+              <input
+                type="text"
+                aria-label={labels.titlePlaceholder}
+                placeholder={labels.titlePlaceholder}
+                value={editingDraft.title}
+                autoFocus
+                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
+                onPointerDown={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdateEditingDraft({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' || event.key === 'Enter') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    finishInlineEdit(editingDraft)
+                  }
+                }}
+              />
+            ) : (
+              <span className={cx(!unstyled && 'kumi-free-canvas-note-title')}>
+                {item.title || labels.untitledNote}
+              </span>
+            )}
+            {item.locked ? (
+              <Lock
+                size={12}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
+              />
+            ) : null}
+          </div>
+          {editingDraft ? (
+            <textarea
+              aria-label={labels.contentPlaceholder}
+              placeholder={labels.contentPlaceholder}
+              value={editingDraft.content}
+              className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
+              onPointerDown={(event) => event.stopPropagation()}
+              onChange={(event) => onUpdateEditingDraft({ content: event.target.value })}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Escape' ||
+                  ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
+                ) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  finishInlineEdit(editingDraft)
+                }
+              }}
+            />
+          ) : (
+            <div className={cx(!unstyled && 'kumi-free-canvas-note-body')}>
+              {item.content ? (
+                renderStructuredNoteContent(item.content, unstyled)
+              ) : (
+                <span className={cx(!unstyled && 'kumi-free-canvas-placeholder')}>
+                  {labels.contentPlaceholder}
+                </span>
+              )}
+            </div>
+          )}
+          {item.tags && item.tags.length > 0 ? (
+            <div className={cx(!unstyled && 'kumi-free-canvas-tags')}>
+              {item.tags.map((tag) => (
+                <span key={tag} className={cx(!unstyled && 'kumi-free-canvas-tag')}>
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )
+    }
+
+    if (item.kind === 'image') {
+      const hasUrl = Boolean(item.imageUrl?.trim())
+      const safeImageUrl = sanitizeCanvasUrl(item.imageUrl)
+      return (
+        <div data-slot="image" className={imageClassName}>
+          <div className={cx(!unstyled && 'kumi-free-canvas-image-stage')}>
+            {safeImageUrl ? (
+              <img
+                src={safeImageUrl}
+                alt={item.imageAlt ?? item.title ?? labels.untitledImage}
+                draggable={false}
+                className={cx(!unstyled && 'kumi-free-canvas-image-media')}
+              />
+            ) : hasUrl ? (
+              <div data-unsafe-url="" className={cx(!unstyled && 'kumi-free-canvas-unsafe-box')}>
+                <ShieldAlert size={18} aria-hidden="true" />
+                <span>{labels.unsafeUrlBlocked}</span>
+              </div>
+            ) : (
+              <div className={cx(!unstyled && 'kumi-free-canvas-image-empty')}>
+                <ImageIcon size={22} aria-hidden="true" />
+              </div>
+            )}
+          </div>
+          <div className={cx(!unstyled && 'kumi-free-canvas-image-caption')}>
+            {editingDraft ? (
+              <input
+                type="text"
+                aria-label={labels.titlePlaceholder}
+                placeholder={labels.titlePlaceholder}
+                value={editingDraft.title}
+                autoFocus
+                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
+                onPointerDown={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdateEditingDraft({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' || event.key === 'Enter') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    finishInlineEdit(editingDraft)
+                  }
+                }}
+              />
+            ) : (
+              <span className={cx(!unstyled && 'kumi-free-canvas-image-title')}>
+                {item.title || labels.untitledImage}
+              </span>
+            )}
+            {item.locked ? (
+              <Lock
+                size={12}
+                aria-hidden="true"
+                className={cx(!unstyled && 'kumi-free-canvas-lock-icon')}
+              />
+            ) : null}
+          </div>
+        </div>
+      )
+    }
+
+    if (item.kind === 'link') {
+      const hasHref = Boolean(item.href?.trim())
+      const safeHrefUrl = sanitizeCanvasUrl(item.href, { allowDataImage: false })
+      const resolvedDomain = item.domain ?? extractSafeDomain(safeHrefUrl)
+      return (
+        <div data-slot="link" className={linkClassName}>
+          <div className={cx(!unstyled && 'kumi-free-canvas-link-top')}>
+            <span className={cx(!unstyled && 'kumi-free-canvas-link-badge')}>
+              <Globe size={13} aria-hidden="true" />
+            </span>
+            <span className={cx(!unstyled && 'kumi-free-canvas-link-domain')}>
+              {resolvedDomain ||
+                (hasHref && !safeHrefUrl ? labels.unsafeUrlBlocked : labels.untitledLink)}
+            </span>
+            {safeHrefUrl ? (
+              <a
+                href={safeHrefUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={labels.openLink}
+                className={cx(!unstyled && 'kumi-free-canvas-link-open')}
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+            ) : hasHref ? (
+              <span
+                data-unsafe-url=""
+                className={cx(!unstyled && 'kumi-free-canvas-unsafe-pill')}
+                title={labels.unsafeUrlBlocked}
+              >
+                <ShieldAlert size={12} aria-hidden="true" />
+              </span>
+            ) : null}
+          </div>
+          {editingDraft ? (
+            <>
+              <input
+                type="text"
+                aria-label={labels.titlePlaceholder}
+                placeholder={labels.titlePlaceholder}
+                value={editingDraft.title}
+                autoFocus
+                className={cx(!unstyled && 'kumi-free-canvas-inline-title')}
+                onPointerDown={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdateEditingDraft({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' || event.key === 'Enter') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    finishInlineEdit(editingDraft)
+                  }
+                }}
+              />
+              <textarea
+                aria-label={labels.contentPlaceholder}
+                placeholder={labels.contentPlaceholder}
+                value={editingDraft.content}
+                className={cx(!unstyled && 'kumi-free-canvas-inline-textarea')}
+                onPointerDown={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdateEditingDraft({ content: event.target.value })}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Escape' ||
+                    ((event.metaKey || event.ctrlKey) && event.key === 'Enter')
+                  ) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    finishInlineEdit(editingDraft)
+                  }
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <div className={cx(!unstyled && 'kumi-free-canvas-link-title')}>
+                {item.title || labels.untitledLink}
+              </div>
+              {item.content ? (
+                <p className={cx(!unstyled && 'kumi-free-canvas-link-desc')}>{item.content}</p>
+              ) : null}
+            </>
+          )}
+          {item.tags && item.tags.length > 0 ? (
+            <div className={cx(!unstyled && 'kumi-free-canvas-tags')}>
+              {item.tags.map((tag) => (
+                <span key={tag} className={cx(!unstyled && 'kumi-free-canvas-tag')}>
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )
+    }
+
+    // Fallback for kind === 'custom' without a custom renderItem.
+    return (
+      <div className={cx(!unstyled && 'kumi-free-canvas-note-inner')}>
+        <div className={cx(!unstyled && 'kumi-free-canvas-note-head')}>
+          <span className={cx(!unstyled && 'kumi-free-canvas-note-title')}>
+            {item.title || item.id}
+          </span>
+        </div>
+        {item.content ? (
+          <div className={cx(!unstyled && 'kumi-free-canvas-note-body')}>{item.content}</div>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div
+      ref={cardElRef}
+      role="group"
+      aria-roledescription="canvas card"
+      aria-label={getItemAriaLabel(item, labels)}
+      aria-selected={isSelected}
+      tabIndex={isTabStop ? 0 : -1}
+      data-slot="item"
+      data-item-id={item.id}
+      data-kind={item.kind}
+      data-color={item.color}
+      data-selected={isSelected ? '' : undefined}
+      data-editing={isEditing ? '' : undefined}
+      data-dragging={isDragging ? '' : undefined}
+      data-locked={item.locked ? '' : undefined}
+      data-wire-target={isWireTarget ? '' : undefined}
+      className={itemClassName}
+      style={{
+        transform: `translate3d(${item.x}px, ${item.y}px, 0)`,
+        width: item.width,
+        height: item.height
+      }}
+      onPointerDown={(event) => onItemPointerDown(event, item)}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        onStartEditingItem(item)
+      }}
+      onFocus={() => onItemFocus(item.id)}
+      onBlur={(event) => onItemBlur(event, item.id)}
+      onKeyDown={(event) => onItemKeyDown(event, item)}
+    >
+      {renderCardBody()}
+
+      {/* 4 Subtle Connector Anchor Dots */}
+      {!readOnly && !isEditing
+        ? CANVAS_ANCHOR_SIDES.map((side) => (
+            <button
+              key={side}
+              type="button"
+              data-slot="anchor"
+              data-side={side}
+              aria-label={labels.connectFrom}
+              className={anchorClassName}
+              onPointerDown={(event) => onAnchorPointerDown(event, item, side)}
+            />
+          ))
+        : null}
+
+      {/* 8-Direction Resize Handles */}
+      {renderItemResizeHandles(
+        item,
+        isSingleSelected,
+        isEditing,
+        readOnly,
+        labels,
+        resizeHandleClassName,
+        onResizePointerDown
+      )}
+    </div>
+  )
+})
+
+function renderItemResizeHandles(
+  item: CanvasItem,
+  isSingleSelected: boolean,
+  isEditing: boolean,
+  readOnly: boolean,
+  labels: CanvasLabels,
+  resizeHandleClassName: string | undefined,
+  onResizePointerDown: (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    item: CanvasItem,
+    handle: CanvasResizeHandle
+  ) => void
+): ReactNode {
+  if (readOnly || item.locked || !isSingleSelected || isEditing) {
+    return null
+  }
+  return CANVAS_RESIZE_HANDLES.map((handle) => (
+    <button
+      key={handle}
+      type="button"
+      data-slot="resizeHandle"
+      data-handle={handle}
+      aria-label={labels.resizeHandle(handle)}
+      className={resizeHandleClassName}
+      onPointerDown={(event) => onResizePointerDown(event, item, handle)}
+    />
+  ))
+}
+
+function getDefaultItemTitle(kind: CanvasItem['kind'], labels: CanvasLabels): string {
+  switch (kind) {
+    case 'frame':
+      return labels.untitledFrame
+    case 'sticky':
+      return labels.untitledSticky
+    case 'note':
+      return labels.untitledNote
+    case 'image':
+      return labels.untitledImage
+    case 'link':
+      return labels.untitledLink
+    default:
+      return labels.untitledNote
+  }
+}
+
+function getItemAriaLabel(item: CanvasItem, labels: CanvasLabels): string {
+  const title = item.title?.trim()
+  if (title) return title
+  return item.kind === 'custom' ? item.id : getDefaultItemTitle(item.kind, labels)
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

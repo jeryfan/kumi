@@ -1934,4 +1934,222 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
       computedStyleSpy.mockRestore()
     }
   })
+
+  it('wires useKumi().density and density prop override on both declarative and controller PanelGroups', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Alpha' }]
+      }
+    })
+
+    const { rerender } = render(
+      <KumiProvider density="compact">
+        <PanelGroup data-testid="decl-group" orientation="horizontal">
+          <Panel id="a">
+            <div>A</div>
+          </Panel>
+          <PanelHandle />
+          <Panel id="b">
+            <div>B</div>
+          </Panel>
+        </PanelGroup>
+        <PanelGroup
+          data-testid="ctrl-group"
+          controller={ctrl}
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('decl-group').getAttribute('data-kumi-density')).toBe('compact')
+    expect(screen.getByTestId('ctrl-group').getAttribute('data-kumi-density')).toBe('compact')
+
+    // Explicit density prop overrides KumiProvider, and unstyled omits data-kumi-density
+    rerender(
+      <KumiProvider density="compact">
+        <PanelGroup data-testid="decl-group" orientation="horizontal" density="comfortable">
+          <Panel id="a">
+            <div>A</div>
+          </Panel>
+          <PanelHandle />
+          <Panel id="b">
+            <div>B</div>
+          </Panel>
+        </PanelGroup>
+        <PanelGroup
+          data-testid="ctrl-group"
+          controller={ctrl}
+          unstyled
+          density="compact"
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('decl-group').getAttribute('data-kumi-density')).toBe('comfortable')
+    expect(screen.getByTestId('ctrl-group').hasAttribute('data-kumi-density')).toBe(false)
+  })
+
+  it('supports Delete/Backspace to close closable grouped tabs and Shift+F10/ContextMenu to open tab context menu', async () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i2',
+        items: [
+          { id: 'i1', title: 'Pinned', closable: false },
+          { id: 'i2', title: 'Draft', closable: true },
+          { id: 'i3', title: 'Notes', closable: true }
+        ]
+      }
+    })
+
+    render(
+      <KumiProvider>
+        <PanelGroup
+          controller={ctrl}
+          headerMode="always"
+          renderContent={({ item }) => <div>{item.title}</div>}
+        />
+      </KumiProvider>
+    )
+
+    const pinnedTab = screen.getByRole('tab', { name: 'Pinned' })
+    const draftTab = screen.getByRole('tab', { name: 'Draft' })
+    const notesTab = screen.getByRole('tab', { name: 'Notes' })
+
+    // Shift+F10 opens context menu targeting the focused tab ('Draft')
+    fireEvent.keyDown(draftTab, { key: 'F10', shiftKey: true })
+    expect(await screen.findByRole('menuitem', { name: 'Close Draft' })).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' })
+
+    // ContextMenu key opens context menu targeting 'Notes'
+    fireEvent.keyDown(notesTab, { key: 'ContextMenu' })
+    expect(await screen.findByRole('menuitem', { name: 'Close Notes' })).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' })
+
+    // Non-closable tab ignores Delete and Backspace
+    fireEvent.keyDown(pinnedTab, { key: 'Delete' })
+    fireEvent.keyDown(pinnedTab, { key: 'Backspace' })
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+
+    // Delete closes closable 'Draft' tab
+    fireEvent.keyDown(draftTab, { key: 'Delete' })
+    expect(screen.queryByRole('tab', { name: 'Draft' })).toBeNull()
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+
+    // Backspace closes remaining closable 'Notes' tab
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Notes' }), { key: 'Backspace' })
+    expect(collectLeaves(ctrl.getSnapshot().root)[0]?.items.map((item) => item.id)).toEqual(['i1'])
+  })
+
+  it('retains aria-busy and visually-hidden role="status" loading announcement even when loadingOverlay={false}', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Report', status: 'loading' }]
+      }
+    })
+
+    const { container } = render(
+      <PanelGroup
+        controller={ctrl}
+        loadingOverlay={false}
+        renderContent={({ item }) => <div>{item.title}</div>}
+      />
+    )
+
+    const body = container.querySelector('[data-slot="panel-body"]')
+    const overlay = container.querySelector('[data-slot="panel-loading"]')
+    const status = container.querySelector('[role="status"][aria-live="polite"]')
+
+    expect(body?.getAttribute('aria-busy')).toBe('true')
+    expect(overlay).toBeNull()
+    expect(status?.className).toContain('kumi-sr-only')
+    expect(status?.textContent).toBe('Loading')
+  })
+
+  it('caches drag-start rect/RTL and batches rapid pointermove resize updates via requestAnimationFrame with pointerup flush', () => {
+    const onSizesChange = vi.fn()
+    const rafQueue: FrameRequestCallback[] = []
+    let nextRafId = 1
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return nextRafId++
+    })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    try {
+      render(
+        <PanelGroup
+          data-testid="raf-group"
+          orientation="horizontal"
+          defaultSizes={[50, 50]}
+          onSizesChange={onSizesChange}
+        >
+          <Panel id="p1" minSize="10%">
+            <div>One</div>
+          </Panel>
+          <PanelHandle data-testid="raf-handle" />
+          <Panel id="p2" minSize="10%">
+            <div>Two</div>
+          </Panel>
+        </PanelGroup>
+      )
+
+      const root = screen.getByTestId('raf-group')
+      const handle = screen.getByTestId('raf-handle')
+      const rectSpy = vi.fn(
+        () =>
+          ({
+            x: 0,
+            y: 0,
+            left: 0,
+            top: 0,
+            width: 1000,
+            height: 400,
+            right: 1000,
+            bottom: 400,
+            toJSON: () => ({})
+          }) as DOMRect // Why: mock DOMRect for deterministic drag-start rect measurement.
+      )
+      Object.defineProperty(root, 'getBoundingClientRect', {
+        configurable: true,
+        value: rectSpy
+      })
+      const computedSpy = vi.spyOn(window, 'getComputedStyle')
+
+      rectSpy.mockClear()
+      computedSpy.mockClear()
+
+      fireEvent.pointerDown(handle, { pointerId: 9, button: 0, clientX: 500, clientY: 100 })
+      expect(rectSpy).toHaveBeenCalledTimes(1)
+      expect(computedSpy).toHaveBeenCalledTimes(1)
+
+      // Burst of 4 pointermove events in the same animation frame: zero layout reads, coalesced via rAF
+      fireEvent.pointerMove(handle, { pointerId: 9, clientX: 550, clientY: 100 })
+      fireEvent.pointerMove(handle, { pointerId: 9, clientX: 600, clientY: 100 })
+      fireEvent.pointerMove(handle, { pointerId: 9, clientX: 650, clientY: 100 })
+      fireEvent.pointerMove(handle, { pointerId: 9, clientX: 700, clientY: 100 })
+
+      expect(rectSpy).toHaveBeenCalledTimes(1)
+      expect(computedSpy).toHaveBeenCalledTimes(1)
+      expect(onSizesChange).toHaveBeenCalledTimes(1)
+      expect(handle.getAttribute('aria-valuenow')).toBe('55')
+
+      // pointerup flushes the pending final position (70%) immediately
+      fireEvent.pointerUp(handle, { pointerId: 9, clientX: 700, clientY: 100 })
+      expect(cancelRafSpy).toHaveBeenCalled()
+      expect(onSizesChange).toHaveBeenCalledTimes(2)
+      expect(handle.getAttribute('aria-valuenow')).toBe('70')
+    } finally {
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+    }
+  })
 })

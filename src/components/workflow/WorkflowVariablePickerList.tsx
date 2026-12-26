@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
 import type {
   WorkflowVariableDefinition,
@@ -102,7 +103,9 @@ export function WorkflowVariablePickerList({
   const flatOptions = useMemo(() => flattenWorkflowVariableGroups(filteredGroups), [filteredGroups])
 
   const openContextRef = useRef({ selectedKey, flatOptions })
-  openContextRef.current = { selectedKey, flatOptions }
+  useIsomorphicLayoutEffect(() => {
+    openContextRef.current = { selectedKey, flatOptions }
+  })
 
   useEffect(() => {
     if (!open) {

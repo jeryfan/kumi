@@ -1153,4 +1153,36 @@ describe('PdfViewer', () => {
     })
     expect(page1?.render).toHaveBeenCalledTimes(2)
   })
+
+  it('stabilizes inline source props so parent re-renders do not reload PDF or restart workers', async () => {
+    const sampleBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46])
+    const session = createMockPdfSession({
+      pages: [{ textItems: [{ str: 'Inline Stable PDF' }] }]
+    })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    const { rerender } = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: sampleBytes }}
+        name="inline-stable.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Inline Stable PDF')).toBeTruthy()
+    })
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+
+    // Fresh inline source object with identical bytes reference must NOT trigger another getDocument().
+    rerender(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: sampleBytes }}
+        name="inline-stable.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+      />
+    )
+    await Promise.resolve()
+    expect(pdfMocks.getDocument).toHaveBeenCalledTimes(1)
+  })
 })

@@ -182,6 +182,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const wordWrap = controlledWordWrap ?? uncontrolledWordWrap
 
   const [isFocused, setIsFocused] = useState(false)
+  const [tabFocusMode, setTabFocusMode] = useState(false)
   const [copied, setCopied] = useState(false)
   const [isFormatting, setIsFormatting] = useState(false)
 
@@ -216,6 +217,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const replaceInputRef = useRef<HTMLInputElement | null>(null)
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
   const isComposingRef = useRef(false)
+  const tabFocusEscapeRef = useRef(false)
+  const execCommandHandledChangeRef = useRef(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
   const editVersionRef = useRef(0)
@@ -230,10 +233,12 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     info: -1
   })
 
-  if (lastSyncedValueRef.current !== value) {
-    lastSyncedValueRef.current = value
-    editVersionRef.current += 1
-  }
+  useIsomorphicLayoutEffect(() => {
+    if (lastSyncedValueRef.current !== value) {
+      lastSyncedValueRef.current = value
+      editVersionRef.current += 1
+    }
+  }, [value])
 
   const mergedRootRef = useMemo(() => mergeRefs<HTMLDivElement>(rootRef, ref), [ref])
 
@@ -318,6 +323,61 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       }
     },
     [controlledValue, onValueChange, updateCaretState]
+  )
+
+  const applyProgrammaticEdit = useCallback(
+    (textarea: HTMLTextAreaElement, edit: TextEditResult): void => {
+      if (
+        edit.value === value &&
+        edit.start === textarea.selectionStart &&
+        edit.end === textarea.selectionEnd
+      ) {
+        return
+      }
+
+      const canUseExecCommand =
+        typeof document !== 'undefined' &&
+        document.activeElement === textarea &&
+        typeof document.execCommand === 'function'
+
+      if (canUseExecCommand) {
+        const prevStart = textarea.selectionStart
+        const prevEnd = textarea.selectionEnd
+        let execSucceeded = false
+        execCommandHandledChangeRef.current = false
+        try {
+          textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd)
+          execSucceeded =
+            edit.insertText.length > 0
+              ? document.execCommand('insertText', false, edit.insertText)
+              : document.execCommand('delete', false) ||
+                document.execCommand('insertText', false, '')
+        } catch {
+          // Why: document.execCommand is non-standard and may throw in restricted or headless environments; fall back cleanly to controlled state updates.
+          execSucceeded = false
+        }
+
+        if (execSucceeded && textarea.value.replace(/\r\n?/g, '\n') === edit.value) {
+          if (!execCommandHandledChangeRef.current) {
+            commitValue(edit.value, { start: edit.start, end: edit.end })
+          } else {
+            pendingSelectionRef.current = { start: edit.start, end: edit.end }
+            setSelectionTick((tick) => tick + 1)
+            textarea.setSelectionRange(edit.start, edit.end)
+            updateCaretState(edit.value, edit.start, edit.end)
+            syncScrollPositions(textarea)
+          }
+          return
+        }
+
+        if (textarea.value.replace(/\r\n?/g, '\n') === value) {
+          textarea.setSelectionRange(prevStart, prevEnd)
+        }
+      }
+
+      commitValue(edit.value, { start: edit.start, end: edit.end })
+    },
+    [commitValue, syncScrollPositions, updateCaretState, value]
   )
 
   // Synchronously restore programmatic selection (and optional preserved scroll) after React reconciles textarea value.
@@ -622,6 +682,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
   const openFindBar = useCallback(
     (withReplace: boolean): void => {
       if (disabled) return
+      tabFocusEscapeRef.current = false
       const textarea = textareaRef.current
       if (textarea) {
         const selected = value.slice(textarea.selectionStart, textarea.selectionEnd)
@@ -806,6 +867,8 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
   const handleTextareaChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     if (readOnly || disabled) return
+    execCommandHandledChangeRef.current = true
+    tabFocusEscapeRef.current = false
     const target = event.target
     const nextValue = target.value.replace(/\r\n?/g, '\n')
     editVersionRef.current += 1
@@ -854,7 +917,9 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
 
     if (mod && !event.altKey && lowerKey === 's') {
       event.preventDefault()
-      onSave?.(value)
+      if (!readOnly) {
+        onSave?.(value)
+      }
       return
     }
 
@@ -877,7 +942,25 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     }
 
     // Never hijack IME composition keystrokes.
-    if (readOnly || isComposingRef.current || event.nativeEvent.isComposing) {
+    if (isComposingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      return
+    }
+
+    // Ctrl+M toggles WCAG 2.1.2 Tab-Focus mode so Tab / Shift+Tab moves focus cleanly out of the editor.
+    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && lowerKey === 'm') {
+      event.preventDefault()
+      tabFocusEscapeRef.current = false
+      setTabFocusMode((prev) => !prev)
+      return
+    }
+
+    if (readOnly) {
+      return
+    }
+
+    // Pressing Escape while Find/Replace is closed arms a one-shot Tab focus exit.
+    if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey) {
+      tabFocusEscapeRef.current = true
       return
     }
 
@@ -885,19 +968,27 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
     const start = textarea.selectionStart
     const end = textarea.selectionEnd
 
-    // Tab / Shift+Tab indent & outdent
+    // Tab / Shift+Tab indent & outdent (yields to native browser focus movement when Tab-Focus is armed or active)
     if (event.key === 'Tab' && !mod && !event.altKey) {
+      if (tabFocusMode || tabFocusEscapeRef.current) {
+        tabFocusEscapeRef.current = false
+        return
+      }
       event.preventDefault()
       const edit = applyTabIndent(value, start, end, safeTabSize, event.shiftKey)
-      commitValue(edit.value, { start: edit.start, end: edit.end })
+      applyProgrammaticEdit(textarea, edit)
       return
+    }
+
+    if (!isModifierKey(event.key)) {
+      tabFocusEscapeRef.current = false
     }
 
     // Enter auto-indent & smart bracket expansion
     if (event.key === 'Enter' && !mod && !event.altKey && !event.shiftKey) {
       event.preventDefault()
       const edit = applyEnterIndent(value, start, end, safeTabSize)
-      commitValue(edit.value, { start: edit.start, end: edit.end })
+      applyProgrammaticEdit(textarea, edit)
       return
     }
 
@@ -908,7 +999,14 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       if (AUTO_CLOSE_PAIRS[prevChar] === nextChar) {
         event.preventDefault()
         const nextValue = value.slice(0, start - 1) + value.slice(start + 1)
-        commitValue(nextValue, { start: start - 1, end: start - 1 })
+        applyProgrammaticEdit(textarea, {
+          value: nextValue,
+          start: start - 1,
+          end: start - 1,
+          replaceStart: start - 1,
+          replaceEnd: start + 1,
+          insertText: ''
+        })
         return
       }
     }
@@ -921,7 +1019,14 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
         event.preventDefault()
         const wrapped = event.key + value.slice(start, end) + closePair
         const nextValue = value.slice(0, start) + wrapped + value.slice(end)
-        commitValue(nextValue, { start: start + 1, end: end + 1 })
+        applyProgrammaticEdit(textarea, {
+          value: nextValue,
+          start: start + 1,
+          end: end + 1,
+          replaceStart: start,
+          replaceEnd: end,
+          insertText: wrapped
+        })
         return
       }
 
@@ -939,8 +1044,16 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       // Auto-close pairs on collapsed selection
       if (closePair && start === end && shouldAutoClosePair(value, start, event.key)) {
         event.preventDefault()
-        const nextValue = value.slice(0, start) + event.key + closePair + value.slice(end)
-        commitValue(nextValue, { start: start + 1, end: start + 1 })
+        const inserted = event.key + closePair
+        const nextValue = value.slice(0, start) + inserted + value.slice(end)
+        applyProgrammaticEdit(textarea, {
+          value: nextValue,
+          start: start + 1,
+          end: start + 1,
+          replaceStart: start,
+          replaceEnd: end,
+          insertText: inserted
+        })
       }
     }
   }
@@ -1025,6 +1138,7 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
       data-disabled={disabled ? '' : undefined}
       data-wrap={wordWrap ? '' : undefined}
       data-focused={isFocused ? '' : undefined}
+      data-tab-focus-mode={tabFocusMode ? '' : undefined}
       className={cx(!unstyled && 'kumi-code-editor', classNames?.root, className) || undefined}
     >
       {toolbar ? (
@@ -1345,15 +1459,20 @@ export function CodeEditor(props: CodeEditorProps): ReactNode {
             autoCorrect="off"
             wrap={wordWrap ? 'soft' : 'off'}
             data-slot="textarea"
+            data-tab-focus-mode={tabFocusMode ? '' : undefined}
             className={cx(!unstyled && 'kumi-code-textarea', classNames?.textarea) || undefined}
             onChange={handleTextareaChange}
             onKeyDown={handleTextareaKeyDown}
             onSelect={handleTextareaSelect}
             onScroll={handleTextareaScroll}
+            onMouseDown={() => {
+              tabFocusEscapeRef.current = false
+            }}
             onFocus={() => {
               setIsFocused(true)
             }}
             onBlur={() => {
+              tabFocusEscapeRef.current = false
               setIsFocused(false)
             }}
             onCompositionStart={() => {
@@ -1766,6 +1885,13 @@ interface TextEditResult {
   readonly value: string
   readonly start: number
   readonly end: number
+  readonly replaceStart: number
+  readonly replaceEnd: number
+  readonly insertText: string
+}
+
+function isModifierKey(key: string): boolean {
+  return key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta'
 }
 
 function applyTabIndent(
@@ -1784,7 +1910,10 @@ function applyTabIndent(
     return {
       value: code.slice(0, start) + indentUnit + code.slice(end),
       start: start + indentUnit.length,
-      end: start + indentUnit.length
+      end: start + indentUnit.length,
+      replaceStart: start,
+      replaceEnd: end,
+      insertText: indentUnit
     }
   }
 
@@ -1797,7 +1926,10 @@ function applyTabIndent(
       return {
         value: code.slice(0, start) + indentUnit + code.slice(end),
         start: start + indentUnit.length,
-        end: start + indentUnit.length
+        end: start + indentUnit.length,
+        replaceStart: start,
+        replaceEnd: end,
+        insertText: indentUnit
       }
     }
   }
@@ -1833,11 +1965,19 @@ function applyTabIndent(
     return line.slice(removed)
   })
 
-  const nextValue = code.slice(0, firstLineStart) + nextLines.join('\n') + code.slice(blockEnd)
+  const replacement = nextLines.join('\n')
+  const nextValue = code.slice(0, firstLineStart) + replacement + code.slice(blockEnd)
 
   if (start === end) {
     const nextCaret = Math.max(firstLineStart, start + firstLineDelta)
-    return { value: nextValue, start: nextCaret, end: nextCaret }
+    return {
+      value: nextValue,
+      start: nextCaret,
+      end: nextCaret,
+      replaceStart: firstLineStart,
+      replaceEnd: blockEnd,
+      insertText: replacement
+    }
   }
 
   const nextStart =
@@ -1847,7 +1987,14 @@ function applyTabIndent(
         : start + firstLineDelta
       : Math.max(firstLineStart, start + firstLineDelta)
   const nextEnd = Math.max(nextStart, end + totalDelta)
-  return { value: nextValue, start: nextStart, end: nextEnd }
+  return {
+    value: nextValue,
+    start: nextStart,
+    end: nextEnd,
+    replaceStart: firstLineStart,
+    replaceEnd: blockEnd,
+    insertText: replacement
+  }
 }
 
 function applyEnterIndent(
@@ -1877,14 +2024,28 @@ function applyEnterIndent(
     const insertion = `\n${middleIndent}\n${baseIndent}`
     const nextValue = code.slice(0, start) + insertion + code.slice(end)
     const caretPos = start + 1 + middleIndent.length
-    return { value: nextValue, start: caretPos, end: caretPos }
+    return {
+      value: nextValue,
+      start: caretPos,
+      end: caretPos,
+      replaceStart: start,
+      replaceEnd: end,
+      insertText: insertion
+    }
   }
 
   const extraIndent = AUTO_INDENT_OPENERS.has(lastNonSpace) ? indentUnit : ''
   const insertion = `\n${baseIndent}${extraIndent}`
   const nextValue = code.slice(0, start) + insertion + code.slice(end)
   const caretPos = start + insertion.length
-  return { value: nextValue, start: caretPos, end: caretPos }
+  return {
+    value: nextValue,
+    start: caretPos,
+    end: caretPos,
+    replaceStart: start,
+    replaceEnd: end,
+    insertText: insertion
+  }
 }
 
 function isWordChar(ch: string): boolean {

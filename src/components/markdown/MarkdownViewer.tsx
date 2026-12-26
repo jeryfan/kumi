@@ -234,7 +234,7 @@ export function MarkdownViewer({
  * Internal Markdown document body rendered inside FileViewer (used by both MarkdownViewer and markdownViewerPlugin).
  */
 export function MarkdownDocument({ context, options }: MarkdownDocumentProps): ReactNode {
-  const { resolvedSource, findQuery, findCaseSensitive, unstyled } = context
+  const { resolvedSource, findQuery, findCaseSensitive, labels, unstyled } = context
   const rawInstanceId = useId()
   const scopeId = useMemo(() => sanitizeDomId('kumi-md', rawInstanceId), [rawInstanceId])
   const showOutline = options?.showOutline ?? false
@@ -432,13 +432,16 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
     scrollToHeadingElement(root, pendingId)
   }, [parsed, viewMode])
 
-  // Track active scoped heading while the user scrolls through the rendered document.
+  // Track active scoped heading while the user scrolls through the rendered document (rAF-throttled).
   useEffect(() => {
     if (!showOutline || viewMode !== 'rendered' || flatOutlineIds.length === 0) return
     const root = articleRef.current
     if (!root) return
 
-    const handleScroll = () => {
+    let rafId: number | null = null
+
+    const updateActiveHeading = () => {
+      rafId = null
       if (root.clientHeight <= 0) return
       const rootRect = root.getBoundingClientRect()
       const threshold = rootRect.top + 32
@@ -462,9 +465,21 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
       }
     }
 
+    const handleScroll = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        updateActiveHeading()
+        return
+      }
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(updateActiveHeading)
+    }
+
     root.addEventListener('scroll', handleScroll, { passive: true })
     return () => {
       root.removeEventListener('scroll', handleScroll)
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+      }
     }
   }, [flatOutlineIdSet, flatOutlineIds.length, resolvedSource, showOutline, viewMode])
 
@@ -548,6 +563,7 @@ export function MarkdownDocument({ context, options }: MarkdownDocumentProps): R
           activeId={activeHeadingId}
           onSelect={handleSelectOutline}
           title={resolvedLabels.outline}
+          labels={labels}
           hideHeader
           unstyled={unstyled}
         />
@@ -821,6 +837,18 @@ function compileMarkdownDocument(
     readonly label: string
     readonly level: number
   }> = []
+  const mathSlots = new Map<string, string>()
+  let mathNonce = 'km0'
+  let nonceAttempt = 0
+  while (rawMarkdown.includes(mathNonce)) {
+    nonceAttempt += 1
+    mathNonce = `km${nonceAttempt}`
+  }
+  const stashMathHtml = (sanitizedMath: string): string => {
+    const slotKey = `${mathNonce}-${mathSlots.size}`
+    mathSlots.set(slotKey, sanitizedMath)
+    return `<span data-kumi-math="${slotKey}"></span>`
+  }
 
   const instance = new Marked({ gfm: true, breaks: false })
 
@@ -847,7 +875,7 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<div${blockClassAttr}>${safeRenderMath(mathRenderer, expr, true)}</div>`
+            return `<div${blockClassAttr}>${stashMathHtml(safeRenderMath(mathRenderer, expr, true))}</div>`
           }
         },
         {
@@ -867,7 +895,7 @@ function compileMarkdownDocument(
           },
           renderer(token) {
             const expr = typeof token.text === 'string' ? token.text : ''
-            return `<span${inlineClassAttr}>${safeRenderMath(mathRenderer, expr, false)}</span>`
+            return `<span${inlineClassAttr}>${stashMathHtml(safeRenderMath(mathRenderer, expr, false))}</span>`
           }
         }
       ]
@@ -879,7 +907,9 @@ function compileMarkdownDocument(
     renderer: {
       heading({ tokens, depth }: Tokens.Heading) {
         const innerHtml = this.parser.parseInline(tokens)
-        const plainLabel = decodeHeadingEntities(stripHtmlTags(innerHtml)).trim()
+        const restoredInner =
+          mathSlots.size > 0 ? restoreMathSlots(innerHtml, mathSlots) : innerHtml
+        const plainLabel = decodeHeadingEntities(stripHtmlTags(restoredInner)).trim()
         const slug = createUniqueSlug(plainLabel, slugCounts)
         const scopedId = `${scopePrefix}h-${slug}`
         slugToScopedId.set(slug, scopedId)
@@ -998,16 +1028,17 @@ function compileMarkdownDocument(
   const usedRawIdCounts = new Map<string, number>()
   const segments: RenderedSegment[] = rawSegments.map((segment) => {
     if (segment.kind === 'html') {
+      const rewritten = rewriteSanitizedHtml(segment.html, {
+        scopePrefix,
+        slugToScopedId,
+        rawIdToScopedId,
+        usedRawIdCounts,
+        wrapTables: true,
+        unstyled
+      })
       return {
         ...segment,
-        html: rewriteSanitizedHtml(segment.html, {
-          scopePrefix,
-          slugToScopedId,
-          rawIdToScopedId,
-          usedRawIdCounts,
-          wrapTables: true,
-          unstyled
-        })
+        html: mathSlots.size > 0 ? restoreMathSlots(rewritten, mathSlots) : rewritten
       }
     }
     if (segment.kind === 'code' && segment.highlightedHtml !== null) {
@@ -1031,6 +1062,555 @@ function compileMarkdownDocument(
   return { segments, outline }
 }
 
+const MATH_SLOT_RE = /<span data-kumi-math="([^"]+)"><\/span>/g
+
+function restoreMathSlots(html: string, slots: ReadonlyMap<string, string>): string {
+  return html.replace(MATH_SLOT_RE, (full, key: string) => slots.get(key) ?? full)
+}
+
+const MATH_DROP_BODY_TAGS = new Set([
+  'script',
+  'style',
+  'svg',
+  'iframe',
+  'object',
+  'embed',
+  'form',
+  'template',
+  'noscript',
+  'textarea',
+  'title',
+  'xmp',
+  'annotation-xml',
+  'noembed',
+  'noframes',
+  'plaintext',
+  'applet',
+  'head',
+  'frameset'
+])
+
+const MATH_RAW_TEXT_DROP_TAGS = new Set([
+  'script',
+  'style',
+  'xmp',
+  'noscript',
+  'iframe',
+  'noembed',
+  'noframes',
+  'textarea',
+  'title'
+])
+
+const MATH_VOID_TAGS = new Set(['br'])
+
+const MATH_ALLOWED_TAGS = new Set([
+  // Safe HTML container/inline tags emitted by KaTeX & MathJax
+  'span',
+  'div',
+  'p',
+  'code',
+  'sub',
+  'sup',
+  'small',
+  'strong',
+  'em',
+  'b',
+  'i',
+  'br',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  // Standard MathML presentation & semantics tags (annotation-xml, mglyph, malignmark deliberately excluded)
+  'math',
+  'semantics',
+  'mrow',
+  'mi',
+  'mo',
+  'mn',
+  'ms',
+  'mtext',
+  'mspace',
+  'msup',
+  'msub',
+  'msubsup',
+  'mfrac',
+  'msqrt',
+  'mroot',
+  'mstyle',
+  'merror',
+  'mpadded',
+  'mphantom',
+  'mfenced',
+  'menclose',
+  'mover',
+  'munder',
+  'munderover',
+  'mmultiscripts',
+  'mprescripts',
+  'none',
+  'mtable',
+  'mtr',
+  'mlabeledtr',
+  'mtd',
+  'annotation'
+])
+
+const MATH_GLOBAL_ALLOWED_ATTRS = new Set([
+  'class',
+  'dir',
+  'lang',
+  'role',
+  'title',
+  'aria-hidden',
+  'aria-label',
+  'aria-labelledby',
+  'aria-describedby'
+])
+
+const MATHML_ALLOWED_ATTRS = new Set([
+  'mathvariant',
+  'mathsize',
+  'stretchy',
+  'symmetric',
+  'maxsize',
+  'minsize',
+  'largeop',
+  'movablelimits',
+  'accent',
+  'accentunder',
+  'lspace',
+  'rspace',
+  'fence',
+  'separator',
+  'form',
+  'linethickness',
+  'numalign',
+  'denomalign',
+  'bevelled',
+  'columnalign',
+  'rowalign',
+  'columnspacing',
+  'rowspacing',
+  'columnlines',
+  'rowlines',
+  'columnspan',
+  'rowspan',
+  'frame',
+  'equalrows',
+  'equalcolumns',
+  'displaystyle',
+  'scriptlevel',
+  'width',
+  'height',
+  'depth',
+  'lquote',
+  'rquote',
+  'open',
+  'close',
+  'separators',
+  'notation',
+  'voffset'
+])
+
+const MATH_SAFE_DATA_ATTR_RE = /^data-[a-z0-9-]+$/
+const MATH_VALID_TAG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9-]*$/
+const MATH_VALID_ATTR_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9:._-]*$/
+const MATH_ENTITY_RE = /&(?:#x([0-9a-f]+);?|#([0-9]+);?|([a-z][a-z0-9]+);)/gi
+const MATH_NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  colon: ':',
+  lpar: '(',
+  rpar: ')',
+  semi: ';',
+  sol: '/',
+  bsol: '\\'
+}
+const MATH_DANGEROUS_ATTR_VALUE_RE = /(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/i
+const MATH_CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g
+const MATH_CSS_HEX_ESCAPE_RE = /\\([0-9a-f]{1,6})\s?/gi
+const MATH_CSS_CHAR_ESCAPE_RE = /\\([^\n\r\f0-9a-f])/gi
+const MATH_DANGEROUS_CSS_RE =
+  /(?:url|expression|image-set|cross-fade|var)\s*\(|(?:javascript|vbscript|data)\s*:|behavior|-moz-binding|@import/i
+const MATH_SAFE_CSS_VALUE_RE = /^[a-zA-Z0-9.%#(),+\-\s/_]+$/
+const MATH_SAFE_POSITION_VALUES = new Set(['static', 'relative', 'absolute'])
+const MATH_SAFE_STYLE_PROPS = new Set([
+  'vertical-align',
+  'height',
+  'min-height',
+  'max-height',
+  'width',
+  'min-width',
+  'max-width',
+  'top',
+  'left',
+  'right',
+  'bottom',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'margin-inline',
+  'margin-inline-start',
+  'margin-inline-end',
+  'margin-block',
+  'margin-block-start',
+  'margin-block-end',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'padding-inline',
+  'padding-inline-start',
+  'padding-inline-end',
+  'padding-block',
+  'padding-block-start',
+  'padding-block-end',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-width',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'border-style',
+  'border-top-style',
+  'border-right-style',
+  'border-bottom-style',
+  'border-left-style',
+  'border-color',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'border-radius',
+  'font-size',
+  'display',
+  'position',
+  'transform',
+  'color'
+])
+
+function decodeMathEntities(raw: string): string {
+  let current = raw
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = current.replace(
+      MATH_ENTITY_RE,
+      (full, hex?: string, dec?: string, named?: string) => {
+        if (hex !== undefined) {
+          const cp = Number.parseInt(hex, 16)
+          return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+        }
+        if (dec !== undefined) {
+          const cp = Number.parseInt(dec, 10)
+          return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+        }
+        if (named !== undefined) {
+          const mapped = MATH_NAMED_ENTITIES[named.toLowerCase()]
+          return mapped ?? full
+        }
+        return full
+      }
+    )
+    if (next === current) break
+    current = next
+  }
+  return current
+}
+
+function stripAsciiControls(value: string): string {
+  let out = ''
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code >= 0x20 && code !== 0x7f) {
+      out += value[i]
+    }
+  }
+  return out
+}
+
+function decodeCssEscapes(value: string): string {
+  return value
+    .replace(MATH_CSS_HEX_ESCAPE_RE, (_m, hex: string) => {
+      const cp = Number.parseInt(hex, 16)
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+    })
+    .replace(MATH_CSS_CHAR_ESCAPE_RE, '$1')
+}
+
+function sanitizeMathStyle(rawStyle: string): string {
+  const decoded = stripAsciiControls(decodeMathEntities(rawStyle)).replace(MATH_CSS_COMMENT_RE, '')
+  const kept: string[] = []
+  for (const part of decoded.split(';')) {
+    const trimmed = part.trim()
+    if (trimmed.length === 0) continue
+    const colonIdx = trimmed.indexOf(':')
+    if (colonIdx === -1) continue
+    const prop = trimmed.slice(0, colonIdx).trim().toLowerCase()
+    const rawVal = trimmed.slice(colonIdx + 1).trim()
+    if (!MATH_SAFE_STYLE_PROPS.has(prop) || rawVal.length === 0) continue
+    const normalizedVal = stripAsciiControls(decodeCssEscapes(rawVal)).trim()
+    if (
+      normalizedVal.length === 0 ||
+      normalizedVal.includes('!') ||
+      MATH_DANGEROUS_CSS_RE.test(normalizedVal) ||
+      !MATH_SAFE_CSS_VALUE_RE.test(normalizedVal)
+    ) {
+      continue
+    }
+    if (prop === 'position' && !MATH_SAFE_POSITION_VALUES.has(normalizedVal.toLowerCase())) {
+      continue
+    }
+    kept.push(`${prop}: ${normalizedVal}`)
+  }
+  return kept.join('; ')
+}
+
+function parseMathTagAttributes(
+  attrSource: string
+): Array<{ readonly name: string; readonly value: string; readonly hasValue: boolean }> {
+  const attrs: Array<{
+    readonly name: string
+    readonly value: string
+    readonly hasValue: boolean
+  }> = []
+  let i = 0
+  const len = attrSource.length
+  while (i < len) {
+    while (i < len && /\s/.test(attrSource[i] ?? '')) i += 1
+    if (i >= len) break
+    const nameStart = i
+    while (i < len && !/[\s=/>]/.test(attrSource[i] ?? '')) i += 1
+    const rawName = attrSource.slice(nameStart, i)
+    if (rawName.length === 0) {
+      i += 1
+      continue
+    }
+    while (i < len && /\s/.test(attrSource[i] ?? '')) i += 1
+    let value = ''
+    let hasValue = false
+    if (attrSource[i] === '=') {
+      hasValue = true
+      i += 1
+      while (i < len && /\s/.test(attrSource[i] ?? '')) i += 1
+      const quote = attrSource[i]
+      if (quote === '"' || quote === "'") {
+        i += 1
+        const valStart = i
+        while (i < len && attrSource[i] !== quote) i += 1
+        value = attrSource.slice(valStart, i)
+        if (i < len && attrSource[i] === quote) i += 1
+      } else {
+        const valStart = i
+        while (i < len && !/[\s>]/.test(attrSource[i] ?? '')) i += 1
+        value = attrSource.slice(valStart, i)
+      }
+    }
+    attrs.push({ name: rawName, value, hasValue })
+  }
+  return attrs
+}
+
+function findTagEnd(html: string, start: number): number {
+  let quote: '"' | "'" | null = null
+  for (let i = start; i < html.length; i += 1) {
+    const ch = html[i]
+    if (quote !== null) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return i
+    }
+  }
+  return -1
+}
+
+function sanitizeMathHtml(rawHtml: string): string {
+  if (typeof rawHtml !== 'string' || rawHtml.length === 0) {
+    return ''
+  }
+  const out: string[] = []
+  const openStack: string[] = []
+  const dropStack: string[] = []
+  const len = rawHtml.length
+  let pos = 0
+
+  while (pos < len) {
+    const lt = rawHtml.indexOf('<', pos)
+    if (lt === -1) {
+      if (dropStack.length === 0) {
+        out.push(rawHtml.slice(pos).replaceAll('>', '&gt;'))
+      }
+      break
+    }
+    if (lt > pos && dropStack.length === 0) {
+      out.push(rawHtml.slice(pos, lt).replaceAll('>', '&gt;'))
+    }
+
+    // Drop HTML comments completely.
+    if (rawHtml.startsWith('<!--', lt)) {
+      const end = rawHtml.indexOf('-->', lt + 4)
+      if (end === -1) break
+      pos = end + 3
+      continue
+    }
+
+    // Drop declarations / processing instructions / CDATA.
+    if (rawHtml[lt + 1] === '!' || rawHtml[lt + 1] === '?') {
+      const gt = rawHtml.indexOf('>', lt + 2)
+      if (gt === -1) break
+      pos = gt + 1
+      continue
+    }
+
+    // Escape stray '<' not starting a tag (e.g., inequalities like "x < y" inside math text).
+    const nextCh = rawHtml[lt + 1]
+    if (!nextCh || (nextCh !== '/' && !/[a-zA-Z]/.test(nextCh))) {
+      if (dropStack.length === 0) {
+        out.push('&lt;')
+      }
+      pos = lt + 1
+      continue
+    }
+
+    const gt = findTagEnd(rawHtml, lt + 1)
+    if (gt === -1) {
+      break
+    }
+    const inner = rawHtml.slice(lt + 1, gt).trim()
+    pos = gt + 1
+    if (inner.length === 0) continue
+
+    const isClosing = inner.startsWith('/')
+    const body = isClosing ? inner.slice(1).trim() : inner
+    const selfClosing = !isClosing && body.endsWith('/')
+    const tagBody = selfClosing ? body.slice(0, -1).trim() : body
+    const spaceIdx = tagBody.search(/\s/)
+    const rawName = spaceIdx === -1 ? tagBody : tagBody.slice(0, spaceIdx)
+    const attrPart = spaceIdx === -1 ? '' : tagBody.slice(spaceIdx + 1)
+
+    if (!MATH_VALID_TAG_NAME_RE.test(rawName)) {
+      continue
+    }
+    const tagName = rawName.toLowerCase()
+
+    if (dropStack.length > 0) {
+      if (isClosing && dropStack[dropStack.length - 1] === tagName) {
+        dropStack.pop()
+      } else if (!isClosing && !selfClosing && MATH_DROP_BODY_TAGS.has(tagName)) {
+        dropStack.push(tagName)
+      }
+      continue
+    }
+
+    if (MATH_DROP_BODY_TAGS.has(tagName)) {
+      if (!isClosing && !selfClosing) {
+        if (MATH_RAW_TEXT_DROP_TAGS.has(tagName)) {
+          const closeRe = new RegExp(`</${tagName}\\s*>`, 'i')
+          const closeMatch = closeRe.exec(rawHtml.slice(pos))
+          pos = closeMatch ? pos + closeMatch.index + closeMatch[0].length : len
+        } else {
+          dropStack.push(tagName)
+        }
+      }
+      continue
+    }
+
+    if (!MATH_ALLOWED_TAGS.has(tagName)) {
+      continue
+    }
+
+    if (isClosing) {
+      const idx = openStack.lastIndexOf(tagName)
+      if (idx !== -1) {
+        for (let k = openStack.length - 1; k >= idx; k -= 1) {
+          out.push(`</${openStack[k]}>`)
+        }
+        openStack.length = idx
+      }
+      continue
+    }
+
+    const isMathTag =
+      tagName === 'math' ||
+      tagName === 'semantics' ||
+      tagName === 'annotation' ||
+      tagName === 'none' ||
+      tagName.startsWith('m')
+    const safeAttrs: string[] = []
+    const seenAttrs = new Set<string>()
+    for (const attr of parseMathTagAttributes(attrPart)) {
+      if (!MATH_VALID_ATTR_NAME_RE.test(attr.name)) continue
+      const attrName = attr.name.toLowerCase()
+      if (seenAttrs.has(attrName) || attrName.startsWith('on')) continue
+
+      if (attrName === 'style') {
+        const cleanStyle = sanitizeMathStyle(attr.value)
+        if (cleanStyle.length > 0) {
+          seenAttrs.add(attrName)
+          safeAttrs.push(`style="${escapeAttr(cleanStyle)}"`)
+        }
+        continue
+      }
+
+      const decodedVal = decodeMathEntities(attr.value)
+      const normalizedCheck = stripAsciiControls(decodedVal)
+      if (MATH_DANGEROUS_ATTR_VALUE_RE.test(normalizedCheck)) {
+        continue
+      }
+
+      let allowed = false
+      if (
+        MATH_GLOBAL_ALLOWED_ATTRS.has(attrName) ||
+        (MATH_SAFE_DATA_ATTR_RE.test(attrName) && attrName !== 'data-kumi-math')
+      ) {
+        allowed = true
+      } else if (tagName === 'math' && attrName === 'xmlns') {
+        allowed = normalizedCheck.trim() === 'http://www.w3.org/1998/Math/MathML'
+      } else if (tagName === 'math' && attrName === 'display') {
+        const lower = normalizedCheck.trim().toLowerCase()
+        allowed = lower === 'block' || lower === 'inline'
+      } else if (tagName === 'annotation' && attrName === 'encoding') {
+        allowed = true
+      } else if (isMathTag && MATHML_ALLOWED_ATTRS.has(attrName)) {
+        allowed = true
+      }
+
+      if (!allowed) continue
+      seenAttrs.add(attrName)
+      safeAttrs.push(attr.hasValue ? `${attrName}="${escapeAttr(decodedVal)}"` : attrName)
+    }
+
+    const attrStr = safeAttrs.length > 0 ? ` ${safeAttrs.join(' ')}` : ''
+    if (MATH_VOID_TAGS.has(tagName)) {
+      out.push(`<${tagName}${attrStr}>`)
+    } else if (selfClosing) {
+      out.push(`<${tagName}${attrStr}></${tagName}>`)
+    } else {
+      out.push(`<${tagName}${attrStr}>`)
+      openStack.push(tagName)
+    }
+  }
+
+  for (let k = openStack.length - 1; k >= 0; k -= 1) {
+    out.push(`</${openStack[k]}>`)
+  }
+  return out.join('')
+}
+
 function safeRenderMath(
   renderMath: (expression: string, displayMode: boolean) => string,
   expression: string,
@@ -1039,7 +1619,7 @@ function safeRenderMath(
   try {
     const output = renderMath(expression, displayMode)
     if (typeof output === 'string') {
-      return sanitizeMarkdownHtml(output)
+      return sanitizeMathHtml(output)
     }
     return `<code>${escapeText(expression)}</code>`
   } catch {

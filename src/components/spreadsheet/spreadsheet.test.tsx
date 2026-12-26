@@ -1342,4 +1342,46 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
     expect(container.querySelector('[data-cell-ref="B1"]')).toBeNull()
     expect(screen.queryByText('OutOfBounds')).toBeNull()
   })
+
+  it('does not intercept Tab or Shift+Tab on the grid (WCAG 2.1.2) and uses semantic <output> for active cell ref', async () => {
+    const csv = 'ColA,ColB\n1,2\n3,4'
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'text', text: csv }} name="tab-exit.csv" />
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-cell-ref="A1"]')).not.toBeNull()
+    })
+
+    const grid = container.querySelector('[data-slot="spreadsheet-viewport"]')
+    expect(grid).not.toBeNull()
+    if (!grid) return
+
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    fireEvent(grid, tabEvent)
+    expect(tabEvent.defaultPrevented).toBe(false)
+
+    const shiftTabEvent = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    fireEvent(grid, shiftTabEvent)
+    expect(shiftTabEvent.defaultPrevented).toBe(false)
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('A1')
+
+    // ArrowRight and Enter still navigate within the grid and prevent default scrolling.
+    const arrowEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true
+    })
+    fireEvent(grid, arrowEvent)
+    expect(arrowEvent.defaultPrevented).toBe(true)
+    expect(container.querySelector('[data-slot="spreadsheet-active-ref"]')?.textContent).toBe('B1')
+
+    const activeRefEl = screen.getByLabelText('Active cell')
+    expect(activeRefEl.tagName).toBe('OUTPUT')
+  })
 })

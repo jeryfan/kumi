@@ -347,7 +347,7 @@ export function ControllerPanelView({
           style={unstyled ? VISUALLY_HIDDEN_STYLE : undefined}
           className={cx(!unstyled && 'kumi-sr-only') || undefined}
         >
-          {isOverlayLoading ? labels.loading : ''}
+          {isBusy ? labels.loading : ''}
         </div>
       </div>
     </div>

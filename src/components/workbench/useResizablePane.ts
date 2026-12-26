@@ -156,15 +156,19 @@ function useResizableAxis({
     readonly startPos: number
     readonly startSize: number
     readonly dirMultiplier: 1 | -1
+    readonly minSize: number
+    readonly maxSize: number
+    lastCommittedSize: number
   } | null>(null)
 
   const commitSize = useCallback(
-    (next: number) => {
-      const clamped = Math.round(clamp(next, normalizedMin, normalizedMax))
+    (next: number, minBound = normalizedMin, maxBound = normalizedMax) => {
+      const clamped = Math.round(clamp(next, minBound, maxBound))
       if (controlledSize === undefined) {
         setUncontrolledSize(clamped)
       }
       onSizeChange?.(clamped)
+      return clamped
     },
     [controlledSize, normalizedMax, normalizedMin, onSizeChange]
   )
@@ -172,6 +176,15 @@ function useResizableAxis({
   useIsomorphicLayoutEffect(() => {
     commitSizeRef.current = commitSize
   }, [commitSize])
+
+  const applyDragSize = useCallback((rawSize: number) => {
+    const drag = dragStateRef.current
+    if (!drag) return
+    const clamped = Math.round(clamp(rawSize, drag.minSize, drag.maxSize))
+    if (clamped === drag.lastCommittedSize) return
+    drag.lastCommittedSize = clamped
+    commitSizeRef.current(clamped, drag.minSize, drag.maxSize)
+  }, [])
 
   const releaseDragCapture = useCallback((el: HTMLDivElement | null, pointerId: number) => {
     if (el && typeof el.releasePointerCapture === 'function') {
@@ -215,7 +228,7 @@ function useResizableAxis({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(handleRef.current, drag.pointerId)
-      commitSizeRef.current(drag.startSize)
+      commitSizeRef.current(drag.startSize, drag.minSize, drag.maxSize)
     }
     const handleWindowBlur = () => {
       const drag = dragStateRef.current
@@ -223,7 +236,7 @@ function useResizableAxis({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(handleRef.current, drag.pointerId)
-      commitSizeRef.current(drag.startSize)
+      commitSizeRef.current(drag.startSize, drag.minSize, drag.maxSize)
     }
     window.addEventListener('keydown', handleWindowKeyDown, true)
     window.addEventListener('blur', handleWindowBlur)
@@ -243,7 +256,10 @@ function useResizableAxis({
         pointerId: event.pointerId,
         startPos: isVertical ? event.clientY : event.clientX,
         startSize: currentSize,
-        dirMultiplier: getDirectionMultiplier(edge, isRtl)
+        dirMultiplier: getDirectionMultiplier(edge, isRtl),
+        minSize: normalizedMin,
+        maxSize: normalizedMax,
+        lastCommittedSize: currentSize
       }
       setResizing(true)
       try {
@@ -252,7 +268,7 @@ function useResizableAxis({
         // Why: jsdom and synthetic pointer events do not support setPointerCapture.
       }
     },
-    [active, currentSize, dir, edge, isVertical]
+    [active, currentSize, dir, edge, isVertical, normalizedMax, normalizedMin]
   )
 
   const onPointerMove = useCallback(
@@ -266,10 +282,10 @@ function useResizableAxis({
         return
       }
       const pos = isVertical ? event.clientY : event.clientX
-      const delta = (pos - drag.startPos) * drag.dirMultiplier
-      commitSize(drag.startSize + delta)
+      const nextSize = drag.startSize + (pos - drag.startPos) * drag.dirMultiplier
+      applyDragSize(nextSize)
     },
-    [commitSize, isVertical, releaseDragCapture]
+    [applyDragSize, isVertical, releaseDragCapture]
   )
 
   const finishResize = useCallback(
@@ -290,9 +306,9 @@ function useResizableAxis({
       dragStateRef.current = null
       setResizing(false)
       releaseDragCapture(event.currentTarget, event.pointerId)
-      commitSize(drag.startSize)
+      commitSizeRef.current(drag.startSize, drag.minSize, drag.maxSize)
     },
-    [commitSize, releaseDragCapture]
+    [releaseDragCapture]
   )
 
   const onKeyDown = useCallback(

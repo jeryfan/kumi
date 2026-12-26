@@ -466,7 +466,7 @@ describe('MarkdownViewer', () => {
     }
   })
 
-  it('tracks active scoped heading on container scroll when outline is shown', () => {
+  it('tracks active scoped heading on container scroll when outline is shown', async () => {
     const markdown = '# First Heading\n\nParagraph.\n\n## Second Heading\n\nMore text.'
     const { container } = render(
       <MarkdownViewer source={{ kind: 'text', text: markdown }} name="scroll.md" showOutline />
@@ -517,9 +517,11 @@ describe('MarkdownViewer', () => {
     })
 
     fireEvent.scroll(scrollRoot)
-    expect(
-      screen.getByRole('button', { name: 'Second Heading' }).getAttribute('aria-current')
-    ).toBe('location')
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Second Heading' }).getAttribute('aria-current')
+      ).toBe('location')
+    })
   })
 
   it('wraps tables in .kumi-markdown-table-wrap without display: block on <table> and preserves unstyled semantics', () => {
@@ -865,5 +867,99 @@ describe('MarkdownViewer', () => {
         configurable: true
       })
     }
+  })
+
+  it('preserves MathML tags and safe KaTeX layout inline styles in renderMath while stripping XSS vectors and blocking raw markdown <math>', () => {
+    const markdown = [
+      'Formula: $E = mc^2$',
+      '',
+      'Raw untrusted math: <math><mi>dropped</mi><script>alert(1)</script></math>'
+    ].join('\n')
+
+    const katexOutput = [
+      '<span class="katex">',
+      '<span class="katex-mathml">',
+      '<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">',
+      '<semantics>',
+      '<mrow><msup><mi>E</mi><mn>2</mn></msup><mo>=</mo><mfrac><msqrt><mi>a</mi></msqrt><msub><mi>b</mi><mn>1</mn></msub></mfrac><mtable><mtr><mtd><mi>x</mi></mtd></mtr></mtable></mrow>',
+      '<annotation encoding="application/x-tex">E^2 = \\frac{\\sqrt{a}}{b_1}</annotation>',
+      '</semantics>',
+      '</math>',
+      '</span>',
+      '<span class="katex-html" aria-hidden="true" onclick="alert(2)">',
+      '<span class="strut" style="height: 0.8641em; vertical-align: -0.05em; width: 2em; top: -0.1em; left: 0.2em; margin-right: 0.05em; padding-left: 0.1em; border-bottom-width: 0.04em; font-size: 1.2em; display: inline-block; position: relative; min-width: 1em; transform: scaleY(1.1);"></span>',
+      '<span class="evil" style="background: url(https://evil.test/x); width: expression(alert(3)); position: fixed; left: 0; top: 0; height: 1em;">bad-css</span>',
+      '<script>evilMath()</script>',
+      '<math><mi href="javascript:alert(4)">y</mi></math>',
+      '</span>',
+      '</span>'
+    ].join('')
+
+    const { container } = render(
+      <MarkdownViewer
+        source={{ kind: 'text', text: markdown }}
+        name="math.md"
+        renderMath={() => katexOutput}
+      />
+    )
+
+    // MathML structure from renderMath is preserved.
+    const mathEl = container.querySelector('.katex-mathml math')
+    expect(mathEl).not.toBeNull()
+    expect(mathEl?.querySelector('semantics')).not.toBeNull()
+    expect(mathEl?.querySelector('mrow')).not.toBeNull()
+    expect(mathEl?.querySelector('msup')).not.toBeNull()
+    expect(mathEl?.querySelector('msub')).not.toBeNull()
+    expect(mathEl?.querySelector('mfrac')).not.toBeNull()
+    expect(mathEl?.querySelector('msqrt')).not.toBeNull()
+    expect(mathEl?.querySelector('mtable mtr mtd')).not.toBeNull()
+    expect(mathEl?.querySelector('annotation')?.getAttribute('encoding')).toBe('application/x-tex')
+
+    // Safe KaTeX layout inline styles are preserved.
+    const strut = container.querySelector('.strut') as HTMLElement | null // Why: narrowing Element to HTMLElement for inline style checks.
+    expect(strut).not.toBeNull()
+    const strutStyle = strut?.getAttribute('style') ?? ''
+    expect(strutStyle).toContain('vertical-align: -0.05em')
+    expect(strutStyle).toContain('height: 0.8641em')
+    expect(strutStyle).toContain('margin-right: 0.05em')
+    expect(strutStyle).toContain('border-bottom-width: 0.04em')
+    expect(strutStyle).toContain('position: relative')
+    expect(strutStyle).toContain('transform: scaleY(1.1)')
+
+    // Dangerous CSS (url(), expression(), position: fixed), scripts, on*, and javascript: href are stripped.
+    const evilSpan = container.querySelector('.evil')
+    const evilStyle = (evilSpan?.getAttribute('style') ?? '').toLowerCase()
+    expect(evilStyle).not.toContain('url(')
+    expect(evilStyle).not.toContain('expression(')
+    expect(evilStyle).not.toContain('fixed')
+    expect(evilStyle).toContain('height: 1em')
+
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML.toLowerCase()).not.toContain('onclick')
+    expect(container.innerHTML.toLowerCase()).not.toContain('javascript:')
+    // Untrusted raw <math> written directly in Markdown (outside renderMath) remains dropped.
+    expect(container.textContent).not.toContain('dropped')
+  })
+
+  it('forwards FileViewer labels to ViewerOutlineRail for localized expand/collapse ARIA labels', () => {
+    const markdown = '# Section One\n\n## Child A\n\nBody.'
+    render(
+      <MarkdownViewer
+        source={{ kind: 'text', text: markdown }}
+        name="i18n-outline.md"
+        showOutline
+        defaultRailDocked
+        labels={{
+          outline: 'Inhaltsverzeichnis',
+          expandOutlineItem: (label) => `Aufklappen ${label}`,
+          collapseOutlineItem: (label) => `Zuklappen ${label}`
+        }}
+      />
+    )
+
+    const collapseBtn = screen.getByRole('button', { name: 'Zuklappen Section One' })
+    expect(collapseBtn).toBeTruthy()
+    fireEvent.click(collapseBtn)
+    expect(screen.getByRole('button', { name: 'Aufklappen Section One' })).toBeTruthy()
   })
 })

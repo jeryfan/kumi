@@ -11,6 +11,7 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { cx, mergeRefs } from '../../utils/index.js'
 import type { PanelHandleProps, PanelOrientation } from './types.js'
@@ -27,7 +28,7 @@ export interface InteractiveHandleProps {
   readonly handleProps?: Omit<PanelHandleProps, 'disabled'>
   readonly getContainerMainPx: () => number
   readonly onDragStart: () => void
-  readonly onDragMove: (deltaPercent: number) => void
+  readonly onDragMove: (deltaPercent: number, containerMainPx: number) => void
   readonly onDragEnd: () => void
   readonly onDragCancel: () => void
   readonly onStepResize: (deltaPercent: number) => void
@@ -40,6 +41,12 @@ export interface InteractiveHandleProps {
 interface ActiveDragSession {
   readonly pointerId: number
   readonly startClientPos: number
+  readonly containerMainPx: number
+  readonly isRtl: boolean
+}
+
+interface PendingDragMove {
+  readonly deltaPercent: number
   readonly containerMainPx: number
 }
 
@@ -99,13 +106,57 @@ export function InteractivePanelHandle({
   const [dragging, setDragging] = useState(false)
   const sessionRef = useRef<ActiveDragSession | null>(null)
   const handleElRef = useRef<HTMLDivElement | null>(null)
+  const rafIdRef = useRef<number | null>(null)
+  const pendingMoveRef = useRef<PendingDragMove | null>(null)
+  const moveCallbackRef = useRef(onDragMove)
   const cancelCallbackRef = useRef(onDragCancel)
-  cancelCallbackRef.current = onDragCancel
+
+  useIsomorphicLayoutEffect(() => {
+    moveCallbackRef.current = onDragMove
+    cancelCallbackRef.current = onDragCancel
+  }, [onDragCancel, onDragMove])
 
   const isHorizontal = orientation === 'horizontal'
   // WAI-ARIA separator semantics: a vertical bar separates horizontal (left/right) panes,
   // and a horizontal bar separates vertical (top/bottom) panes.
   const ariaOrientation = isHorizontal ? 'vertical' : 'horizontal'
+
+  const cancelPendingFrame = useCallback(() => {
+    if (rafIdRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(rafIdRef.current)
+    }
+    rafIdRef.current = null
+    pendingMoveRef.current = null
+  }, [])
+
+  const flushPendingMove = useCallback(() => {
+    if (rafIdRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(rafIdRef.current)
+    }
+    rafIdRef.current = null
+    const pending = pendingMoveRef.current
+    pendingMoveRef.current = null
+    if (pending !== null) {
+      moveCallbackRef.current(pending.deltaPercent, pending.containerMainPx)
+    }
+  }, [])
+
+  const scheduleMoveFrame = useCallback(() => {
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      return
+    }
+    const onFrame = (): void => {
+      const pending = pendingMoveRef.current
+      if (pending !== null && sessionRef.current !== null) {
+        pendingMoveRef.current = null
+        moveCallbackRef.current(pending.deltaPercent, pending.containerMainPx)
+        rafIdRef.current = window.requestAnimationFrame(onFrame)
+      } else {
+        rafIdRef.current = null
+      }
+    }
+    rafIdRef.current = window.requestAnimationFrame(onFrame)
+  }, [])
 
   const finishSession = useCallback((el: HTMLDivElement | null, pointerId: number) => {
     sessionRef.current = null
@@ -123,12 +174,14 @@ export function InteractivePanelHandle({
     if (!disabled) return
     const session = sessionRef.current
     if (!session) return
+    cancelPendingFrame()
     finishSession(handleElRef.current, session.pointerId)
     cancelCallbackRef.current()
-  }, [disabled, finishSession])
+  }, [cancelPendingFrame, disabled, finishSession])
 
   useEffect(() => {
     return () => {
+      cancelPendingFrame()
       const session = sessionRef.current
       if (!session) return
       sessionRef.current = null
@@ -142,7 +195,7 @@ export function InteractivePanelHandle({
       }
       cancelCallbackRef.current()
     }
-  }, [])
+  }, [cancelPendingFrame])
 
   useEffect(() => {
     if (!dragging) return
@@ -152,12 +205,14 @@ export function InteractivePanelHandle({
       if (!session) return
       event.preventDefault()
       event.stopPropagation()
+      cancelPendingFrame()
       finishSession(handleElRef.current, session.pointerId)
       cancelCallbackRef.current()
     }
     const handleWindowBlur = () => {
       const session = sessionRef.current
       if (!session) return
+      cancelPendingFrame()
       finishSession(handleElRef.current, session.pointerId)
       cancelCallbackRef.current()
     }
@@ -167,7 +222,7 @@ export function InteractivePanelHandle({
       window.removeEventListener('keydown', handleWindowKeyDown, true)
       window.removeEventListener('blur', handleWindowBlur)
     }
-  }, [dragging, finishSession])
+  }, [cancelPendingFrame, dragging, finishSession])
 
   const setMergedRef = useMemo(
     () => mergeRefs<HTMLDivElement>(handleElRef, handleProps?.ref),
@@ -195,12 +250,13 @@ export function InteractivePanelHandle({
       sessionRef.current = {
         pointerId: event.pointerId,
         startClientPos: isHorizontal ? event.clientX : event.clientY,
-        containerMainPx: containerPx > 0 ? containerPx : 1000
+        containerMainPx: containerPx > 0 ? containerPx : 1000,
+        isRtl: isHorizontal ? isElementRtl(el, dir) : false
       }
       setDragging(true)
       onDragStart()
     },
-    [disabled, getContainerMainPx, handleProps, isHorizontal, onDragStart]
+    [dir, disabled, getContainerMainPx, handleProps, isHorizontal, onDragStart]
   )
 
   const handlePointerMove = useCallback(
@@ -209,6 +265,7 @@ export function InteractivePanelHandle({
       const session = sessionRef.current
       if (!session || event.pointerId !== session.pointerId) return
       if (event.pointerType === 'mouse' && event.buttons === 0) {
+        flushPendingMove()
         finishSession(event.currentTarget, session.pointerId)
         onDragEnd()
         return
@@ -216,13 +273,18 @@ export function InteractivePanelHandle({
 
       const currentPos = isHorizontal ? event.clientX : event.clientY
       let deltaPx = currentPos - session.startClientPos
-      if (isHorizontal && isElementRtl(event.currentTarget, dir)) {
+      if (session.isRtl) {
         deltaPx = -deltaPx
       }
       const deltaPercent = (deltaPx / session.containerMainPx) * 100
-      onDragMove(deltaPercent)
+      if (rafIdRef.current === null) {
+        moveCallbackRef.current(deltaPercent, session.containerMainPx)
+        scheduleMoveFrame()
+      } else {
+        pendingMoveRef.current = { deltaPercent, containerMainPx: session.containerMainPx }
+      }
     },
-    [dir, finishSession, handleProps, isHorizontal, onDragEnd, onDragMove]
+    [finishSession, flushPendingMove, handleProps, isHorizontal, onDragEnd, scheduleMoveFrame]
   )
 
   const handlePointerUp = useCallback(
@@ -230,10 +292,11 @@ export function InteractivePanelHandle({
       handleProps?.onPointerUp?.(event)
       const session = sessionRef.current
       if (!session || event.pointerId !== session.pointerId) return
+      flushPendingMove()
       finishSession(event.currentTarget, session.pointerId)
       onDragEnd()
     },
-    [finishSession, handleProps, onDragEnd]
+    [finishSession, flushPendingMove, handleProps, onDragEnd]
   )
 
   const handlePointerCancel = useCallback(
@@ -241,10 +304,11 @@ export function InteractivePanelHandle({
       handleProps?.onPointerCancel?.(event)
       const session = sessionRef.current
       if (!session || event.pointerId !== session.pointerId) return
+      cancelPendingFrame()
       finishSession(event.currentTarget, session.pointerId)
       onDragCancel()
     },
-    [finishSession, handleProps, onDragCancel]
+    [cancelPendingFrame, finishSession, handleProps, onDragCancel]
   )
 
   const handleLostPointerCapture = useCallback(
@@ -252,10 +316,11 @@ export function InteractivePanelHandle({
       handleProps?.onLostPointerCapture?.(event)
       const session = sessionRef.current
       if (!session || event.pointerId !== session.pointerId) return
+      flushPendingMove()
       finishSession(event.currentTarget, session.pointerId)
       onDragEnd()
     },
-    [finishSession, handleProps, onDragEnd]
+    [finishSession, flushPendingMove, handleProps, onDragEnd]
   )
 
   const handleDoubleClick = useCallback(

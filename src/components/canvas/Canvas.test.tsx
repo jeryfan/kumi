@@ -852,6 +852,210 @@ describe('<Canvas />', () => {
     fireEvent.pointerUp(window, { clientX: 133, clientY: 300, altKey: true })
   })
 
+  it('supports keyboard roving focus, Enter/Space select & edit, Arrow 8px/24px move, Escape, and Delete on cards and frames', () => {
+    const onItemsChange = vi.fn()
+    const onSelectedIdsChange = vi.fn()
+    const items: readonly CanvasItem[] = [
+      {
+        id: 'frame-a',
+        kind: 'frame',
+        x: 20,
+        y: 20,
+        width: 300,
+        height: 240,
+        title: 'Sprint Frame',
+        color: 'stone',
+        zIndex: 0
+      },
+      {
+        id: 'sticky-a',
+        kind: 'sticky',
+        x: 380,
+        y: 60,
+        width: 180,
+        height: 140,
+        title: 'Alpha Card',
+        content: 'Initial note',
+        color: 'amber',
+        zIndex: 1
+      },
+      {
+        id: 'note-b',
+        kind: 'note',
+        x: 600,
+        y: 60,
+        width: 200,
+        height: 150,
+        title: 'Beta Card',
+        content: 'Second note',
+        zIndex: 2
+      }
+    ]
+
+    const { container } = render(
+      <Canvas
+        defaultItems={items}
+        snapToGuides={false}
+        onItemsChange={onItemsChange}
+        onSelectedIdsChange={onSelectedIdsChange}
+      />
+    )
+
+    const frameEl = container.querySelector<HTMLElement>('[data-item-id="frame-a"]')
+    const stickyEl = container.querySelector<HTMLElement>('[data-item-id="sticky-a"]')
+    const noteEl = container.querySelector<HTMLElement>('[data-item-id="note-b"]')
+    expect(frameEl).not.toBeNull()
+    expect(stickyEl).not.toBeNull()
+    expect(noteEl).not.toBeNull()
+    if (!frameEl || !stickyEl || !noteEl) return
+
+    // Roving tabIndex puts 0 on first item when nothing is selected, -1 on others, with ARIA semantics.
+    expect(frameEl.getAttribute('tabindex')).toBe('0')
+    expect(stickyEl.getAttribute('tabindex')).toBe('-1')
+    expect(noteEl.getAttribute('tabindex')).toBe('-1')
+    expect(frameEl.getAttribute('role')).toBe('group')
+    expect(frameEl.getAttribute('aria-roledescription')).toBe('canvas frame')
+    expect(frameEl.getAttribute('aria-label')).toBe('Sprint Frame')
+    expect(frameEl.getAttribute('aria-selected')).toBe('false')
+    expect(stickyEl.getAttribute('role')).toBe('group')
+    expect(stickyEl.getAttribute('aria-roledescription')).toBe('canvas card')
+    expect(stickyEl.getAttribute('aria-label')).toBe('Alpha Card')
+
+    // Roving Arrow navigation moves focus to next card when nothing is selected.
+    frameEl.focus()
+    fireEvent.keyDown(frameEl, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(stickyEl)
+    expect(stickyEl.getAttribute('tabindex')).toBe('0')
+    expect(frameEl.getAttribute('tabindex')).toBe('-1')
+
+    // First Enter selects the focused card; Space also works on unselected cards.
+    fireEvent.keyDown(stickyEl, { key: 'Enter' })
+    expect(onSelectedIdsChange).toHaveBeenLastCalledWith(['sticky-a'])
+    expect(stickyEl.getAttribute('aria-selected')).toBe('true')
+
+    // ArrowRight moves selected card by 8px; Shift+ArrowDown moves by 24px.
+    fireEvent.keyDown(stickyEl, { key: 'ArrowRight' })
+    let latestItems = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: vitest mock call args are typed as unknown[].
+    expect(latestItems.find((item) => item.id === 'sticky-a')).toMatchObject({ x: 388, y: 60 })
+
+    fireEvent.keyDown(stickyEl, { key: 'ArrowDown', shiftKey: true })
+    latestItems = onItemsChange.mock.calls.at(-1)?.[0] as readonly CanvasItem[] // Why: vitest mock call args are typed as unknown[].
+    expect(latestItems.find((item) => item.id === 'sticky-a')).toMatchObject({ x: 388, y: 84 })
+
+    // Second Enter on already-selected card enters inline edit mode.
+    fireEvent.keyDown(stickyEl, { key: 'Enter' })
+    const titleInput = screen.getByPlaceholderText('Title...')
+    expect(titleInput).toBeTruthy()
+    fireEvent.change(titleInput, { target: { value: 'Alpha Renamed' } })
+
+    // Escape inside editor commits edit and exits edit mode without clearing selection.
+    fireEvent.keyDown(titleInput, { key: 'Escape' })
+    expect(screen.queryByPlaceholderText('Title...')).toBeNull()
+    expect(screen.getByText('Alpha Renamed')).toBeTruthy()
+    expect(stickyEl.getAttribute('aria-selected')).toBe('true')
+
+    // Escape on selected card clears selection.
+    fireEvent.keyDown(stickyEl, { key: 'Escape' })
+    expect(stickyEl.getAttribute('aria-selected')).toBe('false')
+
+    // Space selects Beta Card, then Delete removes it.
+    noteEl.focus()
+    fireEvent.keyDown(noteEl, { key: ' ' })
+    expect(noteEl.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(noteEl, { key: 'Delete' })
+    expect(container.querySelector('[data-item-id="note-b"]')).toBeNull()
+  })
+
+  it('makes interactive Canvas edges keyboard focusable, selectable via Enter/Space, and deletable via Delete/Backspace', () => {
+    const onEdgesChange = vi.fn()
+    const { container } = render(
+      <Canvas
+        defaultItems={SAMPLE_ITEMS}
+        defaultEdges={SAMPLE_EDGES}
+        onEdgesChange={onEdgesChange}
+      />
+    )
+
+    // Interactive edges SVG is exposed to AT while decorative grid stays aria-hidden.
+    const edgesSvg = container.querySelector('[data-slot="edgesLayer"]')
+    const gridEl = container.querySelector('[data-slot="grid"]')
+    expect(edgesSvg?.hasAttribute('aria-hidden')).toBe(false)
+    expect(gridEl?.getAttribute('aria-hidden')).toBe('true')
+
+    const edgeButton = container.querySelector('[data-edge-id="edge-1"] .kumi-free-canvas-edge-hit')
+    expect(edgeButton).not.toBeNull()
+    if (!edgeButton) return
+
+    expect(edgeButton.getAttribute('role')).toBe('button')
+    expect(edgeButton.getAttribute('tabindex')).toBe('0')
+    expect(edgeButton.getAttribute('aria-label')).toContain('Key Finding')
+    expect(edgeButton.getAttribute('aria-label')).toContain('Research Brief')
+    expect(edgeButton.getAttribute('aria-label')).toContain('informs')
+
+    // Enter selects the edge and exposes its delete overlay control.
+    fireEvent.keyDown(edgeButton, { key: 'Enter' })
+    expect(container.querySelector('[data-edge-id="edge-1"]')?.hasAttribute('data-selected')).toBe(
+      true
+    )
+    expect(screen.getByRole('button', { name: 'Delete connection' })).toBeTruthy()
+
+    // Backspace deletes the edge cleanly.
+    fireEvent.keyDown(edgeButton, { key: 'Backspace' })
+    expect(container.querySelectorAll('[data-slot="edge"]')).toHaveLength(0)
+    expect(onEdgesChange).toHaveBeenLastCalledWith([])
+  })
+
+  it('memoizes card items so moving one card does not re-render untouched cards', () => {
+    const renderCounts = new Map<string, number>()
+    const renderItem = (item: CanvasItem) => {
+      renderCounts.set(item.id, (renderCounts.get(item.id) ?? 0) + 1)
+      return <div data-testid={`memo-card-${item.id}`}>{item.title}</div>
+    }
+
+    const pair: readonly CanvasItem[] = [
+      {
+        id: 'card-1',
+        kind: 'custom',
+        x: 40,
+        y: 40,
+        width: 160,
+        height: 100,
+        title: 'Moving Card'
+      },
+      {
+        id: 'card-2',
+        kind: 'custom',
+        x: 320,
+        y: 40,
+        width: 160,
+        height: 100,
+        title: 'Untouched Card'
+      }
+    ]
+
+    const { container } = render(
+      <Canvas
+        defaultItems={pair}
+        defaultSelectedIds={['card-1']}
+        snapToGuides={false}
+        renderItem={renderItem}
+      />
+    )
+
+    expect(renderCounts.get('card-1')).toBe(1)
+    expect(renderCounts.get('card-2')).toBe(1)
+
+    const card1El = container.querySelector<HTMLElement>('[data-item-id="card-1"]')
+    expect(card1El).not.toBeNull()
+    if (!card1El) return
+
+    fireEvent.keyDown(card1El, { key: 'ArrowRight' })
+    fireEvent.keyDown(card1El, { key: 'ArrowDown' })
+
+    expect(renderCounts.get('card-1')).toBeGreaterThan(1)
+    expect(renderCounts.get('card-2')).toBe(1)
+  })
+
   it('exposes only the converged public Canvas barrel without internal geometry/history helpers', async () => {
     const publicExports = Object.keys(await import('./index.js')).toSorted()
     expect(publicExports).toEqual(['Canvas', 'DEFAULT_CANVAS_LABELS', 'buildAiContextPayload'])

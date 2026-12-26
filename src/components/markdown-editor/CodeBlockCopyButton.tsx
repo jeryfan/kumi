@@ -1,3 +1,4 @@
+'use client'
 // Internal copy-to-clipboard button for fenced code blocks in @jeryfan/kumi/markdown-editor (private helper).
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'

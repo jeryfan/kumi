@@ -214,6 +214,11 @@
     cursor: pointer;
   }
 
+  .kumi-canvas-edge-hit:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 2px;
+  }
+
   .kumi-canvas-edge-path {
     fill: none;
     stroke: var(--kumi-canvas-edge);
@@ -231,7 +236,8 @@
     stroke-width: 2.2;
   }
 
-  .kumi-canvas-edge-group[data-hovered] .kumi-canvas-edge-path {
+  .kumi-canvas-edge-group[data-hovered] .kumi-canvas-edge-path,
+  .kumi-canvas-edge-group:focus-within .kumi-canvas-edge-path {
     stroke: var(--kumi-canvas-edge-hover);
     stroke-width: 2.35;
   }
@@ -1073,8 +1079,14 @@
   }
 
   .kumi-canvas-node:hover .kumi-canvas-node-resizer,
-  .kumi-canvas-node[data-selected] .kumi-canvas-node-resizer {
-    opacity: 0.75;
+  .kumi-canvas-node[data-selected] .kumi-canvas-node-resizer,
+  .kumi-canvas-node-resizer:focus-visible {
+    opacity: 0.85;
+  }
+
+  .kumi-canvas-node-resizer:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 2px;
   }
 
   /* Marquee Selection Box */

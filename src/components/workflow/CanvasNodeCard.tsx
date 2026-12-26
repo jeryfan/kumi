@@ -404,10 +404,21 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       }
 
       const kindLabel = kind === 'input' ? labels.portInput : labels.portOutput
+      const pickerKey = `${kind}:${port.id}`
+      const pickerOpen = openPortPickerId === pickerKey && !activeWireFrom
+      const showQuickAdd =
+        (isOutputQuickConnectWrapper || isInputQuickConnectWrapper) &&
+        !portAtCapacity &&
+        compatibleCatalog.length > 0 &&
+        (kind === 'output' || !isConnected)
+      const pickerTitle = kind === 'output' ? labels.connectNextNode : labels.connectPrevNode
+
       const portButton = (
         <button
           key={portKey}
           type="button"
+          role="button"
+          tabIndex={readOnly ? -1 : 0}
           data-slot="port"
           data-port-key={portKey}
           data-port-id={port.id}
@@ -420,6 +431,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           data-wire-compatible={isCompatible ? '' : undefined}
           data-wire-snapped={isSnapped ? '' : undefined}
           aria-label={`${node.title} ${kindLabel} ${port.label ?? port.id}`}
+          aria-expanded={showQuickAdd ? pickerOpen : undefined}
           disabled={readOnly}
           style={portStyle}
           className={cx(!unstyled && 'kumi-canvas-port', classNames?.port) || undefined}
@@ -429,6 +441,17 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
             if (readOnly) return
             setOpenPortPickerId(null)
             onStartPortWire(event, node, port, kind)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            event.stopPropagation()
+            if (readOnly) return
+            if (showQuickAdd) {
+              setOpenPortPickerId((prev) => (prev === pickerKey ? null : pickerKey))
+            } else {
+              onSelectNode(node, event.shiftKey || event.metaKey || event.ctrlKey)
+            }
           }}
         >
           <span
@@ -441,12 +464,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       if (!isOutputQuickConnectWrapper && !isInputQuickConnectWrapper) {
         return portButton
       }
-
-      const pickerKey = `${kind}:${port.id}`
-      const pickerOpen = openPortPickerId === pickerKey && !activeWireFrom
-      const showQuickAdd =
-        !portAtCapacity && compatibleCatalog.length > 0 && (kind === 'output' || !isConnected)
-      const pickerTitle = kind === 'output' ? labels.connectNextNode : labels.connectPrevNode
 
       return (
         <span
@@ -537,7 +554,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       labels.portOutput,
       unstyled,
       classNames?.port,
-      onStartPortWire
+      onStartPortWire,
+      onSelectNode
     ]
   )
 
@@ -1479,13 +1497,57 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       {/* Optional bottom-right resize handle */}
       {(node.resizable || isNote || isContainer) && !collapsed && !readOnly && !node.locked ? (
         <div
-          role="presentation"
+          role="button"
+          tabIndex={0}
+          aria-label={`Resize ${node.title}`}
           data-no-drag=""
           className={cx(!unstyled && 'kumi-canvas-node-resizer') || undefined}
           onPointerDown={(event) => {
             if (event.button !== 0) return
             event.stopPropagation()
             onStartNodeResize(event, node)
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'ArrowRight' &&
+              event.key !== 'ArrowLeft' &&
+              event.key !== 'ArrowDown' &&
+              event.key !== 'ArrowUp' &&
+              event.key !== 'Enter' &&
+              event.key !== ' '
+            ) {
+              return
+            }
+            event.preventDefault()
+            event.stopPropagation()
+            if (event.key === 'Enter' || event.key === ' ') {
+              onSelectNode(node, event.shiftKey || event.metaKey || event.ctrlKey)
+              return
+            }
+            const step = event.shiftKey ? 32 : 16
+            const currentWidth =
+              node.width ??
+              cardRef.current?.offsetWidth ??
+              (isContainer ? DEFAULT_CONTAINER_WIDTH : DEFAULT_NODE_WIDTH)
+            const currentHeight =
+              node.height ??
+              cardRef.current?.offsetHeight ??
+              (isContainer ? DEFAULT_CONTAINER_HEIGHT : 140)
+            const minW = isContainer ? 260 : 180
+            const minH = isContainer ? 160 : 96
+            const nextWidth =
+              event.key === 'ArrowRight'
+                ? currentWidth + step
+                : event.key === 'ArrowLeft'
+                  ? Math.max(minW, currentWidth - step)
+                  : currentWidth
+            const nextHeight =
+              event.key === 'ArrowDown'
+                ? currentHeight + step
+                : event.key === 'ArrowUp'
+                  ? Math.max(minH, currentHeight - step)
+                  : currentHeight
+            onUpdateNode(node.id, { width: nextWidth, height: nextHeight })
           }}
         />
       ) : null}

@@ -697,4 +697,114 @@ describe('CommandPalette component', () => {
     expect(document.querySelector('.kumi-cmd-viewport-bottom')).not.toBeNull()
     expect(document.querySelector('.kumi-cmd-popup-bottom')).not.toBeNull()
   })
+
+  it('filters scoped subpages consistently, hides scope bar on unscoped subpages, and supports custom unfiltered scope ids', () => {
+    const itemsWithSubpages: readonly CommandItem[] = [
+      {
+        id: 'scoped-folder',
+        label: 'Scoped Workspace',
+        scope: 'commands',
+        children: [
+          { id: 'sub-cmd', label: 'Run Sub Command', scope: 'commands' },
+          { id: 'sub-file', label: 'sub-config.ts', scope: 'files' }
+        ]
+      },
+      {
+        id: 'unscoped-folder',
+        label: 'Plain Submenu',
+        scope: 'files',
+        children: [{ id: 'plain-child', label: 'Plain Child Action' }]
+      }
+    ]
+
+    render(
+      <CommandPalette
+        mode="inline"
+        items={itemsWithSubpages}
+        scopes={[
+          { id: 'everything', label: 'Everything' },
+          { id: 'commands', label: 'Commands' },
+          { id: 'files', label: 'Files' }
+        ]}
+      />
+    )
+
+    // Custom first unfiltered scope ('everything') shows both root items without hardcoding 'all'
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    // Enter scoped subpage -> scope bar remains visible and actively filters subpage items!
+    fireEvent.click(screen.getByText('Scoped Workspace'))
+    expect(screen.getByRole('radiogroup', { name: 'Search scopes' })).toBeTruthy()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Files' }))
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByText('sub-config.ts')).toBeTruthy()
+
+    // Navigate back to root and enter unscoped subpage -> scope bar hides cleanly instead of silently ignoring clicks
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    fireEvent.click(screen.getByText('Plain Submenu'))
+    expect(screen.getByText('Plain Child Action')).toBeTruthy()
+    expect(screen.queryByRole('radiogroup', { name: 'Search scopes' })).toBeNull()
+  })
+
+  it('never lets custom footer or footer={false} swallow the scopes bar', () => {
+    const scopedItems: readonly CommandItem[] = [
+      { id: 'c1', label: 'Format Document', scope: 'commands' },
+      { id: 'f1', label: 'index.ts', scope: 'files' }
+    ]
+    const scopes = [
+      { id: 'commands', label: 'Commands' },
+      { id: 'files', label: 'Files' }
+    ]
+
+    const { container, rerender } = render(
+      <CommandPalette
+        mode="inline"
+        items={scopedItems}
+        scopes={scopes}
+        footer={<div data-testid="custom-footer-node">Custom Status</div>}
+      />
+    )
+
+    // Explicit non-catch-all first scope ('commands') filters immediately AND both scopes + custom footer render
+    expect(screen.getByRole('radiogroup', { name: 'Search scopes' })).toBeTruthy()
+    expect(screen.getByTestId('custom-footer-node').textContent).toBe('Custom Status')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByText('Format Document')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Files' }))
+    expect(screen.getByText('index.ts')).toBeTruthy()
+
+    // footer={false} hides footer slot but keeps scopes bar rendered and interactive
+    rerender(<CommandPalette mode="inline" items={scopedItems} scopes={scopes} footer={false} />)
+    expect(container.querySelector('[data-slot="footer"]')).toBeNull()
+    expect(screen.getByRole('radiogroup', { name: 'Search scopes' })).toBeTruthy()
+  })
+
+  it('never splits UTF-16 surrogate pairs (emojis / astral Unicode) during fuzzy matching or highlight slicing', () => {
+    const label = '🔥 Fire 🚀 Launch'
+    const match = scoreFuzzyMatch(label, '🚀')
+    expect(match).not.toBeNull()
+    const chunks = splitTextByRanges(label, match?.ranges ?? [])
+    expect(chunks.find((c) => c.matched)?.text).toBe('🚀')
+    expect(chunks.map((c) => c.text).join('')).toBe(label)
+
+    // Ensure no chunk contains broken lone surrogates (even with an adversarial mid-pair range)
+    const loneSurrogateRe = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+    const adversarial = splitTextByRanges('🚀 Launch', [[0, 1]])
+    expect(adversarial.map((c) => c.text).join('')).toBe('🚀 Launch')
+    for (const chunk of [...chunks, ...adversarial]) {
+      expect(loneSurrogateRe.test(chunk.text)).toBe(false)
+    }
+
+    // Subsequence match across astral emojis must not cross-match high/low surrogates
+    const subMatch = scoreFuzzyMatch('🔥 🚀 Deploy', '🚀d')
+    expect(subMatch).not.toBeNull()
+    const subChunks = splitTextByRanges('🔥 🚀 Deploy', subMatch?.ranges ?? [])
+    for (const chunk of subChunks) {
+      expect(loneSurrogateRe.test(chunk.text)).toBe(false)
+    }
+    expect(subChunks.filter((c) => c.matched).map((c) => c.text)).toEqual(['🚀', 'D'])
+  })
 })

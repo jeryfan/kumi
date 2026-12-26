@@ -198,7 +198,6 @@ export function Workflow(props: WorkflowProps): ReactNode {
   }, [restProps])
 
   const canConnectRef = useRef(canConnect)
-  canConnectRef.current = canConnect
 
   const [internalController] = useState<WorkflowController>(() =>
     createWorkflowController({
@@ -292,22 +291,26 @@ export function Workflow(props: WorkflowProps): ReactNode {
   const lastAutoFitViewportRef = useRef<WorkflowViewport | null>(null)
 
   const snapshotRef = useRef(snapshot)
-  snapshotRef.current = snapshot
   const containerSizeRef = useRef(containerSize)
-  containerSizeRef.current = containerSize
   const measuredSizesRef = useRef(measuredSizes)
-  measuredSizesRef.current = measuredSizes
   const measuredPortOffsetsRef = useRef(measuredPortOffsets)
-  measuredPortOffsetsRef.current = measuredPortOffsets
   const viewportPaddingRef = useRef(viewportPadding)
-  viewportPaddingRef.current = viewportPadding
 
   const hiddenByCollapsedAncestor = useMemo(
     () => collectHiddenByCollapsedAncestor(snapshot.nodes),
     [snapshot.nodes]
   )
   const hiddenByCollapsedAncestorRef = useRef(hiddenByCollapsedAncestor)
-  hiddenByCollapsedAncestorRef.current = hiddenByCollapsedAncestor
+
+  useIsomorphicLayoutEffect(() => {
+    canConnectRef.current = canConnect
+    snapshotRef.current = snapshot
+    containerSizeRef.current = containerSize
+    measuredSizesRef.current = measuredSizes
+    measuredPortOffsetsRef.current = measuredPortOffsets
+    viewportPaddingRef.current = viewportPadding
+    hiddenByCollapsedAncestorRef.current = hiddenByCollapsedAncestor
+  })
 
   const catalog = useMemo<readonly WorkflowNodeCatalogItem[]>(() => {
     if (nodeCatalog) return nodeCatalog
@@ -641,7 +644,9 @@ export function Workflow(props: WorkflowProps): ReactNode {
     hasActiveGesture: gestures.hasActiveGesture,
     cancelActiveGesture: gestures.cancelActiveGesture
   })
-  flushArrowNudgeRef.current = flushArrowNudge
+  useIsomorphicLayoutEffect(() => {
+    flushArrowNudgeRef.current = flushArrowNudge
+  }, [flushArrowNudge])
 
   // Purely precompute compatible target ports while wiring (zero ref reads during render).
   const compatiblePortKeys = useMemo<ReadonlySet<string> | null>(() => {

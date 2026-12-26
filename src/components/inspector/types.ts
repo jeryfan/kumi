@@ -78,6 +78,8 @@ export interface InspectorField {
   readonly unit?: string
   readonly scrub?: boolean
   readonly rows?: number
+  /** Opt-in Tab/Shift+Tab indentation for `kind: 'code'` fields (defaults to `false` so Tab navigates fields per WCAG 2.1.2). */
+  readonly captureTab?: boolean
   readonly options?: readonly InspectorOption[]
   readonly variables?: readonly InspectorVariableOption[]
   readonly swatches?: readonly string[]

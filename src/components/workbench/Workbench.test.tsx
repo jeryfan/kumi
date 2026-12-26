@@ -1470,4 +1470,115 @@ describe('@jeryfan/kumi/workbench', () => {
     expect(screen.getByTestId('ctx-state').textContent).toBe('framed|true|true|false')
     expect(screen.queryByText('Tabbed Bottom')).toBeNull()
   })
+
+  it('emits aria-pressed on WorkbenchStatusBarButton only when active prop is explicitly provided', () => {
+    render(
+      <WorkbenchStatusBar
+        leading={
+          <>
+            <WorkbenchStatusBarButton active>Pinned</WorkbenchStatusBarButton>
+            <WorkbenchStatusBarButton active={false}>Auto Save</WorkbenchStatusBarButton>
+            <WorkbenchStatusBarButton>Plain Action</WorkbenchStatusBarButton>
+          </>
+        }
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Pinned' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Auto Save' }).getAttribute('aria-pressed')).toBe(
+      'false'
+    )
+    expect(screen.getByRole('button', { name: 'Plain Action' }).hasAttribute('aria-pressed')).toBe(
+      false
+    )
+  })
+
+  it('enforces at most one aria-current="page" across WorkbenchRail primary and footer sections', () => {
+    const { container, rerender } = render(
+      <WorkbenchRail
+        items={SAMPLE_ITEMS}
+        activeId="home"
+        activeFooterId="settings"
+        showTooltips={false}
+        footerItems={[
+          { id: 'settings', label: 'Settings', icon: <span>G</span> },
+          { id: 'profile', label: 'Profile', icon: <span>P</span>, active: true }
+        ]}
+      />
+    )
+
+    // Strictly one element across both primary and footer sections carries aria-current="page"
+    const currentItems = container.querySelectorAll('[aria-current="page"]')
+    expect(currentItems).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Home' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe(
+      'page'
+    )
+    expect(screen.getByRole('button', { name: 'Profile' }).getAttribute('aria-current')).toBeNull()
+
+    // Clearing active footer restores aria-current="page" to the active primary item
+    rerender(
+      <WorkbenchRail
+        items={SAMPLE_ITEMS}
+        activeId="files"
+        activeFooterId={null}
+        showTooltips={false}
+        footerItems={[
+          { id: 'settings', label: 'Settings', icon: <span>G</span> },
+          { id: 'profile', label: 'Profile', icon: <span>P</span> }
+        ]}
+      />
+    )
+    expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Files' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('caches drag-start bounds in useResizablePane with zero getComputedStyle calls or redundant clamped commits on pointermove', () => {
+    const onWidthChange = vi.fn()
+    render(
+      <WorkbenchSidebar
+        open
+        defaultWidth={280}
+        minWidth={200}
+        maxWidth={300}
+        onWidthChange={onWidthChange}
+      >
+        <div>Body</div>
+      </WorkbenchSidebar>
+    )
+
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    const computedSpy = vi.spyOn(window, 'getComputedStyle')
+    try {
+      fireEvent.pointerDown(handle, { pointerId: 21, button: 0, clientX: 280 })
+      expect(computedSpy).toHaveBeenCalledTimes(1)
+
+      // Move to maxWidth (300) once, then continue moving past maxWidth -> zero extra layout reads or duplicate commits
+      fireEvent.pointerMove(handle, {
+        pointerId: 21,
+        pointerType: 'mouse',
+        buttons: 1,
+        clientX: 310
+      })
+      fireEvent.pointerMove(handle, {
+        pointerId: 21,
+        pointerType: 'mouse',
+        buttons: 1,
+        clientX: 360
+      })
+      fireEvent.pointerMove(handle, {
+        pointerId: 21,
+        pointerType: 'mouse',
+        buttons: 1,
+        clientX: 420
+      })
+      fireEvent.pointerUp(handle, { pointerId: 21, clientX: 420 })
+
+      expect(computedSpy).toHaveBeenCalledTimes(1)
+      expect(onWidthChange).toHaveBeenCalledTimes(1)
+      expect(onWidthChange).toHaveBeenLastCalledWith(300)
+    } finally {
+      computedSpy.mockRestore()
+    }
+  })
 })

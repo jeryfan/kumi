@@ -1076,4 +1076,170 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
     expect(toolbar).toBeTruthy()
     expect(within(toolbar).getByRole('button', { name: 'Overflow menu' })).toBeTruthy()
   })
+
+  it('uses roving tabIndex on message action toolbars (1 Tab stop per message) with ArrowLeft/ArrowRight navigation and restores focus after inline edit save/cancel', () => {
+    const onEditMessage = vi.fn()
+    const manyMessages: ChatMessageItem[] = Array.from({ length: 12 }, (_, idx) => ({
+      id: `msg-${idx}`,
+      author: { id: 'u-me', name: 'You', initials: 'ME' },
+      body: `Message #${idx}`,
+      createdAt: `2026-12-24T10:${String(idx).padStart(2, '0')}:00Z`,
+      isOwn: true
+    }))
+
+    render(
+      <KumiProvider>
+        <ChatThread
+          messages={manyMessages}
+          currentUserId="u-me"
+          onToggleReaction={vi.fn()}
+          onOpenThread={vi.fn()}
+          onEditMessage={onEditMessage}
+          renderMessageActions={() => <button type="button">Bookmark</button>}
+        />
+      </KumiProvider>
+    )
+
+    const toolbars = screen.getAllByRole('toolbar', { name: 'Message actions' })
+    expect(toolbars).toHaveLength(12)
+
+    // Each toolbar exposes strictly ONE tabIndex=0 button (12 Tab stops total instead of 108)
+    for (const toolbar of toolbars) {
+      const buttons = Array.from(toolbar.querySelectorAll('button'))
+      expect(buttons.length).toBeGreaterThanOrEqual(8)
+      const tabbable = buttons.filter((btn) => btn.tabIndex === 0)
+      expect(tabbable).toHaveLength(1)
+    }
+
+    // ArrowRight / End / Home rove focus and tabIndex across the first toolbar
+    const firstToolbar = toolbars[0] as HTMLElement // Why: guarded by expect(toolbars).toHaveLength(12).
+    const firstButtons = Array.from(firstToolbar.querySelectorAll('button'))
+    const firstBtn = firstButtons[0] as HTMLButtonElement // Why: verified buttons.length >= 8 above.
+    const secondBtn = firstButtons[1] as HTMLButtonElement // Why: verified buttons.length >= 8 above.
+    const lastBtn = firstButtons[firstButtons.length - 1] as HTMLButtonElement // Why: verified buttons.length >= 8 above.
+
+    firstBtn.focus()
+    fireEvent.keyDown(firstToolbar, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(secondBtn)
+    expect(secondBtn.tabIndex).toBe(0)
+    expect(firstBtn.tabIndex).toBe(-1)
+
+    fireEvent.keyDown(firstToolbar, { key: 'End' })
+    expect(document.activeElement).toBe(lastBtn)
+    expect(lastBtn.tabIndex).toBe(0)
+
+    // Enter inline edit and cancel with Escape -> focus returns inside the message
+    const firstArticle = firstToolbar.closest('article') as HTMLElement // Why: toolbar lives inside message article.
+    fireEvent.click(lastBtn)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit message' }))
+    const editBoxCancel = screen.getByRole('textbox', { name: 'Edit message' })
+    editBoxCancel.focus()
+    fireEvent.keyDown(editBoxCancel, { key: 'Escape' })
+    expect(firstArticle.contains(document.activeElement)).toBe(true)
+
+    // Enter inline edit and save with Enter -> focus returns inside the message
+    const restoredMoreBtn = within(firstArticle).getByRole('button', { name: 'More actions' })
+    expect(document.activeElement).toBe(restoredMoreBtn)
+    fireEvent.click(restoredMoreBtn)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit message' }))
+    const editBoxSave = screen.getByRole('textbox', { name: 'Edit message' })
+    fireEvent.change(editBoxSave, { target: { value: 'Edited message #0' } })
+    fireEvent.keyDown(editBoxSave, { key: 'Enter' })
+    expect(onEditMessage).toHaveBeenCalledWith('msg-0', 'Edited message #0')
+    expect(firstArticle.contains(document.activeElement)).toBe(true)
+  })
+
+  it('throttles ChatComposer suggestions scroll anchor sync via requestAnimationFrame and supports Unicode/CJK mentions and channels', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    let nextRafId = 1
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return nextRafId++
+    })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    try {
+      const unicodeMentions: readonly ChatMentionCandidate[] = [
+        { id: 'u-cn', label: '林晨', subtitle: '产品负责人', kind: 'user' },
+        { id: 'u-es', label: 'José', subtitle: 'Design', kind: 'user' }
+      ]
+      const unicodeChannels: readonly ChatMentionCandidate[] = [
+        { id: 'ch-cn', label: '发布-群', subtitle: 'Release', kind: 'channel' }
+      ]
+
+      const { container } = render(
+        <ChatComposer
+          data-testid="unicode-composer"
+          mentions={unicodeMentions}
+          channels={unicodeChannels}
+        />
+      )
+
+      const composerRoot = screen.getByTestId('unicode-composer')
+      const rectSpy = vi.spyOn(composerRoot, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 300,
+        left: 0,
+        top: 300,
+        width: 400,
+        height: 44,
+        right: 400,
+        bottom: 344,
+        toJSON: () => ({})
+      } as DOMRect) // Why: mock DOMRect to count synchronous vs rAF-batched scroll measurements.
+
+      const textarea = screen.getByRole('combobox') as HTMLTextAreaElement // Why: composer renders combobox textarea when autocomplete is enabled.
+
+      // Directly after CJK text with no space: '你好@林' triggers mention autocomplete
+      fireEvent.change(textarea, { target: { value: '你好@林', selectionStart: 4 } })
+      expect(screen.getByRole('option', { name: /@林晨/ })).toBeTruthy()
+
+      // Rapid scroll events coalesce into a single rAF callback instead of synchronous reflow per event
+      rectSpy.mockClear()
+      fireEvent.scroll(window)
+      fireEvent.scroll(window)
+      fireEvent.scroll(window)
+      expect(rectSpy).not.toHaveBeenCalled()
+      expect(rafQueue.length).toBeGreaterThanOrEqual(1)
+      const pendingFrame = rafQueue.pop()
+      pendingFrame?.(16)
+      expect(rectSpy).toHaveBeenCalledTimes(1)
+
+      // Accented Latin & CJK channels match, while emails stay ignored
+      fireEvent.change(textarea, { target: { value: 'Hola @Jos', selectionStart: 9 } })
+      expect(screen.getByRole('option', { name: /@José/ })).toBeTruthy()
+
+      fireEvent.change(textarea, { target: { value: '请看#发布', selectionStart: 5 } })
+      expect(screen.getByRole('option', { name: /#发布-群/ })).toBeTruthy()
+
+      fireEvent.change(textarea, { target: { value: 'user@beacon.io', selectionStart: 14 } })
+      expect(screen.queryByRole('listbox')).toBeNull()
+
+      // Inline message body formatting highlights Unicode/CJK mentions and channels too
+      const { container: threadContainer } = render(
+        <ChatThread
+          messages={[
+            {
+              id: 'u-1',
+              author: { id: 'a-1', name: '林晨' },
+              body: '你好@林晨 和 @José，请看 #发布-群，联系 user@beacon.io',
+              createdAt: '10:00'
+            }
+          ]}
+        />
+      )
+      const renderedMentions = Array.from(
+        threadContainer.querySelectorAll('[data-token="mention"]')
+      ).map((el) => el.textContent)
+      const renderedChannels = Array.from(
+        threadContainer.querySelectorAll('[data-token="channel"]')
+      ).map((el) => el.textContent)
+      expect(renderedMentions).toEqual(['@林晨', '@José'])
+      expect(renderedChannels).toEqual(['#发布-群'])
+      expect(container).toBeTruthy()
+    } finally {
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+    }
+  })
 })

@@ -1,5 +1,5 @@
 // Unit tests for PropertyInspector (@jeryfan/kumi/inspector).
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -536,7 +536,7 @@ describe('PropertyInspector', () => {
     expect(unresolvedChip?.hasAttribute('data-unresolved')).toBe(true)
   })
 
-  it('supports custom labels.templateSlashHint and Tab/Shift+Tab indentation on kind="code" textareas', () => {
+  it('supports custom labels.templateSlashHint and opt-in captureTab Tab/Shift+Tab indentation with Escape exit on kind="code" textareas', () => {
     const onChange = vi.fn()
     render(
       <PropertyInspector
@@ -556,6 +556,7 @@ describe('PropertyInspector', () => {
                 key: 'script',
                 label: 'Script',
                 kind: 'code',
+                captureTab: true,
                 defaultValue: 'line1\nline2'
               }
             ]
@@ -583,6 +584,15 @@ describe('PropertyInspector', () => {
 
     codeArea.setSelectionRange(0, codeArea.value.length)
     fireEvent.keyDown(codeArea, { key: 'Tab', shiftKey: true })
+    expect(codeArea.value).toBe('  line1\nline2')
+
+    // Escape arms one-shot focus exit even when captureTab is enabled
+    fireEvent.keyDown(codeArea, { key: 'Escape' })
+    const escapedTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => {
+      codeArea.dispatchEvent(escapedTab)
+    })
+    expect(escapedTab.defaultPrevented).toBe(false)
     expect(codeArea.value).toBe('  line1\nline2')
   })
 
@@ -1100,6 +1110,86 @@ describe('PropertyInspector', () => {
     expect(onValuesChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceVar: 'alpha.two' }),
       expect.objectContaining({ key: 'sourceVar', value: 'alpha.two' })
+    )
+  })
+
+  it('does not preventDefault on Tab by default for kind="code" fields and uses valid ARIA elements for options and readonly fields', () => {
+    const onValuesChange = vi.fn()
+    render(
+      <KumiProvider>
+        <PropertyInspector
+          sections={[
+            {
+              id: 'a11y',
+              title: 'Accessibility',
+              fields: [
+                {
+                  key: 'script',
+                  label: 'Script',
+                  kind: 'code',
+                  defaultValue: 'return 1'
+                },
+                {
+                  key: 'binding',
+                  label: 'Binding',
+                  kind: 'variable',
+                  defaultValue: '',
+                  variables: [
+                    { key: 'ctx.user', name: 'user', group: 'Context', valueType: 'string' },
+                    { key: 'ctx.role', name: 'role', group: 'Context', valueType: 'string' }
+                  ]
+                },
+                {
+                  key: 'nodeId',
+                  label: 'Node ID',
+                  kind: 'readonly',
+                  defaultValue: 'node-42'
+                }
+              ]
+            }
+          ]}
+          onValuesChange={onValuesChange}
+        />
+      </KumiProvider>
+    )
+
+    // Tab on kind="code" does NOT call preventDefault() by default (WCAG 2.1.2)
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for value/selection assertions.
+    const codeArea = screen.getByLabelText('Script') as HTMLTextAreaElement
+    codeArea.focus()
+    codeArea.setSelectionRange(0, 0)
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => {
+      codeArea.dispatchEvent(tabEvent)
+    })
+    expect(tabEvent.defaultPrevented).toBe(false)
+    expect(codeArea.value).toBe('return 1')
+    expect(onValuesChange).not.toHaveBeenCalled()
+
+    // Readonly field uses semantic role="group" (not non-semantic <span aria-labelledby>)
+    const readonlyGroup = screen.getByRole('group', { name: 'Node ID' })
+    expect(readonlyGroup.tagName).toBe('DIV')
+    expect(readonlyGroup.textContent).toBe('node-42')
+    expect(document.querySelectorAll('span[aria-label], span[aria-labelledby]')).toHaveLength(0)
+
+    // Variable picker options are <div role="option" tabIndex={-1}>, never <button role="option">
+    fireEvent.click(screen.getByRole('button', { name: 'Binding' }))
+    const listbox = screen.getByRole('listbox', { name: 'Binding' })
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    for (const opt of options) {
+      expect(opt.tagName).toBe('DIV')
+      expect(opt.getAttribute('tabindex')).toBe('-1')
+    }
+    expect(listbox.querySelectorAll('button[role="option"]')).toHaveLength(0)
+
+    // Clicking <div role="option"> still selects cleanly
+    const secondOpt = options[1]
+    if (!secondOpt) throw new Error('Expected second variable option')
+    fireEvent.click(secondOpt)
+    expect(onValuesChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ binding: 'ctx.role' }),
+      expect.objectContaining({ key: 'binding', value: 'ctx.role' })
     )
   })
 })

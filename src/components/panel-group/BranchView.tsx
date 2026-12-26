@@ -305,7 +305,7 @@ function BranchContainer({
                   internalBridge?.beginResize()
                   onResizingChange(true)
                 }}
-                onDragMove={(deltaPercent) => {
+                onDragMove={(deltaPercent, cachedMainPx) => {
                   const draft = dragDraftRef.current
                   if (!draft) return
                   const computed = computePairResize(
@@ -314,7 +314,7 @@ function BranchContainer({
                     deltaPercent,
                     constraintsList,
                     draft.startCollapsed,
-                    getBranchMainPx()
+                    cachedMainPx
                   )
                   dragDraftRef.current = {
                     ...draft,

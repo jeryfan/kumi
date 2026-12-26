@@ -484,9 +484,44 @@ export function PanelHeader({
                   className={cx(!unstyled && 'kumi-panel-tab-trigger') || undefined}
                   onClick={() => controller.activateItem(panel.id, item.id)}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       controller.activateItem(panel.id, item.id)
+                      return
+                    }
+                    if ((event.key === 'Delete' || event.key === 'Backspace') && tabClosable) {
+                      event.preventDefault()
+                      const remainingItems = panel.items.filter(
+                        (candidate) => candidate.id !== item.id
+                      )
+                      const nextFocusIdx = Math.min(itemIdx, remainingItems.length - 1)
+                      const tablist =
+                        tabsListRef.current ?? event.currentTarget.closest('[role="tablist"]')
+                      controller.closeItem(item.id)
+                      if (remainingItems.length >= 2 && tablist) {
+                        queueMicrotask(() => {
+                          const nextTabs = tablist.querySelectorAll<HTMLElement>('[role="tab"]')
+                          nextTabs[nextFocusIdx]?.focus()
+                        })
+                      }
+                      return
+                    }
+                    if (
+                      contextMenu &&
+                      (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+                    ) {
+                      event.preventDefault()
+                      contextTargetItemRef.current = item
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      event.currentTarget.dispatchEvent(
+                        new MouseEvent('contextmenu', {
+                          bubbles: true,
+                          cancelable: true,
+                          clientX: Math.round(rect.left + rect.width / 2),
+                          clientY: Math.round(rect.bottom)
+                        })
+                      )
                       return
                     }
                     const computedDir =

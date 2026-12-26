@@ -1,3 +1,4 @@
+'use client'
 // Collapsible Table-of-Contents Outline sidebar for @jeryfan/kumi/markdown-editor (H1-H3 headings with active highlight and jump).
 import { useMemo, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { useKumi } from '../../provider/index.js'

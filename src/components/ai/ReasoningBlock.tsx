@@ -41,7 +41,7 @@ export function ReasoningBlock({
     setLiveElapsedMs(0)
     const timer = window.setInterval(() => {
       setLiveElapsedMs(Date.now() - startedAt)
-    }, 100)
+    }, 250)
     return () => {
       window.clearInterval(timer)
       const finalElapsed = Date.now() - startedAt

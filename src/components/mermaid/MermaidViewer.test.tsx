@@ -791,4 +791,47 @@ describe('MermaidViewer serial render queue and integration', () => {
     expect(onModeChange).toHaveBeenCalledWith('rendered')
     expect(await screen.findByText('Plugin Diagram')).toBeTruthy()
   })
+
+  it('allows switching to source view when diagram rendering errors and preserves fetched blob source code', async () => {
+    const brokenSyntax = 'flowchart TD\n  A --> ???'
+    renderMock.mockRejectedValueOnce(new Error('Parse error on line 2'))
+
+    render(
+      <MermaidViewer
+        source={{ kind: 'blob', blob: new Blob([brokenSyntax], { type: 'text/plain' }) }}
+        name="broken.mmd"
+      />
+    )
+
+    expect(await screen.findByText(/Parse error on line 2/)).toBeTruthy()
+
+    // Toolbar Source toggle remains interactive even when rendering fails so users can inspect broken syntax.
+    const showSourceBtn = screen.getByRole('button', { name: 'Show Mermaid source' })
+    fireEvent.click(showSourceBtn)
+    const sourceRegion = screen.getByRole('region', { name: 'Mermaid source' })
+    expect(sourceRegion.textContent).toContain('A --> ???')
+
+    // Switching back returns to the error card.
+    fireEvent.click(screen.getByRole('button', { name: 'Show rendered diagram' }))
+    expect(screen.getByText(/Parse error on line 2/)).toBeTruthy()
+  })
+
+  it('stabilizes inline source props so parent re-renders do not restart Mermaid rendering', async () => {
+    renderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 180 90"><text>Stable Inline</text></svg>'
+    })
+
+    const { rerender } = render(
+      <MermaidViewer source={{ kind: 'text', text: 'graph LR; A-->B;' }} name="stable.mmd" />
+    )
+    expect(await screen.findByText('Stable Inline')).toBeTruthy()
+    const callsAfterFirst = renderMock.mock.calls.length
+
+    // Re-render with a fresh inline object literal containing identical primitive fields.
+    rerender(
+      <MermaidViewer source={{ kind: 'text', text: 'graph LR; A-->B;' }} name="stable.mmd" />
+    )
+    await Promise.resolve()
+    expect(renderMock.mock.calls.length).toBe(callsAfterFirst)
+  })
 })

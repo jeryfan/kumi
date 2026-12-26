@@ -23,7 +23,8 @@ import {
   DEFAULT_COMMAND_PALETTE_LABELS,
   type CommandItem,
   type CommandPaletteLabels,
-  type CommandPaletteProps
+  type CommandPaletteProps,
+  type CommandPaletteScope
 } from './types.js'
 
 const EMPTY_STRINGS: readonly string[] = []
@@ -211,16 +212,34 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     []
   )
 
-  // Filter root items by active bottom scope when client-side filtering is enabled and items declare scopes.
+  const allDeclaredScopes = useMemo(() => collectDeclaredScopes(items), [items])
+  const activeItemsHaveScopes = useMemo(
+    () => activeItems.some((item) => item.scope !== undefined),
+    [activeItems]
+  )
+  // On subpages with client-side filtering, only show/apply scopes when the subpage actually has scoped items.
+  const showScopeBar = Boolean(
+    hasScopes && scopes && (trail.length === 0 || !filter || activeItemsHaveScopes)
+  )
+
+  // Filter active page items by active scope when client-side filtering is enabled and items declare scopes.
   const scopedItems = useMemo(() => {
-    if (!filter || !hasScopes || !resolvedActiveScope || trail.length > 0) {
+    if (!filter || !showScopeBar || !scopes || !resolvedActiveScope || !activeItemsHaveScopes) {
       return activeItems
     }
-    if (resolvedActiveScope === 'all') return activeItems
-    const hasScopedItems = activeItems.some((item) => item.scope !== undefined)
-    if (!hasScopedItems) return activeItems
+    if (isUnfilteredScope(resolvedActiveScope, scopes, allDeclaredScopes)) {
+      return activeItems
+    }
     return activeItems.filter((item) => item.scope === resolvedActiveScope)
-  }, [filter, hasScopes, resolvedActiveScope, trail.length, activeItems])
+  }, [
+    filter,
+    showScopeBar,
+    scopes,
+    resolvedActiveScope,
+    activeItemsHaveScopes,
+    allDeclaredScopes,
+    activeItems
+  ])
 
   // Rank & group visible commands
   const rankedGroups = useMemo(
@@ -410,19 +429,6 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     if (event.key === 'Backspace' && query.length === 0 && trail.length > 0) {
       event.preventDefault()
       popPage()
-      return
-    }
-
-    if (event.key === 'Escape') {
-      if (trail.length > 0) {
-        event.preventDefault()
-        event.stopPropagation()
-        popPage()
-      } else if (mode === 'inline' && query.length > 0) {
-        event.preventDefault()
-        setQuery('')
-        setActiveItemId(null)
-      }
     }
   }
 
@@ -561,6 +567,56 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     </div>
   )
 
+  const scopeBarElement =
+    showScopeBar && scopes ? (
+      <div
+        role="radiogroup"
+        aria-label={labels.scopeBarLabel}
+        data-slot="scope-bar"
+        className={cx(!unstyled && 'kumi-cmd-scope-bar', classNames?.scopeBar) || undefined}
+        onKeyDown={handleScopeBarKeyDown}
+      >
+        {scopes.map((scope, idx) => {
+          const isActive = scope.id === resolvedActiveScope
+          return (
+            <button
+              key={scope.id}
+              ref={(el) => {
+                scopeTabRefs.current[idx] = el
+              }}
+              type="button"
+              role="radio"
+              disabled={scope.disabled}
+              aria-checked={isActive}
+              tabIndex={isActive ? 0 : -1}
+              data-slot="scope-tab"
+              data-active={isActive ? '' : undefined}
+              className={cx(!unstyled && 'kumi-cmd-scope-tab', classNames?.scopeTab) || undefined}
+              onMouseDown={(event) => {
+                if (event.button === 0) event.preventDefault()
+              }}
+              onClick={() => selectScope(scope.id, true)}
+            >
+              {scope.icon ? (
+                <span
+                  aria-hidden="true"
+                  className={cx(!unstyled && 'kumi-cmd-scope-icon') || undefined}
+                >
+                  {scope.icon}
+                </span>
+              ) : null}
+              <span>{scope.label}</span>
+              {scope.badge !== undefined ? (
+                <span className={cx(!unstyled && 'kumi-cmd-scope-badge') || undefined}>
+                  {scope.badge}
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+    ) : null
+
   const surfaceContent = (
     <div
       {...rest}
@@ -589,15 +645,27 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
         if (event.nativeEvent.isComposing || isComposingRef.current || event.keyCode === 229) {
           return
         }
-        if (event.key === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey && hasScopes) {
+        if (
+          event.key === 'Tab' &&
+          event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          showScopeBar
+        ) {
           event.preventDefault()
           cycleScope(event.shiftKey ? -1 : 1)
           return
         }
-        if (event.key === 'Escape' && trail.length > 0) {
-          event.preventDefault()
-          event.stopPropagation()
-          popPage()
+        if (event.key === 'Escape') {
+          if (trail.length > 0) {
+            event.preventDefault()
+            event.stopPropagation()
+            popPage()
+          } else if (mode === 'inline' && query.length > 0) {
+            event.preventDefault()
+            setQuery('')
+            setActiveItemId(null)
+          }
         }
       }}
     >
@@ -907,6 +975,16 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       {/* Search Combobox Header (Bottom position for bottom-docked command trays) */}
       {inputPosition === 'bottom' ? headerElement : null}
 
+      {/* Independent Scope Menu Bar when custom footer or footer={false} is active (never swallowed by footer) */}
+      {scopeBarElement && footer !== true ? (
+        <div
+          data-slot="scope-bar-wrap"
+          className={cx(!unstyled && 'kumi-cmd-scope-row') || undefined}
+        >
+          {scopeBarElement}
+        </div>
+      ) : null}
+
       {/* Bottom Scope Menu Bar or Minimal Keyboard Hints Footer */}
       {footer !== false ? (
         <div
@@ -914,58 +992,9 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
           className={cx(!unstyled && 'kumi-cmd-footer', classNames?.footer) || undefined}
         >
           {footer === true ? (
-            hasScopes && scopes ? (
+            scopeBarElement ? (
               <>
-                <div
-                  role="radiogroup"
-                  aria-label={labels.scopeBarLabel}
-                  data-slot="scope-bar"
-                  className={
-                    cx(!unstyled && 'kumi-cmd-scope-bar', classNames?.scopeBar) || undefined
-                  }
-                  onKeyDown={handleScopeBarKeyDown}
-                >
-                  {scopes.map((scope, idx) => {
-                    const isActive = scope.id === resolvedActiveScope
-                    return (
-                      <button
-                        key={scope.id}
-                        ref={(el) => {
-                          scopeTabRefs.current[idx] = el
-                        }}
-                        type="button"
-                        role="radio"
-                        disabled={scope.disabled}
-                        aria-checked={isActive}
-                        tabIndex={isActive ? 0 : -1}
-                        data-slot="scope-tab"
-                        data-active={isActive ? '' : undefined}
-                        className={
-                          cx(!unstyled && 'kumi-cmd-scope-tab', classNames?.scopeTab) || undefined
-                        }
-                        onMouseDown={(event) => {
-                          if (event.button === 0) event.preventDefault()
-                        }}
-                        onClick={() => selectScope(scope.id, true)}
-                      >
-                        {scope.icon ? (
-                          <span
-                            aria-hidden="true"
-                            className={cx(!unstyled && 'kumi-cmd-scope-icon') || undefined}
-                          >
-                            {scope.icon}
-                          </span>
-                        ) : null}
-                        <span>{scope.label}</span>
-                        {scope.badge !== undefined ? (
-                          <span className={cx(!unstyled && 'kumi-cmd-scope-badge') || undefined}>
-                            {scope.badge}
-                          </span>
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
+                {scopeBarElement}
                 <div
                   data-slot="footer-end"
                   className={
@@ -1172,6 +1201,40 @@ function findClampedEnabledIndex(
 
 function findFirstEnabledIndex(entries: readonly RankedCommandEntry[]): number {
   return entries.findIndex((entry) => !entry.item.disabled)
+}
+
+function collectDeclaredScopes(items: readonly CommandItem[]): ReadonlySet<string> {
+  const scopes = new Set<string>()
+  const visit = (list: readonly CommandItem[]): void => {
+    for (const item of list) {
+      if (item.scope !== undefined) {
+        scopes.add(item.scope)
+      }
+      if (item.children && item.children.length > 0) {
+        visit(item.children)
+      }
+    }
+  }
+  visit(items)
+  return scopes
+}
+
+function isUnfilteredScope(
+  scopeId: string,
+  scopes: readonly CommandPaletteScope[],
+  allDeclaredScopes: ReadonlySet<string>
+): boolean {
+  if (scopeId === '' || scopeId === 'all' || scopeId === '*') return true
+  const firstScope = scopes[0]
+  if (
+    firstScope &&
+    scopeId === firstScope.id &&
+    !allDeclaredScopes.has(firstScope.id) &&
+    scopes.some((s, idx) => idx > 0 && allDeclaredScopes.has(s.id))
+  ) {
+    return true
+  }
+  return false
 }
 
 function findLastEnabledIndex(entries: readonly RankedCommandEntry[]): number {

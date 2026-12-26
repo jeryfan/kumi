@@ -1,3 +1,4 @@
+'use client'
 // Caret-triggered "/" slash block command menu and built-in Markdown block presets for @jeryfan/kumi/markdown-editor.
 import {
   Heading1,
@@ -384,10 +385,9 @@ export function SlashMenu({
   const renderCommandOption = (cmd: MarkdownSlashCommand, index: number): ReactNode => {
     const isActive = index === activeIndex
     return (
-      <button
+      <div
         key={cmd.id}
         id={`${listboxId}-opt-${index}`}
-        type="button"
         role="option"
         aria-selected={isActive}
         data-active={isActive ? '' : undefined}
@@ -415,7 +415,7 @@ export function SlashMenu({
             </span>
           ) : null}
         </span>
-      </button>
+      </div>
     )
   }
 

@@ -22,6 +22,7 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent
 } from 'react'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import {
   createViewerRegistry,
@@ -43,6 +44,7 @@ import {
   type ViewerThumbnailItem,
   type ViewerToolbarAction
 } from '../viewer/index.js'
+import { useStableViewerSource } from '../viewer/useStableViewerSource.js'
 
 export interface PdfViewerLabels {
   readonly previousPage: string
@@ -180,15 +182,16 @@ export function PdfViewer({
   labels,
   ...viewerProps
 }: PdfViewerProps): ReactNode {
+  const stableSource = useStableViewerSource(source)
   const resource = useMemo<ViewerResource>(
     () => ({
       name,
       mimeType: 'application/pdf',
       extension: 'pdf',
       size,
-      source
+      source: stableSource
     }),
-    [name, size, source]
+    [name, size, stableSource]
   )
 
   const pdfLabels = useMemo<Partial<PdfViewerLabels> | undefined>(
@@ -326,9 +329,11 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
   const rawPageItemsRef = useRef<Map<number, readonly unknown[]>>(new Map())
   const currentPageRef = useRef<number>(1)
   const controlledPageRef = useRef<number | undefined>(controlledPage)
-  controlledPageRef.current = controlledPage
   const isControlledPageRef = useRef<boolean>(isControlledPage)
-  isControlledPageRef.current = isControlledPage
+  useIsomorphicLayoutEffect(() => {
+    controlledPageRef.current = controlledPage
+    isControlledPageRef.current = isControlledPage
+  }, [controlledPage, isControlledPage])
   const zoomRef = useRef<number>(zoom)
   const onPageChangeRef = useRef(onPageChange)
   const defaultPageRef = useRef(defaultPageOption)
@@ -553,7 +558,9 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     numPages > 0
       ? clamp(Math.trunc(isControlledPage ? controlledPage : uncontrolledPage), 1, numPages)
       : 1
-  currentPageRef.current = currentPage
+  useIsomorphicLayoutEffect(() => {
+    currentPageRef.current = currentPage
+  }, [currentPage])
 
   useViewerStatus(status, loadError)
 
@@ -1490,7 +1497,9 @@ function PdfPageView({
   const pageProxyRef = useRef<PDFPageProxy | null>(null)
   const activeRenderTaskRef = useRef<RenderTask | null>(null)
   const onPageSizeMeasuredRef = useRef(onPageSizeMeasured)
-  onPageSizeMeasuredRef.current = onPageSizeMeasured
+  useIsomorphicLayoutEffect(() => {
+    onPageSizeMeasuredRef.current = onPageSizeMeasured
+  }, [onPageSizeMeasured])
   const normalizedRotation = ((rotation % 360) + 360) % 360
   const [renderAttempt, setRenderAttempt] = useState(0)
   const [measuredSize, setMeasuredSize] = useState<{

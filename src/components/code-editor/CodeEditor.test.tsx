@@ -946,4 +946,183 @@ describe('CodeEditor audit hardening (clipboard, async format, multi-line diagno
     expect(zeroWidth.invalidRegex).toBe(false)
     expect(zeroWidth.matches).toEqual([])
   })
+
+  it('allows safe bounded-quantifier regexes like IPv4 while rejecting overlapping alternation and nested unbounded ReDoS patterns', () => {
+    const ipDoc = 'gateway=192.168.1.10 backup=10.0.0.1 host=localhost'
+    const ipv4 = findCodeMatches(ipDoc, '(\\d{1,3}\\.){3}\\d{1,3}', false, true)
+    expect(ipv4.invalidRegex).toBe(false)
+    expect(ipv4.matches).toHaveLength(2)
+    expect(ipDoc.slice(ipv4.matches[0]?.start, ipv4.matches[0]?.end)).toBe('192.168.1.10')
+    expect(ipDoc.slice(ipv4.matches[1]?.start, ipv4.matches[1]?.end)).toBe('10.0.0.1')
+
+    // Other common safe patterns (IPv6, string literals, disjoint alternation) remain allowed
+    expect(
+      findCodeMatches(
+        '2001:0db8:85a3:0000:0000:8a2e:0370:7334',
+        '([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}',
+        false,
+        true
+      ).invalidRegex
+    ).toBe(false)
+    expect(
+      findCodeMatches('"hello \\"world\\""', '"([^"\\\\]|\\\\.)*"', false, true).invalidRegex
+    ).toBe(false)
+    expect(findCodeMatches('foobarfoo', '(foo|bar)+', false, true).invalidRegex).toBe(false)
+
+    // Overlapping alternation with unbounded quantifier and nested unbounded quantifiers are rejected
+    const evilInput = `${'a'.repeat(40)}!`
+    expect(findCodeMatches(evilInput, '(a|a)+$', false, true).invalidRegex).toBe(true)
+    expect(findCodeMatches(evilInput, '(a|aa)+', false, true).invalidRegex).toBe(true)
+    expect(findCodeMatches(evilInput, '([a-z]+)+', false, true).invalidRegex).toBe(true)
+    expect(findCodeMatches(evilInput, '(a|A)+$', false, true).invalidRegex).toBe(true)
+    expect(findCodeMatches(evilInput, '(\\d{1,3})+', false, true).invalidRegex).toBe(true)
+  })
+
+  it('supports WCAG 2.1.2 Escape -> Tab one-shot exit and Ctrl+M Tab-Focus toggle without breaking normal indentation', () => {
+    render(<CodeEditor defaultValue="alpha" data-testid="tab-escape-editor" />)
+    const root = screen.getByTestId('tab-escape-editor')
+    const textarea = getEditorTextarea()
+    textarea.focus()
+    textarea.setSelectionRange(0, 0)
+
+    const dispatchKey = (init: KeyboardEventInit): KeyboardEvent => {
+      const evt = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      act(() => {
+        textarea.dispatchEvent(evt)
+      })
+      return evt
+    }
+
+    // Normal Tab indents and prevents default
+    const indentTab = dispatchKey({ key: 'Tab' })
+    expect(indentTab.defaultPrevented).toBe(true)
+    expect(textarea.value).toBe('  alpha')
+
+    // Escape arms one-shot focus exit -> next Tab does NOT preventDefault or insert spaces
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    const escapedTab = dispatchKey({ key: 'Tab' })
+    expect(escapedTab.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe('  alpha')
+
+    // Subsequent Tab resumes indentation automatically after one-shot consumption
+    textarea.setSelectionRange(0, 0)
+    const resumedTab = dispatchKey({ key: 'Tab' })
+    expect(resumedTab.defaultPrevented).toBe(true)
+    expect(textarea.value).toBe('    alpha')
+
+    // Escape -> Shift -> Shift+Tab preserves one-shot arm through modifier key
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    fireEvent.keyDown(textarea, { key: 'Shift', shiftKey: true })
+    const shiftEscapedTab = dispatchKey({ key: 'Tab', shiftKey: true })
+    expect(shiftEscapedTab.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe('    alpha')
+
+    // Arrow navigation clears the one-shot Escape arm
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    fireEvent.keyDown(textarea, { key: 'ArrowRight' })
+    const afterArrowTab = dispatchKey({ key: 'Tab' })
+    expect(afterArrowTab.defaultPrevented).toBe(true)
+
+    // Blur clears the one-shot Escape arm
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    fireEvent.blur(textarea)
+    textarea.focus()
+    const afterBlurTab = dispatchKey({ key: 'Tab' })
+    expect(afterBlurTab.defaultPrevented).toBe(true)
+
+    // Ctrl+M toggles persistent Tab-Focus mode
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(false)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(false)
+
+    fireEvent.keyDown(textarea, { key: 'm', ctrlKey: true })
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(true)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(true)
+
+    const valueBeforeToggleTab = textarea.value
+    const toggleTab1 = dispatchKey({ key: 'Tab' })
+    expect(toggleTab1.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe(valueBeforeToggleTab)
+
+    const toggleTab2 = dispatchKey({ key: 'Tab', shiftKey: true })
+    expect(toggleTab2.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe(valueBeforeToggleTab)
+
+    // Second Ctrl+M turns Tab-Focus mode back off
+    fireEvent.keyDown(textarea, { key: 'm', ctrlKey: true })
+    expect(root.hasAttribute('data-tab-focus-mode')).toBe(false)
+    expect(textarea.hasAttribute('data-tab-focus-mode')).toBe(false)
+    const afterToggleOffTab = dispatchKey({ key: 'Tab' })
+    expect(afterToggleOffTab.defaultPrevented).toBe(true)
+  })
+
+  it('guards onSave on Cmd/Ctrl+S when readOnly is true', () => {
+    const onSave = vi.fn()
+    render(<CodeEditor defaultValue="const locked = true" readOnly onSave={onSave} />)
+    const textarea = getEditorTextarea()
+
+    const saveEvt = new KeyboardEvent('keydown', {
+      key: 's',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    act(() => {
+      textarea.dispatchEvent(saveEvt)
+    })
+    expect(saveEvt.defaultPrevented).toBe(true)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('attempts execCommand insertText when focused to preserve native undo and falls back cleanly on failure', () => {
+    const onValueChange = vi.fn()
+    render(<CodeEditor defaultValue="abc" onValueChange={onValueChange} />)
+    const textarea = getEditorTextarea()
+    textarea.focus()
+    textarea.setSelectionRange(0, 0)
+
+    const originalExecCommand = document.execCommand
+    const execMock = vi.fn((command: string, _showUi?: boolean, text?: string) => {
+      if (command === 'insertText' && typeof text === 'string') {
+        const start = textarea.selectionStart
+        const end = textarea.selectionEnd
+        const next = textarea.value.slice(0, start) + text + textarea.value.slice(end)
+        fireEvent.change(textarea, {
+          target: {
+            value: next,
+            selectionStart: start + text.length,
+            selectionEnd: start + text.length
+          }
+        })
+        return true
+      }
+      return false
+    })
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: execMock
+    })
+
+    try {
+      fireEvent.keyDown(textarea, { key: 'Tab' })
+      expect(execMock).toHaveBeenCalledWith('insertText', false, '  ')
+      expect(textarea.value).toBe('  abc')
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange).toHaveBeenLastCalledWith('  abc')
+
+      // Throwing execCommand falls back cleanly to controlled state update
+      execMock.mockImplementationOnce(() => {
+        throw new Error('execCommand blocked')
+      })
+      textarea.setSelectionRange(5, 5)
+      fireEvent.keyDown(textarea, { key: '(' })
+      expect(textarea.value).toBe('  abc()')
+      expect(textarea.selectionStart).toBe(6)
+      expect(onValueChange).toHaveBeenLastCalledWith('  abc()')
+    } finally {
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: originalExecCommand
+      })
+    }
+  })
 })

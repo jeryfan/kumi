@@ -172,10 +172,25 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   const rowNodeToIdRef = useRef(new WeakMap<Element, string>())
   const rowObserverRef = useRef<ResizeObserver | null>(null)
   const measuredHeightsRef = useRef(new Map<string, number>())
+  const maxRowWidthOwnerRef = useRef<{
+    readonly id: string
+    readonly entry: LogEntry<TData>
+  } | null>(null)
+  const prevEntriesSnapshotRef = useRef<{
+    readonly length: number
+    readonly last: LogEntry<TData> | null
+  }>({
+    length: entries.length,
+    last: entries.length > 0 ? (entries[entries.length - 1] ?? null) : null
+  })
+  const liveEntriesRef = useRef<readonly LogEntry<TData>[]>(entries)
+  const liveEntryLineMapRef = useRef<ReadonlyMap<string, number>>(new Map())
   const prevExpandedSetRef = useRef<ReadonlySet<string>>(expandedSet)
   const prevTailIdRef = useRef<string | null>(null)
   const prevEntriesLenRef = useRef(entries.length)
   const isInitialMountRef = useRef(true)
+  const pauseReasonRef = useRef<'none' | 'explicit' | 'scroll'>(isFollowing ? 'none' : 'explicit')
+  const hasScrolledUpSincePauseRef = useRef(false)
   const programmaticScrollRef = useRef(false)
   const programmaticRafRef = useRef<number | null>(null)
   const prevScrollTopRef = useRef(0)
@@ -263,16 +278,30 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     return computeLogVirtualWindow(offsets, filteredEntries.length, scrollTop, viewportHeight, 10)
   }, [filteredEntries.length, isVirtualized, offsets, scrollTop, viewportHeight])
 
-  // Reset match stepping when filter inputs change (supports both controlled & uncontrolled).
+  // Reset match stepping, stale unread count, and horizontal width when filter inputs change.
   const filterKey = `${searchQuery}\0${caseSensitive ? '1' : '0'}\0${activeLevels.join(',')}`
   const prevFilterKeyRef = useRef(filterKey)
   useIsomorphicLayoutEffect(() => {
     if (prevFilterKeyRef.current !== filterKey) {
       prevFilterKeyRef.current = filterKey
       setActiveMatchIndex(0)
+      setUnreadCount(0)
+      maxRowWidthOwnerRef.current = null
+      setMaxRowWidth(0)
       hasSteppedMatchRef.current = false
     }
   }, [filterKey])
+
+  // Sync controlled follow prop transitions so host-driven pause is treated as explicit.
+  useIsomorphicLayoutEffect(() => {
+    if (controlledFollow === true) {
+      pauseReasonRef.current = 'none'
+      hasScrolledUpSincePauseRef.current = false
+    } else if (controlledFollow === false && pauseReasonRef.current === 'none') {
+      pauseReasonRef.current = 'explicit'
+      hasScrolledUpSincePauseRef.current = false
+    }
+  }, [controlledFollow])
 
   // Shared ResizeObserver for dynamic row height + unwrapped width measurements without sync reflow churn.
   useEffect(() => {
@@ -280,6 +309,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     const observer = new ResizeObserver((observed) => {
       let heightChanged = false
       let widest = 0
+      let widestId: string | null = null
       for (const item of observed) {
         const id = rowNodeToIdRef.current.get(item.target)
         if (!id) continue
@@ -292,13 +322,25 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
           }
         }
         const sw = item.target.scrollWidth
-        if (sw > widest) widest = sw
+        if (sw > widest) {
+          widest = sw
+          widestId = id
+        }
       }
       if (heightChanged) {
         setMeasureVersion((v) => v + 1)
       }
-      if (widest > 0) {
-        setMaxRowWidth((prev) => (widest > prev ? widest : prev))
+      if (widest > 0 && widestId !== null) {
+        setMaxRowWidth((prev) => {
+          if (widest > prev) {
+            const lineNum = liveEntryLineMapRef.current.get(widestId)
+            const ownerEntry =
+              lineNum !== undefined ? liveEntriesRef.current[lineNum - 1] : undefined
+            maxRowWidthOwnerRef.current = ownerEntry ? { id: widestId, entry: ownerEntry } : null
+            return widest
+          }
+          return prev
+        })
       }
     })
     rowObserverRef.current = observer
@@ -314,6 +356,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
   // Reactively invalidate height cache on wrapLines / density / width changes and prune removed IDs.
   useIsomorphicLayoutEffect(() => {
     measuredHeightsRef.current.clear()
+    maxRowWidthOwnerRef.current = null
     setMaxRowWidth(0)
     setMeasureVersion((v) => v + 1)
   }, [density, wrapLines, wrapLines ? viewportWidth : 0])
@@ -340,21 +383,72 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     }
   }, [expandedSet])
 
-  useEffect(() => {
+  // Sync live entry refs and reset maxRowWidth when entries shrink, replace dataset identity, or evict the widest row.
+  useIsomorphicLayoutEffect(() => {
+    liveEntriesRef.current = entries
+    liveEntryLineMapRef.current = entryLineMap
+
+    const prevSnap = prevEntriesSnapshotRef.current
+    const nextLast = entries.length > 0 ? (entries[entries.length - 1] ?? null) : null
+    prevEntriesSnapshotRef.current = { length: entries.length, last: nextLast }
+
     if (entries.length === 0) {
       measuredHeightsRef.current.clear()
+      maxRowWidthOwnerRef.current = null
       setMaxRowWidth(0)
       return
     }
+
+    const shrank = entries.length < prevSnap.length
+    const prevLast = prevSnap.last
+    const prevLastIdx = prevLast ? entryLineMap.get(prevLast.id) : undefined
+    const prevLastStillPresent =
+      prevLast === null || (prevLastIdx !== undefined && entries[prevLastIdx - 1] === prevLast)
+    const datasetReplaced = prevSnap.length > 0 && !prevLastStillPresent
+
+    const owner = maxRowWidthOwnerRef.current
+    const ownerIdx = owner ? entryLineMap.get(owner.id) : undefined
+    const ownerEvicted =
+      owner !== null && (ownerIdx === undefined || entries[ownerIdx - 1] !== owner.entry)
+
+    if (datasetReplaced) {
+      measuredHeightsRef.current.clear()
+      maxRowWidthOwnerRef.current = null
+      setMaxRowWidth(0)
+      setMeasureVersion((v) => v + 1)
+    } else if (shrank || ownerEvicted) {
+      maxRowWidthOwnerRef.current = null
+      setMaxRowWidth(0)
+    }
+
     if (measuredHeightsRef.current.size > Math.max(entries.length * 2, 1000)) {
-      const liveIds = new Set(entries.map((entry) => entry.id))
       for (const id of measuredHeightsRef.current.keys()) {
-        if (!liveIds.has(id)) {
+        if (!entryLineMap.has(id)) {
           measuredHeightsRef.current.delete(id)
         }
       }
     }
-  }, [entries])
+  }, [entries, entryLineMap])
+
+  // After maxRowWidth resets to 0 (unconstrained natural row widths), synchronously re-measure mounted rows.
+  useIsomorphicLayoutEffect(() => {
+    if (maxRowWidth !== 0 || wrapLines || !isVirtualized || filteredEntries.length === 0) return
+    let widest = 0
+    let widestId: string | null = null
+    for (const [id, node] of rowElMapRef.current) {
+      const sw = node.scrollWidth
+      if (sw > widest) {
+        widest = sw
+        widestId = id
+      }
+    }
+    if (widest > 0 && widestId !== null) {
+      const lineNum = entryLineMap.get(widestId)
+      const ownerEntry = lineNum !== undefined ? entries[lineNum - 1] : undefined
+      maxRowWidthOwnerRef.current = ownerEntry ? { id: widestId, entry: ownerEntry } : null
+      setMaxRowWidth(widest)
+    }
+  }, [entries, entryLineMap, filteredEntries.length, isVirtualized, maxRowWidth, wrapLines])
 
   // Observe viewport height and width synchronously on mount to avoid initial 320px flash.
   useIsomorphicLayoutEffect(() => {
@@ -544,8 +638,12 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
         applyProgrammaticScrollTop(maxScroll)
       }
       setUnreadCount(0)
-      if (enableFollow && !isFollowing) {
-        setFollow(true)
+      if (enableFollow) {
+        pauseReasonRef.current = 'none'
+        hasScrolledUpSincePauseRef.current = false
+        if (!isFollowing) {
+          setFollow(true)
+        }
       }
     },
     [applyProgrammaticScrollTop, isFollowing, isVirtualized, setFollow, virtualWindow.totalHeight]
@@ -562,7 +660,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     }
   }, [applyProgrammaticScrollTop, filteredEntries.length, isVirtualized, virtualWindow.totalHeight])
 
-  // Auto-follow on mount, ring-buffer tail updates, and virtual height growth while following.
+  // Auto-follow on mount, ring-buffer tail updates (counting only entries matching active filter), and height growth.
   const tailEntryId = entries.length > 0 ? (entries[entries.length - 1]?.id ?? null) : null
   useIsomorphicLayoutEffect(() => {
     const prevTailId = prevTailIdRef.current
@@ -595,14 +693,15 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
           }
         }
         if (foundIndex >= 0) {
-          addedCount = entries.length - 1 - foundIndex
+          const appended = entries.slice(foundIndex + 1)
+          addedCount = filterLogEntries(appended, activeLevels, searchQuery, caseSensitive).length
         } else if (entries.length >= prevLen) {
-          addedCount = Math.max(1, entries.length - prevLen)
+          addedCount = filteredEntries.length
         } else {
           setUnreadCount(0)
         }
       } else {
-        addedCount = entries.length
+        addedCount = filteredEntries.length
       }
 
       if (isFollowing) {
@@ -611,7 +710,16 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
         setUnreadCount((count) => count + addedCount)
       }
     }
-  }, [entries, isFollowing, jumpToBottom, tailEntryId])
+  }, [
+    activeLevels,
+    caseSensitive,
+    entries,
+    filteredEntries.length,
+    isFollowing,
+    jumpToBottom,
+    searchQuery,
+    tailEntryId
+  ])
 
   // Re-pin to bottom if virtualized tail rows grow on ResizeObserver measurement while following.
   useIsomorphicLayoutEffect(() => {
@@ -641,7 +749,8 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
     const vp = viewportRef.current
     if (!vp) return
     const top = vp.scrollTop
-    const verticalChanged = Math.abs(top - prevScrollTopRef.current) >= 1
+    const deltaY = top - prevScrollTopRef.current
+    const verticalChanged = Math.abs(deltaY) >= 1
     prevScrollTopRef.current = top
     setScrollTop(top)
 
@@ -654,12 +763,24 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
       : vp.scrollHeight
     const distanceFromBottom = contentH - vp.clientHeight - top
     const atBottom = distanceFromBottom <= FOLLOW_BOTTOM_THRESHOLD_PX
-    if (atBottom && unreadCount > 0) {
+
+    if (!atBottom) {
+      if (isFollowing) {
+        pauseReasonRef.current = 'scroll'
+        hasScrolledUpSincePauseRef.current = true
+        setFollow(false)
+      } else if (deltaY < 0) {
+        hasScrolledUpSincePauseRef.current = true
+      }
+      return
+    }
+
+    if (unreadCount > 0 && (deltaY > 0 || hasScrolledUpSincePauseRef.current)) {
       setUnreadCount(0)
     }
-    if (!atBottom && isFollowing) {
-      setFollow(false)
-    } else if (atBottom && !isFollowing && entries.length > 0) {
+    if (!isFollowing && entries.length > 0 && deltaY > 0 && hasScrolledUpSincePauseRef.current) {
+      pauseReasonRef.current = 'none'
+      hasScrolledUpSincePauseRef.current = false
       setFollow(true)
     }
   }, [
@@ -1011,6 +1132,8 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                 title={labels.toggleFollow}
                 onClick={() => {
                   if (isFollowing) {
+                    pauseReasonRef.current = 'explicit'
+                    hasScrolledUpSincePauseRef.current = false
                     setFollow(false)
                   } else {
                     jumpToBottom(true)
