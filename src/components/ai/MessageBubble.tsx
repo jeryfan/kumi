@@ -58,13 +58,15 @@ export function MessageBubble({
   hideActions = false,
   hideHeader,
   labels: customLabels,
+  density: propDensity,
   unstyled = false,
   classNames,
   className,
   ref,
   ...rest
 }: MessageBubbleProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: contextDensity } = useKumi()
+  const effectiveDensity = propDensity ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const labels = useMemo(
     () =>
@@ -328,7 +330,7 @@ export function MessageBubble({
       dir={resolvedDir}
       aria-label={rest['aria-label'] ?? author}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-role={role}
       data-status={status}
       data-assistant-style={role === 'assistant' ? assistantStyle : undefined}

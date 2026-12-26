@@ -1,6 +1,7 @@
 // Integration and accessibility tests for TabGroup (Phases 1–2): modes, standalone scope, unstyled slots, RTL, rename, keepAlive, loadingOverlay, 3-way menus across 4 portal scopes, overflow search, close lock, shortcuts, and onEmpty.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, useRef, useState, type ReactNode } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { useTabGroupInternal } from './context.js'
@@ -289,7 +290,8 @@ describe('TabGroup WAI-ARIA, RTL keyboard, inline rename, middle-click & preview
 
     expect(tabA.tabIndex).toBe(0)
     expect(tabC.tabIndex).toBe(-1)
-    expect(tabA.closest('[data-slot="bar"]')?.getAttribute('data-density')).toBe('compact')
+    expect(tabA.closest('[data-slot="bar"]')?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(tabA.closest('[data-slot="bar"]')?.hasAttribute('data-density')).toBe(false)
 
     // In RTL, ArrowLeft moves forward (skipping disabled Beta -> Gamma).
     tabA.focus()
@@ -1736,7 +1738,7 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
     const bar = container.querySelector('[data-slot="bar"]')
     expect(root?.getAttribute('data-kumi-density')).toBe('compact')
     expect(bar?.getAttribute('data-kumi-density')).toBe('compact')
-    expect(bar?.getAttribute('data-density')).toBe('compact')
+    expect(bar?.hasAttribute('data-density')).toBe(false)
 
     // Unstyled pinnedCompact tab title keeps visually-hidden inline styles
     const pinnedTitle = container.querySelector(
@@ -1900,5 +1902,39 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
     expect(latestActiveId).toBe('t2')
     expect(screen.getByTestId('probe-active').textContent).toBe('t2')
     expect(onActiveIdChange).toHaveBeenLastCalledWith('t2')
+  })
+
+  it('gives instance renderContent precedence over registry default renderer', () => {
+    const registry = createTabRegistry<FileMap>().register('doc', {
+      title: (p) => p.name,
+      render: ({ tab }) => <div>Registry:{tab.params.name}</div>
+    })
+    const controller = createTabController({ registry })
+    controller.open({ type: 'doc', params: { name: 'SPEC.md' } })
+
+    const { rerender } = render(
+      <TabGroup
+        controller={controller}
+        renderContent={(tab) => <div>InstanceOverride:{tab.title}</div>}
+      />
+    )
+    expect(screen.getByText('InstanceOverride:SPEC.md')).toBeTruthy()
+    expect(screen.queryByText('Registry:SPEC.md')).toBeNull()
+
+    rerender(<TabGroup controller={controller} />)
+    expect(screen.getByText('Registry:SPEC.md')).toBeTruthy()
+  })
+
+  it('renders cleanly during SSR renderToString without throwing', () => {
+    const html = renderToString(
+      <TabGroup
+        items={createSampleItems()}
+        defaultActiveId="a"
+        renderContent={(tab) => <div>{`SSR:${tab.title}`}</div>}
+      />
+    )
+    expect(html).toContain('SSR:Alpha')
+    expect(html).toContain('data-kumi-scope')
+    expect(html).toContain('role="tablist"')
   })
 })

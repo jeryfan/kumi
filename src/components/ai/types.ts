@@ -1,5 +1,6 @@
 // Public types, message part union, slots, and i18n labels for @jeryfan/kumi/ai (L2 ai domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type AgentRole = 'user' | 'assistant' | 'system'
 export type AgentMessageStatus = 'complete' | 'streaming' | 'error' | 'aborted'
@@ -555,6 +556,7 @@ export interface PromptComposerProps extends Omit<
       | 'attachmentsLabel'
     >
   >
+  readonly density?: KumiDensity
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<PromptComposerSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
@@ -603,6 +605,7 @@ export interface MessageBubbleProps extends Omit<
   readonly hideActions?: boolean
   readonly hideHeader?: boolean
   readonly labels?: Partial<AiLabels>
+  readonly density?: KumiDensity
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<MessageBubbleSlot, string>>
   readonly ref?: Ref<HTMLElement>
@@ -628,6 +631,7 @@ export interface AgentProcessTimelineProps extends Omit<
     step: AgentProcessStep
   ) => ReactNode
   readonly labels?: Partial<AiLabels>
+  readonly density?: KumiDensity
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<AgentProcessTimelineSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
@@ -669,6 +673,7 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly composer?: ReactNode
   readonly emptyState?: ReactNode
   readonly labels?: Partial<AgentThreadLabels>
+  readonly density?: KumiDensity
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<AgentThreadSlot, string>>
   readonly ref?: Ref<HTMLDivElement>

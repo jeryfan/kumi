@@ -742,7 +742,7 @@ export function deserializeTreeLayout(
 
   return {
     root,
-    activePanelId: activePanelIdRaw ?? collectLeaves(root)[0]?.id ?? null,
+    activePanelId: activePanelIdRaw,
     maximizedPanelId: maximizedPanelIdRaw,
     layoutMode
   }

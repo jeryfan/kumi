@@ -72,7 +72,7 @@
     --_kumi-sheet-footer-bg: var(--kumi-bg);
   }
 
-  /* Excel-style syntax-highlighted formula bar (inspired by codex WorkbookFormulaBar) */
+  /* Excel-style syntax-highlighted formula bar */
   .kumi-spreadsheet-formula-bar {
     display: flex;
     align-items: center;
@@ -574,6 +574,85 @@
   [data-kumi-density='compact'] .kumi-spreadsheet-stats,
   .kumi-spreadsheet-viewer[data-kumi-density='compact'] .kumi-spreadsheet-stats {
     font-size: 10.5px;
+  }
+
+  /* Nested comfortable density resets when KumiProvider density="comfortable" is nested inside compact */
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-formula-bar,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-formula-bar {
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-formula-ref,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-formula-ref {
+    min-width: 54px;
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-formula-fx,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-formula-fx {
+    font-size: 13px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-formula-value,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-formula-value {
+    font-size: 12px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-col-header,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-col-header {
+    padding: 0 6px;
+    font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-row-header,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-row-header {
+    padding: 0 8px;
+    font-size: calc(11px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-cell,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-cell {
+    padding: 0 9px;
+    font-size: calc(13px * var(--kumi-spreadsheet-zoom, 1));
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-footer,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-footer {
+    gap: 12px;
+    padding: 5px 10px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-tab,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-tab {
+    height: 24px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-summary-metric,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-summary-metric,
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-spreadsheet-stats,
+  .kumi-spreadsheet-viewer[data-kumi-density='comfortable'] .kumi-spreadsheet-stats {
+    font-size: 11px;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-spreadsheet-viewport:focus-visible,
+    .kumi-spreadsheet-corner-btn:focus-visible,
+    .kumi-spreadsheet-tab:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-spreadsheet-cell[data-active]:not([data-range-anchor]),
+    .kumi-spreadsheet-cell[data-find-active] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

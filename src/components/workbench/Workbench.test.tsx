@@ -1,9 +1,11 @@
 // Unit tests for @jeryfan/kumi/workbench (TabbedWorkbench, SidebarWorkbench, Rail, Sidebar, TopBar, Canvas, Panel, StatusBar, useWorkbench).
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
+  DEFAULT_WORKBENCH_LABELS,
   SidebarWorkbench,
   TabbedWorkbench,
   useWorkbench,
@@ -1580,5 +1582,151 @@ describe('@jeryfan/kumi/workbench', () => {
     } finally {
       computedSpy.mockRestore()
     }
+  })
+
+  it('supports DEFAULT_WORKBENCH_LABELS and labels prop on TabbedWorkbench and SidebarWorkbench while preserving explicit prop overrides', () => {
+    expect(DEFAULT_WORKBENCH_LABELS.rightPanel).toBe('Right panel')
+    expect(DEFAULT_WORKBENCH_LABELS.bottomPanel).toBe('Bottom panel')
+
+    const { rerender } = render(
+      <TabbedWorkbench
+        rightPanel={<div>Inspector</div>}
+        bottomPanel={<div>Console</div>}
+        labels={{
+          rightPanel: 'Inspecteur',
+          rightPanelResizeHandle: 'Redimensionner le panneau droit',
+          bottomPanel: 'Sortie',
+          bottomPanelResizeHandle: 'Redimensionner le panneau inférieur'
+        }}
+      >
+        <WorkbenchCanvas>Main</WorkbenchCanvas>
+      </TabbedWorkbench>
+    )
+
+    expect(screen.getByRole('complementary', { name: 'Inspecteur' })).toBeTruthy()
+    expect(screen.getByRole('separator', { name: 'Redimensionner le panneau droit' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Sortie' })).toBeTruthy()
+    expect(
+      screen.getByRole('separator', { name: 'Redimensionner le panneau inférieur' })
+    ).toBeTruthy()
+
+    rerender(
+      <SidebarWorkbench
+        rightPanel={<div>Inspector</div>}
+        rightPanelLabel="Explicit Right"
+        bottomPanel={<div>Console</div>}
+        labels={{
+          rightPanel: 'Fallback Right',
+          bottomPanel: 'Translated Bottom'
+        }}
+      >
+        <WorkbenchCanvas>Main</WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+
+    expect(screen.getByRole('complementary', { name: 'Explicit Right' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Translated Bottom' })).toBeTruthy()
+  })
+
+  it('forwards ref, rest attributes, and data-kumi-scope on WorkbenchStatusBarItem and WorkbenchStatusBarButton', () => {
+    const itemRef = createRef<HTMLSpanElement>()
+    const buttonRef = createRef<HTMLButtonElement>()
+
+    const { rerender } = render(
+      <WorkbenchStatusBar
+        leading={
+          <>
+            <WorkbenchStatusBarItem ref={itemRef} data-testid="sb-item" data-branch="main">
+              main
+            </WorkbenchStatusBarItem>
+            <WorkbenchStatusBarButton ref={buttonRef} data-testid="sb-btn" data-action="sync">
+              Sync
+            </WorkbenchStatusBarButton>
+          </>
+        }
+      />
+    )
+
+    expect(itemRef.current).toBe(screen.getByTestId('sb-item'))
+    expect(itemRef.current?.getAttribute('data-branch')).toBe('main')
+    expect(itemRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    expect(buttonRef.current).toBe(screen.getByTestId('sb-btn'))
+    expect(buttonRef.current?.getAttribute('data-action')).toBe('sync')
+    expect(buttonRef.current?.hasAttribute('data-kumi-scope')).toBe(true)
+
+    rerender(
+      <WorkbenchStatusBar
+        unstyled
+        leading={
+          <>
+            <WorkbenchStatusBarItem ref={itemRef} data-testid="sb-item">
+              main
+            </WorkbenchStatusBarItem>
+            <WorkbenchStatusBarButton ref={buttonRef} data-testid="sb-btn">
+              Sync
+            </WorkbenchStatusBarButton>
+          </>
+        }
+      />
+    )
+
+    expect(itemRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(buttonRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+  })
+
+  it('supports symmetric defaultOpen and onOpenChange alongside controlled open on WorkbenchSidebar', () => {
+    const onOpenChange = vi.fn()
+    const { rerender } = render(
+      <WorkbenchSidebar data-testid="uncontrolled-sb" defaultOpen={false}>
+        <span>Hidden initially</span>
+      </WorkbenchSidebar>
+    )
+
+    const initialClosed = screen.getByTestId('uncontrolled-sb')
+    expect(initialClosed.getAttribute('data-state')).toBe('closed')
+    expect(initialClosed.hasAttribute('hidden')).toBe(true)
+
+    rerender(
+      <WorkbenchSidebar key="open-sb" data-testid="open-sb" defaultOpen onOpenChange={onOpenChange}>
+        <span>Visible initially</span>
+      </WorkbenchSidebar>
+    )
+
+    const openSidebar = screen.getByTestId('open-sb')
+    expect(openSidebar.getAttribute('data-state')).toBe('open')
+    const separator = screen.getByRole('separator', { name: 'Resize sidebar' })
+    fireEvent.keyDown(separator, { key: 'Enter' })
+
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(openSidebar.getAttribute('data-state')).toBe('closed')
+    expect(openSidebar.hasAttribute('hidden')).toBe(true)
+  })
+
+  it('renders TabbedWorkbench and SidebarWorkbench cleanly during SSR renderToString', () => {
+    const tabbedHtml = renderToString(
+      <TabbedWorkbench
+        topBar={<WorkbenchTopBar leading={<span>Brand</span>} />}
+        rail={<WorkbenchRail items={SAMPLE_ITEMS} defaultActiveId="home" />}
+        sidebar={<WorkbenchSidebar title="Explorer">Files</WorkbenchSidebar>}
+        rightPanel={<WorkbenchPanel title="Inspector">Details</WorkbenchPanel>}
+        bottomPanel={<WorkbenchPanel title="Terminal">Logs</WorkbenchPanel>}
+        statusBar={
+          <WorkbenchStatusBar leading={<WorkbenchStatusBarItem>UTF-8</WorkbenchStatusBarItem>} />
+        }
+      >
+        <WorkbenchCanvas>SSR Tabbed Body</WorkbenchCanvas>
+      </TabbedWorkbench>
+    )
+    expect(tabbedHtml).toContain('SSR Tabbed Body')
+    expect(tabbedHtml).toContain('data-kumi-scope')
+
+    const sidebarHtml = renderToString(
+      <SidebarWorkbench sidebar={<WorkbenchSidebar title="Nav">Links</WorkbenchSidebar>}>
+        <WorkbenchCanvas>SSR Sidebar Body</WorkbenchCanvas>
+      </SidebarWorkbench>
+    )
+    expect(sidebarHtml).toContain('SSR Sidebar Body')
+    expect(sidebarHtml).toContain('data-workbench="sidebar"')
   })
 })

@@ -1,5 +1,6 @@
 // Public TypeScript contracts, slots, and labels for @jeryfan/kumi/chat-thread (L2 shell domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type ChatThreadVariant = 'channel' | 'comments'
 
@@ -42,7 +43,6 @@ export interface ChatMessageItem {
   readonly pinned?: boolean
   readonly replyCount?: number
   readonly replyAuthors?: readonly ChatMessageAuthor[]
-  readonly lastReplyAt?: string | Date
   readonly reactions?: readonly ChatMessageReaction[]
   readonly attachments?: readonly ChatMessageAttachment[]
   readonly isHighlighted?: boolean
@@ -198,6 +198,7 @@ export interface ChatComposerProps extends Omit<
   'children' | 'onSubmit' | 'defaultValue'
 > {
   readonly variant?: ChatThreadVariant
+  readonly density?: KumiDensity
   readonly value?: string
   readonly defaultValue?: string
   readonly onValueChange?: (value: string) => void
@@ -225,6 +226,7 @@ export interface ChatComposerProps extends Omit<
 export interface ChatThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   readonly messages: readonly ChatMessageItem[]
   readonly variant?: ChatThreadVariant
+  readonly density?: KumiDensity
   readonly currentUserId?: string
   readonly unreadBeforeId?: string | null
   readonly groupConsecutive?: boolean

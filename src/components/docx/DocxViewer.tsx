@@ -23,6 +23,7 @@ import {
   useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
+  type FileViewerLabels,
   type StandaloneViewerProps,
   type ViewerPlugin,
   type ViewerRenderContext,
@@ -30,6 +31,18 @@ import {
 } from '../viewer/index.js'
 import { useStableViewerSource } from '../viewer/useStableViewerSource.js'
 import { preflightAndSanitizeDocxZip } from './zipPreflight.js'
+
+export interface DocxViewerLabels {
+  readonly documentRegion: string
+  readonly fullscreenTitle: (name: string) => string
+  readonly exitFullscreen: string
+}
+
+export const DEFAULT_DOCX_LABELS: DocxViewerLabels = {
+  documentRegion: 'Word document',
+  fullscreenTitle: (name) => name,
+  exitFullscreen: 'Exit fullscreen'
+}
 
 export interface DocxViewerOptions {
   /** Maximum total real decompressed bytes allowed across the DOCX ZIP archive (defaults to 50 MiB). */
@@ -42,9 +55,14 @@ export interface DocxViewerOptions {
   readonly inWrapper?: boolean
   /** Whether docx-preview splits sections into distinct pages (defaults to true). */
   readonly breakPages?: boolean
+  /** Optional label overrides for DOCX-specific region and fullscreen text. */
+  readonly labels?: Partial<DocxViewerLabels>
 }
 
-export interface DocxViewerProps extends StandaloneViewerProps, DocxViewerOptions {}
+export interface DocxViewerProps
+  extends Omit<StandaloneViewerProps, 'labels'>, Omit<DocxViewerOptions, 'labels'> {
+  readonly labels?: Partial<FileViewerLabels & DocxViewerLabels>
+}
 
 export interface DocxDocumentProps {
   readonly context: ViewerRenderContext
@@ -171,6 +189,7 @@ export function DocxViewer({
   maxEntryCount,
   inWrapper = true,
   breakPages = true,
+  labels,
   ...viewerProps
 }: DocxViewerProps): ReactNode {
   const stableSource = useStableViewerSource(source)
@@ -185,15 +204,30 @@ export function DocxViewer({
     [name, size, stableSource]
   )
 
+  const docxLabels = useMemo<Partial<DocxViewerLabels> | undefined>(
+    () =>
+      labels?.documentRegion !== undefined ||
+      labels?.fullscreenTitle !== undefined ||
+      labels?.exitFullscreen !== undefined
+        ? {
+            documentRegion: labels.documentRegion,
+            fullscreenTitle: labels.fullscreenTitle,
+            exitFullscreen: labels.exitFullscreen
+          }
+        : undefined,
+    [labels?.documentRegion, labels?.exitFullscreen, labels?.fullscreenTitle]
+  )
+
   const options = useMemo<DocxViewerOptions>(
     () => ({
       maxUncompressedBytes,
       maxCompressionRatio,
       maxEntryCount,
       inWrapper,
-      breakPages
+      breakPages,
+      labels: docxLabels
     }),
-    [breakPages, inWrapper, maxCompressionRatio, maxEntryCount, maxUncompressedBytes]
+    [breakPages, docxLabels, inWrapper, maxCompressionRatio, maxEntryCount, maxUncompressedBytes]
   )
 
   const registry = useMemo(() => {
@@ -212,7 +246,7 @@ export function DocxViewer({
     return createViewerRegistry().use(plugin)
   }, [options])
 
-  return <FileViewer {...viewerProps} resource={resource} registry={registry} />
+  return <FileViewer {...viewerProps} labels={labels} resource={resource} registry={registry} />
 }
 
 /**
@@ -230,6 +264,19 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     unstyled
   } = context
   const stageControls = useViewerStageControls()
+  const docxLabels = useMemo<DocxViewerLabels>(
+    () => ({
+      documentRegion: options?.labels?.documentRegion ?? DEFAULT_DOCX_LABELS.documentRegion,
+      fullscreenTitle: options?.labels?.fullscreenTitle ?? DEFAULT_DOCX_LABELS.fullscreenTitle,
+      exitFullscreen: options?.labels?.exitFullscreen ?? labels.exitFullscreen
+    }),
+    [
+      labels.exitFullscreen,
+      options?.labels?.documentRegion,
+      options?.labels?.exitFullscreen,
+      options?.labels?.fullscreenTitle
+    ]
+  )
 
   const shadowHostRef = useRef<HTMLDivElement | null>(null)
   const scrollViewportRef = useRef<HTMLDivElement | null>(null)
@@ -516,11 +563,15 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
   )
 
   const hasMeasuredSize = naturalSize.width > 0 && naturalSize.height > 0
+  const fullscreenHeading = docxLabels.fullscreenTitle(resource.name)
 
   return (
     <div data-slot="docx-viewer" className={cx(!unstyled && 'kumi-docx-viewer') || undefined}>
       <div
         ref={scrollViewportRef}
+        role="region"
+        aria-label={docxLabels.documentRegion}
+        tabIndex={0}
         data-slot="docx-scroll-viewport"
         className={cx(!unstyled && 'kumi-docx-scroll-viewport') || undefined}
       >
@@ -554,7 +605,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
       <ModalOverlayAdapter
         open={stageControls.fullscreenOpen}
         onOpenChange={stageControls.setFullscreenOpen}
-        title={resource.name}
+        title={fullscreenHeading}
         unstyled={unstyled}
         popupClassName={cx(!unstyled && 'kumi-docx-modal-popup') || undefined}
         viewportClassName={cx(!unstyled && 'kumi-lightbox-viewport') || undefined}
@@ -564,10 +615,10 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
           className={cx(!unstyled && 'kumi-lightbox-header') || undefined}
         >
           <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>
-            {resource.name}
+            {fullscreenHeading}
           </span>
           <IconButtonAdapter
-            label={labels.exitFullscreen}
+            label={docxLabels.exitFullscreen}
             icon={<X size={15} />}
             unstyled={unstyled}
             onClick={() => {

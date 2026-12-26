@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { createRef, useEffect } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { Content, DEFAULT_CONTENT_LABELS, useContent } from './index.js'
@@ -414,7 +415,9 @@ describe('@jeryfan/kumi/content', () => {
       expect(bottomHandle.getAttribute('aria-valuenow')).toBe('160')
 
       const body = root.querySelector('[data-slot="body"]') as HTMLElement // Why: mock scrollHeight/clientHeight on scroll container.
-      const scrollContent = root.querySelector('[data-slot="scroll-content"]') as HTMLElement // Why: verify inner wrapper is observed by ResizeObserver.
+      const scrollContent = root.querySelector(
+        '[data-slot="inner"][data-scroll-shadow]'
+      ) as HTMLElement // Why: verify inner wrapper is observed by ResizeObserver.
       expect(scrollContent).not.toBeNull()
       expect(observed).toContain(body)
       expect(observed).toContain(scrollContent)
@@ -753,5 +756,18 @@ describe('@jeryfan/kumi/content', () => {
 
     expect(computedSpy).toHaveBeenCalledTimes(2)
     expect(root.style.width).toBe('380px')
+  })
+
+  it('renders cleanly during SSR renderToString with deterministic data-slot="inner" and data-scroll-shadow', () => {
+    const html = renderToString(
+      <Content header={<span>Header</span>} footer={<span>Footer</span>} scrollable scrollShadow>
+        <div>SSR Content Body</div>
+      </Content>
+    )
+    expect(html).toContain('SSR Content Body')
+    expect(html).toContain('data-kumi-scope')
+    expect(html).toContain('data-slot="inner"')
+    expect(html).toContain('data-scroll-shadow=""')
+    expect(html).not.toContain('data-slot="scroll-content"')
   })
 })

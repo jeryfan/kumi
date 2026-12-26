@@ -1,5 +1,6 @@
 // Public TypeScript contracts, slots, and labels for @jeryfan/kumi/command-palette (L2 shell domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type CommandPaletteMode = 'modal' | 'inline'
 export type CommandPalettePlacement = 'top' | 'center' | 'bottom'
@@ -103,6 +104,7 @@ export interface CommandPaletteProps extends Omit<
   readonly mode?: CommandPaletteMode
   readonly placement?: CommandPalettePlacement
   readonly inputPosition?: CommandPaletteInputPosition
+  readonly density?: KumiDensity
   readonly open?: boolean
   readonly defaultOpen?: boolean
   readonly onOpenChange?: (open: boolean) => void

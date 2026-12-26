@@ -67,6 +67,7 @@ const INLINE_TOKEN_RE =
 export function ChatThread({
   messages,
   variant = 'channel',
+  density: propDensity,
   currentUserId,
   unreadBeforeId,
   groupConsecutive,
@@ -96,7 +97,8 @@ export function ChatThread({
   ref,
   ...rest
 }: ChatThreadProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const explicitDir = rest.dir === 'ltr' || rest.dir === 'rtl' ? rest.dir : undefined
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const isRtl = resolvedDir === 'rtl'
@@ -442,7 +444,7 @@ export function ChatThread({
       ref={ref}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-variant={variant}
       data-slot="chat-thread"
       className={cx(!unstyled && 'kumi-chat-thread', classNames?.root, className) || undefined}
@@ -986,6 +988,7 @@ export function ChatThread({
           <ChatComposer
             dir={rest.dir}
             variant={variant}
+            density={propDensity}
             onSubmit={onSendMessage}
             labels={customLabels}
             unstyled={unstyled}

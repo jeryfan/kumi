@@ -73,6 +73,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
     defaultExpandedPaths,
     onExpandedPathsChange,
     activeMatchIndex: controlledMatchIndex,
+    defaultActiveMatchIndex = 0,
     onActiveMatchIndexChange,
     onMatchCountChange,
     maxNodes = 8000,
@@ -139,7 +140,9 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
   )
 
   const [selectedPath, setSelectedPath] = useState<string>('$')
-  const [uncontrolledMatchIndex, setUncontrolledMatchIndex] = useState(0)
+  const [uncontrolledMatchIndex, setUncontrolledMatchIndex] = useState(() =>
+    Number.isFinite(defaultActiveMatchIndex) ? Math.max(0, Math.floor(defaultActiveMatchIndex)) : 0
+  )
   const activeMatchIndex = controlledMatchIndex ?? uncontrolledMatchIndex
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
@@ -605,6 +608,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
       role={rest.role ?? 'region'}
       aria-label={rootAriaLabel}
       onKeyDown={handleRootKeyDown}
+      data-slot="root"
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density}
       className={cx(!unstyled && 'kumi-json', classNames?.root, className) || undefined}
@@ -617,6 +621,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
         <div
           role="toolbar"
           aria-label={labels.toolbarLabel}
+          data-slot="toolbar"
           className={cx(!unstyled && 'kumi-json-toolbar', classNames?.toolbar) || undefined}
         >
           <div className={cx(!unstyled && 'kumi-json-toolbar-start') || undefined}>
@@ -677,6 +682,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
                     }}
                     placeholder={labels.searchPlaceholder}
                     aria-label={labels.searchPlaceholder}
+                    data-slot="search-input"
                     className={
                       cx(!unstyled && 'kumi-json-search-input', classNames?.searchInput) ||
                       undefined
@@ -795,6 +801,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
       {!parsed.ok ? (
         <div
           role="alert"
+          data-slot="error"
           className={cx(!unstyled && 'kumi-json-error', classNames?.error) || undefined}
         >
           <div className={cx(!unstyled && 'kumi-json-error-head') || undefined}>
@@ -807,7 +814,10 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
           ) : null}
         </div>
       ) : viewMode === 'raw' ? (
-        <div className={cx(!unstyled && 'kumi-json-raw', classNames?.raw) || undefined}>
+        <div
+          data-slot="raw"
+          className={cx(!unstyled && 'kumi-json-raw', classNames?.raw) || undefined}
+        >
           <div className={cx(!unstyled && 'kumi-json-raw-lines') || undefined}>
             {rawLines.map((line, idx) => {
               const isLineActive = activeRawMatchLine === idx
@@ -849,6 +859,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
                   ? rest['aria-label']
                   : (rest['aria-label'] ?? labels.viewerLabel)
               }
+              data-slot="tree"
               className={cx(!unstyled && 'kumi-json-tree', classNames?.tree) || undefined}
             >
               {flattened.nodes.map((node, index) => {
@@ -870,6 +881,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
                   <div
                     key={node.path}
                     role="group"
+                    data-slot="row"
                     data-selected={isSelected ? 'true' : undefined}
                     data-matched={isMatched ? 'true' : undefined}
                     data-active-match={isActiveMatch ? 'true' : undefined}

@@ -238,8 +238,13 @@ export function analyzeModuleBoundaries(source, relPath, options = {}) {
   return hits
 }
 
+const CSS_URL_RE = /\burl\([^)]*\)/gi
+const CSS_HEX_COLOR_RE = /(?:^|[:,\s(])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/
+const CSS_RGBA_RE = /\brgba\s*\(/i
+
 export function analyzeCssHygiene(css, relPath) {
   const hits = []
+  const normalizedPath = relPath.replaceAll('\\', '/')
   const stripped = css.replace(CSS_COMMENT_RE, '')
 
   if (CSS_IMPORTANT_RE.test(stripped)) {
@@ -248,6 +253,26 @@ export function analyzeCssHygiene(css, relPath) {
       location: relPath,
       detail: 'CSS must not use !important'
     })
+  }
+
+  if (normalizedPath.startsWith('src/components/')) {
+    const withoutUrls = stripped.replace(CSS_URL_RE, 'url()')
+    const hexMatch = CSS_HEX_COLOR_RE.exec(withoutUrls)
+    if (hexMatch) {
+      hits.push({
+        rule: 'B4-no-hardcoded-color',
+        location: relPath,
+        detail: `component CSS must derive colors from --kumi-* tokens instead of hardcoded hex "${hexMatch[0].trim()}"`
+      })
+    }
+    if (CSS_RGBA_RE.test(withoutUrls)) {
+      hits.push({
+        rule: 'B4-no-hardcoded-color',
+        location: relPath,
+        detail:
+          'component CSS must derive alpha colors via color-mix(in srgb, var(--kumi-*) ...) instead of raw rgba(...)'
+      })
+    }
   }
 
   const hasLayerOrTheme = /@layer\b|@theme\b/.test(stripped)

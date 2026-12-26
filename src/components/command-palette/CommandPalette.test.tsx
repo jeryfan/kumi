@@ -1,6 +1,7 @@
 // Unit and interaction tests for @jeryfan/kumi/command-palette covering DP fuzzy ranking, multi-word queries, Unicode offsets, multi-page Escape/Backspace stack, IME guards, sync throws, and Combobox ARIA.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { CommandPalette } from './CommandPalette.js'
@@ -264,9 +265,9 @@ describe('CommandPalette component', () => {
     expect(screen.getByText('Active Middle')).toBeTruthy()
   })
 
-  it('supports loading progressbar, unstyled mode without visible sr-only title leak, ref forwarding, and KumiProvider density', () => {
+  it('supports loading progressbar, unstyled mode without visible sr-only title leak, ref forwarding, and KumiProvider/prop density', () => {
     const paletteRef = createRef<HTMLDivElement>()
-    render(
+    const { rerender } = render(
       <KumiProvider density="compact">
         <CommandPalette
           ref={paletteRef}
@@ -282,9 +283,34 @@ describe('CommandPalette component', () => {
 
     expect(paletteRef.current?.className).toBe('custom-cmd-root')
     expect(paletteRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
-    expect(paletteRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(paletteRef.current?.hasAttribute('data-kumi-density')).toBe(false)
     expect(paletteRef.current?.getAttribute('aria-label')).toBe('Quick actions')
     expect(screen.getByRole('progressbar', { name: 'Searching…' })).toBeTruthy()
+
+    rerender(
+      <KumiProvider density="compact">
+        <CommandPalette
+          ref={paletteRef}
+          mode="inline"
+          aria-label="Quick actions"
+          items={createSampleItems(() => {})}
+        />
+      </KumiProvider>
+    )
+    expect(paletteRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+
+    rerender(
+      <KumiProvider density="compact">
+        <CommandPalette
+          ref={paletteRef}
+          mode="inline"
+          density="comfortable"
+          aria-label="Quick actions"
+          items={createSampleItems(() => {})}
+        />
+      </KumiProvider>
+    )
+    expect(paletteRef.current?.getAttribute('data-kumi-density')).toBe('comfortable')
   })
 
   it('forwards rejected async item.onSelect promises to onSelectError without swallowing errors', async () => {
@@ -607,7 +633,7 @@ describe('CommandPalette component', () => {
     expect(container.querySelector('.kumi-cmd-empty-btn')).toBeNull()
   })
 
-  it('supports Codex-style bottom scope menu bar filtering, Ctrl+Tab cycling without hijacking Tab, RTL arrows, and footerEnd', () => {
+  it('supports bottom scope menu bar filtering, Ctrl+Tab cycling without hijacking Tab, RTL arrows, and footerEnd', () => {
     const onScopeChange = vi.fn()
     const scopedItems: readonly CommandItem[] = [
       { id: 'c1', label: 'Toggle Theme', scope: 'commands', group: 'Commands' },
@@ -806,5 +832,18 @@ describe('CommandPalette component', () => {
       expect(loneSurrogateRe.test(chunk.text)).toBe(false)
     }
     expect(subChunks.filter((c) => c.matched).map((c) => c.text)).toEqual(['🚀', 'D'])
+  })
+
+  it('renders cleanly during SSR renderToString without throwing', () => {
+    const inlineHtml = renderToString(
+      <CommandPalette mode="inline" items={createSampleItems(() => {})} />
+    )
+    expect(inlineHtml).toContain('data-kumi-scope')
+    expect(inlineHtml).toContain('Code Studio')
+
+    const closedModalHtml = renderToString(
+      <CommandPalette mode="modal" open={false} items={createSampleItems(() => {})} />
+    )
+    expect(closedModalHtml).toBe('')
   })
 })

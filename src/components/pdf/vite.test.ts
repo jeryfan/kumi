@@ -1,5 +1,14 @@
 // Unit tests for Node-only kumiPdfAssetsPlugin Vite helper (asset resolution, dev middleware, build output copy).
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getKumiPdfAssetUrls, kumiPdfAssetsPlugin, resolvePdfjsAssets } from './vite.js'
 
 const tempDirs: string[] = []
+const chmodRestorePaths: string[] = []
 
 function createTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -16,6 +26,12 @@ function createTempDir(prefix: string): string {
 }
 
 afterEach(() => {
+  while (chmodRestorePaths.length > 0) {
+    const p = chmodRestorePaths.pop()
+    if (p && existsSync(p)) {
+      chmodSync(p, 0o644)
+    }
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()
     if (dir && existsSync(dir)) {
@@ -53,6 +69,59 @@ describe('kumiPdfAssetsPlugin', () => {
     expect(() => resolvePdfjsAssets(join(emptyDir, 'index.js'))).toThrow(
       /requires "pdfjs-dist" to be installed/
     )
+  })
+
+  it('skips cmaps and standard_fonts existence checks when copyCmaps=false / copyStandardFonts=false', () => {
+    const fakeRoot = createTempDir('kumi-minimal-pdfjs-')
+    const fakePkgDir = join(fakeRoot, 'node_modules', 'pdfjs-dist')
+    const fakeBuildDir = join(fakePkgDir, 'build')
+    mkdirSync(fakeBuildDir, { recursive: true })
+    writeFileSync(join(fakePkgDir, 'package.json'), JSON.stringify({ name: 'pdfjs-dist' }))
+    writeFileSync(join(fakeBuildDir, 'pdf.worker.min.mjs'), '// worker stub\n')
+    const entryAnchor = join(fakeRoot, 'index.js')
+    writeFileSync(entryAnchor, '')
+
+    // Default checks fail when cmaps is absent.
+    expect(() => resolvePdfjsAssets(entryAnchor)).toThrow(/Missing pdfjs-dist cmaps directory/)
+
+    // Disabling copyCmaps skips the cmaps check; disabling both succeeds with worker only.
+    expect(() => resolvePdfjsAssets(entryAnchor, { copyCmaps: false })).toThrow(
+      /Missing pdfjs-dist standard_fonts directory/
+    )
+    const resolved = resolvePdfjsAssets(entryAnchor, {
+      copyCmaps: false,
+      copyStandardFonts: false
+    })
+    expect(resolved.workerFile).toBe(join(fakeBuildDir, 'pdf.worker.min.mjs'))
+
+    // Plugin build hook succeeds with copyCmaps=false & copyStandardFonts=false on a worker-only install.
+    const outDir = createTempDir('kumi-minimal-pdf-out-')
+    const plugin = kumiPdfAssetsPlugin({
+      basePath: '/pdf',
+      copyCmaps: false,
+      copyStandardFonts: false,
+      resolveFrom: entryAnchor
+    })
+    const configResolved =
+      typeof plugin.configResolved === 'function'
+        ? plugin.configResolved
+        : plugin.configResolved?.handler
+    const closeBundle =
+      typeof plugin.closeBundle === 'function' ? plugin.closeBundle : plugin.closeBundle?.handler
+    // Why: Supplying minimal ResolvedConfig for worker-only closeBundle verification.
+    configResolved?.call(
+      {} as never,
+      {
+        command: 'build',
+        root: outDir,
+        base: '/',
+        build: { outDir }
+      } as unknown as ResolvedConfig
+    )
+    closeBundle?.call({} as never)
+    expect(existsSync(join(outDir, 'pdf', 'pdf.worker.min.mjs'))).toBe(true)
+    expect(existsSync(join(outDir, 'pdf', 'cmaps'))).toBe(false)
+    expect(existsSync(join(outDir, 'pdf', 'standard_fonts'))).toBe(false)
   })
 
   it('serves pdf.worker.min.mjs, cmaps, and standard_fonts via dev middleware while blocking traversal', () => {
@@ -114,6 +183,14 @@ describe('kumiPdfAssetsPlugin', () => {
     expect(workerRes.headers.get('content-type')).toBe('application/javascript; charset=utf-8')
     expect(Buffer.isBuffer(workerRes.body) && workerRes.body.byteLength > 1000).toBe(true)
 
+    // HEAD request returns accurate Content-Length with no body.
+    const headRes = invoke('/static/pdf/pdf.worker.min.mjs', 'HEAD')
+    expect(headRes.statusCode).toBe(200)
+    expect(headRes.body).toBeUndefined()
+    expect(headRes.headers.get('content-length')).toBe(
+      String(statSync(resolvePdfjsAssets().workerFile).size)
+    )
+
     // Real CMap file served.
     const assets = resolvePdfjsAssets()
     const firstCmap = readdirSync(assets.cmapsDir)[0]
@@ -129,6 +206,70 @@ describe('kumiPdfAssetsPlugin', () => {
     // Malformed URI encoding blocked with 400.
     const malformedRes = invoke('/static/pdf/cmaps/%E0%A4%A')
     expect(malformedRes.statusCode).toBe(400)
+  })
+
+  it('handles HEAD requests using statSync without calling readFileSync on the worker buffer', () => {
+    const fakeRoot = createTempDir('kumi-head-pdfjs-')
+    const fakePkgDir = join(fakeRoot, 'node_modules', 'pdfjs-dist')
+    const fakeBuildDir = join(fakePkgDir, 'build')
+    mkdirSync(fakeBuildDir, { recursive: true })
+    writeFileSync(join(fakePkgDir, 'package.json'), JSON.stringify({ name: 'pdfjs-dist' }))
+    const workerPath = join(fakeBuildDir, 'pdf.worker.min.mjs')
+    const payload = 'export const workerStub = 1234567890;\n'
+    writeFileSync(workerPath, payload)
+    const entryAnchor = join(fakeRoot, 'index.js')
+    writeFileSync(entryAnchor, '')
+
+    const plugin = kumiPdfAssetsPlugin({
+      basePath: '/head-pdf',
+      copyCmaps: false,
+      copyStandardFonts: false,
+      resolveFrom: entryAnchor
+    })
+    const middlewares: Connect.NextHandleFunction[] = []
+    const configureServer =
+      typeof plugin.configureServer === 'function'
+        ? plugin.configureServer
+        : plugin.configureServer?.handler
+    // Why: Minimal dev server stub capturing Connect middleware for HEAD stat verification.
+    configureServer?.call(
+      {} as never,
+      {
+        middlewares: {
+          use: (fn: Connect.NextHandleFunction) => {
+            middlewares.push(fn)
+          }
+        }
+      } as unknown as ViteDevServer
+    )
+
+    // Make worker unreadable (0o000): readFileSync would fail with EACCES, whereas statSync succeeds.
+    chmodSync(workerPath, 0o000)
+    chmodRestorePaths.push(workerPath)
+
+    const headers = new Map<string, string>()
+    let body: Buffer | string | undefined
+    const res = {
+      statusCode: 200,
+      setHeader: (name: string, value: string) => {
+        headers.set(name.toLowerCase(), value)
+      },
+      end: (chunk?: Buffer | string) => {
+        body = chunk
+      }
+    }
+    const next = vi.fn()
+    // Why: Minimal IncomingMessage / ServerResponse test doubles for HEAD request invocation.
+    middlewares[0]?.(
+      { url: '/head-pdf/pdf.worker.min.mjs', method: 'HEAD' } as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+      next
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.statusCode).toBe(200)
+    expect(body).toBeUndefined()
+    expect(headers.get('content-length')).toBe(String(Buffer.byteLength(payload)))
   })
 
   it('copies worker, cmaps, and standard_fonts into Vite outDir during build closeBundle', () => {

@@ -364,6 +364,13 @@ describe('createTabRegistry & createTabController', () => {
       )
     ).toBe(false)
     expect(restored.getSnapshot().tabs.map((t) => t.id)).toEqual(['p1', 'f1'])
+
+    // Explicit activeId: null must be preserved across serialize/deserialize without auto-selecting the first tab.
+    controller.activate(null)
+    const nullActiveRaw = controller.serialize()
+    expect(restored.deserialize(nullActiveRaw)).toBe(true)
+    expect(restored.getSnapshot().activeId).toBeNull()
+    expect(restored.getSnapshot().tabs.map((t) => t.id)).toEqual(['p1', 'f1'])
   })
 
   it('keeps SSR getServerSnapshot immutable across client mutations and supports subscribe/status/internals', () => {

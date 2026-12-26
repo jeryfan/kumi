@@ -1,6 +1,8 @@
 // Unit and interaction tests for Canvas freeform spatial board inside @jeryfan/kumi/canvas.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
 import {
   Canvas,
   type CanvasEdge,
@@ -1059,6 +1061,45 @@ describe('<Canvas />', () => {
 
     expect(renderCounts.get('card-1')).toBeGreaterThan(1)
     expect(renderCounts.get('card-2')).toBe(1)
+  })
+
+  it('emits data-kumi-density from KumiProvider or explicit density prop and omits it when unstyled', () => {
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <Canvas defaultItems={SAMPLE_ITEMS} />
+      </KumiProvider>
+    )
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('data-kumi-density')).toBe('compact')
+    expect(root?.hasAttribute('data-density')).toBe(false)
+
+    rerender(
+      <KumiProvider density="compact">
+        <Canvas defaultItems={SAMPLE_ITEMS} density="comfortable" />
+      </KumiProvider>
+    )
+    expect(container.querySelector('[data-slot="root"]')?.getAttribute('data-kumi-density')).toBe(
+      'comfortable'
+    )
+
+    rerender(
+      <KumiProvider density="compact">
+        <Canvas defaultItems={SAMPLE_ITEMS} unstyled />
+      </KumiProvider>
+    )
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-density')).toBe(
+      false
+    )
+  })
+
+  it('renders cleanly during SSR renderToString without DOM access errors', () => {
+    const html = renderToString(
+      <Canvas defaultItems={SAMPLE_ITEMS} defaultEdges={SAMPLE_EDGES} density="compact" />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-density="compact"')
+    expect(html).toContain('Discovery Cluster')
+    expect(html).toContain('Key Finding')
   })
 
   it('exposes only the converged public Canvas barrel without internal geometry/history helpers', async () => {

@@ -1,9 +1,10 @@
 // Unit tests for PropertyInspector (@jeryfan/kumi/inspector).
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { PropertyInspector } from './PropertyInspector.js'
+import { DEFAULT_INSPECTOR_LABELS, PropertyInspector } from './index.js'
 import type { InspectorSection, InspectorValues } from './types.js'
 
 afterEach(cleanup)
@@ -979,5 +980,85 @@ describe('PropertyInspector', () => {
     const customGroup = screen.getByRole('group', { name: 'Custom meta' })
     expect(customGroup.textContent).toBe('v1')
     expect(document.querySelectorAll('span[aria-label], span[aria-labelledby]')).toHaveLength(0)
+  })
+
+  it('exports DEFAULT_INSPECTOR_LABELS, supports density prop override, and renders complete kebab-case data-slot attributes', () => {
+    expect(DEFAULT_INSPECTOR_LABELS.region).toBe('Property inspector')
+
+    const slotSections: readonly InspectorSection[] = [
+      {
+        id: 'main',
+        title: 'Main',
+        fields: [
+          {
+            key: 'title',
+            label: 'Title',
+            kind: 'text',
+            description: 'Visible title',
+            defaultValue: 'Initial',
+            validate: (v) => (v === '' ? 'Required' : null)
+          }
+        ]
+      }
+    ]
+
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <PropertyInspector
+          sections={slotSections}
+          values={{ title: '' }}
+          density="comfortable"
+          header={<div>Inspector Header</div>}
+          footer={<div>Inspector Footer</div>}
+        />
+      </KumiProvider>
+    )
+
+    const root = container.querySelector('[data-slot="root"]')
+    expect(root?.getAttribute('data-kumi-density')).toBe('comfortable')
+    for (const slot of [
+      'root',
+      'header',
+      'toolbar',
+      'search',
+      'body',
+      'section',
+      'section-header',
+      'section-content',
+      'field',
+      'field-label',
+      'field-control',
+      'field-description',
+      'field-validation',
+      'reset-button',
+      'footer'
+    ]) {
+      expect(
+        container.querySelector(`[data-slot="${slot}"]`),
+        `missing slot ${slot}`
+      ).not.toBeNull()
+    }
+
+    // Empty state slot & unstyled density omission
+    rerender(<PropertyInspector sections={[]} density="compact" unstyled />)
+    expect(container.querySelector('[data-slot="empty"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-density')).toBe(
+      false
+    )
+  })
+
+  it('renders cleanly during SSR renderToString without DOM access errors', () => {
+    const html = renderToString(
+      <PropertyInspector
+        sections={SAMPLE_SECTIONS}
+        density="compact"
+        header={<div>Config</div>}
+        footer={<div>Footer</div>}
+      />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-density="compact"')
+    expect(html).toContain('General')
+    expect(html).toContain('LLM Synthesizer')
   })
 })

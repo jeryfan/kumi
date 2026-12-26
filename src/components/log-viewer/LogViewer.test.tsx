@@ -1,6 +1,7 @@
 // Unit and interaction tests for @jeryfan/kumi/log-viewer (LogViewer & pure logUtils).
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { LogViewer, type LogEntry } from './index.js'
@@ -484,5 +485,174 @@ describe('LogViewer', () => {
     } finally {
       globalThis.ResizeObserver = OriginalResizeObserver
     }
+  })
+
+  it('honors all symmetric controlled props without mutating internal state until parent updates', () => {
+    const onLevelsChange = vi.fn()
+    const onSearchQueryChange = vi.fn()
+    const onCaseSensitiveChange = vi.fn()
+    const onWrapLinesChange = vi.fn()
+    const onTimestampFormatChange = vi.fn()
+    const onFollowChange = vi.fn()
+    const onExpandedIdsChange = vi.fn()
+    const onEntryClick = vi.fn()
+
+    const { rerender } = render(
+      <LogViewer
+        entries={SAMPLE_LOGS}
+        levels={['warn', 'error']}
+        onLevelsChange={onLevelsChange}
+        searchQuery="legacy"
+        onSearchQueryChange={onSearchQueryChange}
+        caseSensitive={false}
+        onCaseSensitiveChange={onCaseSensitiveChange}
+        wrapLines={false}
+        onWrapLinesChange={onWrapLinesChange}
+        timestampFormat="iso"
+        onTimestampFormatChange={onTimestampFormatChange}
+        follow={false}
+        onFollowChange={onFollowChange}
+        expandedIds={[]}
+        onExpandedIdsChange={onExpandedIdsChange}
+        onEntryClick={onEntryClick}
+      />
+    )
+
+    // Controlled levels + searchQuery filter down to l2 only, and timestampFormat="iso" renders ISO string.
+    expect(document.querySelector('[data-entry-id="l2"] .kumi-log-message')?.textContent).toBe(
+      'Deprecated helper imported in legacy fixture'
+    )
+    expect(screen.getByText('2026-12-23T09:00:00.350Z')).toBeTruthy()
+    expect(screen.queryByText('Starting library build in ESM mode')).toBeNull()
+
+    // Interacting fires callbacks while controlled state remains locked until parent re-renders.
+    fireEvent.click(screen.getByRole('button', { name: /Info/ }))
+    expect(onLevelsChange).toHaveBeenCalledWith(['warn', 'error', 'info'])
+    expect(screen.queryByText('Starting library build in ESM mode')).toBeNull()
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Filter logs…' })
+    fireEvent.change(searchInput, { target: { value: 'Assertion' } })
+    expect(onSearchQueryChange).toHaveBeenCalledWith('Assertion')
+    expect((searchInput as HTMLInputElement).value).toBe('legacy') // Why: narrowing searchbox to HTMLInputElement to assert controlled value.
+
+    fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
+    expect(onCaseSensitiveChange).toHaveBeenCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle line wrap' }))
+    expect(onWrapLinesChange).toHaveBeenCalledWith(true)
+    expect(screen.getByRole('region', { name: 'Log console' }).getAttribute('data-wrap')).toBe(
+      'false'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Timestamp format: iso/ }))
+    expect(onTimestampFormatChange).toHaveBeenCalledWith('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-follow latest output' }))
+    expect(onFollowChange).toHaveBeenCalledWith(true)
+    expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeTruthy()
+
+    const warnRow = document.querySelector('[data-entry-id="l2"]') as HTMLDivElement | null // Why: narrowing Element to HTMLDivElement for row click test.
+    expect(warnRow).not.toBeNull()
+    if (warnRow) fireEvent.click(warnRow)
+    expect(onEntryClick).toHaveBeenCalledWith(SAMPLE_LOGS[1])
+    expect(onExpandedIdsChange).toHaveBeenCalledWith(['l2'])
+    expect(screen.queryByText(/fixtures\/legacy\.ts/)).toBeNull()
+
+    // Once parent commits updated controlled props, DOM reflects them immediately.
+    rerender(
+      <LogViewer
+        entries={SAMPLE_LOGS}
+        levels={['warn']}
+        onLevelsChange={onLevelsChange}
+        searchQuery="legacy"
+        onSearchQueryChange={onSearchQueryChange}
+        caseSensitive={true}
+        onCaseSensitiveChange={onCaseSensitiveChange}
+        wrapLines={true}
+        onWrapLinesChange={onWrapLinesChange}
+        timestampFormat="relative"
+        onTimestampFormatChange={onTimestampFormatChange}
+        follow={true}
+        onFollowChange={onFollowChange}
+        expandedIds={['l2']}
+        onExpandedIdsChange={onExpandedIdsChange}
+        onEntryClick={onEntryClick}
+      />
+    )
+    expect(screen.getByRole('region', { name: 'Log console' }).getAttribute('data-wrap')).toBe(
+      'true'
+    )
+    expect(screen.getByText('+350ms')).toBeTruthy()
+    expect(document.querySelector('[data-slot="details"]')?.textContent).toContain(
+      'fixtures/legacy.ts'
+    )
+    expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull()
+  })
+
+  it('emits 1:1 kebab-case data-slot attributes matching every LogViewerSlot classNames key', () => {
+    const { container, rerender } = render(
+      <LogViewer
+        entries={SAMPLE_LOGS}
+        defaultFollow={false}
+        defaultExpandedIds={['l2']}
+        classNames={{
+          root: 'slot-root',
+          toolbar: 'slot-toolbar',
+          levelFilter: 'slot-level-filter',
+          searchInput: 'slot-search-input',
+          viewport: 'slot-viewport',
+          row: 'slot-row',
+          details: 'slot-details',
+          followBanner: 'slot-follow-banner',
+          empty: 'slot-empty'
+        }}
+      />
+    )
+
+    expect(container.querySelector('[data-slot="root"]')?.classList.contains('slot-root')).toBe(
+      true
+    )
+    expect(
+      container.querySelector('[data-slot="toolbar"]')?.classList.contains('slot-toolbar')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="level-filter"]')?.classList.contains('slot-level-filter')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="search-input"]')?.classList.contains('slot-search-input')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="viewport"]')?.classList.contains('slot-viewport')
+    ).toBe(true)
+    expect(container.querySelector('[data-slot="row"]')?.classList.contains('slot-row')).toBe(true)
+    expect(
+      container.querySelector('[data-slot="details"]')?.classList.contains('slot-details')
+    ).toBe(true)
+    expect(
+      container
+        .querySelector('[data-slot="follow-banner"]')
+        ?.classList.contains('slot-follow-banner')
+    ).toBe(true)
+
+    rerender(<LogViewer entries={[]} classNames={{ empty: 'slot-empty' }} />)
+    expect(container.querySelector('[data-slot="empty"]')?.classList.contains('slot-empty')).toBe(
+      true
+    )
+  })
+
+  it('renders cleanly during SSR renderToString without DOM globals', () => {
+    const html = renderToString(
+      <LogViewer
+        entries={SAMPLE_LOGS}
+        defaultTimestampFormat="iso"
+        defaultExpandedIds={['l2']}
+        defaultFollow={false}
+      />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-scope=""')
+    expect(html).toContain('Starting library build in ESM mode')
+    expect(html).toContain('data-slot="details"')
+    expect(html).toContain('data-slot="follow-banner"')
   })
 })

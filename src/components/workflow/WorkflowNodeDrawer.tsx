@@ -121,7 +121,9 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly onClose?: () => void
   readonly tabs?: readonly WorkflowNodeDrawerTab[]
   readonly activeTab?: string
+  readonly defaultActiveTab?: string
   readonly onTabChange?: (tabId: string) => void
+  readonly onActiveTabChange?: (tabId: string) => void
   readonly outputs?: readonly WorkflowNodeOutputSchema[]
   readonly outputsDefaultOpen?: boolean
   readonly nextSteps?: readonly WorkflowNodeDrawerNextStep[]
@@ -245,8 +247,10 @@ export function WorkflowNodeDrawer({
   headerMenuItems,
   onClose,
   tabs,
-  activeTab,
+  activeTab: controlledActiveTab,
+  defaultActiveTab,
   onTabChange,
+  onActiveTabChange,
   outputs,
   outputsDefaultOpen = true,
   nextSteps,
@@ -372,6 +376,23 @@ export function WorkflowNodeDrawer({
     }
   }
 
+  const [uncontrolledActiveTab, setUncontrolledActiveTab] = useState<string | undefined>(
+    () => defaultActiveTab ?? tabs?.[0]?.id
+  )
+  const currentActiveTab =
+    controlledActiveTab !== undefined ? controlledActiveTab : uncontrolledActiveTab
+
+  const selectTab = useCallback(
+    (nextTabId: string) => {
+      if (controlledActiveTab === undefined) {
+        setUncontrolledActiveTab(nextTabId)
+      }
+      onTabChange?.(nextTabId)
+      onActiveTabChange?.(nextTabId)
+    },
+    [controlledActiveTab, onTabChange, onActiveTabChange]
+  )
+
   const [outputsOpen, setOutputsOpen] = useState(outputsDefaultOpen)
   const [copiedOutputName, setCopiedOutputName] = useState<string | null>(null)
   const isMountedRef = useRef(true)
@@ -379,11 +400,19 @@ export function WorkflowNodeDrawer({
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
+  const hasTabs = Boolean(tabs && tabs.length > 0)
+  const resolvedActiveTab =
+    hasTabs && tabs
+      ? tabs.some((t) => t.id === currentActiveTab)
+        ? currentActiveTab
+        : tabs[0]?.id
+      : undefined
+
   useEffect(() => {
     if (bodyRef.current) {
       bodyRef.current.scrollTop = 0
     }
-  }, [nodeId, activeTab])
+  }, [nodeId, resolvedActiveTab])
 
   useEffect(() => {
     isMountedRef.current = true
@@ -411,9 +440,6 @@ export function WorkflowNodeDrawer({
     })
   }
 
-  const hasTabs = Boolean(tabs && tabs.length > 0)
-  const resolvedActiveTab =
-    hasTabs && tabs ? (tabs.some((t) => t.id === activeTab) ? activeTab : tabs[0]?.id) : undefined
   const activeTabElementId =
     resolvedActiveTab !== undefined
       ? sanitizeDomId(`${idPrefix}-tab`, resolvedActiveTab)
@@ -441,10 +467,10 @@ export function WorkflowNodeDrawer({
       event.preventDefault()
       const nextTab = tabs[nextIdx]
       if (!nextTab) return
-      onTabChange?.(nextTab.id)
+      selectTab(nextTab.id)
       tabRefs.current[nextTab.id]?.focus()
     },
-    [tabs, resolvedDir, onTabChange]
+    [tabs, resolvedDir, selectTab]
   )
 
   let iconStyle: CSSProperties | undefined
@@ -635,7 +661,7 @@ export function WorkflowNodeDrawer({
                   aria-selected={isActive}
                   aria-controls={sanitizeDomId(`${idPrefix}-panel`, tab.id)}
                   data-active={isActive ? '' : undefined}
-                  onClick={() => onTabChange?.(tab.id)}
+                  onClick={() => selectTab(tab.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, idx)}
                   className={cx(!unstyled && 'kumi-wf-drawer-tab') || undefined}
                 >

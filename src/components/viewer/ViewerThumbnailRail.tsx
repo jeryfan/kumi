@@ -4,8 +4,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type Ref,
   type UIEvent as ReactUIEvent
 } from 'react'
 import { cx } from '../../utils/index.js'
@@ -15,7 +17,10 @@ import {
   type ViewerThumbnailItem
 } from './types.js'
 
-export interface ViewerThumbnailRailProps {
+export interface ViewerThumbnailRailProps extends Omit<
+  HTMLAttributes<HTMLElement>,
+  'title' | 'children'
+> {
   readonly items: readonly ViewerThumbnailItem[]
   readonly activePage?: number
   readonly onSelectPage: (pageNumber: number) => void
@@ -31,6 +36,7 @@ export interface ViewerThumbnailRailProps {
   readonly hideHeader?: boolean
   readonly unstyled?: boolean
   readonly className?: string
+  readonly ref?: Ref<HTMLElement>
 }
 
 const DEFAULT_ITEM_HEIGHT = 136
@@ -51,7 +57,10 @@ export function ViewerThumbnailRail({
   labels,
   hideHeader = false,
   unstyled = false,
-  className
+  className,
+  onKeyDown,
+  ref,
+  ...rest
 }: ViewerThumbnailRailProps): ReactNode {
   const resolvedTitle = title ?? labels?.pages ?? DEFAULT_FILE_VIEWER_LABELS.pages
   const resolvedEmpty = emptyMessage ?? labels?.emptyPages ?? DEFAULT_FILE_VIEWER_LABELS.emptyPages
@@ -132,8 +141,9 @@ export function ViewerThumbnailRail({
     setScrollTop(event.currentTarget.scrollTop)
   }
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (items.length === 0) return
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    onKeyDown?.(event)
+    if (event.defaultPrevented || items.length === 0) return
     const currentIdx = items.findIndex((item) => item.pageNumber === activePage)
     let target = undefined
     if (event.key === 'ArrowDown') {
@@ -153,7 +163,10 @@ export function ViewerThumbnailRail({
 
   return (
     <nav
+      {...rest}
+      ref={ref}
       aria-label={resolvedTitle}
+      data-kumi-scope={unstyled ? undefined : ''}
       data-slot="thumbnail-rail"
       className={cx(!unstyled && 'kumi-thumbnail-rail', className) || undefined}
       onKeyDown={handleKeyDown}

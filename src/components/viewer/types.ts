@@ -139,7 +139,10 @@ export interface FileViewerLabels {
 
 export type ViewerToolbarVariant = 'default' | 'embedded'
 
-export interface ViewerToolbarProps {
+export interface ViewerToolbarProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'title' | 'children'
+> {
   readonly title?: string
   readonly badge?: string
   readonly variant?: ViewerToolbarVariant
@@ -170,6 +173,7 @@ export interface ViewerToolbarProps {
   readonly labels: FileViewerLabels
   readonly unstyled?: boolean
   readonly className?: string
+  readonly ref?: Ref<HTMLDivElement>
 }
 
 export interface FileViewerProps extends Omit<

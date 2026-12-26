@@ -1181,6 +1181,52 @@
     opacity: 0.85;
   }
 
+  /* Nested comfortable density resets when wrapped inside a compact scope */
+  .kumi-markdown-editor[data-kumi-density='comfortable'] {
+    min-height: 240px;
+  }
+
+  .kumi-markdown-editor[data-kumi-density='comfortable'] .kumi-md-toolbar {
+    min-height: 34px;
+    padding-block: 4px;
+    padding-inline: 8px;
+  }
+
+  .kumi-markdown-editor[data-kumi-density='comfortable'] .kumi-md-toolbar .kumi-icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .kumi-markdown-editor[data-kumi-density='comfortable'] .kumi-md-textarea {
+    padding: 20px 24px;
+  }
+
+  .kumi-markdown-editor[data-kumi-density='comfortable'] .kumi-md-preview-pane {
+    padding: 20px 28px 28px;
+  }
+
+  .kumi-markdown-editor[data-kumi-density='comfortable'] .kumi-md-statusbar {
+    padding: 3px 12px;
+    gap: 3px 10px;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-markdown-editor:focus-within:not([data-disabled]),
+    .kumi-md-mode-btn:focus-visible,
+    .kumi-md-outline-item:focus-visible,
+    .kumi-md-codeblock-copy:focus-visible,
+    .kumi-md-task-checkbox:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+
+    .kumi-md-mode-btn[data-active],
+    .kumi-md-outline-item[data-active],
+    .kumi-md-slash-item[data-active] {
+      outline: 1px solid Highlight;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .kumi-markdown-editor,
     .kumi-md-mode-btn,

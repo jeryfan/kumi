@@ -1,5 +1,6 @@
 // Internal hook sharing rightPanel and bottomPanel open state and resize behavior across workbench shells (private).
 import { useCallback, useState } from 'react'
+import type { WorkbenchLabels } from './types.js'
 import {
   useResizablePane,
   useResizableVerticalPane,
@@ -18,6 +19,13 @@ export const DEFAULT_BOTTOM_PANEL_MIN_HEIGHT = 120
 export const DEFAULT_BOTTOM_PANEL_MAX_HEIGHT = 480
 export const DEFAULT_BOTTOM_PANEL_RESIZE_LABEL = 'Resize bottom panel'
 export const DEFAULT_BOTTOM_PANEL_LABEL = 'Bottom panel'
+
+export const DEFAULT_WORKBENCH_LABELS: WorkbenchLabels = {
+  rightPanel: DEFAULT_RIGHT_PANEL_LABEL,
+  rightPanelResizeHandle: DEFAULT_RIGHT_PANEL_RESIZE_LABEL,
+  bottomPanel: DEFAULT_BOTTOM_PANEL_LABEL,
+  bottomPanelResizeHandle: DEFAULT_BOTTOM_PANEL_RESIZE_LABEL
+}
 
 export interface UseWorkbenchAuxiliaryPanelsOptions {
   readonly hasRightPanel: boolean

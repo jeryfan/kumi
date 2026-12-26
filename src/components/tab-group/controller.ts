@@ -865,10 +865,11 @@ export function createTabController<TMap extends object = Record<string, unknown
     const prevCount = tabs.length
     const normalizedTabs = enforceTabInvariants(restored)
     const nextActiveId =
-      typeof parsed.activeId === 'string' &&
-      normalizedTabs.some((tab) => tab.id === parsed.activeId && !tab.disabled)
-        ? parsed.activeId
-        : findFirstEnabledId(normalizedTabs)
+      parsed.activeId === null
+        ? null
+        : normalizedTabs.some((tab) => tab.id === parsed.activeId && !tab.disabled)
+          ? parsed.activeId
+          : findFirstEnabledId(normalizedTabs)
 
     tabs = normalizedTabs
     activeId = nextActiveId

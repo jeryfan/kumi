@@ -1,6 +1,7 @@
 // Unit and interaction tests for @jeryfan/kumi/markdown-editor (parser, renderer, toolbar, slash menu, outline, checklists, and contracts).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef, useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
@@ -1316,5 +1317,54 @@ describe('MarkdownEditor interactions', () => {
     } finally {
       appendSpy.mockRestore()
     }
+  })
+
+  it('exposes complete kebab-case data-slot attributes across MarkdownEditor, OutlinePanel, and SlashMenu', () => {
+    const { container } = render(
+      <MarkdownEditor
+        defaultValue={'# Heading\n\nParagraph text'}
+        defaultMode="split"
+        defaultShowOutline
+      />
+    )
+
+    for (const slot of [
+      'root',
+      'toolbar',
+      'toolbar-actions',
+      'mode-switch',
+      'body',
+      'outline',
+      'editor-pane',
+      'textarea',
+      'preview-pane',
+      'preview-content',
+      'status-bar'
+    ]) {
+      expect(
+        container.querySelector(`[data-slot="${slot}"]`),
+        `missing slot ${slot}`
+      ).not.toBeNull()
+    }
+
+    const textarea = getEditorTextarea()
+    fireEvent.change(textarea, { target: { value: '# Heading\n/', selectionStart: 11 } })
+    expect(document.querySelector('[data-slot="slash-menu"]')).not.toBeNull()
+  })
+
+  it('renders cleanly during SSR renderToString without DOM access errors', () => {
+    const html = renderToString(
+      <MarkdownEditor
+        defaultValue={'# Overview\n\n- [x] Ready\n- [ ] Next'}
+        defaultMode="split"
+        defaultShowOutline
+        density="compact"
+      />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-density="compact"')
+    expect(html).toContain('data-slot="outline"')
+    expect(html).toContain('data-slot="preview-content"')
+    expect(html).toContain('Overview')
   })
 })

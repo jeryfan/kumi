@@ -2,6 +2,7 @@
 export { useWorkbench } from './context.js'
 export { SidebarWorkbench } from './SidebarWorkbench.js'
 export { TabbedWorkbench } from './TabbedWorkbench.js'
+export { DEFAULT_WORKBENCH_LABELS } from './useWorkbenchAuxiliaryPanels.js'
 export { WorkbenchCanvas } from './WorkbenchCanvas.js'
 export { DEFAULT_WORKBENCH_PANEL_LABELS, WorkbenchPanel } from './WorkbenchPanel.js'
 export { DEFAULT_WORKBENCH_RAIL_LABELS, WorkbenchRail } from './WorkbenchRail.js'
@@ -24,6 +25,7 @@ export type {
   WorkbenchCanvasProps,
   WorkbenchCanvasSlot,
   WorkbenchContextValue,
+  WorkbenchLabels,
   WorkbenchPanelClassNames,
   WorkbenchPanelLabels,
   WorkbenchPanelProps,

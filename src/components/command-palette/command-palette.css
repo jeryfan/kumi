@@ -1,4 +1,4 @@
-/* Raycast / Linear-grade multi-page CommandPalette styles inside @layer components.kumi (zero !important, zero global resets). */
+/* Scoped multi-page CommandPalette styles inside @layer components.kumi (zero !important, zero global resets). */
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
@@ -65,22 +65,22 @@
 
   .kumi-modal-popup.kumi-cmd-popup-bottom {
     --_kumi-cmd-bottom-shadow:
-      0 20px 56px -12px color-mix(in srgb, #000 22%, transparent),
-      0 6px 18px -4px color-mix(in srgb, #000 10%, transparent);
+      0 20px 56px -12px color-mix(in srgb, var(--kumi-fg) 22%, transparent),
+      0 6px 18px -4px color-mix(in srgb, var(--kumi-fg) 10%, transparent);
     max-height: min(520px, calc(100dvh - 48px));
     border-radius: calc(var(--kumi-radius-lg) + 4px);
     box-shadow: var(--_kumi-cmd-bottom-shadow);
   }
 
-  /* 4-tier light/dark cascade for bottom sheet elevation shadow (never --kumi-fg glow in dark mode) */
+  /* 4-tier light/dark cascade for bottom sheet elevation shadow (uses --kumi-bg in dark mode so shadows stay dark) */
   [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom,
   .dark .kumi-modal-popup.kumi-cmd-popup-bottom,
   .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='dark'],
   .kumi-modal-popup.kumi-cmd-popup-bottom.dark {
     --_kumi-cmd-bottom-shadow:
-      0 22px 60px -10px color-mix(in srgb, #000 68%, transparent),
-      0 6px 20px -4px color-mix(in srgb, #000 42%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+      0 22px 60px -10px color-mix(in srgb, var(--kumi-bg) 68%, transparent),
+      0 6px 20px -4px color-mix(in srgb, var(--kumi-bg) 42%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 6%, transparent);
   }
 
   [data-theme='dark'] [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom,
@@ -88,8 +88,8 @@
   [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='light'],
   .dark .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='light'] {
     --_kumi-cmd-bottom-shadow:
-      0 20px 56px -12px color-mix(in srgb, #000 22%, transparent),
-      0 6px 18px -4px color-mix(in srgb, #000 10%, transparent);
+      0 20px 56px -12px color-mix(in srgb, var(--kumi-fg) 22%, transparent),
+      0 6px 18px -4px color-mix(in srgb, var(--kumi-fg) 10%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-modal-popup.kumi-cmd-popup-bottom,
@@ -97,9 +97,9 @@
   [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom[data-theme='dark'],
   [data-theme='light'] .kumi-modal-popup.kumi-cmd-popup-bottom.dark {
     --_kumi-cmd-bottom-shadow:
-      0 22px 60px -10px color-mix(in srgb, #000 68%, transparent),
-      0 6px 20px -4px color-mix(in srgb, #000 42%, transparent),
-      inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+      0 22px 60px -10px color-mix(in srgb, var(--kumi-bg) 68%, transparent),
+      0 6px 20px -4px color-mix(in srgb, var(--kumi-bg) 42%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 6%, transparent);
   }
 
   .kumi-modal-popup.kumi-cmd-popup-wide {
@@ -311,8 +311,15 @@
     flex-shrink: 0;
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-header,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-header {
     padding: 9px 12px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-header,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-header,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-header {
+    padding: 12px 14px;
   }
 
   .kumi-cmd-search-icon {
@@ -423,10 +430,19 @@
     transition: background-color 65ms ease;
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-item,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-item {
     min-height: 30px;
     padding: 4px 8px;
     gap: 8px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-item,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-item,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-item {
+    min-height: 36px;
+    padding: 6px 10px;
+    gap: 10px;
   }
 
   .kumi-cmd-item[data-active] {
@@ -451,9 +467,17 @@
     color: var(--kumi-fg-muted);
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-item-icon,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-item-icon {
     width: 20px;
     height: 20px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-item-icon,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-item-icon,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-item-icon {
+    width: 24px;
+    height: 24px;
   }
 
   .kumi-cmd-item[data-active] .kumi-cmd-item-icon {
@@ -617,9 +641,17 @@
     flex-shrink: 0;
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-footer,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-footer {
     min-height: 28px;
     padding: 4px 10px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-footer,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-footer,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-footer {
+    min-height: 34px;
+    padding: 6px 12px;
   }
 
   .kumi-cmd-scope-row {
@@ -635,9 +667,17 @@
     flex-shrink: 0;
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-scope-row,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-scope-row {
     min-height: 28px;
     padding: 4px 10px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-scope-row,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-scope-row,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-scope-row {
+    min-height: 34px;
+    padding: 6px 12px;
   }
 
   .kumi-cmd-hints {
@@ -688,10 +728,19 @@
       border-color 90ms ease;
   }
 
+  [data-kumi-density='compact'] .kumi-cmd-scope-tab,
   .kumi-cmd[data-kumi-density='compact'] .kumi-cmd-scope-tab {
     height: 21px;
     padding: 0 6px;
     font-size: 11px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-cmd-scope-tab,
+  [data-kumi-density='compact'] .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-scope-tab,
+  .kumi-cmd[data-kumi-density='comfortable'] .kumi-cmd-scope-tab {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11.5px;
   }
 
   .kumi-cmd-scope-tab:hover:not(:disabled) {
@@ -789,6 +838,33 @@
     .kumi-cmd-empty-btn,
     .kumi-cmd-scope-tab {
       transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kumi-modal-popup.kumi-cmd-popup,
+    .kumi-cmd[data-mode='inline'] {
+      border: 1px solid CanvasText;
+    }
+
+    .kumi-cmd-item[data-active],
+    .kumi-cmd-scope-tab[data-active] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-cmd-mark {
+      background-color: Highlight;
+      color: HighlightText;
+    }
+
+    .kumi-cmd-back-btn:focus-visible,
+    .kumi-cmd-crumb:focus-visible,
+    .kumi-cmd-clear:focus-visible,
+    .kumi-cmd-empty-btn:focus-visible,
+    .kumi-cmd-scope-tab:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
     }
   }
 }

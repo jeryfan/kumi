@@ -123,6 +123,8 @@ export interface JsonViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly onExpandedPathsChange?: (paths: readonly string[]) => void
   /** Optional controlled active match index (0-based) for integrating with external find bars. */
   readonly activeMatchIndex?: number
+  /** Initial active match index (0-based) in uncontrolled mode. Defaults to 0. */
+  readonly defaultActiveMatchIndex?: number
   readonly onActiveMatchIndexChange?: (index: number) => void
   readonly onMatchCountChange?: (count: number) => void
   /** Maximum visible tree nodes rendered before capping. Defaults to 8000. */

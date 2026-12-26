@@ -57,6 +57,7 @@ export function PropertyInspector({
   footer,
   emptyState,
   labels: labelOverrides,
+  density: propDensity,
   unstyled = false,
   classNames,
   className,
@@ -67,6 +68,7 @@ export function PropertyInspector({
   ...rest
 }: PropertyInspectorProps): ReactNode {
   const kumi = useKumi()
+  const effectiveDensity = propDensity ?? kumi.density
   const adapterDir = useAdapterDirection()
   const resolvedDir = dirProp ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
   const labels = useMemo(() => resolveInspectorLabels(labelOverrides), [labelOverrides])
@@ -415,11 +417,13 @@ export function PropertyInspector({
         aria-labelledby={ariaLabelledBy}
         dir={resolvedDir}
         data-kumi-scope={unstyled ? undefined : ''}
-        data-kumi-density={unstyled ? undefined : kumi.density}
+        data-kumi-density={unstyled ? undefined : effectiveDensity}
+        data-slot="root"
         className={cx(!unstyled && 'kumi-inspector', classNames?.root, className) || undefined}
       >
         {header ? (
           <div
+            data-slot="header"
             className={cx(!unstyled && 'kumi-inspector-header', classNames?.header) || undefined}
           >
             {header}
@@ -428,10 +432,12 @@ export function PropertyInspector({
 
         {showToolbar ? (
           <div
+            data-slot="toolbar"
             className={cx(!unstyled && 'kumi-inspector-toolbar', classNames?.toolbar) || undefined}
           >
             {searchable ? (
               <div
+                data-slot="search"
                 className={
                   cx(!unstyled && 'kumi-inspector-search-box', classNames?.search) || undefined
                 }
@@ -495,9 +501,13 @@ export function PropertyInspector({
           </div>
         ) : null}
 
-        <div className={cx(!unstyled && 'kumi-inspector-body', classNames?.body) || undefined}>
+        <div
+          data-slot="body"
+          className={cx(!unstyled && 'kumi-inspector-body', classNames?.body) || undefined}
+        >
           {filteredSections.length === 0 ? (
             <div
+              data-slot="empty"
               className={cx(!unstyled && 'kumi-inspector-empty', classNames?.empty) || undefined}
             >
               {!hasAnyVisibleField && emptyState ? (
@@ -540,12 +550,14 @@ export function PropertyInspector({
               return (
                 <section
                   key={section.id}
+                  data-slot="section"
                   data-collapsed={isCollapsed ? 'true' : 'false'}
                   className={
                     cx(!unstyled && 'kumi-inspector-section', classNames?.section) || undefined
                   }
                 >
                   <div
+                    data-slot="section-header"
                     className={
                       cx(!unstyled && 'kumi-inspector-section-header', classNames?.sectionHeader) ||
                       undefined
@@ -622,6 +634,7 @@ export function PropertyInspector({
                   {!isCollapsed ? (
                     <div
                       id={contentId}
+                      data-slot="section-content"
                       className={
                         cx(
                           !unstyled && 'kumi-inspector-section-content',
@@ -666,6 +679,7 @@ export function PropertyInspector({
                             }
                           >
                             <div
+                              data-slot="field-label"
                               className={
                                 cx(
                                   !unstyled && 'kumi-inspector-field-label-wrap',
@@ -712,6 +726,7 @@ export function PropertyInspector({
                               {modified ? (
                                 <button
                                   type="button"
+                                  data-slot="reset-button"
                                   aria-label={labels.resetField(field.label)}
                                   title={labels.resetField(field.label)}
                                   onClick={() => handleResetField(field, controlId)}
@@ -759,6 +774,7 @@ export function PropertyInspector({
                               {field.description ? (
                                 <p
                                   id={descId}
+                                  data-slot="field-description"
                                   className={
                                     cx(
                                       !unstyled && 'kumi-inspector-field-desc',
@@ -773,6 +789,7 @@ export function PropertyInspector({
                                 <p
                                   id={valId}
                                   role={validation.level === 'error' ? 'alert' : 'status'}
+                                  data-slot="field-validation"
                                   data-level={validation.level}
                                   className={
                                     cx(
@@ -803,6 +820,7 @@ export function PropertyInspector({
 
         {footer ? (
           <div
+            data-slot="footer"
             className={cx(!unstyled && 'kumi-inspector-footer', classNames?.footer) || undefined}
           >
             {footer}

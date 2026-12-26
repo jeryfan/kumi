@@ -1,6 +1,7 @@
 // Unit and interaction tests for @jeryfan/kumi/code-editor (CodeEditor and FindReplaceBar).
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { findCodeMatches, replaceAllCodeMatches } from './FindReplaceBar.js'
@@ -1124,5 +1125,23 @@ describe('CodeEditor audit hardening (clipboard, async format, multi-line diagno
         value: originalExecCommand
       })
     }
+  })
+
+  it('renders cleanly during SSR renderToString without DOM access errors', () => {
+    const html = renderToString(
+      <CodeEditor
+        defaultValue={'const greeting = "hello"\nconsole.log(greeting)'}
+        language="typescript"
+        density="compact"
+        diagnostics={[{ line: 1, severity: 'warning', message: 'Unused constant' }]}
+      />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-density="compact"')
+    expect(html).toContain('data-slot="toolbar"')
+    expect(html).toContain('data-slot="gutter"')
+    expect(html).toContain('data-slot="textarea"')
+    expect(html).toContain('data-slot="status-bar"')
+    expect(html).toContain('greeting')
   })
 })

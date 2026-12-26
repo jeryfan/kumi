@@ -268,6 +268,13 @@
     --_kumi-code-pad-x: 11px;
   }
 
+  .kumi-code-editor[data-kumi-density='comfortable'] {
+    --_kumi-code-font-size: var(--kumi-code-font-size, 13px);
+    --_kumi-code-line-height: var(--kumi-code-line-height, 20px);
+    --_kumi-code-pad-y: 10px;
+    --_kumi-code-pad-x: 14px;
+  }
+
   /* ========================================================================
      Toolbar
      ======================================================================== */
@@ -287,6 +294,11 @@
   .kumi-code-editor[data-kumi-density='compact'] .kumi-code-toolbar {
     min-height: 30px;
     padding: 3px 8px;
+  }
+
+  .kumi-code-editor[data-kumi-density='comfortable'] .kumi-code-toolbar {
+    min-height: 34px;
+    padding: 4px 10px;
   }
 
   .kumi-code-toolbar-start,
@@ -1003,6 +1015,22 @@
 
   .kumi-code-status-diag-btn[data-severity='info'] {
     color: var(--kumi-info);
+  }
+
+  @media (forced-colors: active) {
+    .kumi-code-editor[data-focused],
+    .kumi-code-editor:focus-within,
+    .kumi-code-find-input-wrap:focus-within,
+    .kumi-code-toolbar-btn:focus-visible,
+    .kumi-code-status-diag-btn:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+
+    .kumi-code-find-toggle[data-active],
+    .kumi-code-match[data-active='true'] {
+      outline: 1px solid Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

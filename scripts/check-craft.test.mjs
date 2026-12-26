@@ -53,4 +53,31 @@ describe('analyzeSourceCraft', () => {
     )
     assert.ok(hits.some((hit) => hit.rule === 'no-prod-mock-demo'))
   })
+
+  it('bans mutating useRef.current directly during render while allowing effect and handler writes', () => {
+    const bad = analyzeSourceCraft(
+      `export function Sample({ value }: { value: number }) {
+        const latestRef = useRef(value)
+        latestRef.current = value
+        return <div>{value}</div>
+      }\n`,
+      'src/components/sample/Sample.tsx'
+    )
+    assert.ok(bad.some((hit) => hit.rule === 'no-render-ref-write'))
+
+    const ok = analyzeSourceCraft(
+      `export function Sample({ value }: { value: number }) {
+        const latestRef = useRef(value)
+        useIsomorphicLayoutEffect(() => {
+          latestRef.current = value
+        }, [value])
+        const onClick = () => {
+          latestRef.current = value + 1
+        }
+        return <button onClick={onClick}>{value}</button>
+      }\n`,
+      'src/components/sample/Sample.tsx'
+    )
+    assert.equal(ok.length, 0)
+  })
 })

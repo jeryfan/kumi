@@ -30,7 +30,7 @@ function main() {
     process.exit(1)
   }
   console.log(
-    `[check-craft] OK (${result.fileCount} prod files scanned; export-star: 0, unexplained-as: 0, silent-catch: 0, prod-mock/demo: 0)`
+    `[check-craft] OK (${result.fileCount} prod files scanned; export-star: 0, unexplained-as: 0, silent-catch: 0, prod-mock/demo: 0, render-ref-write: 0)`
   )
 }
 
@@ -56,6 +56,8 @@ export function checkCraft(repoRoot = REPO_ROOT) {
 
   return { hits, fileCount: files.length }
 }
+
+const REACT_COMPONENT_OR_HOOK_RE = /^(?:[A-Z][A-Za-z0-9]*|use[A-Z][A-Za-z0-9]*)$/
 
 export function analyzeSourceCraft(source, relPath) {
   const hits = []
@@ -116,9 +118,139 @@ export function analyzeSourceCraft(source, relPath) {
         })
       }
     }
+
+    if (normalized.startsWith('src/')) {
+      const fnBody = extractReactRenderBody(node)
+      if (fnBody) {
+        checkRenderRefWrites(fnBody, normalized, hits)
+      }
+    }
   })
 
   return hits
+}
+
+function extractReactRenderBody(node) {
+  if (
+    node.type === 'FunctionDeclaration' &&
+    typeof node.id?.name === 'string' &&
+    REACT_COMPONENT_OR_HOOK_RE.test(node.id.name) &&
+    node.body?.type === 'BlockStatement'
+  ) {
+    return node.body
+  }
+  if (
+    node.type === 'VariableDeclarator' &&
+    node.id?.type === 'Identifier' &&
+    REACT_COMPONENT_OR_HOOK_RE.test(node.id.name) &&
+    node.init
+  ) {
+    const fn = unwrapMemoOrForwardRef(node.init)
+    if (fn && fn.body?.type === 'BlockStatement') {
+      return fn.body
+    }
+  }
+  return null
+}
+
+function unwrapMemoOrForwardRef(expr) {
+  if (expr.type === 'FunctionExpression' || expr.type === 'ArrowFunctionExpression') {
+    return expr
+  }
+  if (expr.type === 'CallExpression' && expr.arguments?.length > 0) {
+    const calleeName =
+      expr.callee?.type === 'Identifier'
+        ? expr.callee.name
+        : expr.callee?.type === 'MemberExpression' && expr.callee.property?.type === 'Identifier'
+          ? expr.callee.property.name
+          : ''
+    if (calleeName === 'memo' || calleeName === 'forwardRef') {
+      return unwrapMemoOrForwardRef(expr.arguments[0])
+    }
+  }
+  return null
+}
+
+function checkRenderRefWrites(bodyBlock, file, hits) {
+  const refNames = new Set()
+  walkShallowBlock(bodyBlock, (node) => {
+    if (
+      node.type === 'VariableDeclarator' &&
+      node.id?.type === 'Identifier' &&
+      node.init?.type === 'CallExpression'
+    ) {
+      const callee = node.init.callee
+      const isUseRef =
+        (callee?.type === 'Identifier' && callee.name === 'useRef') ||
+        (callee?.type === 'MemberExpression' &&
+          callee.property?.type === 'Identifier' &&
+          callee.property.name === 'useRef')
+      if (isUseRef) {
+        refNames.add(node.id.name)
+      }
+    }
+  })
+  if (refNames.size === 0) return
+
+  walkShallowBlock(bodyBlock, (node) => {
+    let target = null
+    if (node.type === 'AssignmentExpression') {
+      target = node.left
+    } else if (node.type === 'UpdateExpression') {
+      target = node.argument
+    }
+    if (
+      target?.type === 'MemberExpression' &&
+      !target.computed &&
+      target.object?.type === 'Identifier' &&
+      refNames.has(target.object.name) &&
+      target.property?.type === 'Identifier' &&
+      target.property.name === 'current'
+    ) {
+      hits.push({
+        rule: 'no-render-ref-write',
+        file,
+        line: target.loc?.start.line ?? 1,
+        detail: `mutating "${target.object.name}.current" during render violates React 19 purity; sync inside useIsomorphicLayoutEffect or an event handler`
+      })
+    }
+  })
+}
+
+function walkShallowBlock(root, visitor) {
+  if (!root || typeof root !== 'object') return
+  visitor(root)
+  for (const key of Object.keys(root)) {
+    if (
+      key === 'loc' ||
+      key === 'start' ||
+      key === 'end' ||
+      key === 'tokens' ||
+      key === 'comments'
+    ) {
+      continue
+    }
+    const child = root[key]
+    const visitChild = (item) => {
+      if (!item || typeof item.type !== 'string') return
+      // Stop descending into nested function bodies (callbacks, effects, event handlers)
+      if (
+        item.type === 'FunctionDeclaration' ||
+        item.type === 'FunctionExpression' ||
+        item.type === 'ArrowFunctionExpression' ||
+        item.type === 'ObjectMethod' ||
+        item.type === 'ClassMethod'
+      ) {
+        return
+      }
+      walkShallowBlock(item, visitor)
+    }
+    if (Array.isArray(child)) {
+      for (const item of child) visitChild(item)
+    } else {
+      visitChild(child)
+    }
+  }
 }
 
 function isAsConst(node) {

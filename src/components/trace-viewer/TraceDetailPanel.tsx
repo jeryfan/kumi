@@ -110,6 +110,7 @@ export function TraceDetailPanel({
       <div
         role="region"
         aria-label={span.name}
+        data-slot="detail"
         onKeyDown={handlePanelKeyDown}
         className={cx(!unstyled && 'kumi-trace-detail', className) || undefined}
       >
@@ -173,6 +174,7 @@ export function TraceDetailPanel({
     <div
       role="region"
       aria-label={span.name}
+      data-slot="detail"
       onKeyDown={handlePanelKeyDown}
       className={cx(!unstyled && 'kumi-trace-detail', className) || undefined}
     >

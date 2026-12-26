@@ -1,9 +1,10 @@
 // Unit and interaction tests for TraceViewer (@jeryfan/kumi/trace-viewer).
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { TraceViewer } from './TraceViewer.js'
+import { DEFAULT_TRACE_LABELS, TraceViewer } from './index.js'
 import {
   buildTraceTree,
   computeMergedChildDuration,
@@ -643,10 +644,15 @@ describe('TraceViewer', () => {
     expect(root.style.maxHeight).toBe('400px')
     expect(root.getAttribute('data-kumi-density')).toBe('compact')
 
-    // Explicit density="default" overrides KumiProvider compact density
+    // Explicit density="comfortable" overrides KumiProvider compact density
     rerender(
       <KumiProvider density="compact">
-        <TraceViewer ref={ref} spans={SAMPLE_SPANS} density="default" data-testid="trace-root" />
+        <TraceViewer
+          ref={ref}
+          spans={SAMPLE_SPANS}
+          density="comfortable"
+          data-testid="trace-root"
+        />
       </KumiProvider>
     )
     expect(screen.getByTestId('trace-root').getAttribute('data-kumi-density')).toBe('comfortable')
@@ -908,6 +914,85 @@ describe('TraceViewer', () => {
     const safeTicks = computeRulerTicks(Number.NaN, Number.NaN, 0)
     expect(safeTicks.length).toBe(5)
     expect(safeTicks.every((t) => Number.isFinite(t.pct))).toBe(true)
+  })
+
+  it('exports DEFAULT_TRACE_LABELS, renders toolbarStart/toolbarEnd, and emits 1:1 data-slot attributes for every TraceViewerSlot', () => {
+    expect(DEFAULT_TRACE_LABELS.region).toBe('Execution trace viewer')
+
+    const slots = {
+      root: 'slot-root',
+      toolbar: 'slot-toolbar',
+      summary: 'slot-summary',
+      minimap: 'slot-minimap',
+      header: 'slot-header',
+      body: 'slot-body',
+      row: 'slot-row',
+      treeCell: 'slot-tree-cell',
+      timelineCell: 'slot-timeline-cell',
+      bar: 'slot-bar',
+      detail: 'slot-detail',
+      empty: 'slot-empty'
+    } as const
+
+    const { container, rerender } = render(
+      <TraceViewer
+        spans={SAMPLE_SPANS}
+        defaultSelectedSpanId="retrieve"
+        toolbarStart={<span data-testid="tb-start">Run #42</span>}
+        toolbarEnd={<span data-testid="tb-end">Export</span>}
+        classNames={slots}
+      />
+    )
+
+    expect(screen.getByTestId('tb-start').textContent).toBe('Run #42')
+    expect(screen.getByTestId('tb-end').textContent).toBe('Export')
+
+    expect(container.querySelector('[data-slot="root"]')?.classList.contains('slot-root')).toBe(
+      true
+    )
+    expect(
+      container.querySelector('[data-slot="toolbar"]')?.classList.contains('slot-toolbar')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="summary"]')?.classList.contains('slot-summary')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="minimap"]')?.classList.contains('slot-minimap')
+    ).toBe(true)
+    expect(container.querySelector('[data-slot="header"]')?.classList.contains('slot-header')).toBe(
+      true
+    )
+    expect(container.querySelector('[data-slot="body"]')?.classList.contains('slot-body')).toBe(
+      true
+    )
+    expect(container.querySelector('[data-slot="row"]')?.classList.contains('slot-row')).toBe(true)
+    expect(
+      container.querySelector('[data-slot="tree-cell"]')?.classList.contains('slot-tree-cell')
+    ).toBe(true)
+    expect(
+      container
+        .querySelector('[data-slot="timeline-cell"]')
+        ?.classList.contains('slot-timeline-cell')
+    ).toBe(true)
+    expect(container.querySelector('[data-slot="bar"]')?.classList.contains('slot-bar')).toBe(true)
+    expect(container.querySelector('[data-slot="detail"]')?.classList.contains('slot-detail')).toBe(
+      true
+    )
+
+    rerender(<TraceViewer spans={[]} classNames={slots} />)
+    expect(container.querySelector('[data-slot="empty"]')?.classList.contains('slot-empty')).toBe(
+      true
+    )
+  })
+
+  it('renders cleanly during SSR renderToString without DOM globals', () => {
+    const html = renderToString(
+      <TraceViewer spans={SAMPLE_SPANS} defaultSelectedSpanId="retrieve" />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-scope=""')
+    expect(html).toContain('agent.run')
+    expect(html).toContain('data-slot="detail"')
   })
 })
 

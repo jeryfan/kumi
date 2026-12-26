@@ -8,6 +8,12 @@
   .kumi-free-canvas {
     --_kumi-fc-dot: color-mix(in srgb, var(--kumi-fg-muted) 22%, transparent);
     --_kumi-fc-guide: var(--kumi-ring);
+    --_kumi-fc-palette-amber: var(--kumi-warning);
+    --_kumi-fc-palette-rose: var(--kumi-danger);
+    --_kumi-fc-palette-sage: var(--kumi-success);
+    --_kumi-fc-palette-sky: var(--kumi-info);
+    --_kumi-fc-palette-violet: color-mix(in srgb, var(--kumi-info) 52%, var(--kumi-danger));
+    --_kumi-fc-palette-stone: var(--kumi-fg-muted);
 
     isolation: isolate;
     container-type: size;
@@ -33,24 +39,22 @@
   :is([data-theme='dark'], .dark) .kumi-free-canvas[data-theme='light'] {
     --_kumi-fc-bg: color-mix(in srgb, var(--kumi-surface-subtle) 86%, var(--kumi-border));
     --_kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
+    --_kumi-fc-shadow-ink: var(--kumi-fg);
     --_kumi-fc-card-shadow:
-      0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -3px rgba(16, 24, 40, 0.06);
+      0 1px 2px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 5%, transparent),
+      0 4px 12px -3px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 6%, transparent);
     --_kumi-fc-card-shadow-hover:
-      0 12px 26px -6px rgba(16, 24, 40, 0.12), 0 3px 8px -2px rgba(16, 24, 40, 0.06);
+      0 12px 26px -6px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 12%, transparent),
+      0 3px 8px -2px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 6%, transparent);
     --_kumi-fc-card-shadow-drag:
-      0 22px 44px -10px rgba(16, 24, 40, 0.2), 0 6px 14px -4px rgba(16, 24, 40, 0.1);
+      0 22px 44px -10px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 20%, transparent),
+      0 6px 14px -4px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 10%, transparent);
     --_kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 92%, transparent);
     --_kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 46%, var(--kumi-border-strong));
     --_kumi-fc-sticky-mix: 12%;
     --_kumi-fc-sticky-border-mix: 32%;
     --_kumi-fc-frame-mix: 6%;
     --_kumi-fc-frame-border-mix: 28%;
-    --_kumi-fc-palette-amber: #d97706;
-    --_kumi-fc-palette-rose: #e11d48;
-    --_kumi-fc-palette-sage: #15803d;
-    --_kumi-fc-palette-sky: #2563eb;
-    --_kumi-fc-palette-violet: #7c3aed;
-    --_kumi-fc-palette-stone: #78716c;
   }
 
   :is([data-theme='dark'], .dark) .kumi-free-canvas,
@@ -59,14 +63,17 @@
   [data-theme='light'] .kumi-free-canvas:is([data-theme='dark'], .dark) {
     --_kumi-fc-bg: color-mix(in srgb, var(--kumi-bg) 94%, var(--kumi-surface));
     --_kumi-fc-card-border: color-mix(in srgb, var(--kumi-fg) 12%, var(--kumi-border));
+    --_kumi-fc-shadow-ink: color-mix(in srgb, var(--kumi-bg) 45%, black);
     --_kumi-fc-card-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -6px rgba(0, 0, 0, 0.54),
+      0 1px 2px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 45%, transparent),
+      0 8px 20px -6px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 54%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 7%, transparent);
     --_kumi-fc-card-shadow-hover:
-      0 2px 6px rgba(0, 0, 0, 0.52), 0 14px 30px -6px rgba(0, 0, 0, 0.64),
+      0 2px 6px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 52%, transparent),
+      0 14px 30px -6px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 64%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 9%, transparent);
     --_kumi-fc-card-shadow-drag:
-      0 24px 48px -10px rgba(0, 0, 0, 0.74),
+      0 24px 48px -10px color-mix(in srgb, var(--_kumi-fc-shadow-ink) 74%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 11%, transparent);
     --_kumi-fc-dock-bg: color-mix(in srgb, var(--kumi-surface) 90%, transparent);
     --_kumi-fc-edge: color-mix(in srgb, var(--kumi-fg-muted) 52%, transparent);
@@ -74,12 +81,6 @@
     --_kumi-fc-sticky-border-mix: 38%;
     --_kumi-fc-frame-mix: 8%;
     --_kumi-fc-frame-border-mix: 34%;
-    --_kumi-fc-palette-amber: #f5b942;
-    --_kumi-fc-palette-rose: #fb7185;
-    --_kumi-fc-palette-sage: #4ade80;
-    --_kumi-fc-palette-sky: #60a5fa;
-    --_kumi-fc-palette-violet: #a78bfa;
-    --_kumi-fc-palette-stone: #a8a29e;
   }
 
   .kumi-free-canvas:focus-visible {
@@ -390,7 +391,7 @@
 
   .kumi-free-canvas-edge-delete:hover {
     background-color: var(--kumi-danger);
-    color: #ffffff;
+    color: var(--kumi-accent-fg);
   }
 
   /* Multimodal Cards Layer (z-index 2) */
@@ -917,7 +918,8 @@
     border: 1.5px solid var(--kumi-ring);
     border-radius: 2.5px;
     background-color: var(--kumi-surface);
-    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.16);
+    box-shadow: 0 1px 2px
+      color-mix(in srgb, var(--_kumi-fc-shadow-ink, var(--kumi-fg)) 16%, transparent);
     z-index: 6;
     transition:
       transform 100ms ease,
@@ -1250,14 +1252,33 @@
     outline-offset: 2px;
   }
 
-  .kumi-free-canvas[data-density='compact'] .kumi-free-canvas-sticky-inner,
-  .kumi-free-canvas[data-density='compact'] .kumi-free-canvas-note-inner,
-  .kumi-free-canvas[data-density='compact'] .kumi-free-canvas-link-inner {
+  [data-kumi-density='compact'] .kumi-free-canvas-sticky-inner,
+  [data-kumi-density='compact'] .kumi-free-canvas-note-inner,
+  [data-kumi-density='compact'] .kumi-free-canvas-link-inner,
+  .kumi-free-canvas[data-kumi-density='compact'] .kumi-free-canvas-sticky-inner,
+  .kumi-free-canvas[data-kumi-density='compact'] .kumi-free-canvas-note-inner,
+  .kumi-free-canvas[data-kumi-density='compact'] .kumi-free-canvas-link-inner {
     padding: 9px 11px;
     gap: 5px;
   }
 
+  .kumi-free-canvas[data-kumi-density='comfortable'] .kumi-free-canvas-sticky-inner,
+  .kumi-free-canvas[data-kumi-density='comfortable'] .kumi-free-canvas-link-inner {
+    padding: 12px 14px;
+    gap: 7px;
+  }
+
+  .kumi-free-canvas[data-kumi-density='comfortable'] .kumi-free-canvas-note-inner {
+    padding: 13px 15px;
+    gap: 8px;
+  }
+
   @media (forced-colors: active) {
+    .kumi-free-canvas:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
     .kumi-free-canvas-item[data-selected],
     .kumi-free-canvas-frame[data-selected] {
       border-color: Highlight;
@@ -1266,6 +1287,11 @@
     .kumi-free-canvas-resize-handle,
     .kumi-free-canvas-anchor {
       border-color: Highlight;
+    }
+
+    .kumi-free-canvas-color-dot[data-active] {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
     }
   }
 

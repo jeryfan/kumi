@@ -390,6 +390,7 @@ export function SlashMenu({
         id={`${listboxId}-opt-${index}`}
         role="option"
         aria-selected={isActive}
+        data-slot="item"
         data-active={isActive ? '' : undefined}
         tabIndex={-1}
         onMouseEnter={() => onActiveIndexChange(index)}
@@ -397,16 +398,26 @@ export function SlashMenu({
         className={cx(!unstyled && 'kumi-md-slash-item', classNames?.item) || undefined}
       >
         {cmd.icon ? (
-          <span className={cx(!unstyled && 'kumi-md-slash-icon', classNames?.icon) || undefined}>
+          <span
+            data-slot="icon"
+            className={cx(!unstyled && 'kumi-md-slash-icon', classNames?.icon) || undefined}
+          >
             {cmd.icon}
           </span>
         ) : null}
-        <span className={cx(!unstyled && 'kumi-md-slash-text', classNames?.text) || undefined}>
-          <span className={cx(!unstyled && 'kumi-md-slash-label', classNames?.label) || undefined}>
+        <span
+          data-slot="text"
+          className={cx(!unstyled && 'kumi-md-slash-text', classNames?.text) || undefined}
+        >
+          <span
+            data-slot="label"
+            className={cx(!unstyled && 'kumi-md-slash-label', classNames?.label) || undefined}
+          >
             {cmd.label}
           </span>
           {cmd.description ? (
             <span
+              data-slot="description"
               className={
                 cx(!unstyled && 'kumi-md-slash-desc', classNames?.description) || undefined
               }
@@ -422,6 +433,7 @@ export function SlashMenu({
   return (
     <PortalAdapter unstyled={unstyled}>
       <div
+        data-slot="slash-menu"
         {...rest}
         ref={mergedRef}
         id={listboxId}
@@ -440,7 +452,10 @@ export function SlashMenu({
         className={cx(!unstyled && 'kumi-md-slash-menu', classNames?.root, className) || undefined}
       >
         {commands.length === 0 ? (
-          <div className={cx(!unstyled && 'kumi-md-slash-empty', classNames?.empty) || undefined}>
+          <div
+            data-slot="empty"
+            className={cx(!unstyled && 'kumi-md-slash-empty', classNames?.empty) || undefined}
+          >
             {resolvedEmptyLabel}
           </div>
         ) : (
@@ -455,11 +470,13 @@ export function SlashMenu({
                   key={`group-${sectionIndex}-${section.group}`}
                   role="group"
                   aria-labelledby={groupLabelId}
+                  data-slot="group"
                   className={cx(!unstyled && 'kumi-md-slash-group', classNames?.group) || undefined}
                 >
                   <div
                     id={groupLabelId}
                     role="presentation"
+                    data-slot="group-label"
                     className={
                       cx(!unstyled && 'kumi-md-slash-group-label', classNames?.groupLabel) ||
                       undefined

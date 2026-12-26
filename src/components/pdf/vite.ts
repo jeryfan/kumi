@@ -15,6 +15,13 @@ export interface KumiPdfAssetsPluginOptions {
   readonly resolveFrom?: string
 }
 
+export interface ResolvePdfjsAssetsOptions {
+  /** Whether to require `pdfjs-dist/cmaps/` to exist on disk (defaults to true). */
+  readonly copyCmaps?: boolean
+  /** Whether to require `pdfjs-dist/standard_fonts/` to exist on disk (defaults to true). */
+  readonly copyStandardFonts?: boolean
+}
+
 export interface ResolvedPdfAssetPaths {
   readonly packageDir: string
   readonly workerFile: string
@@ -58,7 +65,12 @@ export function getKumiPdfAssetUrls(basePath: string = DEFAULT_BASE_PATH): KumiP
  * Resolves installed `pdfjs-dist` worker, CMap, and standard font paths on disk.
  * Throws an explicit error when `pdfjs-dist` or required assets are missing (never falls back to a CDN).
  */
-export function resolvePdfjsAssets(resolveFrom?: string): ResolvedPdfAssetPaths {
+export function resolvePdfjsAssets(
+  resolveFrom?: string,
+  options: ResolvePdfjsAssetsOptions = {}
+): ResolvedPdfAssetPaths {
+  const copyCmaps = options.copyCmaps ?? true
+  const copyStandardFonts = options.copyStandardFonts ?? true
   const resolverBase = resolveFrom ?? import.meta.url
   const req = createRequire(resolverBase)
 
@@ -80,10 +92,10 @@ export function resolvePdfjsAssets(resolveFrom?: string): ResolvedPdfAssetPaths 
   if (!existsSync(workerFile)) {
     throw new Error(`Missing pdfjs-dist worker asset at "${workerFile}".`)
   }
-  if (!existsSync(cmapsDir)) {
+  if (copyCmaps && !existsSync(cmapsDir)) {
     throw new Error(`Missing pdfjs-dist cmaps directory at "${cmapsDir}".`)
   }
-  if (!existsSync(standardFontsDir)) {
+  if (copyStandardFonts && !existsSync(standardFontsDir)) {
     throw new Error(`Missing pdfjs-dist standard_fonts directory at "${standardFontsDir}".`)
   }
 
@@ -108,7 +120,7 @@ export function kumiPdfAssetsPlugin(options: KumiPdfAssetsPluginOptions = {}): P
     },
 
     configureServer(server) {
-      const assets = resolvePdfjsAssets(options.resolveFrom)
+      const assets = resolvePdfjsAssets(options.resolveFrom, { copyCmaps, copyStandardFonts })
       const routePrefix = joinUrlBase(resolvedConfig?.base ?? '/', normalizedBasePath)
       server.middlewares.use(
         createPdfAssetsMiddleware(assets, routePrefix, { copyCmaps, copyStandardFonts })
@@ -116,7 +128,7 @@ export function kumiPdfAssetsPlugin(options: KumiPdfAssetsPluginOptions = {}): P
     },
 
     configurePreviewServer(server) {
-      const assets = resolvePdfjsAssets(options.resolveFrom)
+      const assets = resolvePdfjsAssets(options.resolveFrom, { copyCmaps, copyStandardFonts })
       const routePrefix = joinUrlBase(resolvedConfig?.base ?? '/', normalizedBasePath)
       server.middlewares.use(
         createPdfAssetsMiddleware(assets, routePrefix, { copyCmaps, copyStandardFonts })
@@ -127,7 +139,7 @@ export function kumiPdfAssetsPlugin(options: KumiPdfAssetsPluginOptions = {}): P
       if (resolvedConfig?.command === 'serve') {
         return
       }
-      const assets = resolvePdfjsAssets(options.resolveFrom)
+      const assets = resolvePdfjsAssets(options.resolveFrom, { copyCmaps, copyStandardFonts })
       const rootDir = resolvedConfig?.root ?? process.cwd()
       const configuredOutDir = resolvedConfig?.build.outDir ?? 'dist'
       const outDir = isAbsolute(configuredOutDir)
@@ -190,14 +202,16 @@ function createPdfAssetsMiddleware(
       return
     }
 
-    const body = readFileSync(targetFile)
     res.statusCode = 200
     res.setHeader('Content-Type', getContentType(targetFile))
-    res.setHeader('Content-Length', String(body.byteLength))
     res.setHeader('Cache-Control', 'public, max-age=3600')
     if (method === 'HEAD') {
+      const stats = statSync(targetFile)
+      res.setHeader('Content-Length', String(stats.size))
       res.end()
     } else {
+      const body = readFileSync(targetFile)
+      res.setHeader('Content-Length', String(body.byteLength))
       res.end(body)
     }
   }

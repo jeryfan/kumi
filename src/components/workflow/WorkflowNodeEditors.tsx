@@ -547,6 +547,7 @@ export interface WorkflowVariableAggregatorEditorLabels {
   readonly removeVariable: string
   readonly emptyVariables: string
   readonly groupNamePlaceholder: string
+  readonly defaultGroupName: (index: number) => string
   readonly addGroup: string
   readonly removeGroup: string
   readonly emptyGroups: string
@@ -561,6 +562,7 @@ export const DEFAULT_WORKFLOW_AGGREGATOR_LABELS: WorkflowVariableAggregatorEdito
   removeVariable: 'Remove variable',
   emptyVariables: 'Add upstream variables from mutually exclusive branches to merge.',
   groupNamePlaceholder: 'Group name',
+  defaultGroupName: (index) => `Group${index}`,
   addGroup: 'Add Group',
   removeGroup: 'Remove group',
   emptyGroups: 'Create one or more groups to output separate aggregated values.'
@@ -2132,7 +2134,7 @@ export function WorkflowVariableAggregatorEditor({
         groups: [
           {
             id: createNodeEditorId('agg-grp'),
-            name: 'Group1',
+            name: labels.defaultGroupName(1),
             variables: config.variables.length > 0 ? [...config.variables] : ['']
           }
         ]
@@ -2361,7 +2363,7 @@ export function WorkflowVariableAggregatorEditor({
                     ...groups,
                     {
                       id: createNodeEditorId('agg-grp'),
-                      name: `Group${groups.length + 1}`,
+                      name: labels.defaultGroupName(groups.length + 1),
                       variables: ['']
                     }
                   ]

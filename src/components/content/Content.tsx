@@ -785,25 +785,10 @@ export function Content({
           >
             <div
               ref={innerElRef}
-              data-slot={
-                maxWidth !== undefined
-                  ? 'inner'
-                  : scrollShadow && scrollable
-                    ? 'scroll-content'
-                    : 'inner'
-              }
+              data-slot="inner"
+              data-scroll-shadow={scrollShadow && scrollable ? '' : undefined}
               style={innerStyle}
-              className={
-                cx(
-                  !unstyled &&
-                    (maxWidth !== undefined
-                      ? 'kumi-content-inner'
-                      : scrollShadow && scrollable
-                        ? 'kumi-content-scroll-content'
-                        : 'kumi-content-inner'),
-                  classNames?.inner
-                ) || undefined
-              }
+              className={cx(!unstyled && 'kumi-content-inner', classNames?.inner) || undefined}
             >
               {children}
             </div>

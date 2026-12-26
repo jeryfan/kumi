@@ -1,5 +1,6 @@
 // Public TypeScript contracts for PropertyInspector (@jeryfan/kumi/inspector).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type InspectorFieldKind =
   | 'text'
@@ -173,6 +174,7 @@ export interface PropertyInspectorProps extends Omit<
   readonly footer?: ReactNode
   readonly emptyState?: ReactNode
   readonly labels?: Partial<InspectorLabels>
+  readonly density?: KumiDensity
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<InspectorSlot, string>>
   readonly ref?: Ref<HTMLDivElement>

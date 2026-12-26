@@ -146,6 +146,14 @@
     background-color: var(--kumi-surface);
   }
 
+  .kumi-trace-toolbar-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .kumi-trace-summary {
     display: flex;
     flex-wrap: wrap;
@@ -634,6 +642,18 @@
 
   .kumi-trace[data-kumi-density='compact'] .kumi-trace-row {
     height: 26px;
+  }
+
+  .kumi-trace[data-kumi-density='comfortable'] .kumi-trace-toolbar {
+    padding: 7px 10px;
+  }
+
+  .kumi-trace[data-kumi-density='comfortable'] .kumi-trace-header-row {
+    height: 28px;
+  }
+
+  .kumi-trace[data-kumi-density='comfortable'] .kumi-trace-row {
+    height: 30px;
   }
 
   .kumi-trace-row:hover {
@@ -1457,6 +1477,33 @@
       1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
     );
     outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    .kumi-trace-search:focus-within,
+    .kumi-trace-search-clear:focus-visible,
+    .kumi-trace-filter-btn:focus-visible,
+    .kumi-trace-icon-btn:focus-visible,
+    .kumi-trace-reset-zoom:focus-visible,
+    .kumi-trace-minimap:focus-visible,
+    .kumi-trace-row:focus-visible,
+    .kumi-trace-detail-tab:focus-visible,
+    .kumi-trace-detail-close:focus-visible,
+    .kumi-trace-detail-body:focus-visible,
+    .kumi-trace-copy-btn:focus-visible,
+    .kumi-trace-empty-btn:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-trace-row[data-selected='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-trace-bar[data-critical='true'] {
+      outline: 2px solid Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

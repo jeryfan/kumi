@@ -485,6 +485,21 @@ describe('PanelController', () => {
     expect(collectLeaves(ctrl.getSnapshot().root)).toHaveLength(1)
     expect(ctrl.deserialize(serialized)).toBe(true)
     expect(collectLeaves(ctrl.getSnapshot().root)).toHaveLength(2)
+
+    // Explicit activePanelId: null must survive init and deserialize without auto-selecting the first leaf.
+    const nullCtrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Initial' }]
+      },
+      initialActivePanelId: null
+    })
+    expect(nullCtrl.getSnapshot().activePanelId).toBeNull()
+    const nullSerialized = nullCtrl.serialize()
+    expect(ctrl.deserialize(nullSerialized)).toBe(true)
+    expect(ctrl.getSnapshot().activePanelId).toBeNull()
   })
 
   it('syncs generated panel/branch IDs above existing IDs on init and deserialize to prevent collisions (P0-1)', () => {

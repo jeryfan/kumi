@@ -1,12 +1,22 @@
 // Fullscreen lightbox inspection overlay built on ModalOverlayAdapter + ZoomableStage (never nests PortalAdapter).
 import { RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref
+} from 'react'
 import { IconButtonAdapter, ModalOverlayAdapter } from '../../adapters/index.js'
 import { clamp, cx } from '../../utils/index.js'
 import type { FileViewerLabels } from './types.js'
 import { ZoomableStage } from './ZoomableStage.js'
 
-export interface LightboxOverlayProps {
+export interface LightboxOverlayProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'title' | 'children'
+> {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly title: string
@@ -19,6 +29,8 @@ export interface LightboxOverlayProps {
   readonly checkerboard?: boolean
   readonly labels: FileViewerLabels
   readonly unstyled?: boolean
+  readonly className?: string
+  readonly ref?: Ref<HTMLDivElement>
   readonly children: ReactNode
 }
 
@@ -39,7 +51,10 @@ export function LightboxOverlay({
   checkerboard = false,
   labels,
   unstyled = false,
-  children
+  className,
+  ref,
+  children,
+  ...rest
 }: LightboxOverlayProps): ReactNode {
   const [internalZoom, setInternalZoom] = useState(defaultZoom)
   const [internalRotation, setInternalRotation] = useState(0)
@@ -83,72 +98,80 @@ export function LightboxOverlay({
       viewportClassName={cx(!unstyled && 'kumi-lightbox-viewport') || undefined}
     >
       <div
-        data-slot="lightbox-header"
-        className={cx(!unstyled && 'kumi-lightbox-header') || undefined}
+        {...rest}
+        ref={ref}
+        data-kumi-scope={unstyled ? undefined : ''}
+        data-slot="lightbox"
+        className={cx(!unstyled && 'kumi-lightbox-body', className) || undefined}
       >
-        <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>{title}</span>
-        <div className={cx(!unstyled && 'kumi-lightbox-actions') || undefined}>
-          <div
-            data-slot="lightbox-zoom-group"
-            className={cx(!unstyled && 'kumi-viewer-zoom-group') || undefined}
-          >
-            <IconButtonAdapter
-              label={labels.zoomOut}
-              icon={<ZoomOut size={15} />}
-              disabled={currentZoom <= MIN_LIGHTBOX_ZOOM}
-              unstyled={unstyled}
-              onClick={() => {
-                updateZoom(currentZoom - ZOOM_STEP)
-              }}
-            />
-            <span
-              data-slot="lightbox-zoom-level"
-              className={cx(!unstyled && 'kumi-lightbox-zoom-level') || undefined}
+        <div
+          data-slot="lightbox-header"
+          className={cx(!unstyled && 'kumi-lightbox-header') || undefined}
+        >
+          <span className={cx(!unstyled && 'kumi-lightbox-title') || undefined}>{title}</span>
+          <div className={cx(!unstyled && 'kumi-lightbox-actions') || undefined}>
+            <div
+              data-slot="lightbox-zoom-group"
+              className={cx(!unstyled && 'kumi-viewer-zoom-group') || undefined}
             >
-              {`${Math.round(currentZoom * 100)}%`}
-            </span>
+              <IconButtonAdapter
+                label={labels.zoomOut}
+                icon={<ZoomOut size={15} />}
+                disabled={currentZoom <= MIN_LIGHTBOX_ZOOM}
+                unstyled={unstyled}
+                onClick={() => {
+                  updateZoom(currentZoom - ZOOM_STEP)
+                }}
+              />
+              <span
+                data-slot="lightbox-zoom-level"
+                className={cx(!unstyled && 'kumi-lightbox-zoom-level') || undefined}
+              >
+                {`${Math.round(currentZoom * 100)}%`}
+              </span>
+              <IconButtonAdapter
+                label={labels.zoomIn}
+                icon={<ZoomIn size={15} />}
+                disabled={currentZoom >= MAX_LIGHTBOX_ZOOM}
+                unstyled={unstyled}
+                onClick={() => {
+                  updateZoom(currentZoom + ZOOM_STEP)
+                }}
+              />
+            </div>
+            {showRotateButton ? (
+              <IconButtonAdapter
+                label={labels.rotateClockwise}
+                icon={<RotateCw size={15} />}
+                unstyled={unstyled}
+                onClick={rotateClockwise}
+              />
+            ) : null}
             <IconButtonAdapter
-              label={labels.zoomIn}
-              icon={<ZoomIn size={15} />}
-              disabled={currentZoom >= MAX_LIGHTBOX_ZOOM}
+              label={labels.exitFullscreen}
+              icon={<X size={15} />}
               unstyled={unstyled}
               onClick={() => {
-                updateZoom(currentZoom + ZOOM_STEP)
+                onOpenChange(false)
               }}
             />
           </div>
-          {showRotateButton ? (
-            <IconButtonAdapter
-              label={labels.rotateClockwise}
-              icon={<RotateCw size={15} />}
-              unstyled={unstyled}
-              onClick={rotateClockwise}
-            />
-          ) : null}
-          <IconButtonAdapter
-            label={labels.exitFullscreen}
-            icon={<X size={15} />}
-            unstyled={unstyled}
-            onClick={() => {
-              onOpenChange(false)
-            }}
-          />
         </div>
-      </div>
 
-      <div
-        data-slot="lightbox-stage"
-        className={cx(!unstyled && 'kumi-lightbox-stage') || undefined}
-      >
-        <ZoomableStage
-          zoom={currentZoom}
-          onZoomChange={updateZoom}
-          rotation={disableStageRotation ? 0 : currentRotation}
-          checkerboard={checkerboard}
-          unstyled={unstyled}
+        <div
+          data-slot="lightbox-stage"
+          className={cx(!unstyled && 'kumi-lightbox-stage') || undefined}
         >
-          {children}
-        </ZoomableStage>
+          <ZoomableStage
+            zoom={currentZoom}
+            onZoomChange={updateZoom}
+            rotation={disableStageRotation ? 0 : currentRotation}
+            checkerboard={checkerboard}
+            unstyled={unstyled}
+          >
+            {children}
+          </ZoomableStage>
+        </div>
       </div>
     </ModalOverlayAdapter>
   )

@@ -1,5 +1,11 @@
 // Collapsible and pointer/keyboard-resizable workbench sidebar panel supporting structured/custom headers and LTR/RTL layouts.
-import type { CSSProperties, ReactNode } from 'react'
+import {
+  useCallback,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react'
 import { useKumi } from '../../provider/index.js'
 import { cx, hasRenderableNode } from '../../utils/index.js'
 import { useWorkbench } from './context.js'
@@ -16,7 +22,9 @@ export const DEFAULT_WORKBENCH_SIDEBAR_LABELS: WorkbenchSidebarLabels = {
 }
 
 export function WorkbenchSidebar({
-  open = true,
+  open: controlledOpen,
+  defaultOpen = true,
+  onOpenChange,
   width: controlledWidth,
   defaultWidth = DEFAULT_SIDEBAR_WIDTH,
   onWidthChange,
@@ -47,7 +55,19 @@ export function WorkbenchSidebar({
   const resolvedResizeLabel =
     resizeLabel ?? labels?.resizeHandle ?? DEFAULT_WORKBENCH_SIDEBAR_LABELS.resizeHandle
 
-  const isOpen = open
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
+  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) {
+        setUncontrolledOpen(next)
+      }
+      onOpenChange?.(next)
+    },
+    [controlledOpen, onOpenChange]
+  )
+
   const hasCustomHeader = hasRenderableNode(header)
   const hasTitle = hasRenderableNode(title)
   const hasHeaderActions = hasRenderableNode(headerActions)
@@ -71,6 +91,18 @@ export function WorkbenchSidebar({
     maxWidth,
     onWidthChange
   })
+
+  const handleResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        setOpen(false)
+        return
+      }
+      handleProps.onKeyDown(event)
+    },
+    [handleProps, setOpen]
+  )
 
   const mergedStyle: CSSProperties = {
     ...style,
@@ -169,6 +201,7 @@ export function WorkbenchSidebar({
             cx(!unstyled && 'kumi-workbench-sidebar-resize', classNames?.resizeHandle) || undefined
           }
           {...handleProps}
+          onKeyDown={handleResizeKeyDown}
         />
       ) : null}
     </aside>

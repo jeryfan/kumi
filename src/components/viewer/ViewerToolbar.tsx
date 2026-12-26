@@ -17,7 +17,7 @@ import {
   TooltipAdapter,
   type AdapterMenuItem
 } from '../../adapters/index.js'
-import { cx } from '../../utils/index.js'
+import { cx, mergeRefs } from '../../utils/index.js'
 import type { ViewerToolbarProps } from './types.js'
 
 export type { ViewerToolbarProps } from './types.js'
@@ -44,6 +44,9 @@ export function ViewerToolbar({
   onRotateClockwise,
   findOpen = false,
   onToggleFind,
+  railOpen: _railOpen,
+  hasRail: _hasRail,
+  onToggleRail: _onToggleRail,
   fullscreenOpen = false,
   onToggleFullscreen,
   onDownload,
@@ -52,7 +55,9 @@ export function ViewerToolbar({
   toolbarEnd,
   labels,
   unstyled = false,
-  className
+  className,
+  ref,
+  ...rest
 }: ViewerToolbarProps): ReactNode {
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const [compact, setCompact] = useState(false)
@@ -218,9 +223,11 @@ export function ViewerToolbar({
 
   return (
     <div
-      ref={toolbarRef}
+      {...rest}
+      ref={mergeRefs(toolbarRef, ref)}
       role="toolbar"
       aria-label={labels.toolbar}
+      data-kumi-scope={unstyled ? undefined : ''}
       data-slot="toolbar"
       data-variant={variant}
       data-compact={compact ? '' : undefined}

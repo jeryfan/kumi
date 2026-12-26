@@ -303,14 +303,6 @@
     min-height: 0;
   }
 
-  .kumi-content-scroll-content {
-    display: flex;
-    flex-direction: column;
-    flex: 1 0 auto;
-    width: 100%;
-    min-width: 0;
-  }
-
   /* Subtle top/bottom scroll boundary cues */
   .kumi-content[data-scroll-top] .kumi-content-body-shell::before,
   .kumi-content[data-scroll-bottom] .kumi-content-body-shell::after {
@@ -528,6 +520,52 @@
   [data-kumi-density='compact'] .kumi-content[data-padding='lg'] .kumi-content-body,
   .kumi-content[data-kumi-density='compact'][data-padding='lg'] .kumi-content-body {
     padding: 16px 20px;
+  }
+
+  /* Nested comfortable density reset inside compact ancestors */
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-content-header,
+  [data-kumi-density='compact'] .kumi-content[data-kumi-density='comfortable'] .kumi-content-header,
+  .kumi-content[data-kumi-density='comfortable'] .kumi-content-header {
+    padding: 10px 14px;
+  }
+
+  [data-kumi-density='compact'] [data-kumi-density='comfortable'] .kumi-content-footer,
+  [data-kumi-density='compact'] .kumi-content[data-kumi-density='comfortable'] .kumi-content-footer,
+  .kumi-content[data-kumi-density='comfortable'] .kumi-content-footer {
+    padding: 8px 14px;
+  }
+
+  [data-kumi-density='compact']
+    [data-kumi-density='comfortable']
+    .kumi-content[data-padding='sm']
+    .kumi-content-body,
+  [data-kumi-density='compact']
+    .kumi-content[data-kumi-density='comfortable'][data-padding='sm']
+    .kumi-content-body,
+  .kumi-content[data-kumi-density='comfortable'][data-padding='sm'] .kumi-content-body {
+    padding: 10px 12px;
+  }
+
+  [data-kumi-density='compact']
+    [data-kumi-density='comfortable']
+    .kumi-content[data-padding='md']
+    .kumi-content-body,
+  [data-kumi-density='compact']
+    .kumi-content[data-kumi-density='comfortable'][data-padding='md']
+    .kumi-content-body,
+  .kumi-content[data-kumi-density='comfortable'][data-padding='md'] .kumi-content-body {
+    padding: 16px 20px;
+  }
+
+  [data-kumi-density='compact']
+    [data-kumi-density='comfortable']
+    .kumi-content[data-padding='lg']
+    .kumi-content-body,
+  [data-kumi-density='compact']
+    .kumi-content[data-kumi-density='comfortable'][data-padding='lg']
+    .kumi-content-body,
+  .kumi-content[data-kumi-density='comfortable'][data-padding='lg'] .kumi-content-body {
+    padding: 24px 28px;
   }
 
   /* High-contrast focus fallback where box-shadow rings are stripped by forced-colors */

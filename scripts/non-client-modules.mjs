@@ -16,6 +16,7 @@ export const NON_CLIENT_MODULES = [
   'components/viewer/sanitize',
   'components/viewer/svgSanitize',
   'components/viewer/zipPreflight',
+  'components/code-editor/tokenizer',
   'components/pdf/vite',
   'components/slides/drawingMl',
   'components/slides/worker',

@@ -1,5 +1,6 @@
 // Public TypeScript contracts, slots, and default labels for @jeryfan/kumi/annotator (L2 shell domain).
 import type { HTMLAttributes, ReactNode, Ref, RefObject } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type AnnotatorMode = 'single' | 'multiple'
 
@@ -197,6 +198,7 @@ export interface AnnotatorProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
   readonly shortcut?: string | false
   readonly showToolbar?: boolean
   readonly showSelections?: boolean
+  readonly density?: KumiDensity
   readonly labels?: Partial<AnnotatorLabels>
   readonly unstyled?: boolean
   readonly classNames?: Partial<Record<AnnotatorSlot, string>>

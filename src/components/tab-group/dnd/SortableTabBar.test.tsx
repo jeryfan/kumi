@@ -1,5 +1,6 @@
 // Unit and integration tests for Phase 3 SortableTabBar, TabGroupDndProvider, DropIndicator, pinned boundary policies, tear-out, and external drops.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../../provider/index.js'
 import { createTabController, getTabControllerInternals } from '../controller.js'
@@ -35,19 +36,31 @@ function makeRect(left: number, top: number, width: number, height: number): DOM
 }
 
 describe('DropIndicator', () => {
-  it('renders horizontal and vertical indicators and supports unstyled mode', () => {
+  it('renders horizontal and vertical indicators, forwards ref/rest/scope, and supports unstyled mode', () => {
+    const ref = createRef<HTMLDivElement>()
     const { container, rerender } = render(
-      <DropIndicator orientation="horizontal" position="before" />
+      <DropIndicator ref={ref} data-testid="drop-line" orientation="horizontal" position="before" />
     )
     const el = container.querySelector('[data-slot="drop-indicator"]')
+    expect(ref.current).toBeInstanceOf(HTMLDivElement)
+    expect(ref.current).toBe(el)
+    expect(el?.getAttribute('data-testid')).toBe('drop-line')
+    expect(el?.hasAttribute('data-kumi-scope')).toBe(true)
     expect(el?.getAttribute('data-orientation')).toBe('horizontal')
     expect(el?.getAttribute('data-position')).toBe('before')
     expect(el?.classList.contains('kumi-tab-drop-indicator')).toBe(true)
 
     rerender(
-      <DropIndicator orientation="vertical" position="after" unstyled className="custom-line" />
+      <DropIndicator
+        ref={ref}
+        orientation="vertical"
+        position="after"
+        unstyled
+        className="custom-line"
+      />
     )
     const el2 = container.querySelector('[data-slot="drop-indicator"]')
+    expect(el2?.hasAttribute('data-kumi-scope')).toBe(false)
     expect(el2?.getAttribute('data-orientation')).toBe('vertical')
     expect(el2?.getAttribute('data-position')).toBe('after')
     expect(el2?.classList.contains('kumi-tab-drop-indicator')).toBe(false)

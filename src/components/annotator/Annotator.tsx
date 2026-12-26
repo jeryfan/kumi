@@ -137,6 +137,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     shortcut = DEFAULT_SHORTCUT,
     showToolbar = true,
     showSelections = true,
+    density: propDensity,
     labels: customLabels,
     unstyled = false,
     classNames,
@@ -153,6 +154,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
   const rawId = useId()
   const noteInputId = sanitizeDomId('kumi-an-note', rawId)
   const { dir: providerDir, density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const explicitDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : undefined
   const stampedDir = explicitDir ?? (providerDir === 'rtl' ? 'rtl' : undefined)
 
@@ -1748,7 +1750,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       {...rest}
       dir={stampedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : providerDensity}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-kumi-annotator-ignore=""
       data-kumi-annotator-ui=""
       data-slot="root"

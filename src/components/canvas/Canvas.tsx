@@ -1630,7 +1630,7 @@ export function Canvas(props: CanvasProps): ReactNode {
       dir={restProps.dir ?? kumi.dir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-slot="root"
-      data-density={resolvedDensity}
+      data-kumi-density={unstyled ? undefined : resolvedDensity}
       data-readonly={readOnly ? '' : undefined}
       className={cx(!unstyled && 'kumi-free-canvas', classNames?.root, className) || undefined}
       style={style}

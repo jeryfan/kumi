@@ -958,6 +958,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
       dir={effectiveDir}
       role={rest.role ?? 'region'}
       aria-label={rootAriaLabel}
+      data-slot="root"
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={density}
       data-wrap={wrapLines ? 'true' : 'false'}
@@ -971,6 +972,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
         <div
           role="toolbar"
           aria-label={labels.toolbarLabel}
+          data-slot="toolbar"
           className={cx(!unstyled && 'kumi-log-toolbar', classNames?.toolbar) || undefined}
         >
           <div className={cx(!unstyled && 'kumi-log-toolbar-start') || undefined}>
@@ -978,6 +980,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
             <div
               role="group"
               aria-label={labels.levelFilterLabel}
+              data-slot="level-filter"
               className={cx(!unstyled && 'kumi-log-levels', classNames?.levelFilter) || undefined}
             >
               <button
@@ -1045,6 +1048,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                 }}
                 placeholder={labels.searchPlaceholder}
                 aria-label={labels.searchPlaceholder}
+                data-slot="search-input"
                 className={
                   cx(!unstyled && 'kumi-log-search-input', classNames?.searchInput) || undefined
                 }
@@ -1191,6 +1195,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
           role="log"
           aria-live="off"
           aria-label={logAriaLabel}
+          data-slot="viewport"
           style={viewportStyle}
           onWheel={handleUserScrollIntent}
           onTouchStart={handleUserScrollIntent}
@@ -1199,7 +1204,10 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
           className={cx(!unstyled && 'kumi-log-viewport', classNames?.viewport) || undefined}
         >
           {filteredEntries.length === 0 ? (
-            <div className={cx(!unstyled && 'kumi-log-empty', classNames?.empty) || undefined}>
+            <div
+              data-slot="empty"
+              className={cx(!unstyled && 'kumi-log-empty', classNames?.empty) || undefined}
+            >
               <span>{isFiltering ? labels.emptyFilteredLogs : labels.emptyLogs}</span>
               {isFiltering ? (
                 <button
@@ -1253,6 +1261,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                     ref={(node) => bindRowRef(entry.id, node)}
                     style={rowStyle}
                     tabIndex={isRovingActive ? 0 : -1}
+                    data-slot="row"
                     data-entry-id={entry.id}
                     data-level={entry.level}
                     data-expanded={isExpanded ? 'true' : undefined}
@@ -1371,6 +1380,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
                     {isExpanded ? (
                       <div
                         id={detailsId}
+                        data-slot="details"
                         onClick={(event) => event.stopPropagation()}
                         className={
                           cx(!unstyled && 'kumi-log-details', classNames?.details) || undefined
@@ -1400,6 +1410,7 @@ export function LogViewer<TData = unknown>(props: LogViewerProps<TData>): ReactN
         {!isFollowing && filteredEntries.length > 0 ? (
           <button
             type="button"
+            data-slot="follow-banner"
             onClick={() => jumpToBottom(true)}
             className={
               cx(!unstyled && 'kumi-log-follow-banner', classNames?.followBanner) || undefined

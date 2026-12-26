@@ -107,7 +107,7 @@
   }
 
   .kumi-inspector-search-clear:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -161,7 +161,7 @@
   }
 
   .kumi-inspector-reset-all:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -220,7 +220,7 @@
   }
 
   .kumi-inspector-section-toggle:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: -2px;
   }
 
@@ -376,7 +376,7 @@
   }
 
   .kumi-inspector-field-reset:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -713,7 +713,7 @@
   }
 
   .kumi-inspector-swatch-btn:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 2px;
   }
 
@@ -789,7 +789,7 @@
   }
 
   .kumi-inspector-tag-remove:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -857,7 +857,7 @@
   }
 
   .kumi-inspector-kv-remove:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -890,7 +890,7 @@
   }
 
   .kumi-inspector-kv-add:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
   }
 
@@ -980,8 +980,50 @@
   }
 
   .kumi-inspector-empty-btn:focus-visible {
-    outline: var(--_kumi-focus-outline);
+    outline: var(--_kumi-focus-outline, 1.5px solid var(--kumi-ring));
     outline-offset: 1px;
+  }
+
+  /* Nested comfortable density resets when wrapped inside a compact scope */
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-inspector-section-content {
+    gap: 10px;
+    padding: 10px 12px 12px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable']
+    .kumi-inspector-field[data-layout='row']
+    .kumi-inspector-field-label-wrap {
+    min-height: 28px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable']
+    .kumi-inspector-field[data-layout='row'][data-kind='boolean']
+    .kumi-inspector-field-control {
+    min-height: 28px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-inspector-input {
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-inspector-number-wrap {
+    height: 28px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-inspector-number-input {
+    font-size: 12px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-select-trigger.kumi-inspector-select {
+    min-height: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .kumi-inspector[data-kumi-density='comfortable'] .kumi-inspector-color-swatch-box {
+    width: 28px;
+    height: 28px;
   }
 
   @media (forced-colors: active) {
@@ -993,6 +1035,11 @@
     .kumi-inspector-color-swatch-box:has(:focus-visible) {
       outline: 2px solid Highlight;
       outline-offset: 1px;
+    }
+
+    .kumi-inspector-swatch-btn[data-selected='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
     }
   }
 

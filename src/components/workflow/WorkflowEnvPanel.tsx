@@ -60,17 +60,16 @@ export function WorkflowEnvPanel({
   const typeLabelId = useId()
 
   const labels = useMemo(() => {
-    const scopeDefaults =
-      scope === 'conversation'
-        ? {
-            ...DEFAULT_WORKFLOW_ENV_PANEL_LABELS,
-            region: 'Conversation variables',
-            title: 'Conversation Variables',
-            description:
-              'Persist mutable session state across turns, accessible as {{conversation.name}} in nodes.'
-          }
-        : DEFAULT_WORKFLOW_ENV_PANEL_LABELS
-    return { ...scopeDefaults, ...customLabels }
+    const merged = { ...DEFAULT_WORKFLOW_ENV_PANEL_LABELS, ...customLabels }
+    if (scope === 'conversation') {
+      return {
+        ...merged,
+        region: customLabels?.region ?? merged.conversationRegion,
+        title: customLabels?.title ?? merged.conversationTitle,
+        description: customLabels?.description ?? merged.conversationDescription
+      }
+    }
+    return merged
   }, [scope, customLabels])
 
   const valueTypes = useMemo<readonly WorkflowEnvValueType[]>(
@@ -519,7 +518,9 @@ export function WorkflowEnvPanel({
             const isSecret = item.valueType === 'secret'
             const isRevealed = revealedIds.has(item.id)
             const displayValue =
-              isSecret && !isRevealed ? '••••••••••••' : formatDisplayValue(item.value)
+              isSecret && !isRevealed
+                ? '••••••••••••'
+                : formatDisplayValue(item.value, labels.emptyValue)
             return (
               <div
                 key={item.id}
@@ -625,8 +626,8 @@ function formatDraftValue(value: unknown, valueType: WorkflowEnvValueType): stri
   return String(value)
 }
 
-function formatDisplayValue(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '(empty)'
+function formatDisplayValue(value: unknown, emptyLabel: string): string {
+  if (value === undefined || value === null || value === '') return emptyLabel
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   try {

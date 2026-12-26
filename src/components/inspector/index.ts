@@ -1,5 +1,6 @@
 // Public named exports for @jeryfan/kumi/inspector.
 export { PropertyInspector } from './PropertyInspector.js'
+export { DEFAULT_INSPECTOR_LABELS } from './utils.js'
 export type {
   InspectorChangeDetail,
   InspectorCustomFieldContext,

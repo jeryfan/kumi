@@ -6,15 +6,12 @@ import { WorkbenchContext } from './context.js'
 import type { TabbedWorkbenchProps, WorkbenchContextValue } from './types.js'
 import {
   DEFAULT_BOTTOM_PANEL_HEIGHT,
-  DEFAULT_BOTTOM_PANEL_LABEL,
   DEFAULT_BOTTOM_PANEL_MAX_HEIGHT,
   DEFAULT_BOTTOM_PANEL_MIN_HEIGHT,
-  DEFAULT_BOTTOM_PANEL_RESIZE_LABEL,
-  DEFAULT_RIGHT_PANEL_LABEL,
   DEFAULT_RIGHT_PANEL_MAX_WIDTH,
   DEFAULT_RIGHT_PANEL_MIN_WIDTH,
-  DEFAULT_RIGHT_PANEL_RESIZE_LABEL,
   DEFAULT_RIGHT_PANEL_WIDTH,
+  DEFAULT_WORKBENCH_LABELS,
   useWorkbenchAuxiliaryPanels
 } from './useWorkbenchAuxiliaryPanels.js'
 
@@ -33,8 +30,8 @@ export function TabbedWorkbench({
   rightPanelMinWidth = DEFAULT_RIGHT_PANEL_MIN_WIDTH,
   rightPanelMaxWidth = DEFAULT_RIGHT_PANEL_MAX_WIDTH,
   rightPanelResizable = true,
-  rightPanelResizeLabel = DEFAULT_RIGHT_PANEL_RESIZE_LABEL,
-  rightPanelLabel = DEFAULT_RIGHT_PANEL_LABEL,
+  rightPanelResizeLabel,
+  rightPanelLabel,
   bottomPanel,
   bottomPanelOpen: controlledBottomPanelOpen,
   defaultBottomPanelOpen = true,
@@ -45,8 +42,9 @@ export function TabbedWorkbench({
   bottomPanelMinHeight = DEFAULT_BOTTOM_PANEL_MIN_HEIGHT,
   bottomPanelMaxHeight = DEFAULT_BOTTOM_PANEL_MAX_HEIGHT,
   bottomPanelResizable = true,
-  bottomPanelResizeLabel = DEFAULT_BOTTOM_PANEL_RESIZE_LABEL,
-  bottomPanelLabel = DEFAULT_BOTTOM_PANEL_LABEL,
+  bottomPanelResizeLabel,
+  bottomPanelLabel,
+  labels,
   statusBar,
   surface = 'framed',
   unstyled = false,
@@ -57,6 +55,19 @@ export function TabbedWorkbench({
   ...rest
 }: TabbedWorkbenchProps): ReactNode {
   const { density } = useKumi()
+
+  const resolvedRightPanelLabel =
+    rightPanelLabel ?? labels?.rightPanel ?? DEFAULT_WORKBENCH_LABELS.rightPanel
+  const resolvedRightPanelResizeLabel =
+    rightPanelResizeLabel ??
+    labels?.rightPanelResizeHandle ??
+    DEFAULT_WORKBENCH_LABELS.rightPanelResizeHandle
+  const resolvedBottomPanelLabel =
+    bottomPanelLabel ?? labels?.bottomPanel ?? DEFAULT_WORKBENCH_LABELS.bottomPanel
+  const resolvedBottomPanelResizeLabel =
+    bottomPanelResizeLabel ??
+    labels?.bottomPanelResizeHandle ??
+    DEFAULT_WORKBENCH_LABELS.bottomPanelResizeHandle
 
   const hasTopBar = hasRenderableNode(topBar)
   const hasRail = hasRenderableNode(rail)
@@ -177,7 +188,7 @@ export function TabbedWorkbench({
 
             {showBottomPanel ? (
               <section
-                aria-label={bottomPanelLabel}
+                aria-label={resolvedBottomPanelLabel}
                 data-slot="workbench-bottom-panel"
                 data-state="open"
                 data-resizing={bottomPane.resizing ? '' : undefined}
@@ -192,7 +203,7 @@ export function TabbedWorkbench({
                     ref={bottomPane.handleRef}
                     role="separator"
                     aria-orientation="horizontal"
-                    aria-label={bottomPanelResizeLabel}
+                    aria-label={resolvedBottomPanelResizeLabel}
                     aria-valuemin={bottomPane.minSize}
                     aria-valuemax={bottomPane.maxSize}
                     aria-valuenow={bottomPane.currentSize}
@@ -228,7 +239,7 @@ export function TabbedWorkbench({
 
           {showRightPanel ? (
             <aside
-              aria-label={rightPanelLabel}
+              aria-label={resolvedRightPanelLabel}
               data-slot="workbench-right-panel"
               data-state="open"
               data-resizing={rightPane.resizing ? '' : undefined}
@@ -242,7 +253,7 @@ export function TabbedWorkbench({
                   ref={rightPane.handleRef}
                   role="separator"
                   aria-orientation="vertical"
-                  aria-label={rightPanelResizeLabel}
+                  aria-label={resolvedRightPanelResizeLabel}
                   aria-valuemin={rightPane.minWidth}
                   aria-valuemax={rightPane.maxWidth}
                   aria-valuenow={rightPane.currentWidth}

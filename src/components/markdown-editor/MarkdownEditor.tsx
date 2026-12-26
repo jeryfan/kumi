@@ -1026,6 +1026,7 @@ export function MarkdownEditor({
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : density}
+      data-slot="root"
       data-mode={mode}
       data-readonly={readOnly ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
@@ -1036,10 +1037,12 @@ export function MarkdownEditor({
         <div
           role="toolbar"
           aria-label={labels.toolbarLabel}
+          data-slot="toolbar"
           className={cx(!unstyled && 'kumi-md-toolbar', classNames?.toolbar) || undefined}
         >
           {toolbarStart || showFormattingButtons ? (
             <div
+              data-slot="toolbar-actions"
               className={
                 cx(!unstyled && 'kumi-md-toolbar-start', classNames?.toolbarActions) || undefined
               }
@@ -1215,6 +1218,7 @@ export function MarkdownEditor({
             <div
               role="radiogroup"
               aria-label={labels.modeGroupLabel}
+              data-slot="mode-switch"
               className={
                 cx(!unstyled && 'kumi-md-mode-switch', classNames?.modeSwitch) || undefined
               }
@@ -1249,7 +1253,10 @@ export function MarkdownEditor({
         </div>
       ) : null}
 
-      <div className={cx(!unstyled && 'kumi-md-body', classNames?.body) || undefined}>
+      <div
+        data-slot="body"
+        className={cx(!unstyled && 'kumi-md-body', classNames?.body) || undefined}
+      >
         {showOutline ? (
           <OutlinePanel
             headings={headings}
@@ -1264,6 +1271,7 @@ export function MarkdownEditor({
         {mode !== 'preview' ? (
           <div
             ref={editorPaneRef}
+            data-slot="editor-pane"
             data-split={mode === 'split' ? '' : undefined}
             className={cx(!unstyled && 'kumi-md-editor-pane', classNames?.editorPane) || undefined}
           >
@@ -1304,6 +1312,7 @@ export function MarkdownEditor({
               spellCheck={spellCheck}
               placeholder={placeholder ?? labels.placeholder}
               aria-label={labels.editorInputLabel}
+              data-slot="textarea"
               data-tab-focus-mode={tabFocusMode ? '' : undefined}
               role={slashMenuOpen ? 'combobox' : undefined}
               aria-haspopup={slashMenuOpen ? 'listbox' : undefined}
@@ -1335,6 +1344,7 @@ export function MarkdownEditor({
             ref={previewPaneRef}
             role="region"
             aria-label={labels.previewRegionLabel}
+            data-slot="preview-pane"
             onScroll={handlePreviewScroll}
             className={
               cx(!unstyled && 'kumi-md-preview-pane', classNames?.previewPane) || undefined
@@ -1342,6 +1352,7 @@ export function MarkdownEditor({
           >
             {renderPreview ? (
               <div
+                data-slot="preview-content"
                 className={
                   cx(!unstyled && 'kumi-md-preview-custom', classNames?.previewContent) || undefined
                 }
@@ -1350,6 +1361,7 @@ export function MarkdownEditor({
               </div>
             ) : (
               <div
+                data-slot="preview-content"
                 className={
                   cx(!unstyled && 'kumi-md-prose', classNames?.previewContent) || undefined
                 }
@@ -1362,7 +1374,10 @@ export function MarkdownEditor({
       </div>
 
       {statusBar ? (
-        <div className={cx(!unstyled && 'kumi-md-statusbar', classNames?.statusBar) || undefined}>
+        <div
+          data-slot="status-bar"
+          className={cx(!unstyled && 'kumi-md-statusbar', classNames?.statusBar) || undefined}
+        >
           <div className={cx(!unstyled && 'kumi-md-statusbar-group') || undefined}>
             <span>{labels.wordCount(stats.words)}</span>
             <span

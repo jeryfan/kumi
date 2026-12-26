@@ -34,14 +34,14 @@
 
 ## 4. 类型安全、错误处理与 `// Why:` 纪律
 
-- **禁用不安全写法**：禁止 `any`、非空断言 `!` 与 `const enum`；类型导入统一使用 `import type`。
+- **禁用不安全写法**：禁止 `any`、非空断言 `!` 与 `const enum`；类型导入统一使用 `import type`；禁止在 React 组件/Hook 的 render 主体直接写 `useRef.current`（须在 `useIsomorphicLayoutEffect` 或事件回调内同步，由 `check:craft` 强制校验）。
 - **断言与吞错注释**：每一处非 `as const` 的 `as` 类型断言，以及未重新抛错的吞错 `catch` 块，都必须紧邻附简短 `// Why:` 说明原因（纯 lint 抑制注释不算解释）。
 - **禁止静默降级**：缺失能力或非法入参必须显式报错或返回受控状态，不得返回伪成功掩盖问题。
 - **禁止生产 Mock/Demo**：严禁在 `src/` 中放入 `*mock*` / `*demo*` 文件或 `?demo=` / `demoMode` 分支；测试夹具仅限 `*.test.*`、`*.spec.*`、`fixtures/`、`test-support/`。
 
 ## 5. 样式编写与组件契约
 
-- **零 `!important`、零全局重置**：所有 `src/**/*.css` 禁止使用 `!important`，禁止编写 `*` / `html` / `body` / `button` 等无作用域全局规则，样式统一派生自 `--kumi-*` 变量并放入对应 `@layer`。
+- **零 `!important`、零全局重置、零硬编码色值**：所有 `src/**/*.css` 禁止使用 `!important`，禁止编写 `*` / `html` / `body` / `button` 等无作用域全局规则；`src/components/**/*.css` 禁止使用硬编码 hex（`#...`）与原始 `rgba(...)`（统由 `--kumi-*` 与 `color-mix()` 派生并放入对应 `@layer`，由 `check:boundaries` 强制校验）。
 - **作用域与底色解耦**：纯作用域标记 `[data-kumi-scope]` 仅负责字体、文本色、`color-scheme` 与 `box-sizing`，不得强涂页面级背景色；每个 `L2` 组件根节点在 `!unstyled` 时须自带 `data-kumi-scope=""` 以保证无 `<KumiProvider>` 时独立渲染一致。
 - **开箱即用**：所有组件必须在不包裹 `<KumiProvider>` 时也能使用默认配置独立渲染；`<KumiProvider>` 透传 `ref` 与标准 `HTMLAttributes<HTMLDivElement>`，嵌套包裹时继承外层未覆写的配置，覆写视觉作用域时自动创建独立 `[data-kumi-portal-host]`。
 - **不做内置 i18n 引擎**：组件内置简洁英文默认文案（含 ARIA 标签），需要多语言时由宿主通过组件可选 `labels` prop（支持 `string` 或格式化回调）传入覆写。

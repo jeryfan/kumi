@@ -1,6 +1,7 @@
 // Comprehensive unit and interaction tests for @jeryfan/kumi/annotator covering magnetic DOM/Shadow/iframe/region/hitTest picking, free drag marquee, point pins, normalized re-projection, floating command capsule, custom slots, and styling contracts.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import * as annotatorPublicApi from './index.js'
@@ -1470,5 +1471,39 @@ describe('Annotator P0-9 hardening invariants', () => {
       )
     }).not.toThrow()
     expect(() => unmount()).not.toThrow()
+  })
+
+  it('supports explicit density prop overrides and strips data-kumi-density when unstyled', () => {
+    const { rerender } = render(
+      <KumiProvider density="compact">
+        <Annotator data-testid="density-annotator" density="comfortable" />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('density-annotator').getAttribute('data-kumi-density')).toBe(
+      'comfortable'
+    )
+
+    rerender(
+      <KumiProvider density="comfortable">
+        <Annotator data-testid="density-annotator" density="compact" />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('density-annotator').getAttribute('data-kumi-density')).toBe(
+      'compact'
+    )
+
+    rerender(
+      <KumiProvider density="compact">
+        <Annotator data-testid="density-annotator" density="compact" unstyled />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('density-annotator').hasAttribute('data-kumi-density')).toBe(false)
+  })
+
+  it('renders cleanly during SSR renderToString without throwing', () => {
+    const html = renderToString(<Annotator />)
+    expect(html).toContain('data-kumi-scope')
+    expect(html).toContain('Annotate')
   })
 })

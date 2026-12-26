@@ -1,6 +1,7 @@
 // Unit and integration tests for @jeryfan/kumi/json-viewer (JsonViewer, jsonUtils, and jsonViewerPlugin).
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import { notebookViewerPlugin } from '../notebook/index.js'
@@ -476,5 +477,179 @@ describe('JsonViewer', () => {
 
     expect(screen.getByRole('tree', { name: 'single-parse.json' })).toBeTruthy()
     expect(parseSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('honors controlled expandedPaths, searchQuery, viewMode, caseSensitive, sortKeys, activeMatchIndex, and defaultActiveMatchIndex', () => {
+    const onExpandedPathsChange = vi.fn()
+    const onSearchQueryChange = vi.fn()
+    const onViewModeChange = vi.fn()
+    const onCaseSensitiveChange = vi.fn()
+    const onSortKeysChange = vi.fn()
+    const onActiveMatchIndexChange = vi.fn()
+
+    const { rerender } = render(
+      <JsonViewer
+        value={SAMPLE_DATA}
+        expandedPaths={['$']}
+        onExpandedPathsChange={onExpandedPathsChange}
+        searchQuery="kanban/index"
+        onSearchQueryChange={onSearchQueryChange}
+        viewMode="tree"
+        onViewModeChange={onViewModeChange}
+        caseSensitive={false}
+        onCaseSensitiveChange={onCaseSensitiveChange}
+        sortKeys={false}
+        onSortKeysChange={onSortKeysChange}
+        activeMatchIndex={1}
+        onActiveMatchIndexChange={onActiveMatchIndexChange}
+      />
+    )
+
+    // Controlled activeMatchIndex=1 renders 2 / 2 immediately.
+    expect(document.querySelector('.kumi-json-match-count')?.textContent).toBe('2 / 2')
+
+    // Controlled viewMode="tree" stays in tree mode until parent updates it.
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }))
+    expect(onViewModeChange).toHaveBeenCalledWith('raw')
+    expect(document.querySelector('[data-slot="tree"]')).not.toBeNull()
+
+    // Controlled searchQuery fires callback without mutating input value.
+    const searchInput = screen.getByRole('searchbox', { name: 'Search keys or values…' })
+    fireEvent.change(searchInput, { target: { value: 'budgets' } })
+    expect(onSearchQueryChange).toHaveBeenCalledWith('budgets')
+    expect((searchInput as HTMLInputElement).value).toBe('kanban/index') // Why: narrowing searchbox to HTMLInputElement to assert controlled value.
+
+    // Controlled caseSensitive, sortKeys, activeMatchIndex, and expandedPaths fire callbacks cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
+    expect(onCaseSensitiveChange).toHaveBeenCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort keys alphabetically' }))
+    expect(onSortKeysChange).toHaveBeenCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(onActiveMatchIndexChange).toHaveBeenCalledWith(0)
+
+    const budgetsChevron = document.querySelector('[data-path="$.budgets"] .kumi-json-chevron-hit')
+    expect(budgetsChevron).not.toBeNull()
+    if (budgetsChevron) fireEvent.click(budgetsChevron)
+    expect(onExpandedPathsChange).toHaveBeenCalledWith(['$', '$.budgets'])
+
+    // Parent switches to controlled raw mode and activeMatchIndex=0.
+    rerender(
+      <JsonViewer
+        value={SAMPLE_DATA}
+        expandedPaths={['$', '$.budgets']}
+        onExpandedPathsChange={onExpandedPathsChange}
+        searchQuery="kanban/index"
+        onSearchQueryChange={onSearchQueryChange}
+        viewMode="raw"
+        onViewModeChange={onViewModeChange}
+        caseSensitive={true}
+        onCaseSensitiveChange={onCaseSensitiveChange}
+        sortKeys={true}
+        onSortKeysChange={onSortKeysChange}
+        activeMatchIndex={0}
+        onActiveMatchIndexChange={onActiveMatchIndexChange}
+      />
+    )
+    expect(document.querySelector('[data-slot="raw"]')).not.toBeNull()
+    expect(document.querySelector('.kumi-json-match-count')?.textContent).toBe('1 / 2')
+
+    // Uncontrolled defaultActiveMatchIndex initializes match pointer to index 1 (2 / 2).
+    cleanup()
+    render(
+      <JsonViewer
+        value={SAMPLE_DATA}
+        defaultSearchQuery="kanban/index"
+        defaultActiveMatchIndex={1}
+      />
+    )
+    expect(document.querySelector('.kumi-json-match-count')?.textContent).toBe('2 / 2')
+  })
+
+  it('supports full ArrowDown, ArrowUp, ArrowRight, and ArrowLeft WAI-ARIA tree keyboard navigation', () => {
+    render(<JsonViewer value={SAMPLE_DATA} defaultExpandDepth={1} />)
+
+    const rootItem = document.querySelector(
+      '[role="treeitem"][data-path="$"]'
+    ) as HTMLDivElement | null // Why: narrowing root treeitem for focus/keyboard navigation assertions.
+    expect(rootItem).not.toBeNull()
+    if (!rootItem) return
+
+    rootItem.focus()
+    // Move down to $.name, $.version, $.private, $.budgets (collapsed object).
+    fireEvent.keyDown(rootItem, { key: 'ArrowDown' })
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.name')
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp' }) // Why: asserting ArrowUp returns focus to parent/previous item.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$')
+
+    // Navigate to $.budgets (collapsed).
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' }) // Why: advancing focus to $.budgets treeitem.
+    }
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets')
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
+
+    // ArrowRight on collapsed node expands it; second ArrowRight moves to first child.
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowRight' }) // Why: expanding $.budgets via ArrowRight.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets')
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowRight' }) // Why: entering first child via ArrowRight on expanded node.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets.kanbanGzipKb')
+
+    // ArrowLeft on leaf moves back to parent $.budgets; second ArrowLeft collapses $.budgets.
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowLeft' }) // Why: moving from leaf to parent via ArrowLeft.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets')
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowLeft' }) // Why: collapsing expanded parent via ArrowLeft.
+    expect(document.activeElement?.getAttribute('data-path')).toBe('$.budgets')
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('emits 1:1 kebab-case data-slot attributes matching every JsonViewerSlot classNames key', () => {
+    const slots = {
+      root: 'slot-root',
+      toolbar: 'slot-toolbar',
+      searchInput: 'slot-search-input',
+      tree: 'slot-tree',
+      row: 'slot-row',
+      raw: 'slot-raw',
+      error: 'slot-error'
+    } as const
+
+    const { container, rerender } = render(<JsonViewer value={SAMPLE_DATA} classNames={slots} />)
+    expect(container.querySelector('[data-slot="root"]')?.classList.contains('slot-root')).toBe(
+      true
+    )
+    expect(
+      container.querySelector('[data-slot="toolbar"]')?.classList.contains('slot-toolbar')
+    ).toBe(true)
+    expect(
+      container.querySelector('[data-slot="search-input"]')?.classList.contains('slot-search-input')
+    ).toBe(true)
+    expect(container.querySelector('[data-slot="tree"]')?.classList.contains('slot-tree')).toBe(
+      true
+    )
+    expect(container.querySelector('[data-slot="row"]')?.classList.contains('slot-row')).toBe(true)
+
+    rerender(<JsonViewer value={SAMPLE_DATA} viewMode="raw" classNames={slots} />)
+    expect(container.querySelector('[data-slot="raw"]')?.classList.contains('slot-raw')).toBe(true)
+
+    rerender(<JsonViewer rawText="{invalid" classNames={slots} />)
+    expect(container.querySelector('[data-slot="error"]')?.classList.contains('slot-error')).toBe(
+      true
+    )
+  })
+
+  it('renders cleanly during SSR renderToString without DOM globals', () => {
+    const html = renderToString(
+      <JsonViewer value={SAMPLE_DATA} rootName="package.json" defaultExpandDepth={2} />
+    )
+    expect(html).toContain('data-slot="root"')
+    expect(html).toContain('data-kumi-scope=""')
+    expect(html).toContain('data-slot="tree"')
+    expect(html).toContain('@jeryfan/kumi')
   })
 })

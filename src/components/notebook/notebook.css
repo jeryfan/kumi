@@ -12,7 +12,7 @@
   .dark .kumi-notebook-viewer,
   .kumi-notebook-viewer[data-theme='dark'],
   .kumi-notebook-viewer.dark {
-    --_kumi-notebook-img-bg: #ffffff;
+    --_kumi-notebook-img-bg: var(--kumi-notebook-img-bg, var(--kumi-fg));
     --_kumi-notebook-img-padding: 6px;
   }
 
@@ -28,7 +28,7 @@
   [data-theme='light'] .dark .kumi-notebook-viewer,
   [data-theme='light'] .kumi-notebook-viewer[data-theme='dark'],
   [data-theme='light'] .kumi-notebook-viewer.dark {
-    --_kumi-notebook-img-bg: #ffffff;
+    --_kumi-notebook-img-bg: var(--kumi-notebook-img-bg, var(--kumi-fg));
     --_kumi-notebook-img-padding: 6px;
   }
 

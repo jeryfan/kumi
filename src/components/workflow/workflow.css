@@ -6835,6 +6835,153 @@
   }
 
   /* ========================================================================
+     Comfortable Density Resets (nested comfortable inside compact scope)
+     ======================================================================== */
+
+  [data-kumi-density='comfortable'] .kumi-canvas-node-header {
+    min-height: 44px;
+    padding-block: 10px;
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-canvas-node-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-icon,
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-canvas-node-title {
+    font-size: 13px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-canvas-node-body {
+    padding: 6px 11px 11px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-canvas-port-row {
+    min-height: 24px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-header-top {
+    padding: 14px 16px 11px;
+    gap: 6px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-tabs {
+    padding-inline: 16px;
+    gap: 20px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-body {
+    padding: 16px 16px 24px;
+    gap: 16px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-drawer-tab {
+    height: 36px;
+    font-size: 12px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-section-body {
+    padding: 0;
+    gap: 8px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-toggle-row {
+    padding: 7px 10px;
+    gap: 10px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-segmented-item {
+    height: 26px;
+    padding-inline: 8px;
+    font-size: 11.5px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-var-trigger {
+    min-height: 30px;
+    padding-block: 3px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-header,
+  [data-kumi-density='comfortable'] .kumi-wf-checklist-header {
+    padding: 9px 12px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-vars-header {
+    padding: 7px 12px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-body {
+    padding: 10px 12px 14px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-tab {
+    height: 36px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-submit-btn {
+    height: 32px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-metric {
+    padding: 7px 9px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-run-step-trigger {
+    padding: 7px 8px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-vars-item {
+    padding: 5px 7px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-env-item {
+    padding: 8px 10px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-tpl-backdrop,
+  [data-kumi-density='comfortable'] .kumi-wf-tpl-input {
+    padding-block: 8px;
+    line-height: 1.55;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-toolbar,
+  .kumi-wf-toolbar[data-kumi-density='comfortable'] {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-toolbar-run {
+    height: 28px;
+    padding-inline: 11px;
+    font-size: 12px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-toolbar-btn {
+    height: 28px;
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-ife-row {
+    min-height: 34px;
+    height: 36px;
+    padding: 0 9px;
+  }
+
+  [data-kumi-density='comfortable'] .kumi-wf-ne-card {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  /* ========================================================================
      Accessibility: Forced Colors & Reduced Motion
      ======================================================================== */
 

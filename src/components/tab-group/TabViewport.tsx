@@ -98,16 +98,12 @@ export function TabViewport({
           const isOverlayEnabled = tab.loadingOverlay ?? containerLoadingOverlay
           const isOverlayLoading = Boolean(isOverlayEnabled && status === 'loading')
 
-          const registryOutput = renderRegistryContent?.(tab, {
-            active: isActive,
-            visible: isActive
-          })
-          const contentNode =
-            registryOutput !== undefined
-              ? registryOutput
-              : renderContent
-                ? renderContent(tab, { active: isActive, visible: isActive })
-                : null
+          const contentNode = renderContent
+            ? renderContent(tab, { active: isActive, visible: isActive })
+            : (renderRegistryContent?.(tab, {
+                active: isActive,
+                visible: isActive
+              }) ?? null)
 
           return (
             <div

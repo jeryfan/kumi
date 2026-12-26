@@ -101,6 +101,11 @@
     font-size: 11.5px;
   }
 
+  .kumi-log[data-kumi-density='comfortable'] {
+    --_kumi-log-row-pad-y: 4px;
+    font-size: 12px;
+  }
+
   /* Toolbar */
   .kumi-log-toolbar {
     display: flex;
@@ -359,6 +364,11 @@
   .kumi-log[data-kumi-density='compact'] .kumi-log-viewport {
     font-size: 11px;
     line-height: 1.45;
+  }
+
+  .kumi-log[data-kumi-density='comfortable'] .kumi-log-viewport {
+    font-size: 11.5px;
+    line-height: 1.55;
   }
 
   .kumi-log-canvas {

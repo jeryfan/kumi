@@ -823,7 +823,6 @@ export function TabBarBase({
       data-slot="bar"
       data-variant={variant}
       data-size={size}
-      data-density={density}
       data-orientation={orientation}
       data-overflow-mode={overflowMode}
       data-close-visibility={closeButtonVisibility}

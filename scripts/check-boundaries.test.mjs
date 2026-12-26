@@ -141,8 +141,28 @@ describe('analyzeCssHygiene', () => {
   it('accepts properly layered scoped CSS', () => {
     const hits = analyzeCssHygiene(
       '@layer theme.kumi { :root { --kumi-bg: #fff; } }\n@layer components.kumi { .kumi-box { color: var(--kumi-fg); } }',
-      'src/good.css'
+      'src/themes/tokens.css'
     )
     assert.equal(hits.length, 0)
+  })
+
+  it('blocks hardcoded hex and raw rgba() colors in src/components/ CSS while allowing semantic color-mix tokens', () => {
+    const hexHits = analyzeCssHygiene(
+      '@layer components.kumi { .kumi-box { color: #ffffff; } }',
+      'src/components/sample/sample.css'
+    )
+    assert.ok(hexHits.some((hit) => hit.rule === 'B4-no-hardcoded-color'))
+
+    const rgbaHits = analyzeCssHygiene(
+      '@layer components.kumi { .kumi-box { background: rgba(0, 0, 0, 0.2); } }',
+      'src/components/sample/sample.css'
+    )
+    assert.ok(rgbaHits.some((hit) => hit.rule === 'B4-no-hardcoded-color'))
+
+    const cleanHits = analyzeCssHygiene(
+      '@layer components.kumi { .kumi-box { background: color-mix(in srgb, var(--kumi-fg) 8%, transparent); } }',
+      'src/components/sample/sample.css'
+    )
+    assert.equal(cleanHits.length, 0)
   })
 })

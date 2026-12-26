@@ -561,6 +561,10 @@ export interface WorkflowEnvPanelLabels {
   readonly invalidNumber: string
   readonly invalidJson: string
   readonly close: string
+  readonly conversationRegion: string
+  readonly conversationTitle: string
+  readonly conversationDescription: string
+  readonly emptyValue: string
 }
 
 export const DEFAULT_WORKFLOW_ENV_PANEL_LABELS: WorkflowEnvPanelLabels = {
@@ -590,7 +594,12 @@ export const DEFAULT_WORKFLOW_ENV_PANEL_LABELS: WorkflowEnvPanelLabels = {
   duplicateName: 'A variable with this name already exists.',
   invalidNumber: 'Enter a valid finite number.',
   invalidJson: 'Enter valid JSON matching the selected type.',
-  close: 'Close panel'
+  close: 'Close panel',
+  conversationRegion: 'Conversation variables',
+  conversationTitle: 'Conversation Variables',
+  conversationDescription:
+    'Persist mutable session state across turns, accessible as {{conversation.name}} in nodes.',
+  emptyValue: '(empty)'
 }
 
 export interface WorkflowEnvPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {

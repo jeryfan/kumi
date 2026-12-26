@@ -1242,4 +1242,43 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
       cancelRafSpy.mockRestore()
     }
   })
+
+  it('supports explicit density prop overrides on ChatThread and ChatComposer and strips density when unstyled', () => {
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <ChatThread
+          data-testid="density-thread"
+          density="comfortable"
+          messages={SAMPLE_MESSAGES}
+          onSendMessage={() => {}}
+        />
+      </KumiProvider>
+    )
+
+    expect(screen.getByTestId('density-thread').getAttribute('data-kumi-density')).toBe(
+      'comfortable'
+    )
+    expect(
+      container.querySelector('[data-slot="chat-composer"]')?.getAttribute('data-kumi-density')
+    ).toBe('comfortable')
+
+    rerender(
+      <KumiProvider density="comfortable">
+        <ChatComposer data-testid="density-composer" density="compact" />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('density-composer').getAttribute('data-kumi-density')).toBe('compact')
+
+    rerender(
+      <KumiProvider density="compact">
+        <ChatThread
+          data-testid="density-thread"
+          density="compact"
+          unstyled
+          messages={SAMPLE_MESSAGES}
+        />
+      </KumiProvider>
+    )
+    expect(screen.getByTestId('density-thread').hasAttribute('data-kumi-density')).toBe(false)
+  })
 })

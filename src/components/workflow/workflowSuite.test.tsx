@@ -3257,4 +3257,76 @@ describe('WorkflowNodeEditors (domain-agnostic built-in node editors)', () => {
       groupedTrigger
     )
   })
+
+  it('supports uncontrolled defaultActiveTab on WorkflowNodeDrawer and localized aggregator/conversation labels', () => {
+    const onTabChange = vi.fn()
+    const onActiveTabChange = vi.fn()
+    const { unmount } = render(
+      <WorkflowNodeDrawer
+        title="Router"
+        tabs={[
+          { id: 'settings', label: 'Settings' },
+          { id: 'last-run', label: 'Last Run' }
+        ]}
+        defaultActiveTab="last-run"
+        onTabChange={onTabChange}
+        onActiveTabChange={onActiveTabChange}
+      >
+        <div>Body</div>
+      </WorkflowNodeDrawer>
+    )
+
+    const settingsTab = screen.getByRole('tab', { name: 'Settings' })
+    const lastRunTab = screen.getByRole('tab', { name: 'Last Run' })
+    expect(lastRunTab.getAttribute('aria-selected')).toBe('true')
+    expect(settingsTab.getAttribute('aria-selected')).toBe('false')
+
+    fireEvent.click(settingsTab)
+    expect(settingsTab.getAttribute('aria-selected')).toBe('true')
+    expect(onTabChange).toHaveBeenCalledWith('settings')
+    expect(onActiveTabChange).toHaveBeenCalledWith('settings')
+    unmount()
+
+    const onAggChange = vi.fn()
+    render(
+      <WorkflowVariableAggregatorEditor
+        defaultValue={{ variables: [], groupEnabled: false, groups: [] }}
+        variableGroups={EDITOR_VAR_GROUPS}
+        onChange={onAggChange}
+        labels={{ defaultGroupName: (idx) => `Bucket ${idx}` }}
+      />
+    )
+    fireEvent.click(screen.getByRole('switch', { name: /Aggregation Groups/i }))
+    expect(onAggChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        groupEnabled: true,
+        groups: [expect.objectContaining({ name: 'Bucket 1' })]
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add Group' }))
+    expect(onAggChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        groups: [
+          expect.objectContaining({ name: 'Bucket 1' }),
+          expect.objectContaining({ name: 'Bucket 2' })
+        ]
+      })
+    )
+    cleanup()
+
+    render(
+      <WorkflowEnvPanel
+        scope="conversation"
+        defaultVariables={[{ id: 'v1', name: 'topic', valueType: 'string', value: '' }]}
+        labels={{
+          conversationRegion: 'Session vars',
+          conversationTitle: 'Session Variables',
+          emptyValue: '(unset)'
+        }}
+      />
+    )
+    expect(screen.getByRole('region', { name: 'Session vars' })).toBeTruthy()
+    expect(screen.getByText('Session Variables')).toBeTruthy()
+    expect(screen.getByText('(unset)')).toBeTruthy()
+  })
 })

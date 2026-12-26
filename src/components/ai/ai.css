@@ -15,135 +15,200 @@
     .kumi-ai-process
   ) {
     color-scheme: light;
+    --_kumi-ai-shadow-ink: light-dark(
+      var(--kumi-fg),
+      color-mix(in srgb, var(--kumi-bg) 45%, black)
+    );
     --_kumi-ai-card-bg: light-dark(var(--kumi-surface), var(--kumi-surface-subtle));
     --_kumi-ai-composer-bg: light-dark(
       var(--kumi-surface),
-      color-mix(in srgb, #ffffff 3.5%, var(--kumi-surface-subtle))
+      color-mix(in srgb, var(--kumi-fg) 3.5%, var(--kumi-surface-subtle))
     );
     --_kumi-ai-composer-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 48%, transparent),
-      rgba(255, 255, 255, 0.1)
+      color-mix(in srgb, var(--kumi-fg) 10%, transparent)
     );
     --_kumi-ai-composer-border-hover: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 68%, transparent),
-      rgba(255, 255, 255, 0.15)
+      color-mix(in srgb, var(--kumi-fg) 15%, transparent)
     );
     --_kumi-ai-composer-border-focus: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 72%, var(--kumi-ring) 16%),
-      color-mix(in srgb, rgba(255, 255, 255, 0.24) 84%, var(--kumi-ring) 16%)
+      color-mix(
+        in srgb,
+        color-mix(in srgb, var(--kumi-fg) 24%, transparent) 84%,
+        var(--kumi-ring) 16%
+      )
     );
     --_kumi-ai-composer-shadow:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.075)),
-      0 1px 2px light-dark(rgb(0 0 0 / 0.03), transparent),
-      0 2px 9px -2px light-dark(rgb(0 0 0 / 0.04), rgba(0, 0, 0, 0.36)),
-      0 13px 31px -10px light-dark(rgb(0 0 0 / 0.07), rgba(0, 0, 0, 0.52));
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 7.5%, transparent)),
+      0 1px 2px
+        light-dark(color-mix(in srgb, var(--_kumi-ai-shadow-ink) 3%, transparent), transparent),
+      0 2px 9px -2px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 4%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 36%, transparent)
+        ),
+      0 13px 31px -10px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 7%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 52%, transparent)
+        );
     --_kumi-ai-composer-shadow-focus:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.11)),
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 11%, transparent)),
       0 0 0 3px
         light-dark(
           color-mix(in srgb, var(--kumi-ring) 9%, transparent),
           color-mix(in srgb, var(--kumi-ring) 12%, transparent)
         ),
-      0 5px 18px -4px light-dark(rgb(0 0 0 / 0.06), rgba(0, 0, 0, 0.48)),
-      0 16px 36px -12px light-dark(rgb(0 0 0 / 0.08), rgba(0, 0, 0, 0.62));
+      0 5px 18px -4px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 6%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 48%, transparent)
+        ),
+      0 16px 36px -12px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 8%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 62%, transparent)
+        );
     --_kumi-ai-pill-bg: light-dark(
       color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent),
-      rgba(255, 255, 255, 0.055)
+      color-mix(in srgb, var(--kumi-fg) 5.5%, transparent)
     );
     --_kumi-ai-pill-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 38%, transparent),
-      rgba(255, 255, 255, 0.085)
+      color-mix(in srgb, var(--kumi-fg) 8.5%, transparent)
     );
     --_kumi-ai-pill-hover-bg: light-dark(
       color-mix(in srgb, var(--kumi-fg) 5.5%, transparent),
-      rgba(255, 255, 255, 0.08)
+      color-mix(in srgb, var(--kumi-fg) 8%, transparent)
     );
     --_kumi-ai-quote-bar: light-dark(
       color-mix(in srgb, var(--kumi-fg) 34%, transparent),
-      rgba(255, 255, 255, 0.32)
+      color-mix(in srgb, var(--kumi-fg) 32%, transparent)
     );
     --_kumi-ai-user-bubble-bg: light-dark(
       color-mix(in srgb, var(--kumi-fg) 4.2%, var(--kumi-surface)),
-      color-mix(in srgb, #ffffff 6.5%, var(--kumi-surface))
+      color-mix(in srgb, var(--kumi-fg) 6.5%, var(--kumi-surface))
     );
     --_kumi-ai-user-bubble-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 30%, transparent),
-      rgba(255, 255, 255, 0.075)
+      color-mix(in srgb, var(--kumi-fg) 7.5%, transparent)
     );
     --_kumi-ai-user-bubble-border-hover: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 52%, transparent),
-      rgba(255, 255, 255, 0.125)
+      color-mix(in srgb, var(--kumi-fg) 12.5%, transparent)
     );
     --_kumi-ai-user-bubble-shadow:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.045)),
-      0 1px 2px light-dark(rgb(0 0 0 / 0.02), rgba(0, 0, 0, 0.24));
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 4.5%, transparent)),
+      0 1px 2px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 2%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 24%, transparent)
+        );
     --_kumi-ai-user-bubble-shadow-hover:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.065)),
-      0 3px 11px -4px light-dark(rgb(0 0 0 / 0.06), rgba(0, 0, 0, 0.38));
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 6.5%, transparent)),
+      0 3px 11px -4px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 6%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 38%, transparent)
+        );
     --_kumi-ai-assistant-bubble-bg: light-dark(
       var(--kumi-surface),
-      color-mix(in srgb, #ffffff 3%, var(--kumi-surface-subtle))
+      color-mix(in srgb, var(--kumi-fg) 3%, var(--kumi-surface-subtle))
     );
     --_kumi-ai-assistant-bubble-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 44%, transparent),
-      rgba(255, 255, 255, 0.09)
+      color-mix(in srgb, var(--kumi-fg) 9%, transparent)
     );
     --_kumi-ai-assistant-bubble-border-hover: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 68%, transparent),
-      rgba(255, 255, 255, 0.14)
+      color-mix(in srgb, var(--kumi-fg) 14%, transparent)
     );
     --_kumi-ai-assistant-bubble-shadow:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.055)),
-      0 2px 10px -2px light-dark(rgb(0 0 0 / 0.04), rgba(0, 0, 0, 0.34)),
-      0 6px 18px -8px light-dark(rgb(0 0 0 / 0.06), transparent);
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 5.5%, transparent)),
+      0 2px 10px -2px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 4%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 34%, transparent)
+        ),
+      0 6px 18px -8px
+        light-dark(color-mix(in srgb, var(--_kumi-ai-shadow-ink) 6%, transparent), transparent);
     --_kumi-ai-assistant-bubble-shadow-hover:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.08)),
-      0 6px 18px -4px light-dark(rgb(0 0 0 / 0.05), rgba(0, 0, 0, 0.48)),
-      0 10px 24px -8px light-dark(rgb(0 0 0 / 0.09), transparent);
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 8%, transparent)),
+      0 6px 18px -4px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 5%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 48%, transparent)
+        ),
+      0 10px 24px -8px
+        light-dark(color-mix(in srgb, var(--_kumi-ai-shadow-ink) 9%, transparent), transparent);
     --_kumi-ai-quote-bg: light-dark(
       color-mix(in srgb, var(--kumi-surface-subtle) 85%, transparent),
-      rgba(255, 255, 255, 0.048)
+      color-mix(in srgb, var(--kumi-fg) 4.8%, transparent)
     );
     --_kumi-ai-quote-bg-hover: light-dark(
       color-mix(in srgb, var(--kumi-surface-subtle) 96%, var(--kumi-fg) 4%),
-      rgba(255, 255, 255, 0.08)
+      color-mix(in srgb, var(--kumi-fg) 8%, transparent)
     );
     --_kumi-ai-user-quote-bg: light-dark(
       color-mix(in srgb, var(--kumi-surface) 78%, transparent),
-      rgba(0, 0, 0, 0.22)
+      color-mix(in srgb, var(--_kumi-ai-shadow-ink) 22%, transparent)
     );
     --_kumi-ai-user-quote-bg-hover: light-dark(
       color-mix(in srgb, var(--kumi-surface) 96%, transparent),
-      rgba(0, 0, 0, 0.32)
+      color-mix(in srgb, var(--_kumi-ai-shadow-ink) 32%, transparent)
     );
     --_kumi-ai-user-quote-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 34%, transparent),
-      rgba(255, 255, 255, 0.08)
+      color-mix(in srgb, var(--kumi-fg) 8%, transparent)
     );
-    --_kumi-ai-image-inset-border: light-dark(rgba(15, 23, 42, 0.07), rgba(255, 255, 255, 0.1));
-    --_kumi-ai-image-shadow: 0 2px 6px -1px light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.44));
+    --_kumi-ai-image-inset-border: light-dark(
+      color-mix(in srgb, var(--kumi-fg) 7%, transparent),
+      color-mix(in srgb, var(--kumi-fg) 10%, transparent)
+    );
+    --_kumi-ai-image-shadow: 0 2px 6px -1px
+      light-dark(
+        color-mix(in srgb, var(--_kumi-ai-shadow-ink) 6%, transparent),
+        color-mix(in srgb, var(--_kumi-ai-shadow-ink) 44%, transparent)
+      );
     --_kumi-ai-image-hover-shadow: 0 5px 15px -4px
-      light-dark(rgba(15, 23, 42, 0.13), rgba(0, 0, 0, 0.56));
+      light-dark(
+        color-mix(in srgb, var(--_kumi-ai-shadow-ink) 13%, transparent),
+        color-mix(in srgb, var(--_kumi-ai-shadow-ink) 56%, transparent)
+      );
     --_kumi-ai-file-bg: light-dark(
       var(--kumi-surface),
-      color-mix(in srgb, #ffffff 4%, var(--kumi-surface))
+      color-mix(in srgb, var(--kumi-fg) 4%, var(--kumi-surface))
     );
     --_kumi-ai-file-bg-hover: light-dark(
       color-mix(in srgb, var(--kumi-surface) 94%, var(--kumi-surface-subtle)),
-      color-mix(in srgb, #ffffff 7.5%, var(--kumi-surface))
+      color-mix(in srgb, var(--kumi-fg) 7.5%, var(--kumi-surface))
     );
     --_kumi-ai-file-border: light-dark(
       color-mix(in srgb, var(--kumi-border-strong) 44%, transparent),
-      rgba(255, 255, 255, 0.09)
+      color-mix(in srgb, var(--kumi-fg) 9%, transparent)
     );
     --_kumi-ai-file-shadow:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.055)),
-      0 1px 2px light-dark(rgba(15, 23, 42, 0.035), rgba(0, 0, 0, 0.3));
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 5.5%, transparent)),
+      0 1px 2px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 3.5%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 30%, transparent)
+        );
     --_kumi-ai-file-hover-shadow:
-      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.085)),
-      0 4px 12px -3px light-dark(rgba(15, 23, 42, 0.09), rgba(0, 0, 0, 0.44)),
-      0 1px 2px light-dark(rgba(15, 23, 42, 0.04), transparent);
-    --_kumi-ai-user-chip-bg: light-dark(var(--kumi-surface), rgba(255, 255, 255, 0.06));
+      inset 0 1px 0 light-dark(transparent, color-mix(in srgb, var(--kumi-fg) 8.5%, transparent)),
+      0 4px 12px -3px
+        light-dark(
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 9%, transparent),
+          color-mix(in srgb, var(--_kumi-ai-shadow-ink) 44%, transparent)
+        ),
+      0 1px 2px
+        light-dark(color-mix(in srgb, var(--_kumi-ai-shadow-ink) 4%, transparent), transparent);
+    --_kumi-ai-user-chip-bg: light-dark(
+      var(--kumi-surface),
+      color-mix(in srgb, var(--kumi-fg) 6%, transparent)
+    );
     --_kumi-ai-code-bg: light-dark(var(--kumi-surface-subtle), var(--kumi-bg));
     --_kumi-ai-code-head-bg: light-dark(
       color-mix(in srgb, var(--kumi-surface) 78%, var(--kumi-surface-subtle)),
@@ -769,10 +834,10 @@
 
   .kumi-ai-collapsible-body[data-collapsed] {
     overflow: hidden;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - min(56px, 35%)), transparent 100%);
+    mask-image: linear-gradient(to bottom, black calc(100% - min(56px, 35%)), transparent 100%);
     -webkit-mask-image: linear-gradient(
       to bottom,
-      #000 calc(100% - min(56px, 35%)),
+      black calc(100% - min(56px, 35%)),
       transparent 100%
     );
   }
@@ -1944,28 +2009,28 @@
   }
 
   .kumi-ai-suggestions-list[data-scroll-bottom] {
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, black calc(100% - 22px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 22px), transparent 100%);
   }
 
   .kumi-ai-suggestions-list[data-scroll-top] {
-    mask-image: linear-gradient(to bottom, transparent 0%, #000 16px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 16px);
+    mask-image: linear-gradient(to bottom, transparent 0%, black 16px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 16px);
   }
 
   .kumi-ai-suggestions-list[data-scroll-top][data-scroll-bottom] {
     mask-image: linear-gradient(
       to bottom,
       transparent 0%,
-      #000 16px,
-      #000 calc(100% - 22px),
+      black 16px,
+      black calc(100% - 22px),
       transparent 100%
     );
     -webkit-mask-image: linear-gradient(
       to bottom,
       transparent 0%,
-      #000 16px,
-      #000 calc(100% - 22px),
+      black 16px,
+      black calc(100% - 22px),
       transparent 100%
     );
   }
@@ -2710,7 +2775,8 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--_kumi-ai-image-inset-border, rgba(15, 23, 42, 0.08));
+    box-shadow: inset 0 0 0 1px
+      var(--_kumi-ai-image-inset-border, color-mix(in srgb, var(--kumi-fg) 8%, transparent));
     pointer-events: none;
     transition: box-shadow 150ms ease;
   }
@@ -3128,8 +3194,8 @@
     line-height: 1.55;
     color: var(--kumi-fg-muted);
     white-space: pre-wrap;
-    mask-image: linear-gradient(to bottom, transparent 0%, #000 32%);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 32%);
+    mask-image: linear-gradient(to bottom, transparent 0%, black 32%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 32%);
   }
 
   .kumi-ai-process[data-variant='cards'] .kumi-ai-process-step-body,
@@ -3296,6 +3362,114 @@
 
   .kumi-ai-composer-suggestions[data-kumi-density='compact'] .kumi-ai-suggestion-item {
     padding: 5px 7px;
+  }
+
+  /* Nested comfortable density resets when wrapped inside a compact scope */
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-thread-viewport {
+    padding: 28px 24px 36px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-thread-list {
+    gap: 24px;
+  }
+
+  :is(
+      .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-message,
+      .kumi-ai-message[data-kumi-density='comfortable']
+    )[data-role='user']:not([data-editing])
+    .kumi-ai-bubble {
+    padding: 11px 16px;
+  }
+
+  :is(
+      .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-message,
+      .kumi-ai-message[data-kumi-density='comfortable']
+    )[data-editing]
+    .kumi-ai-bubble {
+    padding: 14px 16px 10px;
+    border-radius: 18px;
+  }
+
+  .kumi-ai-message[data-kumi-density='comfortable'][data-role='assistant'][data-assistant-style='bubble']:not(
+      [data-editing]
+    )
+    .kumi-ai-bubble {
+    padding: 13px 16px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-composer-dock {
+    padding: 10px 24px 20px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-tool-group-trigger {
+    min-height: 35px;
+    padding: 7px 10px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-tool-group-node::before {
+    top: 15px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable']
+    .kumi-ai-tool-group-node:not(:last-child)::after {
+    top: 18px;
+    bottom: -22px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-citation-chip {
+    height: 24px;
+    font-size: 11px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-collapse-btn {
+    height: 26px;
+    padding-inline: 9px 10px;
+    font-size: 11.5px;
+  }
+
+  :is(
+      .kumi-ai-thread[data-kumi-density='comfortable'],
+      .kumi-ai-message[data-kumi-density='comfortable']
+    )
+    .kumi-ai-edit-textarea {
+    font-size: 14px;
+  }
+
+  .kumi-ai-thread[data-kumi-density='comfortable'] .kumi-ai-followup-chip {
+    padding: 7px 13px;
+    font-size: 12.5px;
+  }
+
+  .kumi-ai-reasoning[data-kumi-density='comfortable'] .kumi-ai-reasoning-trigger {
+    padding: 8px 11px;
+  }
+
+  .kumi-ai-reasoning[data-kumi-density='comfortable'] .kumi-ai-reasoning-body {
+    padding-block: 0 11px;
+    padding-inline: 15px 12px;
+  }
+
+  .kumi-ai-tool[data-kumi-density='comfortable'] .kumi-ai-tool-header {
+    min-height: 36px;
+  }
+
+  .kumi-ai-tool[data-kumi-density='comfortable'] .kumi-ai-tool-trigger {
+    padding: 7px 10px;
+  }
+
+  .kumi-ai-process[data-kumi-density='comfortable'] .kumi-ai-process-step-trigger {
+    min-height: 26px;
+    padding: 3px 6px 3px 4px;
+  }
+
+  .kumi-ai-composer[data-kumi-density='comfortable']:not([data-layout='compact']) {
+    gap: 8px;
+    padding: 14px 16px 10px;
+    border-radius: 22px;
+  }
+
+  .kumi-ai-composer-suggestions[data-kumi-density='comfortable'] .kumi-ai-suggestion-item {
+    padding: 7px 9px;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -78,6 +78,8 @@ export interface WorkbenchSidebarProps extends Omit<
   'children' | 'title'
 > {
   readonly open?: boolean
+  readonly defaultOpen?: boolean
+  readonly onOpenChange?: (open: boolean) => void
   readonly width?: number
   readonly defaultWidth?: number
   readonly onWidthChange?: (width: number) => void
@@ -192,6 +194,13 @@ export interface WorkbenchStatusBarButtonProps extends ButtonHTMLAttributes<HTML
   readonly ref?: Ref<HTMLButtonElement>
 }
 
+export interface WorkbenchLabels {
+  readonly rightPanel: string
+  readonly rightPanelResizeHandle: string
+  readonly bottomPanel: string
+  readonly bottomPanelResizeHandle: string
+}
+
 export type TabbedWorkbenchSlot =
   | 'root'
   | 'topBar'
@@ -236,6 +245,7 @@ export interface TabbedWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
   readonly bottomPanelResizable?: boolean
   readonly bottomPanelResizeLabel?: string
   readonly bottomPanelLabel?: string
+  readonly labels?: Partial<WorkbenchLabels>
   readonly statusBar?: ReactNode
   readonly surface?: WorkbenchSurface
   readonly unstyled?: boolean
@@ -288,6 +298,7 @@ export interface SidebarWorkbenchProps extends HTMLAttributes<HTMLDivElement> {
   readonly bottomPanelResizable?: boolean
   readonly bottomPanelResizeLabel?: string
   readonly bottomPanelLabel?: string
+  readonly labels?: Partial<WorkbenchLabels>
   readonly statusBar?: ReactNode
   readonly surface?: WorkbenchSurface
   readonly unstyled?: boolean

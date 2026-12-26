@@ -240,7 +240,7 @@ function createUniformBranch(
 }
 
 /**
- * Replicates finder-ui progressive auto-grid tiling: 1 -> 1x2 -> 2x2 -> 2x3.
+ * Progressive auto-grid tiling: 1 -> 1x2 -> 2x2 -> 2x3.
  */
 function buildAutoGridTree(
   leaves: readonly PanelLeafNode[],

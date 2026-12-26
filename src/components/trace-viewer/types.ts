@@ -1,5 +1,6 @@
 // Public TypeScript contracts for TraceViewer (@jeryfan/kumi/trace-viewer).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
+import type { KumiDensity } from '../../provider/index.js'
 
 export type TraceSpanKind =
   | 'agent'
@@ -55,7 +56,7 @@ export interface TraceSpanDetailContext {
   readonly onClose: () => void
 }
 
-export type TraceDensity = 'default' | 'comfortable' | 'compact'
+export type TraceDensity = KumiDensity
 
 export interface TraceLabels {
   readonly region: string
@@ -152,6 +153,8 @@ export interface TraceViewerProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   readonly defaultTreeWidth?: number
   readonly onTreeWidthChange?: (width: number) => void
   readonly toolbar?: boolean
+  readonly toolbarStart?: ReactNode
+  readonly toolbarEnd?: ReactNode
   readonly density?: TraceDensity
   readonly labels?: Partial<TraceLabels>
   readonly unstyled?: boolean

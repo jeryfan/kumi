@@ -58,6 +58,7 @@ interface SuggestionsAnchorRect {
 
 export function ChatComposer({
   variant = 'channel',
+  density: propDensity,
   value: controlledValue,
   defaultValue = '',
   onValueChange,
@@ -87,7 +88,8 @@ export function ChatComposer({
   ref,
   ...rest
 }: ChatComposerProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const explicitDir = rest.dir === 'ltr' || rest.dir === 'rtl' ? rest.dir : undefined
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const resolvedMaxHeight =
@@ -573,7 +575,7 @@ export function ChatComposer({
       ref={setRootRef}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-variant={variant}
       data-slot="chat-composer"
       data-disabled={disabled ? '' : undefined}
@@ -600,7 +602,7 @@ export function ChatComposer({
           <div
             ref={suggestionsRef}
             dir={resolvedDir}
-            data-kumi-density={unstyled ? undefined : density}
+            data-kumi-density={unstyled ? undefined : effectiveDensity}
             data-slot="chat-composer-suggestions"
             data-kind={validTrigger?.kind}
             data-placement={anchorRect?.placement ?? 'top'}

@@ -4,16 +4,19 @@ import {
   useEffect,
   useRef,
   useState,
+  type HTMLAttributes,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode
+  type ReactNode,
+  type Ref
 } from 'react'
 import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
-import { clamp, cx } from '../../utils/index.js'
+import { clamp, cx, mergeRefs } from '../../utils/index.js'
 import { useViewerStageControls } from './context.js'
 
 export type ZoomableFitMode = 'none' | 'width' | 'page'
 
-export interface ZoomableStageProps {
+export interface ZoomableStageProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   readonly zoom?: number
   readonly defaultZoom?: number
   readonly onZoomChange?: (zoom: number) => void
@@ -31,6 +34,7 @@ export interface ZoomableStageProps {
   readonly checkerboard?: boolean
   readonly unstyled?: boolean
   readonly className?: string
+  readonly ref?: Ref<HTMLDivElement>
   readonly children: ReactNode
 }
 
@@ -67,7 +71,15 @@ export function ZoomableStage({
   checkerboard = false,
   unstyled = false,
   className,
-  children
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onLostPointerCapture,
+  onDoubleClick,
+  ref,
+  children,
+  ...rest
 }: ZoomableStageProps): ReactNode {
   const stageControls = useViewerStageControls()
   const [uncontrolledZoom, setUncontrolledZoom] = useState<number>(() =>
@@ -288,7 +300,8 @@ export function ZoomableStage({
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!pannable) {
+      onPointerDown?.(event)
+      if (event.defaultPrevented || !pannable) {
         return
       }
       if (event.pointerType === 'mouse' && event.button !== 0) {
@@ -333,11 +346,12 @@ export function ZoomableStage({
       }
       setDragging(true)
     },
-    [currentZoom, pan.x, pan.y, pannable]
+    [currentZoom, onPointerDown, pan.x, pan.y, pannable]
   )
 
   const handlePointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      onPointerMove?.(event)
       if (!activePointersRef.current.has(event.pointerId)) {
         return
       }
@@ -371,7 +385,7 @@ export function ZoomableStage({
         y: origin.originPanY + deltaY
       })
     },
-    [clearFitMode, commitZoom]
+    [clearFitMode, commitZoom, onPointerMove]
   )
 
   const releasePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -397,34 +411,66 @@ export function ZoomableStage({
     }
   }, [])
 
-  const handleDoubleClick = useCallback(() => {
-    if (!pannable) {
-      return
-    }
-    setPan({ x: 0, y: 0 })
-    clearFitMode()
-    if (currentZoom !== 1) {
-      commitZoom(1)
-    }
-  }, [clearFitMode, commitZoom, currentZoom, pannable])
+  const handlePointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      onPointerUp?.(event)
+      releasePointer(event)
+    },
+    [onPointerUp, releasePointer]
+  )
+
+  const handlePointerCancel = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      onPointerCancel?.(event)
+      releasePointer(event)
+    },
+    [onPointerCancel, releasePointer]
+  )
+
+  const handleLostPointerCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      onLostPointerCapture?.(event)
+      releasePointer(event)
+    },
+    [onLostPointerCapture, releasePointer]
+  )
+
+  const handleDoubleClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      onDoubleClick?.(event)
+      if (event.defaultPrevented || !pannable) {
+        return
+      }
+      setPan({ x: 0, y: 0 })
+      clearFitMode()
+      if (currentZoom !== 1) {
+        commitZoom(1)
+      }
+    },
+    [clearFitMode, commitZoom, currentZoom, onDoubleClick, pannable]
+  )
 
   return (
     <div
-      ref={viewportRef}
+      {...rest}
+      ref={mergeRefs(viewportRef, ref)}
+      data-kumi-scope={unstyled ? undefined : ''}
       data-slot="zoom-viewport"
       data-pannable={pannable ? '' : undefined}
       data-dragging={dragging ? '' : undefined}
       data-checkerboard={checkerboard ? '' : undefined}
-      className={cx(
-        !unstyled && 'kumi-zoom-stage',
-        !unstyled && checkerboard && 'kumi-zoom-stage-checkerboard',
-        className
-      )}
+      className={
+        cx(
+          !unstyled && 'kumi-zoom-stage',
+          !unstyled && checkerboard && 'kumi-zoom-stage-checkerboard',
+          className
+        ) || undefined
+      }
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={releasePointer}
-      onPointerCancel={releasePointer}
-      onLostPointerCapture={releasePointer}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handleLostPointerCapture}
       onDoubleClick={handleDoubleClick}
     >
       <div

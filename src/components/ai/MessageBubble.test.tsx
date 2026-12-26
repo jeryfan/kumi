@@ -1,7 +1,9 @@
 // Unit tests for standalone MessageBubble (quotes, image grids, file cards, grouped corners, highlight, lossless inline edit & resend, and unstyled/ref contract).
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KumiProvider } from '../../provider/index.js'
 import { MessageBubble, type AgentAttachment, type MessageQuoteRef } from './index.js'
 
 const ORIGINAL_CLIPBOARD_DESCRIPTOR = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -387,5 +389,230 @@ describe('MessageBubble', () => {
     } finally {
       process.off('unhandledRejection', onUnhandledRejection)
     }
+  })
+
+  it('handles consecutive grouping positions (single, first, middle, last) and explicit hideHeader override', () => {
+    const positions = ['single', 'first', 'middle', 'last'] as const
+    const { container, rerender } = render(
+      <MessageBubble role="assistant" authorLabel="Guide" groupPosition="single" content="One" />
+    )
+
+    for (const pos of positions) {
+      rerender(
+        <MessageBubble role="assistant" authorLabel="Guide" groupPosition={pos} content="Msg" />
+      )
+      const root = container.querySelector('[data-slot="bubble-root"]')
+      expect(root?.getAttribute('data-group-position')).toBe(pos)
+      const header = container.querySelector('[data-slot="bubble-header"]')
+      if (pos === 'single' || pos === 'first') {
+        expect(header).not.toBeNull()
+      } else {
+        expect(header).toBeNull()
+      }
+    }
+
+    // Explicit hideHeader={false} forces header visibility even on middle grouped message
+    rerender(
+      <MessageBubble
+        role="assistant"
+        authorLabel="Guide"
+        groupPosition="middle"
+        hideHeader={false}
+        content="Forced header"
+      />
+    )
+    expect(container.querySelector('[data-slot="bubble-header"]')).not.toBeNull()
+  })
+
+  it('supports inline edit Cancel via Escape and Save via Ctrl/Cmd+Enter plus controlled editing symmetry', () => {
+    const onEditSubmit = vi.fn()
+    const onEditingChange = vi.fn()
+
+    const { rerender } = render(
+      <MessageBubble
+        role="user"
+        content="Original text"
+        onEditSubmit={onEditSubmit}
+        onEditingChange={onEditingChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(onEditingChange).toHaveBeenCalledWith(true)
+    const editBox = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.change(editBox, { target: { value: 'Unsaved change' } })
+    fireEvent.keyDown(editBox, { key: 'Escape' })
+    expect(onEditingChange).toHaveBeenLastCalledWith(false)
+    expect(onEditSubmit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox', { name: 'Edit' })).toBeNull()
+
+    // Re-enter edit and submit via Ctrl+Enter
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const editBox2 = screen.getByRole('textbox', { name: 'Edit' })
+    fireEvent.change(editBox2, { target: { value: 'Updated via shortcut' } })
+    fireEvent.keyDown(editBox2, { key: 'Enter', ctrlKey: true })
+    expect(onEditSubmit).toHaveBeenCalledWith({
+      text: 'Updated via shortcut',
+      attachments: [],
+      quote: null
+    })
+
+    // Controlled editing={true} invokes onEditingChange(false) on Cancel without self-closing
+    rerender(
+      <MessageBubble
+        role="user"
+        content="Controlled"
+        editing={true}
+        onEditingChange={onEditingChange}
+        onEditSubmit={onEditSubmit}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onEditingChange).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('textbox', { name: 'Edit' })).toBeTruthy()
+  })
+
+  it('uses custom copyText, never fakes Copied state when clipboard fails, and honors hideActions', async () => {
+    const onCopy = vi.fn()
+    setMockClipboard({ writeText: vi.fn().mockRejectedValue(new Error('Clipboard denied')) })
+
+    const { container, rerender } = render(
+      <MessageBubble
+        role="assistant"
+        content="Rendered markdown"
+        copyText="Plain copy override"
+        onCopy={onCopy}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(onCopy).toHaveBeenCalledWith('Plain copy override')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull()
+
+    rerender(<MessageBubble role="assistant" content="No actions" onCopy={onCopy} hideActions />)
+    expect(container.querySelector('[data-slot="bubble-actions"]')).toBeNull()
+  })
+
+  it('inherits KumiProvider density, supports explicit density prop override, and omits data-kumi-density when unstyled', () => {
+    const { container, rerender } = render(
+      <KumiProvider density="compact">
+        <MessageBubble role="user" content="Compact bubble" />
+      </KumiProvider>
+    )
+    expect(
+      container.querySelector('[data-slot="bubble-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('compact')
+
+    rerender(
+      <KumiProvider density="compact">
+        <MessageBubble role="user" content="Comfortable override" density="comfortable" />
+      </KumiProvider>
+    )
+    expect(
+      container.querySelector('[data-slot="bubble-root"]')?.getAttribute('data-kumi-density')
+    ).toBe('comfortable')
+
+    rerender(
+      <KumiProvider density="compact">
+        <MessageBubble role="user" content="Headless" density="compact" unstyled />
+      </KumiProvider>
+    )
+    expect(
+      container.querySelector('[data-slot="bubble-root"]')?.hasAttribute('data-kumi-density')
+    ).toBe(false)
+  })
+
+  it('supports collapsibleBody, custom renderMarkdown, footer, actionsStart/actions slots, and system role', () => {
+    const { container, rerender } = render(
+      <MessageBubble
+        role="assistant"
+        content="Long assistant output"
+        renderMarkdown={(md) => <div data-testid="custom-md">{md.toUpperCase()}</div>}
+        collapsibleBody={{ id: 'body-1', collapsed: true, maxHeight: 160 }}
+        actionsStart={<span data-testid="lead-act">v1/2</span>}
+        actions={<button type="button">Pin</button>}
+        footer={<div data-testid="bubble-footer">Sources</div>}
+      />
+    )
+
+    expect(screen.getByTestId('custom-md').textContent).toBe('LONG ASSISTANT OUTPUT')
+    const collapsible = container.querySelector<HTMLElement>('[data-slot="message-body"]')
+    expect(collapsible?.id).toBe('body-1')
+    expect(collapsible?.hasAttribute('data-collapsed')).toBe(true)
+    expect(collapsible?.style.maxHeight).toBe('160px')
+    expect(screen.getByTestId('lead-act')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pin' })).toBeTruthy()
+    expect(screen.getByTestId('bubble-footer')).toBeTruthy()
+
+    rerender(<MessageBubble role="system" content="System notice" onCopy={vi.fn()} />)
+    expect(container.querySelector('[data-slot="bubble-root"]')?.getAttribute('data-role')).toBe(
+      'system'
+    )
+    expect(container.querySelector('[data-slot="bubble-actions"]')).toBeNull()
+  })
+
+  it('enforces allowAttachmentOnlySave={false} and blocks unsafe javascript: image URLs in quotes and attachments', () => {
+    const onEditSubmit = vi.fn()
+    const { container, rerender } = render(
+      <MessageBubble
+        role="user"
+        defaultEditing
+        content=""
+        allowAttachmentOnlySave={false}
+        attachments={[{ id: 'f1', name: 'doc.pdf', size: 100 }]}
+        onEditSubmit={onEditSubmit}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Save & Resend' }).hasAttribute('disabled')).toBe(
+      true
+    )
+
+    rerender(
+      <MessageBubble
+        role="user"
+        content="Safe rendering check"
+        quote={{
+          messageId: 'q-bad',
+          authorName: 'Attacker',
+          previewText: 'Sneaky',
+          thumbnailUrl: 'javascript:alert(1)'
+        }}
+        attachments={[
+          {
+            id: 'bad-img',
+            name: 'evil.svg',
+            kind: 'image',
+            url: 'javascript:alert(2)'
+          }
+        ]}
+      />
+    )
+    expect(container.querySelector('img[src^="javascript:"]')).toBeNull()
+  })
+
+  it('renders cleanly during SSR renderToString with quote, attachments, and density', () => {
+    const html = renderToString(
+      <MessageBubble
+        role="user"
+        density="compact"
+        content="Review the updated design."
+        quote={{
+          messageId: 'm-0',
+          authorName: 'Designer',
+          previewText: 'Attached latest spec'
+        }}
+        attachments={[
+          makeImg('img-ssr', 'hero.png'),
+          { id: 'file-ssr', name: 'spec.md', size: 2048 }
+        ]}
+      />
+    )
+    expect(html).toContain('data-slot="bubble-root"')
+    expect(html).toContain('data-kumi-density="compact"')
+    expect(html).toContain('Review the updated design.')
+    expect(html).toContain('Designer')
+    expect(html).toContain('spec.md')
   })
 })

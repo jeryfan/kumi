@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
 import {
   assertSafeZipEntryPath,
+  DEFAULT_DOCX_LABELS,
   DocxPreflightError,
   DocxViewer,
   docxViewerPlugin,
@@ -879,5 +880,36 @@ describe('DocxViewer and docxViewerPlugin', () => {
     )
     await Promise.resolve()
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('exports DEFAULT_DOCX_LABELS and wires custom DocxViewerLabels overrides to region and fullscreen chrome', async () => {
+    expect(DEFAULT_DOCX_LABELS.documentRegion).toBe('Word document')
+    expect(DEFAULT_DOCX_LABELS.fullscreenTitle('spec.docx')).toBe('spec.docx')
+
+    const docxBytes = await buildMinimalDocx({ paragraphs: ['Localized DOCX body'] })
+    render(
+      <DocxViewer
+        data-testid="docx-labels-test"
+        source={{ kind: 'bytes', bytes: docxBytes }}
+        name="spec.docx"
+        labels={{
+          documentRegion: 'Document Word',
+          fullscreenTitle: (name) => `Plein écran: ${name}`,
+          exitFullscreen: 'Quitter le plein écran'
+        }}
+      />
+    )
+
+    const root = screen.getByTestId('docx-labels-test')
+    await waitFor(() => {
+      expect(root.getAttribute('data-viewer-status')).toBe('ready')
+    })
+
+    expect(screen.getByRole('region', { name: 'Document Word' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.querySelector('h2.kumi-sr-only')?.textContent).toBe('Plein écran: spec.docx')
+    expect(dialog.querySelector('.kumi-lightbox-title')?.textContent).toBe('Plein écran: spec.docx')
+    expect(screen.getByRole('button', { name: 'Quitter le plein écran' })).toBeTruthy()
   })
 })

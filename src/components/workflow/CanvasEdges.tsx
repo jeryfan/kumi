@@ -151,9 +151,11 @@ export const CanvasEdges = memo(function CanvasEdges({
       )
       const geometry = computeEdgeGeometry(sourcePoint, targetPoint, edgeStyle)
       const edgeLabelText = edge.label?.trim()
-      const ariaLabel = edgeLabelText
-        ? `Connection from ${sourceNode.title} to ${targetNode.title}: ${edgeLabelText}`
-        : `Connection from ${sourceNode.title} to ${targetNode.title}`
+      const ariaLabel = labels.edgeAriaLabel(
+        sourceNode.title,
+        targetNode.title,
+        edgeLabelText || undefined
+      )
       items.push({
         edge,
         geometry,
@@ -170,6 +172,7 @@ export const CanvasEdges = memo(function CanvasEdges({
     measuredSizes,
     measuredPortOffsets,
     edgeStyle,
+    labels,
     selectedSet,
     selectedNodeSet,
     hoveredEdgeId,

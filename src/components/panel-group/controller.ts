@@ -117,10 +117,11 @@ export function createPanelController<TMap extends object = Record<string, unkno
   const initialLeaves = collectLeaves(initialNormalizedRoot)
   const initialActivePanelId =
     options.initialActivePanelId !== undefined
-      ? options.initialActivePanelId &&
-        findLeaf(initialNormalizedRoot, options.initialActivePanelId)
-        ? options.initialActivePanelId
-        : (initialLeaves[0]?.id ?? null)
+      ? options.initialActivePanelId === null
+        ? null
+        : findLeaf(initialNormalizedRoot, options.initialActivePanelId)
+          ? options.initialActivePanelId
+          : (initialLeaves[0]?.id ?? null)
       : (initialLeaves[0]?.id ?? null)
   const initialMaximizedPanelId =
     options.initialMaximizedPanelId &&

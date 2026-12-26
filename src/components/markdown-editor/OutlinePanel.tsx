@@ -49,6 +49,7 @@ export function OutlinePanel({
 
   return (
     <aside
+      data-slot="outline"
       {...rest}
       ref={ref}
       dir={resolvedDir}
@@ -58,12 +59,19 @@ export function OutlinePanel({
       data-kumi-scope={!unstyled ? '' : undefined}
       className={cx(!unstyled && 'kumi-md-outline', classNames?.root, className) || undefined}
     >
-      <div className={cx(!unstyled && 'kumi-md-outline-header', classNames?.header) || undefined}>
-        <span className={cx(!unstyled && 'kumi-md-outline-title', classNames?.title) || undefined}>
+      <div
+        data-slot="header"
+        className={cx(!unstyled && 'kumi-md-outline-header', classNames?.header) || undefined}
+      >
+        <span
+          data-slot="title"
+          className={cx(!unstyled && 'kumi-md-outline-title', classNames?.title) || undefined}
+        >
           {outlineTitle}
         </span>
         {tocHeadings.length > 0 ? (
           <span
+            data-slot="count"
             className={cx(!unstyled && 'kumi-md-outline-count', classNames?.count) || undefined}
           >
             {tocHeadings.length}
@@ -72,21 +80,29 @@ export function OutlinePanel({
       </div>
 
       {tocHeadings.length === 0 ? (
-        <p className={cx(!unstyled && 'kumi-md-outline-empty', classNames?.empty) || undefined}>
+        <p
+          data-slot="empty"
+          className={cx(!unstyled && 'kumi-md-outline-empty', classNames?.empty) || undefined}
+        >
           {outlineEmpty}
         </p>
       ) : (
-        <ul className={cx(!unstyled && 'kumi-md-outline-list', classNames?.list) || undefined}>
+        <ul
+          data-slot="list"
+          className={cx(!unstyled && 'kumi-md-outline-list', classNames?.list) || undefined}
+        >
           {tocHeadings.map((heading) => {
             const isActive = heading.id === activeHeadingId
             return (
               <li
                 key={heading.id}
+                data-slot="row"
                 data-level={heading.level}
                 className={cx(!unstyled && 'kumi-md-outline-row', classNames?.row) || undefined}
               >
                 <button
                   type="button"
+                  data-slot="item"
                   data-level={heading.level}
                   data-active={isActive ? '' : undefined}
                   aria-current={isActive ? 'location' : undefined}
@@ -95,6 +111,7 @@ export function OutlinePanel({
                   className={cx(!unstyled && 'kumi-md-outline-item', classNames?.item) || undefined}
                 >
                   <span
+                    data-slot="item-text"
                     className={
                       cx(!unstyled && 'kumi-md-outline-item-text', classNames?.itemText) ||
                       undefined

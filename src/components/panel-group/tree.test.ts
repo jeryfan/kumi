@@ -356,6 +356,18 @@ describe('PanelGroup tree algebra', () => {
         })
       )
     ).toBeNull()
+
+    // Explicit activePanelId: null must be preserved instead of silently selecting the first leaf.
+    const nullActive = deserializeTreeLayout(
+      JSON.stringify({
+        version: 1,
+        activePanelId: null,
+        maximizedPanelId: null,
+        root: makeLeaf('p1', ['i1'])
+      })
+    )
+    expect(nullActive).not.toBeNull()
+    expect(nullActive?.activePanelId).toBeNull()
   })
 })
 

@@ -31,7 +31,7 @@ import {
   useIsomorphicLayoutEffect,
   VISUALLY_HIDDEN_STYLE
 } from '../../adapters/index.js'
-import { useKumi } from '../../provider/index.js'
+import { useKumi, type KumiDensity } from '../../provider/index.js'
 import { cx, sanitizeDomId } from '../../utils/index.js'
 import { AgentProcessTimeline } from './AgentProcessTimeline.js'
 import { FallbackMarkdown } from './FallbackMarkdown.js'
@@ -111,13 +111,15 @@ export function AgentThread({
   composer,
   emptyState,
   labels: customLabels,
+  density: propDensity,
   unstyled = false,
   classNames,
   className,
   ref,
   ...rest
 }: AgentThreadProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: contextDensity } = useKumi()
+  const effectiveDensity = propDensity ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const labels = useMemo(
     () => (customLabels ? { ...DEFAULT_AI_LABELS, ...customLabels } : DEFAULT_AI_LABELS),
@@ -539,7 +541,7 @@ export function AgentThread({
         rest['aria-labelledby'] ? rest['aria-label'] : (rest['aria-label'] ?? labels.threadRegion)
       }
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="thread-root"
       className={cx(!unstyled && 'kumi-ai-thread', classNames?.root, className) || undefined}
     >
@@ -645,6 +647,7 @@ export function AgentThread({
                     groupToolCalls={groupToolCalls}
                     activeArtifactId={activeArtifactId}
                     labels={labels}
+                    density={effectiveDensity}
                     unstyled={unstyled}
                     messageClassName={classNames?.message}
                     bubbleClassName={classNames?.bubble}
@@ -775,6 +778,7 @@ interface AgentThreadMessageItemProps {
   readonly groupToolCalls: boolean
   readonly activeArtifactId?: string
   readonly labels: AiLabels
+  readonly density: KumiDensity
   readonly unstyled: boolean
   readonly messageClassName?: string
   readonly bubbleClassName?: string
@@ -834,6 +838,7 @@ const AgentThreadMessageItem = memo(function AgentThreadMessageItem({
   groupToolCalls,
   activeArtifactId,
   labels,
+  density,
   unstyled,
   messageClassName,
   bubbleClassName,
@@ -1116,6 +1121,7 @@ const AgentThreadMessageItem = memo(function AgentThreadMessageItem({
           : undefined
       }
       labels={labels}
+      density={density}
       unstyled={unstyled}
       classNames={bubbleClassNames}
     >
@@ -1155,6 +1161,7 @@ const AgentThreadMessageItem = memo(function AgentThreadMessageItem({
               }
               onOpenArtifact={artifactHandler}
               labels={labels}
+              density={density}
               unstyled={unstyled}
               classNames={processTimelineClassName ? { root: processTimelineClassName } : undefined}
             />

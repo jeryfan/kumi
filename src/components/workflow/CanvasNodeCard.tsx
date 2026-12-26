@@ -1461,7 +1461,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
         <div
           role="button"
           tabIndex={0}
-          aria-label={`Resize ${node.title}`}
+          aria-label={labels.resizeNode(node.title)}
           data-no-drag=""
           className={cx(!unstyled && 'kumi-canvas-node-resizer') || undefined}
           onPointerDown={(event) => {

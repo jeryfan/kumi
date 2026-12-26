@@ -553,6 +553,8 @@ export interface WorkflowLabels {
   readonly emptyDescription: string
   readonly clearSearch: string
   readonly noMatchingNodes: string
+  readonly edgeAriaLabel: (sourceTitle: string, targetTitle: string, edgeLabel?: string) => string
+  readonly resizeNode: (title: string) => string
 }
 
 export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
@@ -612,7 +614,12 @@ export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
   emptyTitle: 'Empty canvas',
   emptyDescription: 'Add a node from the toolbar below to start building.',
   clearSearch: 'Clear search',
-  noMatchingNodes: 'No matching nodes.'
+  noMatchingNodes: 'No matching nodes.',
+  edgeAriaLabel: (sourceTitle, targetTitle, edgeLabel) =>
+    edgeLabel
+      ? `Connection from ${sourceTitle} to ${targetTitle}: ${edgeLabel}`
+      : `Connection from ${sourceTitle} to ${targetTitle}`,
+  resizeNode: (title) => `Resize ${title}`
 }
 
 export interface WorkflowNodeIssueSummary {

@@ -68,6 +68,8 @@ export function TraceViewer({
   defaultTreeWidth = 264,
   onTreeWidthChange,
   toolbar = true,
+  toolbarStart,
+  toolbarEnd,
   density: densityProp,
   labels: labelOverrides,
   unstyled = false,
@@ -81,12 +83,7 @@ export function TraceViewer({
 }: TraceViewerProps): ReactNode {
   const kumi = useKumi()
   const resolvedDir = dirProp ?? (kumi.dir === 'rtl' ? 'rtl' : undefined)
-  const resolvedDensity =
-    densityProp === 'compact'
-      ? 'compact'
-      : densityProp === 'default' || densityProp === 'comfortable'
-        ? 'comfortable'
-        : kumi.density
+  const resolvedDensity = densityProp ?? kumi.density
   const labels = useMemo(() => resolveTraceLabels(labelOverrides), [labelOverrides])
 
   const searchInputRef = useRef<HTMLInputElement | null>(null)
@@ -615,6 +612,7 @@ export function TraceViewer({
       aria-label={resolvedAriaLabel}
       aria-labelledby={ariaLabelledBy}
       dir={resolvedDir}
+      data-slot="root"
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={resolvedDensity}
       className={cx(!unstyled && 'kumi-trace', classNames?.root, className) || undefined}
@@ -623,41 +621,48 @@ export function TraceViewer({
         <div
           role="toolbar"
           aria-label={labels.toolbarLabel}
+          data-slot="toolbar"
           className={cx(!unstyled && 'kumi-trace-toolbar', classNames?.toolbar) || undefined}
         >
-          <div className={cx(!unstyled && 'kumi-trace-summary', classNames?.summary) || undefined}>
-            <span className={cx(!unstyled && 'kumi-trace-stat') || undefined}>
-              <Clock size={12} aria-hidden="true" />
-              <strong>{formatTraceDuration(metrics.totalDurationMs)}</strong>
-            </span>
-            <span
-              className={cx(!unstyled && 'kumi-trace-stat-sep') || undefined}
-              aria-hidden="true"
-            />
-            <span className={cx(!unstyled && 'kumi-trace-stat') || undefined}>
-              {labels.spansSummary(metrics.allIds.length)}
-            </span>
-            {metrics.errorCount > 0 ? (
+          <div className={cx(!unstyled && 'kumi-trace-toolbar-start') || undefined}>
+            {toolbarStart}
+            <div
+              data-slot="summary"
+              className={cx(!unstyled && 'kumi-trace-summary', classNames?.summary) || undefined}
+            >
+              <span className={cx(!unstyled && 'kumi-trace-stat') || undefined}>
+                <Clock size={12} aria-hidden="true" />
+                <strong>{formatTraceDuration(metrics.totalDurationMs)}</strong>
+              </span>
               <span
-                data-tone="error"
-                className={cx(!unstyled && 'kumi-trace-stat-pill') || undefined}
-              >
-                <AlertCircle size={11} aria-hidden="true" />
-                {labels.errorsSummary(metrics.errorCount)}
+                className={cx(!unstyled && 'kumi-trace-stat-sep') || undefined}
+                aria-hidden="true"
+              />
+              <span className={cx(!unstyled && 'kumi-trace-stat') || undefined}>
+                {labels.spansSummary(metrics.allIds.length)}
               </span>
-            ) : null}
-            {metrics.totalTokens > 0 ? (
-              <span className={cx(!unstyled && 'kumi-trace-stat-muted') || undefined}>
-                <Cpu size={11} aria-hidden="true" />
-                {labels.tokensSummary(formatTraceTokens(metrics.totalTokens))}
-              </span>
-            ) : null}
-            {metrics.totalCostUsd > 0 ? (
-              <span className={cx(!unstyled && 'kumi-trace-stat-muted') || undefined}>
-                <Coins size={11} aria-hidden="true" />
-                {formatTraceCost(metrics.totalCostUsd)}
-              </span>
-            ) : null}
+              {metrics.errorCount > 0 ? (
+                <span
+                  data-tone="error"
+                  className={cx(!unstyled && 'kumi-trace-stat-pill') || undefined}
+                >
+                  <AlertCircle size={11} aria-hidden="true" />
+                  {labels.errorsSummary(metrics.errorCount)}
+                </span>
+              ) : null}
+              {metrics.totalTokens > 0 ? (
+                <span className={cx(!unstyled && 'kumi-trace-stat-muted') || undefined}>
+                  <Cpu size={11} aria-hidden="true" />
+                  {labels.tokensSummary(formatTraceTokens(metrics.totalTokens))}
+                </span>
+              ) : null}
+              {metrics.totalCostUsd > 0 ? (
+                <span className={cx(!unstyled && 'kumi-trace-stat-muted') || undefined}>
+                  <Coins size={11} aria-hidden="true" />
+                  {formatTraceCost(metrics.totalCostUsd)}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           <div className={cx(!unstyled && 'kumi-trace-controls') || undefined}>
@@ -768,6 +773,8 @@ export function TraceViewer({
                 <span>{labels.resetZoom}</span>
               </button>
             ) : null}
+
+            {toolbarEnd}
           </div>
         </div>
       ) : null}
@@ -779,6 +786,7 @@ export function TraceViewer({
           role="group"
           aria-roledescription={labels.minimapRoleDescription}
           aria-label={labels.minimapLabel}
+          data-slot="minimap"
           onPointerDown={handleMinimapPointerDown}
           onKeyDown={handleMinimapKeyDown}
           className={cx(!unstyled && 'kumi-trace-minimap', classNames?.minimap) || undefined}
@@ -820,6 +828,7 @@ export function TraceViewer({
         <div
           ref={gridRef}
           tabIndex={-1}
+          data-slot="body"
           className={cx(!unstyled && 'kumi-trace-grid', classNames?.body) || undefined}
         >
           <div
@@ -835,6 +844,7 @@ export function TraceViewer({
             >
               <div
                 role="row"
+                data-slot="header"
                 className={
                   cx(!unstyled && 'kumi-trace-header-row', classNames?.header) || undefined
                 }
@@ -929,6 +939,7 @@ export function TraceViewer({
                   return (
                     <div
                       key={span.id}
+                      data-slot="row"
                       data-span-id={span.id}
                       role="row"
                       tabIndex={isFocused ? 0 : -1}
@@ -952,6 +963,7 @@ export function TraceViewer({
                       {/* Tree Cell */}
                       <div
                         role="gridcell"
+                        data-slot="tree-cell"
                         style={{ paddingInlineStart: `${8 + row.depth * 14}px` }}
                         className={
                           cx(!unstyled && 'kumi-trace-tree-cell', classNames?.treeCell) || undefined
@@ -1030,6 +1042,7 @@ export function TraceViewer({
                       {/* Waterfall Lane Cell */}
                       <div
                         role="gridcell"
+                        data-slot="timeline-cell"
                         className={
                           cx(!unstyled && 'kumi-trace-lane-cell', classNames?.timelineCell) ||
                           undefined
@@ -1050,6 +1063,7 @@ export function TraceViewer({
 
                         {barVisible ? (
                           <div
+                            data-slot="bar"
                             data-kind={kind}
                             data-status={status}
                             data-critical={
@@ -1114,7 +1128,10 @@ export function TraceViewer({
           </div>
 
           {rows.length === 0 ? (
-            <div className={cx(!unstyled && 'kumi-trace-empty', classNames?.empty) || undefined}>
+            <div
+              data-slot="empty"
+              className={cx(!unstyled && 'kumi-trace-empty', classNames?.empty) || undefined}
+            >
               <p className={cx(!unstyled && 'kumi-trace-empty-text') || undefined}>
                 {metrics.allIds.length === 0 ? labels.emptyTitle : labels.noMatchesTitle}
               </p>

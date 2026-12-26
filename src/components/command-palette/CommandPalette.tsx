@@ -1,4 +1,4 @@
-// Raycast / Linear-caliber multi-page fuzzy CommandPalette supporting modal and inline modes (zero optional peers).
+// Multi-page fuzzy CommandPalette supporting modal and inline modes (zero optional peers).
 import { ArrowLeft, ChevronRight, CornerDownLeft, Loader2, Search, X } from 'lucide-react'
 import {
   useCallback,
@@ -42,6 +42,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
     mode = 'modal',
     placement = 'top',
     inputPosition = 'top',
+    density: propDensity,
     open: controlledOpen,
     defaultOpen = false,
     onOpenChange,
@@ -78,6 +79,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
   const instanceId = useId()
   const listboxId = `${instanceId}-listbox`
   const { dir: providerDir, density: providerDensity } = useKumi()
+  const effectiveDensity = propDensity ?? providerDensity
   const explicitDir = rest.dir === 'rtl' || rest.dir === 'ltr' ? rest.dir : undefined
   const stampedDir = explicitDir ?? (providerDir === 'rtl' ? 'rtl' : undefined)
 
@@ -631,7 +633,7 @@ export function CommandPalette(props: CommandPaletteProps): ReactNode {
       aria-describedby={mode === 'inline' ? ariaDescribedBy : undefined}
       dir={stampedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={providerDensity}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="root"
       data-mode={mode}
       data-placement={placement}

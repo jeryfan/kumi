@@ -55,13 +55,15 @@ export function AgentProcessTimeline({
   onOpenArtifact,
   renderStepOutput,
   labels: customLabels,
+  density: propDensity,
   unstyled = false,
   classNames,
   className,
   ref,
   ...rest
 }: AgentProcessTimelineProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: contextDensity } = useKumi()
+  const effectiveDensity = propDensity ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const rawListId = useId()
   const listId = sanitizeDomId('kumi-ai-process', rawListId)
@@ -177,7 +179,7 @@ export function AgentProcessTimeline({
       ref={ref}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="process-root"
       data-variant={variant}
       data-status={aggregateStatus}

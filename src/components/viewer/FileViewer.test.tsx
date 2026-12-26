@@ -2,6 +2,7 @@
 import { runInNewContext } from 'node:vm'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef, StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
@@ -10,12 +11,15 @@ import {
   createViewerRegistry,
   DEFAULT_FILE_VIEWER_LABELS,
   FileViewer,
+  LightboxOverlay,
   useViewerFindMatch,
   useViewerStageControls,
   useViewerStatus,
   useViewerToolbarActions,
+  ViewerFindBar,
   ViewerOutlineRail,
   ViewerRailPortal,
+  ViewerStateView,
   ViewerThumbnailRail,
   ViewerToolbar,
   ZoomableStage,
@@ -2182,6 +2186,171 @@ describe('Styling, slots, standalone rendering, LightboxOverlay, and ViewerThumb
       createSpy.mockRestore()
       revokeSpy.mockRestore()
     }
+  })
+
+  it('forwards ref, spreads rest props, and emits standalone data-kumi-scope on all 7 secondary public viewer components', () => {
+    const toolbarRef = createRef<HTMLDivElement>()
+    const findRef = createRef<HTMLDivElement>()
+    const outlineRef = createRef<HTMLElement>()
+    const thumbRef = createRef<HTMLElement>()
+    const stateRef = createRef<HTMLDivElement>()
+    const zoomRef = createRef<HTMLDivElement>()
+    const lightboxRef = createRef<HTMLDivElement>()
+
+    const { rerender } = render(
+      <>
+        <ViewerToolbar
+          ref={toolbarRef}
+          data-testid="sec-toolbar"
+          title="notes.txt"
+          zoom={1}
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+        />
+        <ViewerFindBar
+          ref={findRef}
+          data-testid="sec-find"
+          open
+          query="hello"
+          onQueryChange={() => {}}
+          caseSensitive={false}
+          onCaseSensitiveChange={() => {}}
+          onClose={() => {}}
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+        />
+        <ViewerOutlineRail
+          ref={outlineRef}
+          data-testid="sec-outline"
+          items={[{ id: 'h1', label: 'Intro', level: 1 }]}
+          onSelect={() => {}}
+        />
+        <ViewerThumbnailRail
+          ref={thumbRef}
+          data-testid="sec-thumb"
+          items={[{ id: 'p1', pageNumber: 1 }]}
+          onSelectPage={() => {}}
+        />
+        <ViewerStateView
+          ref={stateRef}
+          data-testid="sec-state"
+          kind="empty"
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+        />
+        <ZoomableStage ref={zoomRef} data-testid="sec-zoom">
+          <span>Stage child</span>
+        </ZoomableStage>
+        <LightboxOverlay
+          ref={lightboxRef}
+          data-testid="sec-lightbox"
+          open
+          onOpenChange={() => {}}
+          title="photo.png"
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+        >
+          <span>Lightbox child</span>
+        </LightboxOverlay>
+      </>
+    )
+
+    const pairs = [
+      ['sec-toolbar', toolbarRef],
+      ['sec-find', findRef],
+      ['sec-outline', outlineRef],
+      ['sec-thumb', thumbRef],
+      ['sec-state', stateRef],
+      ['sec-zoom', zoomRef],
+      ['sec-lightbox', lightboxRef]
+    ] as const
+
+    for (const [testId, refObj] of pairs) {
+      const el = screen.getByTestId(testId)
+      expect(refObj.current).toBe(el)
+      expect(el.getAttribute('data-kumi-scope')).toBe('')
+    }
+
+    // Unstyled omits data-kumi-scope on all 7 secondary components while keeping ref & rest intact.
+    rerender(
+      <>
+        <ViewerToolbar
+          ref={toolbarRef}
+          data-testid="sec-toolbar"
+          title="notes.txt"
+          zoom={1}
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+          unstyled
+        />
+        <ViewerFindBar
+          ref={findRef}
+          data-testid="sec-find"
+          open
+          query="hello"
+          onQueryChange={() => {}}
+          caseSensitive={false}
+          onCaseSensitiveChange={() => {}}
+          onClose={() => {}}
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+          unstyled
+        />
+        <ViewerOutlineRail
+          ref={outlineRef}
+          data-testid="sec-outline"
+          items={[{ id: 'h1', label: 'Intro', level: 1 }]}
+          onSelect={() => {}}
+          unstyled
+        />
+        <ViewerThumbnailRail
+          ref={thumbRef}
+          data-testid="sec-thumb"
+          items={[{ id: 'p1', pageNumber: 1 }]}
+          onSelectPage={() => {}}
+          unstyled
+        />
+        <ViewerStateView
+          ref={stateRef}
+          data-testid="sec-state"
+          kind="empty"
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+          unstyled
+        />
+        <ZoomableStage ref={zoomRef} data-testid="sec-zoom" unstyled>
+          <span>Stage child</span>
+        </ZoomableStage>
+        <LightboxOverlay
+          ref={lightboxRef}
+          data-testid="sec-lightbox"
+          open
+          onOpenChange={() => {}}
+          title="photo.png"
+          labels={DEFAULT_FILE_VIEWER_LABELS}
+          unstyled
+        >
+          <span>Lightbox child</span>
+        </LightboxOverlay>
+      </>
+    )
+
+    for (const [testId, refObj] of pairs) {
+      const el = screen.getByTestId(testId)
+      expect(refObj.current).toBe(el)
+      expect(el.getAttribute('data-kumi-scope')).toBeNull()
+    }
+  })
+
+  it('renders FileViewer cleanly during SSR renderToString without DOM globals', () => {
+    const textHtml = renderToString(
+      <FileViewer
+        resource={{
+          name: 'readme.txt',
+          source: { kind: 'text', text: 'SSR rendered text content' }
+        }}
+      />
+    )
+    expect(textHtml).toContain('data-kumi-scope=""')
+    expect(textHtml).toContain('readme.txt')
+    expect(textHtml).toContain('SSR rendered text content')
+
+    const emptyHtml = renderToString(<FileViewer resource={null} />)
+    expect(emptyHtml).toContain('data-kumi-scope=""')
+    expect(emptyHtml).toContain('No file selected')
   })
 })
 

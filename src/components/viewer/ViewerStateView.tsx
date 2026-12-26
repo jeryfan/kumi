@@ -8,7 +8,7 @@ import {
   Loader2,
   RefreshCw
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from '../../utils/index.js'
 import { getResourceExtension } from './registry.js'
 import { formatBytes } from './source.js'
@@ -16,7 +16,10 @@ import type { FileViewerLabels, ViewerResource } from './types.js'
 
 export type ViewerStateKind = 'loading' | 'error' | 'too-large' | 'unsupported' | 'empty'
 
-export interface ViewerStateViewProps {
+export interface ViewerStateViewProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'children' | 'resource'
+> {
   readonly kind: ViewerStateKind
   readonly resource?: ViewerResource | null
   readonly error?: Error
@@ -27,6 +30,7 @@ export interface ViewerStateViewProps {
   readonly labels: FileViewerLabels
   readonly unstyled?: boolean
   readonly className?: string
+  readonly ref?: Ref<HTMLDivElement>
 }
 
 type LoadingSkeletonVariant = 'document' | 'slide' | 'sheet'
@@ -60,14 +64,19 @@ export function ViewerStateView({
   onDownload,
   labels,
   unstyled = false,
-  className
+  className,
+  ref,
+  ...rest
 }: ViewerStateViewProps): ReactNode {
   if (kind === 'loading') {
     const variant = resolveLoadingVariant(resource)
     return (
       <div
+        {...rest}
+        ref={ref}
         role="status"
         aria-label={labels.loading}
+        data-kumi-scope={unstyled ? undefined : ''}
         data-slot="state"
         data-state="loading"
         data-loading-variant={variant}
@@ -195,6 +204,9 @@ export function ViewerStateView({
   if (kind === 'empty') {
     return (
       <div
+        {...rest}
+        ref={ref}
+        data-kumi-scope={unstyled ? undefined : ''}
         data-slot="empty"
         data-state="empty"
         className={cx(!unstyled && 'kumi-viewer-state', className) || undefined}
@@ -214,7 +226,10 @@ export function ViewerStateView({
   if (kind === 'error') {
     return (
       <div
+        {...rest}
+        ref={ref}
         role="alert"
+        data-kumi-scope={unstyled ? undefined : ''}
         data-slot="state"
         data-state="error"
         className={cx(!unstyled && 'kumi-viewer-state', className) || undefined}
@@ -254,6 +269,9 @@ export function ViewerStateView({
     const limitText = formatBytes(maxBytes ?? 0)
     return (
       <div
+        {...rest}
+        ref={ref}
+        data-kumi-scope={unstyled ? undefined : ''}
         data-slot="state"
         data-state="too-large"
         className={cx(!unstyled && 'kumi-viewer-state', className) || undefined}
@@ -290,6 +308,9 @@ export function ViewerStateView({
 
   return (
     <div
+      {...rest}
+      ref={ref}
+      data-kumi-scope={unstyled ? undefined : ''}
       data-slot="state"
       data-state="unsupported"
       className={cx(!unstyled && 'kumi-viewer-state', className) || undefined}

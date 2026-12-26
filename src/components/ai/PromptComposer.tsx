@@ -123,6 +123,7 @@ export function PromptComposer({
   toolbarStart,
   toolbarEnd,
   labels: customLabels,
+  density: propDensity,
   unstyled = false,
   classNames,
   className,
@@ -133,7 +134,8 @@ export function PromptComposer({
   ref,
   ...rest
 }: PromptComposerProps): ReactNode {
-  const { dir, density } = useKumi()
+  const { dir, density: contextDensity } = useKumi()
+  const effectiveDensity = propDensity ?? contextDensity
   const resolvedDir = rest.dir ?? (dir === 'rtl' ? 'rtl' : undefined)
   const rawListboxId = useId()
   const listboxId = sanitizeDomId('kumi-ai-listbox', rawListboxId)
@@ -932,7 +934,7 @@ export function PromptComposer({
       ref={mergedRootRef}
       dir={resolvedDir}
       data-kumi-scope={unstyled ? undefined : ''}
-      data-kumi-density={unstyled ? undefined : density}
+      data-kumi-density={unstyled ? undefined : effectiveDensity}
       data-slot="composer-root"
       data-layout={isCompactPill ? 'compact' : 'expanded'}
       data-compact-capable={isCompactCapable ? '' : undefined}
@@ -991,7 +993,7 @@ export function PromptComposer({
             ref={suggestionsRef}
             dir={resolvedDir}
             data-kumi-scope={unstyled ? undefined : ''}
-            data-kumi-density={unstyled ? undefined : density}
+            data-kumi-density={unstyled ? undefined : effectiveDensity}
             data-theme={!unstyled ? anchorRect?.mirroredTheme : undefined}
             data-slot="composer-suggestions"
             data-kind={validTrigger?.kind}

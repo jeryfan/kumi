@@ -1,6 +1,6 @@
 // Collapsible hierarchical outline sidebar rail shared by MarkdownViewer and PdfViewer.
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { cx } from '../../utils/index.js'
 import {
   DEFAULT_FILE_VIEWER_LABELS,
@@ -8,7 +8,10 @@ import {
   type ViewerOutlineItem
 } from './types.js'
 
-export interface ViewerOutlineRailProps {
+export interface ViewerOutlineRailProps extends Omit<
+  HTMLAttributes<HTMLElement>,
+  'title' | 'onSelect' | 'children'
+> {
   readonly items: readonly ViewerOutlineItem[]
   readonly activeId?: string | null
   readonly onSelect: (item: ViewerOutlineItem) => void
@@ -22,6 +25,7 @@ export interface ViewerOutlineRailProps {
   readonly hideHeader?: boolean
   readonly unstyled?: boolean
   readonly className?: string
+  readonly ref?: Ref<HTMLElement>
 }
 
 export function ViewerOutlineRail({
@@ -35,7 +39,9 @@ export function ViewerOutlineRail({
   labels,
   hideHeader = false,
   unstyled = false,
-  className
+  className,
+  ref,
+  ...rest
 }: ViewerOutlineRailProps): ReactNode {
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -63,7 +69,10 @@ export function ViewerOutlineRail({
 
   return (
     <nav
+      {...rest}
+      ref={ref}
       aria-label={resolvedTitle}
+      data-kumi-scope={unstyled ? undefined : ''}
       data-slot="outline-rail"
       className={cx(!unstyled && 'kumi-outline-rail', className) || undefined}
     >
