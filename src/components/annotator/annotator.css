@@ -1,4 +1,4 @@
-/* Codex-grade unified Annotator overlay, precision hover/marquee/selection frames, numbered pin markers, opaque elevated floating command capsule, and floating HUD toolbar inside @layer components.kumi (zero !important, zero global resets). */
+/* Unified Annotator overlay, precision hover/marquee/selection frames, numbered pin markers, opaque elevated floating command capsule, and floating HUD toolbar inside @layer components.kumi (zero !important, zero global resets). */
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
@@ -255,7 +255,7 @@
       0 2px 8px -1px color-mix(in srgb, #000000 40%, transparent);
   }
 
-  /* Precision magnetic hover frame & Codex free drag marquee frame with refined 4-corner ticks */
+  /* Precision magnetic hover frame & free drag marquee frame with refined 4-corner ticks */
   .kumi-an-hover-box,
   .kumi-an-marquee-box {
     position: fixed;
@@ -595,7 +595,7 @@
     outline-offset: 1px;
   }
 
-  /* Opaque elevated Codex Floating Command Capsule (and bare positioning shell for custom renderPopover) */
+  /* Opaque elevated Floating Command Capsule (and bare positioning shell for custom renderPopover) */
   .kumi-an-note-popover {
     position: fixed;
     z-index: calc(var(--kumi-z-tooltip, 70) + 20);

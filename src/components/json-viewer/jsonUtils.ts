@@ -97,10 +97,29 @@ export function formatScalarValue(value: unknown, kind: JsonValueKind): string {
   }
 }
 
-export function serializeJsonSafely(value: unknown, sortKeys = false, space = 2): string {
+export const MAX_TRAVERSAL_DEPTH = 128
+export const MAX_VISITED_NODES = 100_000
+
+interface SerializationBudget {
+  visited: number
+  readonly maxDepth: number
+  readonly maxVisited: number
+}
+
+export function serializeJsonSafely(
+  value: unknown,
+  sortKeys = false,
+  space = 2,
+  maxDepth = MAX_TRAVERSAL_DEPTH,
+  maxVisitedNodes = MAX_VISITED_NODES
+): string {
   if (value === undefined) return 'undefined'
   try {
-    const normalized = normalizeForSerialization(value, sortKeys, new Set<object>())
+    const normalized = normalizeForSerialization(value, sortKeys, new Set<object>(), 0, {
+      visited: 0,
+      maxDepth,
+      maxVisited: maxVisitedNodes
+    })
     return JSON.stringify(normalized, null, space) ?? String(value)
   } catch {
     // Why: Fallback to String() if exotic host objects throw inside custom getters or toJSON().
@@ -112,14 +131,20 @@ export function collectDefaultExpandedPaths(
   value: unknown,
   maxDepth: number,
   sortKeys: boolean,
-  maxPaths = 4000
+  maxPaths = 4000,
+  maxVisitedNodes = MAX_VISITED_NODES
 ): readonly string[] {
-  if (maxDepth <= 0) return []
+  const effectiveMaxDepth = Math.min(maxDepth, MAX_TRAVERSAL_DEPTH)
+  if (effectiveMaxDepth <= 0) return []
   const result: string[] = []
   const ancestors = new Set<object>()
+  let visited = 0
 
   function visit(current: unknown, path: string, depth: number): void {
-    if (depth >= maxDepth || result.length >= maxPaths) return
+    if (depth >= effectiveMaxDepth || result.length >= maxPaths || visited >= maxVisitedNodes) {
+      return
+    }
+    visited += 1
     const kind = classifyJsonValue(current)
     if (kind !== 'object' && kind !== 'array') return
     const obj = current as object // Why: kind is verified object or array.
@@ -131,7 +156,7 @@ export function collectDefaultExpandedPaths(
     result.push(path)
     ancestors.add(obj)
     for (const [key, childVal] of entries) {
-      if (result.length >= maxPaths) break
+      if (result.length >= maxPaths || visited >= maxVisitedNodes) break
       visit(childVal, formatJsonPathSegment(path, key), depth + 1)
     }
     ancestors.delete(obj)
@@ -146,7 +171,9 @@ export function searchJsonValue(
   query: string,
   caseSensitive: boolean,
   sortKeys: boolean,
-  maxMatches = 2000
+  maxMatches = 2000,
+  maxDepth = MAX_TRAVERSAL_DEPTH,
+  maxVisitedNodes = MAX_VISITED_NODES
 ): JsonSearchIndex {
   const trimmed = query.trim()
   if (trimmed.length === 0) {
@@ -157,21 +184,25 @@ export function searchJsonValue(
     }
   }
 
+  const effectiveMaxDepth = Math.min(maxDepth, MAX_TRAVERSAL_DEPTH)
   const needle = caseSensitive ? trimmed : trimmed.toLowerCase()
   const isPathQuery = trimmed.startsWith('$') || trimmed.includes('.') || trimmed.includes('[')
   const matchedPaths: string[] = []
   const matchedPathSet = new Set<string>()
   const revealPathSet = new Set<string>()
   const ancestors = new Set<object>()
+  const ancestorChain: string[] = []
+  let visited = 0
 
   function visit(
     current: unknown,
     path: string,
     parentPath: string | null,
     keyName: string | null,
-    parentChain: readonly string[]
+    depth: number
   ): void {
-    if (matchedPaths.length >= maxMatches) return
+    if (matchedPaths.length >= maxMatches || visited >= maxVisitedNodes) return
+    visited += 1
     const kind = classifyJsonValue(current)
     const isContainer = kind === 'object' || kind === 'array'
     const isCircular = isContainer && ancestors.has(current as object) // Why: isContainer guarantees non-null object.
@@ -189,24 +220,25 @@ export function searchJsonValue(
     if (keyMatched || valueMatched || pathMatched) {
       matchedPaths.push(path)
       matchedPathSet.add(path)
-      for (const ancestorPath of parentChain) {
+      for (const ancestorPath of ancestorChain) {
         revealPathSet.add(ancestorPath)
       }
     }
 
-    if (!isContainer || isCircular) return
+    if (!isContainer || isCircular || depth >= effectiveMaxDepth) return
     const obj = current as object // Why: isContainer guarantees non-null object.
     ancestors.add(obj)
-    const nextChain = [...parentChain, path]
+    ancestorChain.push(path)
     const entries = getObjectEntries(current, kind, sortKeys)
     for (const [key, childVal] of entries) {
-      if (matchedPaths.length >= maxMatches) break
-      visit(childVal, formatJsonPathSegment(path, key), path, String(key), nextChain)
+      if (matchedPaths.length >= maxMatches || visited >= maxVisitedNodes) break
+      visit(childVal, formatJsonPathSegment(path, key), path, String(key), depth + 1)
     }
+    ancestorChain.pop()
     ancestors.delete(obj)
   }
 
-  visit(value, '$', null, null, [])
+  visit(value, '$', null, null, 0)
   return { matchedPaths, matchedPathSet, revealPathSet }
 }
 
@@ -216,11 +248,16 @@ export function buildFlattenedJsonTree(
   options: {
     readonly sortKeys: boolean
     readonly maxNodes: number
+    readonly maxDepth?: number
+    readonly maxVisitedNodes?: number
   }
 ): FlattenedJsonTree {
   const nodes: JsonTreeNode[] = []
   let truncated = false
   const ancestors = new Set<object>()
+  const effectiveMaxDepth = Math.min(options.maxDepth ?? MAX_TRAVERSAL_DEPTH, MAX_TRAVERSAL_DEPTH)
+  const maxVisited = options.maxVisitedNodes ?? MAX_VISITED_NODES
+  let visited = 0
 
   function visit(
     current: unknown,
@@ -232,10 +269,11 @@ export function buildFlattenedJsonTree(
     posInSet: number,
     setSize: number
   ): void {
-    if (nodes.length >= options.maxNodes) {
+    if (nodes.length >= options.maxNodes || visited >= maxVisited) {
       truncated = true
       return
     }
+    visited += 1
 
     const kind = classifyJsonValue(current)
     const isContainer = kind === 'object' || kind === 'array'
@@ -263,7 +301,8 @@ export function buildFlattenedJsonTree(
     }
 
     const entries = getObjectEntries(current, kind, options.sortKeys)
-    const expandable = entries.length > 0
+    const atDepthLimit = depth >= effectiveMaxDepth
+    const expandable = entries.length > 0 && !atDepthLimit
     const previewText = buildContainerPreview(entries, kind)
 
     nodes.push({
@@ -282,6 +321,11 @@ export function buildFlattenedJsonTree(
       formattedValue: kind === 'array' ? '[]' : '{}'
     })
 
+    if (atDepthLimit && entries.length > 0 && expandedPaths.has(path)) {
+      truncated = true
+      return
+    }
+
     if (!expandable || !expandedPaths.has(path)) {
       return
     }
@@ -289,7 +333,7 @@ export function buildFlattenedJsonTree(
     const obj = current as object // Why: isContainer guarantees non-null object.
     ancestors.add(obj)
     for (let i = 0; i < entries.length; i += 1) {
-      if (nodes.length >= options.maxNodes) {
+      if (nodes.length >= options.maxNodes || visited >= maxVisited) {
         truncated = true
         break
       }
@@ -368,8 +412,13 @@ export function findRawLineMatches(
 function normalizeForSerialization(
   current: unknown,
   sortKeys: boolean,
-  ancestors: Set<object>
+  ancestors: Set<object>,
+  depth: number,
+  budget: SerializationBudget
 ): unknown {
+  if (budget.visited >= budget.maxVisited) return '[Truncated]'
+  budget.visited += 1
+
   if (current === null || current === undefined) return current
   if (typeof current === 'bigint') return current.toString()
   if (current instanceof Date) {
@@ -378,10 +427,18 @@ function normalizeForSerialization(
   if (typeof current !== 'object') return current
 
   if (ancestors.has(current)) return '[Circular]'
+  if (depth >= budget.maxDepth) return '[Max Depth]'
   ancestors.add(current)
 
   if (Array.isArray(current)) {
-    const out = current.map((item) => normalizeForSerialization(item, sortKeys, ancestors))
+    const out: unknown[] = []
+    for (let i = 0; i < current.length; i += 1) {
+      if (budget.visited >= budget.maxVisited) {
+        out.push('[Truncated]')
+        break
+      }
+      out.push(normalizeForSerialization(current[i], sortKeys, ancestors, depth + 1, budget))
+    }
     ancestors.delete(current)
     return out
   }
@@ -390,9 +447,23 @@ function normalizeForSerialization(
   const keys = sortKeys ? Object.keys(record).toSorted() : Object.keys(record)
   const out: Record<string, unknown> = {}
   for (const key of keys) {
+    if (budget.visited >= budget.maxVisited) {
+      Object.defineProperty(out, '…', {
+        value: '[Truncated]',
+        enumerable: true,
+        writable: true,
+        configurable: true
+      })
+      break
+    }
     const val = record[key]
     if (val !== undefined && typeof val !== 'function' && typeof val !== 'symbol') {
-      out[key] = normalizeForSerialization(val, sortKeys, ancestors)
+      Object.defineProperty(out, key, {
+        value: normalizeForSerialization(val, sortKeys, ancestors, depth + 1, budget),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      })
     }
   }
   ancestors.delete(current)

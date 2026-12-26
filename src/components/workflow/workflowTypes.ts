@@ -99,7 +99,7 @@ export interface ResolveUpstreamVariablesOptions {
 }
 
 export type WorkflowRunMode = 'workflow' | 'single-step'
-export type WorkflowRunStatus = 'idle' | 'running' | 'success' | 'error' | 'aborted'
+export type WorkflowRunStatus = 'idle' | 'running' | 'success' | 'error' | 'exception' | 'aborted'
 export type WorkflowRunTab = 'input' | 'result' | 'detail' | 'tracing'
 export type WorkflowPanelAppearance = 'docked' | 'floating'
 export type WorkflowTraceStepFilter = 'all' | 'failed' | 'running' | 'success'
@@ -117,6 +117,7 @@ export interface WorkflowRunFileValue {
   readonly size?: number
   readonly mimeType?: string
   readonly fileType?: string
+  readonly file?: File
 }
 
 export interface WorkflowRunInputField {
@@ -315,6 +316,7 @@ export interface WorkflowRunPanelLabels {
   readonly statusRunning: string
   readonly statusSuccess: string
   readonly statusError: string
+  readonly statusException: string
   readonly statusAborted: string
   readonly metricDuration: string
   readonly metricTokens: string
@@ -351,6 +353,7 @@ export interface WorkflowRunPanelLabels {
   readonly fileUrlPlaceholder: string
   readonly removeFile: string
   readonly invalidFileUrl: string
+  readonly fileUploadFailed: string
   readonly maxFilesReached: (max: number) => string
   readonly maxLengthExceeded: (max: number) => string
   readonly minNumberExceeded: (min: number) => string
@@ -379,6 +382,7 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   statusRunning: 'Running…',
   statusSuccess: 'Succeeded',
   statusError: 'Failed',
+  statusException: 'Exception',
   statusAborted: 'Stopped',
   metricDuration: 'Duration',
   metricTokens: 'Tokens',
@@ -415,6 +419,7 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   fileUrlPlaceholder: 'https://example.com/document.pdf',
   removeFile: 'Remove file',
   invalidFileUrl: 'Enter a valid http(s) URL',
+  fileUploadFailed: 'File upload failed',
   maxFilesReached: (max) => `Up to ${max} ${max === 1 ? 'file' : 'files'} allowed`,
   maxLengthExceeded: (max) => `Maximum ${max} characters`,
   minNumberExceeded: (min) => `Must be at least ${min}`,
@@ -438,6 +443,10 @@ export interface WorkflowRunPanelProps extends Omit<HTMLAttributes<HTMLDivElemen
   readonly inputValues?: Readonly<Record<string, unknown>>
   readonly defaultInputValues?: Readonly<Record<string, unknown>>
   readonly onInputValuesChange?: (nextValues: Record<string, unknown>) => void
+  readonly onUploadFile?: (
+    file: File,
+    field: WorkflowRunInputField
+  ) => Promise<WorkflowRunFileValue | null | undefined> | WorkflowRunFileValue | null | undefined
   readonly run?: WorkflowRunRecord | null
   readonly activeTab?: WorkflowRunTab
   readonly defaultActiveTab?: WorkflowRunTab

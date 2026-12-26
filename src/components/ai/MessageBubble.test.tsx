@@ -317,4 +317,75 @@ describe('MessageBubble', () => {
       true
     )
   })
+
+  it('preserves textarea caret position on parent re-renders with fresh attachments and contains rejected onAttachEditFiles', async () => {
+    const rafCallbacks: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    const unhandled: unknown[] = []
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandledRejection)
+
+    try {
+      const rejectedAttach = vi.fn(() => Promise.reject(new Error('Upload service unavailable')))
+      const { container, rerender } = render(
+        <MessageBubble
+          role="user"
+          defaultEditing
+          content="Hello middle world"
+          attachments={[{ id: 'a1', name: 'note.txt', size: 12 }]}
+          onEditSubmit={vi.fn()}
+          onAttachEditFiles={rejectedAttach}
+        />
+      )
+
+      // Flush initial edit-entry focus frame -> caret starts at end of content
+      const initialFrame = rafCallbacks.shift()
+      initialFrame?.(0)
+
+      // Why: Narrow HTMLElement returned by testing-library to HTMLTextAreaElement for selection assertions.
+      const ta = screen.getByRole('textbox', { name: 'Edit' }) as HTMLTextAreaElement
+      expect(ta.selectionStart).toBe('Hello middle world'.length)
+
+      // User moves caret to the middle and parent re-renders with a fresh attachments array reference
+      ta.setSelectionRange(6, 6)
+      expect(rafCallbacks).toHaveLength(0)
+
+      rerender(
+        <MessageBubble
+          role="user"
+          defaultEditing
+          content="Hello middle world"
+          attachments={[{ id: 'a1', name: 'note.txt', size: 12 }]}
+          quote={{ messageId: 'q1', authorName: 'User', previewText: 'Fresh ref' }}
+          onEditSubmit={vi.fn()}
+          onAttachEditFiles={rejectedAttach}
+        />
+      )
+
+      // No new focus/caret-reset frame was scheduled and caret stays at offset 6
+      expect(rafCallbacks).toHaveLength(0)
+      expect(ta.selectionStart).toBe(6)
+      expect(ta.selectionEnd).toBe(6)
+
+      // Trigger rejected async onAttachEditFiles and verify no unhandledRejection fires
+      const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')
+      expect(fileInput).not.toBeNull()
+      if (fileInput) {
+        const f = new File(['bad'], 'fail.bin', { type: 'application/octet-stream' })
+        fireEvent.change(fileInput, { target: { files: [f] } })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(rejectedAttach).toHaveBeenCalledTimes(1)
+      expect(unhandled).toHaveLength(0)
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection)
+    }
+  })
 })

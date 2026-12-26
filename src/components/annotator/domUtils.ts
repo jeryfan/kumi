@@ -8,7 +8,7 @@ import type {
   AnnotatorRegion
 } from './types.js'
 
-const ANNOTATOR_IGNORE_SELECTOR = '[data-kumi-annotator-ignore], [data-kumi-picker-ignore]'
+const ANNOTATOR_IGNORE_SELECTOR = '[data-kumi-annotator-ignore]'
 const ANNOTATOR_OVERLAY_SELECTOR = '[data-kumi-annotator-overlay]'
 const MAX_SELECTOR_DEPTH = 6
 const MAX_DOM_PATH_DEPTH = 12
@@ -358,19 +358,20 @@ export function isHardIgnoredElement(el: Element, ignoreSelector?: string): bool
   let current: Element | null = el
   let depth = 0
   const trimmedSelector = ignoreSelector?.trim() ?? ''
+  let selectorValid = trimmedSelector.length > 0
 
   while (current !== null && depth < MAX_BOUNDARY_DEPTH) {
     if (current.closest(ANNOTATOR_IGNORE_SELECTOR) !== null) {
       return true
     }
-    if (trimmedSelector.length > 0) {
+    if (selectorValid) {
       try {
         if (current.matches(trimmedSelector) || current.closest(trimmedSelector) !== null) {
           return true
         }
       } catch {
-        // Why: Host may pass a malformed CSS selector string; ignore invalid syntax rather than crashing pointer tracking.
-        return false
+        // Why: Host may pass a malformed CSS selector string; disable custom selector matching and continue walking host boundaries so [data-kumi-annotator-ignore] is never bypassed.
+        selectorValid = false
       }
     }
     current = getHostBoundaryParent(current)

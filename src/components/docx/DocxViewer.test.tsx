@@ -9,7 +9,7 @@ import {
   ZipWriter
 } from '@zip.js/zip.js'
 import { createRef } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createViewerRegistry, FileViewer } from '../viewer/index.js'
 import {
   assertSafeZipEntryPath,
@@ -22,6 +22,7 @@ import { applyShadowFindMarks, hardenRenderedShadowDom, sanitizeDocxCss } from '
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 const CONTENT_TYPES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -744,5 +745,100 @@ describe('DocxViewer and docxViewerPlugin', () => {
     expect(root.querySelector('script')?.textContent).toBe('const kumi = 1;')
     expect(root.querySelector('noscript mark')).toBeNull()
     expect(root.querySelector('template')?.innerHTML).toBe('<p>kumi template</p>')
+  })
+
+  it('strips area unsafe hrefs, formaction/action/srcdoc/ping, and blocks blob: URLs when useBase64URL is true (P1-3)', () => {
+    const inertDoc = document.implementation.createHTMLDocument('')
+    const root = inertDoc.createElement('div')
+    const safePngData = 'data:image/png;base64,iVBORw0KGgo='
+    root.innerHTML = [
+      '<style>.bg-blob { background: url(blob:https://app.example/evil); } .bg-data { background: url(data:image/png;base64,iVBORw0KGgo=); }</style>',
+      '<map name="m">',
+      '<area id="bad-area" href="javascript:alert(1)" ping="https://evil.example/ping" />',
+      '<area id="data-area" href="data:text/html,<script>alert(1)</script>" />',
+      '<area id="safe-area" href="https://example.com/page" ping="https://evil.example/track" />',
+      '</map>',
+      '<button id="btn" formaction="https://evil.example/steal" action="https://evil.example/a" srcdoc="<script>1</script>">Go</button>',
+      '<a id="ping-link" href="https://example.com/ok" ping="https://evil.example/p">OK</a>',
+      '<div id="blob-style" style="background: url(blob:https://app.example/inline-blob)">Box</div>',
+      '<img id="blob-img" src="blob:https://app.example/evil-img" />',
+      `<img id="data-img" src="${safePngData}" />`,
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<image id="svg-blob" href="blob:https://app.example/evil-svg" />',
+      `<image id="svg-data" href="${safePngData}" />`,
+      '</svg>'
+    ].join('')
+
+    hardenRenderedShadowDom(root, { useBase64URL: true })
+
+    expect(root.querySelector('#bad-area')?.hasAttribute('href')).toBe(false)
+    expect(root.querySelector('#bad-area')?.hasAttribute('ping')).toBe(false)
+    expect(root.querySelector('#data-area')?.hasAttribute('href')).toBe(false)
+    const safeArea = root.querySelector('#safe-area')
+    expect(safeArea?.getAttribute('href')).toBe('https://example.com/page')
+    expect(safeArea?.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(safeArea?.getAttribute('target')).toBe('_blank')
+    expect(safeArea?.hasAttribute('ping')).toBe(false)
+
+    const btn = root.querySelector('#btn')
+    expect(btn?.hasAttribute('formaction')).toBe(false)
+    expect(btn?.hasAttribute('action')).toBe(false)
+    expect(btn?.hasAttribute('srcdoc')).toBe(false)
+
+    expect(root.querySelector('#ping-link')?.hasAttribute('ping')).toBe(false)
+    expect(root.querySelector('#blob-img')?.hasAttribute('src')).toBe(false)
+    expect(root.querySelector('#data-img')?.getAttribute('src')).toBe(safePngData)
+    expect(root.querySelector('#svg-blob')?.hasAttribute('href')).toBe(false)
+    expect(root.querySelector('#svg-data')?.getAttribute('href')).toBe(safePngData)
+
+    expect(root.querySelector('#blob-style')?.getAttribute('style') ?? '').not.toContain('blob:')
+    const styleText = root.querySelector('style')?.textContent ?? ''
+    expect(styleText).not.toContain('blob:')
+    expect(styleText).toContain(safePngData)
+  })
+
+  it('measures the first rendered page section height on Fit page so multi-page DOCX documents do not shrink to ~10% (P1-5)', async () => {
+    const docxBytes = await buildMinimalDocx({
+      paragraphs: ['Page 1 content', 'Page 2 content']
+    })
+
+    const { container } = render(
+      <DocxViewer
+        data-testid="docx-fit-page"
+        source={{ kind: 'bytes', bytes: docxBytes }}
+        name="multipage.docx"
+      />
+    )
+
+    const root = screen.getByTestId('docx-fit-page')
+    await waitFor(() => {
+      expect(root.getAttribute('data-viewer-status')).toBe('ready')
+    })
+
+    const viewport = container.querySelector('[data-slot="docx-scroll-viewport"]')
+    const shadowHost = container.querySelector('[data-slot="docx-shadow-host"]')
+    const firstPage = shadowHost?.shadowRoot?.querySelector<HTMLElement>(
+      'section.docx, .docx-wrapper > section'
+    )
+    expect(viewport).not.toBeNull()
+    expect(shadowHost).not.toBeNull()
+    expect(firstPage).not.toBeNull()
+
+    if (viewport && shadowHost && firstPage) {
+      // Simulate 10-page document (host 800x10000) with page 1 measuring 800x1000 inside an 832x832 viewport (avail 800x800).
+      vi.spyOn(viewport, 'clientWidth', 'get').mockReturnValue(832)
+      vi.spyOn(viewport, 'clientHeight', 'get').mockReturnValue(832)
+      vi.spyOn(shadowHost as HTMLElement, 'offsetWidth', 'get').mockReturnValue(800)
+      vi.spyOn(shadowHost as HTMLElement, 'offsetHeight', 'get').mockReturnValue(10_000)
+      vi.spyOn(firstPage, 'offsetWidth', 'get').mockReturnValue(800)
+      vi.spyOn(firstPage, 'offsetHeight', 'get').mockReturnValue(1_000)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit page' }))
+
+    await waitFor(() => {
+      // availH / firstPage.offsetHeight = 800 / 1000 = 80% (NOT 800 / 10000 = 8%!).
+      expect(screen.getByRole('button', { name: 'Zoom (80%)' }).textContent).toBe('80%')
+    })
   })
 })

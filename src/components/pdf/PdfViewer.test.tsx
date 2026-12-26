@@ -1074,4 +1074,83 @@ describe('PdfViewer', () => {
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('handbuch.pdf (1 von 2)')
   })
+
+  it('latches full text indexing without restarting on each findQuery keystroke (P1-5)', async () => {
+    const pages: MockPageSpec[] = Array.from({ length: 8 }, (_, idx) => ({
+      textItems: [{ str: `Page ${idx + 1} alphabetical telemetry` }]
+    }))
+    const session = createMockPdfSession({ pages })
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="keystroke-index.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+        overscan={1}
+      />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 alphabetical telemetry')).toBeTruthy()
+    })
+    expect(session.pageProxies[7]?.getTextContent).not.toHaveBeenCalled()
+
+    // Open Find and rapidly type multiple keystrokes: off-screen page 8 must only be indexed once.
+    fireEvent.click(screen.getByRole('button', { name: 'Find in document' }))
+    const findInput = screen.getByPlaceholderText('Find...')
+    fireEvent.change(findInput, { target: { value: 'a' } })
+    fireEvent.change(findInput, { target: { value: 'al' } })
+    fireEvent.change(findInput, { target: { value: 'alp' } })
+    fireEvent.change(findInput, { target: { value: 'alph' } })
+    fireEvent.change(findInput, { target: { value: 'alphabetical' } })
+
+    await waitFor(() => {
+      expect(session.pageProxies[7]?.getTextContent).toHaveBeenCalledTimes(1)
+      expect(screen.getByText('1 / 8')).toBeTruthy()
+    })
+  })
+
+  it('surfaces non-cancel page render errors on the page tile with a working Retry control (P1-5)', async () => {
+    const session = createMockPdfSession({
+      pages: [{ textItems: [{ str: 'Recoverable page' }] }]
+    })
+    const page1 = session.pageProxies[0]
+    let failOnce = true
+    if (page1) {
+      page1.render = vi.fn(() => {
+        if (failOnce) {
+          failOnce = false
+          return {
+            promise: Promise.reject(new Error('Corrupt page stream')),
+            cancel: vi.fn()
+          }
+        }
+        return {
+          promise: Promise.resolve(),
+          cancel: vi.fn()
+        }
+      })
+    }
+    pdfMocks.getDocument.mockReturnValue(session.loadingTask)
+
+    const { container } = render(
+      <PdfViewer
+        source={{ kind: 'bytes', bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) }}
+        name="broken-page.pdf"
+        workerSrc="/assets/kumi-pdf/pdf.worker.min.mjs"
+      />
+    )
+
+    const pageAlert = await screen.findByRole('alert')
+    expect(pageAlert.getAttribute('data-slot')).toBe('pdf-page-error')
+    expect(pageAlert.textContent).toContain('Corrupt page stream')
+
+    // Clicking Retry re-renders the page tile and clears the error overlay.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="pdf-page-error"]')).toBeNull()
+    })
+    expect(page1?.render).toHaveBeenCalledTimes(2)
+  })
 })

@@ -970,4 +970,60 @@ describe('ArchiveViewer and archiveViewerPlugin', () => {
     })
     expect(getActivePath()).toBe('alpha-two.txt')
   })
+
+  it('forces application/octet-stream MIME and sanitizes BiDi/control chars in download filenames (P1-3)', async () => {
+    const zipBytes = await buildZipArchive([
+      ['evil\u202Efdp.html', '<html><script>alert(1)</script></html>'],
+      ['\u202A\u2066\u0007.svg', '<svg onload="alert(1)"/>']
+    ])
+
+    const createdBlobs: Blob[] = []
+    const downloadedNames: string[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      if (obj instanceof Blob) {
+        createdBlobs.push(obj)
+      }
+      return `blob:kumi-archive-safe-${createdBlobs.length}`
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      downloadedNames.push(this.download)
+    })
+
+    render(<ArchiveViewer source={{ kind: 'bytes', bytes: zipBytes }} name="untrusted.zip" />)
+
+    const htmlRow = await screen.findByRole('treeitem', { name: /evil/i })
+    fireEvent.click(htmlRow)
+    const downloadBtn = await screen.findByRole('button', { name: 'Download' })
+    fireEvent.click(downloadBtn)
+
+    expect(createdBlobs[0]?.type).toBe('application/octet-stream')
+    expect(downloadedNames[0]).toBe('evilfdp.html')
+    expect(downloadedNames[0]).not.toContain('\u202E')
+
+    // Entry whose filename contains only BiDi/control characters before extension strips them cleanly
+    const svgRow = screen.getByRole('treeitem', { name: /\.svg/i })
+    fireEvent.click(svgRow)
+    await waitFor(() => {
+      expect(document.querySelector('.kumi-archive-inspector-path')?.textContent).toContain('.svg')
+    })
+    const downloadBtn2 = await screen.findByRole('button', { name: 'Download' })
+    fireEvent.click(downloadBtn2)
+
+    expect(createdBlobs[1]?.type).toBe('application/octet-stream')
+    expect(downloadedNames[1]).toBe('.svg')
+
+    // Entry whose sanitized name collapses to empty / "." falls back to "download".
+    const dotZip = await buildZipArchive([['\u202E\u0007.', 'payload']])
+    cleanup()
+    render(<ArchiveViewer source={{ kind: 'bytes', bytes: dotZip }} name="dot.zip" />)
+    const dotRow = await screen.findByRole('treeitem')
+    fireEvent.click(dotRow)
+    const downloadBtn3 = await screen.findByRole('button', { name: 'Download' })
+    fireEvent.click(downloadBtn3)
+    expect(createdBlobs[2]?.type).toBe('application/octet-stream')
+    expect(downloadedNames[2]).toBe('download')
+  })
 })

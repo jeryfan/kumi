@@ -1432,6 +1432,7 @@ export function WorkflowCodeConfigEditor({
   const [copied, setCopied] = useState(false)
   const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
+  const codeGutterRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -1610,7 +1611,12 @@ export function WorkflowCodeConfigEditor({
           data-language={config.language}
           className={cx(!unstyled && 'kumi-wf-code-surface') || undefined}
         >
-          <div className={cx(!unstyled && 'kumi-wf-code-gutter') || undefined} aria-hidden="true">
+          <div
+            ref={codeGutterRef}
+            data-slot="code-gutter"
+            className={cx(!unstyled && 'kumi-wf-code-gutter') || undefined}
+            aria-hidden="true"
+          >
             {Array.from({ length: lineCount }, (_, index) => (
               <span
                 key={index + 1}
@@ -1628,6 +1634,11 @@ export function WorkflowCodeConfigEditor({
             aria-label={labels.codeAriaLabel}
             placeholder={labels.codePlaceholder}
             onChange={(event) => commit({ code: event.target.value })}
+            onScroll={(event) => {
+              if (codeGutterRef.current) {
+                codeGutterRef.current.scrollTop = event.currentTarget.scrollTop
+              }
+            }}
             className={cx(!unstyled && 'kumi-wf-code-textarea') || undefined}
           />
         </div>
@@ -2174,7 +2185,7 @@ export function WorkflowVariableAggregatorEditor({
             ) : (
               config.variables.map((varKey, idx) => (
                 <div
-                  key={`${idx}-${varKey}`}
+                  key={`var-${idx}`}
                   className={cx(!unstyled && 'kumi-wf-agg-var-row') || undefined}
                 >
                   <WorkflowVariableSelect
@@ -2274,7 +2285,7 @@ export function WorkflowVariableAggregatorEditor({
                 <div className={cx(!unstyled && 'kumi-wf-ne-stack') || undefined}>
                   {group.variables.map((varKey, idx) => (
                     <div
-                      key={`${group.id}-${idx}-${varKey}`}
+                      key={`${group.id}-${idx}`}
                       className={cx(!unstyled && 'kumi-wf-agg-var-row') || undefined}
                     >
                       <WorkflowVariableSelect

@@ -580,12 +580,12 @@ export function ArchiveDocument({ context, options }: ArchiveDocumentProps): Rea
 
   const handleDownloadSelected = useCallback(() => {
     if (!selectedEntry?.extracted) return
-    const { bytes, mimeType, name } = selectedEntry.extracted
-    const blob = new Blob([copyToArrayBuffer(bytes)], { type: mimeType })
+    const { bytes, name } = selectedEntry.extracted
+    const blob = new Blob([copyToArrayBuffer(bytes)], { type: 'application/octet-stream' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = name
+    anchor.download = sanitizeDownloadFilename(name)
     anchor.click()
     setTimeout(() => {
       URL.revokeObjectURL(url)
@@ -953,4 +953,24 @@ function flattenArchiveTree(
 
   visit(nodes, 0)
   return result
+}
+
+function sanitizeDownloadFilename(rawName: string): string {
+  let cleaned = ''
+  for (let i = 0; i < rawName.length; i += 1) {
+    const code = rawName.charCodeAt(i)
+    if (
+      code <= 0x1f ||
+      code === 0x7f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0x2f ||
+      code === 0x5c
+    ) {
+      continue
+    }
+    cleaned += rawName[i] ?? ''
+  }
+  const trimmed = cleaned.trim()
+  return trimmed.length > 0 && trimmed !== '.' && trimmed !== '..' ? trimmed : 'download'
 }

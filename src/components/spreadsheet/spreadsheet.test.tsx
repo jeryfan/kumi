@@ -1297,4 +1297,49 @@ describe('SpreadsheetViewer and spreadsheetViewerPlugin', () => {
       expect(screen.getByText('Hoja vacía.')).toBeTruthy()
     })
   })
+
+  it('handles full-sheet <mergeCell ref="A1:XFD1048576"/> without OOM and rejects out-of-bounds rows/merges (P0-2)', async () => {
+    const hugeMergeXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <sheetData>
+          <row r="1">
+            <c r="A1" t="inlineStr"><is><t>Full Sheet Banner</t></is></c>
+          </row>
+          <row r="999999999">
+            <c r="A999999999" t="inlineStr"><is><t>OutOfBounds</t></is></c>
+          </row>
+        </sheetData>
+        <mergeCells count="2">
+          <mergeCell ref="A1:XFD1048576"/>
+          <mergeCell ref="A1:XFE1048577"/>
+        </mergeCells>
+      </worksheet>`
+
+    const xlsx = await buildZipArchive([['xl/worksheets/sheet1.xml', hugeMergeXml]])
+
+    const start = performance.now()
+    const workbook = await parseXlsx(xlsx)
+    const sheet = workbook.sheets[0]
+    expect(sheet?.rowCount).toBe(1_048_576)
+    expect(sheet?.colCount).toBe(16_384)
+    expect(sheet?.merges).toEqual([{ startRow: 0, startCol: 0, endRow: 1_048_575, endCol: 16_383 }])
+    expect(sheet?.rows).toHaveLength(1)
+
+    const { container } = render(
+      <SpreadsheetViewer source={{ kind: 'bytes', bytes: xlsx }} name="huge-merge.xlsx" />
+    )
+    await waitFor(() => {
+      expect(container.querySelector('[data-cell-ref="A1"]')?.textContent).toBe('Full Sheet Banner')
+    })
+    const elapsedMs = performance.now() - start
+    expect(elapsedMs).toBeLessThan(3000)
+
+    const originCell = container.querySelector('[data-cell-ref="A1"]')
+    expect(originCell?.hasAttribute('data-merged')).toBe(true)
+    expect(originCell?.getAttribute('aria-colspan')).toBe('16384')
+    expect(originCell?.getAttribute('aria-rowspan')).toBe('1048576')
+    // Covered neighbor B1 must not be rendered separately.
+    expect(container.querySelector('[data-cell-ref="B1"]')).toBeNull()
+    expect(screen.queryByText('OutOfBounds')).toBeNull()
+  })
 })

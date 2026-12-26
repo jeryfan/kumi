@@ -19,6 +19,7 @@ import {
   pushCanvasHistory,
   redoCanvasHistory,
   resizeRectByHandle,
+  sanitizeCanvasUrl,
   undoCanvasHistory
 } from './utils.js'
 import { rectsIntersect } from './viewport.js'
@@ -148,8 +149,46 @@ describe('freeCanvasUtils pure helpers', () => {
     expect(isSafeCanvasUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBe(false)
     expect(isSafeCanvasUrl('data:text/html,<script>alert(1)</script>')).toBe(false)
     expect(isSafeCanvasUrl('//evil.example/script.js')).toBe(false)
+    expect(isSafeCanvasUrl('/\\evil.com/payload.png')).toBe(false)
+    expect(isSafeCanvasUrl('\\/evil.com/payload.png')).toBe(false)
+    expect(isSafeCanvasUrl('./nested\\path.png')).toBe(false)
+    expect(isSafeCanvasUrl('https://evil.com\\redirect')).toBe(false)
     expect(isSafeCanvasUrl('')).toBe(false)
     expect(isSafeCanvasUrl(undefined)).toBe(false)
+
+    expect(sanitizeCanvasUrl('  https://example.com/clean.png  ')).toBe(
+      'https://example.com/clean.png'
+    )
+    expect(sanitizeCanvasUrl('  /assets/logo.png  ')).toBe('/assets/logo.png')
+    expect(sanitizeCanvasUrl('/\\evil.com')).toBeUndefined()
+  })
+
+  it('blocks backslash-bypass URLs and renders trimmed URLs in Canvas link and image cards', () => {
+    const items: readonly CanvasItem[] = [
+      {
+        id: 'bad-img',
+        kind: 'image',
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 150,
+        imageUrl: '/\\evil.com/steal.png'
+      },
+      {
+        id: 'good-link',
+        kind: 'link',
+        x: 240,
+        y: 0,
+        width: 200,
+        height: 120,
+        href: '  https://example.com/docs  '
+      }
+    ]
+    const { container } = render(<Canvas defaultItems={items} />)
+    expect(container.querySelector('[data-item-id="bad-img"] img')).toBeNull()
+    expect(container.querySelector('[data-item-id="bad-img"] [data-unsafe-url]')).not.toBeNull()
+    const linkEl = container.querySelector('[data-item-id="good-link"] a')
+    expect(linkEl?.getAttribute('href')).toBe('https://example.com/docs')
   })
 
   it('resizes rectangles across all 8 directions with minWidth/minHeight clamping', () => {

@@ -2,6 +2,7 @@
 // WorkflowRunPanel supporting Full Workflow Test Run, Single-Step Run, 4-Tab Inspection (Input | Result | Detail | Tracing Gantt Waterfall), Floating Appearance, and Run History switching.
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -71,6 +72,7 @@ export function WorkflowRunPanel({
   inputValues: controlledInputs,
   defaultInputValues,
   onInputValuesChange,
+  onUploadFile,
   run = null,
   activeTab: controlledTab,
   defaultActiveTab,
@@ -123,6 +125,8 @@ export function WorkflowRunPanel({
   const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const fieldEpochRef = useRef(0)
+  const singleFileUploadSeqRef = useRef<Record<string, number>>({})
   const tabRefs = useRef<Record<WorkflowRunTab, HTMLButtonElement | null>>({
     input: null,
     result: null,
@@ -157,6 +161,8 @@ export function WorkflowRunPanel({
     const fieldsChanged = prevFieldSignatureRef.current !== fieldSignature
     prevFieldSignatureRef.current = fieldSignature
     if (fieldsChanged) {
+      fieldEpochRef.current += 1
+      singleFileUploadSeqRef.current = {}
       lastEmittedInputsRef.current = null
       fileUrlDraftsRef.current = {}
       setJsonDrafts({})
@@ -219,7 +225,7 @@ export function WorkflowRunPanel({
       onActiveTabChange?.(targetTab)
     } else if (
       (nextId !== prev.id || prev.status === 'running') &&
-      (nextStatus === 'success' || nextStatus === 'error')
+      (nextStatus === 'success' || nextStatus === 'error' || nextStatus === 'exception')
     ) {
       setUncontrolledTab('result')
       onActiveTabChange?.('result')
@@ -257,48 +263,118 @@ export function WorkflowRunPanel({
       const isList = field.type === 'file-list'
       const maxFiles = isList ? Math.max(1, field.maxFiles ?? 5) : 1
       const existing = normalizeFileValues(inputsRef.current[field.name], isList)
-      const incoming: WorkflowRunFileValue[] = []
+      const selectedFiles: File[] = []
       for (let idx = 0; idx < fileList.length; idx += 1) {
         const file = typeof fileList.item === 'function' ? fileList.item(idx) : fileList[idx]
-        if (!file) continue
-        incoming.push({
-          id: `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${idx}`,
-          name: file.name,
-          transferMethod: 'local_file',
-          size: file.size,
-          mimeType: file.type || undefined,
-          fileType: inferRunFileType(file.name, file.type)
-        })
+        if (file) selectedFiles.push(file)
       }
       // Reset native file input value so re-selecting the same file still fires onChange.
       event.target.value = ''
-      if (incoming.length === 0) return
+      if (selectedFiles.length === 0) return
 
-      if (!isList) {
-        updateInput(field.name, incoming[0])
-        clearFieldError(field.name)
-        return
-      }
-      const remaining = maxFiles - existing.length
-      if (remaining <= 0) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          [field.name]: labels.maxFilesReached(maxFiles)
-        }))
-        return
-      }
-      const accepted = incoming.slice(0, remaining)
-      updateInput(field.name, [...existing, ...accepted])
-      if (incoming.length > remaining) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          [field.name]: labels.maxFilesReached(maxFiles)
-        }))
+      let filesToProcess = selectedFiles
+      let overflowed = false
+      if (isList) {
+        const remaining = maxFiles - existing.length
+        if (remaining <= 0) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            [field.name]: labels.maxFilesReached(maxFiles)
+          }))
+          return
+        }
+        overflowed = selectedFiles.length > remaining
+        filesToProcess = selectedFiles.slice(0, remaining)
       } else {
-        clearFieldError(field.name)
+        filesToProcess = selectedFiles.slice(0, 1)
       }
+
+      const buildFallbackItem = (file: File, idx: number): WorkflowRunFileValue => ({
+        id: `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${idx}`,
+        name: file.name,
+        transferMethod: 'local_file',
+        size: file.size,
+        mimeType: file.type || undefined,
+        fileType: inferRunFileType(file.name, file.type),
+        file
+      })
+
+      const requestEpoch = fieldEpochRef.current
+      const requestSeq = (singleFileUploadSeqRef.current[field.name] ?? 0) + 1
+      if (!isList) {
+        singleFileUploadSeqRef.current[field.name] = requestSeq
+      }
+
+      const applyResolved = (resolved: readonly WorkflowRunFileValue[], uploadError?: string) => {
+        if (!isMountedRef.current || fieldEpochRef.current !== requestEpoch) return
+        if (!isList && singleFileUploadSeqRef.current[field.name] !== requestSeq) return
+
+        if (resolved.length > 0) {
+          if (!isList) {
+            updateInput(field.name, resolved[0])
+          } else {
+            const latestExisting = normalizeFileValues(inputsRef.current[field.name], true)
+            const latestRemaining = Math.max(0, maxFiles - latestExisting.length)
+            if (latestRemaining > 0) {
+              const accepted = resolved.slice(0, latestRemaining)
+              updateInput(field.name, [...latestExisting, ...accepted])
+            } else if (!uploadError) {
+              setFieldErrors((prev) => ({
+                ...prev,
+                [field.name]: labels.maxFilesReached(maxFiles)
+              }))
+              return
+            }
+          }
+        }
+
+        if (uploadError) {
+          setFieldErrors((prev) => ({ ...prev, [field.name]: uploadError }))
+        } else if (overflowed) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            [field.name]: labels.maxFilesReached(maxFiles)
+          }))
+        } else if (resolved.length > 0) {
+          clearFieldError(field.name)
+        }
+      }
+
+      if (!onUploadFile) {
+        applyResolved(filesToProcess.map((file, idx) => buildFallbackItem(file, idx)))
+        return
+      }
+
+      void (async () => {
+        const uploaded: WorkflowRunFileValue[] = []
+        let uploadError: string | undefined
+        for (let idx = 0; idx < filesToProcess.length; idx += 1) {
+          const file = filesToProcess[idx]
+          if (!file) continue
+          const fallback = buildFallbackItem(file, idx)
+          try {
+            const result = await onUploadFile(file, field)
+            if (!isMountedRef.current || fieldEpochRef.current !== requestEpoch) return
+            if (!isList && singleFileUploadSeqRef.current[field.name] !== requestSeq) return
+            if (result) {
+              uploaded.push({
+                ...fallback,
+                ...result,
+                file: result.file ?? file
+              })
+            }
+          } catch (err) {
+            // Why: Host file upload errors surface as inline field validation messages without leaking unhandled rejections.
+            uploadError =
+              err instanceof Error && err.message.trim().length > 0
+                ? err.message
+                : labels.fileUploadFailed
+          }
+        }
+        applyResolved(uploaded, uploadError)
+      })()
     },
-    [updateInput, clearFieldError, labels]
+    [updateInput, clearFieldError, labels, onUploadFile]
   )
 
   const handleAddFileUrl = useCallback(
@@ -347,6 +423,8 @@ export function WorkflowRunPanel({
       if (isList) {
         updateInput(field.name, [...existing, fileItem])
       } else {
+        singleFileUploadSeqRef.current[field.name] =
+          (singleFileUploadSeqRef.current[field.name] ?? 0) + 1
         updateInput(field.name, fileItem)
       }
       fileUrlDraftsRef.current = { ...fileUrlDraftsRef.current, [field.name]: '' }
@@ -359,6 +437,8 @@ export function WorkflowRunPanel({
     (field: WorkflowRunInputField, fileId: string) => {
       const isList = field.type === 'file-list'
       if (!isList) {
+        singleFileUploadSeqRef.current[field.name] =
+          (singleFileUploadSeqRef.current[field.name] ?? 0) + 1
         updateInput(field.name, undefined)
         return
       }
@@ -520,11 +600,13 @@ export function WorkflowRunPanel({
   const stepCounts = useMemo(() => {
     let success = 0
     let error = 0
+    let exception = 0
     let running = 0
     let skipped = 0
     for (const step of run?.steps ?? []) {
       if (step.status === 'success') success += 1
       else if (step.status === 'error') error += 1
+      else if (step.status === 'exception') exception += 1
       else if (step.status === 'running') running += 1
       else if (step.status === 'skipped') skipped += 1
     }
@@ -532,6 +614,7 @@ export function WorkflowRunPanel({
       total: run?.steps.length ?? 0,
       success,
       error,
+      exception,
       running,
       skipped
     }
@@ -540,7 +623,7 @@ export function WorkflowRunPanel({
   const filteredTraceRows = useMemo(() => {
     if (traceFilter === 'all') return traceRows
     return traceRows.filter(({ step }) => {
-      if (traceFilter === 'failed') return step.status === 'error'
+      if (traceFilter === 'failed') return step.status === 'error' || step.status === 'exception'
       if (traceFilter === 'running') return step.status === 'running'
       if (traceFilter === 'success') return step.status === 'success'
       return true
@@ -549,7 +632,9 @@ export function WorkflowRunPanel({
 
   const defaultExpandedStepId = useMemo<string | null>(() => {
     if (filteredTraceRows.length === 0) return null
-    const failed = filteredTraceRows.find(({ step }) => step.status === 'error')
+    const failed =
+      filteredTraceRows.find(({ step }) => step.status === 'error') ??
+      filteredTraceRows.find(({ step }) => step.status === 'exception')
     if (failed) return failed.step.id
     for (let i = filteredTraceRows.length - 1; i >= 0; i -= 1) {
       const row = filteredTraceRows[i]
@@ -1333,6 +1418,14 @@ export function WorkflowRunPanel({
                           {stepCounts.error} {labels.filterFailed.toLowerCase()}
                         </span>
                       ) : null}
+                      {stepCounts.exception > 0 ? (
+                        <span
+                          data-status="exception"
+                          className={cx(!unstyled && 'kumi-wf-run-count-chip') || undefined}
+                        >
+                          {stepCounts.exception} {labels.statusException.toLowerCase()}
+                        </span>
+                      ) : null}
                       {stepCounts.running > 0 ? (
                         <span
                           data-status="running"
@@ -1410,7 +1503,7 @@ export function WorkflowRunPanel({
                       {
                         id: 'failed',
                         label: labels.filterFailed,
-                        count: stepCounts.error
+                        count: stepCounts.error + stepCounts.exception
                       },
                       {
                         id: 'running',
@@ -1823,6 +1916,8 @@ function resolveStatusLabel(
       return labels.statusSuccess
     case 'error':
       return labels.statusError
+    case 'exception':
+      return labels.statusException
     case 'aborted':
       return labels.statusAborted
     default:
@@ -1844,6 +1939,8 @@ function renderStepStatusIcon(status: WorkflowNodeStatus, unstyled: boolean): Re
       return <CheckCircle2 size={12} aria-hidden="true" />
     case 'error':
       return <AlertCircle size={12} aria-hidden="true" />
+    case 'exception':
+      return <AlertTriangle size={12} aria-hidden="true" />
     case 'skipped':
       return <MinusCircle size={12} aria-hidden="true" />
     default:

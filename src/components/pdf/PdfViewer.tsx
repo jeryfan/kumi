@@ -24,7 +24,6 @@ import {
 } from 'react'
 import { clamp, cx } from '../../utils/index.js'
 import {
-  copyToArrayBuffer,
   createViewerRegistry,
   FileViewer,
   isAbortError,
@@ -414,11 +413,14 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       const rawBytes = await readSourceAsBytes(resolvedSource, { signal: controller.signal })
       if (!active || controller.signal.aborted) return
 
-      // Ensure pdfjs-dist receives an isolated copy so caller-owned buffers are never neutered on worker transfer.
-      const isolatedBytes = new Uint8Array(copyToArrayBuffer(rawBytes))
+      // readSourceAsBytes already returns a freshly owned Uint8Array; only slice if it is a sub-view of a larger buffer.
+      const ownedBytes =
+        rawBytes.byteOffset === 0 && rawBytes.byteLength === rawBytes.buffer.byteLength
+          ? rawBytes
+          : rawBytes.slice()
 
       const initParams: PdfDocumentInitParams = {
-        data: isolatedBytes
+        data: ownedBytes
       }
 
       const normalizedCMapUrl = normalizeDirectoryUrl(options?.cMapUrl)
@@ -1128,9 +1130,24 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
     }
   }, [extractSinglePageText, normalizedRotation, pdfDocument, visiblePageNumbers])
 
-  // Index remaining pages sequentially only once Find is opened or has an active query.
+  const [textIndexLatchedDoc, setTextIndexLatchedDoc] = useState<PDFDocumentProxy | null>(null)
+  const shouldTriggerTextIndex =
+    pdfDocument !== null && numPages > 0 && (findOpen || findQuery.length > 0)
+
   useEffect(() => {
-    if (!pdfDocument || numPages <= 0 || (!findOpen && findQuery.length === 0)) {
+    if (shouldTriggerTextIndex && textIndexLatchedDoc !== pdfDocument) {
+      setTextIndexLatchedDoc(pdfDocument)
+    }
+  }, [pdfDocument, shouldTriggerTextIndex, textIndexLatchedDoc])
+
+  const needsTextIndex =
+    pdfDocument !== null &&
+    numPages > 0 &&
+    (shouldTriggerTextIndex || textIndexLatchedDoc === pdfDocument)
+
+  // Index remaining pages sequentially once Find opens or a query becomes non-empty without restarting per keystroke.
+  useEffect(() => {
+    if (!pdfDocument || numPages <= 0 || !needsTextIndex) {
       return
     }
     const controller = new AbortController()
@@ -1161,7 +1178,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
       }
       ownedInFlight.clear()
     }
-  }, [extractSinglePageText, findOpen, findQuery, normalizedRotation, numPages, pdfDocument])
+  }, [extractSinglePageText, needsTextIndex, normalizedRotation, numPages, pdfDocument])
 
   const matchesByPage = useMemo(() => groupMatchesByPage(findMatches), [findMatches])
   const showRail = status === 'ready' && showThumbnails && numPages > 0
@@ -1239,6 +1256,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
                 pdfDocument={pdfDocument}
                 pageNumber={pageNumber}
                 pageLabel={pdfLabels.pageLabel(pageNumber)}
+                retryLabel={labels.retry}
                 zoom={zoom}
                 rotation={normalizedRotation}
                 fallbackWidth={effectiveBaseWidth}
@@ -1274,6 +1292,7 @@ export function PdfDocument({ context, options }: PdfDocumentProps): ReactNode {
             pdfDocument={pdfDocument}
             pageNumber={currentPage}
             pageLabel={pdfLabels.pageLabel(currentPage)}
+            retryLabel={labels.retry}
             zoom={zoom}
             displayZoom={1}
             rotation={normalizedRotation}
@@ -1427,6 +1446,7 @@ interface PdfPageViewProps {
   readonly pdfDocument: PDFDocumentProxy
   readonly pageNumber: number
   readonly pageLabel: string
+  readonly retryLabel: string
   readonly zoom: number
   /** CSS display scale (defaults to `zoom`). Pass `1` inside ZoomableStage/LightboxOverlay so canvas rasterizes at `zoom` without double-scaling layout. */
   readonly displayZoom?: number
@@ -1449,6 +1469,7 @@ function PdfPageView({
   pdfDocument,
   pageNumber,
   pageLabel,
+  retryLabel,
   zoom,
   displayZoom,
   rotation,
@@ -1471,12 +1492,21 @@ function PdfPageView({
   const onPageSizeMeasuredRef = useRef(onPageSizeMeasured)
   onPageSizeMeasuredRef.current = onPageSizeMeasured
   const normalizedRotation = ((rotation % 360) + 360) % 360
+  const [renderAttempt, setRenderAttempt] = useState(0)
   const [measuredSize, setMeasuredSize] = useState<{
     readonly doc: PDFDocumentProxy
     readonly pageNumber: number
     readonly rotation: number
     readonly width: number
     readonly height: number
+  } | null>(null)
+  const [renderErrorState, setRenderErrorState] = useState<{
+    readonly doc: PDFDocumentProxy
+    readonly pageNumber: number
+    readonly rotation: number
+    readonly zoom: number
+    readonly attempt: number
+    readonly message: string
   } | null>(null)
 
   useEffect(() => {
@@ -1558,17 +1588,33 @@ function PdfPageView({
     }
 
     renderPage().catch((err: unknown) => {
-      if (!active || err instanceof RenderingCancelledException || isAbortError(err)) {
+      if (
+        !active ||
+        err instanceof RenderingCancelledException ||
+        (err instanceof Error && err.name === 'RenderingCancelledException') ||
+        isAbortError(err)
+      ) {
         return
       }
-      // Why: Transient page canvas cancellations or headless canvas stubs should not crash the viewer tree.
+      const message =
+        err instanceof Error && err.message.trim().length > 0
+          ? err.message
+          : `Failed to render ${pageLabel}.`
+      setRenderErrorState({
+        doc: pdfDocument,
+        pageNumber,
+        rotation: normalizedRotation,
+        zoom,
+        attempt: renderAttempt,
+        message
+      })
     })
 
     return () => {
       active = false
       activeRenderTaskRef.current?.cancel()
     }
-  }, [normalizedRotation, pageNumber, pdfDocument, zoom])
+  }, [normalizedRotation, pageLabel, pageNumber, pdfDocument, renderAttempt, zoom])
 
   // Only flush pdf.js cached operator lists when the page unmounts or document/page identity changes.
   useEffect(() => {
@@ -1592,6 +1638,15 @@ function PdfPageView({
     measuredSize.rotation === normalizedRotation
       ? measuredSize
       : { width: fallbackWidth, height: fallbackHeight }
+  const activeRenderError =
+    renderErrorState &&
+    renderErrorState.doc === pdfDocument &&
+    renderErrorState.pageNumber === pageNumber &&
+    renderErrorState.rotation === normalizedRotation &&
+    renderErrorState.zoom === zoom &&
+    renderErrorState.attempt === renderAttempt
+      ? renderErrorState.message
+      : null
   const effectiveDisplayZoom = displayZoom ?? zoom
   const displayWidth = Math.max(1, Math.round(pageSize.width * effectiveDisplayZoom))
   const displayHeight = Math.max(1, Math.round(pageSize.height * effectiveDisplayZoom))
@@ -1616,6 +1671,26 @@ function PdfPageView({
         className={cx(!unstyled && 'kumi-pdf-canvas') || undefined}
         style={{ width: `${displayWidth}px`, height: `${displayHeight}px` }}
       />
+      {activeRenderError ? (
+        <div
+          role="alert"
+          data-slot="pdf-page-error"
+          className={cx(!unstyled && 'kumi-pdf-page-error') || undefined}
+        >
+          <p className={cx(!unstyled && 'kumi-pdf-page-error-message') || undefined}>
+            {activeRenderError}
+          </p>
+          <button
+            type="button"
+            className={cx(!unstyled && 'kumi-pdf-page-error-retry') || undefined}
+            onClick={() => {
+              setRenderAttempt((prev) => prev + 1)
+            }}
+          >
+            {retryLabel}
+          </button>
+        </div>
+      ) : null}
       <div
         data-slot="pdf-text-layer"
         className={cx(!unstyled && 'kumi-pdf-text-layer') || undefined}

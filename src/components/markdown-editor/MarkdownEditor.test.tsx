@@ -1129,4 +1129,33 @@ describe('MarkdownEditor interactions', () => {
     fireEvent.click(within(menu).getByRole('option', { name: /表格/i }))
     expect(textarea.value).toBe('| 标题 | 内容 |\n| --- | --- |\n|  |  |')
   })
+
+  it('handles case-insensitive HTTP/HTTPS/mailto links and autolinks with safe external attributes', () => {
+    render(
+      <MarkdownEditor
+        defaultValue={
+          'Visit [Upper](HTTPS://example.com/docs), [Http](HTTP://example.com/a), <HTTPS://example.org/auto>, and <MAILTO:team@example.com>.'
+        }
+        defaultMode="preview"
+      />
+    )
+
+    const upperLink = screen.getByRole('link', { name: 'Upper' })
+    expect(upperLink.getAttribute('href')).toBe('HTTPS://example.com/docs')
+    expect(upperLink.getAttribute('target')).toBe('_blank')
+    expect(upperLink.getAttribute('rel')).toBe('noopener noreferrer')
+
+    const httpLink = screen.getByRole('link', { name: 'Http' })
+    expect(httpLink.getAttribute('target')).toBe('_blank')
+    expect(httpLink.getAttribute('rel')).toBe('noopener noreferrer')
+
+    const autoLink = screen.getByRole('link', { name: 'HTTPS://example.org/auto' })
+    expect(autoLink.getAttribute('href')).toBe('HTTPS://example.org/auto')
+    expect(autoLink.getAttribute('target')).toBe('_blank')
+    expect(autoLink.getAttribute('rel')).toBe('noopener noreferrer')
+
+    const mailLink = screen.getByRole('link', { name: 'team@example.com' })
+    expect(mailLink.getAttribute('href')).toBe('MAILTO:team@example.com')
+    expect(mailLink.getAttribute('target')).toBeNull()
+  })
 })

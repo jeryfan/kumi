@@ -260,12 +260,13 @@ export function TabBarBase({
     [dir, orientation, updateOverflow]
   )
 
+  const dndListRefCallback = dndIntegration?.listRefCallback
   const setListRef = useCallback(
     (el: HTMLDivElement | null) => {
       listRef.current = el
-      dndIntegration?.listRefCallback?.(el)
+      dndListRefCallback?.(el)
     },
-    [dndIntegration]
+    [dndListRefCallback]
   )
 
   useEffect(() => {

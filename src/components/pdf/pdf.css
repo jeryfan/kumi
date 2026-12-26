@@ -49,6 +49,48 @@
     display: block;
   }
 
+  .kumi-pdf-page-error {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 16px;
+    text-align: center;
+    background-color: color-mix(in srgb, var(--kumi-surface) 94%, transparent);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-pdf-page-error-message {
+    margin: 0;
+    max-width: 320px;
+    font-size: var(--kumi-text-sm, 0.875rem);
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-pdf-page-error-retry {
+    padding: 6px 12px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm, 6px);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font: inherit;
+    font-size: var(--kumi-text-sm, 0.875rem);
+    cursor: pointer;
+  }
+
+  .kumi-pdf-page-error-retry:hover {
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-pdf-page-error-retry:focus-visible {
+    outline: 2px solid var(--kumi-ring);
+    outline-offset: 2px;
+  }
+
   .kumi-pdf-text-layer {
     position: absolute;
     inset: 0;

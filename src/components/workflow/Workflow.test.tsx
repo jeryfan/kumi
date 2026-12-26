@@ -1,14 +1,16 @@
 // Component interaction, keyboard, accessibility, RTL, and headless tests for @jeryfan/kumi/workflow.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
   Workflow,
+  WorkflowRunPanel,
   createWorkflowController,
   createWorkflowRegistry,
   type WorkflowEdge,
-  type WorkflowNode
+  type WorkflowNode,
+  type WorkflowRunFileValue
 } from './index.js'
 
 afterEach(cleanup)
@@ -985,5 +987,240 @@ describe('<Workflow />', () => {
     for (const sym of forbidden) {
       expect(publicExports).not.toContain(sym)
     }
+  })
+
+  it('reverts controlled graph when host rejects node deletion or move instead of diverging permanently', () => {
+    const onNodesChange = vi.fn()
+    const { container } = render(
+      <Workflow
+        nodes={DEMO_NODES}
+        edges={DEMO_EDGES}
+        fitViewOnMount={false}
+        onNodesChange={onNodesChange}
+      />
+    )
+
+    // Select n1 and attempt Delete -> host ignores onNodesChange -> graph stays aligned with prop
+    const node1 = container.querySelector('[data-node-id="n1"]')
+    const root = container.querySelector('[data-slot="root"]')
+    if (!(node1 instanceof HTMLElement) || !(root instanceof HTMLElement)) {
+      throw new Error('Expected node1 and workflow root')
+    }
+    fireEvent.pointerDown(node1, { button: 0, pointerId: 1, clientX: 80, clientY: 120 })
+    fireEvent.pointerUp(node1, { button: 0, pointerId: 1, clientX: 80, clientY: 120 })
+    fireEvent.keyDown(root, { key: 'Delete' })
+
+    expect(onNodesChange).toHaveBeenCalledTimes(1)
+    expect(container.querySelectorAll('[data-slot="node"]')).toHaveLength(2)
+    expect(container.querySelector('[data-node-id="n1"]')).not.toBeNull()
+
+    // Attempt dragging n2 -> host rejects -> n2 stays at controlled position (400, 100)
+    const node2 = container.querySelector('[data-node-id="n2"]')
+    const viewport = container.querySelector('[data-slot="viewport"]')
+    if (!(node2 instanceof HTMLElement) || !(viewport instanceof HTMLElement)) {
+      throw new Error('Expected node2 and viewport')
+    }
+    fireEvent.pointerDown(node2, { button: 0, pointerId: 2, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(viewport, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      buttons: 1,
+      clientX: 180,
+      clientY: 150
+    })
+    fireEvent.pointerUp(viewport, { pointerId: 2, clientX: 180, clientY: 150 })
+
+    expect(onNodesChange.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(container.querySelector('[data-node-id="n2"]')?.getAttribute('style')).toContain('400px')
+  })
+
+  it('notifies onSelectionChange with pruned IDs when controlled props remove a selected node', () => {
+    const onSelectionChange = vi.fn()
+    const { container, rerender } = render(
+      <Workflow
+        nodes={DEMO_NODES}
+        edges={DEMO_EDGES}
+        fitViewOnMount={false}
+        onSelectionChange={onSelectionChange}
+      />
+    )
+
+    // Select n1
+    const node1 = container.querySelector('[data-node-id="n1"]')
+    if (!(node1 instanceof HTMLElement)) {
+      throw new Error('Expected node1')
+    }
+    fireEvent.pointerDown(node1, { button: 0, pointerId: 1, clientX: 80, clientY: 120 })
+    fireEvent.pointerUp(node1, { button: 0, pointerId: 1, clientX: 80, clientY: 120 })
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ nodeIds: ['n1'], edgeIds: [] })
+
+    // Updating an unrelated node must NOT spuriously emit onSelectionChange
+    onSelectionChange.mockClear()
+    const updatedUnrelated = DEMO_NODES.map((n) =>
+      n.id === 'n2' ? { ...n, title: 'Intent Router v2' } : n
+    )
+    rerender(
+      <Workflow
+        nodes={updatedUnrelated}
+        edges={DEMO_EDGES}
+        fitViewOnMount={false}
+        onSelectionChange={onSelectionChange}
+      />
+    )
+    expect(onSelectionChange).not.toHaveBeenCalled()
+
+    // Removing the selected node n1 via controlled props MUST emit pruned selection
+    rerender(
+      <Workflow
+        nodes={updatedUnrelated.filter((n) => n.id !== 'n1')}
+        edges={[]}
+        fitViewOnMount={false}
+        onSelectionChange={onSelectionChange}
+      />
+    )
+    expect(onSelectionChange).toHaveBeenCalledTimes(1)
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ nodeIds: [], edgeIds: [] })
+  })
+
+  it('WorkflowRunPanel preserves real File instances, supports async onUploadFile safely, and renders exception status', async () => {
+    const onInputValuesChange = vi.fn()
+    const rawFile = new File(['hello world'], 'brief.pdf', { type: 'application/pdf' })
+
+    const { container, rerender } = render(
+      <WorkflowRunPanel
+        inputFields={[{ name: 'doc', label: 'Document', type: 'file', uploadMethod: 'local_file' }]}
+        onInputValuesChange={onInputValuesChange}
+      />
+    )
+
+    const nativeInput = container.querySelector('input[type="file"]')
+    if (!(nativeInput instanceof HTMLInputElement)) {
+      throw new Error('Expected native file input')
+    }
+
+    // Without onUploadFile: File object is preserved directly on WorkflowRunFileValue
+    fireEvent.change(nativeInput, { target: { files: [rawFile] } })
+    expect(onInputValuesChange).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[].
+    const firstPayload = onInputValuesChange.mock.calls[0]?.[0] as Record<string, unknown>
+    // Why: Narrow uploaded file field value to WorkflowRunFileValue for assertions.
+    const directFileVal = firstPayload.doc as WorkflowRunFileValue
+    expect(directFileVal.file).toBe(rawFile)
+    expect(directFileVal.file instanceof File).toBe(true)
+
+    // With async onUploadFile: merges returned metadata and preserves file if omitted
+    const uploadedFile = new File(['v2'], 'contract.pdf', { type: 'application/pdf' })
+    const onUploadFile = vi.fn(async (file: File) => ({
+      id: 'srv-42',
+      name: file.name,
+      transferMethod: 'remote_url' as const,
+      url: 'https://uploads.example.com/srv-42/contract.pdf'
+    }))
+
+    rerender(
+      <WorkflowRunPanel
+        inputFields={[{ name: 'doc', label: 'Document', type: 'file', uploadMethod: 'local_file' }]}
+        onInputValuesChange={onInputValuesChange}
+        onUploadFile={onUploadFile}
+      />
+    )
+
+    fireEvent.change(nativeInput, { target: { files: [uploadedFile] } })
+    await waitFor(() => {
+      expect(onUploadFile).toHaveBeenCalledWith(
+        uploadedFile,
+        expect.objectContaining({ name: 'doc' })
+      )
+      expect(onInputValuesChange).toHaveBeenCalledTimes(2)
+    })
+    // Why: Vitest mock call arguments are typed as unknown[].
+    const secondPayload = onInputValuesChange.mock.calls[1]?.[0] as Record<string, unknown>
+    // Why: Narrow uploaded file field value to WorkflowRunFileValue for assertions.
+    const hookFileVal = secondPayload.doc as WorkflowRunFileValue
+    expect(hookFileVal).toMatchObject({
+      id: 'srv-42',
+      name: 'contract.pdf',
+      transferMethod: 'remote_url',
+      url: 'https://uploads.example.com/srv-42/contract.pdf'
+    })
+    expect(hookFileVal.file).toBe(uploadedFile)
+
+    // Rejected onUploadFile surfaces inline validation error without unhandled rejection
+    const failingUpload = vi.fn(async () => {
+      throw new Error('Upload quota exceeded')
+    })
+    rerender(
+      <WorkflowRunPanel
+        inputFields={[{ name: 'doc', label: 'Document', type: 'file', uploadMethod: 'local_file' }]}
+        onInputValuesChange={onInputValuesChange}
+        onUploadFile={failingUpload}
+      />
+    )
+    fireEvent.change(nativeInput, { target: { files: [uploadedFile] } })
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Upload quota exceeded')
+    })
+
+    // Exception status renders in header badge, Detail step count chips, and Tracing filters/default expansion
+    rerender(
+      <WorkflowRunPanel
+        activeTab="detail"
+        run={{
+          id: 'run-exc-1',
+          mode: 'workflow',
+          status: 'exception',
+          durationMs: 240,
+          steps: [
+            { id: 's1', nodeId: 'n1', title: 'Start', status: 'success', durationMs: 40 },
+            {
+              id: 's2',
+              nodeId: 'n2',
+              title: 'HTTP Fetch',
+              status: 'exception',
+              durationMs: 200,
+              error: 'Timeout fell back to fail-branch'
+            }
+          ]
+        }}
+      />
+    )
+    expect(screen.getAllByText('Exception').length).toBeGreaterThanOrEqual(1)
+    expect(
+      container.querySelector('.kumi-wf-run-count-chip[data-status="exception"]')?.textContent
+    ).toContain('1 exception')
+
+    rerender(
+      <WorkflowRunPanel
+        activeTab="tracing"
+        run={{
+          id: 'run-exc-1',
+          mode: 'workflow',
+          status: 'exception',
+          durationMs: 240,
+          steps: [
+            { id: 's1', nodeId: 'n1', title: 'Start', status: 'success', durationMs: 40 },
+            {
+              id: 's2',
+              nodeId: 'n2',
+              title: 'HTTP Fetch',
+              status: 'exception',
+              durationMs: 200,
+              error: 'Timeout fell back to fail-branch'
+            }
+          ]
+        }}
+      />
+    )
+    // Exception step is auto-expanded by default and counted under the Failed trace filter
+    const failedFilterBtn = screen.getByRole('button', { name: /Failed/i })
+    expect(failedFilterBtn.textContent).toContain('1')
+    fireEvent.click(failedFilterBtn)
+    expect(screen.getByText('HTTP Fetch')).toBeTruthy()
+    expect(screen.queryByText('Start')).toBeNull()
+    expect(
+      container
+        .querySelector('[data-slot="step-card"][data-status="exception"]')
+        ?.hasAttribute('data-open')
+    ).toBe(true)
   })
 })

@@ -4,13 +4,13 @@ import {
   type CommandItem,
   type CommandPaletteScope
 } from '@jeryfan/kumi/command-palette'
-import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'
 import { SidebarWorkbench, WorkbenchCanvas, WorkbenchSidebar } from '@jeryfan/kumi/workbench'
 import {
   Blocks,
   BookOpen,
   Bot,
   Check,
+  ChevronRight,
   Code2,
   Copy,
   Eye,
@@ -39,7 +39,6 @@ import {
   ContentDemo,
   PanelGroupDemo,
   TabGroupDemo,
-  TreeViewDemo,
   WorkbenchDemo
 } from './demos/ShellDemos.js'
 import {
@@ -98,8 +97,6 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
       return <WorkbenchDemo />
     case 'content':
       return <ContentDemo />
-    case 'tree-view':
-      return <TreeViewDemo />
     case 'command-palette':
       return <CommandPaletteDemo />
     case 'chat-thread':
@@ -152,12 +149,26 @@ export function PlaygroundShell({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [activeDocTab, setActiveDocTab] = useState<ComponentDocTab>('preview')
   const [copiedImport, setCopiedImport] = useState(false)
+  const [expandedDomains, setExpandedDomains] = useState<
+    Readonly<Record<ComponentDomainId, boolean>>
+  >({
+    shell: true,
+    viewers: true,
+    editors: true,
+    ai: true
+  })
   const copyTimerRef = useRef<number | null>(null)
+  const activeDomain = activeItem?.domain
 
   useEffect(() => {
     setActiveDocTab('preview')
     setCopiedImport(false)
   }, [componentId])
+
+  useEffect(() => {
+    if (!activeDomain) return
+    setExpandedDomains((prev) => (prev[activeDomain] ? prev : { ...prev, [activeDomain]: true }))
+  }, [activeDomain])
 
   useEffect(() => {
     return () => {
@@ -197,27 +208,13 @@ export function PlaygroundShell({
       })
   }
 
-  const navTreeNodes = useMemo<readonly TreeNodeData[]>(
-    () => [
-      {
-        id: 'overview',
-        label: isZh ? '概览' : 'Overview',
-        icon: <BookOpen size={13} aria-hidden="true" />
-      },
-      ...DOMAIN_GROUPS.map((group) => {
-        const domainItems = COMPONENT_CATALOG.filter((item) => item.domain === group.id)
-        return {
-          id: `domain:${group.id}`,
-          label: isZh ? SIDEBAR_DOMAIN_LABEL_ZH[group.id] : group.labelEn,
-          icon: <DomainIcon domain={group.id} />,
-          badge: String(domainItems.length),
-          children: domainItems.map((item) => ({
-            id: item.id,
-            label: item.title
-          }))
-        }
-      })
-    ],
+  const navDomainGroups = useMemo(
+    () =>
+      DOMAIN_GROUPS.map((group) => ({
+        id: group.id,
+        label: isZh ? SIDEBAR_DOMAIN_LABEL_ZH[group.id] : group.labelEn,
+        items: COMPONENT_CATALOG.filter((item) => item.domain === group.id)
+      })),
     [isZh]
   )
 
@@ -271,11 +268,6 @@ export function PlaygroundShell({
       }))
     ],
     [isZh, onGoHome, onSelectComponent]
-  )
-
-  const selectedTreeIds = useMemo<readonly string[]>(
-    () => [activeItem ? activeItem.id : 'overview'],
-    [activeItem]
   )
 
   return (
@@ -341,46 +333,93 @@ export function PlaygroundShell({
                 </button>
               </div>
 
-              {/* Quiet Linear/Codex Navigation Tree */}
-              <div className="min-h-0 flex-1 overflow-hidden px-1.5 pb-2">
-                <TreeView
-                  nodes={navTreeNodes}
-                  defaultExpandedIds={[
-                    'domain:shell',
-                    'domain:viewers',
-                    'domain:editors',
-                    'domain:ai'
-                  ]}
-                  indentGuides={false}
-                  indentSize={12}
-                  itemHeight={30}
-                  selectionMode="single"
-                  selectedIds={selectedTreeIds}
-                  onSelectedIdsChange={(ids) => {
-                    const nextId = ids[0]
-                    if (!nextId || nextId.startsWith('domain:')) return
-                    if (nextId === 'overview') {
-                      onGoHome()
-                      return
-                    }
-                    const found = COMPONENT_CATALOG.find((item) => item.id === nextId)
-                    if (found) onSelectComponent(found.id)
-                  }}
-                  onActivate={(node) => {
-                    if (node.id === 'overview') {
-                      onGoHome()
-                      return
-                    }
-                    const found = COMPONENT_CATALOG.find((item) => item.id === node.id)
-                    if (found) onSelectComponent(found.id)
-                  }}
-                  className="kumi-pg-sidebar-tree h-full border-0 bg-transparent"
-                />
+              {/* Quiet Linear/Codex Collapsible Navigation */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+                <nav
+                  aria-label={isZh ? '组件目录' : 'Component directory'}
+                  className="flex flex-col gap-0.5 text-[12.5px]"
+                >
+                  <button
+                    type="button"
+                    onClick={onGoHome}
+                    aria-current={activeItem === null ? 'page' : undefined}
+                    className={`flex h-[30px] w-full items-center gap-2 rounded-[7px] px-2 text-start transition-colors ${SOFT_FOCUS} ${
+                      activeItem === null
+                        ? 'bg-kumi-fg/[0.075] font-medium text-kumi-fg dark:bg-kumi-fg/10'
+                        : 'text-kumi-fg-muted hover:bg-kumi-fg/[0.045] hover:text-kumi-fg dark:hover:bg-kumi-fg/[0.055]'
+                    }`}
+                  >
+                    <BookOpen size={13} className="shrink-0 opacity-80" aria-hidden="true" />
+                    <span className="truncate">{isZh ? '概览' : 'Overview'}</span>
+                  </button>
+
+                  {navDomainGroups.map((group) => {
+                    const expanded = expandedDomains[group.id]
+                    const listId = `kumi-pg-nav-group-${group.id}`
+                    return (
+                      <div key={group.id} className="mt-1">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-controls={listId}
+                          onClick={() =>
+                            setExpandedDomains((prev) => ({
+                              ...prev,
+                              [group.id]: !prev[group.id]
+                            }))
+                          }
+                          className={`flex h-[30px] w-full items-center gap-1.5 rounded-[7px] px-1.5 text-start text-kumi-fg-muted transition-colors hover:bg-kumi-fg/[0.045] hover:text-kumi-fg dark:hover:bg-kumi-fg/[0.055] ${SOFT_FOCUS}`}
+                        >
+                          <ChevronRight
+                            size={12}
+                            aria-hidden="true"
+                            className={`shrink-0 opacity-65 transition-transform duration-150 ${
+                              expanded ? 'rotate-90' : 'rtl:rotate-180'
+                            }`}
+                          />
+                          <span className="inline-flex shrink-0 items-center opacity-80">
+                            <DomainIcon domain={group.id} />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-medium text-kumi-fg/85">
+                            {group.label}
+                          </span>
+                          <span className="shrink-0 px-1 font-mono text-[10px] text-kumi-fg-muted/65">
+                            {group.items.length}
+                          </span>
+                        </button>
+
+                        {expanded ? (
+                          <ul id={listId} className="mt-0.5 flex flex-col gap-0.5 ps-4">
+                            {group.items.map((item) => {
+                              const isActive = activeItem?.id === item.id
+                              return (
+                                <li key={item.id}>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectComponent(item.id)}
+                                    aria-current={isActive ? 'page' : undefined}
+                                    className={`flex h-[30px] w-full items-center rounded-[7px] px-2.5 text-start transition-colors ${SOFT_FOCUS} ${
+                                      isActive
+                                        ? 'bg-kumi-fg/[0.075] font-medium text-kumi-fg dark:bg-kumi-fg/10'
+                                        : 'text-kumi-fg-muted hover:bg-kumi-fg/[0.045] hover:text-kumi-fg dark:hover:bg-kumi-fg/[0.055]'
+                                    }`}
+                                  >
+                                    <span className="truncate">{item.title}</span>
+                                  </button>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </nav>
               </div>
 
               <div className="flex shrink-0 items-center justify-between border-t border-kumi-border/60 px-3.5 py-2 text-[10.5px] text-kumi-fg-muted/75">
                 <span>@jeryfan/kumi</span>
-                <span className="font-mono">26 modules</span>
+                <span className="font-mono">25 modules</span>
               </div>
             </div>
           </WorkbenchSidebar>

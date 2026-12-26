@@ -5,7 +5,6 @@
 @import './components/panel-group/panel-group.css';
 @import './components/workbench/workbench.css';
 @import './components/content/content.css';
-@import './components/tree-view/tree-view.css';
 @import './components/command-palette/command-palette.css';
 @import './components/chat-thread/chat-thread.css';
 @import './components/annotator/annotator.css';

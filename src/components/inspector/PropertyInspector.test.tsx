@@ -951,4 +951,155 @@ describe('PropertyInspector', () => {
     )
     expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
   })
+
+  it('fires both onValuesChange and onResetAll when resetting all modified fields', () => {
+    const callOrder: string[] = []
+    const onValuesChange = vi.fn((_next: Record<string, unknown>, _detail: unknown) => {
+      callOrder.push('onValuesChange')
+    })
+    const onResetAll = vi.fn((_next: Record<string, unknown>) => {
+      callOrder.push('onResetAll')
+    })
+
+    function ControlledResetHarness() {
+      const [values, setValues] = useState<InspectorValues>({
+        title: 'Custom Title',
+        stream: false
+      })
+      return (
+        <PropertyInspector
+          sections={SAMPLE_SECTIONS}
+          values={values}
+          onValuesChange={(next, detail) => {
+            onValuesChange(next, detail)
+            setValues(next)
+          }}
+          onResetAll={onResetAll}
+        />
+      )
+    }
+
+    render(<ControlledResetHarness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset all' }))
+
+    expect(onValuesChange).toHaveBeenCalledTimes(1)
+    expect(onValuesChange).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'LLM Synthesizer', stream: true }),
+      expect.objectContaining({
+        key: '*',
+        keys: ['title', 'stream'],
+        source: 'reset-all'
+      })
+    )
+    expect(onResetAll).toHaveBeenCalledTimes(1)
+    expect(onResetAll).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'LLM Synthesizer', stream: true })
+    )
+    expect(callOrder).toEqual(['onValuesChange', 'onResetAll'])
+    expect(screen.getByLabelText('Title')).toHaveProperty('value', 'LLM Synthesizer')
+  })
+
+  it('emits onValuesChange when entering 0 into an unset numeric field', () => {
+    const onValuesChange = vi.fn()
+    render(
+      <PropertyInspector
+        sections={[
+          {
+            id: 'nums',
+            title: 'Numbers',
+            fields: [
+              {
+                key: 'retries',
+                label: 'Retries',
+                kind: 'number',
+                min: 0,
+                max: 5
+              }
+            ]
+          }
+        ]}
+        values={{}}
+        onValuesChange={onValuesChange}
+      />
+    )
+
+    const retriesInput = screen.getByLabelText('Retries')
+    expect(retriesInput).toHaveProperty('value', '')
+
+    // Focus + blur while unset must remain a no-op.
+    fireEvent.focus(retriesInput)
+    fireEvent.blur(retriesInput)
+    expect(onValuesChange).not.toHaveBeenCalled()
+
+    // Entering 0 on an undefined numeric field must emit 0 instead of swallowing it.
+    fireEvent.focus(retriesInput)
+    fireEvent.change(retriesInput, { target: { value: '0' } })
+    expect(onValuesChange).toHaveBeenCalledTimes(1)
+    expect(onValuesChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ retries: 0 }),
+      expect.objectContaining({
+        key: 'retries',
+        value: 0,
+        previousValue: undefined,
+        source: 'edit'
+      })
+    )
+  })
+
+  it('navigates grouped variable options with ArrowDown/ArrowUp in rendered grouped order', () => {
+    const onValuesChange = vi.fn()
+    render(
+      <KumiProvider>
+        <PropertyInspector
+          sections={[
+            {
+              id: 'vars',
+              title: 'Bindings',
+              fields: [
+                {
+                  key: 'sourceVar',
+                  label: 'Source variable',
+                  kind: 'variable',
+                  defaultValue: '',
+                  // Interleaved groups: rendered order is Alpha (a1, a2) then Beta (b1).
+                  variables: [
+                    { key: 'alpha.one', name: 'one', group: 'Alpha' },
+                    { key: 'beta.first', name: 'first', group: 'Beta' },
+                    { key: 'alpha.two', name: 'two', group: 'Alpha' }
+                  ]
+                }
+              ]
+            }
+          ]}
+          onValuesChange={onValuesChange}
+        />
+      </KumiProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Source variable' }))
+    const search = screen.getByRole('combobox', { name: 'Search variables…' })
+    const options = screen.getAllByRole('option')
+    expect(options.map((el) => el.textContent)).toEqual(['one', 'two', 'first'])
+
+    // Initial active is Alpha/one (index 0)
+    expect(options[0]?.hasAttribute('data-active')).toBe(true)
+
+    // ArrowDown moves to rendered second item Alpha/two (NOT unsorted array index 1 Beta/first)
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(options[1]?.hasAttribute('data-active')).toBe(true)
+    expect(search.getAttribute('aria-activedescendant')).toBe(options[1]?.id)
+
+    // ArrowDown again moves to Beta/first
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(options[2]?.hasAttribute('data-active')).toBe(true)
+
+    // ArrowUp returns to Alpha/two and Enter picks alpha.two
+    fireEvent.keyDown(search, { key: 'ArrowUp' })
+    expect(options[1]?.hasAttribute('data-active')).toBe(true)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(onValuesChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceVar: 'alpha.two' }),
+      expect.objectContaining({ key: 'sourceVar', value: 'alpha.two' })
+    )
+  })
 })

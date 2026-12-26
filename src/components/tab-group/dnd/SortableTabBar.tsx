@@ -873,13 +873,18 @@ function SortableTabBarInner({
     return null
   }, [externalDropIndex, ctx.tabs.length, coordinator.dropIndicator, groupId])
 
+  const listRefCallback = useCallback(
+    (el: HTMLDivElement | null) => {
+      listElRef.current = el
+      setDroppableRef(el)
+    },
+    [setDroppableRef]
+  )
+
   const dndIntegration = useMemo<InternalTabBarDndIntegration>(
     () => ({
       isDragActive: coordinator.isDragActive,
-      listRefCallback: (el) => {
-        listElRef.current = el
-        setDroppableRef(el)
-      },
+      listRefCallback,
       wrapList: (listContent) => (
         <SortableContext
           id={groupId}
@@ -909,7 +914,7 @@ function SortableTabBarInner({
     }),
     [
       coordinator.isDragActive,
-      setDroppableRef,
+      listRefCallback,
       groupId,
       sortableIds,
       orientation,

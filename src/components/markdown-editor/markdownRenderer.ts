@@ -830,7 +830,8 @@ function parseInlineMarkdown(
         )
         const safeHref = sanitizeMarkdownUrl(linkMatch.url, 'link')
         if (safeHref) {
-          const isExternal = safeHref.startsWith('http://') || safeHref.startsWith('https://')
+          const lowerHref = safeHref.toLowerCase()
+          const isExternal = lowerHref.startsWith('http://') || lowerHref.startsWith('https://')
           const anchorProps: AnchorHTMLAttributes<HTMLAnchorElement> & { readonly key: string } = {
             key: `${keyPrefix}-a-${tokenCounter}`,
             href: safeHref,
@@ -866,15 +867,17 @@ function parseInlineMarkdown(
         const candidate = input.slice(i + 1, closeAngle)
         if (!/\s/.test(candidate)) {
           const safeHref = sanitizeMarkdownUrl(candidate, 'link')
+          const lowerHref = safeHref?.toLowerCase()
           if (
             safeHref &&
-            (safeHref.startsWith('http://') ||
-              safeHref.startsWith('https://') ||
-              safeHref.startsWith('mailto:'))
+            lowerHref &&
+            (lowerHref.startsWith('http://') ||
+              lowerHref.startsWith('https://') ||
+              lowerHref.startsWith('mailto:'))
           ) {
             flushText()
             tokenCounter += 1
-            const isExternal = safeHref.startsWith('http://') || safeHref.startsWith('https://')
+            const isExternal = lowerHref.startsWith('http://') || lowerHref.startsWith('https://')
             const anchorProps: AnchorHTMLAttributes<HTMLAnchorElement> & { readonly key: string } =
               {
                 key: `${keyPrefix}-auto-${tokenCounter}`,
@@ -890,7 +893,7 @@ function parseInlineMarkdown(
               createElement(
                 'a',
                 anchorProps,
-                candidate.startsWith('mailto:') ? candidate.slice(7) : candidate
+                candidate.toLowerCase().startsWith('mailto:') ? candidate.slice(7) : candidate
               )
             )
             i = closeAngle + 1

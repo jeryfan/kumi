@@ -31,6 +31,7 @@ import {
   type ViewerResource,
   type ViewerToolbarAction
 } from '../viewer/index.js'
+import { sanitizeSvgMarkup } from '../viewer/svgSanitize.js'
 
 export type NotebookViewMode = 'rendered' | 'source'
 
@@ -820,7 +821,14 @@ function IsolatedSvgOutput({
   readonly alt: string
   readonly unstyled: boolean
 }): ReactNode {
-  const svgSource = useMemo<ViewerResolvedSource>(() => ({ kind: 'text', text: svg }), [svg])
+  const sanitizedSvg = useMemo(() => sanitizeSvgMarkup(svg), [svg])
+  const svgSource = useMemo<ViewerResolvedSource | null>(
+    () =>
+      sanitizedSvg !== null && sanitizedSvg.trim().length > 0
+        ? { kind: 'text', text: sanitizedSvg }
+        : null,
+    [sanitizedSvg]
+  )
   const svgUrl = useManagedObjectUrl(svgSource, 'image/svg+xml')
   if (!svgUrl) {
     return null

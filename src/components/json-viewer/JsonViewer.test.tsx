@@ -376,4 +376,97 @@ describe('JsonViewer', () => {
     expect(region.getAttribute('dir')).toBe('rtl')
     expect(region.classList.contains('kumi-json')).toBe(true)
   })
+
+  it('survives 300+ deep nesting and 30-level shared-reference DAGs without RangeError or hangs (P0-3)', () => {
+    // 350-level nested object must not overflow call stack across expansion, search, flatten, or serialization.
+    let deep: Record<string, unknown> = { leaf: 'bottom' }
+    for (let i = 0; i < 350; i += 1) {
+      deep = { child: deep }
+    }
+
+    const startDeep = performance.now()
+    const serializedDeep = serializeJsonSafely(deep)
+    expect(serializedDeep).toContain('[Max Depth]')
+    const deepSearch = searchJsonValue(deep, 'bottom', false, false)
+    expect(deepSearch.matchedPaths).toEqual([])
+    const { unmount } = render(<JsonViewer value={deep} defaultExpandDepth={500} />)
+    expect(screen.getByRole('tree')).toBeTruthy()
+    expect(performance.now() - startDeep).toBeLessThan(2000)
+    unmount()
+
+    // 30-level binary shared-reference DAG has 2^30 (~1e9) logical paths; traversal budgets must terminate swiftly.
+    let dag: Record<string, unknown> = { leaf: 'needle' }
+    for (let i = 0; i < 30; i += 1) {
+      dag = { left: dag, right: dag }
+    }
+
+    const startDag = performance.now()
+    const dagSearch = searchJsonValue(dag, 'nonexistent-sentinel', false, false)
+    expect(dagSearch.matchedPaths).toEqual([])
+    const dagSerialized = serializeJsonSafely(dag)
+    expect(dagSerialized).toContain('[Truncated]')
+    render(<JsonViewer value={dag} defaultExpandDepth={40} maxNodes={200} />)
+    expect(screen.getByRole('tree')).toBeTruthy()
+    expect(performance.now() - startDag).toBeLessThan(2000)
+  })
+
+  it('preserves own "__proto__" keys in serialization and Raw view (P0-3)', () => {
+    const rawWithProto = '{"__proto__":{"role":"admin"},"safe":1}'
+    const parsed: unknown = JSON.parse(rawWithProto)
+
+    const serialized = serializeJsonSafely(parsed)
+    expect(serialized).toContain('"__proto__"')
+    expect(serialized).toContain('"role": "admin"')
+
+    render(<JsonViewer rawText={rawWithProto} defaultViewMode="raw" />)
+    const rawPre = document.querySelector('.kumi-json-raw')
+    expect(rawPre?.textContent).toContain('"__proto__"')
+    expect(rawPre?.textContent).toContain('"role": "admin"')
+  })
+
+  it('does not falsely un-collapse $.a when stepping search match onto sibling $.ab (P1-5)', () => {
+    const data = {
+      a: { target: 'match-in-a' },
+      ab: { target: 'match-in-ab' }
+    }
+    render(<JsonViewer value={data} defaultExpandDepth={2} defaultSearchQuery="match-in-" />)
+
+    // Both $.a and $.ab are auto-revealed initially. Collapse $.a manually.
+    const aChevron = document.querySelector('[data-path="$.a"] .kumi-json-chevron-hit')
+    expect(aChevron).not.toBeNull()
+    if (aChevron) {
+      fireEvent.click(aChevron)
+    }
+    expect(document.querySelector('[data-path="$.a"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-path="$.a.target"]')).toBeNull()
+
+    // Step Next match from $.a.target (index 0) to $.ab.target (index 1).
+    // $.ab starts with "$.a" as a string, so prefix matching must NOT falsely un-collapse $.a!
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(document.querySelector('[data-path="$.a"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-path="$.a.target"]')).toBeNull()
+    expect(document.querySelector('[data-path="$.ab.target"]')).not.toBeNull()
+  })
+
+  it('sets initialStatus="loading" and parses valid JSON only once in jsonViewerPlugin (P1-5)', () => {
+    const plugin = jsonViewerPlugin()
+    expect(plugin.initialStatus).toBe('loading')
+
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    const registry = createViewerRegistry().use(plugin)
+    render(
+      <FileViewer
+        registry={registry}
+        resource={{
+          name: 'single-parse.json',
+          extension: 'json',
+          mimeType: 'application/json',
+          source: { kind: 'text', text: '{"alpha":1,"beta":[2,3]}' }
+        }}
+      />
+    )
+
+    expect(screen.getByRole('tree', { name: 'single-parse.json' })).toBeTruthy()
+    expect(parseSpy).toHaveBeenCalledTimes(1)
+  })
 })

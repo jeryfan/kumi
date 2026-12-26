@@ -3287,4 +3287,58 @@ describe('WorkflowNodeEditors (domain-agnostic built-in node editors)', () => {
     expect(finalOutputs[0]).toMatchObject({ name: 'result', variableKey: 'start.query' })
     expect(finalOutputs[1]?.name).toBe('items')
   })
+
+  it('syncs WorkflowCodeConfigEditor gutter scrollTop and preserves WorkflowVariableAggregatorEditor select identity on change', () => {
+    const { container } = render(
+      <WorkflowCodeConfigEditor
+        defaultValue={{
+          language: 'javascript',
+          inputs: [],
+          code: Array.from({ length: 30 }, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n'),
+          outputs: []
+        }}
+      />
+    )
+
+    const gutter = container.querySelector('[data-slot="code-gutter"]')
+    const codeTextarea = screen.getByLabelText('Source code editor')
+    if (!(gutter instanceof HTMLDivElement) || !(codeTextarea instanceof HTMLTextAreaElement)) {
+      throw new Error('Expected code gutter and textarea')
+    }
+    codeTextarea.scrollTop = 140
+    fireEvent.scroll(codeTextarea)
+    expect(gutter.scrollTop).toBe(140)
+
+    cleanup()
+
+    // Ungrouped and grouped WorkflowVariableAggregatorEditor must not unmount select trigger on selection change
+    render(
+      <WorkflowVariableAggregatorEditor
+        defaultValue={{
+          variables: [''],
+          groupEnabled: false,
+          groups: [{ id: 'grp-1', name: 'Group 1', variables: [''] }]
+        }}
+        variableGroups={EDITOR_VAR_GROUPS}
+      />
+    )
+
+    const ungroupedTrigger = screen.getByRole('button', { name: 'Select upstream variable… 1' })
+    fireEvent.click(ungroupedTrigger)
+    fireEvent.click(screen.getByRole('option', { name: /query/i }))
+    expect(screen.getByRole('button', { name: 'Select upstream variable… 1' })).toBe(
+      ungroupedTrigger
+    )
+
+    // Enable grouped mode and pick a variable -> trigger DOM node identity remains stable
+    fireEvent.click(screen.getByRole('switch', { name: /Aggregation Groups/i }))
+    const groupedTrigger = screen.getByRole('button', {
+      name: 'Group 1 Select upstream variable… 1'
+    })
+    fireEvent.click(groupedTrigger)
+    fireEvent.click(screen.getByRole('option', { name: /query/i }))
+    expect(screen.getByRole('button', { name: 'Group 1 Select upstream variable… 1' })).toBe(
+      groupedTrigger
+    )
+  })
 })

@@ -49,6 +49,7 @@ export function jsonViewerPlugin(options: JsonViewerPluginOptions = {}): ViewerP
     id: 'kumi:json',
     priority: options.priority ?? 15,
     maxBytes: options.maxBytes,
+    initialStatus: 'loading',
     capabilities: {
       find: true,
       sourceToggle: true
@@ -117,7 +118,11 @@ function JsonFileDocument({
     setExpandedPaths(undefined)
     setMatchIndex(0)
     if (resolvedSource.kind === 'text') {
-      setLoaded({ source: resolvedSource, text: resolvedSource.text })
+      setLoaded((prev) =>
+        prev && prev.source === resolvedSource && prev.text === resolvedSource.text && !prev.error
+          ? prev
+          : { source: resolvedSource, text: resolvedSource.text }
+      )
       return
     }
     const controller = new AbortController()
@@ -141,9 +146,10 @@ function JsonFileDocument({
 
   const currentLoaded = loaded && loaded.source === resolvedSource ? loaded : null
   const isReady = currentLoaded !== null && !currentLoaded.error
+  const currentText = isReady ? currentLoaded.text : null
   const parsed = useMemo(
-    () => (currentLoaded && isReady ? parseJsonTextSafe(currentLoaded.text) : null),
-    [currentLoaded, isReady]
+    () => (currentText !== null ? parseJsonTextSafe(currentText) : null),
+    [currentText]
   )
   const isValidJson = Boolean(parsed?.ok)
 
@@ -268,7 +274,8 @@ function JsonFileDocument({
   return (
     <JsonViewer
       toolbar={false}
-      rawText={currentLoaded.text}
+      value={parsed?.ok ? parsed.value : undefined}
+      rawText={parsed && !parsed.ok ? currentLoaded.text : undefined}
       rootName={resource.name}
       defaultExpandDepth={defaultExpandDepth}
       viewMode={viewMode}

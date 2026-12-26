@@ -101,9 +101,16 @@ mark[data-kumi-find-mark][data-active] {
 }
 `
 
+const SAFE_DOCX_DATA_IMAGE_SRC_RE =
+  /^\s*data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+\s*$/i
 const SAFE_DOCX_IMAGE_SRC_RE =
   /^\s*(?:blob:[^\s"'\\()]+|data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon);base64,[a-z0-9+/=\s]+)\s*$/i
 const SAFE_DOCX_CSS_FRAGMENT_RE = /^#[a-zA-Z0-9_.:-]+$/
+
+export interface HardenDocxDomOptions {
+  /** When true (matching docx-preview `useBase64URL: true`), blocks `blob:` image URLs and allows only bitmap base64 data URIs. */
+  readonly useBase64URL?: boolean
+}
 const FORBIDDEN_DOCX_TAGS = new Set([
   'script',
   'iframe',
@@ -294,18 +301,19 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
       const stagingStyle = inertDoc.createElement('div')
       const stagingBody = inertDoc.createElement('div')
       const sanitizedBuffer = copyToArrayBuffer(preflight.sanitizedBytes)
+      const useBase64URL = true
       await renderAsync(sanitizedBuffer, stagingBody, stagingStyle, {
         inWrapper,
         breakPages,
-        useBase64URL: true,
+        useBase64URL,
         ignoreLastRenderedPageBreak: true,
         renderAltChunks: false
       })
 
       if (!active || controller.signal.aborted) return
 
-      hardenShadowStyles(stagingStyle)
-      hardenRenderedShadowDom(stagingBody)
+      hardenShadowStyles(stagingStyle, { useBase64URL })
+      hardenRenderedShadowDom(stagingBody, { useBase64URL })
 
       const hardenedStyleHtml = stagingStyle.innerHTML
       const hardenedBodyHtml = stagingBody.innerHTML
@@ -410,7 +418,7 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     }
   }, [setZoom, stageControls.setFitMode])
 
-  // Measure Fit width / Fit page against the scrollable viewport and natural Shadow host dimensions.
+  // Measure Fit width / Fit page against the scrollable viewport and first page section (for Fit page) or host dimensions.
   useEffect(() => {
     if (stageControls.fitRequestKey <= 0 || stageControls.fitMode === 'none') {
       return
@@ -420,8 +428,15 @@ export function DocxDocument({ context, options }: DocxDocumentProps): ReactNode
     if (!viewport || !host) return
     const availW = viewport.clientWidth - 32
     const availH = viewport.clientHeight - 32
-    const naturalW = host.offsetWidth
-    const naturalH = host.offsetHeight
+    const firstPage =
+      containersRef.current?.bodyContainer.querySelector<HTMLElement>(
+        'section.docx, .docx-wrapper > section'
+      ) ?? null
+    const naturalW = host.offsetWidth > 0 ? host.offsetWidth : (firstPage?.offsetWidth ?? 0)
+    const naturalH =
+      stageControls.fitMode === 'page' && firstPage && firstPage.offsetHeight > 0
+        ? firstPage.offsetHeight
+        : host.offsetHeight
     if (availW <= 0 || availH <= 0 || naturalW <= 0 || naturalH <= 0) return
     const ratioW = availW / naturalW
     const ratioH = availH / naturalH
@@ -659,14 +674,14 @@ function ensureShadowContainers(host: HTMLDivElement, unstyled: boolean): Shadow
   }
 }
 
-function hardenShadowStyles(container: HTMLElement): void {
+function hardenShadowStyles(container: HTMLElement, options: HardenDocxDomOptions = {}): void {
   for (const link of container.querySelectorAll('link')) {
     link.remove()
   }
   for (const styleEl of container.querySelectorAll('style')) {
     const rawCss = styleEl.textContent ?? ''
     if (rawCss.length > 0) {
-      styleEl.textContent = sanitizeDocxCss(rawCss)
+      styleEl.textContent = sanitizeDocxCss(rawCss, options)
     }
   }
 }
@@ -807,7 +822,7 @@ function normalizeDocxCssPass(css: string): string {
  * Sanitizes DOCX stylesheet and inline style text against comment/escape smuggling, dangerous at-rules,
  * and external network functions (`url()`, `image-set()`, `-webkit-image-set()`).
  */
-export function sanitizeDocxCss(rawCss: string): string {
+export function sanitizeDocxCss(rawCss: string, options: HardenDocxDomOptions = {}): string {
   let css = normalizeDocxCssEscapes(rawCss)
 
   for (let i = 0; i < 4; i += 1) {
@@ -818,14 +833,19 @@ export function sanitizeDocxCss(rawCss: string): string {
     css = normalizeDocxCssEscapes(stripped)
   }
 
-  return stripUnsafeDocxCssFunctions(css)
+  return stripUnsafeDocxCssFunctions(css, { useBase64URL: options.useBase64URL })
+}
+
+function isSafeDocxImageUrl(url: string, useBase64URL = false): boolean {
+  return useBase64URL ? SAFE_DOCX_DATA_IMAGE_SRC_RE.test(url) : SAFE_DOCX_IMAGE_SRC_RE.test(url)
 }
 
 function stripUnsafeDocxCssFunctions(
   css: string,
-  options: { readonly allowImageUrls?: boolean } = {}
+  options: { readonly allowImageUrls?: boolean; readonly useBase64URL?: boolean } = {}
 ): string {
   const allowImageUrls = options.allowImageUrls ?? true
+  const useBase64URL = options.useBase64URL ?? false
   const lower = css.toLowerCase()
   const out: string[] = []
   let pos = 0
@@ -852,7 +872,7 @@ function stripUnsafeDocxCssFunctions(
       if (
         inner.length === 0 ||
         SAFE_DOCX_CSS_FRAGMENT_RE.test(inner) ||
-        (allowImageUrls && SAFE_DOCX_IMAGE_SRC_RE.test(inner))
+        (allowImageUrls && isSafeDocxImageUrl(inner, useBase64URL))
       ) {
         out.push(css.slice(nextIdx.start, closeIdx + 1))
       } else {
@@ -951,7 +971,12 @@ function stripMatchingCssQuotes(value: string): string {
  * Hardens a detached docx-preview DOM tree prior to mounting into the ShadowRoot:
  * strips executable/foreign tags, event handlers, xlink:href, unsafe CSS/SVG funciri attributes, and untrusted URLs.
  */
-export function hardenRenderedShadowDom(root: HTMLElement): void {
+export function hardenRenderedShadowDom(
+  root: HTMLElement,
+  options: HardenDocxDomOptions = {}
+): void {
+  const useBase64URL = options.useBase64URL ?? false
+
   // Remove any executable, document-control, media, form, template, MathML, or active SVG elements.
   for (const el of Array.from(root.querySelectorAll('*'))) {
     if (FORBIDDEN_DOCX_TAGS.has(el.localName.toLowerCase())) {
@@ -959,7 +984,7 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
     }
   }
 
-  hardenShadowStyles(root)
+  hardenShadowStyles(root, options)
 
   for (const el of root.querySelectorAll('*')) {
     const tag = el.localName.toLowerCase()
@@ -972,6 +997,10 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
         lowerAttr === 'background' ||
         lowerAttr === 'poster' ||
         lowerAttr === 'srcset' ||
+        lowerAttr === 'formaction' ||
+        lowerAttr === 'action' ||
+        lowerAttr === 'srcdoc' ||
+        lowerAttr === 'ping' ||
         (lowerAttr === 'src' && tag !== 'img')
       ) {
         el.removeAttribute(attr.name)
@@ -989,15 +1018,15 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
 
     const inlineStyle = el.getAttribute('style')
     if (inlineStyle) {
-      const sanitizedStyle = sanitizeDocxCss(inlineStyle)
+      const sanitizedStyle = sanitizeDocxCss(inlineStyle, options)
       if (sanitizedStyle !== inlineStyle) {
         el.setAttribute('style', sanitizedStyle)
       }
     }
 
-    if (tag === 'a') {
+    if (tag === 'a' || tag === 'area') {
       const href = el.getAttribute('href')
-      if (href) {
+      if (href !== null) {
         const cleanedHref = stripControlChars(href).trim()
         if (!isSafeViewerUrl(href) || /^data:/i.test(cleanedHref)) {
           el.removeAttribute('href')
@@ -1010,14 +1039,14 @@ export function hardenRenderedShadowDom(root: HTMLElement): void {
 
     if (tag === 'img') {
       const src = el.getAttribute('src')
-      if (src !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(src)) {
+      if (src !== null && !isSafeDocxImageUrl(src, useBase64URL)) {
         el.removeAttribute('src')
       }
     }
 
     if (tag === 'image') {
       const href = el.getAttribute('href')
-      if (href !== null && !SAFE_DOCX_IMAGE_SRC_RE.test(href)) {
+      if (href !== null && !isSafeDocxImageUrl(href, useBase64URL)) {
         el.removeAttribute('href')
       }
     }

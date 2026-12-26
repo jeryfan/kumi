@@ -1,4 +1,4 @@
-// Typed catalog of all 26 @jeryfan/kumi component modules grouped by the 4 architecture domains (playground-only).
+// Typed catalog of all 25 @jeryfan/kumi component modules grouped by the 4 architecture domains (playground-only).
 
 export type ComponentDomainId = 'shell' | 'viewers' | 'editors' | 'ai'
 
@@ -7,7 +7,6 @@ export type ComponentDemoId =
   | 'panel-group'
   | 'workbench'
   | 'content'
-  | 'tree-view'
   | 'command-palette'
   | 'chat-thread'
   | 'annotator'
@@ -47,7 +46,7 @@ export const DOMAIN_GROUPS: readonly DomainGroupMeta[] = [
 ]
 
 export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
-  // Shell (8)
+  // Shell (7)
   {
     id: 'tab-group',
     domain: 'shell',
@@ -89,17 +88,6 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     summaryZh: '卡片阴影、四边拖拽调尺寸、右键菜单、滚动边缘阴影、加载层与文件拖入',
     summaryEn: 'Elevation shadows, 4-edge resize, context menu, scroll shadows, loading, file drop',
     keywords: ['card', 'surface', 'resize', 'shadow', 'context-menu']
-  },
-  {
-    id: 'tree-view',
-    domain: 'shell',
-    title: 'TreeView',
-    titleZh: '虚拟树视图',
-    subpath: '@jeryfan/kumi/tree-view',
-    summaryZh: 'WAI-ARIA 虚拟化树、横向路径文件树（TreePathBar）、多选、过滤高亮、内联重命名与拖放',
-    summaryEn:
-      'Virtualized WAI-ARIA tree, horizontal TreePathBar breadcrumb popovers, multi-select, rename, DnD',
-    keywords: ['tree', 'files', 'explorer', 'hierarchy', 'breadcrumb', 'path']
   },
   {
     id: 'command-palette',

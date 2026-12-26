@@ -237,10 +237,14 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
 
   const rawFormatted = useMemo(() => {
     if (!parsed.ok) return rawText ?? ''
+    if (viewMode !== 'raw') return ''
     return serializeJsonSafely(parsed.value, sortKeys, 2)
-  }, [parsed, rawText, sortKeys])
+  }, [parsed, rawText, sortKeys, viewMode])
 
-  const rawLines = useMemo(() => rawFormatted.split('\n'), [rawFormatted])
+  const rawLines = useMemo(
+    () => (viewMode === 'raw' || !parsed.ok ? rawFormatted.split('\n') : []),
+    [parsed.ok, rawFormatted, viewMode]
+  )
   const rawMatchLineIndices = useMemo(
     () =>
       parsed.ok && hasSearch && viewMode === 'raw'
@@ -387,10 +391,14 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
   )
 
   const handleCopyAllJson = useCallback(() => {
-    void copyTextToClipboard(rawFormatted).then((ok) => {
+    const payload =
+      viewMode === 'raw' || !parsed.ok
+        ? rawFormatted
+        : serializeJsonSafely(parsed.value, sortKeys, 2)
+    void copyTextToClipboard(payload).then((ok) => {
       if (ok) flashCopied('__all__', labels.copiedJson)
     })
-  }, [flashCopied, labels.copiedJson, rawFormatted])
+  }, [flashCopied, labels.copiedJson, parsed, rawFormatted, sortKeys, viewMode])
 
   const handleCopyNodePath = useCallback(
     (node: JsonTreeNode) => {
@@ -439,7 +447,7 @@ export function JsonViewer(props: JsonViewerProps): ReactNode {
               let changed = false
               const next = new Set(prev)
               for (const collapsed of prev) {
-                if (targetPath === collapsed || targetPath.startsWith(collapsed)) {
+                if (isSameOrDescendantJsonPath(targetPath, collapsed)) {
                   next.delete(collapsed)
                   changed = true
                 }
@@ -1094,4 +1102,11 @@ function renderHighlighted(
       <span key={i}>{seg.text}</span>
     )
   )
+}
+
+function isSameOrDescendantJsonPath(targetPath: string, ancestorPath: string): boolean {
+  if (targetPath === ancestorPath) return true
+  if (!targetPath.startsWith(ancestorPath)) return false
+  const nextChar = targetPath[ancestorPath.length]
+  return nextChar === '.' || nextChar === '['
 }

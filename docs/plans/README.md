@@ -28,12 +28,12 @@
    - `Popover.tsx`：封装 `@base-ui/react/popover`（经 `resolveAdapterPortalTarget` 闭环作用域与 `positionMethod="fixed"`，供组件浮层面板、画布节点添加器与辅助弹层共用）。
    - `menuTypes.ts`：定义 `L1` 私有结构兼容菜单类型 `AdapterMenuItem`（零 `L2` 依赖，严格满足 `B2-layer-dag` 与 `B2-l0-client-runtime`）。
    - `MenuItems.tsx`、`DropdownMenu.tsx`：封装 `@base-ui/react/menu`（支持 `modal={false}` 与外部 `anchor` 定位，供 `TabGroup`、`PanelGroup`、`FileViewer` 与 `Workflow` 等工具栏/上下文操作菜单共用）。
-   - `ContextMenu.tsx`：封装 `@base-ui/react/context-menu`（供 `TabGroup`、`PanelGroup`、`Content`、`TreeView` 与 `Workflow` 等按需开启右键菜单，支持关闭以保留 Web 原生右键）。
+   - `ContextMenu.tsx`：封装 `@base-ui/react/context-menu`（供 `TabGroup`、`PanelGroup`、`Content` 与 `Workflow` 等按需开启右键菜单，支持关闭以保留 Web 原生右键）。
    - `ModalOverlay.tsx`：封装 `@base-ui/react/dialog`，自带 `Dialog.Portal`、焦点捕获、`Escape` 关闭、ARIA 透传与 `eventDetails.cancel()` 拦截控制（供 `FileViewer` `LightboxOverlay`、`CommandPalette` 等模态覆盖层使用，无需再叠套 `Portal.tsx`）。
 2. **`shell` 域多端统一菜单模型与零 `.d.ts` 泄漏**：`TabGroup` 与 `PanelGroup` 各自导出语义名且结构完全一致的公开菜单类型（`TabMenuItem` / `PanelMenuItem`，支持 `item` / `separator` / `submenu` 与 `before | after | replace`），凭借 TypeScript 结构类型直接兼容 `L1` 私有 `AdapterMenuItem`（无需额外 `src/components/shell-menu/` 伪目录、零跨组件耦合、公开 `.d.ts` 零引用 `../adapters/*`，完全通过 `verify-pack.mjs` 的 `auditDtsFile`）。多端可达性闭环：`PanelGroup` 在 `PanelHeader` 通过可见 `⋯` 按钮（`DropdownMenu`）与可选右键（`ContextMenu`）共享同一份菜单；`TabGroup` 在不向窄标签硬塞 `⋯` 的前提下，除标签右键与聚焦 `Shift+F10` 外，在栏尾提供 `actionsButton?: 'auto' | 'always' | 'never'`（默认 `'auto'`，触屏 `pointer: coarse` 或 `contextMenu={false}` 时自动显示单个栏尾 `⋯` 按钮操作当前激活标签），彻底保障 Web、触屏、纯键盘（含 macOS）与桌面端全可达；且内容体（`TabViewport` / `panelBody`）**严禁**拦截原生 `contextmenu`。
 3. **层级 Token 对齐**：已在 `src/tokens.css` 与 `src/themes/tokens.ts` 补齐 `--kumi-z-modal: 40`，确保稳定层序 `panel (20) < modal (40) < popover (50) < tooltip (70)`（保证灯箱、命令面板或最大化面板内的按钮 Tooltip 不被遮罩盖住）。
 
-## 当前组件索引（26 个注册目录）
+## 当前组件索引（25 个注册目录）
 
 | 组件                | 子路径                                                                                                                                | 领域      | 状态      | 规划文档                                                        |
 | :------------------ | :------------------------------------------------------------------------------------------------------------------------------------ | :-------- | :-------- | :-------------------------------------------------------------- |
@@ -41,7 +41,6 @@
 | `PanelGroup`        | `@jeryfan/kumi/panel-group`                                                                                                           | `shell`   | `Shipped` | [`panel-group.md`](panel-group.md)                              |
 | `Workbench`         | `@jeryfan/kumi/workbench`（`TabbedWorkbench` / `SidebarWorkbench`）                                                                   | `shell`   | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |
 | `Content`           | `@jeryfan/kumi/content`                                                                                                               | `shell`   | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |
-| `TreeView`          | `@jeryfan/kumi/tree-view`（含 `TreePathBar`）                                                                                         | `shell`   | `Shipped` | [`tree-view.md`](tree-view.md)                                  |
 | `CommandPalette`    | `@jeryfan/kumi/command-palette`                                                                                                       | `shell`   | `Shipped` | [`command-palette.md`](command-palette.md)                      |
 | `ChatThread`        | `@jeryfan/kumi/chat-thread`                                                                                                           | `shell`   | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |
 | `Annotator`         | `@jeryfan/kumi/annotator`（统一磁吸点选 + 自由拉框 + 图钉 + 悬浮指令胶囊）                                                            | `shell`   | `Shipped` | 见 [`layering-and-api.md`](../architecture/layering-and-api.md) |

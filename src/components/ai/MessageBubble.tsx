@@ -74,7 +74,9 @@ export function MessageBubble({
   const copyRequestIdRef = useRef(0)
   const focusFrameRef = useRef<number | null>(null)
   const mountedRef = useRef(true)
-  const prevEditingRef = useRef(isEditing)
+  const wasEditingRef = useRef(false)
+  const latestEditSourceRef = useRef({ content, attachments, quote })
+  latestEditSourceRef.current = { content, attachments, quote }
 
   useEffect(() => {
     mountedRef.current = true
@@ -91,16 +93,19 @@ export function MessageBubble({
     }
   }, [])
 
-  // Sync draft snapshot when entering edit mode and focus textarea cleanly.
+  // Sync draft snapshot and focus textarea only when transitioning false -> true into edit mode.
   useEffect(() => {
-    const wasEditing = prevEditingRef.current
-    prevEditingRef.current = isEditing
-    if (isEditing && !wasEditing) {
-      setDraftText(content ?? '')
-      setDraftAttachments(attachments)
-      setDraftQuote(quote ?? null)
-    }
-    if (!isEditing) return
+    const enteringEdit = isEditing && !wasEditingRef.current
+    wasEditingRef.current = isEditing
+    if (!enteringEdit) return
+    const {
+      content: nextContent,
+      attachments: nextAttachments,
+      quote: nextQuote
+    } = latestEditSourceRef.current
+    setDraftText(nextContent ?? '')
+    setDraftAttachments(nextAttachments)
+    setDraftQuote(nextQuote ?? null)
     const frame = window.requestAnimationFrame(() => {
       const el = editTextareaRef.current
       if (el) {
@@ -109,8 +114,11 @@ export function MessageBubble({
         el.setSelectionRange(len, len)
       }
     })
-    return () => window.cancelAnimationFrame(frame)
-  }, [isEditing, content, attachments, quote])
+    return () => {
+      window.cancelAnimationFrame(frame)
+      wasEditingRef.current = false
+    }
+  }, [isEditing])
 
   const setEditingState = useCallback(
     (next: boolean, restoreFocus = false) => {
@@ -156,7 +164,13 @@ export function MessageBubble({
   const handleAttachEditFiles = useCallback(
     (files: readonly File[]) => {
       if (!onAttachEditFiles) return
-      const result = onAttachEditFiles(files)
+      let result: ReturnType<typeof onAttachEditFiles>
+      try {
+        result = onAttachEditFiles(files)
+      } catch {
+        // Why: Host file handlers that throw synchronously must not crash the inline edit composer.
+        return
+      }
       if (!result) return
       if (Array.isArray(result)) {
         if (result.length > 0) {
@@ -164,11 +178,15 @@ export function MessageBubble({
         }
         return
       }
-      void Promise.resolve(result).then((resolved) => {
-        if (mountedRef.current && Array.isArray(resolved) && resolved.length > 0) {
-          setDraftAttachments((prev) => mergeUniqueAttachments(prev, resolved))
-        }
-      })
+      void Promise.resolve(result)
+        .then((resolved) => {
+          if (mountedRef.current && Array.isArray(resolved) && resolved.length > 0) {
+            setDraftAttachments((prev) => mergeUniqueAttachments(prev, resolved))
+          }
+        })
+        .catch(() => {
+          // Why: Rejected host file upload promises are caught here so they never leak unhandledrejection.
+        })
     },
     [onAttachEditFiles]
   )

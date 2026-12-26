@@ -259,9 +259,7 @@ export function PropertyInspector({
     if (controlledValues === undefined) {
       setInternalValues(nextRecord)
     }
-    if (onResetAll) {
-      onResetAll(nextRecord)
-    } else if (onValuesChangeRef.current && changedKeys.length > 0) {
+    if (onValuesChangeRef.current && changedKeys.length > 0) {
       onValuesChangeRef.current(nextRecord, {
         key: '*',
         keys: changedKeys,
@@ -270,6 +268,7 @@ export function PropertyInspector({
         source: 'reset-all'
       })
     }
+    onResetAll?.(nextRecord)
     if (searchInputRef.current) {
       searchInputRef.current.focus()
     } else {

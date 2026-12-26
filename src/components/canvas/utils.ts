@@ -81,42 +81,53 @@ function hasControlChar(value: string): boolean {
 }
 
 /**
+ * Validates and normalizes URLs for Canvas images and links.
+ * Allows https:, http:, safe relative paths (/, ./, ../), and safe raster data:image/(png|jpeg|webp|gif);base64,.
+ * Strictly rejects javascript:, vbscript:, protocol-relative //, backslashes \, and data:image/svg+xml.
+ */
+export function sanitizeCanvasUrl(
+  url: string | undefined,
+  options?: { readonly allowDataImage?: boolean }
+): string | undefined {
+  if (typeof url !== 'string') return undefined
+  const trimmed = url.trim()
+  if (trimmed.length === 0 || hasControlChar(trimmed) || trimmed.includes('\\')) return undefined
+
+  if (RELATIVE_PATH_RE.test(trimmed)) {
+    return trimmed
+  }
+
+  const allowDataImage = options?.allowDataImage ?? true
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    return allowDataImage && SAFE_RASTER_DATA_IMAGE_RE.test(trimmed) ? trimmed : undefined
+  }
+
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : undefined
+  } catch {
+    // Why: malformed or scheme-less arbitrary strings should fail safely instead of throwing during render.
+    return undefined
+  }
+}
+
+/**
  * Validates URLs for Canvas images and links.
  * Allows https:, http:, safe relative paths (/, ./, ../), and safe raster data:image/(png|jpeg|webp|gif);base64,.
- * Strictly rejects javascript:, vbscript:, protocol-relative //, and data:image/svg+xml.
+ * Strictly rejects javascript:, vbscript:, protocol-relative //, backslashes \, and data:image/svg+xml.
  */
 export function isSafeCanvasUrl(
   url: string | undefined,
   options?: { readonly allowDataImage?: boolean }
 ): boolean {
-  if (typeof url !== 'string') return false
-  const trimmed = url.trim()
-  if (trimmed.length === 0 || hasControlChar(trimmed)) return false
-
-  if (RELATIVE_PATH_RE.test(trimmed)) {
-    return true
-  }
-
-  const allowDataImage = options?.allowDataImage ?? true
-  if (trimmed.toLowerCase().startsWith('data:')) {
-    return allowDataImage && SAFE_RASTER_DATA_IMAGE_RE.test(trimmed)
-  }
-
-  try {
-    const parsed = new URL(trimmed)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
-  } catch {
-    // Why: malformed or scheme-less arbitrary strings should fail safely instead of throwing during render.
-    return false
-  }
+  return sanitizeCanvasUrl(url, options) !== undefined
 }
 
 export function extractSafeDomain(href: string | undefined): string | undefined {
-  if (!isSafeCanvasUrl(href, { allowDataImage: false }) || !href) return undefined
-  const trimmed = href.trim()
-  if (RELATIVE_PATH_RE.test(trimmed)) return undefined
+  const safeHref = sanitizeCanvasUrl(href, { allowDataImage: false })
+  if (!safeHref || RELATIVE_PATH_RE.test(safeHref)) return undefined
   try {
-    return new URL(trimmed).hostname.replace(/^www\./, '')
+    return new URL(safeHref).hostname.replace(/^www\./, '')
   } catch {
     // Why: fallback gracefully when a safe relative path cannot be parsed as an absolute URL.
     return undefined
@@ -628,9 +639,10 @@ function appendMarkdownCard(lines: string[], item: CanvasItem): void {
   }
 
   if (item.kind === 'link') {
-    if (isSafeCanvasUrl(item.href, { allowDataImage: false }) && item.href) {
-      const domain = item.domain ?? extractSafeDomain(item.href)
-      lines.push(domain ? `URL: ${item.href} (${domain})` : `URL: ${item.href}`)
+    const safeHref = sanitizeCanvasUrl(item.href, { allowDataImage: false })
+    if (safeHref) {
+      const domain = item.domain ?? extractSafeDomain(safeHref)
+      lines.push(domain ? `URL: ${safeHref} (${domain})` : `URL: ${safeHref}`)
     }
   }
 
@@ -638,8 +650,11 @@ function appendMarkdownCard(lines: string[], item: CanvasItem): void {
     if (item.imageAlt?.trim()) {
       lines.push(`Alt: ${item.imageAlt.trim()}`)
     }
-    if (isSafeCanvasUrl(item.imageUrl) && item.imageUrl) {
-      const previewUrl = item.imageUrl.startsWith('data:') ? '[inline raster image]' : item.imageUrl
+    const safeImage = sanitizeCanvasUrl(item.imageUrl)
+    if (safeImage) {
+      const previewUrl = safeImage.toLowerCase().startsWith('data:')
+        ? '[inline raster image]'
+        : safeImage
       lines.push(`Image: ${previewUrl}`)
     }
   }

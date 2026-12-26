@@ -1111,4 +1111,70 @@ describe('NotebookViewer', () => {
     expect(screen.getByText('FRESH URL NOTEBOOK')).toBeTruthy()
     expect(screen.queryByText('STALE URL NOTEBOOK')).toBeNull()
   })
+
+  it('sanitizes image/svg+xml outputs before creating Blob URLs and skips invalid SVG payloads (P0-1)', async () => {
+    const createdBlobs: Blob[] = []
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      if (obj instanceof Blob) {
+        createdBlobs.push(obj)
+      }
+      return `blob:kumi-nb-sanitized-${createdBlobs.length}`
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const maliciousSvg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)">',
+      '<script>alert(2)</script>',
+      '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(3)"/></div></foreignObject>',
+      '<image href="https://evil.example/track.png" xlink:href="https://evil.example/track2.png" width="10" height="10"/>',
+      '<use href="https://evil.example/sprite.svg#a" xlink:href="https://evil.example/sprite.svg#b"/>',
+      '<a href="javascript:alert(4)"><circle cx="10" cy="10" r="8" onclick="alert(5)"/></a>',
+      '</svg>'
+    ].join('')
+
+    const ipynb = makeNotebookJson([
+      {
+        id: 'svg-xss',
+        cell_type: 'code',
+        execution_count: 1,
+        source: 'render_svg()',
+        outputs: [
+          {
+            output_type: 'display_data',
+            data: { 'image/svg+xml': [maliciousSvg] }
+          },
+          {
+            output_type: 'display_data',
+            data: {
+              'image/svg+xml': [
+                '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
+              ]
+            }
+          }
+        ]
+      }
+    ])
+
+    const { container } = render(
+      <NotebookViewer name="svg-security.ipynb" source={{ kind: 'text', text: ipynb }} />
+    )
+
+    // Only the valid (sanitized) SVG creates a Blob URL; the DOCTYPE XXE payload is skipped safely.
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    const imgs = container.querySelectorAll('img[data-output-mime="image/svg+xml"]')
+    expect(imgs).toHaveLength(1)
+
+    const sanitizedBlob = createdBlobs[0]
+    expect(sanitizedBlob?.type).toBe('image/svg+xml')
+    const sanitizedText = sanitizedBlob
+      ? new TextDecoder().decode(await sanitizedBlob.arrayBuffer())
+      : ''
+    expect(sanitizedText.toLowerCase()).not.toContain('<script')
+    expect(sanitizedText.toLowerCase()).not.toContain('onload')
+    expect(sanitizedText.toLowerCase()).not.toContain('onclick')
+    expect(sanitizedText.toLowerCase()).not.toContain('<foreignobject')
+    expect(sanitizedText.toLowerCase()).not.toContain('evil.example')
+    expect(sanitizedText.toLowerCase()).not.toContain('javascript:')
+    expect(sanitizedText).toContain('<circle')
+  })
 })

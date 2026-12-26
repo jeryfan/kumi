@@ -1,4 +1,4 @@
-// Interactive component showcase pages for all 8 L2 shell components (playground-only).
+// Interactive component showcase pages for all 7 L2 shell components (playground-only).
 import {
   ChatComposer,
   ChatThread,
@@ -24,12 +24,6 @@ import {
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar } from '@jeryfan/kumi/tab-group/dnd'
 import {
-  TreePathBar,
-  TreeView,
-  type TreeDropPosition,
-  type TreeNodeData
-} from '@jeryfan/kumi/tree-view'
-import {
   SidebarWorkbench,
   TabbedWorkbench,
   WorkbenchCanvas,
@@ -46,6 +40,7 @@ import {
   AlertTriangle,
   Bell,
   CheckCircle2,
+  ChevronRight,
   Code2,
   Columns2,
   FileCode2,
@@ -63,7 +58,6 @@ import {
   PanelLeft,
   PanelRight,
   Paperclip,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -71,7 +65,6 @@ import {
   Settings,
   Sparkles,
   Terminal,
-  Trash2,
   Undo2,
   X
 } from 'lucide-react'
@@ -854,39 +847,13 @@ export function WorkbenchDemo(): ReactNode {
     return hits
   }, [fileContents, searchQuery])
 
-  const fileTree = useMemo<readonly TreeNodeData[]>(
+  const [srcFolderOpen, setSrcFolderOpen] = useState(true)
+
+  const srcFiles = useMemo(
     () => [
-      {
-        id: 'folder-src',
-        label: 'src',
-        icon: <Folder size={13.5} />,
-        expandedIcon: <FolderOpen size={13.5} />,
-        children: [
-          {
-            id: 'workbench-tsx',
-            label: 'StudioShell.tsx',
-            icon: <FileCode2 size={13.5} />,
-            badge: 'TSX'
-          },
-          {
-            id: 'tokens-css',
-            label: 'tokens.css',
-            icon: <FileCode2 size={13.5} />,
-            badge: 'CSS'
-          },
-          {
-            id: 'pipeline-ts',
-            label: 'pipeline.ts',
-            icon: <FileCode2 size={13.5} />,
-            badge: 'TS'
-          }
-        ]
-      },
-      {
-        id: 'readme-md',
-        label: 'README.md',
-        icon: <FileText size={13.5} />
-      }
+      { id: 'workbench-tsx', label: 'StudioShell.tsx', badge: 'TSX' },
+      { id: 'tokens-css', label: 'tokens.css', badge: 'CSS' },
+      { id: 'pipeline-ts', label: 'pipeline.ts', badge: 'TS' }
     ],
     []
   )
@@ -942,18 +909,73 @@ export function WorkbenchDemo(): ReactNode {
       }
     >
       {railValue === 'files' ? (
-        <TreeView
-          nodes={fileTree}
-          defaultExpandedIds={['folder-src']}
-          selectedIds={[activeFileId]}
-          onSelectedIdsChange={(ids) => {
-            const first = ids[0]
-            if (first && WORKBENCH_FILES.some((f) => f.id === first)) {
-              openFile(first)
-            }
-          }}
-          className="h-full border-0 bg-transparent"
-        />
+        <nav aria-label="Workspace explorer" className="flex flex-col gap-0.5 p-1.5 text-xs">
+          <div>
+            <button
+              type="button"
+              aria-expanded={srcFolderOpen}
+              aria-controls="kumi-wb-src-files"
+              onClick={() => setSrcFolderOpen((open) => !open)}
+              className={`flex h-7 w-full items-center gap-1.5 rounded-kumi-sm px-1.5 text-start text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${SOFT_FOCUS}`}
+            >
+              <ChevronRight
+                size={12}
+                aria-hidden="true"
+                className={`shrink-0 opacity-70 transition-transform duration-150 ${
+                  srcFolderOpen ? 'rotate-90' : ''
+                }`}
+              />
+              {srcFolderOpen ? (
+                <FolderOpen size={13.5} className="shrink-0 opacity-80" aria-hidden="true" />
+              ) : (
+                <Folder size={13.5} className="shrink-0 opacity-80" aria-hidden="true" />
+              )}
+              <span className="truncate font-medium text-kumi-fg">src</span>
+            </button>
+
+            {srcFolderOpen ? (
+              <ul id="kumi-wb-src-files" className="mt-0.5 flex flex-col gap-0.5 ps-4">
+                {srcFiles.map((file) => {
+                  const isActive = activeFileId === file.id
+                  return (
+                    <li key={file.id}>
+                      <button
+                        type="button"
+                        onClick={() => openFile(file.id)}
+                        aria-current={isActive ? 'true' : undefined}
+                        className={`flex h-7 w-full items-center gap-1.5 rounded-kumi-sm px-2 text-start transition-colors ${SOFT_FOCUS} ${
+                          isActive
+                            ? 'bg-kumi-surface-subtle font-medium text-kumi-fg'
+                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                        }`}
+                      >
+                        <FileCode2 size={13.5} className="shrink-0 opacity-80" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{file.label}</span>
+                        <span className="shrink-0 font-mono text-[9.5px] text-kumi-fg-muted/75">
+                          {file.badge}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => openFile('readme-md')}
+            aria-current={activeFileId === 'readme-md' ? 'true' : undefined}
+            className={`flex h-7 w-full items-center gap-1.5 rounded-kumi-sm px-2 text-start transition-colors ${SOFT_FOCUS} ${
+              activeFileId === 'readme-md'
+                ? 'bg-kumi-surface-subtle font-medium text-kumi-fg'
+                : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+            }`}
+          >
+            <FileText size={13.5} className="shrink-0 opacity-80" aria-hidden="true" />
+            <span className="truncate">README.md</span>
+          </button>
+        </nav>
       ) : railValue === 'search' ? (
         <div className="flex flex-col gap-2 p-2.5 text-xs">
           <input
@@ -1559,301 +1581,7 @@ export function ContentDemo(): ReactNode {
 }
 
 /* ============================================================================
- * 5. TreeView
- * ========================================================================== */
-
-const INITIAL_TREE: readonly TreeNodeData[] = [
-  {
-    id: 'src',
-    label: 'src',
-    icon: <Folder size={14} />,
-    expandedIcon: <FolderOpen size={14} />,
-    children: [
-      {
-        id: 'src/adapters',
-        label: 'adapters',
-        icon: <Folder size={14} />,
-        expandedIcon: <FolderOpen size={14} />,
-        children: [
-          { id: 'src/adapters/Portal.tsx', label: 'Portal.tsx', icon: <FileCode2 size={14} /> },
-          { id: 'src/adapters/Select.tsx', label: 'Select.tsx', icon: <FileCode2 size={14} /> }
-        ]
-      },
-      {
-        id: 'src/components',
-        label: 'components',
-        icon: <Folder size={14} />,
-        expandedIcon: <FolderOpen size={14} />,
-        children: [
-          {
-            id: 'src/components/canvas',
-            label: 'canvas',
-            icon: <Folder size={14} />,
-            expandedIcon: <FolderOpen size={14} />,
-            badge: 'studio',
-            children: [
-              {
-                id: 'src/components/canvas/Canvas.tsx',
-                label: 'Canvas.tsx',
-                icon: <FileCode2 size={14} />
-              },
-              {
-                id: 'src/components/canvas/WorkflowToolbar.tsx',
-                label: 'WorkflowToolbar.tsx',
-                icon: <FileCode2 size={14} />
-              }
-            ]
-          },
-          { id: 'src/components/tab-group', label: 'tab-group', icon: <Folder size={14} /> },
-          { id: 'src/components/panel-group', label: 'panel-group', icon: <Folder size={14} /> },
-          { id: 'src/components/viewer', label: 'viewer', icon: <Folder size={14} /> }
-        ]
-      },
-      { id: 'src/tokens.css', label: 'tokens.css', icon: <FileText size={14} />, badge: '26' }
-    ]
-  },
-  {
-    id: 'docs',
-    label: 'docs',
-    icon: <Folder size={14} />,
-    expandedIcon: <FolderOpen size={14} />,
-    children: [
-      { id: 'docs/architecture.md', label: 'architecture.md', icon: <FileText size={14} /> },
-      { id: 'docs/styling.md', label: 'styling.md', icon: <FileText size={14} /> }
-    ]
-  },
-  {
-    id: 'dist',
-    label: 'dist (lazy)',
-    icon: <Folder size={14} />,
-    expandedIcon: <FolderOpen size={14} />,
-    hasChildren: true,
-    badge: 'async'
-  }
-]
-
-function renameTreeNode(
-  list: readonly TreeNodeData[],
-  targetId: string,
-  nextLabel: string
-): readonly TreeNodeData[] {
-  return list.map((node) => ({
-    ...node,
-    label: node.id === targetId ? nextLabel : node.label,
-    children: node.children ? renameTreeNode(node.children, targetId, nextLabel) : undefined
-  }))
-}
-
-function deleteTreeNode(list: readonly TreeNodeData[], targetId: string): readonly TreeNodeData[] {
-  return list
-    .filter((node) => node.id !== targetId)
-    .map((node) =>
-      node.children ? { ...node, children: deleteTreeNode(node.children, targetId) } : node
-    )
-}
-
-function insertTreeChild(
-  list: readonly TreeNodeData[],
-  parentId: string | null,
-  newNode: TreeNodeData
-): readonly TreeNodeData[] {
-  if (parentId === null) return [...list, newNode]
-  return list.map((node) => {
-    if (node.id === parentId) {
-      return { ...node, children: [...(node.children ?? []), newNode] }
-    }
-    return node.children
-      ? { ...node, children: insertTreeChild(node.children, parentId, newNode) }
-      : node
-  })
-}
-
-function treeContainsId(node: TreeNodeData, targetId: string): boolean {
-  if (node.id === targetId) return true
-  return (node.children ?? []).some((child) => treeContainsId(child, targetId))
-}
-
-function extractTreeNode(
-  list: readonly TreeNodeData[],
-  sourceId: string
-): { readonly found: TreeNodeData | null; readonly rest: readonly TreeNodeData[] } {
-  let found: TreeNodeData | null = null
-  const rest: TreeNodeData[] = []
-  for (const node of list) {
-    if (node.id === sourceId) {
-      found = node
-      continue
-    }
-    if (node.children) {
-      const sub = extractTreeNode(node.children, sourceId)
-      if (sub.found) {
-        found = sub.found
-        rest.push({ ...node, children: sub.rest })
-        continue
-      }
-    }
-    rest.push(node)
-  }
-  return { found, rest }
-}
-
-function insertTreeRelative(
-  list: readonly TreeNodeData[],
-  targetId: string,
-  position: TreeDropPosition,
-  moving: TreeNodeData
-): readonly TreeNodeData[] {
-  const next: TreeNodeData[] = []
-  for (const node of list) {
-    if (node.id === targetId) {
-      if (position === 'before') {
-        next.push(moving, node)
-      } else if (position === 'after') {
-        next.push(node, moving)
-      } else {
-        next.push({ ...node, children: [...(node.children ?? []), moving] })
-      }
-      continue
-    }
-    if (node.children) {
-      next.push({
-        ...node,
-        children: insertTreeRelative(node.children, targetId, position, moving)
-      })
-    } else {
-      next.push(node)
-    }
-  }
-  return next
-}
-
-function moveTreeNode(
-  list: readonly TreeNodeData[],
-  sourceId: string,
-  targetId: string,
-  position: TreeDropPosition
-): readonly TreeNodeData[] {
-  if (sourceId === targetId) return list
-  const { found, rest } = extractTreeNode(list, sourceId)
-  if (!found || treeContainsId(found, targetId)) return list
-  return insertTreeRelative(rest, targetId, position, found)
-}
-
-export function TreeViewDemo(): ReactNode {
-  const [nodes, setNodes] = useState<readonly TreeNodeData[]>(INITIAL_TREE)
-  const [selectedIds, setSelectedIds] = useState<readonly string[]>(['src/tokens.css'])
-
-  const handleLoadChildren = async (node: TreeNodeData): Promise<void> => {
-    if (node.id !== 'dist' || node.children) return
-    await new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 450)
-    })
-    const lazyChildren: readonly TreeNodeData[] = [
-      { id: 'dist/index.js', label: 'index.js', icon: <FileCode2 size={14} />, badge: '4.1 KB' },
-      {
-        id: 'dist/canvas.js',
-        label: 'canvas.js',
-        icon: <FileCode2 size={14} />,
-        badge: '32 KB'
-      },
-      { id: 'dist/styles.css', label: 'styles.css', icon: <FileText size={14} />, badge: '18 KB' }
-    ]
-    setNodes((prev) =>
-      prev.map((item) =>
-        item.id === 'dist'
-          ? { ...item, label: 'dist', badge: '3', hasChildren: false, children: lazyChildren }
-          : item
-      )
-    )
-  }
-
-  return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
-      <div className={DEMO_BAR}>
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <TreePathBar
-            nodes={nodes}
-            activeId={selectedIds[0] ?? null}
-            rootLabel="kumi"
-            onSelect={(node) => setSelectedIds([node.id])}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setNodes(INITIAL_TREE)
-            setSelectedIds(['src/tokens.css'])
-          }}
-          title="Reset tree"
-          aria-label="Reset tree"
-          className={GHOST_ICON}
-        >
-          <RotateCcw size={12.5} aria-hidden="true" />
-        </button>
-      </div>
-
-      <TreeView
-        nodes={nodes}
-        defaultExpandedIds={['src', 'src/adapters', 'src/components', 'src/components/canvas']}
-        selectionMode="multiple"
-        selectedIds={selectedIds}
-        onSelectedIdsChange={setSelectedIds}
-        searchable
-        allowDrag
-        onMoveNode={(sourceId, targetId, position) => {
-          setNodes((prev) => moveTreeNode(prev, sourceId, targetId, position))
-        }}
-        onRename={(node, nextName) => {
-          setNodes((prev) => renameTreeNode(prev, node.id, nextName))
-        }}
-        onCreate={(parentId, label) => {
-          const id = `${parentId ?? 'root'}/${label}-${Date.now().toString(36)}`
-          const isFile = label.includes('.')
-          setNodes((prev) =>
-            insertTreeChild(prev, parentId, {
-              id,
-              label,
-              icon: isFile ? <FileCode2 size={14} /> : <Folder size={14} />,
-              children: isFile ? undefined : []
-            })
-          )
-          setSelectedIds([id])
-        }}
-        onLoadChildren={handleLoadChildren}
-        getContextMenuItems={(node, helpers) => [
-          {
-            id: 'new-item',
-            label: 'New File Inside…',
-            icon: <Plus size={13} />,
-            onSelect: () => helpers.startCreate({ parentId: node.id, placeholder: 'helper.ts' })
-          },
-          {
-            id: 'rename',
-            label: 'Rename',
-            icon: <Pencil size={13} />,
-            shortcut: 'F2',
-            onSelect: () => helpers.startRename()
-          },
-          { type: 'separator', id: 'sep-del' },
-          {
-            id: 'delete',
-            label: 'Delete',
-            icon: <Trash2 size={13} />,
-            danger: true,
-            onSelect: () => {
-              setNodes((prev) => deleteTreeNode(prev, node.id))
-              setSelectedIds((prev) => prev.filter((id) => id !== node.id))
-            }
-          }
-        ]}
-        className="min-h-0 flex-1 border-0 rounded-none"
-      />
-    </div>
-  )
-}
-
-/* ============================================================================
- * 6. CommandPalette
+ * 5. CommandPalette
  * ========================================================================== */
 
 export function CommandPaletteDemo(): ReactNode {
@@ -2055,7 +1783,7 @@ export function CommandPaletteDemo(): ReactNode {
 }
 
 /* ============================================================================
- * 7. ChatThread
+ * 6. ChatThread
  * ========================================================================== */
 
 const INITIAL_CHAT: readonly ChatMessageItem[] = [
@@ -2081,7 +1809,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm3',
     author: { id: 'u3', name: 'Maya', initials: 'MY', badge: 'Design', avatarColor: '#0f766e' },
-    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 26 modules.',
+    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 25 modules.',
     createdAt: '2026-12-24T09:13:00Z',
     timestampLabel: '09:13',
     replyCount: 3,
@@ -2094,7 +1822,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
         id: 'att-1',
         name: 'dark-elevation-audit.json',
         kind: 'json',
-        meta: '14.2 KB · 26 surfaces',
+        meta: '14.2 KB · 25 surfaces',
         icon: <Paperclip size={13} />
       },
       {

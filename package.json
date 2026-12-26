@@ -82,11 +82,6 @@
       "import": "./dist/components/content/index.js"
     },
     "./content.css": "./src/components/content/content.css",
-    "./tree-view": {
-      "types": "./dist/components/tree-view/index.d.ts",
-      "import": "./dist/components/tree-view/index.js"
-    },
-    "./tree-view.css": "./src/components/tree-view/tree-view.css",
     "./command-palette": {
       "types": "./dist/components/command-palette/index.d.ts",
       "import": "./dist/components/command-palette/index.js"

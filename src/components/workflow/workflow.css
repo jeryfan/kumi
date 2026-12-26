@@ -2799,6 +2799,10 @@
     background-color: color-mix(in srgb, var(--kumi-danger) 15%, transparent);
     color: var(--kumi-danger);
   }
+  .kumi-wf-run-status-pill[data-status='exception'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 16%, transparent);
+    color: var(--kumi-warning);
+  }
   .kumi-wf-run-status-pill[data-status='aborted'] {
     background-color: color-mix(in srgb, var(--kumi-warning) 16%, transparent);
     color: var(--kumi-warning);
@@ -3198,6 +3202,9 @@
   }
   .kumi-wf-run-step-status[data-status='error'] {
     color: var(--kumi-danger);
+  }
+  .kumi-wf-run-step-status[data-status='exception'] {
+    color: var(--kumi-warning);
   }
 
   .kumi-wf-run-step-title {
@@ -3782,6 +3789,10 @@
 
   .kumi-wf-run-history-pill[data-status='error'] .kumi-wf-run-history-dot {
     background-color: var(--kumi-danger);
+  }
+
+  .kumi-wf-run-history-pill[data-status='exception'] .kumi-wf-run-history-dot {
+    background-color: var(--kumi-warning);
   }
 
   .kumi-wf-run-history-pill[data-status='running'] .kumi-wf-run-history-dot {
@@ -6628,6 +6639,11 @@
     color: var(--kumi-danger);
   }
 
+  .kumi-wf-run-count-chip[data-status='exception'] {
+    background-color: color-mix(in srgb, var(--kumi-warning) 16%, transparent);
+    color: var(--kumi-warning);
+  }
+
   .kumi-wf-run-count-chip[data-status='running'] {
     background-color: color-mix(in srgb, var(--kumi-info) 14%, transparent);
     color: var(--kumi-info);
@@ -6726,6 +6742,10 @@
 
   .kumi-wf-run-waterfall-bar[data-status='error'] {
     background-color: var(--kumi-danger);
+  }
+
+  .kumi-wf-run-waterfall-bar[data-status='exception'] {
+    background-color: var(--kumi-warning);
   }
 
   .kumi-wf-run-waterfall-bar[data-status='running'] {
@@ -8317,6 +8337,10 @@
   .kumi-wf-code-gutter {
     display: flex;
     flex-direction: column;
+    height: 0;
+    min-height: 100%;
+    overflow: hidden;
+    box-sizing: border-box;
     padding: 8px 8px 8px 10px;
     border-inline-end: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
     background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, var(--kumi-bg));

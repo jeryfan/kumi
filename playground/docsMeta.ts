@@ -289,67 +289,6 @@ export function ElevatedCard() {
       }
     ]
   },
-  'tree-view': {
-    id: 'tree-view',
-    peerBadgeZh: '零必选依赖',
-    peerBadgeEn: 'Zero required peers',
-    importStatement:
-      "import { TreeView, TreePathBar, type TreeNodeData } from '@jeryfan/kumi/tree-view'",
-    slots: ['root', 'list', 'row', 'chevron', 'icon', 'label', 'badge', 'empty'],
-    usageCode: `import { TreeView, TreePathBar, type TreeNodeData } from '@jeryfan/kumi/tree-view'
-
-const nodes: readonly TreeNodeData[] = [
-  { id: 'src', label: 'src', children: [{ id: 'index', label: 'index.ts' }] }
-]
-
-export function FileTree() {
-  return (
-    <div className="flex flex-col">
-      <TreePathBar nodes={nodes} activeId="index" rootLabel="repo" onSelect={console.log} />
-      <TreeView
-        nodes={nodes}
-        defaultExpandedIds={['src']}
-        selectionMode="multiple"
-        onRename={(node, nextName) => console.log(node.id, nextName)}
-      />
-    </div>
-  )
-}`,
-    props: [
-      {
-        id: 'nodes',
-        prop: 'nodes',
-        type: 'readonly TreeNodeData[]',
-        defaultValue: '—',
-        descriptionZh: '层级树节点数据源（支持懒加载、徽标、禁用与自定义图标）',
-        descriptionEn: 'Hierarchical tree data supporting lazy loading, badges, and icons'
-      },
-      {
-        id: 'selectionMode',
-        prop: 'selectionMode',
-        type: "'none' | 'single' | 'multiple'",
-        defaultValue: "'single'",
-        descriptionZh: '节点选择模式（支持 Shift/Cmd 范围多选与方向键巡航）',
-        descriptionEn: 'Node selection mode with keyboard and modifier range support'
-      },
-      {
-        id: 'searchQuery',
-        prop: 'searchQuery',
-        type: 'string',
-        defaultValue: "''",
-        descriptionZh: '关键字过滤并高亮命中字符，自动展开匹配路径',
-        descriptionEn: 'Filters visible rows, highlights matches, and expands matching paths'
-      },
-      {
-        id: 'onRename',
-        prop: 'onRename',
-        type: '(node: TreeNodeData, nextLabel: string) => void',
-        defaultValue: 'undefined',
-        descriptionZh: 'F2 / 右键触发内联重命名回调',
-        descriptionEn: 'Callback invoked after F2 or context-menu inline rename'
-      }
-    ]
-  },
   'command-palette': {
     id: 'command-palette',
     peerBadgeZh: '零必选依赖',

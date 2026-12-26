@@ -166,7 +166,7 @@ class MockSlidesWorker {
   terminated = false
   postedRequests: SlidesWorkerRequest[] = []
   transferredBuffers: ArrayBuffer[] = []
-  private readonly listeners = new Map<string, Set<(event: unknown) => void>>()
+  protected readonly listeners = new Map<string, Set<(event: unknown) => void>>()
   private readonly autoRespond: boolean
 
   constructor(options: { readonly autoRespond?: boolean } = {}) {
@@ -1692,5 +1692,180 @@ describe('SlidesViewer and slidesViewerPlugin', () => {
     expect(dialog.querySelector('button[aria-label="Nächste Folie"]')).not.toBeNull()
     expect(dialog.querySelector('button[aria-label="Präsentation beenden"]')).not.toBeNull()
     fireEvent.keyDown(window, { key: 'Escape' })
+  })
+
+  it('sanitizes embedded SVG images (by MIME and sniffed bytes) before creating Blob URLs and skips malformed SVGs (P0-1)', async () => {
+    const createdBlobs: Blob[] = []
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+      if (obj instanceof Blob) {
+        createdBlobs.push(obj)
+      }
+      return `blob:kumi-slide-svg-${createdBlobs.length}`
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const maliciousSvg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)">',
+      '<script>alert(2)</script>',
+      '<foreignObject width="80" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(3)"/></div></foreignObject>',
+      '<image href="https://evil.example/track.png" xlink:href="https://evil.example/track2.png"/>',
+      '<use href="https://evil.example/sprite.svg#x"/>',
+      '<rect width="20" height="20" fill="#0066cc"/>',
+      '</svg>'
+    ].join('')
+    const rejectedSvg = '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
+
+    const presentationXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+        <p:sldSz cx="9144000" cy="5143500"/>
+      </p:presentation>`
+    const presentationRels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+      </Relationships>`
+    const slide1Xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:cSld><p:spTree>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>SVG Slide</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+          <p:pic>
+            <p:nvPicPr><p:cNvPr id="3" name="Vector" descr="Vector graphic"/></p:nvPicPr>
+            <p:blipFill><a:blip r:embed="rIdSvg1"/></p:blipFill>
+          </p:pic>
+          <p:pic>
+            <p:nvPicPr><p:cNvPr id="4" name="Sniffed" descr="Sniffed vector"/></p:nvPicPr>
+            <p:blipFill><a:blip r:embed="rIdSvg2"/></p:blipFill>
+          </p:pic>
+          <p:pic>
+            <p:nvPicPr><p:cNvPr id="5" name="Blocked" descr="Blocked vector"/></p:nvPicPr>
+            <p:blipFill><a:blip r:embed="rIdBad"/></p:blipFill>
+          </p:pic>
+        </p:spTree></p:cSld>
+      </p:sld>`
+    const slide1Rels = `<?xml version="1.0" encoding="UTF-8"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdSvg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/chart.svg"/>
+        <Relationship Id="rIdSvg2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/disguised.bin"/>
+        <Relationship Id="rIdBad" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/xxe.svg"/>
+      </Relationships>`
+
+    const pptx = await buildZipArchive([
+      ['ppt/presentation.xml', presentationXml],
+      ['ppt/_rels/presentation.xml.rels', presentationRels],
+      ['ppt/slides/slide1.xml', slide1Xml],
+      ['ppt/slides/_rels/slide1.xml.rels', slide1Rels],
+      ['ppt/media/chart.svg', maliciousSvg],
+      ['ppt/media/disguised.bin', maliciousSvg],
+      ['ppt/media/xxe.svg', rejectedSvg]
+    ])
+
+    render(<SlidesViewer source={{ kind: 'bytes', bytes: pptx }} name="svg-deck.pptx" />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'SVG Slide' })).toBeTruthy()
+    })
+
+    // Both valid SVGs (explicit .svg + sniffed .bin) are sanitized; the DOCTYPE XXE SVG is skipped entirely.
+    expect(createSpy).toHaveBeenCalledTimes(2)
+    for (const blob of createdBlobs) {
+      expect(blob.type).toBe('image/svg+xml')
+      const text = new TextDecoder().decode(await blob.arrayBuffer())
+      expect(text.toLowerCase()).not.toContain('<script')
+      expect(text.toLowerCase()).not.toContain('onload')
+      expect(text.toLowerCase()).not.toContain('<foreignobject')
+      expect(text.toLowerCase()).not.toContain('evil.example')
+      expect(text).toContain('<rect')
+    }
+  })
+
+  it('keeps active deck ObjectURLs alive across non-source option changes until replacement deck commits (P1-5)', async () => {
+    let urlCounter = 0
+    const createdUrls: string[] = []
+    const revokedUrls: string[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      urlCounter += 1
+      const url = `blob:kumi-slide-lifecycle-${urlCounter}`
+      createdUrls.push(url)
+      return url
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revokedUrls.push(url)
+    })
+
+    const pptx = await createSamplePptx()
+    const source = { kind: 'bytes' as const, bytes: pptx }
+
+    let pendingHandler: (() => Promise<void>) | null = null
+    class DeferredSlidesWorker extends MockSlidesWorker {
+      override postMessage(message: SlidesWorkerRequest, transfer?: Transferable[]): void {
+        this.postedRequests.push(message)
+        if (transfer) {
+          for (const item of transfer) {
+            if (item instanceof ArrayBuffer) {
+              this.transferredBuffers.push(item)
+            }
+          }
+        }
+        pendingHandler = async () => {
+          const handler = createSlidesWorkerHandler((response: SlidesWorkerResponse) => {
+            if (this.terminated) return
+            for (const fn of this.listeners.get('message') ?? []) {
+              fn({ data: response })
+            }
+          })
+          await handler(message)
+        }
+      }
+    }
+
+    const { rerender, unmount } = render(
+      <SlidesViewer source={source} name="lifecycle.pptx" maxEntryCount={1000} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Quarterly Review' })).toBeTruthy()
+    })
+    expect(createdUrls).toEqual(['blob:kumi-slide-lifecycle-1'])
+    expect(revokedUrls).toEqual([])
+
+    // Change a non-source option (workerSrc + maxEntryCount) with a deferred worker:
+    // the currently rendered deck's ObjectURL MUST stay alive while the replacement deck is parsing!
+    rerender(
+      <SlidesViewer
+        source={source}
+        name="lifecycle.pptx"
+        maxEntryCount={2000}
+        // Why: Test double worker matching the minimal Worker surface required by SlidesViewer.
+        workerSrc={() => new DeferredSlidesWorker() as unknown as Worker}
+      />
+    )
+    await waitFor(() => {
+      expect(pendingHandler).not.toBeNull()
+    })
+    expect(revokedUrls).toEqual([])
+    expect(screen.getByRole('img', { name: 'Revenue snapshot' }).getAttribute('src')).toBe(
+      'blob:kumi-slide-lifecycle-1'
+    )
+
+    // Complete replacement parse -> new ObjectURL commits and old ObjectURL is now revoked.
+    if (pendingHandler) {
+      await (pendingHandler as () => Promise<void>)()
+    }
+    await waitFor(() => {
+      expect(screen.getByRole('img', { name: 'Revenue snapshot' }).getAttribute('src')).toBe(
+        'blob:kumi-slide-lifecycle-2'
+      )
+      expect(revokedUrls).toContain('blob:kumi-slide-lifecycle-1')
+    })
+    expect(revokedUrls).not.toContain('blob:kumi-slide-lifecycle-2')
+
+    unmount()
+    expect(revokedUrls).toContain('blob:kumi-slide-lifecycle-2')
   })
 })

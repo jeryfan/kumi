@@ -81,12 +81,12 @@ import {
   CANVAS_STICKY_COLORS,
   getItemAnchorPoint,
   getItemsInsideFrame,
-  isSafeCanvasUrl,
   normalizeMarqueeRect,
   pushCanvasHistory,
   rectsIntersect,
   redoCanvasHistory,
   resizeRectByHandle,
+  sanitizeCanvasUrl,
   undoCanvasHistory
 } from './utils.js'
 
@@ -1565,13 +1565,13 @@ export function Canvas(props: CanvasProps): ReactNode {
 
     if (item.kind === 'image') {
       const hasUrl = Boolean(item.imageUrl?.trim())
-      const safeImage = isSafeCanvasUrl(item.imageUrl)
+      const safeImageUrl = sanitizeCanvasUrl(item.imageUrl)
       return (
         <div data-slot="image" className={slotClass('image', 'kumi-free-canvas-image-inner')}>
           <div className={cx(!unstyled && 'kumi-free-canvas-image-stage')}>
-            {safeImage && item.imageUrl ? (
+            {safeImageUrl ? (
               <img
-                src={item.imageUrl}
+                src={safeImageUrl}
                 alt={item.imageAlt ?? item.title ?? labels.untitledImage}
                 draggable={false}
                 className={cx(!unstyled && 'kumi-free-canvas-image-media')}
@@ -1626,8 +1626,8 @@ export function Canvas(props: CanvasProps): ReactNode {
 
     if (item.kind === 'link') {
       const hasHref = Boolean(item.href?.trim())
-      const safeHref = isSafeCanvasUrl(item.href, { allowDataImage: false })
-      const resolvedDomain = item.domain ?? extractSafeDomain(item.href)
+      const safeHrefUrl = sanitizeCanvasUrl(item.href, { allowDataImage: false })
+      const resolvedDomain = item.domain ?? extractSafeDomain(safeHrefUrl)
       return (
         <div data-slot="link" className={slotClass('link', 'kumi-free-canvas-link-inner')}>
           <div className={cx(!unstyled && 'kumi-free-canvas-link-top')}>
@@ -1636,11 +1636,11 @@ export function Canvas(props: CanvasProps): ReactNode {
             </span>
             <span className={cx(!unstyled && 'kumi-free-canvas-link-domain')}>
               {resolvedDomain ||
-                (hasHref && !safeHref ? labels.unsafeUrlBlocked : labels.untitledLink)}
+                (hasHref && !safeHrefUrl ? labels.unsafeUrlBlocked : labels.untitledLink)}
             </span>
-            {safeHref && item.href ? (
+            {safeHrefUrl ? (
               <a
-                href={item.href}
+                href={safeHrefUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={labels.openLink}

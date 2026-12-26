@@ -66,7 +66,6 @@ export const COMPONENT_DOMAINS = new Map([
   ['panel-group', 'shell'],
   ['workbench', 'shell'],
   ['content', 'shell'],
-  ['tree-view', 'shell'],
   ['command-palette', 'shell'],
   ['chat-thread', 'shell'],
   ['annotator', 'shell'],

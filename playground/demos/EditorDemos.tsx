@@ -185,7 +185,7 @@ Type \`/\` on a new line to open the built-in block command menu.
 
 ## Quality Gates
 - [x] Zero \`!important\` and zero global resets
-- [x] All 26 modules work without \`<KumiProvider>\`
+- [x] All 25 modules work without \`<KumiProvider>\`
 - [x] \`verify:pack\` passes across Node16 / NodeNext / Bundler
 
 ## Example

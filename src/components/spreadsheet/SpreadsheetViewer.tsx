@@ -150,6 +150,7 @@ const MAX_SPREADSHEET_ZOOM = 5
 const WHEEL_ZOOM_STEP = 0.1
 const MAX_COPY_CELLS = 10_000
 const MAX_SUM_CELLS = 50_000
+const MAX_VIRTUAL_CANVAS_HEIGHT = 15_000_000
 const COPIED_NOTICE_MS = 1800
 const UNSAFE_WORKER_SCHEME_RE = /^\s*(?:javascript|vbscript|data)\s*:/i
 const EMPTY_FIND_HITS: readonly SpreadsheetFindHit[] = []
@@ -637,24 +638,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     return map
   }, [activeSheet])
 
-  const mergeIndex = useMemo(() => {
-    const originMap = new Map<string, ParsedMergeRange>()
-    const cellToMergeMap = new Map<string, ParsedMergeRange>()
-    const coveredSet = new Set<string>()
-    const merges = activeSheet?.merges ?? []
-    for (const merge of merges) {
-      originMap.set(`${merge.startRow}:${merge.startCol}`, merge)
-      for (let r = merge.startRow; r <= merge.endRow; r += 1) {
-        for (let c = merge.startCol; c <= merge.endCol; c += 1) {
-          const key = `${r}:${c}`
-          cellToMergeMap.set(key, merge)
-          if (r === merge.startRow && c === merge.startCol) continue
-          coveredSet.add(key)
-        }
-      }
-    }
-    return { originMap, cellToMergeMap, coveredSet, merges }
-  }, [activeSheet])
+  const mergeIndex = useMemo<SpreadsheetMergeIndex>(
+    () => buildMergeIndex(activeSheet?.merges ?? []),
+    [activeSheet]
+  )
 
   const scaledColumnWidths = useMemo<readonly number[]>(() => {
     if (!activeSheet) return []
@@ -790,7 +777,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
   useEffect(() => {
     if (activeHit) {
-      const hitMerge = mergeIndex.cellToMergeMap.get(`${activeHit.rowIndex}:${activeHit.colIndex}`)
+      const hitMerge = mergeIndex.findMergeAt(activeHit.rowIndex, activeHit.colIndex)
       const targetRow = hitMerge ? hitMerge.startRow : activeHit.rowIndex
       const targetCol = hitMerge ? hitMerge.startCol : activeHit.colIndex
       scrollToCellRef.current(targetRow, targetCol)
@@ -799,7 +786,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
         focus: { row: targetRow, col: targetCol }
       })
     }
-  }, [activeHit, mergeIndex.cellToMergeMap])
+  }, [activeHit, mergeIndex])
 
   const handleNextMatch = useCallback(() => {
     if (findHits.length === 0) return
@@ -1120,9 +1107,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       const extend = event.shiftKey && event.key !== 'Tab' && event.key !== 'Enter'
       const originRow = extend ? normalizedSelection.focusRow : normalizedSelection.anchorRow
       const originCol = extend ? normalizedSelection.focusCol : normalizedSelection.anchorCol
-      const originMerge = !extend
-        ? mergeIndex.cellToMergeMap.get(`${originRow}:${originCol}`)
-        : undefined
+      const originMerge = !extend ? mergeIndex.findMergeAt(originRow, originCol) : undefined
       let nextRow = originRow
       let nextCol = originCol
       const effectiveDir = resolveEffectiveDirection(viewportRef.current, dir)
@@ -1190,7 +1175,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       }
 
       if (!extend) {
-        const landedMerge = mergeIndex.cellToMergeMap.get(`${nextRow}:${nextCol}`)
+        const landedMerge = mergeIndex.findMergeAt(nextRow, nextCol)
         if (landedMerge) {
           nextRow = landedMerge.startRow
           nextCol = landedMerge.startCol
@@ -1216,7 +1201,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
       copySelectionToClipboard,
       dir,
       ensureCellVisible,
-      mergeIndex.cellToMergeMap,
+      mergeIndex,
       normalizedSelection.anchorCol,
       normalizedSelection.anchorRow,
       normalizedSelection.focusCol,
@@ -1262,7 +1247,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const { anchorRow, anchorCol, minRow, maxRow, minCol, maxCol, isMultiCell, isFullSheet } =
       normalizedSelection
 
-    const anchorMerge = mergeIndex.cellToMergeMap.get(`${anchorRow}:${anchorCol}`)
+    const anchorMerge = mergeIndex.findMergeAt(anchorRow, anchorCol)
     const activeOriginRow = anchorMerge ? anchorMerge.startRow : anchorRow
     const activeOriginCol = anchorMerge ? anchorMerge.startCol : anchorCol
 
@@ -1275,7 +1260,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const formulaBarValue = selectedFormula ?? selectedDisplayValue
 
     const totalGridWidth = colOffsets[activeSheet.colCount] ?? 0
-    const totalGridHeight = activeSheet.rowCount * scaledRowHeight
+    const totalGridHeight = Math.min(
+      activeSheet.rowCount * scaledRowHeight,
+      MAX_VIRTUAL_CANVAS_HEIGHT
+    )
 
     const visibleHeight = Math.max(1, viewportSize.height - scaledColHeaderHeight)
     const visibleWidth = Math.max(1, viewportSize.width - scaledRowHeaderWidth)
@@ -1302,16 +1290,9 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     }
 
     // Include origins of merged cells that overlap the visible window so tall/wide merges stay mounted while scrolling.
-    for (const merge of mergeIndex.merges) {
-      if (
-        merge.endRow >= startRow &&
-        merge.startRow < endRow &&
-        merge.endCol >= startCol &&
-        merge.startCol < endCol
-      ) {
-        visibleRowSet.add(merge.startRow)
-        visibleColSet.add(merge.startCol)
-      }
+    for (const merge of mergeIndex.findOverlappingMerges(startRow, endRow, startCol, endCol)) {
+      visibleRowSet.add(merge.startRow)
+      visibleColSet.add(merge.startCol)
     }
 
     const visibleCols = Array.from(visibleColSet).toSorted((a, b) => a - b)
@@ -1325,7 +1306,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
     const overlayTop = scaledColHeaderHeight + minRow * scaledRowHeight
     const overlayLeft = scaledRowHeaderWidth + (colOffsets[minCol] ?? 0)
     const overlayWidth = (colOffsets[maxCol + 1] ?? 0) - (colOffsets[minCol] ?? 0)
-    const overlayHeight = (maxRow - minRow + 1) * scaledRowHeight
+    const overlayHeight = Math.min(
+      (maxRow - minRow + 1) * scaledRowHeight,
+      MAX_VIRTUAL_CANVAS_HEIGHT
+    )
     const canvasZoomStyle: SpreadsheetZoomStyle = {
       width: `${scaledRowHeaderWidth + totalGridWidth}px`,
       height: `${scaledColHeaderHeight + totalGridHeight}px`,
@@ -1471,7 +1455,7 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
 
                   {visibleCols.map((colIdx) => {
                     const cellKey = `${rowIdx}:${colIdx}`
-                    if (mergeIndex.coveredSet.has(cellKey)) {
+                    if (mergeIndex.isCoveredCell(rowIdx, colIdx)) {
                       return null
                     }
                     const merge = mergeIndex.originMap.get(cellKey)
@@ -1480,7 +1464,10 @@ export function SpreadsheetDocument({ context, options }: SpreadsheetDocumentPro
                     const colWidth = merge
                       ? (colOffsets[merge.endCol + 1] ?? 0) - (colOffsets[merge.startCol] ?? 0)
                       : (scaledColumnWidths[colIdx] ?? 100)
-                    const cellHeight = rowSpan * scaledRowHeight
+                    const cellHeight = Math.min(
+                      rowSpan * scaledRowHeight,
+                      MAX_VIRTUAL_CANVAS_HEIGHT
+                    )
                     const colLeft = scaledRowHeaderWidth + (colOffsets[colIdx] ?? 0)
                     const value = rowCells?.get(colIdx) ?? ''
                     const isMatch = findHitKeySet.has(cellKey)
@@ -2161,4 +2148,116 @@ function mergeSpreadsheetLabels(
     selectionSum: overrides.selectionSum ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.selectionSum,
     sheetStats: overrides.sheetStats ?? DEFAULT_SPREADSHEET_VIEWER_LABELS.sheetStats
   }
+}
+
+interface SpreadsheetMergeIndex {
+  readonly originMap: ReadonlyMap<string, ParsedMergeRange>
+  readonly merges: readonly ParsedMergeRange[]
+  readonly findMergeAt: (row: number, col: number) => ParsedMergeRange | undefined
+  readonly isCoveredCell: (row: number, col: number) => boolean
+  readonly findOverlappingMerges: (
+    startRow: number,
+    endRowExclusive: number,
+    startCol: number,
+    endColExclusive: number
+  ) => readonly ParsedMergeRange[]
+}
+
+function buildMergeIndex(rawMerges: readonly ParsedMergeRange[]): SpreadsheetMergeIndex {
+  const originMap = new Map<string, ParsedMergeRange>()
+  if (rawMerges.length === 0) {
+    return {
+      originMap,
+      merges: [],
+      findMergeAt: () => undefined,
+      isCoveredCell: () => false,
+      findOverlappingMerges: () => []
+    }
+  }
+
+  const merges = rawMerges.toSorted((a, b) => a.startRow - b.startRow || a.startCol - b.startCol)
+  const prefixMaxEndRow: number[] = []
+  let runningMaxEndRow = -1
+  for (const merge of merges) {
+    originMap.set(`${merge.startRow}:${merge.startCol}`, merge)
+    if (merge.endRow > runningMaxEndRow) {
+      runningMaxEndRow = merge.endRow
+    }
+    prefixMaxEndRow.push(runningMaxEndRow)
+  }
+
+  const findUpperBoundByStartRow = (targetRow: number): number => {
+    let lo = 0
+    let hi = merges.length - 1
+    let ans = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      const item = merges[mid]
+      if (item && item.startRow <= targetRow) {
+        ans = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    return ans
+  }
+
+  const findMergeAt = (row: number, col: number): ParsedMergeRange | undefined => {
+    const origin = originMap.get(`${row}:${col}`)
+    if (origin) return origin
+    const hi = findUpperBoundByStartRow(row)
+    for (let i = hi; i >= 0; i -= 1) {
+      if ((prefixMaxEndRow[i] ?? -1) < row) {
+        break
+      }
+      const candidate = merges[i]
+      if (
+        candidate &&
+        candidate.endRow >= row &&
+        candidate.startCol <= col &&
+        col <= candidate.endCol
+      ) {
+        return candidate
+      }
+    }
+    return undefined
+  }
+
+  const isCoveredCell = (row: number, col: number): boolean => {
+    if (originMap.has(`${row}:${col}`)) {
+      return false
+    }
+    return findMergeAt(row, col) !== undefined
+  }
+
+  const findOverlappingMerges = (
+    startRow: number,
+    endRowExclusive: number,
+    startCol: number,
+    endColExclusive: number
+  ): readonly ParsedMergeRange[] => {
+    if (endRowExclusive <= startRow || endColExclusive <= startCol) {
+      return []
+    }
+    const result: ParsedMergeRange[] = []
+    const hi = findUpperBoundByStartRow(endRowExclusive - 1)
+    for (let i = hi; i >= 0; i -= 1) {
+      if ((prefixMaxEndRow[i] ?? -1) < startRow) {
+        break
+      }
+      const candidate = merges[i]
+      if (
+        candidate &&
+        candidate.endRow >= startRow &&
+        candidate.endCol >= startCol &&
+        candidate.startCol < endColExclusive
+      ) {
+        result.push(candidate)
+      }
+    }
+    return result
+  }
+
+  return { originMap, merges, findMergeAt, isCoveredCell, findOverlappingMerges }
 }

@@ -1,4 +1,4 @@
-// Comprehensive unit and interaction tests for @jeryfan/kumi/annotator covering magnetic DOM/Shadow/iframe/region/hitTest picking, free drag marquee, point pins, normalized re-projection, Codex command capsule, custom slots, and styling contracts.
+// Comprehensive unit and interaction tests for @jeryfan/kumi/annotator covering magnetic DOM/Shadow/iframe/region/hitTest picking, free drag marquee, point pins, normalized re-projection, floating command capsule, custom slots, and styling contracts.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,7 @@ import {
   buildCssSelector,
   findPickableTarget,
   getElementBoundingBox,
+  isHardIgnoredElement,
   walkDomHierarchy
 } from './domUtils.js'
 import { Annotator } from './Annotator.js'
@@ -388,7 +389,7 @@ describe('Annotator declarative regions & custom hitTest priority', () => {
 })
 
 describe('Annotator free drag marquee & normalized [0..1] re-projection', () => {
-  it('draws a free marquee box when dragging >= 6px, computes accurate normalizedRect, opens Codex capsule, and re-projects on resize', () => {
+  it('draws a free marquee box when dragging >= 6px, computes accurate normalizedRect, opens floating command capsule, and re-projects on resize', () => {
     const stageRef = createRef<HTMLDivElement>()
     const onPick = vi.fn()
 
@@ -431,7 +432,7 @@ describe('Annotator free drag marquee & normalized [0..1] re-projection', () => 
     // Trailing browser click at pointerup coordinates must NOT dismiss the newly opened capsule!
     fireEvent.click(stage, { clientX: 340, clientY: 190 })
 
-    // Codex command capsule opens and duplicate hover badge is hidden
+    // Floating command capsule opens and duplicate hover badge is hidden
     const dialog = screen.getByRole('dialog', { name: 'Annotation note' })
     expect(dialog.getAttribute('data-kind')).toBe('region')
     expect(dialog.textContent).toContain('Region')
@@ -507,7 +508,7 @@ describe('Annotator point pin interaction', () => {
     fireEvent.pointerDown(stage, { button: 0, clientX: 225, clientY: 325 })
     fireEvent.pointerUp(stage, { button: 0, clientX: 226, clientY: 325 })
 
-    // Live draft pin + Codex capsule opens showing Pin #1 and normalized percentage
+    // Live draft pin + floating command capsule opens showing Pin #1 and normalized percentage
     const dialog = screen.getByRole('dialog', { name: 'Annotation note' })
     expect(dialog.getAttribute('data-kind')).toBe('pin')
     expect(dialog.textContent).toContain('Pin #1')
@@ -557,7 +558,7 @@ describe('Annotator point pin interaction', () => {
   })
 })
 
-describe('Annotator Codex command capsule, custom renderPopover, shortcuts & contracts', () => {
+describe('Annotator floating command capsule, custom renderPopover, shortcuts & contracts', () => {
   it('supports Escape dismissal, click-outside dismissal, and custom renderPopover override', () => {
     const onPick = vi.fn()
 
@@ -1230,5 +1231,244 @@ describe('Annotator content capture & preview', () => {
     expect(result.sync?.blob?.type).toBe('image/png')
 
     stage.remove()
+  })
+})
+
+describe('Annotator P0-9 hardening invariants', () => {
+  it('prevents host spread props from stripping internal self-ignore, scope, or slot invariants on root', () => {
+    const rootRef = createRef<HTMLDivElement>()
+    const hostileProps = {
+      'data-kumi-annotator-ignore': undefined,
+      'data-kumi-annotator-ui': undefined,
+      'data-kumi-scope': undefined,
+      'data-slot': 'evil',
+      'data-active': 'false',
+      'data-mode': 'evil',
+      'data-testid': 'hardened-root'
+    }
+
+    render(<Annotator ref={rootRef} defaultActive mode="single" {...hostileProps} />)
+
+    const root = screen.getByTestId('hardened-root')
+    expect(rootRef.current).toBe(root)
+    expect(root.getAttribute('data-kumi-annotator-ignore')).toBe('')
+    expect(root.getAttribute('data-kumi-annotator-ui')).toBe('')
+    expect(root.getAttribute('data-kumi-scope')).toBe('')
+    expect(root.getAttribute('data-slot')).toBe('root')
+    expect(root.getAttribute('data-active')).toBe('true')
+    expect(root.getAttribute('data-mode')).toBe('single')
+  })
+
+  it('does not let malformed ignoreSelector bypass [data-kumi-annotator-ignore] on ancestors or Shadow hosts and drops legacy picker-ignore alias', () => {
+    const onPick = vi.fn()
+    const ancestorBtnClick = vi.fn()
+    const shadowBtnClick = vi.fn()
+
+    render(
+      <div>
+        <Annotator defaultActive annotatable={false} ignoreSelector="[invalid" onPick={onPick} />
+        <div data-kumi-annotator-ignore="">
+          <button id="ignored-ancestor-btn" onClick={ancestorBtnClick}>
+            Ancestor Ignored
+          </button>
+          <div id="ignored-shadow-host" />
+        </div>
+        <div id="direct-shadow-host" data-kumi-annotator-ignore="" />
+        <div data-kumi-picker-ignore="">
+          <button id="legacy-picker-ignore-btn">Legacy Alias</button>
+        </div>
+      </div>
+    )
+
+    const ancestorBtn = document.getElementById('ignored-ancestor-btn')
+    const nestedShadowHost = document.getElementById('ignored-shadow-host')
+    const directShadowHost = document.getElementById('direct-shadow-host')
+    const legacyBtn = document.getElementById('legacy-picker-ignore-btn')
+    expect(ancestorBtn && nestedShadowHost && directShadowHost && legacyBtn).toBeTruthy()
+    if (!ancestorBtn || !nestedShadowHost || !directShadowHost || !legacyBtn) return
+
+    const nestedShadow = nestedShadowHost.attachShadow({ mode: 'open' })
+    const nestedShadowBtn = document.createElement('button')
+    nestedShadowBtn.textContent = 'Nested Shadow Ignored'
+    nestedShadowBtn.addEventListener('click', shadowBtnClick)
+    nestedShadow.appendChild(nestedShadowBtn)
+
+    const directShadow = directShadowHost.attachShadow({ mode: 'open' })
+    const directShadowBtn = document.createElement('button')
+    directShadowBtn.textContent = 'Direct Shadow Ignored'
+    directShadow.appendChild(directShadowBtn)
+
+    expect(isHardIgnoredElement(ancestorBtn, '[invalid')).toBe(true)
+    expect(isHardIgnoredElement(nestedShadowBtn, '[invalid')).toBe(true)
+    expect(isHardIgnoredElement(directShadowBtn, '[invalid')).toBe(true)
+    // Legacy [data-kumi-picker-ignore] alias was removed; only [data-kumi-annotator-ignore] applies.
+    expect(isHardIgnoredElement(legacyBtn)).toBe(false)
+
+    fireEvent.pointerMove(nestedShadowBtn, { clientX: 20, clientY: 20 })
+    expect(document.querySelector('[data-slot="hover-box"]')).toBeNull()
+    fireEvent.click(nestedShadowBtn)
+    expect(onPick).not.toHaveBeenCalled()
+    expect(shadowBtnClick).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(ancestorBtn)
+    expect(onPick).not.toHaveBeenCalled()
+    expect(ancestorBtnClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes clicks inside ignoreSelector elements through to onClick without swallowing even while a note draft is open', () => {
+    const onPick = vi.fn()
+    const ignoredClick = vi.fn()
+
+    render(
+      <div>
+        <Annotator defaultActive ignoreSelector=".host-ignore" onPick={onPick} />
+        <button id="normal-target">Normal Target</button>
+        <div className="host-ignore">
+          <button id="ignored-child-btn" onClick={ignoredClick}>
+            Host Action
+          </button>
+        </div>
+      </div>
+    )
+
+    const normalTarget = document.getElementById('normal-target')
+    const ignoredBtn = document.getElementById('ignored-child-btn')
+    expect(normalTarget && ignoredBtn).toBeTruthy()
+    if (!normalTarget || !ignoredBtn) return
+    mockRect(normalTarget, { left: 10, top: 10, width: 120, height: 32 })
+    mockRect(ignoredBtn, { left: 160, top: 10, width: 120, height: 32 })
+
+    // 1. Direct click on ignored element passes through to host onClick
+    fireEvent.pointerDown(ignoredBtn, { button: 0, clientX: 180, clientY: 20 })
+    fireEvent.pointerUp(ignoredBtn, { button: 0, clientX: 180, clientY: 20 })
+    fireEvent.click(ignoredBtn, { clientX: 180, clientY: 20 })
+    expect(ignoredClick).toHaveBeenCalledTimes(1)
+    expect(onPick).not.toHaveBeenCalled()
+
+    // 2. Open floating command capsule on normalTarget, then click ignored element -> click still reaches host onClick and is not swallowed
+    fireEvent.click(normalTarget, { clientX: 40, clientY: 20 })
+    expect(screen.getByRole('dialog', { name: 'Annotation note' })).toBeTruthy()
+
+    fireEvent.click(ignoredBtn, { clientX: 180, clientY: 20 })
+    expect(ignoredClick).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('dialog', { name: 'Annotation note' })).toBeTruthy()
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('isolates SecurityError during cross-origin iframe cleanup and re-binds dynamically loaded same-origin iframes on load', () => {
+    const stageRef = createRef<HTMLDivElement>()
+    const onPick = vi.fn()
+
+    const { rerender, unmount } = render(
+      <div ref={stageRef} id="iframe-hardening-stage">
+        <iframe id="navigating-frame" title="Navigating frame" />
+        <iframe id="healthy-frame" title="Healthy frame" />
+        <iframe id="late-frame" title="Late loading frame" />
+        <Annotator active={false} annotatable={false} containerRef={stageRef} onPick={onPick} />
+      </div>
+    )
+
+    const stage = stageRef.current
+    const navFrame = document.getElementById('navigating-frame')
+    const healthyFrame = document.getElementById('healthy-frame')
+    const lateFrame = document.getElementById('late-frame')
+    expect(stage && navFrame && healthyFrame && lateFrame).toBeTruthy()
+    if (!stage || !navFrame || !healthyFrame || !lateFrame) return
+
+    mockRect(stage, { left: 0, top: 0, width: 800, height: 600 })
+    mockRect(navFrame, { left: 10, top: 10, width: 200, height: 150 })
+    mockRect(healthyFrame, { left: 220, top: 10, width: 200, height: 150 })
+    mockRect(lateFrame, { left: 430, top: 10, width: 200, height: 150 })
+
+    const navDoc = document.implementation.createHTMLDocument('NavFrame')
+    const healthyDoc = document.implementation.createHTMLDocument('HealthyFrame')
+    let lateDoc: Document | null = null
+
+    Object.defineProperty(navFrame, 'contentDocument', {
+      configurable: true,
+      get: () => navDoc
+    })
+    Object.defineProperty(healthyFrame, 'contentDocument', {
+      configurable: true,
+      get: () => healthyDoc
+    })
+    Object.defineProperty(lateFrame, 'contentDocument', {
+      configurable: true,
+      get: () => lateDoc
+    })
+
+    const healthyRemoveSpy = vi.spyOn(healthyDoc, 'removeEventListener')
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame')
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 77)
+
+    // Activate annotator so iframe listeners bind (lateFrame starts with contentDocument === null)
+    rerender(
+      <div ref={stageRef} id="iframe-hardening-stage">
+        <iframe id="navigating-frame" title="Navigating frame" />
+        <iframe id="healthy-frame" title="Healthy frame" />
+        <iframe id="late-frame" title="Late loading frame" />
+        <Annotator active annotatable={false} containerRef={stageRef} onPick={onPick} />
+      </div>
+    )
+
+    // Dynamically load same-origin content into lateFrame and fire load -> listeners re-bind
+    const loadedLateDoc = document.implementation.createHTMLDocument('LateFrame')
+    const lateBtn = loadedLateDoc.createElement('button')
+    lateBtn.id = 'late-frame-btn'
+    lateBtn.textContent = 'Loaded Later'
+    loadedLateDoc.body.appendChild(lateBtn)
+    mockRect(lateBtn, { left: 20, top: 25, width: 100, height: 30 })
+    lateDoc = loadedLateDoc
+
+    fireEvent.load(lateFrame)
+    act(() => {
+      lateBtn.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 30, clientY: 35 })
+      )
+    })
+    expect(onPick).toHaveBeenCalledTimes(1)
+    // Why: Narrow Vitest mock call tuple to AnnotatorItem.
+    const picked = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.element).toBe(lateBtn)
+    expect(picked?.selector).toBe('#late-frame >>> #late-frame-btn')
+
+    // Queue a pending pointer rAF to ensure cancelPendingPointerRaf still runs even when an iframe throws
+    fireEvent.pointerMove(stage, { clientX: 50, clientY: 50 })
+
+    // Simulate navFrame having navigated cross-origin so removeEventListener throws SecurityError
+    vi.spyOn(navDoc, 'removeEventListener').mockImplementation(() => {
+      throw new DOMException('Blocked cross-origin frame', 'SecurityError')
+    })
+
+    expect(() => {
+      rerender(
+        <div ref={stageRef} id="iframe-hardening-stage">
+          <iframe id="navigating-frame" title="Navigating frame" />
+          <iframe id="healthy-frame" title="Healthy frame" />
+          <iframe id="late-frame" title="Late loading frame" />
+          <Annotator active={false} annotatable={false} containerRef={stageRef} onPick={onPick} />
+        </div>
+      )
+    }).not.toThrow()
+
+    // Healthy iframe cleanup AND pending pointer rAF cancellation both completed
+    expect(healthyRemoveSpy).toHaveBeenCalledTimes(9)
+    expect(cancelRafSpy).toHaveBeenCalledWith(77)
+
+    // Re-activate while navDoc throws on addEventListener and unmount -> still no unhandled errors
+    vi.spyOn(navDoc, 'addEventListener').mockImplementation(() => {
+      throw new DOMException('Blocked cross-origin frame', 'SecurityError')
+    })
+    expect(() => {
+      rerender(
+        <div ref={stageRef} id="iframe-hardening-stage">
+          <iframe id="navigating-frame" title="Navigating frame" />
+          <iframe id="healthy-frame" title="Healthy frame" />
+          <iframe id="late-frame" title="Late loading frame" />
+          <Annotator active annotatable={false} containerRef={stageRef} onPick={onPick} />
+        </div>
+      )
+    }).not.toThrow()
+    expect(() => unmount()).not.toThrow()
   })
 })

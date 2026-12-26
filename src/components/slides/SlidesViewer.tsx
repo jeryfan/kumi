@@ -35,6 +35,7 @@ import {
   type ViewerThumbnailItem,
   type ViewerToolbarAction
 } from '../viewer/index.js'
+import { looksLikeSvgBytes, sanitizeSvgMarkup } from '../viewer/svgSanitize.js'
 import type { SlidesWorkerRequest, SlidesWorkerResponse } from './handler.js'
 import {
   parsePptx,
@@ -129,6 +130,7 @@ interface SlidesLoadState {
   readonly source: ViewerRenderContext['resolvedSource']
   readonly deck: ParsedPresentation | null
   readonly imageUrls: ReadonlyMap<string, string>
+  readonly ownedBatchId: number | null
   readonly error?: Error
 }
 
@@ -377,6 +379,12 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const lastReportedSlideRef = useRef<{ readonly index: number; readonly total: number } | null>(
     null
   )
+  const nextUrlBatchIdRef = useRef(1)
+  const committedUrlBatchRef = useRef<{
+    readonly batchId: number
+    readonly urls: readonly string[]
+  } | null>(null)
+  const pendingUrlBatchesRef = useRef(new Map<number, readonly string[]>())
 
   useEffect(() => {
     zoomRef.current = zoom
@@ -411,7 +419,16 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
     let active = true
     let activeWorker: Worker | null = null
     const createdUrls: string[] = []
+    let handedOff = false
     lastReportedSlideRef.current = null
+
+    const revokeUncommittedUrls = () => {
+      if (handedOff || createdUrls.length === 0) return
+      for (const url of createdUrls) {
+        URL.revokeObjectURL(url)
+      }
+      createdUrls.length = 0
+    }
 
     const run = async () => {
       try {
@@ -440,15 +457,32 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         if (!active || controller.signal.aborted) return
 
         const urlsMap = new Map<string, string>()
-        const bytesToUrl = new Map<Uint8Array, string>()
+        const bytesToUrl = new Map<Uint8Array, string | null>()
         const registerImageBlob = (id: string, bytesData: Uint8Array, mimeType: string) => {
-          let url = bytesToUrl.get(bytesData)
-          if (!url) {
-            const blob = new Blob([copyToArrayBuffer(bytesData)], { type: mimeType })
-            url = URL.createObjectURL(blob)
-            createdUrls.push(url)
-            bytesToUrl.set(bytesData, url)
+          const cached = bytesToUrl.get(bytesData)
+          if (cached !== undefined) {
+            if (cached !== null) {
+              urlsMap.set(id, cached)
+            }
+            return
           }
+          const normalizedMime = mimeType.split(';')[0]?.trim().toLowerCase() ?? ''
+          let blobBytes: Uint8Array = bytesData
+          let blobMime = mimeType
+          if (normalizedMime === 'image/svg+xml' || looksLikeSvgBytes(bytesData)) {
+            const rawSvg = new TextDecoder('utf-8').decode(bytesData)
+            const cleanedSvg = sanitizeSvgMarkup(rawSvg)
+            if (cleanedSvg === null || cleanedSvg.trim().length === 0) {
+              bytesToUrl.set(bytesData, null)
+              return
+            }
+            blobBytes = new TextEncoder().encode(cleanedSvg)
+            blobMime = 'image/svg+xml'
+          }
+          const blob = new Blob([copyToArrayBuffer(blobBytes)], { type: blobMime })
+          const url = URL.createObjectURL(blob)
+          createdUrls.push(url)
+          bytesToUrl.set(bytesData, url)
           urlsMap.set(id, url)
         }
         for (const slide of deck.slides) {
@@ -469,7 +503,12 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
           }
         }
 
-        setLoadState({ source: resolvedSource, deck, imageUrls: urlsMap })
+        const ownedBatchId = createdUrls.length > 0 ? nextUrlBatchIdRef.current++ : null
+        if (ownedBatchId !== null) {
+          pendingUrlBatchesRef.current.set(ownedBatchId, createdUrls)
+          handedOff = true
+        }
+        setLoadState({ source: resolvedSource, deck, imageUrls: urlsMap, ownedBatchId })
         if (!isSlideControlledRef.current) {
           const clampedInitial =
             deck.slides.length > 0
@@ -479,10 +518,17 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         }
         setGridView(false)
       } catch (err: unknown) {
+        // Why: Revoke any partial uncommitted ObjectURLs and surface Worker/parser failures via FileViewer error state instead of unhandled rejections.
+        revokeUncommittedUrls()
         if (!active || controller.signal.aborted || isAbortError(err)) return
-        // Why: Normalize arbitrary thrown values from Worker or parser into Error objects for FileViewer's error state.
         const error = err instanceof Error ? err : new Error(String(err))
-        setLoadState({ source: resolvedSource, deck: null, imageUrls: EMPTY_URL_MAP, error })
+        setLoadState({
+          source: resolvedSource,
+          deck: null,
+          imageUrls: EMPTY_URL_MAP,
+          ownedBatchId: null,
+          error
+        })
       }
     }
 
@@ -495,9 +541,7 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
         activeWorker.terminate()
         activeWorker = null
       }
-      for (const url of createdUrls) {
-        URL.revokeObjectURL(url)
-      }
+      revokeUncommittedUrls()
     }
   }, [maxCompressionRatio, maxEntryCount, maxUncompressedBytes, resolvedSource, workerSrcKey])
 
@@ -505,6 +549,52 @@ export function SlidesDocument({ context, options }: SlidesDocumentProps): React
   const deck = isCurrent ? loadState.deck : null
   const loadError = isCurrent ? loadState.error : undefined
   const imageUrls = isCurrent ? loadState.imageUrls : EMPTY_URL_MAP
+  const activeOwnedBatchId = isCurrent ? loadState.ownedBatchId : null
+
+  // Defer revoking the active deck's ObjectURLs until a replacement deck commits (or source changes / unmount).
+  useEffect(() => {
+    const prevCommitted = committedUrlBatchRef.current
+    if (prevCommitted && prevCommitted.batchId !== activeOwnedBatchId) {
+      for (const url of prevCommitted.urls) {
+        URL.revokeObjectURL(url)
+      }
+      committedUrlBatchRef.current = null
+    }
+    if (activeOwnedBatchId !== null) {
+      const pending = pendingUrlBatchesRef.current.get(activeOwnedBatchId)
+      if (pending) {
+        committedUrlBatchRef.current = { batchId: activeOwnedBatchId, urls: pending }
+        pendingUrlBatchesRef.current.delete(activeOwnedBatchId)
+      }
+      for (const [batchId, urls] of Array.from(pendingUrlBatchesRef.current.entries())) {
+        if (batchId < activeOwnedBatchId) {
+          for (const url of urls) {
+            URL.revokeObjectURL(url)
+          }
+          pendingUrlBatchesRef.current.delete(batchId)
+        }
+      }
+    }
+  }, [activeOwnedBatchId])
+
+  useEffect(() => {
+    const pendingBatches = pendingUrlBatchesRef.current
+    return () => {
+      const committed = committedUrlBatchRef.current
+      if (committed) {
+        for (const url of committed.urls) {
+          URL.revokeObjectURL(url)
+        }
+        committedUrlBatchRef.current = null
+      }
+      for (const urls of pendingBatches.values()) {
+        for (const url of urls) {
+          URL.revokeObjectURL(url)
+        }
+      }
+      pendingBatches.clear()
+    }
+  }, [])
 
   useViewerStatus(loadError ? 'error' : deck ? 'ready' : 'loading', loadError)
 

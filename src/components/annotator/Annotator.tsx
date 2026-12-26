@@ -1,5 +1,5 @@
 'use client'
-// Unified spatial selection & annotation component merging magnetic DOM/Shadow/iframe/region picking, free drag marquee, point pins, Codex floating command capsule, and normalized [0..1] re-projection (L2 shell domain).
+// Unified spatial selection & annotation component merging magnetic DOM/Shadow/iframe/region picking, free drag marquee, point pins, floating command capsule, and normalized [0..1] re-projection (L2 shell domain).
 import { ArrowUp, Check, Crosshair, Loader2, MessageSquare, Trash2, X } from 'lucide-react'
 import {
   useCallback,
@@ -1154,7 +1154,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       clientY: number,
       rawEl: Element | null
     ) => {
-      if (rawEl !== null && isHardIgnoredElement(rawEl)) {
+      if (rawEl !== null && isHardIgnoredElement(rawEl, callbacksRef.current.ignoreSelector)) {
         return
       }
 
@@ -1386,82 +1386,131 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     document.addEventListener('keydown', onKeyDownCapture, { capture: true })
 
     // Bridge events inside same-origin iframes so hovering, marquee dragging, and clicking align with the top viewport.
+    let disposed = false
     const iframeCleanups: Array<() => void> = []
     if (pierceShadowDom) {
       const scopeNode = getRootElement() ?? document
       const frames = scopeNode.querySelectorAll('iframe')
+
+      const bindFrame = (frame: HTMLIFrameElement) => {
+        let detachDoc: (() => void) | null = null
+
+        const detachCurrentDoc = () => {
+          if (detachDoc !== null) {
+            const fn = detachDoc
+            detachDoc = null
+            fn()
+          }
+        }
+
+        const attachCurrentDoc = () => {
+          detachCurrentDoc()
+          if (
+            disposed ||
+            !frame.isConnected ||
+            isHardIgnoredElement(frame, callbacksRef.current.ignoreSelector)
+          ) {
+            return
+          }
+          const frameDoc = getIframeContentDocument(frame)
+          if (frameDoc === null) {
+            return
+          }
+
+          const translatePoint = (event: MouseEvent) => {
+            const frameRect = getElementBoundingBox(frame)
+            return {
+              x: event.clientX + frameRect.left + frame.clientLeft,
+              y: event.clientY + frameRect.top + frame.clientTop
+            }
+          }
+          const onFramePointerMove = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleMoveAt('pointer', pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFrameMouseMove = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleMoveAt('mouse', pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFramePointerDown = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleDownAt('pointer', event, pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFrameMouseDown = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleDownAt('mouse', event, pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFramePointerUp = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleUpAt('pointer', event, pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFrameMouseUp = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleUpAt('mouse', event, pt.x, pt.y, getEventTargetElement(event, true))
+          }
+          const onFrameClick = (event: MouseEvent) => {
+            const pt = translatePoint(event)
+            handleClickCaptureAt(event, pt.x, pt.y, getEventTargetElement(event, true))
+          }
+
+          const removers: Array<() => void> = []
+          const bindDocListener = <K extends keyof DocumentEventMap>(
+            type: K,
+            listener: (event: DocumentEventMap[K]) => void,
+            options: AddEventListenerOptions
+          ) => {
+            try {
+              frameDoc.addEventListener(type, listener, options)
+              removers.push(() => {
+                try {
+                  frameDoc.removeEventListener(type, listener, { capture: options.capture })
+                } catch {
+                  // Why: An iframe may navigate cross-origin while active so removeEventListener throws SecurityError; isolate so remaining cleanups and cancelPendingPointerRaf still run.
+                }
+              })
+            } catch {
+              // Why: An iframe can navigate cross-origin between reading contentDocument and attaching listeners, throwing SecurityError.
+            }
+          }
+
+          bindDocListener('pointermove', onFramePointerMove, { capture: true, passive: true })
+          bindDocListener('mousemove', onFrameMouseMove, { capture: true, passive: true })
+          bindDocListener('pointerdown', onFramePointerDown, { capture: true })
+          bindDocListener('mousedown', onFrameMouseDown, { capture: true })
+          bindDocListener('pointerup', onFramePointerUp, { capture: true })
+          bindDocListener('mouseup', onFrameMouseUp, { capture: true })
+          bindDocListener('pointercancel', handlePointerCancel, { capture: true })
+          bindDocListener('click', onFrameClick, { capture: true })
+          bindDocListener('keydown', onKeyDownCapture, { capture: true })
+
+          if (removers.length > 0) {
+            detachDoc = () => {
+              for (const remove of removers) {
+                remove()
+              }
+            }
+          }
+        }
+
+        attachCurrentDoc()
+        frame.addEventListener('load', attachCurrentDoc)
+
+        iframeCleanups.push(() => {
+          frame.removeEventListener('load', attachCurrentDoc)
+          detachCurrentDoc()
+        })
+      }
+
       for (const frame of Array.from(frames)) {
         if (isHardIgnoredElement(frame, callbacksRef.current.ignoreSelector)) {
           continue
         }
-        const frameDoc = getIframeContentDocument(frame)
-        if (frameDoc === null) {
-          continue
-        }
-        const translatePoint = (event: MouseEvent) => {
-          const frameRect = getElementBoundingBox(frame)
-          return {
-            x: event.clientX + frameRect.left + frame.clientLeft,
-            y: event.clientY + frameRect.top + frame.clientTop
-          }
-        }
-        const onFramePointerMove = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleMoveAt('pointer', pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFrameMouseMove = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleMoveAt('mouse', pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFramePointerDown = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleDownAt('pointer', event, pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFrameMouseDown = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleDownAt('mouse', event, pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFramePointerUp = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleUpAt('pointer', event, pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFrameMouseUp = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleUpAt('mouse', event, pt.x, pt.y, getEventTargetElement(event, true))
-        }
-        const onFrameClick = (event: MouseEvent) => {
-          const pt = translatePoint(event)
-          handleClickCaptureAt(event, pt.x, pt.y, getEventTargetElement(event, true))
-        }
-
-        frameDoc.addEventListener('pointermove', onFramePointerMove, {
-          capture: true,
-          passive: true
-        })
-        frameDoc.addEventListener('mousemove', onFrameMouseMove, { capture: true, passive: true })
-        frameDoc.addEventListener('pointerdown', onFramePointerDown, { capture: true })
-        frameDoc.addEventListener('mousedown', onFrameMouseDown, { capture: true })
-        frameDoc.addEventListener('pointerup', onFramePointerUp, { capture: true })
-        frameDoc.addEventListener('mouseup', onFrameMouseUp, { capture: true })
-        frameDoc.addEventListener('pointercancel', handlePointerCancel, { capture: true })
-        frameDoc.addEventListener('click', onFrameClick, { capture: true })
-        frameDoc.addEventListener('keydown', onKeyDownCapture, { capture: true })
-
-        iframeCleanups.push(() => {
-          frameDoc.removeEventListener('pointermove', onFramePointerMove, { capture: true })
-          frameDoc.removeEventListener('mousemove', onFrameMouseMove, { capture: true })
-          frameDoc.removeEventListener('pointerdown', onFramePointerDown, { capture: true })
-          frameDoc.removeEventListener('mousedown', onFrameMouseDown, { capture: true })
-          frameDoc.removeEventListener('pointerup', onFramePointerUp, { capture: true })
-          frameDoc.removeEventListener('mouseup', onFrameMouseUp, { capture: true })
-          frameDoc.removeEventListener('pointercancel', handlePointerCancel, { capture: true })
-          frameDoc.removeEventListener('click', onFrameClick, { capture: true })
-          frameDoc.removeEventListener('keydown', onKeyDownCapture, { capture: true })
-        })
+        bindFrame(frame)
       }
     }
 
     return () => {
+      disposed = true
       document.removeEventListener('pointermove', onPointerMove, { capture: true })
       document.removeEventListener('mousemove', onMouseMove, { capture: true })
       document.removeEventListener('pointerdown', onPointerDown, { capture: true })
@@ -1696,6 +1745,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
   return (
     <div
       ref={ref}
+      {...rest}
       dir={stampedDir}
       data-kumi-scope={unstyled ? undefined : ''}
       data-kumi-density={unstyled ? undefined : providerDensity}
@@ -1706,7 +1756,6 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       data-mode={mode}
       className={cx(!unstyled && 'kumi-an-root', classNames?.root, className) || undefined}
       style={style}
-      {...rest}
     >
       {renderTrigger ? (
         renderTrigger({ active: isActive, toggle, count: items.length })
@@ -1880,7 +1929,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
               />
             )}
 
-            {/* Live Codex-grade free drag marquee box (and pinned marquee while writing a note) */}
+            {/* Live free drag marquee box (and pinned marquee while writing a note) */}
             {isActive && activeMarquee !== null && (
               <div
                 data-slot="marquee-box"
@@ -1974,7 +2023,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
               </div>
             )}
 
-            {/* Opaque elevated Codex Floating Command Capsule OR host-provided custom renderPopover */}
+            {/* Opaque elevated Floating Command Capsule OR host-provided custom renderPopover */}
             {isActive && noteDraft !== null && notePopoverPos !== null && (
               <div
                 role="dialog"

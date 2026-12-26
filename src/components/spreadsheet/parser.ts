@@ -89,7 +89,9 @@ const DEFAULT_MAX_SHEET_COUNT = 200
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 32 * 1024
 const MIN_XML_NODES = 250_000
 const MAX_XML_NODES = 4_000_000
-const MAX_EXCEL_COLUMNS = 16_384
+const MAX_EXCEL_ROWS = 1_048_576
+const MAX_EXCEL_COLS = 16_384
+const MAX_MERGES_PER_SHEET = 50_000
 const MAX_WIDTH_SAMPLE_ROWS = 250
 const MIN_COLUMN_WIDTH_PX = 76
 const MAX_COLUMN_WIDTH_PX = 340
@@ -353,7 +355,7 @@ export function parseDelimitedSpreadsheet(
   let fieldStarted = false
 
   const flushField = () => {
-    if (field.length > 0 && colIdx < MAX_EXCEL_COLUMNS) {
+    if (field.length > 0 && rowIdx < MAX_EXCEL_ROWS && colIdx < MAX_EXCEL_COLS) {
       currentCells.push([colIdx, field])
       const parsedNum = parsePlainNumericString(field)
       if (parsedNum !== null) {
@@ -361,15 +363,15 @@ export function parseDelimitedSpreadsheet(
       }
     }
     colIdx += 1
-    if (colIdx > maxCol) {
-      maxCol = Math.min(colIdx, MAX_EXCEL_COLUMNS)
+    if (rowIdx < MAX_EXCEL_ROWS && colIdx > maxCol) {
+      maxCol = Math.min(colIdx, MAX_EXCEL_COLS)
     }
     field = ''
     fieldStarted = false
   }
 
   const flushRow = () => {
-    if (currentCells.length > 0) {
+    if (rowIdx < MAX_EXCEL_ROWS && currentCells.length > 0) {
       parsedRows.push({ rowIndex: rowIdx, cells: currentCells })
     }
     currentCells = []
@@ -496,12 +498,18 @@ export function parseCellReference(
     return null
   }
   const letters = match[1].toUpperCase()
+  if (letters.length > 4) {
+    return null
+  }
   let col = 0
   for (let i = 0; i < letters.length; i += 1) {
     col = col * 26 + (letters.charCodeAt(i) - 64)
+    if (col > MAX_EXCEL_COLS) {
+      return null
+    }
   }
   const row = Number.parseInt(match[2], 10) - 1
-  if (!Number.isFinite(row) || row < 0 || col <= 0) {
+  if (!Number.isFinite(row) || row < 0 || row >= MAX_EXCEL_ROWS || col <= 0) {
     return null
   }
   return { row, col: col - 1 }
@@ -621,6 +629,9 @@ function parseWorksheetXml(
     const parsedRowNum = rAttr ? Number.parseInt(rAttr, 10) - 1 : lastRowIndex + 1
     const rowIndex =
       Number.isFinite(parsedRowNum) && parsedRowNum >= 0 ? parsedRowNum : lastRowIndex + 1
+    if (rowIndex < 0 || rowIndex >= MAX_EXCEL_ROWS) {
+      continue
+    }
     lastRowIndex = rowIndex
 
     let lastColIndex = -1
@@ -629,10 +640,13 @@ function parseWorksheetXml(
     for (const cellEl of findChildren(rowEl, 'c')) {
       const refAttr = getAttr(cellEl, 'r')
       const refCoords = refAttr ? parseCellReference(refAttr) : null
+      if (refAttr && !refCoords) {
+        continue
+      }
       const colIndex = refCoords ? refCoords.col : lastColIndex + 1
       lastColIndex = colIndex
 
-      if (colIndex < 0 || colIndex >= MAX_EXCEL_COLUMNS) {
+      if (colIndex < 0 || colIndex >= MAX_EXCEL_COLS) {
         continue
       }
 
@@ -687,8 +701,8 @@ function parseWorksheetXml(
     rows.push({ rowIndex, cells })
   }
 
-  const rowCount = maxRowIndex >= 0 ? maxRowIndex + 1 : 0
-  const colCount = maxColIndex >= 0 ? maxColIndex + 1 : 0
+  const rowCount = maxRowIndex >= 0 ? Math.min(MAX_EXCEL_ROWS, maxRowIndex + 1) : 0
+  const colCount = maxColIndex >= 0 ? Math.min(MAX_EXCEL_COLS, maxColIndex + 1) : 0
   const columnWidths = computeColumnWidths(rows, colCount, explicitWidths)
 
   return {
@@ -721,7 +735,7 @@ function parseWorksheetColumnWidths(doc: XmlElement): ReadonlyMap<number, number
       continue
     }
     const startCol = Math.max(0, min - 1)
-    const endCol = Math.min(MAX_EXCEL_COLUMNS - 1, Math.min(max - 1, startCol + 256))
+    const endCol = Math.min(MAX_EXCEL_COLS - 1, Math.min(max - 1, startCol + 256))
     const px = Math.min(
       MAX_COLUMN_WIDTH_PX,
       Math.max(MIN_COLUMN_WIDTH_PX, Math.round(rawWidth * 7.5 + 14))
@@ -739,9 +753,14 @@ function parseWorksheetMerges(doc: XmlElement): readonly ParsedMergeRange[] {
 
   const merges: ParsedMergeRange[] = []
   for (const mergeEl of findChildren(mergeCellsEl, 'mergeCell')) {
+    if (merges.length >= MAX_MERGES_PER_SHEET) {
+      break
+    }
     const ref = getAttr(mergeEl, 'ref')
     if (!ref) continue
-    const [startRaw, endRaw] = ref.split(':')
+    const parts = ref.split(':')
+    if (parts.length !== 2) continue
+    const [startRaw, endRaw] = parts
     if (!startRaw || !endRaw) continue
     const start = parseCellReference(startRaw)
     const end = parseCellReference(endRaw)
@@ -751,7 +770,9 @@ function parseWorksheetMerges(doc: XmlElement): readonly ParsedMergeRange[] {
     const startCol = Math.min(start.col, end.col)
     const endCol = Math.max(start.col, end.col)
     if (startRow === endRow && startCol === endCol) continue
-    if (endCol >= MAX_EXCEL_COLUMNS) continue
+    if (startRow < 0 || startCol < 0 || endRow >= MAX_EXCEL_ROWS || endCol >= MAX_EXCEL_COLS) {
+      continue
+    }
     merges.push({ startRow, startCol, endRow, endCol })
   }
   return merges

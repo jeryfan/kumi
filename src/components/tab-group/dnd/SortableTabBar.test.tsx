@@ -603,6 +603,154 @@ describe('SortableTabBar integration', () => {
     expect(onTearOut).toHaveBeenCalledTimes(1)
     expect(tearOutCtrl.getSnapshot().tabs.map((t) => t.id)).toEqual(['t1', 't2'])
   })
+
+  it('keeps TabBarBase listRefCallback and SortableTabBar droppable ref stable across drop indicator updates without null/element churn', async () => {
+    // 1) TabBarBase: changing dndIntegration object identity while keeping listRefCallback stable must NOT detach/reattach ref
+    const baseCtrl = createTabController({
+      initialTabs: [
+        { id: 't1', title: 'First' },
+        { id: 't2', title: 'Second' },
+        { id: 't3', title: 'Third' }
+      ],
+      initialActiveId: 't1'
+    })
+    const listRefCalls: Array<HTMLDivElement | null> = []
+    const stableListRef = (el: HTMLDivElement | null) => {
+      listRefCalls.push(el)
+    }
+
+    const baseRender = render(
+      <TabGroup.Root controller={baseCtrl}>
+        <TabBarBase
+          dndIntegration={{
+            isDragActive: false,
+            listRefCallback: stableListRef,
+            dropIndicator: null
+          }}
+        />
+      </TabGroup.Root>
+    )
+
+    const baseTablist = screen.getByRole('tablist')
+    expect(listRefCalls).toEqual([baseTablist])
+
+    baseRender.rerender(
+      <TabGroup.Root controller={baseCtrl}>
+        <TabBarBase
+          dndIntegration={{
+            isDragActive: true,
+            listRefCallback: stableListRef,
+            dropIndicator: { index: 1, position: 'before' }
+          }}
+        />
+      </TabGroup.Root>
+    )
+    baseRender.rerender(
+      <TabGroup.Root controller={baseCtrl}>
+        <TabBarBase
+          dndIntegration={{
+            isDragActive: true,
+            listRefCallback: stableListRef,
+            dropIndicator: { index: 2, position: 'after' }
+          }}
+        />
+      </TabGroup.Root>
+    )
+    expect(listRefCalls).toEqual([baseTablist])
+    baseRender.unmount()
+    expect(listRefCalls).toEqual([baseTablist, null])
+
+    // 2) SortableTabBar: updating dropIndicator during active drag must NOT cause droppable ResizeObserver unobserve/observe churn
+    const observedTargets: Element[] = []
+    const unobservedTargets: Element[] = []
+    const origResizeObserver = globalThis.ResizeObserver
+    class TrackingResizeObserver implements ResizeObserver {
+      observe(target: Element): void {
+        observedTargets.push(target)
+      }
+      unobserve(target: Element): void {
+        unobservedTargets.push(target)
+      }
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = TrackingResizeObserver
+
+    try {
+      const sortCtrl = createTabController({
+        initialTabs: [
+          { id: 's1', title: 'Alpha' },
+          { id: 's2', title: 'Beta' },
+          { id: 's3', title: 'Gamma' }
+        ],
+        initialActiveId: 's1'
+      })
+      const { container, unmount } = render(
+        <TabGroup.Root controller={sortCtrl}>
+          <SortableTabBar dndGroupId="stable-droppable" />
+        </TabGroup.Root>
+      )
+
+      const tablist = screen.getByRole('tablist')
+      const tab1 = screen.getByRole('tab', { name: 'Alpha' })
+      const tab2 = screen.getByRole('tab', { name: 'Beta' })
+      const tab3 = screen.getByRole('tab', { name: 'Gamma' })
+      const tab1Wrap = tab1.closest('[data-slot="tab"]') ?? tab1
+      const tab2Wrap = tab2.closest('[data-slot="tab"]') ?? tab2
+      const tab3Wrap = tab3.closest('[data-slot="tab"]') ?? tab3
+      vi.spyOn(tablist, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 900, 36))
+      vi.spyOn(tab1Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 120, 36))
+      vi.spyOn(tab2Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(120, 0, 120, 36))
+      vi.spyOn(tab3Wrap, 'getBoundingClientRect').mockReturnValue(makeRect(240, 0, 120, 36))
+
+      // Activate drag and let initial active-state ResizeObserver attach once
+      dispatchPointer(tab1, 'pointerdown', 40, 18)
+      dispatchPointer(document, 'pointermove', 52, 18)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+
+      const observeCountAfterStart = observedTargets.filter((el) => el === tablist).length
+      const unobserveCountAfterStart = unobservedTargets.filter((el) => el === tablist).length
+      expect(observeCountAfterStart).toBeGreaterThanOrEqual(2)
+
+      const getIndicatorAnchorTabId = (): string | null => {
+        const indicator = container.querySelector('[data-slot="drop-indicator"]')
+        if (!indicator) return null
+        const sibling =
+          indicator.getAttribute('data-position') === 'after'
+            ? indicator.previousElementSibling
+            : indicator.nextElementSibling
+        return sibling?.getAttribute('data-tab-id') ?? null
+      }
+
+      // Sweep pointer across tabs 2 -> 3 -> 2 so activeDropIndicator changes repeatedly
+      dispatchPointer(document, 'pointermove', 232, 18)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(getIndicatorAnchorTabId()).toBe('s2')
+
+      dispatchPointer(document, 'pointermove', 352, 18)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(getIndicatorAnchorTabId()).toBe('s3')
+
+      dispatchPointer(document, 'pointermove', 232, 18)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      expect(getIndicatorAnchorTabId()).toBe('s2')
+
+      expect(unobservedTargets.filter((el) => el === tablist).length).toBe(unobserveCountAfterStart)
+      expect(observedTargets.filter((el) => el === tablist).length).toBe(observeCountAfterStart)
+
+      dispatchPointer(document, 'pointerup', 232, 18)
+      unmount()
+    } finally {
+      globalThis.ResizeObserver = origResizeObserver
+    }
+  })
 })
 
 function dispatchPointer(

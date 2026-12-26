@@ -225,10 +225,10 @@ function NumberControl({
   onBlur
 }: FieldControlProps): ReactNode {
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : undefined
   const [editState, setEditState] = useState<{
     readonly text: string | null
-    readonly syncedValue: number
+    readonly syncedValue: number | undefined
     readonly lastEmitted: number | null
   }>({
     text: null,
@@ -239,7 +239,10 @@ function NumberControl({
   // Reset local draft immediately if external value changed (e.g. Undo or Reset while focused).
   let draft = editState.text
   if (!Object.is(editState.syncedValue, numericValue)) {
-    const nextText = Object.is(editState.lastEmitted, numericValue) ? editState.text : null
+    const nextText =
+      numericValue !== undefined && Object.is(editState.lastEmitted, numericValue)
+        ? editState.text
+        : null
     draft = nextText
     setEditState({
       text: nextText,
@@ -248,7 +251,7 @@ function NumberControl({
     })
   }
 
-  const displayValue = draft ?? String(numericValue)
+  const displayValue = draft ?? (numericValue !== undefined ? String(numericValue) : '')
 
   const emitIfChanged = (candidate: number, nextDraft: string | null) => {
     const clamped = clampInspectorNumber(candidate, {
@@ -298,7 +301,8 @@ function NumberControl({
       const step = field.step ?? 1
       const mult = event.shiftKey ? 10 : 1
       const dir = event.key === 'ArrowUp' ? 1 : -1
-      const base = draft !== null && Number.isFinite(Number(draft)) ? Number(draft) : numericValue
+      const parsedDraft = draft !== null && draft.trim() !== '' ? Number(draft) : Number.NaN
+      const base = Number.isFinite(parsedDraft) ? parsedDraft : (numericValue ?? 0)
       const next = clampInspectorNumber(base + dir * step * mult, {
         min: field.min,
         max: field.max,
@@ -336,7 +340,7 @@ function NumberControl({
         aria-describedby={describedBy}
         onFocus={() => {
           setEditState({
-            text: String(numericValue),
+            text: numericValue !== undefined ? String(numericValue) : '',
             syncedValue: numericValue,
             lastEmitted: null
           })
@@ -1348,24 +1352,37 @@ function VariablePickerPopover({
     })
   }, [variables, query])
 
-  const grouped = useMemo(() => {
-    const map = new Map<
-      string,
-      Array<{
-        readonly option: InspectorVariableOption
-        readonly flatIndex: number
-      }>
-    >()
-    filtered.forEach((option, flatIndex) => {
+  const { grouped, orderedOptions } = useMemo(() => {
+    const map = new Map<string, InspectorVariableOption[]>()
+    for (const option of filtered) {
       const groupName = option.group ?? labels.variablesGroup
       const bucket = map.get(groupName) ?? []
-      bucket.push({ option, flatIndex })
+      bucket.push(option)
       map.set(groupName, bucket)
-    })
-    return Array.from(map.entries())
+    }
+    const flat: InspectorVariableOption[] = []
+    const entries: Array<
+      readonly [
+        string,
+        readonly {
+          readonly option: InspectorVariableOption
+          readonly flatIndex: number
+        }[]
+      ]
+    > = []
+    for (const [groupName, groupOptions] of map.entries()) {
+      const items = groupOptions.map((option) => {
+        const flatIndex = flat.length
+        flat.push(option)
+        return { option, flatIndex }
+      })
+      entries.push([groupName, items])
+    }
+    return { grouped: entries, orderedOptions: flat }
   }, [filtered, labels.variablesGroup])
 
-  const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : -1
+  const clampedIndex =
+    orderedOptions.length > 0 ? Math.min(activeIndex, orderedOptions.length - 1) : -1
   const activeOptionId = clampedIndex >= 0 ? `${listboxId}-opt-${clampedIndex}` : undefined
 
   useEffect(() => {
@@ -1398,7 +1415,7 @@ function VariablePickerPopover({
             ref={searchInputRef}
             type="text"
             role="combobox"
-            aria-expanded={open && filtered.length > 0}
+            aria-expanded={open && orderedOptions.length > 0}
             aria-controls={listboxId}
             aria-activedescendant={activeOptionId}
             aria-autocomplete="list"
@@ -1426,15 +1443,19 @@ function VariablePickerPopover({
               }
               if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                if (filtered.length > 0) setActiveIndex((prev) => (prev + 1) % filtered.length)
+                if (orderedOptions.length > 0) {
+                  setActiveIndex((prev) => (prev + 1) % orderedOptions.length)
+                }
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
-                if (filtered.length > 0) {
-                  setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length)
+                if (orderedOptions.length > 0) {
+                  setActiveIndex(
+                    (prev) => (prev - 1 + orderedOptions.length) % orderedOptions.length
+                  )
                 }
               } else if (event.key === 'Enter') {
                 event.preventDefault()
-                const picked = clampedIndex >= 0 ? filtered[clampedIndex] : undefined
+                const picked = clampedIndex >= 0 ? orderedOptions[clampedIndex] : undefined
                 if (picked) {
                   onSelect(picked)
                   handleOpenChange(false)
