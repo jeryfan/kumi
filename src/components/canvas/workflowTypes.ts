@@ -109,15 +109,41 @@ export interface WorkflowRunInputOption {
   readonly label: string
 }
 
+export interface WorkflowRunFileValue {
+  readonly id: string
+  readonly name: string
+  readonly transferMethod: 'local_file' | 'remote_url'
+  readonly url?: string
+  readonly size?: number
+  readonly mimeType?: string
+  readonly fileType?: string
+}
+
 export interface WorkflowRunInputField {
   readonly name: string
   readonly label: string
-  readonly type?: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'json'
+  readonly type?:
+    | 'text'
+    | 'textarea'
+    | 'number'
+    | 'boolean'
+    | 'select'
+    | 'json'
+    | 'file'
+    | 'file-list'
   readonly required?: boolean
   readonly placeholder?: string
   readonly description?: string
   readonly defaultValue?: unknown
   readonly options?: readonly WorkflowRunInputOption[]
+  readonly maxLength?: number
+  readonly min?: number
+  readonly max?: number
+  readonly step?: number
+  readonly allowedFileTypes?: readonly ('document' | 'image' | 'audio' | 'video' | 'custom')[]
+  readonly customExtensions?: readonly string[]
+  readonly uploadMethod?: 'local_file' | 'remote_url' | 'both'
+  readonly maxFiles?: number
 }
 
 export interface WorkflowRunStep {
@@ -319,6 +345,17 @@ export interface WorkflowRunPanelLabels {
   readonly invalidJsonField: string
   readonly invalidNumberField: string
   readonly requiredField: string
+  readonly uploadFile: string
+  readonly uploadFiles: string
+  readonly addFileUrl: string
+  readonly fileUrlPlaceholder: string
+  readonly removeFile: string
+  readonly invalidFileUrl: string
+  readonly maxFilesReached: (max: number) => string
+  readonly maxLengthExceeded: (max: number) => string
+  readonly minNumberExceeded: (min: number) => string
+  readonly maxNumberExceeded: (max: number) => string
+  readonly fileCountHint: (current: number, max: number) => string
   readonly runsHistory: (count: number) => string
   readonly clearHistory: string
   readonly tokensUnit: (count: number) => string
@@ -372,6 +409,17 @@ export const DEFAULT_WORKFLOW_RUN_PANEL_LABELS: WorkflowRunPanelLabels = {
   invalidJsonField: 'Invalid JSON syntax',
   invalidNumberField: 'Enter a valid number',
   requiredField: 'Required',
+  uploadFile: 'Upload file',
+  uploadFiles: 'Upload files',
+  addFileUrl: 'Add',
+  fileUrlPlaceholder: 'https://example.com/document.pdf',
+  removeFile: 'Remove file',
+  invalidFileUrl: 'Enter a valid http(s) URL',
+  maxFilesReached: (max) => `Up to ${max} ${max === 1 ? 'file' : 'files'} allowed`,
+  maxLengthExceeded: (max) => `Maximum ${max} characters`,
+  minNumberExceeded: (min) => `Must be at least ${min}`,
+  maxNumberExceeded: (max) => `Must be at most ${max}`,
+  fileCountHint: (current, max) => `${current} / ${max}`,
   runsHistory: (count) => `Runs (${count})`,
   clearHistory: 'Clear history',
   tokensUnit: (count) => `${count} tok`,

@@ -31,6 +31,12 @@ import {
 } from './workflowEngine.js'
 import { WorkflowEnvPanel } from './WorkflowEnvPanel.js'
 import {
+  inputFieldsToOutputSchemas,
+  inputFieldsToRunFields,
+  WorkflowInputFieldEditor,
+  type WorkflowStartInputField
+} from './WorkflowInputFieldEditor.js'
+import {
   WorkflowNodeDrawer,
   WorkflowOptionSelect,
   WorkflowParameterSlider,
@@ -39,12 +45,34 @@ import {
   WorkflowToggleRow,
   WorkflowVariableSelect
 } from './WorkflowNodeDrawer.js'
+import {
+  DEFAULT_WORKFLOW_AGGREGATOR_CONFIG,
+  DEFAULT_WORKFLOW_CODE_CONFIG,
+  DEFAULT_WORKFLOW_HTTP_CONFIG,
+  DEFAULT_WORKFLOW_ITERATION_CONFIG,
+  DEFAULT_WORKFLOW_NODE_ERROR_CONFIG,
+  WorkflowCodeConfigEditor,
+  WorkflowErrorHandlingSection,
+  WorkflowHttpConfigEditor,
+  WorkflowIterationConfigEditor,
+  WorkflowOutputMappingEditor,
+  WorkflowVariableAggregatorEditor,
+  WorkflowVariableAssignerEditor,
+  type WorkflowAggregatorConfig,
+  type WorkflowAssignerItem,
+  type WorkflowCodeConfig,
+  type WorkflowHttpConfig,
+  type WorkflowIterationConfig,
+  type WorkflowNodeErrorConfig,
+  type WorkflowOutputMappingItem
+} from './WorkflowNodeEditors.js'
 import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
 import { WorkflowTemplateEditor } from './WorkflowTemplateEditor.js'
 import { WorkflowToolbar } from './WorkflowToolbar.js'
 import type {
   WorkflowEnvVariable,
+  WorkflowRunFileValue,
   WorkflowRunRecord,
   WorkflowValidationIssue,
   WorkflowVariableDefinition,
@@ -2539,3 +2567,697 @@ function ControlledNumberHost() {
     />
   )
 }
+
+async function chooseSelectOption(comboboxName: string, optionName: string): Promise<void> {
+  fireEvent.click(screen.getByRole('combobox', { name: comboboxName }))
+  const option = await screen.findByRole('option', { name: optionName })
+  fireEvent.pointerDown(option)
+  fireEvent.pointerUp(option)
+  fireEvent.click(option)
+}
+
+const EDITOR_VAR_GROUPS: readonly WorkflowVariableGroup[] = [
+  {
+    id: 'scope:sys',
+    title: 'System',
+    scope: 'sys',
+    variables: [
+      { key: 'sys.user_id', name: 'user_id', scope: 'sys', type: 'string' },
+      { key: 'env.api_token', name: 'api_token', scope: 'env', type: 'string', secret: true }
+    ]
+  },
+  {
+    id: 'node:start',
+    title: 'Start',
+    scope: 'node',
+    nodeId: 'start',
+    variables: [
+      {
+        key: 'start.query',
+        name: 'query',
+        scope: 'node',
+        nodeId: 'start',
+        nodeTitle: 'Start',
+        type: 'string'
+      },
+      {
+        key: 'start.items',
+        name: 'items',
+        scope: 'node',
+        nodeId: 'start',
+        nodeTitle: 'Start',
+        type: 'array'
+      },
+      {
+        key: 'start.attachment',
+        name: 'attachment',
+        scope: 'node',
+        nodeId: 'start',
+        nodeTitle: 'Start',
+        type: 'file'
+      }
+    ]
+  },
+  {
+    id: 'scope:conv',
+    title: 'Conversation',
+    scope: 'conversation',
+    variables: [
+      { key: 'conversation.summary', name: 'summary', scope: 'conversation', type: 'string' },
+      { key: 'conversation.count', name: 'count', scope: 'conversation', type: 'number' }
+    ]
+  }
+]
+
+describe('WorkflowInputFieldEditor & schema converters', () => {
+  it('converts all 8 start input field types to output schemas and run fields accurately', () => {
+    const fields: readonly WorkflowStartInputField[] = [
+      {
+        id: 'f1',
+        variable: 'title',
+        label: 'Title',
+        type: 'text-input',
+        required: true,
+        maxLength: 60
+      },
+      { id: 'f2', variable: 'notes', label: 'Notes', type: 'paragraph', placeholder: 'Details…' },
+      {
+        id: 'f3',
+        variable: 'priority',
+        label: 'Priority',
+        type: 'select',
+        options: ['Low', 'High'],
+        defaultValue: 'High'
+      },
+      {
+        id: 'f4',
+        variable: 'limit',
+        label: 'Limit',
+        type: 'number',
+        min: 1,
+        max: 50,
+        step: 1,
+        defaultValue: 10
+      },
+      { id: 'f5', variable: 'dry_run', label: 'Dry Run', type: 'checkbox', defaultValue: true },
+      {
+        id: 'f6',
+        variable: 'invoice',
+        label: 'Invoice',
+        type: 'file',
+        allowedFileTypes: ['document'],
+        uploadMethod: 'both'
+      },
+      {
+        id: 'f7',
+        variable: 'assets',
+        label: 'Assets',
+        type: 'file-list',
+        allowedFileTypes: ['image', 'custom'],
+        customExtensions: ['.svg'],
+        uploadMethod: 'remote_url',
+        maxFiles: 4
+      },
+      {
+        id: 'f8',
+        variable: 'metadata',
+        label: 'Metadata',
+        type: 'json',
+        defaultValue: { env: 'prod' }
+      },
+      { id: 'f9', variable: 'internal_flag', label: 'Hidden', type: 'text-input', hidden: true }
+    ]
+
+    const schemas = inputFieldsToOutputSchemas(fields, 'n-start')
+    expect(schemas.map((s) => [s.name, s.key, s.type])).toEqual([
+      ['title', 'n-start.title', 'string'],
+      ['notes', 'n-start.notes', 'string'],
+      ['priority', 'n-start.priority', 'string'],
+      ['limit', 'n-start.limit', 'number'],
+      ['dry_run', 'n-start.dry_run', 'boolean'],
+      ['invoice', 'n-start.invoice', 'file'],
+      ['assets', 'n-start.assets', 'array'],
+      ['metadata', 'n-start.metadata', 'object'],
+      ['internal_flag', 'n-start.internal_flag', 'string']
+    ])
+
+    const schemasNoNode = inputFieldsToOutputSchemas(fields.slice(0, 1))
+    expect(schemasNoNode[0]?.key).toBeUndefined()
+
+    const runFields = inputFieldsToRunFields(fields)
+    expect(runFields).toHaveLength(8) // hidden field excluded
+    expect(runFields.map((r) => [r.name, r.type])).toEqual([
+      ['title', 'text'],
+      ['notes', 'textarea'],
+      ['priority', 'select'],
+      ['limit', 'number'],
+      ['dry_run', 'boolean'],
+      ['invoice', 'file'],
+      ['assets', 'file-list'],
+      ['metadata', 'json']
+    ])
+    expect(runFields[0]?.maxLength).toBe(60)
+    expect(runFields[2]?.options).toEqual([
+      { value: 'Low', label: 'Low' },
+      { value: 'High', label: 'High' }
+    ])
+    expect(runFields[3]?.min).toBe(1)
+    expect(runFields[3]?.max).toBe(50)
+    expect(runFields[6]?.maxFiles).toBe(4)
+    expect(runFields[6]?.customExtensions).toEqual(['.svg'])
+  })
+
+  it('creates select, file-list, checkbox, number, and json fields via modal with validation and supports edit, reorder, duplicate, delete, and system variables', async () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowInputFieldEditor
+        defaultFields={[]}
+        onChange={onChange}
+        systemVariables={[
+          { key: 'sys.query', type: 'string', description: 'Incoming request query' },
+          { key: 'sys.user_id', type: 'string' }
+        ]}
+      />
+    )
+
+    // System variables accordion expands cleanly
+    const sysToggle = screen.getByRole('button', { name: /System Variables/i })
+    expect(sysToggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(sysToggle)
+    expect(sysToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('sys.query')).toBeTruthy()
+
+    // 1. Open modal -> test invalid variable name validation -> create a select field
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const dialog = await screen.findByRole('dialog')
+
+    fireEvent.change(within(dialog).getByLabelText('Variable Name'), {
+      target: { value: '123bad' }
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/must start with a letter/i)
+
+    // Auto-syncs Display Label until customized
+    fireEvent.change(within(dialog).getByLabelText('Variable Name'), {
+      target: { value: 'region' }
+    })
+    expect((within(dialog).getByLabelText('Display Label') as HTMLInputElement).value).toBe(
+      'region'
+    )
+    fireEvent.change(within(dialog).getByLabelText('Display Label'), {
+      target: { value: 'Region' }
+    })
+
+    // Select Dropdown type and test empty options error
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Dropdown' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/at least one non-empty option/i)
+
+    // Add two options and save
+    fireEvent.change(within(dialog).getByLabelText('Option label 1'), {
+      target: { value: 'us-east' }
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Option' }))
+    fireEvent.change(within(dialog).getByLabelText('Option label 2'), {
+      target: { value: 'eu-west' }
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(screen.getByText('region')).toBeTruthy()
+    expect(screen.getByText('Dropdown')).toBeTruthy()
+
+    // 2. Create a file-list field with custom extensions + URL upload method + maxFiles
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const fileDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(fileDialog).getByRole('radio', { name: 'File List' }))
+    fireEvent.change(within(fileDialog).getByLabelText('Variable Name'), {
+      target: { value: 'docs' }
+    })
+    fireEvent.click(within(fileDialog).getByRole('button', { name: 'Custom' }))
+    fireEvent.change(within(fileDialog).getByLabelText('Custom Extensions'), {
+      target: { value: '.pdf, csv' }
+    })
+    fireEvent.click(within(fileDialog).getByRole('radio', { name: 'URL' }))
+    fireEvent.change(within(fileDialog).getByLabelText('Max File Count'), {
+      target: { value: '7' }
+    })
+    fireEvent.click(within(fileDialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    const afterFileAdd = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowStartInputField[]
+    expect(afterFileAdd).toHaveLength(2)
+    expect(afterFileAdd[1]).toMatchObject({
+      variable: 'docs',
+      type: 'file-list',
+      uploadMethod: 'remote_url',
+      maxFiles: 7,
+      customExtensions: ['.pdf', '.csv']
+    })
+
+    // 3. Create a number field (testing min > max validation), checkbox, and json field (testing invalid JSON)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const numDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(numDialog).getByRole('radio', { name: 'Number' }))
+    fireEvent.change(within(numDialog).getByLabelText('Variable Name'), {
+      target: { value: 'score' }
+    })
+    fireEvent.change(within(numDialog).getByLabelText('Min'), { target: { value: '100' } })
+    fireEvent.change(within(numDialog).getByLabelText('Max'), { target: { value: '10' } })
+    fireEvent.click(within(numDialog).getByRole('button', { name: 'Save' }))
+    expect(within(numDialog).getByRole('alert').textContent).toMatch(/cannot exceed maximum/i)
+
+    fireEvent.change(within(numDialog).getByLabelText('Min'), { target: { value: '0' } })
+    fireEvent.change(within(numDialog).getByLabelText('Max'), { target: { value: '100' } })
+    fireEvent.change(within(numDialog).getByLabelText('Default Value'), { target: { value: '42' } })
+    fireEvent.click(within(numDialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // Checkbox field
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const cbDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(cbDialog).getByRole('radio', { name: 'Checkbox' }))
+    fireEvent.change(within(cbDialog).getByLabelText('Variable Name'), {
+      target: { value: 'enabled' }
+    })
+    fireEvent.click(within(cbDialog).getByRole('switch', { name: 'Default Checked' }))
+    fireEvent.click(within(cbDialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // JSON field with syntax validation
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const jsonDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(jsonDialog).getByRole('radio', { name: 'JSON' }))
+    fireEvent.change(within(jsonDialog).getByLabelText('Variable Name'), {
+      target: { value: 'payload' }
+    })
+    fireEvent.change(within(jsonDialog).getByLabelText('Default JSON'), {
+      target: { value: '{broken' }
+    })
+    fireEvent.click(within(jsonDialog).getByRole('button', { name: 'Save' }))
+    expect(within(jsonDialog).getByRole('alert').textContent).toMatch(/valid JSON/i)
+    fireEvent.change(within(jsonDialog).getByLabelText('Default JSON'), {
+      target: { value: '{"ok": true}' }
+    })
+    fireEvent.click(within(jsonDialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // 4. Reorder, Edit, Duplicate, and Delete
+    fireEvent.click(screen.getByRole('button', { name: 'Move field up: docs' }))
+    const afterReorder = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowStartInputField[]
+    expect(afterReorder[0]?.variable).toBe('docs')
+    expect(afterReorder[1]?.variable).toBe('region')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit field: region' }))
+    const editDialog = await screen.findByRole('dialog')
+    fireEvent.change(within(editDialog).getByLabelText('Display Label'), {
+      target: { value: 'Deployment Region' }
+    })
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Deployment Region')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate field: region' }))
+    expect(screen.getByText('region_copy')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete field: region_copy' }))
+    expect(screen.queryByText('region_copy')).toBeNull()
+  })
+})
+
+describe('WorkflowRunPanel file, file-list, and range/length validation', () => {
+  it('supports adding/removing remote URL files, local file accept filter, required validation, and maxLength/min/max checks', () => {
+    const onRun = vi.fn()
+    const { container } = render(
+      <WorkflowRunPanel
+        inputFields={[
+          {
+            name: 'summary',
+            label: 'Summary',
+            type: 'text',
+            maxLength: 5
+          },
+          {
+            name: 'retries',
+            label: 'Retries',
+            type: 'number',
+            min: 1,
+            max: 10
+          },
+          {
+            name: 'primary_doc',
+            label: 'Primary Document',
+            type: 'file',
+            required: true,
+            allowedFileTypes: ['document', 'image'],
+            uploadMethod: 'both'
+          },
+          {
+            name: 'attachments',
+            label: 'Attachments',
+            type: 'file-list',
+            required: true,
+            uploadMethod: 'remote_url',
+            maxFiles: 2
+          }
+        ]}
+        onRun={onRun}
+      />
+    )
+
+    // Local file input computes accept attribute from allowedFileTypes
+    const nativeFileInput = container.querySelector('input[type="file"]')
+    expect(nativeFileInput?.getAttribute('accept')).toContain('.pdf')
+    expect(nativeFileInput?.getAttribute('accept')).toContain('image/*')
+
+    // Trigger run with empty required file fields + over-length text + out-of-range number
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'too-long' } })
+    fireEvent.change(screen.getByLabelText('Retries'), { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start Run' }))
+    expect(onRun).not.toHaveBeenCalled()
+    expect(screen.getByText('Maximum 5 characters')).toBeTruthy()
+    expect(screen.getByText('Must be at most 10')).toBeTruthy()
+    expect(screen.getAllByText('Required')).toHaveLength(2)
+
+    // Fix text and number constraints
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'ok' } })
+    fireEvent.change(screen.getByLabelText('Retries'), { target: { value: '3' } })
+
+    // Test invalid URL error on file field
+    const primaryUrlInput = screen.getByLabelText('Primary Document URL')
+    fireEvent.change(primaryUrlInput, { target: { value: 'not-a-url' } })
+    fireEvent.keyDown(primaryUrlInput, { key: 'Enter' })
+    expect(screen.getByText('Enter a valid http(s) URL')).toBeTruthy()
+
+    // Add valid remote URL for single file
+    fireEvent.change(primaryUrlInput, {
+      target: { value: 'https://cdn.example.com/specs/plan.pdf' }
+    })
+    fireEvent.keyDown(primaryUrlInput, { key: 'Enter' })
+    expect(screen.getByText('plan.pdf')).toBeTruthy()
+
+    // Add two URLs for file-list (maxFiles = 2), then remove one
+    const listUrlInput = screen.getByLabelText('Attachments URL')
+    fireEvent.change(listUrlInput, { target: { value: 'https://cdn.example.com/a.png' } })
+    fireEvent.keyDown(listUrlInput, { key: 'Enter' })
+    fireEvent.change(listUrlInput, { target: { value: 'https://cdn.example.com/b.csv' } })
+    fireEvent.keyDown(listUrlInput, { key: 'Enter' })
+    expect(screen.getByText('a.png')).toBeTruthy()
+    expect(screen.getByText('b.csv')).toBeTruthy()
+    expect(screen.getByText('2 / 2')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file a.png' }))
+    expect(screen.queryByText('a.png')).toBeNull()
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+
+    // Submit succeeds with typed WorkflowRunFileValue payloads
+    fireEvent.click(screen.getByRole('button', { name: 'Start Run' }))
+    expect(onRun).toHaveBeenCalledTimes(1)
+    const submitted = onRun.mock.calls[0]?.[0] as Record<string, unknown>
+    const primary = submitted.primary_doc as WorkflowRunFileValue
+    const attachments = submitted.attachments as readonly WorkflowRunFileValue[]
+    expect(primary).toMatchObject({
+      name: 'plan.pdf',
+      transferMethod: 'remote_url',
+      url: 'https://cdn.example.com/specs/plan.pdf'
+    })
+    expect(attachments).toHaveLength(1)
+    expect(attachments[0]?.name).toBe('b.csv')
+  })
+})
+
+describe('WorkflowNodeEditors (domain-agnostic built-in node editors)', () => {
+  it('WorkflowErrorHandlingSection manages retry toggles, counts, fallback JSON, and fail-branch strategy', () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowErrorHandlingSection
+        defaultValue={DEFAULT_WORKFLOW_NODE_ERROR_CONFIG}
+        onChange={onChange}
+      />
+    )
+
+    // Enable Retry on Failure
+    fireEvent.click(screen.getByRole('switch', { name: 'Retry on Failure' }))
+    const maxRetriesInput = screen.getByLabelText('Max Retries')
+    const intervalInput = screen.getByLabelText('Retry Interval (ms)')
+    fireEvent.change(maxRetriesInput, { target: { value: '5' } })
+    fireEvent.change(intervalInput, { target: { value: '2500' } })
+
+    // Switch strategy to Default Value and validate JSON feedback
+    fireEvent.click(screen.getByRole('radio', { name: 'Default Value' }))
+    const jsonArea = screen.getByLabelText('Fallback JSON Value')
+    fireEvent.change(jsonArea, { target: { value: '{bad' } })
+    expect(screen.getByText('Invalid JSON syntax')).toBeTruthy()
+    fireEvent.change(jsonArea, { target: { value: '{"fallback": true}' } })
+    expect(screen.getByText('Valid JSON')).toBeTruthy()
+
+    // Switch strategy to Fail Branch
+    fireEvent.click(screen.getByRole('radio', { name: 'Fail Branch' }))
+    expect(screen.getByText('Fail Branch Port Enabled')).toBeTruthy()
+
+    const finalCfg = onChange.mock.calls.at(-1)?.[0] as WorkflowNodeErrorConfig
+    expect(finalCfg).toMatchObject({
+      retryEnabled: true,
+      maxRetries: 5,
+      retryIntervalMs: 2500,
+      strategy: 'fail-branch'
+    })
+  })
+
+  it('WorkflowHttpConfigEditor edits method, URL, auth, params/headers, body formats, and timeout/SSL without native selects', async () => {
+    const onChange = vi.fn()
+    const { container } = render(
+      <WorkflowHttpConfigEditor
+        defaultValue={DEFAULT_WORKFLOW_HTTP_CONFIG}
+        variableGroups={EDITOR_VAR_GROUPS}
+        onChange={onChange}
+      />
+    )
+
+    // Zero native select/checkbox/range controls
+    expect(
+      container.querySelectorAll('select, input[type="checkbox"], input[type="range"]')
+    ).toHaveLength(0)
+
+    // Change HTTP method to POST
+    await chooseSelectOption('HTTP method', 'POST')
+
+    // Edit Request URL
+    fireEvent.change(screen.getByLabelText('Request URL'), {
+      target: { value: 'https://api.example.com/{{start.query}}' }
+    })
+
+    // Expand Authorization and choose API Key + Custom Header
+    fireEvent.click(screen.getByRole('button', { name: /Authorization/i }))
+    fireEvent.click(screen.getByRole('radio', { name: 'API Key' }))
+    await chooseSelectOption('Auth Scheme', 'Custom Header')
+    fireEvent.change(screen.getByLabelText('Header Name'), { target: { value: 'X-Token' } })
+
+    // Add a header row
+    fireEvent.click(screen.getByRole('button', { name: 'Add Header' }))
+
+    // Switch Body Format to JSON and enter body text
+    await chooseSelectOption('Body Format', 'JSON')
+    fireEvent.change(screen.getByLabelText('Body'), {
+      target: { value: '{"q":"{{start.query}}"}' }
+    })
+
+    // Switch Body Format to binary to confirm variable picker appears
+    await chooseSelectOption('Body Format', 'binary')
+    expect(screen.getByRole('button', { name: 'Select binary/file variable…' })).toBeTruthy()
+
+    // Expand Timeout & Network and toggle SSL verify
+    fireEvent.click(screen.getByRole('button', { name: /Timeout & Network/i }))
+    fireEvent.change(screen.getByLabelText('Connect (s)'), { target: { value: '15' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Verify SSL Certificate' }))
+
+    const finalHttp = onChange.mock.calls.at(-1)?.[0] as WorkflowHttpConfig
+    expect(finalHttp).toMatchObject({
+      method: 'POST',
+      url: 'https://api.example.com/{{start.query}}',
+      bodyType: 'binary',
+      sslVerify: false,
+      timeout: { connect: 15, read: 60, write: 20 }
+    })
+    expect(finalHttp.auth).toMatchObject({
+      type: 'api-key',
+      authType: 'custom',
+      headerName: 'X-Token'
+    })
+    expect(finalHttp.headers).toHaveLength(1)
+  })
+
+  it('WorkflowCodeConfigEditor manages inputs, language switching, line-numbered code, and typed outputs', async () => {
+    const onChange = vi.fn()
+    const { container } = render(
+      <WorkflowCodeConfigEditor
+        defaultValue={DEFAULT_WORKFLOW_CODE_CONFIG}
+        variableGroups={EDITOR_VAR_GROUPS}
+        onChange={onChange}
+      />
+    )
+
+    // Add input binding and name it
+    fireEvent.click(screen.getByRole('button', { name: 'Add Input' }))
+    fireEvent.change(screen.getByLabelText('arg_name'), { target: { value: 'items' } })
+
+    // Switch language to Python 3 and edit code
+    fireEvent.click(screen.getByRole('radio', { name: 'Python 3' }))
+    fireEvent.change(screen.getByLabelText('Source code editor'), {
+      target: { value: 'def main(items):\n    return {"count": len(items)}\n' }
+    })
+    expect(container.querySelectorAll('.kumi-wf-code-line-no').length).toBe(3)
+
+    // Change output type via SelectAdapter
+    await chooseSelectOption('Output value type', 'Number')
+
+    const finalCode = onChange.mock.calls.at(-1)?.[0] as WorkflowCodeConfig
+    expect(finalCode.language).toBe('python3')
+    expect(finalCode.inputs[0]?.name).toBe('items')
+    expect(finalCode.outputs[0]?.type).toBe('number')
+  })
+
+  it('WorkflowIterationConfigEditor handles both Array Iteration and Conditional Loop modes', async () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowIterationConfigEditor
+        defaultValue={DEFAULT_WORKFLOW_ITERATION_CONFIG}
+        variableGroups={EDITOR_VAR_GROUPS}
+        allowModeSwitch
+        onChange={onChange}
+      />
+    )
+
+    // Iteration mode: toggle parallel execution and change error response method
+    fireEvent.click(screen.getByRole('switch', { name: 'Parallel Execution' }))
+    expect(screen.getByText('Max Concurrency')).toBeTruthy()
+
+    await chooseSelectOption('Error Response Method', 'Continue on Error')
+
+    const afterIter = onChange.mock.calls.at(-1)?.[0] as WorkflowIterationConfig
+    expect(afterIter).toMatchObject({
+      mode: 'iteration',
+      parallel: true,
+      errorResponseMethod: 'continue-on-error'
+    })
+
+    // Switch to Conditional Loop mode
+    fireEvent.click(screen.getByRole('radio', { name: 'Conditional Loop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Loop Variable' }))
+    fireEvent.change(screen.getByLabelText('counter'), { target: { value: 'idx' } })
+    fireEvent.change(screen.getByLabelText('Initial value'), { target: { value: '0' } })
+
+    // Add break condition via WorkflowConditionBuilder
+    fireEvent.click(screen.getByRole('button', { name: 'Add Break Condition' }))
+    expect(screen.getByText('IF')).toBeTruthy()
+    expect(screen.getByText('Max Loops')).toBeTruthy()
+
+    const afterLoop = onChange.mock.calls.at(-1)?.[0] as WorkflowIterationConfig
+    expect(afterLoop.mode).toBe('loop')
+    expect(afterLoop.loopVariables?.[0]).toMatchObject({ name: 'idx', value: '0' })
+    expect(afterLoop.breakBranches).toHaveLength(1)
+  })
+
+  it('WorkflowVariableAggregatorEditor supports flat variables and grouped aggregation', () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowVariableAggregatorEditor
+        defaultValue={DEFAULT_WORKFLOW_AGGREGATOR_CONFIG}
+        variableGroups={EDITOR_VAR_GROUPS}
+        onChange={onChange}
+      />
+    )
+
+    // Flat variable mode
+    fireEvent.click(screen.getByRole('button', { name: 'Add Variable' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select upstream variable… 1' }))
+    fireEvent.click(screen.getByRole('option', { name: /query/i }))
+
+    // Enable Aggregation Groups (seeds Group1 carrying existing variable)
+    fireEvent.click(screen.getByRole('switch', { name: 'Aggregation Groups' }))
+    expect((screen.getByLabelText('Group name') as HTMLInputElement).value).toBe('Group1')
+
+    // Add a second group
+    fireEvent.click(screen.getByRole('button', { name: 'Add Group' }))
+    const finalAgg = onChange.mock.calls.at(-1)?.[0] as WorkflowAggregatorConfig
+    expect(finalAgg.groupEnabled).toBe(true)
+    expect(finalAgg.groups).toHaveLength(2)
+    expect(finalAgg.groups?.[0]?.variables).toEqual(['start.query'])
+    expect(finalAgg.groups?.[1]?.name).toBe('Group2')
+  })
+
+  it('WorkflowVariableAssignerEditor manages target variables, operations, clear mode, and variable vs constant inputs', async () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowVariableAssignerEditor
+        defaultItems={[]}
+        targetVariableGroups={EDITOR_VAR_GROUPS}
+        onChange={onChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Assignment' }))
+
+    // Select target variable
+    fireEvent.click(screen.getByRole('button', { name: 'Target Variable' }))
+    fireEvent.click(screen.getByRole('option', { name: /summary/i }))
+
+    // Switch to Constant mode and type constant value
+    fireEvent.click(screen.getByRole('radio', { name: 'Constant' }))
+    fireEvent.change(screen.getByLabelText('Enter constant value…'), { target: { value: 'hello' } })
+
+    const afterConst = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowAssignerItem[]
+    expect(afterConst[0]).toMatchObject({
+      targetVariable: 'conversation.summary',
+      operation: 'overwrite',
+      inputMode: 'constant',
+      value: 'hello'
+    })
+
+    // Switch operation to Clear -> hides RHS mode & value controls
+    await chooseSelectOption('Write operation', 'Clear')
+    expect(screen.queryByLabelText('Enter constant value…')).toBeNull()
+
+    const afterClear = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowAssignerItem[]
+    expect(afterClear[0]?.operation).toBe('clear')
+    expect(afterClear[0]?.value).toBe('')
+  })
+
+  it('WorkflowOutputMappingEditor binds upstream outputs and flags duplicate output names', () => {
+    const onChange = vi.fn()
+    render(
+      <WorkflowOutputMappingEditor
+        defaultItems={[]}
+        variableGroups={EDITOR_VAR_GROUPS}
+        onChange={onChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Output Variable' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Output Variable' }))
+
+    const nameInputs = screen.getAllByLabelText('output_name')
+    expect(nameInputs).toHaveLength(2)
+    fireEvent.change(nameInputs[0] as HTMLInputElement, { target: { value: 'result' } })
+    fireEvent.change(nameInputs[1] as HTMLInputElement, { target: { value: 'result' } })
+
+    expect(screen.getByRole('alert').textContent).toMatch(/Duplicate output variable name/i)
+
+    fireEvent.change(nameInputs[1] as HTMLInputElement, { target: { value: 'items' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Bind first output to upstream start.query
+    const pickers = screen.getAllByRole('button', { name: 'Select variable' })
+    fireEvent.click(pickers[0] as HTMLButtonElement)
+    fireEvent.click(screen.getByRole('option', { name: /query/i }))
+
+    const finalOutputs = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowOutputMappingItem[]
+    expect(finalOutputs).toHaveLength(2)
+    expect(finalOutputs[0]).toMatchObject({ name: 'result', variableKey: 'start.query' })
+    expect(finalOutputs[1]?.name).toBe('items')
+  })
+})

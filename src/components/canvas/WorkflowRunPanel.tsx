@@ -9,14 +9,18 @@ import {
   Clock,
   Copy,
   Crosshair,
+  FileText,
   History,
+  Link2,
   Loader2,
   MinusCircle,
   Play,
   RotateCcw,
   Sparkles,
   Square,
-  Trash2
+  Trash2,
+  Upload,
+  X
 } from 'lucide-react'
 import {
   useCallback,
@@ -25,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent as ReactChangeEvent,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
@@ -35,6 +40,7 @@ import { clamp, cx } from '../../utils/index.js'
 import type { CanvasNodeStatus } from './types.js'
 import {
   DEFAULT_WORKFLOW_RUN_PANEL_LABELS,
+  type WorkflowRunFileValue,
   type WorkflowRunInputField,
   type WorkflowRunPanelProps,
   type WorkflowRunStatus,
@@ -98,6 +104,7 @@ export function WorkflowRunPanel({
   )
   const [numberDrafts, setNumberDrafts] = useState<Record<string, string>>({})
   const [jsonDrafts, setJsonDrafts] = useState<Record<string, string>>({})
+  const [fileUrlDrafts, setFileUrlDrafts] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [uncontrolledTab, setUncontrolledTab] = useState<WorkflowRunTab>(
     defaultActiveTab ?? (run && run.status !== 'idle' ? 'result' : 'input')
@@ -110,6 +117,7 @@ export function WorkflowRunPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const isMountedRef = useRef(true)
   const copyTimerRef = useRef<number | null>(null)
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const tabRefs = useRef<Record<WorkflowRunTab, HTMLButtonElement | null>>({
     input: null,
     result: null,
@@ -141,6 +149,7 @@ export function WorkflowRunPanel({
       lastEmittedInputsRef.current = null
       setJsonDrafts({})
       setNumberDrafts({})
+      setFileUrlDrafts({})
       setFieldErrors({})
       return
     }
@@ -152,6 +161,7 @@ export function WorkflowRunPanel({
     lastEmittedInputsRef.current = null
     setJsonDrafts({})
     setNumberDrafts({})
+    setFileUrlDrafts({})
     setFieldErrors({})
   }, [controlledInputs, fieldSignature])
 
@@ -218,6 +228,123 @@ export function WorkflowRunPanel({
     [inputs, controlledInputs, onInputValuesChange]
   )
 
+  const handleLocalFileChange = useCallback(
+    (field: WorkflowRunInputField, event: ReactChangeEvent<HTMLInputElement>) => {
+      const fileList = event.target.files
+      if (!fileList || fileList.length === 0) return
+      const isList = field.type === 'file-list'
+      const maxFiles = isList ? Math.max(1, field.maxFiles ?? 5) : 1
+      const existing = normalizeFileValues(inputs[field.name], isList)
+      const incoming: WorkflowRunFileValue[] = []
+      for (let idx = 0; idx < fileList.length; idx += 1) {
+        const file = fileList.item(idx)
+        if (!file) continue
+        incoming.push({
+          id: `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${idx}`,
+          name: file.name,
+          transferMethod: 'local_file',
+          size: file.size,
+          mimeType: file.type || undefined,
+          fileType: inferRunFileType(file.name, file.type)
+        })
+      }
+      // Reset native file input value so re-selecting the same file still fires onChange.
+      event.target.value = ''
+      if (incoming.length === 0) return
+
+      if (!isList) {
+        updateInput(field.name, incoming[0])
+        return
+      }
+      const remaining = maxFiles - existing.length
+      if (remaining <= 0) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          [field.name]: labels.maxFilesReached(maxFiles)
+        }))
+        return
+      }
+      const accepted = incoming.slice(0, remaining)
+      updateInput(field.name, [...existing, ...accepted])
+      if (incoming.length > remaining) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          [field.name]: labels.maxFilesReached(maxFiles)
+        }))
+      }
+    },
+    [inputs, updateInput, labels]
+  )
+
+  const handleAddFileUrl = useCallback(
+    (field: WorkflowRunInputField) => {
+      const rawUrl = (fileUrlDrafts[field.name] ?? '').trim()
+      if (!rawUrl) return
+      let parsedUrl: URL
+      try {
+        parsedUrl = new URL(rawUrl)
+      } catch {
+        // Why: Invalid remote file URL surfaces inline field validation instead of throwing.
+        setFieldErrors((prev) => ({ ...prev, [field.name]: labels.invalidFileUrl }))
+        return
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        setFieldErrors((prev) => ({ ...prev, [field.name]: labels.invalidFileUrl }))
+        return
+      }
+
+      const isList = field.type === 'file-list'
+      const maxFiles = isList ? Math.max(1, field.maxFiles ?? 5) : 1
+      const existing = normalizeFileValues(inputs[field.name], isList)
+      if (isList && existing.length >= maxFiles) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          [field.name]: labels.maxFilesReached(maxFiles)
+        }))
+        return
+      }
+
+      const rawSegment = parsedUrl.pathname.split('/').filter(Boolean).pop() ?? parsedUrl.hostname
+      let fileName = rawSegment
+      try {
+        fileName = decodeURIComponent(rawSegment)
+      } catch {
+        // Why: Malformed percent-encoding in external URLs falls back safely to the raw segment.
+      }
+      const fileItem: WorkflowRunFileValue = {
+        id: `url-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: fileName || parsedUrl.hostname,
+        transferMethod: 'remote_url',
+        url: rawUrl,
+        fileType: inferRunFileType(fileName)
+      }
+
+      if (isList) {
+        updateInput(field.name, [...existing, fileItem])
+      } else {
+        updateInput(field.name, fileItem)
+      }
+      setFileUrlDrafts((prev) => ({ ...prev, [field.name]: '' }))
+    },
+    [fileUrlDrafts, inputs, updateInput, labels]
+  )
+
+  const handleRemoveFile = useCallback(
+    (field: WorkflowRunInputField, fileId: string) => {
+      const isList = field.type === 'file-list'
+      if (!isList) {
+        updateInput(field.name, undefined)
+        return
+      }
+      const existing = normalizeFileValues(inputs[field.name], true)
+      updateInput(
+        field.name,
+        existing.filter((item) => item.id !== fileId)
+      )
+    },
+    [inputs, updateInput]
+  )
+
   const handleTriggerRun = useCallback(() => {
     if (!onRun || run?.status === 'running') return
     const nextErrors: Record<string, string> = {}
@@ -253,15 +380,52 @@ export function WorkflowRunPanel({
           }
         }
       }
-      if (!hasSyntaxError && field.required) {
-        const val = payload[field.name]
-        if (
-          val === undefined ||
-          val === null ||
-          (typeof val === 'string' && val.trim() === '') ||
-          (typeof val === 'number' && !Number.isFinite(val))
-        ) {
+
+      if (hasSyntaxError) continue
+
+      const val = payload[field.name]
+      if (field.required) {
+        const isMissing =
+          field.type === 'file'
+            ? !isWorkflowRunFileValue(val)
+            : field.type === 'file-list'
+              ? normalizeFileValues(val, true).length === 0
+              : val === undefined ||
+                val === null ||
+                (typeof val === 'string' && val.trim() === '') ||
+                (typeof val === 'number' && !Number.isFinite(val))
+        if (isMissing) {
           nextErrors[field.name] = labels.requiredField
+          continue
+        }
+      }
+
+      if (
+        (field.type === undefined || field.type === 'text' || field.type === 'textarea') &&
+        field.maxLength !== undefined &&
+        field.maxLength > 0 &&
+        typeof val === 'string' &&
+        val.length > field.maxLength
+      ) {
+        nextErrors[field.name] = labels.maxLengthExceeded(field.maxLength)
+        continue
+      }
+
+      if (field.type === 'number' && typeof val === 'number' && Number.isFinite(val)) {
+        if (field.min !== undefined && val < field.min) {
+          nextErrors[field.name] = labels.minNumberExceeded(field.min)
+          continue
+        }
+        if (field.max !== undefined && val > field.max) {
+          nextErrors[field.name] = labels.maxNumberExceeded(field.max)
+          continue
+        }
+      }
+
+      if (field.type === 'file-list' && field.maxFiles !== undefined) {
+        const list = normalizeFileValues(val, true)
+        if (list.length > field.maxFiles) {
+          nextErrors[field.name] = labels.maxFilesReached(field.maxFiles)
         }
       }
     }
@@ -273,18 +437,7 @@ export function WorkflowRunPanel({
     }
     setFieldErrors({})
     onRun(payload)
-  }, [
-    onRun,
-    run?.status,
-    inputs,
-    inputFields,
-    jsonDrafts,
-    numberDrafts,
-    labels.invalidJsonField,
-    labels.invalidNumberField,
-    labels.requiredField,
-    setActiveTab
-  ])
+  }, [onRun, run?.status, inputs, inputFields, jsonDrafts, numberDrafts, labels, setActiveTab])
 
   const handleCopy = useCallback((id: string, text: string) => {
     void copyTextToClipboard(text).then((copied) => {
@@ -648,32 +801,202 @@ export function WorkflowRunPanel({
                 const value = inputs[field.name]
                 const err = fieldErrors[field.name]
                 const fieldType = field.type ?? 'text'
+                const isFileField = fieldType === 'file' || fieldType === 'file-list'
+                const isFileList = fieldType === 'file-list'
+                const currentFiles = isFileField ? normalizeFileValues(value, isFileList) : []
+                const effectiveMaxFiles = isFileList ? Math.max(1, field.maxFiles ?? 5) : 1
+                const uploadMethod = field.uploadMethod ?? 'both'
+                const acceptAttr = isFileField
+                  ? buildFileAcceptAttr(field.allowedFileTypes, field.customExtensions)
+                  : undefined
+                const stringLen = typeof value === 'string' ? value.length : 0
+                const overLength =
+                  (fieldType === 'text' || fieldType === 'textarea') &&
+                  field.maxLength !== undefined &&
+                  field.maxLength > 0 &&
+                  stringLen > field.maxLength
+
                 return (
                   <div
                     key={field.name}
                     className={cx(!unstyled && 'kumi-wf-run-field') || undefined}
                   >
-                    <label
-                      htmlFor={fieldId}
-                      className={cx(!unstyled && 'kumi-wf-run-field-label') || undefined}
-                    >
-                      <span>{field.label}</span>
-                      {field.required ? (
+                    <div className={cx(!unstyled && 'kumi-wf-run-field-head') || undefined}>
+                      <label
+                        htmlFor={fieldId}
+                        className={cx(!unstyled && 'kumi-wf-run-field-label') || undefined}
+                      >
+                        <span>{field.label}</span>
+                        {field.required ? (
+                          <span
+                            className={cx(!unstyled && 'kumi-wf-run-required') || undefined}
+                            aria-hidden="true"
+                          >
+                            *
+                          </span>
+                        ) : null}
+                      </label>
+                      {isFileList ? (
+                        <span className={cx(!unstyled && 'kumi-wf-run-field-counter') || undefined}>
+                          {labels.fileCountHint(currentFiles.length, effectiveMaxFiles)}
+                        </span>
+                      ) : (fieldType === 'text' || fieldType === 'textarea') &&
+                        field.maxLength !== undefined &&
+                        field.maxLength > 0 ? (
                         <span
-                          className={cx(!unstyled && 'kumi-wf-run-required') || undefined}
-                          aria-hidden="true"
+                          data-invalid={overLength ? '' : undefined}
+                          className={cx(!unstyled && 'kumi-wf-run-field-counter') || undefined}
                         >
-                          *
+                          {stringLen}/{field.maxLength}
                         </span>
                       ) : null}
-                    </label>
+                    </div>
                     {field.description ? (
                       <span className={cx(!unstyled && 'kumi-wf-run-field-desc') || undefined}>
                         {field.description}
                       </span>
                     ) : null}
 
-                    {fieldType === 'textarea' || fieldType === 'json' ? (
+                    {isFileField ? (
+                      <div
+                        data-slot="file-control"
+                        data-invalid={err ? '' : undefined}
+                        className={cx(!unstyled && 'kumi-wf-run-file-control') || undefined}
+                      >
+                        {uploadMethod === 'local_file' || uploadMethod === 'both' ? (
+                          <div
+                            className={cx(!unstyled && 'kumi-wf-run-file-upload-row') || undefined}
+                          >
+                            <input
+                              ref={(el) => {
+                                fileInputRefs.current[field.name] = el
+                              }}
+                              type="file"
+                              accept={acceptAttr}
+                              multiple={isFileList}
+                              tabIndex={-1}
+                              aria-hidden="true"
+                              className={cx(!unstyled && 'kumi-wf-run-file-native') || undefined}
+                              style={unstyled ? { display: 'none' } : undefined}
+                              onChange={(event) => handleLocalFileChange(field, event)}
+                            />
+                            <button
+                              id={fieldId}
+                              type="button"
+                              disabled={isFileList && currentFiles.length >= effectiveMaxFiles}
+                              onClick={() => fileInputRefs.current[field.name]?.click()}
+                              className={
+                                cx(!unstyled && 'kumi-wf-run-file-upload-btn') || undefined
+                              }
+                            >
+                              <Upload size={12.5} aria-hidden="true" />
+                              <span>{isFileList ? labels.uploadFiles : labels.uploadFile}</span>
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {uploadMethod === 'remote_url' || uploadMethod === 'both' ? (
+                          <div className={cx(!unstyled && 'kumi-wf-run-file-url-row') || undefined}>
+                            <input
+                              id={uploadMethod === 'remote_url' ? fieldId : `${fieldId}-url`}
+                              type="url"
+                              placeholder={field.placeholder ?? labels.fileUrlPlaceholder}
+                              aria-label={`${field.label} URL`}
+                              aria-invalid={err ? true : undefined}
+                              value={fileUrlDrafts[field.name] ?? ''}
+                              disabled={isFileList && currentFiles.length >= effectiveMaxFiles}
+                              className={cx(!unstyled && 'kumi-wf-run-input') || undefined}
+                              onChange={(event) => {
+                                const nextUrl = event.target.value
+                                setFileUrlDrafts((prev) => ({ ...prev, [field.name]: nextUrl }))
+                                setFieldErrors((prev) => {
+                                  if (!prev[field.name]) return prev
+                                  const copy = { ...prev }
+                                  delete copy[field.name]
+                                  return copy
+                                })
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  handleAddFileUrl(field)
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                !(fileUrlDrafts[field.name] ?? '').trim() ||
+                                (isFileList && currentFiles.length >= effectiveMaxFiles)
+                              }
+                              onClick={() => handleAddFileUrl(field)}
+                              className={cx(!unstyled && 'kumi-wf-run-file-add-btn') || undefined}
+                            >
+                              {labels.addFileUrl}
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {currentFiles.length > 0 ? (
+                          <div className={cx(!unstyled && 'kumi-wf-run-file-list') || undefined}>
+                            {currentFiles.map((fileItem) => (
+                              <div
+                                key={fileItem.id}
+                                data-slot="file-chip"
+                                className={cx(!unstyled && 'kumi-wf-run-file-chip') || undefined}
+                              >
+                                <span
+                                  className={
+                                    cx(!unstyled && 'kumi-wf-run-file-chip-icon') || undefined
+                                  }
+                                  aria-hidden="true"
+                                >
+                                  {fileItem.transferMethod === 'remote_url' ? (
+                                    <Link2 size={12} />
+                                  ) : (
+                                    <FileText size={12} />
+                                  )}
+                                </span>
+                                <span
+                                  className={
+                                    cx(!unstyled && 'kumi-wf-run-file-chip-info') || undefined
+                                  }
+                                >
+                                  <span
+                                    title={fileItem.name}
+                                    className={
+                                      cx(!unstyled && 'kumi-wf-run-file-chip-name') || undefined
+                                    }
+                                  >
+                                    {fileItem.name}
+                                  </span>
+                                  <span
+                                    title={fileItem.url}
+                                    className={
+                                      cx(!unstyled && 'kumi-wf-run-file-chip-meta') || undefined
+                                    }
+                                  >
+                                    {fileItem.transferMethod === 'remote_url'
+                                      ? (fileItem.url ?? '')
+                                      : formatRunFileSize(fileItem.size)}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`${labels.removeFile} ${fileItem.name}`}
+                                  onClick={() => handleRemoveFile(field, fileItem.id)}
+                                  className={
+                                    cx(!unstyled && 'kumi-wf-run-file-chip-remove') || undefined
+                                  }
+                                >
+                                  <X size={11.5} aria-hidden="true" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : fieldType === 'textarea' || fieldType === 'json' ? (
                       <textarea
                         id={fieldId}
                         rows={fieldType === 'json' ? 4 : 3}
@@ -690,7 +1013,7 @@ export function WorkflowRunPanel({
                                 ? ''
                                 : String(value)
                         }
-                        aria-invalid={err ? true : undefined}
+                        aria-invalid={err || overLength ? true : undefined}
                         className={
                           cx(
                             !unstyled && 'kumi-wf-run-textarea',
@@ -749,7 +1072,7 @@ export function WorkflowRunPanel({
                               ? String(value)
                               : ''
                         }
-                        aria-invalid={err ? true : undefined}
+                        aria-invalid={err || overLength ? true : undefined}
                         className={cx(!unstyled && 'kumi-wf-run-input') || undefined}
                         onChange={(event) => {
                           const nextRaw = event.target.value
@@ -1356,8 +1679,10 @@ function buildResolvedInputs(
       next[field.name] = false
     } else if (field.type === 'select') {
       next[field.name] = field.options?.[0]?.value ?? ''
-    } else if (field.type === 'number') {
+    } else if (field.type === 'number' || field.type === 'file') {
       next[field.name] = undefined
+    } else if (field.type === 'file-list') {
+      next[field.name] = []
     } else {
       next[field.name] = ''
     }
@@ -1368,6 +1693,75 @@ function buildResolvedInputs(
     }
   }
   return next
+}
+
+function isWorkflowRunFileValue(value: unknown): value is WorkflowRunFileValue {
+  if (typeof value !== 'object' || value === null) return false
+  if (!('id' in value) || !('name' in value) || !('transferMethod' in value)) return false
+  const record: Record<string, unknown> = Object.fromEntries(Object.entries(value))
+  return (
+    typeof record.id === 'string' &&
+    typeof record.name === 'string' &&
+    (record.transferMethod === 'local_file' || record.transferMethod === 'remote_url')
+  )
+}
+
+function normalizeFileValues(value: unknown, isList: boolean): readonly WorkflowRunFileValue[] {
+  if (isList) {
+    if (!Array.isArray(value)) return []
+    return value.filter(isWorkflowRunFileValue)
+  }
+  return isWorkflowRunFileValue(value) ? [value] : []
+}
+
+const FILE_TYPE_ACCEPT_MAP: Readonly<Record<string, string>> = {
+  document: '.pdf,.txt,.md,.markdown,.doc,.docx,.xls,.xlsx,.csv,.pptx,.html,.xml,.epub',
+  image: 'image/*',
+  audio: 'audio/*',
+  video: 'video/*'
+}
+
+function buildFileAcceptAttr(
+  allowedFileTypes?: readonly ('document' | 'image' | 'audio' | 'video' | 'custom')[],
+  customExtensions?: readonly string[]
+): string | undefined {
+  if (!allowedFileTypes || allowedFileTypes.length === 0) return undefined
+  const tokens: string[] = []
+  for (const kind of allowedFileTypes) {
+    if (kind === 'custom') {
+      for (const ext of customExtensions ?? []) {
+        const cleaned = ext.trim()
+        if (!cleaned) continue
+        tokens.push(cleaned.startsWith('.') ? cleaned : `.${cleaned}`)
+      }
+    } else {
+      const mapped = FILE_TYPE_ACCEPT_MAP[kind]
+      if (mapped) tokens.push(mapped)
+    }
+  }
+  return tokens.length > 0 ? tokens.join(',') : undefined
+}
+
+function inferRunFileType(fileName: string, mimeType?: string): string {
+  const mime = (mimeType ?? '').toLowerCase()
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('audio/')) return 'audio'
+  if (mime.startsWith('video/')) return 'video'
+  const lower = fileName.toLowerCase()
+  if (/\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/.test(lower)) return 'image'
+  if (/\.(?:mp3|wav|ogg|m4a|flac|aac)$/.test(lower)) return 'audio'
+  if (/\.(?:mp4|webm|mov|mkv|avi)$/.test(lower)) return 'video'
+  if (/\.(?:pdf|txt|md|markdown|docx?|xlsx?|csv|pptx?|html?|xml|epub)$/.test(lower)) {
+    return 'document'
+  }
+  return 'custom'
+}
+
+function formatRunFileSize(bytes?: number): string {
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function formatDurationMs(ms?: number): string {

@@ -5854,11 +5854,17 @@
     overflow-y: hidden;
   }
 
-  .kumi-wf-tpl-editor:not([data-multiline])[data-has-trigger] .kumi-wf-tpl-backdrop,
-  .kumi-wf-tpl-editor:not([data-multiline])[data-has-trigger] .kumi-wf-tpl-input {
-    padding-block: 4px;
-    padding-inline-start: 8px;
-    padding-inline-end: 28px;
+  .kumi-wf-tpl-editor:not([data-multiline])[data-has-trigger] .kumi-wf-tpl-stage {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .kumi-wf-tpl-editor:not([data-multiline])[data-has-trigger] .kumi-wf-tpl-trigger-wrap {
+    position: static;
+    grid-area: 1 / 2;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 2px 4px;
   }
 
   .kumi-wf-tpl-backdrop {
@@ -7076,6 +7082,1089 @@
   }
 
   /* =====================================================================
+     WorkflowRunPanel File & Counter Controls
+     ===================================================================== */
+  .kumi-wf-run-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kumi-wf-run-field-counter {
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-wf-run-field-counter[data-invalid] {
+    color: var(--kumi-danger);
+    font-weight: 600;
+  }
+
+  .kumi-wf-run-file-control {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kumi-wf-run-file-upload-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .kumi-wf-run-file-native {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .kumi-wf-run-file-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 32px;
+    padding-inline: 10px;
+    border: 1px dashed var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-wf-run-file-upload-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--kumi-ring) 65%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 6%, var(--kumi-surface));
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-run-file-upload-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .kumi-wf-run-file-url-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-run-file-add-btn {
+    flex-shrink: 0;
+    height: 30px;
+    padding-inline: 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease;
+  }
+
+  .kumi-wf-run-file-add-btn:hover:not(:disabled) {
+    border-color: var(--kumi-border-strong);
+    background-color: var(--kumi-surface-hover);
+  }
+
+  .kumi-wf-run-file-add-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .kumi-wf-run-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .kumi-wf-run-file-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    min-width: 0;
+  }
+
+  .kumi-wf-run-file-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-run-file-chip-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .kumi-wf-run-file-chip-name {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-wf-run-file-chip-meta {
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-wf-run-file-chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-wf-run-file-chip-remove:hover {
+    background-color: color-mix(in srgb, var(--kumi-danger) 12%, transparent);
+    color: var(--kumi-danger);
+  }
+
+  /* =====================================================================
+     WorkflowInputFieldEditor (Start-Node Typed Input Variable Schema)
+     ===================================================================== */
+  .kumi-wf-ife {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-family: var(--kumi-font-sans);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kumi-wf-ife-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-ife-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 17px;
+    padding-inline: 5px;
+    border-radius: 999px;
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-wf-ife-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding-inline: 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-wf-ife-add-btn:hover {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 8%, var(--kumi-surface));
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-ife-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 14px 12px;
+    border: 1px dashed var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 55%, var(--kumi-surface));
+    text-align: center;
+  }
+
+  .kumi-wf-ife-empty-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-empty-desc {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    line-height: 1.45;
+  }
+
+  .kumi-wf-ife-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .kumi-wf-ife-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-wf-ife-row:hover {
+    border-color: var(--kumi-border-strong);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 55%, var(--kumi-surface));
+  }
+
+  .kumi-wf-ife-row-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface-subtle));
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-ife-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .kumi-wf-ife-row-top {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kumi-wf-ife-var-name {
+    flex-shrink: 0;
+    max-width: 60%;
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-wf-ife-var-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-wf-ife-row-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .kumi-wf-ife-type-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: var(--kumi-radius-sm);
+    border: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .kumi-wf-ife-req-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-warning) 16%, transparent);
+    color: var(--kumi-warning);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .kumi-wf-ife-row-actions {
+    position: absolute;
+    inset-inline-end: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: color-mix(in srgb, var(--kumi-surface) 96%, transparent);
+    box-shadow: var(--kumi-shadow-sm);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 110ms ease;
+  }
+
+  .kumi-wf-ife-row:hover .kumi-wf-ife-row-actions,
+  .kumi-wf-ife-row:focus-within .kumi-wf-ife-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: none) {
+    .kumi-wf-ife-row-actions {
+      position: static;
+      transform: none;
+      border: 0;
+      padding: 0;
+      background-color: transparent;
+      box-shadow: none;
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  .kumi-wf-ife-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--kumi-radius-sm);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-wf-ife-action-btn:hover:not(:disabled) {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-action-btn[data-danger]:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--kumi-danger) 12%, transparent);
+    color: var(--kumi-danger);
+  }
+
+  .kumi-wf-ife-action-btn:disabled {
+    opacity: 0.34;
+    cursor: not-allowed;
+  }
+
+  /* System Variables Collapsible Section */
+  .kumi-wf-ife-sys {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--kumi-border) 75%, transparent);
+  }
+
+  .kumi-wf-ife-sys-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: start;
+  }
+
+  .kumi-wf-ife-sys-toggle:hover {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-sys-title {
+    flex: 1 1 auto;
+  }
+
+  .kumi-wf-ife-sys-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .kumi-wf-ife-sys-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 62%, var(--kumi-surface));
+    min-width: 0;
+  }
+
+  .kumi-wf-ife-sys-icon {
+    color: var(--kumi-ring);
+    flex-shrink: 0;
+  }
+
+  .kumi-wf-ife-sys-key {
+    font-family: var(--kumi-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+    white-space: nowrap;
+  }
+
+  .kumi-wf-ife-sys-type {
+    padding: 0 5px;
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+    border: 1px solid var(--kumi-border);
+    font-family: var(--kumi-font-mono);
+    font-size: 9.5px;
+    color: var(--kumi-fg-muted);
+    flex-shrink: 0;
+  }
+
+  .kumi-wf-ife-sys-desc {
+    flex: 1 1 auto;
+    font-size: 10.5px;
+    color: var(--kumi-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Create / Edit Modal */
+  .kumi-wf-ife-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(520px, calc(100vw - 32px));
+    max-height: min(82vh, 720px);
+    overflow: hidden;
+  }
+
+  .kumi-wf-ife-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-wf-ife-modal-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    overflow-y: auto;
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-wf-ife-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--kumi-border);
+    background-color: var(--kumi-surface-subtle);
+  }
+
+  .kumi-wf-ife-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .kumi-wf-ife-form-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-wf-ife-form-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kumi-wf-ife-form-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kumi-wf-ife-type-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .kumi-wf-ife-type-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 9px 6px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease,
+      color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-wf-ife-type-card:hover {
+    border-color: var(--kumi-border-strong);
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-type-card[data-active] {
+    border-color: var(--kumi-ring);
+    background-color: color-mix(in srgb, var(--kumi-ring) 10%, var(--kumi-surface));
+    color: var(--kumi-fg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kumi-ring) 30%, transparent);
+  }
+
+  .kumi-wf-ife-type-card-icon {
+    display: inline-flex;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-wf-ife-type-card[data-active] .kumi-wf-ife-type-card-icon {
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-ife-type-card-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .kumi-wf-ife-text-input,
+  .kumi-wf-ife-textarea {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12px;
+    outline: none;
+    transition:
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-wf-ife-textarea {
+    resize: vertical;
+  }
+
+  .kumi-wf-ife-text-input:focus,
+  .kumi-wf-ife-textarea:focus {
+    border-color: color-mix(in srgb, var(--kumi-ring) 65%, var(--kumi-border));
+    box-shadow: var(
+      --_kumi-focus-ring-shadow,
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 16%, transparent)
+    );
+  }
+
+  .kumi-wf-ife-options-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .kumi-wf-ife-option-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .kumi-wf-ife-inline-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 26px;
+    padding-inline: 10px;
+    border: 1px dashed var(--kumi-border-strong);
+    border-radius: var(--kumi-radius-md);
+    background: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      color 110ms ease,
+      background-color 110ms ease;
+  }
+
+  .kumi-wf-ife-inline-add:hover {
+    border-color: color-mix(in srgb, var(--kumi-ring) 55%, var(--kumi-border));
+    background-color: color-mix(in srgb, var(--kumi-ring) 6%, transparent);
+    color: var(--kumi-ring);
+  }
+
+  .kumi-wf-ife-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+  }
+
+  .kumi-wf-ife-file-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .kumi-wf-ife-file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding-inline: 9px;
+    border: 1px solid var(--kumi-border);
+    border-radius: 999px;
+    background-color: var(--kumi-surface-subtle);
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 110ms ease,
+      background-color 110ms ease,
+      color 110ms ease;
+  }
+
+  .kumi-wf-ife-file-chip:hover {
+    border-color: var(--kumi-border-strong);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ife-file-chip[data-active] {
+    border-color: var(--kumi-ring);
+    background-color: color-mix(in srgb, var(--kumi-ring) 12%, var(--kumi-surface));
+    color: var(--kumi-fg);
+    font-weight: 600;
+  }
+
+  .kumi-wf-ife-slider-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kumi-wf-ife-num-pill {
+    width: 58px;
+    height: 24px;
+    padding-inline: 6px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-sm);
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    outline: none;
+  }
+
+  .kumi-wf-ife-num-pill:focus {
+    border-color: var(--kumi-ring);
+  }
+
+  .kumi-wf-ife-json-status {
+    font-family: var(--kumi-font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .kumi-wf-ife-json-status[data-status='valid'] {
+    color: var(--kumi-success);
+  }
+
+  .kumi-wf-ife-json-status[data-status='invalid'] {
+    color: var(--kumi-danger);
+  }
+
+  .kumi-wf-ife-error-banner {
+    padding: 7px 10px;
+    border: 1px solid color-mix(in srgb, var(--kumi-danger) 35%, transparent);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-danger) 10%, var(--kumi-surface));
+    color: var(--kumi-danger);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  /* =====================================================================
+     WorkflowNodeEditors (Error Handling, HTTP, Code, Iteration, Aggregator, Assigner, Output)
+     ===================================================================== */
+  .kumi-wf-ne-root {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-family: var(--kumi-font-sans);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-wf-ne-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .kumi-wf-ne-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 58%, var(--kumi-surface));
+  }
+
+  .kumi-wf-ne-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .kumi-wf-ne-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kumi-wf-ne-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-wf-ne-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--kumi-warning) 35%, var(--kumi-border));
+    border-radius: var(--kumi-radius-md);
+    background-color: color-mix(in srgb, var(--kumi-warning) 10%, var(--kumi-surface));
+  }
+
+  .kumi-wf-ne-notice-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--kumi-warning);
+  }
+
+  .kumi-wf-ne-notice-desc {
+    font-size: 11px;
+    color: var(--kumi-fg-muted);
+    line-height: 1.45;
+  }
+
+  .kumi-wf-ne-warn-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--kumi-danger);
+  }
+
+  /* HTTP Request Endpoint Bar */
+  .kumi-wf-http-endpoint {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+  }
+
+  .kumi-wf-http-method-wrap,
+  .kumi-wf-http-url-wrap {
+    min-width: 0;
+  }
+
+  /* Code Editor Surface */
+  .kumi-wf-code-toolbar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-code-surface {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface-subtle);
+    overflow: hidden;
+    transition:
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .kumi-wf-code-surface:focus-within {
+    border-color: color-mix(in srgb, var(--kumi-ring) 65%, var(--kumi-border));
+    box-shadow: var(
+      --_kumi-focus-ring-shadow,
+      0 0 0 2.5px color-mix(in srgb, var(--kumi-ring) 16%, transparent)
+    );
+  }
+
+  .kumi-wf-code-gutter {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 8px 8px 10px;
+    border-inline-end: 1px solid color-mix(in srgb, var(--kumi-border) 72%, transparent);
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 85%, var(--kumi-bg));
+    color: var(--kumi-fg-muted);
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    text-align: end;
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kumi-wf-code-line-no {
+    display: block;
+    opacity: 0.7;
+  }
+
+  .kumi-wf-code-textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    background-color: var(--kumi-surface);
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    tab-size: 2;
+    resize: vertical;
+    outline: none;
+  }
+
+  /* Loop Variable & Aggregator & Assigner Layouts */
+  .kumi-wf-loop-var-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--kumi-border);
+    border-radius: var(--kumi-radius-md);
+    background-color: var(--kumi-surface);
+  }
+
+  .kumi-wf-loop-var-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(90px, 0.75fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-agg-var-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-agg-group-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kumi-wf-assign-op-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .kumi-wf-assign-op-select {
+    flex: 1 1 120px;
+    min-width: 110px;
+  }
+
+  /* Focus Rings for New Interactive Controls */
+  .kumi-wf-run-file-upload-btn:focus-visible,
+  .kumi-wf-run-file-add-btn:focus-visible,
+  .kumi-wf-run-file-chip-remove:focus-visible,
+  .kumi-wf-ife-add-btn:focus-visible,
+  .kumi-wf-ife-action-btn:focus-visible,
+  .kumi-wf-ife-sys-toggle:focus-visible,
+  .kumi-wf-ife-type-card:focus-visible,
+  .kumi-wf-ife-inline-add:focus-visible,
+  .kumi-wf-ife-file-chip:focus-visible {
+    outline: var(
+      --_kumi-focus-outline,
+      1.5px solid color-mix(in srgb, var(--kumi-ring) 65%, transparent)
+    );
+    outline-offset: 1px;
+  }
+
+  /* 4-Tier Light / Dark Cascade for New Cards, Modals & Code Surface */
+  :is([data-theme='dark'], .dark) :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip),
+  :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip):is([data-theme='dark'], .dark) {
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
+    border-color: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
+  }
+
+  [data-theme='light'] :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip),
+  :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip)[data-theme='light'],
+  :is([data-theme='dark'], .dark) [data-theme='light'] :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip),
+  :is([data-theme='dark'], .dark) :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip)[data-theme='light'] {
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 58%, var(--kumi-surface));
+    border-color: var(--kumi-border);
+  }
+
+  [data-theme='light'] :is([data-theme='dark'], .dark) :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip),
+  [data-theme='light'] :is(.kumi-wf-ne-card, .kumi-wf-ife-sys-chip):is([data-theme='dark'], .dark) {
+    background-color: color-mix(in srgb, var(--kumi-surface-subtle) 78%, var(--kumi-surface));
+    border-color: color-mix(in srgb, var(--kumi-fg) 10%, var(--kumi-border));
+  }
+
+  /* Compact Density Overrides */
+  [data-kumi-density='compact'] .kumi-wf-ife-row,
+  .kumi-wf-ife[data-kumi-density='compact'] .kumi-wf-ife-row {
+    padding: 5px 7px;
+  }
+
+  [data-kumi-density='compact'] .kumi-wf-ne-card,
+  .kumi-wf-ne-root[data-kumi-density='compact'] .kumi-wf-ne-card {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  /* =====================================================================
      Forced Colors / High-Contrast Accessibility Fallbacks
      ===================================================================== */
   @media (forced-colors: active) {
@@ -7093,7 +8182,10 @@
     .kumi-wf-model-picker,
     .kumi-wf-prompt-stack,
     .kumi-wf-cond-builder,
-    .kumi-wf-kv-editor {
+    .kumi-wf-kv-editor,
+    .kumi-wf-ife,
+    .kumi-wf-ife-modal,
+    .kumi-wf-ne-root {
       --_kumi-focus-outline: 2px solid Highlight;
     }
 
@@ -7114,6 +8206,10 @@
     .kumi-wf-run-textarea:focus-visible,
     .kumi-wf-input:focus-visible,
     .kumi-wf-textarea:focus-visible,
+    .kumi-wf-ife-text-input:focus-visible,
+    .kumi-wf-ife-textarea:focus-visible,
+    .kumi-wf-ife-num-pill:focus-visible,
+    .kumi-wf-code-surface:focus-within,
     .kumi-wf-tpl-editor:focus-within,
     .kumi-wf-model-stop-box:focus-within,
     .kumi-wf-cond-val-input:focus-visible,
@@ -7128,7 +8224,9 @@
     .kumi-wf-run-tab[data-active],
     .kumi-wf-toolbar-btn[data-active],
     .kumi-wf-segmented-item[data-active],
-    .kumi-wf-vars-item[data-selected] {
+    .kumi-wf-vars-item[data-selected],
+    .kumi-wf-ife-type-card[data-active],
+    .kumi-wf-ife-file-chip[data-active] {
       border-color: Highlight;
     }
   }
@@ -7205,6 +8303,12 @@
     .kumi-wf-cond-builder *,
     .kumi-wf-kv-editor,
     .kumi-wf-kv-editor *,
+    .kumi-wf-ife,
+    .kumi-wf-ife *,
+    .kumi-wf-ife-modal,
+    .kumi-wf-ife-modal *,
+    .kumi-wf-ne-root,
+    .kumi-wf-ne-root *,
     .kumi-canvas-node-picker,
     .kumi-canvas-node-picker *,
     .kumi-wf-var-popover,
