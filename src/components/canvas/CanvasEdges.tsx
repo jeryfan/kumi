@@ -234,22 +234,24 @@ export const CanvasEdges = memo(function CanvasEdges({
 
         {computedEdges.map(({ edge, geometry, selected, incidentSelected, hovered }) => {
           const isRunning = edge.status === 'running' || edge.animated
-          const isFailBranch = edge.sourcePort === 'fail-branch'
+          const isFailBranch = edge.sourcePort === 'fail-branch' || edge.sourcePort === 'on-fail'
           const markerVariant = selected
             ? 'selected'
             : edge.status === 'error'
               ? 'error'
-              : edge.status === 'success'
-                ? 'success'
-                : isRunning || edge.status === 'active'
-                  ? 'active'
-                  : isFailBranch
-                    ? 'warning'
-                    : hovered
-                      ? 'hover'
-                      : incidentSelected
-                        ? 'incident'
-                        : 'idle'
+              : edge.status === 'exception'
+                ? 'warning'
+                : edge.status === 'success'
+                  ? 'success'
+                  : isRunning || edge.status === 'active'
+                    ? 'active'
+                    : isFailBranch
+                      ? 'warning'
+                      : hovered
+                        ? 'hover'
+                        : incidentSelected
+                          ? 'incident'
+                          : 'idle'
 
           return (
             <g

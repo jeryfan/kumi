@@ -57,6 +57,7 @@ import {
   type CanvasConnection,
   type CanvasController,
   type CanvasEdge,
+  type CanvasEdgeStatus,
   type CanvasInteractionMode,
   type CanvasLabels,
   type CanvasNode,
@@ -75,6 +76,15 @@ const EMPTY_NODES: readonly CanvasNode[] = []
 const EMPTY_EDGES: readonly CanvasEdge[] = []
 const WHEEL_LINE_PX = 16
 const WHEEL_PAGE_PX = 240
+const EDGE_STATUS_PRIORITY: Readonly<Record<CanvasEdgeStatus, number>> = {
+  error: 6,
+  exception: 5,
+  running: 4,
+  success: 3,
+  active: 2,
+  skipped: 1,
+  idle: 0
+}
 
 export function Canvas(props: CanvasProps): ReactNode {
   const {
@@ -1238,6 +1248,36 @@ export function Canvas(props: CanvasProps): ReactNode {
     return counts
   }, [snapshot.edges])
 
+  const { outgoingStatusByPortByNode, incomingStatusByPortByNode } = useMemo(() => {
+    const outMap: Record<string, Record<string, CanvasEdgeStatus>> = {}
+    const inMap: Record<string, Record<string, CanvasEdgeStatus>> = {}
+    for (const edge of snapshot.edges) {
+      const effectiveStatus: CanvasEdgeStatus =
+        edge.status && edge.status !== 'idle'
+          ? edge.status
+          : edge.animated
+            ? 'running'
+            : edge.sourcePort === 'fail-branch' || edge.sourcePort === 'on-fail'
+              ? 'exception'
+              : 'idle'
+
+      const outBucket = outMap[edge.source] ?? {}
+      const prevOut = outBucket[edge.sourcePort]
+      if (!prevOut || EDGE_STATUS_PRIORITY[effectiveStatus] > EDGE_STATUS_PRIORITY[prevOut]) {
+        outBucket[edge.sourcePort] = effectiveStatus
+      }
+      outMap[edge.source] = outBucket
+
+      const inBucket = inMap[edge.target] ?? {}
+      const prevIn = inBucket[edge.targetPort]
+      if (!prevIn || EDGE_STATUS_PRIORITY[effectiveStatus] > EDGE_STATUS_PRIORITY[prevIn]) {
+        inBucket[edge.targetPort] = effectiveStatus
+      }
+      inMap[edge.target] = inBucket
+    }
+    return { outgoingStatusByPortByNode: outMap, incomingStatusByPortByNode: inMap }
+  }, [snapshot.edges])
+
   const remoteCollaborators = useMemo(
     () => (collaborators ?? []).filter((peer) => !peer.isSelf),
     [collaborators]
@@ -1321,6 +1361,8 @@ export function Canvas(props: CanvasProps): ReactNode {
         childCatalog={childCatalog}
         outgoingCountByPort={outgoingCountByPortByNode[node.id]}
         incomingCountByPort={incomingCountByPortByNode[node.id]}
+        outgoingStatusByPort={outgoingStatusByPortByNode[node.id]}
+        incomingStatusByPort={incomingStatusByPortByNode[node.id]}
         activeWireFrom={gestures.wireOrigin}
         snappedPortKey={snappedPortKey}
         compatiblePortKeys={compatiblePortKeys}

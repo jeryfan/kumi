@@ -12,7 +12,7 @@ import type {
   CanvasViewportPadding
 } from './types.js'
 
-export const DEFAULT_NODE_WIDTH = 248
+export const DEFAULT_NODE_WIDTH = 240
 export const DEFAULT_NODE_HEIGHT = 128
 export const DEFAULT_CONTAINER_WIDTH = 520
 export const DEFAULT_CONTAINER_HEIGHT = 320

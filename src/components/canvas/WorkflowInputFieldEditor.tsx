@@ -10,9 +10,13 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileCode2,
   FileText,
   Files,
+  Film,
   Hash,
+  Headphones,
+  Image as ImageIcon,
   ListFilter,
   Pencil,
   Plus,
@@ -37,6 +41,7 @@ import {
   SliderAdapter,
   SwitchAdapter,
   TooltipAdapter,
+  VISUALLY_HIDDEN_STYLE,
   type AdapterSelectOption
 } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
@@ -145,6 +150,9 @@ export interface WorkflowInputFieldEditorLabels {
   readonly uploadBoth: string
   readonly maxFiles: string
   readonly required: string
+  readonly hidden: string
+  readonly hiddenDescription: string
+  readonly hiddenBadge: string
   readonly description: string
   readonly descriptionPlaceholder: string
   readonly cancel: string
@@ -159,10 +167,15 @@ export interface WorkflowInputFieldEditorLabels {
   readonly typeFileList: string
   readonly typeJson: string
   readonly fileTypeDocument: string
+  readonly fileTypeDocumentHint: string
   readonly fileTypeImage: string
+  readonly fileTypeImageHint: string
   readonly fileTypeAudio: string
+  readonly fileTypeAudioHint: string
   readonly fileTypeVideo: string
+  readonly fileTypeVideoHint: string
   readonly fileTypeCustom: string
+  readonly fileTypeCustomHint: string
   readonly errorInvalidVariable: string
   readonly errorDuplicateVariable: string
   readonly errorEmptyOptions: string
@@ -219,6 +232,9 @@ export const DEFAULT_WORKFLOW_INPUT_FIELD_EDITOR_LABELS: WorkflowInputFieldEdito
   uploadBoth: 'Both',
   maxFiles: 'Max File Count',
   required: 'Required',
+  hidden: 'Hidden Field',
+  hiddenDescription: 'Available in workflow variables without appearing in the run form',
+  hiddenBadge: 'HIDDEN',
   description: 'Description',
   descriptionPlaceholder: 'Optional guidance shown beneath the input',
   cancel: 'Cancel',
@@ -233,10 +249,15 @@ export const DEFAULT_WORKFLOW_INPUT_FIELD_EDITOR_LABELS: WorkflowInputFieldEdito
   typeFileList: 'File List',
   typeJson: 'JSON',
   fileTypeDocument: 'Document',
+  fileTypeDocumentHint: 'TXT, MD, PDF, DOCX, XLSX, CSV, PPTX, HTML…',
   fileTypeImage: 'Image',
+  fileTypeImageHint: 'JPG, JPEG, PNG, GIF, WEBP, SVG',
   fileTypeAudio: 'Audio',
+  fileTypeAudioHint: 'MP3, M4A, WAV, WEBM, AMR',
   fileTypeVideo: 'Video',
+  fileTypeVideoHint: 'MP4, MOV, MPEG, MPGA',
   fileTypeCustom: 'Custom',
+  fileTypeCustomHint: 'Specify custom file extensions',
   errorInvalidVariable:
     'Variable name must start with a letter or "_" and use only letters, digits, or "_".',
   errorDuplicateVariable: 'An input field with this variable name already exists.',
@@ -275,6 +296,7 @@ interface FieldDraft {
   readonly label: string
   readonly labelTouched: boolean
   readonly required: boolean
+  readonly hidden: boolean
   readonly maxLengthText: string
   readonly minText: string
   readonly maxText: string
@@ -664,7 +686,6 @@ export function WorkflowInputFieldEditor({
       }
     }
 
-    const existingField = editingId ? fields.find((f) => f.id === editingId) : undefined
     const nextField: WorkflowStartInputField = {
       id: editingId ?? createLocalId('field'),
       variable: cleanVariable,
@@ -686,7 +707,7 @@ export function WorkflowInputFieldEditor({
       ...(customExtensions !== undefined ? { customExtensions } : {}),
       ...(uploadMethod !== undefined ? { uploadMethod } : {}),
       ...(maxFiles !== undefined ? { maxFiles } : {}),
-      ...(existingField?.hidden !== undefined ? { hidden: existingField.hidden } : {})
+      ...(draft.hidden ? { hidden: true } : {})
     }
 
     if (editingId) {
@@ -759,6 +780,7 @@ export function WorkflowInputFieldEditor({
         >
           {fields.map((field, idx) => {
             const typeLabel = getFieldTypeLabel(field.type, labels)
+            const category = getFieldTypeCategory(field.type)
             const canMoveUp = idx > 0
             const canMoveDown = idx < fields.length - 1
             return (
@@ -766,36 +788,54 @@ export function WorkflowInputFieldEditor({
                 key={field.id}
                 data-slot="row"
                 data-field-type={field.type}
+                data-hidden={field.hidden ? '' : undefined}
                 className={cx(!unstyled && 'kumi-wf-ife-row', classNames?.row) || undefined}
               >
-                <span
-                  className={cx(!unstyled && 'kumi-wf-ife-row-icon') || undefined}
-                  aria-hidden="true"
-                >
-                  {renderFieldTypeIcon(field.type, 13)}
-                </span>
-
-                <div className={cx(!unstyled && 'kumi-wf-ife-row-main') || undefined}>
-                  <div className={cx(!unstyled && 'kumi-wf-ife-row-top') || undefined}>
-                    <code className={cx(!unstyled && 'kumi-wf-ife-var-name') || undefined}>
-                      {field.variable}
-                    </code>
-                    {field.label && field.label !== field.variable ? (
+                <div className={cx(!unstyled && 'kumi-wf-ife-row-lead') || undefined}>
+                  <span
+                    className={cx(!unstyled && 'kumi-wf-ife-row-var-icon') || undefined}
+                    aria-hidden="true"
+                  >
+                    <Braces size={12.5} />
+                  </span>
+                  <code className={cx(!unstyled && 'kumi-wf-ife-var-name') || undefined}>
+                    {field.variable}
+                  </code>
+                  {field.label && field.label !== field.variable ? (
+                    <>
+                      <span
+                        className={cx(!unstyled && 'kumi-wf-ife-var-sep') || undefined}
+                        aria-hidden="true"
+                      >
+                        ·
+                      </span>
                       <span className={cx(!unstyled && 'kumi-wf-ife-var-label') || undefined}>
                         {field.label}
                       </span>
-                    ) : null}
-                  </div>
-                  <div className={cx(!unstyled && 'kumi-wf-ife-row-meta') || undefined}>
-                    <span className={cx(!unstyled && 'kumi-wf-ife-type-pill') || undefined}>
-                      {typeLabel}
+                    </>
+                  ) : null}
+                  {field.hidden ? (
+                    <span className={cx(!unstyled && 'kumi-wf-ife-hidden-pill') || undefined}>
+                      {labels.hiddenBadge}
                     </span>
-                    {field.required ? (
-                      <span className={cx(!unstyled && 'kumi-wf-ife-req-pill') || undefined}>
-                        {labels.requiredBadge}
-                      </span>
-                    ) : null}
-                  </div>
+                  ) : null}
+                </div>
+
+                <div className={cx(!unstyled && 'kumi-wf-ife-row-indicators') || undefined}>
+                  {field.required ? (
+                    <span className={cx(!unstyled && 'kumi-wf-ife-req-tag') || undefined}>
+                      {labels.requiredBadge}
+                    </span>
+                  ) : null}
+                  <TooltipAdapter label={typeLabel} unstyled={unstyled}>
+                    <span
+                      data-category={category}
+                      className={cx(!unstyled && 'kumi-wf-ife-row-type-icon') || undefined}
+                    >
+                      <span aria-hidden="true">{renderFieldTypeIcon(field.type, 13.5)}</span>
+                      <span style={VISUALLY_HIDDEN_STYLE}>{typeLabel}</span>
+                    </span>
+                  </TooltipAdapter>
                 </div>
 
                 {!isLocked ? (
@@ -956,6 +996,9 @@ export function WorkflowInputFieldEditor({
             >
               {ALL_FIELD_TYPES.map((fieldType, idx) => {
                 const isSelected = draft.type === fieldType
+                const typeLabel = getFieldTypeLabel(fieldType, labels)
+                const category = getFieldTypeCategory(fieldType)
+                const underlyingType = getFieldUnderlyingTypeBadge(fieldType)
                 return (
                   <button
                     key={fieldType}
@@ -965,20 +1008,35 @@ export function WorkflowInputFieldEditor({
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
+                    aria-label={typeLabel}
+                    title={`${typeLabel} (${underlyingType})`}
                     tabIndex={isSelected ? 0 : -1}
                     data-active={isSelected ? '' : undefined}
+                    data-category={category}
                     onClick={() => handleSelectFieldType(fieldType)}
                     onKeyDown={(event) => handleTypeGridKeyDown(event, idx)}
                     className={cx(!unstyled && 'kumi-wf-ife-type-card') || undefined}
                   >
+                    {isSelected ? (
+                      <span
+                        className={cx(!unstyled && 'kumi-wf-ife-type-card-check') || undefined}
+                        aria-hidden="true"
+                      >
+                        <Check size={9} strokeWidth={3} />
+                      </span>
+                    ) : null}
                     <span
+                      data-category={category}
                       className={cx(!unstyled && 'kumi-wf-ife-type-card-icon') || undefined}
                       aria-hidden="true"
                     >
-                      {renderFieldTypeIcon(fieldType, 15)}
+                      {renderFieldTypeIcon(fieldType, 14.5)}
                     </span>
                     <span className={cx(!unstyled && 'kumi-wf-ife-type-card-label') || undefined}>
-                      {getFieldTypeLabel(fieldType, labels)}
+                      {typeLabel}
+                    </span>
+                    <span className={cx(!unstyled && 'kumi-wf-ife-type-card-var') || undefined}>
+                      {underlyingType}
                     </span>
                   </button>
                 )
@@ -1337,54 +1395,100 @@ export function WorkflowInputFieldEditor({
                 <span className={cx(!unstyled && 'kumi-wf-ife-form-label') || undefined}>
                   {labels.allowedFileTypes}
                 </span>
-                <div className={cx(!unstyled && 'kumi-wf-ife-file-chips') || undefined}>
+                <div className={cx(!unstyled && 'kumi-wf-ife-file-cards') || undefined}>
                   {ALL_ALLOWED_FILE_TYPES.map((fileKind) => {
                     const active = draft.allowedFileTypes.includes(fileKind)
+                    const kindLabel = getFileKindLabel(fileKind, labels)
+                    const kindHint = getFileKindHint(fileKind, labels)
+                    const descId = `${idPrefix}-file-desc-${fileKind}`
                     return (
-                      <button
+                      <div
                         key={fileKind}
-                        type="button"
-                        aria-pressed={active}
+                        data-file-kind={fileKind}
                         data-active={active ? '' : undefined}
-                        onClick={() =>
-                          setDraft((prev) => {
-                            const exists = prev.allowedFileTypes.includes(fileKind)
-                            const nextTypes = exists
-                              ? prev.allowedFileTypes.filter((item) => item !== fileKind)
-                              : [...prev.allowedFileTypes, fileKind]
-                            return { ...prev, allowedFileTypes: nextTypes }
-                          })
-                        }
-                        className={cx(!unstyled && 'kumi-wf-ife-file-chip') || undefined}
+                        className={cx(!unstyled && 'kumi-wf-ife-file-card-group') || undefined}
                       >
-                        {active ? <Check size={11} aria-hidden="true" /> : null}
-                        <span>{getFileKindLabel(fileKind, labels)}</span>
-                      </button>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={kindLabel}
+                          aria-describedby={descId}
+                          data-file-kind={fileKind}
+                          data-active={active ? '' : undefined}
+                          onClick={() =>
+                            setDraft((prev) => {
+                              const exists = prev.allowedFileTypes.includes(fileKind)
+                              const nextTypes = exists
+                                ? prev.allowedFileTypes.filter((item) => item !== fileKind)
+                                : [...prev.allowedFileTypes, fileKind]
+                              return { ...prev, allowedFileTypes: nextTypes }
+                            })
+                          }
+                          className={cx(!unstyled && 'kumi-wf-ife-file-card') || undefined}
+                        >
+                          <span
+                            data-file-kind={fileKind}
+                            className={cx(!unstyled && 'kumi-wf-ife-file-card-badge') || undefined}
+                            aria-hidden="true"
+                          >
+                            {renderFileKindIcon(fileKind, 15.5)}
+                          </span>
+                          <span
+                            className={cx(!unstyled && 'kumi-wf-ife-file-card-copy') || undefined}
+                          >
+                            <span
+                              className={
+                                cx(!unstyled && 'kumi-wf-ife-file-card-title') || undefined
+                              }
+                            >
+                              {kindLabel}
+                            </span>
+                            <span
+                              id={descId}
+                              className={cx(!unstyled && 'kumi-wf-ife-file-card-ext') || undefined}
+                            >
+                              {kindHint}
+                            </span>
+                          </span>
+                          <span
+                            data-checked={active ? '' : undefined}
+                            className={cx(!unstyled && 'kumi-wf-ife-file-card-check') || undefined}
+                            aria-hidden="true"
+                          >
+                            {active ? <Check size={11} strokeWidth={3} /> : null}
+                          </span>
+                        </button>
+
+                        {fileKind === 'custom' && active ? (
+                          <div
+                            className={cx(!unstyled && 'kumi-wf-ife-file-custom-dock') || undefined}
+                          >
+                            <label
+                              htmlFor={`${idPrefix}-custom-ext`}
+                              className={cx(!unstyled && 'kumi-wf-ife-form-label') || undefined}
+                            >
+                              {labels.customExtensions}
+                            </label>
+                            <input
+                              id={`${idPrefix}-custom-ext`}
+                              type="text"
+                              value={draft.customExtensionsText}
+                              placeholder={labels.customExtensionsPlaceholder}
+                              onChange={(event) =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  customExtensionsText: event.target.value
+                                }))
+                              }
+                              className={cx(!unstyled && 'kumi-wf-input') || undefined}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
                     )
                   })}
                 </div>
               </div>
-
-              {draft.allowedFileTypes.includes('custom') ? (
-                <div className={cx(!unstyled && 'kumi-wf-ife-form-group') || undefined}>
-                  <label
-                    htmlFor={`${idPrefix}-custom-ext`}
-                    className={cx(!unstyled && 'kumi-wf-ife-form-label') || undefined}
-                  >
-                    {labels.customExtensions}
-                  </label>
-                  <input
-                    id={`${idPrefix}-custom-ext`}
-                    type="text"
-                    value={draft.customExtensionsText}
-                    placeholder={labels.customExtensionsPlaceholder}
-                    onChange={(event) =>
-                      setDraft((prev) => ({ ...prev, customExtensionsText: event.target.value }))
-                    }
-                    className={cx(!unstyled && 'kumi-wf-input') || undefined}
-                  />
-                </div>
-              ) : null}
 
               <div className={cx(!unstyled && 'kumi-wf-ife-form-group') || undefined}>
                 <span className={cx(!unstyled && 'kumi-wf-ife-form-label') || undefined}>
@@ -1484,22 +1588,46 @@ export function WorkflowInputFieldEditor({
             </div>
           )}
 
-          {/* Required switch + Description */}
-          <div className={cx(!unstyled && 'kumi-wf-ife-switch-row') || undefined}>
-            <label
-              htmlFor={`${idPrefix}-required`}
-              className={cx(!unstyled && 'kumi-wf-ife-form-label') || undefined}
-            >
-              {labels.required}
-            </label>
-            <SwitchAdapter
-              id={`${idPrefix}-required`}
-              checked={draft.required}
-              onCheckedChange={(checked) => setDraft((prev) => ({ ...prev, required: checked }))}
-              size="sm"
-              ariaLabel={labels.required}
-              unstyled={unstyled}
-            />
+          {/* Required & Hidden switches + Description */}
+          <div className={cx(!unstyled && 'kumi-wf-ife-switches-card') || undefined}>
+            <div className={cx(!unstyled && 'kumi-wf-ife-switch-row') || undefined}>
+              <label
+                htmlFor={`${idPrefix}-required`}
+                className={cx(!unstyled && 'kumi-wf-ife-switch-label') || undefined}
+              >
+                {labels.required}
+              </label>
+              <SwitchAdapter
+                id={`${idPrefix}-required`}
+                checked={draft.required}
+                onCheckedChange={(checked) => setDraft((prev) => ({ ...prev, required: checked }))}
+                size="sm"
+                ariaLabel={labels.required}
+                unstyled={unstyled}
+              />
+            </div>
+
+            <div className={cx(!unstyled && 'kumi-wf-ife-switch-row') || undefined}>
+              <div className={cx(!unstyled && 'kumi-wf-ife-switch-copy') || undefined}>
+                <label
+                  htmlFor={`${idPrefix}-hidden`}
+                  className={cx(!unstyled && 'kumi-wf-ife-switch-label') || undefined}
+                >
+                  {labels.hidden}
+                </label>
+                <span className={cx(!unstyled && 'kumi-wf-ife-switch-desc') || undefined}>
+                  {labels.hiddenDescription}
+                </span>
+              </div>
+              <SwitchAdapter
+                id={`${idPrefix}-hidden`}
+                checked={draft.hidden}
+                onCheckedChange={(checked) => setDraft((prev) => ({ ...prev, hidden: checked }))}
+                size="sm"
+                ariaLabel={labels.hidden}
+                unstyled={unstyled}
+              />
+            </div>
           </div>
 
           <div className={cx(!unstyled && 'kumi-wf-ife-form-group') || undefined}>
@@ -1561,6 +1689,7 @@ function createEmptyDraft(): FieldDraft {
     label: '',
     labelTouched: false,
     required: true,
+    hidden: false,
     maxLengthText: '',
     minText: '',
     maxText: '',
@@ -1600,6 +1729,7 @@ function draftFromField(field: WorkflowStartInputField): FieldDraft {
     label: field.label,
     labelTouched: field.label !== field.variable,
     required: Boolean(field.required),
+    hidden: Boolean(field.hidden),
     maxLengthText: field.maxLength !== undefined ? String(field.maxLength) : '',
     minText: field.min !== undefined ? String(field.min) : '',
     maxText: field.max !== undefined ? String(field.max) : '',
@@ -1693,6 +1823,44 @@ function getFieldTypeLabel(
   }
 }
 
+function getFieldTypeCategory(
+  type: WorkflowInputFieldType
+): 'text' | 'select' | 'number' | 'checkbox' | 'file' | 'json' {
+  switch (type) {
+    case 'text-input':
+    case 'paragraph':
+      return 'text'
+    case 'select':
+      return 'select'
+    case 'number':
+      return 'number'
+    case 'checkbox':
+      return 'checkbox'
+    case 'file':
+    case 'file-list':
+      return 'file'
+    case 'json':
+      return 'json'
+  }
+}
+
+function getFieldUnderlyingTypeBadge(type: WorkflowInputFieldType): string {
+  switch (type) {
+    case 'number':
+      return 'number'
+    case 'checkbox':
+      return 'boolean'
+    case 'file':
+      return 'file'
+    case 'file-list':
+      return 'array[file]'
+    case 'json':
+      return 'object'
+    default:
+      return 'string'
+  }
+}
+
 function getFileKindLabel(
   kind: WorkflowAllowedFileType,
   labels: WorkflowInputFieldEditorLabels
@@ -1708,6 +1876,39 @@ function getFileKindLabel(
       return labels.fileTypeVideo
     case 'custom':
       return labels.fileTypeCustom
+  }
+}
+
+function getFileKindHint(
+  kind: WorkflowAllowedFileType,
+  labels: WorkflowInputFieldEditorLabels
+): string {
+  switch (kind) {
+    case 'document':
+      return labels.fileTypeDocumentHint
+    case 'image':
+      return labels.fileTypeImageHint
+    case 'audio':
+      return labels.fileTypeAudioHint
+    case 'video':
+      return labels.fileTypeVideoHint
+    case 'custom':
+      return labels.fileTypeCustomHint
+  }
+}
+
+function renderFileKindIcon(kind: WorkflowAllowedFileType, size: number): ReactNode {
+  switch (kind) {
+    case 'document':
+      return <FileText size={size} />
+    case 'image':
+      return <ImageIcon size={size} />
+    case 'audio':
+      return <Headphones size={size} />
+    case 'video':
+      return <Film size={size} />
+    case 'custom':
+      return <FileCode2 size={size} />
   }
 }
 

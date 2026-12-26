@@ -1,6 +1,7 @@
 'use client'
 // High-order workflow node configuration drawer shell, collapsible sections, upstream variable selector, and workflow parameter controls for @jeryfan/kumi/canvas.
 import {
+  ArrowRight,
   Braces,
   Check,
   ChevronDown,
@@ -9,6 +10,7 @@ import {
   Ellipsis,
   HelpCircle,
   Play,
+  Plus,
   X
 } from 'lucide-react'
 import {
@@ -54,12 +56,22 @@ export type WorkflowNodeDrawerSlot =
   | 'tabs'
   | 'body'
   | 'outputs'
+  | 'nextSteps'
   | 'resizeHandle'
 
 export interface WorkflowNodeDrawerTab {
   readonly id: string
   readonly label: string
   readonly badge?: ReactNode
+}
+
+export interface WorkflowNodeDrawerNextStep {
+  readonly id: string
+  readonly title: string
+  readonly branchLabel?: string
+  readonly icon?: ReactNode
+  readonly accentColor?: string
+  readonly onSelect?: () => void
 }
 
 export interface WorkflowNodeDrawerLabels {
@@ -73,6 +85,9 @@ export interface WorkflowNodeDrawerLabels {
   readonly outputsHeading: string
   readonly copyOutputRef: string
   readonly copied: string
+  readonly nextStepsHeading: string
+  readonly addNextStep: string
+  readonly noNextSteps: string
   readonly resizePanel: string
 }
 
@@ -87,6 +102,9 @@ export const DEFAULT_WORKFLOW_NODE_DRAWER_LABELS: WorkflowNodeDrawerLabels = {
   outputsHeading: 'Output Variables',
   copyOutputRef: 'Copy variable reference',
   copied: 'Copied',
+  nextStepsHeading: 'Next Step',
+  addNextStep: 'Add next step',
+  noNextSteps: 'No connected next steps',
   resizePanel: 'Resize node panel'
 }
 
@@ -108,6 +126,8 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly onTabChange?: (tabId: string) => void
   readonly outputs?: readonly WorkflowNodeOutputSchema[]
   readonly outputsDefaultOpen?: boolean
+  readonly nextSteps?: readonly WorkflowNodeDrawerNextStep[]
+  readonly onAddNextStep?: () => void
   readonly resizable?: boolean
   readonly width?: number
   readonly defaultWidth?: number
@@ -281,6 +301,8 @@ export function WorkflowNodeDrawer({
   onTabChange,
   outputs,
   outputsDefaultOpen = true,
+  nextSteps,
+  onAddNextStep,
   resizable = false,
   width: controlledWidth,
   defaultWidth,
@@ -761,6 +783,103 @@ export function WorkflowNodeDrawer({
                 })}
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {nextSteps !== undefined || onAddNextStep !== undefined ? (
+          <div
+            data-slot="next-steps"
+            className={
+              cx(!unstyled && 'kumi-wf-drawer-next-steps', classNames?.nextSteps) || undefined
+            }
+          >
+            <div className={cx(!unstyled && 'kumi-wf-section-header') || undefined}>
+              <div className={cx(!unstyled && 'kumi-wf-section-heading') || undefined}>
+                <span className={cx(!unstyled && 'kumi-wf-section-title') || undefined}>
+                  {labels.nextStepsHeading}
+                </span>
+                {nextSteps && nextSteps.length > 0 ? (
+                  <span className={cx(!unstyled && 'kumi-wf-section-badge') || undefined}>
+                    {nextSteps.length}
+                  </span>
+                ) : null}
+              </div>
+              {onAddNextStep && !readOnly ? (
+                <div className={cx(!unstyled && 'kumi-wf-section-action') || undefined}>
+                  <button
+                    type="button"
+                    onClick={onAddNextStep}
+                    className={cx(!unstyled && 'kumi-wf-drawer-next-add-btn') || undefined}
+                  >
+                    <Plus size={12} aria-hidden="true" />
+                    <span>{labels.addNextStep}</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {nextSteps && nextSteps.length > 0 ? (
+              <div className={cx(!unstyled && 'kumi-wf-drawer-next-list') || undefined}>
+                {nextSteps.map((step) => {
+                  let stepAccentStyle: CSSProperties | undefined
+                  if (step.accentColor) {
+                    // Why: Custom CSS variable passes downstream node accent cleanly into Next Step badge fill.
+                    stepAccentStyle = {
+                      '--_kumi-drawer-step-accent': step.accentColor
+                    } as CSSProperties
+                  }
+                  const cardContent = (
+                    <>
+                      <span
+                        style={unstyled ? undefined : stepAccentStyle}
+                        className={cx(!unstyled && 'kumi-wf-drawer-next-icon') || undefined}
+                        aria-hidden="true"
+                      >
+                        {step.icon ?? <ArrowRight size={11.5} />}
+                      </span>
+                      <span className={cx(!unstyled && 'kumi-wf-drawer-next-title') || undefined}>
+                        {step.title}
+                      </span>
+                      {step.branchLabel ? (
+                        <span
+                          className={cx(!unstyled && 'kumi-wf-drawer-next-branch') || undefined}
+                        >
+                          {step.branchLabel}
+                        </span>
+                      ) : null}
+                      {step.onSelect ? (
+                        <ArrowRight
+                          size={12.5}
+                          aria-hidden="true"
+                          className={cx(!unstyled && 'kumi-wf-drawer-next-arrow') || undefined}
+                        />
+                      ) : null}
+                    </>
+                  )
+                  return step.onSelect ? (
+                    <button
+                      key={`${step.id}-${step.branchLabel ?? 'default'}`}
+                      type="button"
+                      onClick={step.onSelect}
+                      className={cx(!unstyled && 'kumi-wf-drawer-next-card') || undefined}
+                    >
+                      {cardContent}
+                    </button>
+                  ) : (
+                    <div
+                      key={`${step.id}-${step.branchLabel ?? 'default'}`}
+                      className={cx(!unstyled && 'kumi-wf-drawer-next-card') || undefined}
+                    >
+                      {cardContent}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className={cx(!unstyled && 'kumi-wf-drawer-next-empty') || undefined}>
+                {labels.noNextSteps}
+              </p>
+            )}
           </div>
         ) : null}
       </div>

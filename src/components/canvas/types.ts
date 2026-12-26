@@ -32,8 +32,15 @@ export type CanvasEdgeStyle = 'bezier' | 'smoothstep'
 export type CanvasLayoutDirection = 'LR' | 'TB'
 export type CanvasPortSide = 'left' | 'right' | 'top' | 'bottom'
 export type CanvasNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
-export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'skipped'
-export type CanvasEdgeStatus = 'idle' | 'active' | 'running' | 'success' | 'error' | 'skipped'
+export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'exception' | 'skipped'
+export type CanvasEdgeStatus =
+  | 'idle'
+  | 'active'
+  | 'running'
+  | 'success'
+  | 'error'
+  | 'exception'
+  | 'skipped'
 export type CanvasNodeVariant = 'default' | 'note' | 'container'
 export type CanvasNoteColor = 'amber' | 'sky' | 'sage' | 'rose' | 'violet' | 'slate'
 
@@ -536,6 +543,7 @@ export interface CanvasLabels {
   readonly statusRunning: string
   readonly statusSuccess: string
   readonly statusError: string
+  readonly statusException: string
   readonly statusSkipped: string
   readonly emptyTitle: string
   readonly emptyDescription: string
@@ -600,6 +608,7 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   statusRunning: 'Running',
   statusSuccess: 'Succeeded',
   statusError: 'Failed',
+  statusException: 'Exception',
   statusSkipped: 'Skipped',
   emptyTitle: 'Empty canvas',
   emptyDescription: 'Add a node from the toolbar below to start building.',

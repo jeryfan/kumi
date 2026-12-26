@@ -170,6 +170,7 @@ export type {
 } from './WorkflowInputFieldEditor.js'
 export type {
   WorkflowNodeDrawerLabels,
+  WorkflowNodeDrawerNextStep,
   WorkflowNodeDrawerProps,
   WorkflowNodeDrawerSlot,
   WorkflowNodeDrawerTab,

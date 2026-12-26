@@ -2887,6 +2887,173 @@ describe('WorkflowInputFieldEditor & schema converters', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete field: region_copy' }))
     expect(screen.queryByText('region_copy')).toBeNull()
   })
+
+  it('renders rich file-type cards with extension hints, underlying variable type pills, Hidden Field toggle, and single-line precision rows without native selects/checkboxes', async () => {
+    const onChange = vi.fn()
+    const { container } = render(
+      <WorkflowInputFieldEditor
+        defaultFields={[
+          {
+            id: 'f-existing',
+            variable: 'user_query',
+            label: 'User Query',
+            type: 'text-input',
+            required: true
+          }
+        ]}
+        onChange={onChange}
+      />
+    )
+
+    // Single-line precision row displays variable, label, Required tag, and accessible action buttons
+    const row = container.querySelector('[data-slot="row"]')
+    expect(row).not.toBeNull()
+    expect(screen.getByText('user_query')).toBeTruthy()
+    expect(screen.getByText('User Query')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit field: user_query' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Duplicate field: user_query' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Delete field: user_query' })).toBeTruthy()
+
+    // Open Add Field modal -> verify 8-card grid underlying variable type badges & zero native inputs
+    fireEvent.click(screen.getByRole('button', { name: 'Add Field' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      dialog.querySelectorAll(
+        'select, input[type="checkbox"]:not([aria-hidden="true"]), input[type="range"]:not([aria-hidden="true"])'
+      )
+    ).toHaveLength(0)
+
+    expect(within(dialog).getAllByText('string')).toHaveLength(3)
+    expect(within(dialog).getByText('number')).toBeTruthy()
+    expect(within(dialog).getByText('boolean')).toBeTruthy()
+    expect(within(dialog).getByText('file')).toBeTruthy()
+    expect(within(dialog).getByText('array[file]')).toBeTruthy()
+    expect(within(dialog).getByText('object')).toBeTruthy()
+
+    // Switch to Single File -> verify all 5 rich File Type Cards with extension descriptions
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Single File' }))
+    expect(within(dialog).getByRole('button', { name: 'Document' })).toBeTruthy()
+    expect(within(dialog).getByText(/TXT, MD, PDF, DOCX/i)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Image' })).toBeTruthy()
+    expect(within(dialog).getByText(/JPG, JPEG, PNG, GIF, WEBP, SVG/i)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Audio' })).toBeTruthy()
+    expect(within(dialog).getByText(/MP3, M4A, WAV, WEBM, AMR/i)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Video' })).toBeTruthy()
+    expect(within(dialog).getByText(/MP4, MOV, MPEG, MPGA/i)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Custom' })).toBeTruthy()
+    expect(within(dialog).getByText('Specify custom file extensions')).toBeTruthy()
+
+    // Toggle Custom card -> Custom Extensions input docks inside the Custom card group
+    expect(within(dialog).queryByLabelText('Custom Extensions')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Custom' }))
+    const customExtInput = within(dialog).getByLabelText('Custom Extensions')
+    expect(customExtInput.closest('[data-file-kind="custom"]')).not.toBeNull()
+    fireEvent.change(customExtInput, { target: { value: '.yaml, .toml' } })
+
+    // Toggle Hidden Field switch ON and save
+    fireEvent.change(within(dialog).getByLabelText('Variable Name'), {
+      target: { value: 'internal_spec' }
+    })
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hidden Field' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const afterAdd = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowStartInputField[]
+    expect(afterAdd[1]).toMatchObject({
+      variable: 'internal_spec',
+      type: 'file',
+      hidden: true,
+      customExtensions: ['.yaml', '.toml']
+    })
+    expect(screen.getByText('HIDDEN')).toBeTruthy()
+    // Hidden field is omitted from run form inputs
+    expect(inputFieldsToRunFields(afterAdd).map((f) => f.name)).toEqual(['user_query'])
+
+    // Edit hidden field -> toggle Hidden Field OFF -> HIDDEN pill disappears
+    fireEvent.click(screen.getByRole('button', { name: 'Edit field: internal_spec' }))
+    const editDialog = await screen.findByRole('dialog')
+    const hiddenSwitch = within(editDialog).getByRole('switch', { name: 'Hidden Field' })
+    expect(hiddenSwitch.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(hiddenSwitch)
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByText('HIDDEN')).toBeNull()
+    const afterUnhide = onChange.mock.calls.at(-1)?.[0] as readonly WorkflowStartInputField[]
+    expect(afterUnhide[1]?.hidden).toBeUndefined()
+  })
+
+  it('supports WorkflowNodeDrawer nextSteps cards and CanvasNodeCard exception status & port execution states', () => {
+    const onSelectNext = vi.fn()
+    const onAddNext = vi.fn()
+    const { unmount } = render(
+      <WorkflowNodeDrawer
+        title="Priority Router"
+        nextSteps={[
+          { id: 'http', title: 'Escalation Webhook', branchLabel: 'IF', onSelect: onSelectNext },
+          { id: 'tpl', title: 'Summary Template', branchLabel: 'ELSE' }
+        ]}
+        onAddNextStep={onAddNext}
+      >
+        <div>Body</div>
+      </WorkflowNodeDrawer>
+    )
+
+    expect(screen.getByText('Next Step')).toBeTruthy()
+    expect(screen.getByText('IF')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Escalation Webhook/i }))
+    expect(onSelectNext).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Add next step' }))
+    expect(onAddNext).toHaveBeenCalledTimes(1)
+    unmount()
+
+    const { container } = render(
+      <Canvas
+        defaultNodes={[
+          {
+            id: 'n-http',
+            type: 'http',
+            title: 'Webhook',
+            position: { x: 40, y: 40 },
+            status: 'exception',
+            inputs: [{ id: 'in', side: 'left' }],
+            outputs: [{ id: 'on-fail', label: 'ON FAIL', side: 'right' }],
+            data: {}
+          },
+          {
+            id: 'n-fallback',
+            type: 'end',
+            title: 'Fallback',
+            position: { x: 340, y: 40 },
+            status: 'success',
+            inputs: [{ id: 'in', side: 'left' }],
+            data: {}
+          }
+        ]}
+        defaultEdges={[
+          {
+            id: 'e-fail',
+            source: 'n-http',
+            sourcePort: 'on-fail',
+            target: 'n-fallback',
+            targetPort: 'in',
+            status: 'exception'
+          }
+        ]}
+        fitViewOnMount={false}
+      />
+    )
+
+    const httpNode = container.querySelector('[data-node-id="n-http"]')
+    expect(httpNode?.getAttribute('data-status')).toBe('exception')
+    expect(httpNode?.querySelector('[data-slot="node-card"]')).not.toBeNull()
+    expect(httpNode?.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Exception')
+    expect(
+      httpNode?.querySelector('[data-port-id="on-fail"]')?.getAttribute('data-port-status')
+    ).toBe('exception')
+    expect(screen.getByRole('button', { name: 'Node actions: Webhook' })).toBeTruthy()
+  })
 })
 
 describe('WorkflowRunPanel file, file-list, and range/length validation', () => {

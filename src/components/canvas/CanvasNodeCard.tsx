@@ -3,14 +3,14 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeftRight,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronRight,
   Copy,
   Ellipsis,
   Layers,
   Loader2,
-  MinusCircle,
+  Minus,
   Play,
   Plus,
   StickyNote,
@@ -44,6 +44,7 @@ import {
 } from './geometry.js'
 import type {
   CanvasCollaborator,
+  CanvasEdgeStatus,
   CanvasLabels,
   CanvasMenuCustomization,
   CanvasNode,
@@ -80,6 +81,8 @@ export interface CanvasNodeCardProps {
   readonly childCatalog?: readonly CanvasNodeCatalogItem[]
   readonly outgoingCountByPort?: Readonly<Record<string, number>>
   readonly incomingCountByPort?: Readonly<Record<string, number>>
+  readonly outgoingStatusByPort?: Readonly<Record<string, CanvasEdgeStatus>>
+  readonly incomingStatusByPort?: Readonly<Record<string, CanvasEdgeStatus>>
   readonly activeWireFrom: {
     readonly nodeId: string
     readonly portId: string
@@ -152,6 +155,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   childCatalog = [],
   outgoingCountByPort,
   incomingCountByPort,
+  outgoingStatusByPort,
+  incomingStatusByPort,
   activeWireFrom,
   snappedPortKey,
   compatiblePortKeys,
@@ -330,6 +335,21 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           ? (outgoingCountByPort?.[port.id] ?? 0)
           : (incomingCountByPort?.[port.id] ?? 0)
       const isConnected = connectedCount > 0
+      const edgeStatus =
+        kind === 'output' ? outgoingStatusByPort?.[port.id] : incomingStatusByPort?.[port.id]
+      const isFailPort = port.id === 'fail-branch' || port.id === 'on-fail'
+      const portStatus: CanvasEdgeStatus =
+        edgeStatus && edgeStatus !== 'idle'
+          ? edgeStatus
+          : isFailPort && isConnected
+            ? 'exception'
+            : isConnected &&
+                (node.status === 'running' ||
+                  node.status === 'success' ||
+                  node.status === 'error' ||
+                  node.status === 'exception')
+              ? node.status
+              : 'idle'
 
       const isOutputQuickConnectWrapper =
         kind === 'output' &&
@@ -381,6 +401,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           data-port-id={port.id}
           data-port-kind={kind}
           data-port-side={side}
+          data-port-status={portStatus}
           data-connected={isConnected ? '' : undefined}
           data-inline-port={isInline ? '' : undefined}
           data-wire-origin={isWireOrigin ? '' : undefined}
@@ -421,7 +442,9 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           data-picker-open={pickerOpen ? '' : undefined}
           data-inline-port={isInline ? '' : undefined}
           data-port-kind={kind}
+          data-port-status={portStatus}
           data-connected={isConnected ? '' : undefined}
+          data-has-quick-add={showQuickAdd ? '' : undefined}
           className={cx(!unstyled && 'kumi-canvas-port-wrap') || undefined}
         >
           {portButton}
@@ -483,6 +506,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       snappedPortKey,
       outgoingCountByPort,
       incomingCountByPort,
+      outgoingStatusByPort,
+      incomingStatusByPort,
       readOnly,
       connectCatalog,
       prependCatalog,
@@ -636,7 +661,11 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     Boolean(onChangeNodeType) &&
     changeCatalog.filter((item) => item.type !== node.type).length > 0
   const showFloatingToolbar =
-    !dragging && ((!isNote && Boolean(onRunNode)) || !readOnly || Boolean(renderFloatingToolbar))
+    !dragging &&
+    ((!isNote && Boolean(onRunNode)) ||
+      !readOnly ||
+      menuItems.length > 0 ||
+      Boolean(renderFloatingToolbar))
 
   const topPorts = [
     ...chromeInputs
@@ -949,6 +978,27 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               <Trash2 size={12} aria-hidden="true" />
             </button>
           ) : null}
+          {menuItems.length > 0 ? (
+            <DropdownMenuAdapter
+              items={menuItems}
+              side="bottom"
+              align="end"
+              unstyled={unstyled}
+              ariaLabel={`${labels.nodeActions}: ${node.title}`}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`${labels.nodeActions}: ${node.title}`}
+                  title={labels.nodeActions}
+                  data-action="more"
+                  className={cx(!unstyled && 'kumi-canvas-node-quick-btn') || undefined}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <Ellipsis size={12.5} aria-hidden="true" />
+                </button>
+              }
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -1067,14 +1117,13 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                   <span>{labels.childCount(childCount)}</span>
                 </span>
               </div>
-              {node.subtitle || statusBadge || hasErrors || hasWarnings ? (
+              {node.subtitle || hasErrors || hasWarnings ? (
                 <div className={cx(!unstyled && 'kumi-canvas-node-meta-row') || undefined}>
                   {node.subtitle ? (
                     <span className={cx(!unstyled && 'kumi-canvas-node-subtitle') || undefined}>
                       {node.subtitle}
                     </span>
                   ) : null}
-                  {statusBadge}
                   {hasErrors || hasWarnings ? (
                     <span
                       role="status"
@@ -1102,6 +1151,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                 </div>
               ) : null}
             </div>
+
+            {statusBadge}
 
             <div
               className={cx(!unstyled && 'kumi-canvas-node-header-end') || undefined}
@@ -1188,7 +1239,10 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
           ) : null}
         </>
       ) : (
-        <>
+        <div
+          data-slot="node-card"
+          className={cx(!unstyled && 'kumi-canvas-node-card') || undefined}
+        >
           {/* Standard Workflow Node Header */}
           <div
             data-slot="node-header"
@@ -1219,14 +1273,13 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               <span className={cx(!unstyled && 'kumi-canvas-node-title') || undefined}>
                 {node.title}
               </span>
-              {node.subtitle || statusBadge || hasErrors || hasWarnings ? (
+              {node.subtitle || hasErrors || hasWarnings ? (
                 <div className={cx(!unstyled && 'kumi-canvas-node-meta-row') || undefined}>
                   {node.subtitle ? (
                     <span className={cx(!unstyled && 'kumi-canvas-node-subtitle') || undefined}>
                       {node.subtitle}
                     </span>
                   ) : null}
-                  {statusBadge}
                   {hasErrors || hasWarnings ? (
                     <span
                       role="status"
@@ -1255,6 +1308,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               ) : null}
             </div>
 
+            {statusBadge}
+
             <div
               className={cx(!unstyled && 'kumi-canvas-node-header-end') || undefined}
               data-no-drag=""
@@ -1271,24 +1326,6 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
                     event.stopPropagation()
                     onToggleCollapse(node.id)
                   }}
-                />
-              ) : null}
-              {menuItems.length > 0 ? (
-                <DropdownMenuAdapter
-                  items={menuItems}
-                  side="bottom"
-                  align="end"
-                  unstyled={unstyled}
-                  ariaLabel={labels.nodeActions}
-                  trigger={
-                    <IconButtonAdapter
-                      label={labels.nodeActions}
-                      icon={<Ellipsis size={13} />}
-                      showTooltip={false}
-                      unstyled={unstyled}
-                      className={cx(!unstyled && 'kumi-canvas-node-icon-btn') || undefined}
-                    />
-                  }
                 />
               ) : null}
             </div>
@@ -1373,7 +1410,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
               ) : null}
             </div>
           ) : null}
-        </>
+        </div>
       )}
 
       {/* Optional bottom vertical ports */}
@@ -1431,50 +1468,49 @@ function renderStatusIndicator(
         ? labels.statusSuccess
         : status === 'error'
           ? labels.statusError
-          : status === 'skipped'
-            ? labels.statusSkipped
-            : '')
+          : status === 'exception'
+            ? labels.statusException
+            : status === 'skipped'
+              ? labels.statusSkipped
+              : '')
 
-  const displayText =
-    node.durationMs !== undefined
-      ? formatDuration(node.durationMs)
-      : status === 'running' || status === 'error' || status === 'skipped'
-        ? label
-        : node.statusText
+  const durationText = node.durationMs !== undefined ? formatDuration(node.durationMs) : undefined
+  const titleText = label && durationText ? `${label} (${durationText})` : label || durationText
 
   return (
     <span
       role="status"
-      aria-label={label || undefined}
-      title={label || undefined}
+      aria-label={label || durationText || undefined}
+      title={titleText || undefined}
       data-status={status}
       className={cx(!unstyled && 'kumi-canvas-node-status') || undefined}
     >
-      {status === 'running' ? (
-        <Loader2
-          size={11}
-          className={cx(!unstyled && 'kumi-canvas-spin') || undefined}
-          aria-hidden="true"
-        />
-      ) : status === 'success' ? (
-        <CheckCircle2 size={11} aria-hidden="true" />
-      ) : status === 'error' ? (
-        <AlertCircle size={11} aria-hidden="true" />
-      ) : status === 'skipped' ? (
-        <MinusCircle size={11} aria-hidden="true" />
+      {durationText ? (
+        <span className={cx(!unstyled && 'kumi-canvas-node-duration') || undefined}>
+          {durationText}
+        </span>
       ) : null}
-      {displayText ? (
+      {status !== 'idle' ? (
         <span
-          className={
-            cx(
-              !unstyled &&
-                (node.durationMs !== undefined
-                  ? 'kumi-canvas-node-duration'
-                  : 'kumi-canvas-node-status-text')
-            ) || undefined
-          }
+          data-status={status}
+          className={cx(!unstyled && 'kumi-canvas-node-status-circle') || undefined}
+          aria-hidden="true"
         >
-          {displayText}
+          {status === 'running' ? (
+            <Loader2
+              size={10}
+              strokeWidth={2.6}
+              className={cx(!unstyled && 'kumi-canvas-spin') || undefined}
+            />
+          ) : status === 'success' ? (
+            <Check size={10} strokeWidth={3} />
+          ) : status === 'error' ? (
+            <AlertCircle size={10.5} strokeWidth={2.5} />
+          ) : status === 'exception' ? (
+            <AlertTriangle size={9.5} strokeWidth={2.6} />
+          ) : (
+            <Minus size={10} strokeWidth={2.8} />
+          )}
         </span>
       ) : null}
     </span>
