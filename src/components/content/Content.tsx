@@ -86,13 +86,13 @@ export function Content({
   onResizeEnd,
   scrollShadow = false,
   loading = false,
-  loadingOverlay,
+  loadingContent,
   maximizable = false,
   maximized: controlledMaximized,
   defaultMaximized = false,
   onMaximizedChange,
   onFileDrop,
-  dropOverlay,
+  dropContent,
   labels: labelOverrides,
   unstyled = false,
   classNames,
@@ -811,7 +811,7 @@ export function Content({
               aria-hidden="true"
               className={cx(!unstyled && 'kumi-content-loading', classNames?.loading) || undefined}
             >
-              {loadingOverlay ?? (
+              {loadingContent ?? (
                 <span className={cx(!unstyled && 'kumi-content-loading-pill') || undefined}>
                   <Loader2
                     size={18}
@@ -831,7 +831,7 @@ export function Content({
                 cx(!unstyled && 'kumi-content-drop-overlay', classNames?.dropOverlay) || undefined
               }
             >
-              {dropOverlay ?? (
+              {dropContent ?? (
                 <div className={cx(!unstyled && 'kumi-content-drop-card') || undefined}>
                   <Upload size={18} aria-hidden="true" />
                   <span>{labels.dropFiles}</span>
@@ -921,36 +921,56 @@ function resolveResizeEdges(resizable: ContentProps['resizable']): readonly Cont
   return unique
 }
 
+const BLOCKING_POPUP_SELECTOR =
+  '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+const VISIBLE_BLOCKING_POPUP_SELECTOR =
+  '[role="menu"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="dialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="alertdialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="listbox"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"])'
+
 function hasVisibleBlockingPopup(): boolean {
+  const hasLayout =
+    typeof document.documentElement?.getClientRects === 'function' &&
+    document.documentElement.getClientRects().length > 0
   const active = document.activeElement
+  let checkedActivePopup: Element | null = null
   if (active instanceof Element) {
-    const activePopup = active.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-    )
-    if (activePopup && isPopupVisible(activePopup)) {
+    checkedActivePopup = active.closest(BLOCKING_POPUP_SELECTOR)
+    if (checkedActivePopup && isPopupVisible(checkedActivePopup, hasLayout)) {
       return true
     }
   }
-  const popups = document.querySelectorAll(
-    '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-  )
+  const popups = document.querySelectorAll(VISIBLE_BLOCKING_POPUP_SELECTOR)
   for (const popup of popups) {
-    if (isPopupVisible(popup)) {
+    if (popup === checkedActivePopup) continue
+    if (isPopupVisible(popup, hasLayout)) {
       return true
     }
   }
   return false
 }
 
-function isPopupVisible(el: Element): boolean {
+function isPopupVisible(el: Element, hasLayout: boolean): boolean {
+  if (!el.isConnected) return false
   if (
     el.hasAttribute('hidden') ||
     el.hasAttribute('data-closed') ||
+    el.hasAttribute('inert') ||
     el.getAttribute('aria-hidden') === 'true'
   ) {
     return false
   }
+  if (
+    el instanceof HTMLElement &&
+    (el.style.display === 'none' || el.style.visibility === 'hidden')
+  ) {
+    return false
+  }
   if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) {
+    return false
+  }
+  if (hasLayout && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
     return false
   }
   if (typeof getComputedStyle === 'function') {

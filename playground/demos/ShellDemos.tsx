@@ -1,5 +1,10 @@
 // Interactive component showcase pages for all 8 L2 shell components (playground-only).
-import { ChatThread, type ChatMessageItem, type ChatThreadVariant } from '@jeryfan/kumi/chat-thread'
+import {
+  ChatComposer,
+  ChatThread,
+  type ChatMessageItem,
+  type ChatThreadVariant
+} from '@jeryfan/kumi/chat-thread'
 import { CodeEditor, type CodeLanguage } from '@jeryfan/kumi/code-editor'
 import {
   CommandPalette,
@@ -558,7 +563,7 @@ export function PanelGroupDemo(): ReactNode {
           controller={controller}
           variant={variant}
           draggable={draggable}
-          preserveState
+          keepMounted
           onTearOut={(_panel, item) => {
             setTearOutHint(`Tear-out triggered for "${item.title}"`)
           }}
@@ -2076,7 +2081,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm3',
     author: { id: 'u3', name: 'Maya', initials: 'MY', badge: 'Design', avatarColor: '#0f766e' },
-    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 27 modules.',
+    body: 'Uploaded the dark-mode elevation contrast audit and updated focus-ring checks across all 26 modules.',
     createdAt: '2026-12-24T09:13:00Z',
     timestampLabel: '09:13',
     replyCount: 3,
@@ -2089,7 +2094,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
         id: 'att-1',
         name: 'dark-elevation-audit.json',
         kind: 'json',
-        meta: '14.2 KB · 27 surfaces',
+        meta: '14.2 KB · 26 surfaces',
         icon: <Paperclip size={13} />
       },
       {
@@ -2114,7 +2119,7 @@ const INITIAL_CHAT: readonly ChatMessageItem[] = [
   {
     id: 'm5',
     author: { id: 'u1', name: 'Lin', initials: 'LN', badge: 'Maintainer', avatarColor: '#4f46e5' },
-    body: 'Shipped `ElementPicker` and `ImageAnnotator` alongside custom theme color pickers with zero optional peers.',
+    body: 'Shipped unified `Annotator` alongside custom theme color pickers with zero optional peers.',
     createdAt: '2026-12-24T09:22:00Z',
     timestampLabel: '09:22',
     reactions: [{ emoji: '👍', count: 3, reactedByMe: true }]
@@ -2245,29 +2250,34 @@ export function ChatThreadDemo(): ReactNode {
             currentUserId="u2"
             unreadBeforeId={unreadBeforeId}
             typingUsers={showTyping ? [{ id: 'u3', name: 'Maya', initials: 'MY' }] : undefined}
-            mentions={[
-              { id: 'u1', label: 'Lin', kind: 'user', subtitle: 'Maintainer' },
-              { id: 'u2', label: 'Alex', kind: 'user', subtitle: 'Core' },
-              { id: 'u3', label: 'Maya', kind: 'user', subtitle: 'Design' }
-            ]}
-            channels={[
-              { id: 'c1', label: 'design-tokens', kind: 'channel', subtitle: 'Theme presets' },
-              { id: 'c2', label: 'workflow-studio', kind: 'channel', subtitle: 'Canvas & DAG' }
-            ]}
-            onSendMessage={(body) => {
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `m-${Date.now()}`,
-                  author: { id: 'u2', name: 'Alex', initials: 'AX', avatarColor: '#d97706' },
-                  body,
-                  createdAt: new Date().toISOString(),
-                  timestampLabel: 'Now',
-                  isOwn: true
-                }
-              ])
-              setUnreadBeforeId(null)
-            }}
+            composer={
+              <ChatComposer
+                variant={variant}
+                mentions={[
+                  { id: 'u1', label: 'Lin', kind: 'user', subtitle: 'Maintainer' },
+                  { id: 'u2', label: 'Alex', kind: 'user', subtitle: 'Core' },
+                  { id: 'u3', label: 'Maya', kind: 'user', subtitle: 'Design' }
+                ]}
+                channels={[
+                  { id: 'c1', label: 'design-tokens', kind: 'channel', subtitle: 'Theme presets' },
+                  { id: 'c2', label: 'workflow-studio', kind: 'channel', subtitle: 'Canvas & DAG' }
+                ]}
+                onSubmit={(body) => {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: `m-${Date.now()}`,
+                      author: { id: 'u2', name: 'Alex', initials: 'AX', avatarColor: '#d97706' },
+                      body,
+                      createdAt: new Date().toISOString(),
+                      timestampLabel: 'Now',
+                      isOwn: true
+                    }
+                  ])
+                  setUnreadBeforeId(null)
+                }}
+              />
+            }
             onEditMessage={(messageId, nextBody) => {
               setMessages((prev) =>
                 prev.map((m) =>

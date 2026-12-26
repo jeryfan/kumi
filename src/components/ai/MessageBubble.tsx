@@ -14,7 +14,6 @@ import {
 import {
   DEFAULT_AI_LABELS,
   type AgentAttachment,
-  type AgentMessage,
   type MessageBubbleProps,
   type MessageQuoteRef
 } from './types.js'
@@ -207,21 +206,6 @@ export function MessageBubble({
     hideHeader !== undefined ? !hideHeader : role === 'assistant' && !isGroupedContinuation
   const isStreaming = status === 'streaming'
 
-  const fallbackMessage = useMemo<AgentMessage>(
-    () => ({
-      id: rest.id ?? 'bubble',
-      role,
-      content,
-      status,
-      authorLabel,
-      timestamp,
-      attachments,
-      quote,
-      groupPosition
-    }),
-    [rest.id, role, content, status, authorLabel, timestamp, attachments, quote, groupPosition]
-  )
-
   const showCopyAction = plainText.length > 0
   const showQuoteAction = Boolean(onQuote)
   const showEditAction = Boolean(onEditSubmit)
@@ -342,7 +326,6 @@ export function MessageBubble({
                 ) : (
                   <FallbackMarkdown
                     text={content}
-                    message={fallbackMessage}
                     highlightCode={highlightCode}
                     copyLabel={labels.copy}
                     copiedLabel={labels.copied}

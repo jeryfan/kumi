@@ -13,8 +13,6 @@ export type {
   AgentCitation,
   AgentCollapseLongMessagesOptions,
   AgentFollowUpPrompt,
-  AgentInlineEntity,
-  AgentInlineEntityKind,
   AgentMcpServerInfo,
   AgentMessage,
   AgentMessageMeta,

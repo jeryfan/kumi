@@ -158,7 +158,7 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
     timestamp: '10:02',
     groupPosition: 'single',
     content:
-      'Audit the elevation tokens in [[doc:theme-spec|Surface Elevation Spec]] and align the composer with the inline message editor.',
+      'Audit the elevation tokens in **Surface Elevation Spec** and align the composer with the inline message editor.',
     attachments: [
       {
         id: 'att-img-1',
@@ -195,7 +195,7 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
       {
         type: 'text',
         id: 't1',
-        text: `Both surfaces now share a single hairline-and-ambient-lift elevation language across [[doc:theme-spec|Surface Elevation Spec]] and [[task:AI-14|AI-14]].\n\n- **Unified Floating Card**: Soft layered shadow, \`22px\` expanded radius (morphing smoothly from a \`48px\` capsule pill), and whisper-quiet focus halo without harsh outer outlines.\n- **In-Place Message Editing**: Editing unlocks the message card directly with borderless auto-resizing text, recessed media pills, and an integrated footer.\n\n\`\`\`ts\nimport { AgentThread, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
+        text: `Both surfaces now share a single hairline-and-ambient-lift elevation language across **Surface Elevation Spec** and \`AI-14\`.\n\n- **Unified Floating Card**: Soft layered shadow, \`22px\` expanded radius (morphing smoothly from a \`48px\` capsule pill), and whisper-quiet focus halo without harsh outer outlines.\n- **In-Place Message Editing**: Editing unlocks the message card directly with borderless auto-resizing text, recessed media pills, and an integrated footer.\n\n\`\`\`ts\nimport { AgentThread, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
       }
     ],
     citations: [

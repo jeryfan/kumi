@@ -16,7 +16,6 @@ import {
   MoreHorizontal,
   Pencil,
   Pin,
-  SmilePlus,
   Trash2
 } from 'lucide-react'
 import {
@@ -28,14 +27,12 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactElement,
   type ReactNode
 } from 'react'
 import {
   copyTextToClipboard,
   DirectionAdapter,
   DropdownMenuAdapter,
-  PopoverAdapter,
   prefersReducedMotion,
   TooltipAdapter,
   type AdapterMenuItem
@@ -59,44 +56,10 @@ const EMPTY_TYPING_USERS: readonly ChatTypingUser[] = []
 const DEFAULT_GROUP_WINDOW_MS = 5 * 60 * 1000
 const STICKY_BOTTOM_THRESHOLD = 48
 const PROGRAMMATIC_SCROLL_FALLBACK_MS = 900
-const EMOJI_GRID_COLUMNS = 6
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/
 const ISO_DATETIME_NO_TZ_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/
 const SHORT_TIME_RE = /^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?$/
 const INLINE_TOKEN_RE = /(^|\s)(@[\w.-]+|#[\w.-]+)/g
-
-interface EmojiChoice {
-  readonly emoji: string
-  readonly name: string
-  readonly keywords: string
-}
-
-const EMOJI_CHOICES: readonly EmojiChoice[] = [
-  { emoji: '👍', name: 'Thumbs up', keywords: 'like yes ok approve plus' },
-  { emoji: '🎉', name: 'Party popper', keywords: 'celebrate tada congrats launch' },
-  { emoji: '👀', name: 'Eyes', keywords: 'look review watching check' },
-  { emoji: '🚀', name: 'Rocket', keywords: 'ship deploy launch fast' },
-  { emoji: '❤️', name: 'Red heart', keywords: 'love thanks care' },
-  { emoji: '🔥', name: 'Fire', keywords: 'hot lit awesome' },
-  { emoji: '✅', name: 'Check mark', keywords: 'done complete verified' },
-  { emoji: '👏', name: 'Clapping hands', keywords: 'bravo applause nice' },
-  { emoji: '🙌', name: 'Raising hands', keywords: 'hooray team win' },
-  { emoji: '💡', name: 'Light bulb', keywords: 'idea tip insight' },
-  { emoji: '🎯', name: 'Direct hit', keywords: 'target goal spot on' },
-  { emoji: '⚡', name: 'High voltage', keywords: 'zap quick perf' },
-  { emoji: '🤔', name: 'Thinking', keywords: 'hmm question consider' },
-  { emoji: '😄', name: 'Grinning', keywords: 'smile happy joy' },
-  { emoji: '🙏', name: 'Folded hands', keywords: 'thanks please appreciate' },
-  { emoji: '💯', name: 'Hundred points', keywords: '100 agree perfect' },
-  { emoji: '🐛', name: 'Bug', keywords: 'issue defect fix' },
-  { emoji: '✨', name: 'Sparkles', keywords: 'polish clean magic' },
-  { emoji: '📌', name: 'Pushpin', keywords: 'pin bookmark save' },
-  { emoji: '⚠️', name: 'Warning', keywords: 'alert caution risk' },
-  { emoji: '💪', name: 'Flexed biceps', keywords: 'strong ship effort' },
-  { emoji: '🤝', name: 'Handshake', keywords: 'deal align agree' },
-  { emoji: '📝', name: 'Memo', keywords: 'note doc spec' },
-  { emoji: '💬', name: 'Speech balloon', keywords: 'comment discuss thread' }
-]
 
 export function ChatThread({
   messages,
@@ -122,21 +85,6 @@ export function ChatThread({
   formatTimestamp,
   composer,
   onSendMessage,
-  composerValue,
-  defaultComposerValue,
-  onComposerValueChange,
-  composerPlaceholder,
-  composerDisabled,
-  mentions,
-  channels,
-  onSelectMention,
-  onSelectChannel,
-  onAttachFiles,
-  pendingAttachments,
-  onRemovePendingAttachment,
-  composerLeadingSlot,
-  composerTrailingSlot,
-  composerClassNames,
   emptyState,
   labels: customLabels,
   unstyled = false,
@@ -169,7 +117,6 @@ export function ChatThread({
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
-  const [openPopoverKey, setOpenPopoverKey] = useState<string | null>(null)
   const [openMenuMessageId, setOpenMenuMessageId] = useState<string | null>(null)
 
   const clearProgrammaticScroll = useCallback(() => {
@@ -489,12 +436,7 @@ export function ChatThread({
                     (canDeleteMessage ? canDeleteMessage(message) : isOwnResolved !== false)
                   )
                   const isEditing = editingMessageId === message.id
-                  const toolbarPopoverKey = `${message.id}:toolbar`
-                  const stripPopoverKey = `${message.id}:strip`
-                  const isActionsOpen =
-                    openPopoverKey === toolbarPopoverKey ||
-                    openPopoverKey === stripPopoverKey ||
-                    openMenuMessageId === message.id
+                  const isActionsOpen = openMenuMessageId === message.id
                   const timestampText =
                     message.timestampLabel ??
                     (formatTimestamp
@@ -623,32 +565,6 @@ export function ChatThread({
                                   </button>
                                 ))
                               : null}
-
-                            {onToggleReaction ? (
-                              <EmojiPickerPopover
-                                open={openPopoverKey === toolbarPopoverKey}
-                                onOpenChange={(nextOpen) =>
-                                  setOpenPopoverKey(nextOpen ? toolbarPopoverKey : null)
-                                }
-                                onSelect={(emoji) => {
-                                  onToggleReaction(message.id, emoji)
-                                  setOpenPopoverKey(null)
-                                }}
-                                labels={labels}
-                                isRtl={isRtl}
-                                unstyled={unstyled}
-                                popupClassName={classNames?.emojiPopover}
-                                trigger={
-                                  <button
-                                    type="button"
-                                    aria-label={labels.addReaction}
-                                    className={cx(!unstyled && 'kumi-chat-action-btn') || undefined}
-                                  >
-                                    <SmilePlus size={14} aria-hidden="true" />
-                                  </button>
-                                }
-                              />
-                            ) : null}
 
                             {onOpenThread ? (
                               <TooltipAdapter label={labels.replyInThread} unstyled={unstyled}>
@@ -919,34 +835,6 @@ export function ChatThread({
                                 }
                                 return <Fragment key={reaction.emoji}>{pill}</Fragment>
                               })}
-
-                              {onToggleReaction ? (
-                                <EmojiPickerPopover
-                                  open={openPopoverKey === stripPopoverKey}
-                                  onOpenChange={(nextOpen) =>
-                                    setOpenPopoverKey(nextOpen ? stripPopoverKey : null)
-                                  }
-                                  onSelect={(emoji) => {
-                                    onToggleReaction(message.id, emoji)
-                                    setOpenPopoverKey(null)
-                                  }}
-                                  labels={labels}
-                                  isRtl={isRtl}
-                                  unstyled={unstyled}
-                                  popupClassName={classNames?.emojiPopover}
-                                  trigger={
-                                    <button
-                                      type="button"
-                                      aria-label={labels.addReaction}
-                                      className={
-                                        cx(!unstyled && 'kumi-chat-reaction-add') || undefined
-                                      }
-                                    >
-                                      <SmilePlus size={12.5} aria-hidden="true" />
-                                    </button>
-                                  }
-                                />
-                              ) : null}
                             </div>
                           ) : null}
 
@@ -1080,24 +968,9 @@ export function ChatThread({
           <ChatComposer
             dir={rest.dir}
             variant={variant}
-            value={composerValue}
-            defaultValue={defaultComposerValue}
-            onValueChange={onComposerValueChange}
             onSubmit={onSendMessage}
-            placeholder={composerPlaceholder}
-            disabled={composerDisabled}
-            mentions={mentions}
-            channels={channels}
-            onSelectMention={onSelectMention}
-            onSelectChannel={onSelectChannel}
-            onAttachFiles={onAttachFiles}
-            pendingAttachments={pendingAttachments}
-            onRemovePendingAttachment={onRemovePendingAttachment}
-            leadingSlot={composerLeadingSlot}
-            trailingSlot={composerTrailingSlot}
             labels={customLabels}
             unstyled={unstyled}
-            classNames={composerClassNames}
           />
         </div>
       ) : null}
@@ -1108,199 +981,6 @@ export function ChatThread({
     <DirectionAdapter direction={explicitDir}>{threadNode}</DirectionAdapter>
   ) : (
     threadNode
-  )
-}
-
-interface EmojiPickerPopoverProps {
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-  readonly onSelect: (emoji: string) => void
-  readonly trigger: ReactElement
-  readonly labels: ChatThreadLabels
-  readonly isRtl: boolean
-  readonly unstyled: boolean
-  readonly popupClassName?: string
-}
-
-function EmojiPickerPopover({
-  open,
-  onOpenChange,
-  onSelect,
-  trigger,
-  labels,
-  isRtl,
-  unstyled,
-  popupClassName
-}: EmojiPickerPopoverProps): ReactNode {
-  const [query, setQuery] = useState('')
-  const [focusedIndex, setFocusedIndex] = useState(0)
-  const cellRefs = useRef<Array<HTMLButtonElement | null>>([])
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const localized = EMOJI_CHOICES.map((choice) => ({
-      ...choice,
-      displayName: labels.emojiName(choice.emoji, choice.name)
-    }))
-    if (!q) return localized
-    return localized.filter(
-      (choice) =>
-        choice.displayName.toLowerCase().includes(q) ||
-        choice.name.toLowerCase().includes(q) ||
-        choice.keywords.toLowerCase().includes(q) ||
-        choice.emoji === q
-    )
-  }, [query, labels])
-
-  const rows = useMemo(() => {
-    const chunked: Array<readonly (EmojiChoice & { readonly displayName: string })[]> = []
-    for (let i = 0; i < filtered.length; i += EMOJI_GRID_COLUMNS) {
-      chunked.push(filtered.slice(i, i + EMOJI_GRID_COLUMNS))
-    }
-    return chunked
-  }, [filtered])
-
-  const clampedFocusedIndex = filtered.length > 0 ? Math.min(focusedIndex, filtered.length - 1) : 0
-
-  const focusCell = (nextIndex: number): void => {
-    if (filtered.length === 0) return
-    const clamped = Math.max(0, Math.min(filtered.length - 1, nextIndex))
-    setFocusedIndex(clamped)
-    cellRefs.current[clamped]?.focus()
-  }
-
-  const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (filtered.length === 0) return
-    const current = clampedFocusedIndex
-    const rowStart = Math.floor(current / EMOJI_GRID_COLUMNS) * EMOJI_GRID_COLUMNS
-    const rowEnd = Math.min(filtered.length - 1, rowStart + EMOJI_GRID_COLUMNS - 1)
-    const forwardStep = isRtl ? -1 : 1
-
-    switch (event.key) {
-      case 'ArrowRight': {
-        event.preventDefault()
-        focusCell(current + forwardStep)
-        return
-      }
-      case 'ArrowLeft': {
-        event.preventDefault()
-        focusCell(current - forwardStep)
-        return
-      }
-      case 'ArrowDown': {
-        event.preventDefault()
-        if (current + EMOJI_GRID_COLUMNS < filtered.length) {
-          focusCell(current + EMOJI_GRID_COLUMNS)
-        } else if (rowEnd < filtered.length - 1) {
-          focusCell(filtered.length - 1)
-        }
-        return
-      }
-      case 'ArrowUp': {
-        event.preventDefault()
-        if (current - EMOJI_GRID_COLUMNS >= 0) {
-          focusCell(current - EMOJI_GRID_COLUMNS)
-        }
-        return
-      }
-      case 'Home': {
-        event.preventDefault()
-        focusCell(event.ctrlKey ? 0 : rowStart)
-        return
-      }
-      case 'End': {
-        event.preventDefault()
-        focusCell(event.ctrlKey ? filtered.length - 1 : rowEnd)
-        return
-      }
-      default:
-        return
-    }
-  }
-
-  return (
-    <PopoverAdapter
-      open={open}
-      onOpenChange={(nextOpen) => {
-        onOpenChange(nextOpen)
-        if (!nextOpen) {
-          setQuery('')
-          setFocusedIndex(0)
-        }
-      }}
-      side="top"
-      align="end"
-      unstyled={unstyled}
-      ariaLabel={labels.emojiPickerLabel}
-      popupClassName={cx(!unstyled && 'kumi-chat-emoji-popover', popupClassName) || undefined}
-      trigger={trigger}
-    >
-      <div className={cx(!unstyled && 'kumi-chat-emoji-inner') || undefined}>
-        <input
-          type="text"
-          value={query}
-          placeholder={labels.emojiSearchPlaceholder}
-          aria-label={labels.emojiSearchPlaceholder}
-          className={cx(!unstyled && 'kumi-chat-emoji-search') || undefined}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setFocusedIndex(0)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' && filtered.length > 0) {
-              event.preventDefault()
-              focusCell(0)
-            }
-          }}
-        />
-        {filtered.length === 0 ? (
-          <div role="status" className={cx(!unstyled && 'kumi-chat-emoji-empty') || undefined}>
-            {labels.noMatchingEmojis}
-          </div>
-        ) : (
-          <div
-            role="grid"
-            aria-label={labels.emojiPickerLabel}
-            className={cx(!unstyled && 'kumi-chat-emoji-grid') || undefined}
-            onKeyDown={handleGridKeyDown}
-          >
-            {rows.map((row, rowIndex) => (
-              <div
-                key={rowIndex}
-                role="row"
-                className={cx(!unstyled && 'kumi-chat-emoji-row') || undefined}
-              >
-                {row.map((choice, colIndex) => {
-                  const flatIndex = rowIndex * EMOJI_GRID_COLUMNS + colIndex
-                  return (
-                    <div
-                      key={choice.emoji}
-                      role="gridcell"
-                      className={cx(!unstyled && 'kumi-chat-emoji-gridcell') || undefined}
-                    >
-                      <button
-                        ref={(el) => {
-                          cellRefs.current[flatIndex] = el
-                        }}
-                        type="button"
-                        tabIndex={flatIndex === clampedFocusedIndex ? 0 : -1}
-                        aria-label={choice.displayName}
-                        title={choice.displayName}
-                        className={cx(!unstyled && 'kumi-chat-emoji-cell') || undefined}
-                        onFocus={() => setFocusedIndex(flatIndex)}
-                        onClick={() => onSelect(choice.emoji)}
-                      >
-                        {choice.emoji}
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </PopoverAdapter>
   )
 }
 

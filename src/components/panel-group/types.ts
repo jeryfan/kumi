@@ -306,7 +306,7 @@ export interface PanelGroupControllerProps extends PanelGroupSharedProps {
   /** Controls when grouped panel tabs reveal their close button (default 'auto'). */
   readonly closeButtonVisibility?: PanelCloseButtonVisibility
   readonly draggable?: boolean
-  readonly preserveState?: boolean
+  readonly keepMounted?: boolean
   readonly loadingOverlay?: boolean
   readonly contextMenu?: boolean
   /** Controls visibility of the panel header ⋯ menu button (default 'auto': shown only when panel has non-redundant menu actions or contextMenu=false / touch). */

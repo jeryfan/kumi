@@ -1212,11 +1212,6 @@ export function PromptComposer({
           className={cx(!unstyled && 'kumi-ai-composer-voice', classNames?.voiceBar) || undefined}
         >
           <span className={cx(!unstyled && 'kumi-ai-voice-dot') || undefined} aria-hidden="true" />
-          <span className={cx(!unstyled && 'kumi-ai-voice-wave') || undefined} aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
           {voiceDuration ? (
             <span className={cx(!unstyled && 'kumi-ai-voice-duration') || undefined}>
               {voiceDuration}

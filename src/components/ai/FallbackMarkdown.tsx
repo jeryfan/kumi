@@ -4,8 +4,6 @@ import { Check, Copy, WrapText } from 'lucide-react'
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyTextToClipboard } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
-import { findEntityToken, InlineEntityChip } from './inlineEntities.js'
-import type { AgentInlineEntity, AgentMessage } from './types.js'
 import {
   parseHighlightedCodeHtml,
   sanitizeExternalUrl,
@@ -14,11 +12,7 @@ import {
 
 export interface FallbackMarkdownProps {
   readonly text: string
-  readonly message: AgentMessage
   readonly highlightCode?: (code: string, lang: string) => string
-  readonly onEntityClick?: (entity: AgentInlineEntity, message: AgentMessage) => void
-  readonly renderEntityChip?: (entity: AgentInlineEntity, message: AgentMessage) => ReactNode
-  readonly entityChipClassName?: string
   readonly copyLabel: string
   readonly copiedLabel: string
   readonly wrapLabel: string
@@ -26,13 +20,6 @@ export interface FallbackMarkdownProps {
   readonly codeDefaultLanguage: string
   readonly streaming: boolean
   readonly unstyled: boolean
-}
-
-interface InlineEntityRenderContext {
-  readonly message: AgentMessage
-  readonly onEntityClick?: (entity: AgentInlineEntity, message: AgentMessage) => void
-  readonly renderEntityChip?: (entity: AgentInlineEntity, message: AgentMessage) => ReactNode
-  readonly entityChipClassName?: string
 }
 
 interface TextSegment {
@@ -56,11 +43,7 @@ const HEADING_TAGS = { 1: 'h1', 2: 'h2', 3: 'h3', 4: 'h4' } as const
 
 export function FallbackMarkdown({
   text,
-  message,
   highlightCode,
-  onEntityClick,
-  renderEntityChip,
-  entityChipClassName,
   copyLabel,
   copiedLabel,
   wrapLabel,
@@ -83,13 +66,6 @@ export function FallbackMarkdown({
     }
     return out
   }, [text])
-
-  const entityContext: InlineEntityRenderContext = {
-    message,
-    onEntityClick,
-    renderEntityChip,
-    entityChipClassName
-  }
 
   const caretNode = streaming ? (
     <span className={cx(!unstyled && 'kumi-ai-caret') || undefined} aria-hidden="true" />
@@ -135,12 +111,7 @@ export function FallbackMarkdown({
                     data-level={block.level}
                     className={cx(!unstyled && 'kumi-ai-heading') || undefined}
                   >
-                    {renderInlineFormatting(
-                      block.text,
-                      unstyled,
-                      entityContext,
-                      `h-${segIdx}-${bIdx}`
-                    )}
+                    {renderInlineFormatting(block.text, unstyled, `h-${segIdx}-${bIdx}`)}
                     {isLastBlock ? caretNode : null}
                   </HeadingTag>
                 )
@@ -159,12 +130,7 @@ export function FallbackMarkdown({
                           key={`bqp-${pIdx}`}
                           className={cx(!unstyled && 'kumi-ai-paragraph') || undefined}
                         >
-                          {renderInlineFormatting(
-                            para,
-                            unstyled,
-                            entityContext,
-                            `bq-${segIdx}-${bIdx}-${pIdx}`
-                          )}
+                          {renderInlineFormatting(para, unstyled, `bq-${segIdx}-${bIdx}-${pIdx}`)}
                           {isLastPara ? caretNode : null}
                         </p>
                       )
@@ -179,12 +145,7 @@ export function FallbackMarkdown({
                     key={`p-${bIdx}`}
                     className={cx(!unstyled && 'kumi-ai-paragraph') || undefined}
                   >
-                    {renderInlineFormatting(
-                      block.text,
-                      unstyled,
-                      entityContext,
-                      `p-${segIdx}-${bIdx}`
-                    )}
+                    {renderInlineFormatting(block.text, unstyled, `p-${segIdx}-${bIdx}`)}
                     {isLastBlock ? caretNode : null}
                   </p>
                 )
@@ -197,12 +158,7 @@ export function FallbackMarkdown({
                     const isLastItem = isLastBlock && iIdx === block.items.length - 1
                     return (
                       <li key={`li-${iIdx}`}>
-                        {renderInlineFormatting(
-                          item,
-                          unstyled,
-                          entityContext,
-                          `li-${segIdx}-${bIdx}-${iIdx}`
-                        )}
+                        {renderInlineFormatting(item, unstyled, `li-${segIdx}-${bIdx}-${iIdx}`)}
                         {isLastItem ? caretNode : null}
                       </li>
                     )
@@ -552,20 +508,17 @@ interface InlineFormatOptions {
   readonly allowBold: boolean
   readonly allowItalic: boolean
   readonly allowLinks: boolean
-  readonly allowEntities: boolean
 }
 
 const DEFAULT_INLINE_OPTIONS: InlineFormatOptions = {
   allowBold: true,
   allowItalic: true,
-  allowLinks: true,
-  allowEntities: true
+  allowLinks: true
 }
 
 function renderInlineFormatting(
   text: string,
   unstyled: boolean,
-  entityContext: InlineEntityRenderContext,
   keyPrefix = 'in',
   options: InlineFormatOptions = DEFAULT_INLINE_OPTIONS
 ): ReactNode {
@@ -575,7 +528,7 @@ function renderInlineFormatting(
 
   while (pos < text.length) {
     const nextTick = text.indexOf('`', pos)
-    const nextBracket = options.allowLinks || options.allowEntities ? text.indexOf('[', pos) : -1
+    const nextBracket = options.allowLinks ? text.indexOf('[', pos) : -1
     const nextStar = options.allowBold || options.allowItalic ? text.indexOf('*', pos) : -1
 
     let nextIdx = -1
@@ -628,36 +581,6 @@ function renderInlineFormatting(
     }
 
     if (kind === 'bracket') {
-      if (options.allowEntities && text[nextIdx + 1] === '[') {
-        const entityMatch = findEntityToken(text, nextIdx)
-        if (entityMatch) {
-          if (nextIdx > pos) {
-            nodes.push(text.slice(pos, nextIdx))
-          }
-          const childKey = `${keyPrefix}-ent-${keyIdx}`
-          nodes.push(
-            <InlineEntityChip
-              key={childKey}
-              entity={entityMatch.entity}
-              message={entityContext.message}
-              onEntityClick={entityContext.onEntityClick}
-              renderEntityChip={entityContext.renderEntityChip}
-              className={entityContext.entityChipClassName}
-              unstyled={unstyled}
-            />
-          )
-          keyIdx += 1
-          pos = entityMatch.endIndex
-          continue
-        }
-      }
-
-      if (!options.allowLinks) {
-        nodes.push(text.slice(pos, nextIdx + 1))
-        pos = nextIdx + 1
-        continue
-      }
-
       const link = findLinkToken(text, nextIdx)
       if (!link) {
         nodes.push(text.slice(pos, nextIdx + 1))
@@ -669,10 +592,9 @@ function renderInlineFormatting(
       }
       const safeHref = sanitizeExternalUrl(link.rawUrl)
       const childKey = `${keyPrefix}-lk-${keyIdx}`
-      const labelNodes = renderInlineFormatting(link.label, unstyled, entityContext, childKey, {
+      const labelNodes = renderInlineFormatting(link.label, unstyled, childKey, {
         ...options,
-        allowLinks: false,
-        allowEntities: false
+        allowLinks: false
       })
       if (safeHref) {
         nodes.push(
@@ -715,7 +637,7 @@ function renderInlineFormatting(
       const childKey = `${keyPrefix}-b-${keyIdx}`
       nodes.push(
         <strong key={childKey}>
-          {renderInlineFormatting(inner, unstyled, entityContext, childKey, {
+          {renderInlineFormatting(inner, unstyled, childKey, {
             ...options,
             allowBold: false
           })}
@@ -744,7 +666,7 @@ function renderInlineFormatting(
     const childKey = `${keyPrefix}-em-${keyIdx}`
     nodes.push(
       <em key={childKey}>
-        {renderInlineFormatting(inner, unstyled, entityContext, childKey, {
+        {renderInlineFormatting(inner, unstyled, childKey, {
           ...options,
           allowItalic: false
         })}
@@ -821,13 +743,6 @@ function findBoldClose(text: string, from: number): number {
         continue
       }
     }
-    if (ch === '[' && text[pos + 1] === '[') {
-      const entityMatch = findEntityToken(text, pos)
-      if (entityMatch) {
-        pos = entityMatch.endIndex
-        continue
-      }
-    }
     if (ch === '*' && text[pos + 1] === '*') {
       if (text[pos + 2] === '*') {
         return pos + 1
@@ -853,13 +768,6 @@ function findItalicClose(text: string, from: number): number {
       const nl = text.indexOf('\n', pos + 1)
       if (tickEnd !== -1 && (nl === -1 || tickEnd < nl)) {
         pos = tickEnd + 1
-        continue
-      }
-    }
-    if (ch === '[' && text[pos + 1] === '[') {
-      const entityMatch = findEntityToken(text, pos)
-      if (entityMatch) {
-        pos = entityMatch.endIndex
         continue
       }
     }

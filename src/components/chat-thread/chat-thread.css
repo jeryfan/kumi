@@ -8,9 +8,7 @@
     .kumi-chat-composer,
     .kumi-chat-composer *,
     .kumi-chat-composer-suggestions,
-    .kumi-chat-composer-suggestions *,
-    .kumi-chat-emoji-popover,
-    .kumi-chat-emoji-popover *
+    .kumi-chat-composer-suggestions *
   ) {
     box-sizing: border-box;
   }
@@ -439,88 +437,6 @@
     outline-offset: -1px;
   }
 
-  /* Emoji Picker Popover */
-  .kumi-popover-popup.kumi-chat-emoji-popover {
-    width: 236px;
-    padding: 6px;
-  }
-
-  .kumi-chat-emoji-inner {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .kumi-chat-emoji-search {
-    width: 100%;
-    height: 27px;
-    padding: 0 8px;
-    margin: 0;
-    border: 1px solid var(--kumi-border);
-    border-radius: var(--kumi-radius-sm);
-    background-color: var(--kumi-surface);
-    color: var(--kumi-fg);
-    font: inherit;
-    font-size: 12px;
-    outline: none;
-  }
-
-  .kumi-chat-emoji-search:focus {
-    border-color: color-mix(in srgb, var(--kumi-ring) 68%, var(--kumi-border-strong));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
-  }
-
-  .kumi-chat-emoji-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .kumi-chat-emoji-row {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 2px;
-  }
-
-  .kumi-chat-emoji-gridcell {
-    display: flex;
-  }
-
-  .kumi-chat-emoji-cell {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 30px;
-    padding: 0;
-    margin: 0;
-    border: 0;
-    border-radius: var(--kumi-radius-sm);
-    background: transparent;
-    font-size: 16px;
-    cursor: pointer;
-    transition:
-      background-color 80ms ease,
-      transform 80ms ease;
-  }
-
-  .kumi-chat-emoji-cell:hover {
-    background-color: var(--kumi-surface-hover);
-    transform: scale(1.12);
-  }
-
-  .kumi-chat-emoji-cell:focus-visible {
-    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
-    outline-offset: -1px;
-  }
-
-  .kumi-chat-emoji-empty {
-    padding: 12px 8px;
-    font-size: 11.5px;
-    color: var(--kumi-fg-muted);
-    text-align: center;
-  }
-
   /* Inline Edit Form */
   .kumi-chat-edit-form {
     display: flex;
@@ -689,8 +605,7 @@
     margin-top: 4px;
   }
 
-  .kumi-chat-reaction-pill,
-  .kumi-chat-reaction-add {
+  .kumi-chat-reaction-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -715,8 +630,7 @@
     cursor: default;
   }
 
-  .kumi-chat-reaction-pill:not([data-readonly]):hover,
-  .kumi-chat-reaction-add:hover {
+  .kumi-chat-reaction-pill:not([data-readonly]):hover {
     border-color: var(--kumi-border-strong);
     background-color: var(--kumi-surface-hover);
   }
@@ -733,13 +647,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .kumi-chat-reaction-add {
-    padding: 0 6px;
-    color: var(--kumi-fg-muted);
-  }
-
-  .kumi-chat-reaction-pill:focus-visible,
-  .kumi-chat-reaction-add:focus-visible {
+  .kumi-chat-reaction-pill:focus-visible {
     outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 70%, transparent);
     outline-offset: 1px;
   }
@@ -1270,8 +1178,7 @@
     gap: 6px;
   }
 
-  .kumi-chat-thread[data-kumi-density='compact'] .kumi-chat-reaction-pill,
-  .kumi-chat-thread[data-kumi-density='compact'] .kumi-chat-reaction-add {
+  .kumi-chat-thread[data-kumi-density='compact'] .kumi-chat-reaction-pill {
     height: 20px;
     padding-inline: 6px;
     font-size: 11px;
@@ -1312,15 +1219,12 @@
   @media (forced-colors: active) {
     .kumi-chat-composer:focus-within,
     .kumi-chat-edit-textarea:focus-visible,
-    .kumi-chat-emoji-search:focus-visible,
     .kumi-chat-action-emoji:focus-visible,
     .kumi-chat-action-btn:focus-visible,
-    .kumi-chat-emoji-cell:focus-visible,
     .kumi-chat-edit-cancel:focus-visible,
     .kumi-chat-edit-save:focus-visible,
     .kumi-chat-attachment-card:focus-visible,
     .kumi-chat-reaction-pill:focus-visible,
-    .kumi-chat-reaction-add:focus-visible,
     .kumi-chat-thread-pill:focus-visible,
     .kumi-chat-jump-btn:focus-visible,
     .kumi-chat-pending-remove:focus-visible,
@@ -1348,10 +1252,8 @@
     .kumi-chat-actions,
     .kumi-chat-action-emoji,
     .kumi-chat-action-btn,
-    .kumi-chat-emoji-cell,
     .kumi-chat-attachment-card,
     .kumi-chat-reaction-pill,
-    .kumi-chat-reaction-add,
     .kumi-chat-thread-pill,
     .kumi-chat-jump-btn,
     .kumi-chat-composer,
@@ -1360,8 +1262,7 @@
     }
 
     .kumi-chat-actions,
-    .kumi-chat-action-emoji:hover,
-    .kumi-chat-emoji-cell:hover {
+    .kumi-chat-action-emoji:hover {
       transform: none;
     }
   }

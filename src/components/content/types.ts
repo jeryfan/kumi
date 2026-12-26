@@ -126,8 +126,8 @@ export interface ContentProps extends Omit<HTMLAttributes<HTMLDivElement>, 'cont
   readonly scrollShadow?: boolean
   /** Displays a delayed frosted-glass loading overlay and marks body content inert (defaults to false). */
   readonly loading?: boolean
-  /** Custom loading overlay node replacing the default pill indicator. */
-  readonly loadingOverlay?: ReactNode
+  /** Custom loading overlay content replacing the default pill indicator. */
+  readonly loadingContent?: ReactNode
   /** Enables maximizing the container to fill the viewport with Escape-to-restore (defaults to false). */
   readonly maximizable?: boolean
   /** Controlled maximized state. */
@@ -138,8 +138,8 @@ export interface ContentProps extends Omit<HTMLAttributes<HTMLDivElement>, 'cont
   readonly onMaximizedChange?: (maximized: boolean) => void
   /** Enables OS file drag-and-drop highlight overlay and delivers dropped files. */
   readonly onFileDrop?: (files: readonly File[]) => void
-  /** Custom drop overlay rendered while dragging OS files over the container. */
-  readonly dropOverlay?: ReactNode
+  /** Custom drop overlay content rendered while dragging OS files over the container. */
+  readonly dropContent?: ReactNode
   /** Optional English/localized UI and ARIA labels. */
   readonly labels?: Partial<ContentLabels>
   /** Strips default .kumi-* class names while keeping semantic slots, ARIA, and interactions. */

@@ -16,7 +16,6 @@ import {
   ReasoningBlock,
   ToolCallCard,
   type AgentArtifactRef,
-  type AgentInlineEntity,
   type AgentMessage
 } from './index.js'
 
@@ -1767,139 +1766,31 @@ describe('@jeryfan/kumi/ai', () => {
     expect(overlay?.classList.contains('custom-drop-overlay')).toBe(true)
   })
 
-  it('parses structured [[kind:id|label]] entity chips in user and assistant markdown while leaving inline code and fenced code untouched', () => {
-    const onEntityClick = vi.fn()
-    const userMsg: AgentMessage = {
-      id: 'u-ent',
-      role: 'user',
-      content:
-        'Check [[topic:t-1|Design Review]] and [[doc:d-1|Plan [v2]]] but keep `[[doc:raw-u|Inline Code]]` literal.'
-    }
-    const assistantMsg: AgentMessage = {
-      id: 'a-ent',
+  it('keeps FallbackMarkdown host-agnostic without private entity syntax parsing while supporting custom renderMarkdown', () => {
+    const msg: AgentMessage = {
+      id: 'a-md',
       role: 'assistant',
       status: 'complete',
-      content: [
-        '### Summary for [[project:p-core|Kumi Core]]',
-        '',
-        'Assigned **[[task:KUMI-105|Entity *Chips*]]** to *[[agent:ag-1|Aria]]* (`[[agent:raw-a|Code Agent]]`).',
-        '',
-        '> Unknown [[foo:1|Nope]] and unclosed [[doc:2|Partial stay plain.',
-        '',
-        '```ts',
-        'const token = "[[task:raw-fence|Fenced Entity]]"',
-        '```'
-      ].join('\n')
+      content: 'See [[doc:d-1|Plan]] and **bold** [Kumi](https://example.com).'
     }
 
-    const { container, rerender } = render(
-      <AgentThread
-        messages={[userMsg, assistantMsg]}
-        onEntityClick={onEntityClick}
-        classNames={{ entityChip: 'host-chip' }}
-      />
-    )
+    const { container, rerender } = render(<AgentThread messages={[msg]} />)
+    expect(container.querySelector('[data-slot="entity-chip"]')).toBeNull()
+    expect(container.textContent).toContain('[[doc:d-1|Plan]]')
+    expect(container.querySelector('strong')?.textContent).toBe('bold')
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com')
 
-    // Exactly 5 valid entity chips rendered as interactive <button>s across user & assistant messages
-    const chips = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="entity-chip"]'))
-    expect(chips.length).toBe(5)
-    for (const chip of chips) {
-      expect(chip.tagName).toBe('BUTTON')
-      expect(chip.getAttribute('type')).toBe('button')
-      expect(chip.classList.contains('kumi-ai-entity-chip')).toBe(true)
-      expect(chip.classList.contains('host-chip')).toBe(true)
-    }
-
-    expect(chips.map((el) => el.getAttribute('data-entity-kind'))).toEqual([
-      'topic',
-      'doc',
-      'project',
-      'task',
-      'agent'
-    ])
-    expect(chips.map((el) => el.textContent)).toEqual([
-      'Design Review',
-      'Plan [v2]',
-      'Kumi Core',
-      'Entity *Chips*',
-      'Aria'
-    ])
-
-    // Inline code and fenced code blocks MUST NOT be parsed as entity chips
-    const inlineCodes = Array.from(container.querySelectorAll('code.kumi-ai-inline-code')).map(
-      (el) => el.textContent
-    )
-    expect(inlineCodes).toEqual(['[[doc:raw-u|Inline Code]]', '[[agent:raw-a|Code Agent]]'])
-    expect(container.querySelector('pre code')?.textContent).toContain(
-      '[[task:raw-fence|Fenced Entity]]'
-    )
-
-    // Unknown kinds and unclosed tokens stay plain text
-    expect(container.textContent).toContain('[[foo:1|Nope]]')
-    expect(container.textContent).toContain('[[doc:2|Partial')
-
-    // Clicking chips in user & assistant messages fires onEntityClick(entity, message)
-    fireEvent.click(screen.getByRole('button', { name: 'Design Review' }))
-    expect(onEntityClick).toHaveBeenLastCalledWith(
-      { kind: 'topic', id: 't-1', label: 'Design Review' },
-      userMsg
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Plan [v2]' }))
-    expect(onEntityClick).toHaveBeenLastCalledWith(
-      { kind: 'doc', id: 'd-1', label: 'Plan [v2]' },
-      userMsg
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Entity *Chips*' }))
-    expect(onEntityClick).toHaveBeenLastCalledWith(
-      { kind: 'task', id: 'KUMI-105', label: 'Entity *Chips*' },
-      assistantMsg
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Aria' }))
-    expect(onEntityClick).toHaveBeenLastCalledWith(
-      { kind: 'agent', id: 'ag-1', label: 'Aria' },
-      assistantMsg
-    )
-
-    // Without onEntityClick, entity chips render as non-interactive <span> (zero dead buttons)
-    rerender(<AgentThread messages={[userMsg, assistantMsg]} />)
-    const staticChips = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-slot="entity-chip"]')
-    )
-    expect(staticChips.length).toBe(5)
-    for (const chip of staticChips) {
-      expect(chip.tagName).toBe('SPAN')
-      expect(chip.getAttribute('data-interactive')).toBe('false')
-    }
-    expect(screen.queryByRole('button', { name: 'Design Review' })).toBeNull()
-
-    // Custom renderEntityChip overrides default chip rendering and receives (entity, message)
-    const renderEntityChip = vi.fn((entity: AgentInlineEntity, msg: AgentMessage) => (
-      <span data-testid={`custom-chip-${entity.id}`} data-msg={msg.id}>
-        {`${entity.kind}:${entity.label}`}
-      </span>
-    ))
-    rerender(<AgentThread messages={[userMsg, assistantMsg]} renderEntityChip={renderEntityChip} />)
-    expect(renderEntityChip).toHaveBeenCalledTimes(5)
-    expect(screen.getByTestId('custom-chip-t-1').textContent).toBe('topic:Design Review')
-    expect(screen.getByTestId('custom-chip-t-1').getAttribute('data-msg')).toBe('u-ent')
-    expect(screen.getByTestId('custom-chip-p-core').textContent).toBe('project:Kumi Core')
-    expect(screen.getByTestId('custom-chip-p-core').getAttribute('data-msg')).toBe('a-ent')
-
-    // Unstyled mode strips default .kumi-ai-entity-chip while preserving data-slot & classNames.entityChip
     rerender(
       <AgentThread
-        messages={[userMsg]}
-        onEntityClick={onEntityClick}
-        unstyled
-        classNames={{ entityChip: 'headless-chip' }}
+        messages={[msg]}
+        renderMarkdown={(md, m) => (
+          <div data-testid="custom-md" data-msg={m.id}>
+            {md}
+          </div>
+        )}
       />
     )
-    const unstyledChip = container.querySelector<HTMLElement>('[data-slot="entity-chip"]')
-    expect(unstyledChip?.classList.contains('headless-chip')).toBe(true)
-    expect(unstyledChip?.classList.contains('kumi-ai-entity-chip')).toBe(false)
+    expect(screen.getByTestId('custom-md').getAttribute('data-msg')).toBe('a-md')
   })
 
   it('collapses long finalized assistant messages with fade mask and Expand/Collapse toggle while keeping streaming messages expanded', () => {

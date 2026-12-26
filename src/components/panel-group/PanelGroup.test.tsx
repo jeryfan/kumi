@@ -335,7 +335,7 @@ describe('PanelGroup — Mode B (Controller, Loading, Portal Pool, Solo Maximize
       primary: { panelId: 'primary', tileStrategy: 'auto-grid' }
     })
 
-    const { container } = render(<PanelGroup controller={ctrl} preserveState />)
+    const { container } = render(<PanelGroup controller={ctrl} keepMounted />)
 
     // Increment primary counter twice
     fireEvent.click(screen.getByTestId('counter-inc-main'))
@@ -907,7 +907,7 @@ describe('PanelGroup — Phase 3 Drag Docking, Tear-out, External Drop & Respons
       <StrictMode>
         <PanelGroup
           controller={ctrl}
-          preserveState
+          keepMounted
           renderContent={({ item }) => (
             <StatefulCounter id={item.id} onMount={onMount} onUnmount={onUnmount} />
           )}
@@ -1119,7 +1119,7 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
     const { container } = render(
       <PanelGroup
         controller={ctrl}
-        preserveState
+        keepMounted
         renderContent={({ item }) => <div style={{ height: 1200 }}>Body {item.title}</div>}
       />
     )
@@ -1889,6 +1889,49 @@ describe('PanelGroup — Audit P0/P1 Regressions', () => {
       expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
     } finally {
       listbox.remove()
+    }
+  })
+
+  it('skips getComputedStyle in Escape popup checks for hidden, inline-hidden, and zero-rect popups', () => {
+    const ctrl = createPanelController({
+      initialRoot: {
+        type: 'leaf',
+        id: 'p1',
+        activeItemId: 'i1',
+        items: [{ id: 'i1', title: 'Canvas' }]
+      }
+    })
+    ctrl.maximizePanel('p1')
+    render(<PanelGroup controller={ctrl} renderContent={({ item }) => <div>{item.title}</div>} />)
+
+    const hiddenDialog = document.createElement('div')
+    hiddenDialog.setAttribute('role', 'dialog')
+    hiddenDialog.setAttribute('data-closed', '')
+
+    const inlineHiddenMenu = document.createElement('div')
+    inlineHiddenMenu.setAttribute('role', 'menu')
+    inlineHiddenMenu.style.display = 'none'
+
+    const zeroRectDialog = document.createElement('div')
+    zeroRectDialog.setAttribute('role', 'dialog')
+    const docRectSpy = vi.spyOn(document.documentElement, 'getClientRects').mockReturnValue({
+      length: 1,
+      item: () => null,
+      [Symbol.iterator]: function* () {}
+    } as DOMRectList) // Why: simulate browser layout presence in jsdom to exercise getClientRects() short-circuit.
+    const computedStyleSpy = vi.spyOn(window, 'getComputedStyle')
+
+    document.body.append(hiddenDialog, inlineHiddenMenu, zeroRectDialog)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(ctrl.getSnapshot().maximizedPanelId).toBeNull()
+      expect(computedStyleSpy).not.toHaveBeenCalled()
+    } finally {
+      hiddenDialog.remove()
+      inlineHiddenMenu.remove()
+      zeroRectDialog.remove()
+      docRectSpy.mockRestore()
+      computedStyleSpy.mockRestore()
     }
   })
 })

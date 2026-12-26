@@ -125,7 +125,7 @@ describe('ChatThread component', () => {
     expect(container.querySelector('[data-token="channel"]')?.textContent).toBe('#release-room')
   })
 
-  it('supports hover quick reactions, emoji picker PopoverAdapter, thread reply pill, attachment cards, and reaction pill toggles', () => {
+  it('supports hover quick reactions, thread reply pill, attachment cards, and reaction pill toggles', () => {
     const onToggleReaction = vi.fn()
     const onOpenThread = vi.fn()
     const onOpenAttachment = vi.fn()
@@ -144,19 +144,9 @@ describe('ChatThread component', () => {
     const firstMsg = screen.getByText(/Uploaded the updated deck/).closest('article')
     expect(firstMsg).toBeTruthy()
 
-    // Quick reaction button in hover toolbar
+    // Quick reaction button in hover toolbar (6 default quick reactions)
     fireEvent.click(within(firstMsg as HTMLElement).getByRole('button', { name: 'React with 🔥' })) // Why: guarded by expect(firstMsg).toBeTruthy() above.
     expect(onToggleReaction).toHaveBeenCalledWith('m-1', '🔥')
-
-    // Emoji picker PopoverAdapter search and pick
-    const addReactionButtons = within(firstMsg as HTMLElement).getAllByRole('button', {
-      name: 'Add reaction'
-    }) // Why: guarded by expect(firstMsg).toBeTruthy() above.
-    fireEvent.click(addReactionButtons[0] as HTMLElement) // Why: toolbar Add reaction button is always present.
-    const emojiSearch = screen.getByPlaceholderText('Search emoji…')
-    fireEvent.change(emojiSearch, { target: { value: 'sparkles' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sparkles' }))
-    expect(onToggleReaction).toHaveBeenCalledWith('m-1', '✨')
 
     // Existing reaction pill toggle
     const thumbsPill = within(firstMsg as HTMLElement).getByRole('button', { name: '👍 2' }) // Why: guarded above.
@@ -520,16 +510,16 @@ describe('ChatComposer component', () => {
     expect(fileInput?.className).toBe('')
   })
 
-  it('supports controlled composerValue on ChatThread and ChatComposer without mutating value on submit', () => {
+  it('supports controlled ChatComposer composed into ChatThread without mutating value on submit', () => {
     const onValueChange = vi.fn()
     const onSend = vi.fn()
 
     const { rerender } = render(
       <ChatThread
         messages={[]}
-        composerValue="Initial draft"
-        onComposerValueChange={onValueChange}
-        onSendMessage={onSend}
+        composer={
+          <ChatComposer value="Initial draft" onValueChange={onValueChange} onSubmit={onSend} />
+        }
       />
     )
 
@@ -543,9 +533,9 @@ describe('ChatComposer component', () => {
     rerender(
       <ChatThread
         messages={[]}
-        composerValue="  Ready to ship  "
-        onComposerValueChange={onValueChange}
-        onSendMessage={onSend}
+        composer={
+          <ChatComposer value="  Ready to ship  " onValueChange={onValueChange} onSubmit={onSend} />
+        }
       />
     )
     expect(textarea.value).toBe('  Ready to ship  ')
@@ -738,13 +728,12 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
   })
 
   it('supports RTL mode with mirrored reply chevron, centered jump pill structure, and DirectionAdapter propagation', () => {
-    const { container } = render(
+    const { container, rerender } = render(
       <ChatThread
         dir="rtl"
         messages={SAMPLE_MESSAGES}
         onOpenThread={vi.fn()}
         onSendMessage={vi.fn()}
-        mentions={SAMPLE_MENTIONS}
         data-testid="rtl-thread"
       />
     )
@@ -752,7 +741,7 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
     const root = screen.getByTestId('rtl-thread')
     expect(root.getAttribute('dir')).toBe('rtl')
 
-    // Built-in ChatComposer receives dir="rtl"
+    // Built-in default ChatComposer receives dir="rtl"
     const composer = container.querySelector('[data-slot="chat-composer"]')
     expect(composer?.getAttribute('dir')).toBe('rtl')
 
@@ -770,7 +759,16 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
     const jumpBtn = container.querySelector('[data-slot="chat-thread-jump"]')
     expect(jumpBtn?.className).toContain('kumi-chat-jump-btn')
 
-    // Portaled autocomplete suggestions inherit dir="rtl"
+    // Composed ChatComposer with mentions portals autocomplete suggestions with dir="rtl"
+    rerender(
+      <ChatThread
+        dir="rtl"
+        messages={SAMPLE_MESSAGES}
+        onOpenThread={vi.fn()}
+        composer={<ChatComposer dir="rtl" mentions={SAMPLE_MENTIONS} onSubmit={vi.fn()} />}
+        data-testid="rtl-thread"
+      />
+    )
     const textarea = screen.getByRole('combobox', { name: 'Message input' })
     fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } })
     const popup = document.querySelector('[data-slot="chat-composer-suggestions"]')
@@ -782,8 +780,7 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
       <KumiProvider density="compact">
         <ChatThread
           messages={SAMPLE_MESSAGES}
-          onSendMessage={vi.fn()}
-          mentions={SAMPLE_MENTIONS}
+          composer={<ChatComposer mentions={SAMPLE_MENTIONS} onSubmit={vi.fn()} />}
           data-testid="compact-thread"
         />
       </KumiProvider>
@@ -930,81 +927,49 @@ describe('ChatThread P0/P1/P2 audit invariants', () => {
     expect(screen.getByText('Sounds good, reviewing now!')).toBeTruthy()
   })
 
-  it('implements proper ARIA grid/row/gridcell in emoji picker with 2D arrow nav (LTR + RTL), empty state, and custom emoji labels', () => {
+  it('renders 6 default quickReactions, honors custom quickReactions, and supports built-in onSendMessage vs composer={false}', () => {
     const onToggleReaction = vi.fn()
+    const onSendMessage = vi.fn()
     const firstOnly = SAMPLE_MESSAGES.slice(0, 1)
-    const { unmount } = render(
+
+    const { container, rerender } = render(
       <KumiProvider>
         <ChatThread
           messages={firstOnly}
           onToggleReaction={onToggleReaction}
-          labels={{
-            noMatchingEmojis: 'Zero emojis match',
-            emojiName: (emoji, fallback) => (emoji === '✨' ? 'Magic shine' : fallback)
-          }}
+          onSendMessage={onSendMessage}
         />
       </KumiProvider>
     )
 
-    const addButtons = screen.getAllByRole('button', { name: 'Add reaction' })
-    fireEvent.click(addButtons[0] as HTMLElement) // Why: toolbar Add reaction trigger is present.
+    // Default 6 quick reactions rendered directly in toolbar (no bloated 24-emoji search modal)
+    const defaultButtons = container.querySelectorAll('.kumi-chat-action-emoji')
+    expect(defaultButtons).toHaveLength(6)
+    expect(screen.queryByRole('button', { name: 'Add reaction' })).toBeNull()
 
-    const grid = screen.getByRole('grid', { name: 'Pick an emoji' })
-    const rows = within(grid).getAllByRole('row')
-    const cells = within(grid).getAllByRole('gridcell')
-    expect(rows.length).toBe(4)
-    expect(cells.length).toBe(24)
+    // Built-in default ChatComposer renders when composer is omitted and onSendMessage is provided
+    const builtInInput = screen.getByRole('textbox', { name: 'Message input' })
+    fireEvent.change(builtInInput, { target: { value: 'Ship it' } })
+    fireEvent.keyDown(builtInInput, { key: 'Enter' })
+    expect(onSendMessage).toHaveBeenCalledWith('Ship it')
 
-    // Custom emojiName label overrides aria-label & supports search
-    expect(within(grid).getByRole('button', { name: 'Magic shine' })).toBeTruthy()
-
-    // ArrowDown from search input focuses first cell; 2D arrows navigate grid with roving tabIndex
-    const searchInput = screen.getByPlaceholderText('Search emoji…')
-    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
-    const firstBtn = within(grid).getByRole('button', { name: 'Thumbs up' })
-    expect(document.activeElement).toBe(firstBtn)
-    expect(firstBtn.tabIndex).toBe(0)
-
-    fireEvent.keyDown(firstBtn, { key: 'ArrowRight' })
-    const secondBtn = within(grid).getByRole('button', { name: 'Party popper' })
-    expect(document.activeElement).toBe(secondBtn)
-    expect(secondBtn.tabIndex).toBe(0)
-    expect(firstBtn.tabIndex).toBe(-1)
-
-    fireEvent.keyDown(secondBtn, { key: 'ArrowDown' })
-    const row2Col2Btn = within(grid).getByRole('button', { name: 'Clapping hands' })
-    expect(document.activeElement).toBe(row2Col2Btn)
-
-    fireEvent.keyDown(row2Col2Btn, { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(secondBtn)
-
-    fireEvent.keyDown(secondBtn, { key: 'End' })
-    expect(document.activeElement).toBe(within(grid).getByRole('button', { name: 'Fire' }))
-
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' }) // Why: activeElement was verified above.
-    expect(document.activeElement).toBe(firstBtn)
-
-    // Unmatched query hides grid and shows localized empty state
-    fireEvent.change(searchInput, { target: { value: 'zzzz-no-match' } })
-    expect(screen.queryByRole('grid')).toBeNull()
-    expect(screen.getByRole('status').textContent).toBe('Zero emojis match')
-    unmount()
-
-    // RTL reverses ArrowLeft / ArrowRight navigation inside emoji grid
-    render(
-      <KumiProvider dir="rtl">
-        <ChatThread messages={firstOnly} onToggleReaction={onToggleReaction} />
+    // Custom quickReactions overrides the toolbar emoji list and composer={false} hides the built-in composer
+    rerender(
+      <KumiProvider>
+        <ChatThread
+          messages={firstOnly}
+          quickReactions={['✅', '💡']}
+          onToggleReaction={onToggleReaction}
+          onSendMessage={onSendMessage}
+          composer={false}
+        />
       </KumiProvider>
     )
-    const rtlAddButtons = screen.getAllByRole('button', { name: 'Add reaction' })
-    fireEvent.click(rtlAddButtons[0] as HTMLElement) // Why: toolbar Add reaction trigger is present.
-    const rtlGrid = screen.getByRole('grid', { name: 'Pick an emoji' })
-    const rtlFirst = within(rtlGrid).getByRole('button', { name: 'Thumbs up' })
-    rtlFirst.focus()
-    fireEvent.keyDown(rtlFirst, { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(
-      within(rtlGrid).getByRole('button', { name: 'Party popper' })
-    )
+    const customButtons = container.querySelectorAll('.kumi-chat-action-emoji')
+    expect(customButtons).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'React with 💡' }))
+    expect(onToggleReaction).toHaveBeenCalledWith('m-1', '💡')
+    expect(container.querySelector('[data-slot="chat-composer"]')).toBeNull()
   })
 
   it('renders sanitized avatarUrl for reply authors and falls back to initials for unsafe URLs', () => {

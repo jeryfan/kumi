@@ -87,7 +87,6 @@ export type ChatThreadSlot =
   | 'body'
   | 'pinnedBadge'
   | 'actions'
-  | 'emojiPopover'
   | 'reactions'
   | 'reactionPill'
   | 'threadPill'
@@ -120,11 +119,6 @@ export interface ChatThreadLabels {
   readonly edited: string
   readonly messageActions: string
   readonly quickReact: (emoji: string) => string
-  readonly addReaction: string
-  readonly emojiPickerLabel: string
-  readonly emojiSearchPlaceholder: string
-  readonly noMatchingEmojis: string
-  readonly emojiName: (emoji: string, defaultName: string) => string
   readonly replyInThread: string
   readonly moreActions: string
   readonly pin: string
@@ -170,11 +164,6 @@ export const DEFAULT_CHAT_THREAD_LABELS: ChatThreadLabels = {
   edited: '(edited)',
   messageActions: 'Message actions',
   quickReact: (emoji) => `React with ${emoji}`,
-  addReaction: 'Add reaction',
-  emojiPickerLabel: 'Pick an emoji',
-  emojiSearchPlaceholder: 'Search emoji…',
-  noMatchingEmojis: 'No matching emojis',
-  emojiName: (_emoji, defaultName) => defaultName,
   replyInThread: 'Reply in thread',
   moreActions: 'More actions',
   pin: 'Pin message',
@@ -257,21 +246,6 @@ export interface ChatThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly formatTimestamp?: (createdAt: string | Date) => string
   readonly composer?: ReactNode | false
   readonly onSendMessage?: (text: string) => void
-  readonly composerValue?: string
-  readonly defaultComposerValue?: string
-  readonly onComposerValueChange?: (value: string) => void
-  readonly composerPlaceholder?: string
-  readonly composerDisabled?: boolean
-  readonly mentions?: readonly ChatMentionCandidate[]
-  readonly channels?: readonly ChatMentionCandidate[]
-  readonly onSelectMention?: (candidate: ChatMentionCandidate) => void
-  readonly onSelectChannel?: (candidate: ChatMentionCandidate) => void
-  readonly onAttachFiles?: (files: readonly File[]) => void
-  readonly pendingAttachments?: readonly ChatMessageAttachment[]
-  readonly onRemovePendingAttachment?: (attachmentId: string) => void
-  readonly composerLeadingSlot?: ReactNode
-  readonly composerTrailingSlot?: ReactNode
-  readonly composerClassNames?: Partial<Record<ChatComposerSlot, string>>
   readonly emptyState?: ReactNode
   readonly labels?: Partial<ChatThreadLabels>
   readonly unstyled?: boolean

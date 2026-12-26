@@ -155,15 +155,6 @@ export type AgentMessagePart =
   | AgentArtifactPart
   | AgentProcessPart
 
-export type AgentInlineEntityKind = 'topic' | 'doc' | 'agent' | 'task' | 'project'
-
-export interface AgentInlineEntity {
-  readonly kind: AgentInlineEntityKind
-  readonly id: string
-  readonly label: string
-  readonly avatar?: string
-}
-
 export interface AgentCollapseLongMessagesOptions {
   readonly maxHeight?: number
   readonly minChars?: number
@@ -283,7 +274,6 @@ export type AgentThreadSlot =
   | 'branchSwitcher'
   | 'followUps'
   | 'artifactCard'
-  | 'entityChip'
   | 'collapseToggle'
   | 'duration'
   | 'scrollToBottom'
@@ -643,8 +633,6 @@ export interface AgentThreadProps extends Omit<HTMLAttributes<HTMLDivElement>, '
     toolCall: AgentToolCallPart
   ) => ReactNode
   readonly renderMessageActions?: (message: AgentMessage) => ReactNode
-  readonly onEntityClick?: (entity: AgentInlineEntity, message: AgentMessage) => void
-  readonly renderEntityChip?: (entity: AgentInlineEntity, message: AgentMessage) => ReactNode
   readonly collapseLongMessages?: boolean | AgentCollapseLongMessagesOptions
   readonly onCopyMessage?: (message: AgentMessage, plainText: string) => void
   readonly onEditMessage?: (message: AgentMessage, nextContent: string) => void

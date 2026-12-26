@@ -216,7 +216,7 @@ describe('PromptComposer Phase 2 upgrades', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voice input' }))
     expect(onVoiceToggle).toHaveBeenCalledTimes(1)
 
-    // Recording state: 3-bar wave + duration + cancel & finish controls
+    // Recording state: pulsing recording dot + duration + cancel & finish controls (no fake waveform bars)
     rerender(
       <PromptComposer
         voiceState="recording"
@@ -228,7 +228,7 @@ describe('PromptComposer Phase 2 upgrades', () => {
     const voiceBar = container.querySelector('[data-slot="composer-voice"]')
     expect(voiceBar?.getAttribute('data-voice-state')).toBe('recording')
     expect(container.querySelector('.kumi-ai-voice-dot')).not.toBeNull()
-    expect(container.querySelectorAll('.kumi-ai-voice-wave span').length).toBe(3)
+    expect(container.querySelector('.kumi-ai-voice-wave')).toBeNull()
     expect(screen.getByText('0:14')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel recording' }))

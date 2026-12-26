@@ -78,7 +78,7 @@ function ControllerPanelGroup({
   headerMode = 'auto',
   closeButtonVisibility = 'auto',
   draggable = false,
-  preserveState = true,
+  keepMounted = true,
   loadingOverlay = false,
   contextMenu = true,
   moreActionsButton = 'auto',
@@ -110,7 +110,7 @@ function ControllerPanelGroup({
   )
   const internalBridge = getControllerInternal(controller)
   const isHydrated = useIsHydrated()
-  const usePortalPool = isHydrated && preserveState
+  const usePortalPool = isHydrated && keepMounted
 
   const [portalRegistry] = useState(() => createPortalHostRegistry())
   const [resizing, setResizing] = useState(false)
@@ -840,10 +840,34 @@ function DeclarativePanelGroup({
   )
 }
 
-function isPopupVisible(el: Element): boolean {
-  if (el.hasAttribute('hidden') || el.hasAttribute('data-closed')) return false
-  if (el.getAttribute('aria-hidden') === 'true') return false
-  if (el.closest('[hidden], [aria-hidden="true"]')) return false
+const BLOCKING_POPUP_SELECTOR =
+  '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
+const VISIBLE_BLOCKING_POPUP_SELECTOR =
+  '[role="menu"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="dialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="alertdialog"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"]), ' +
+  '[role="listbox"]:not([hidden]):not([data-closed]):not([inert]):not([aria-hidden="true"])'
+
+function isPopupVisible(el: Element, hasLayout: boolean): boolean {
+  if (!el.isConnected) return false
+  if (
+    el.hasAttribute('hidden') ||
+    el.hasAttribute('data-closed') ||
+    el.hasAttribute('inert') ||
+    el.getAttribute('aria-hidden') === 'true'
+  ) {
+    return false
+  }
+  if (
+    el instanceof HTMLElement &&
+    (el.style.display === 'none' || el.style.visibility === 'hidden')
+  ) {
+    return false
+  }
+  if (el.closest('[hidden], [inert], [data-closed], [aria-hidden="true"]')) return false
+  if (hasLayout && typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+    return false
+  }
   if (typeof getComputedStyle === 'function') {
     const style = getComputedStyle(el)
     if (style.display === 'none' || style.visibility === 'hidden') return false
@@ -852,18 +876,19 @@ function isPopupVisible(el: Element): boolean {
 }
 
 function hasVisibleBlockingPopup(): boolean {
+  const hasLayout =
+    typeof document.documentElement?.getClientRects === 'function' &&
+    document.documentElement.getClientRects().length > 0
   const active = document.activeElement
+  let checkedActivePopup: Element | null = null
   if (active instanceof Element) {
-    const activePopup = active.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-    )
-    if (activePopup && isPopupVisible(activePopup)) return true
+    checkedActivePopup = active.closest(BLOCKING_POPUP_SELECTOR)
+    if (checkedActivePopup && isPopupVisible(checkedActivePopup, hasLayout)) return true
   }
-  const popups = document.querySelectorAll(
-    '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
-  )
+  const popups = document.querySelectorAll(VISIBLE_BLOCKING_POPUP_SELECTOR)
   for (const popup of popups) {
-    if (isPopupVisible(popup)) return true
+    if (popup === checkedActivePopup) continue
+    if (isPopupVisible(popup, hasLayout)) return true
   }
   return false
 }

@@ -940,92 +940,6 @@
   }
 
   /* ========================================================================
-     Structured Inline Entity Mention Chips
-     ======================================================================== */
-  .kumi-ai-entity-chip {
-    --_kumi-entity-tone: var(--kumi-info);
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    max-width: 100%;
-    padding-block: 1px;
-    padding-inline: 5px 7px;
-    margin-inline: 1px;
-    vertical-align: -1.5px;
-    border: 1px solid color-mix(in srgb, var(--_kumi-entity-tone) 26%, var(--kumi-border));
-    border-radius: 9999px;
-    background-color: color-mix(in srgb, var(--_kumi-entity-tone) 10%, var(--kumi-surface));
-    color: color-mix(in srgb, var(--_kumi-entity-tone) 78%, var(--kumi-fg));
-    font-family: var(--kumi-font-sans);
-    font-size: 0.87em;
-    font-weight: 500;
-    line-height: 1.38;
-    text-decoration: none;
-    cursor: pointer;
-    transition:
-      border-color 110ms ease,
-      background-color 110ms ease,
-      color 110ms ease;
-  }
-
-  .kumi-ai-entity-chip[data-entity-kind='topic'] {
-    --_kumi-entity-tone: var(--kumi-info);
-  }
-
-  .kumi-ai-entity-chip[data-entity-kind='doc'] {
-    --_kumi-entity-tone: var(--kumi-ring);
-  }
-
-  .kumi-ai-entity-chip[data-entity-kind='agent'] {
-    --_kumi-entity-tone: var(--kumi-warning);
-  }
-
-  .kumi-ai-entity-chip[data-entity-kind='task'] {
-    --_kumi-entity-tone: color-mix(in srgb, var(--kumi-warning) 75%, var(--kumi-danger));
-  }
-
-  .kumi-ai-entity-chip[data-entity-kind='project'] {
-    --_kumi-entity-tone: color-mix(in srgb, var(--kumi-success) 72%, var(--kumi-ring));
-  }
-
-  .kumi-ai-message[data-role='user'] .kumi-ai-entity-chip {
-    background-color: color-mix(
-      in srgb,
-      var(--_kumi-entity-tone) 11%,
-      var(--_kumi-ai-user-chip-bg, var(--kumi-surface))
-    );
-  }
-
-  .kumi-ai-entity-chip[data-interactive='false'] {
-    cursor: default;
-  }
-
-  .kumi-ai-entity-chip:not([data-interactive='false']):hover {
-    border-color: color-mix(in srgb, var(--_kumi-entity-tone) 48%, var(--kumi-border-strong));
-    background-color: color-mix(in srgb, var(--_kumi-entity-tone) 16%, var(--kumi-surface));
-  }
-
-  .kumi-ai-entity-chip:focus-visible {
-    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
-    outline-offset: 1px;
-  }
-
-  .kumi-ai-entity-chip-icon {
-    display: inline-flex;
-    align-items: center;
-    color: var(--_kumi-entity-tone);
-    flex-shrink: 0;
-  }
-
-  .kumi-ai-entity-chip-label {
-    min-width: 0;
-    max-width: 240px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* ========================================================================
      Collapsible Long Assistant Message Body
      ======================================================================== */
   .kumi-ai-collapsible-body {
@@ -2880,44 +2794,6 @@
     }
   }
 
-  .kumi-ai-voice-wave {
-    display: inline-flex;
-    align-items: center;
-    gap: 2.5px;
-    height: 15px;
-    flex-shrink: 0;
-  }
-
-  .kumi-ai-voice-wave span {
-    display: block;
-    width: 2.5px;
-    height: 100%;
-    border-radius: 9999px;
-    background-color: var(--kumi-fg);
-    transform-origin: center;
-    animation: kumi-ai-voice-bar 900ms ease-in-out infinite;
-  }
-
-  .kumi-ai-voice-wave span:nth-child(2) {
-    animation-delay: 180ms;
-  }
-
-  .kumi-ai-voice-wave span:nth-child(3) {
-    animation-delay: 360ms;
-  }
-
-  @keyframes kumi-ai-voice-bar {
-    0%,
-    100% {
-      transform: scaleY(0.3);
-      opacity: 0.4;
-    }
-    50% {
-      transform: scaleY(1);
-      opacity: 0.92;
-    }
-  }
-
   .kumi-ai-voice-duration {
     font-family: var(--kumi-font-mono);
     font-size: 12px;
@@ -3871,12 +3747,6 @@
     font-size: 10.5px;
   }
 
-  .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-entity-chip {
-    padding-block: 0.5px;
-    padding-inline: 4px 6px;
-    font-size: 0.85em;
-  }
-
   .kumi-ai-thread[data-kumi-density='compact'] .kumi-ai-collapse-btn {
     height: 22px;
     padding-inline: 7px 8px;
@@ -3931,7 +3801,6 @@
     .kumi-ai-reasoning-icon[data-streaming],
     .kumi-ai-spin,
     .kumi-ai-voice-dot,
-    .kumi-ai-voice-wave span,
     .kumi-ai-process-step-title[data-shimmer],
     .kumi-ai-message[data-highlighted] .kumi-ai-bubble {
       animation: none;
@@ -3969,7 +3838,6 @@
     .kumi-ai-starter-card,
     .kumi-ai-followup-chip,
     .kumi-ai-citation-chip,
-    .kumi-ai-entity-chip,
     .kumi-ai-collapse-btn,
     .kumi-ai-branch-btn,
     .kumi-ai-suggestion-item,

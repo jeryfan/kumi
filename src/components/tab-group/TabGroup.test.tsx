@@ -1861,7 +1861,7 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
   })
 
   it('honors uncontrolled activate(null) without snapping back to the first tab', () => {
-    const onActiveChange = vi.fn()
+    const onActiveIdChange = vi.fn()
     let latestActiveId: string | null = 'unset'
     let triggerActivate: ((id: string | null) => void) | undefined
 
@@ -1878,7 +1878,7 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
           { id: 't1', title: 'One' },
           { id: 't2', title: 'Two' }
         ]}
-        onActiveChange={onActiveChange}
+        onActiveIdChange={onActiveIdChange}
         trailing={<ActivatorProbe />}
       />
     )
@@ -1892,12 +1892,13 @@ describe('TabGroup — Audit P0/P1 Regressions', () => {
 
     expect(latestActiveId).toBeNull()
     expect(screen.getByTestId('probe-active').textContent).toBe('none')
-    expect(onActiveChange).toHaveBeenLastCalledWith(null)
+    expect(onActiveIdChange).toHaveBeenLastCalledWith(null)
 
     act(() => {
       triggerActivate?.('t2')
     })
     expect(latestActiveId).toBe('t2')
     expect(screen.getByTestId('probe-active').textContent).toBe('t2')
+    expect(onActiveIdChange).toHaveBeenLastCalledWith('t2')
   })
 })

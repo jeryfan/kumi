@@ -92,8 +92,6 @@ export function AgentThread({
   highlightCode,
   renderToolPayload,
   renderMessageActions,
-  onEntityClick,
-  renderEntityChip,
   collapseLongMessages = false,
   onCopyMessage,
   onEditMessage,
@@ -922,11 +920,7 @@ export function AgentThread({
                             ) : (
                               <FallbackMarkdown
                                 text={part.text}
-                                message={message}
                                 highlightCode={highlightCode}
-                                onEntityClick={onEntityClick}
-                                renderEntityChip={renderEntityChip}
-                                entityChipClassName={classNames?.entityChip}
                                 copyLabel={labels.copy}
                                 copiedLabel={labels.copied}
                                 wrapLabel={labels.wrapLines}

@@ -184,9 +184,11 @@ describe('@jeryfan/kumi/content', () => {
       <Content
         data-testid="adv-content"
         loading
+        loadingContent={<span data-testid="custom-loading">Syncing…</span>}
         maximizable
         onMaximizedChange={onMaximizedChange}
         onFileDrop={onFileDrop}
+        dropContent={<span data-testid="custom-drop">Release to upload</span>}
       >
         <ContentInspector />
       </Content>
@@ -198,6 +200,7 @@ describe('@jeryfan/kumi/content', () => {
     expect(body?.hasAttribute('inert')).toBe(true)
     expect(loadingEl).not.toBeNull()
     expect(loadingEl?.hasAttribute('inert')).toBe(false)
+    expect(screen.getByTestId('custom-loading').textContent).toBe('Syncing…')
 
     // Turn off loading and exercise maximize + Escape restore
     rerender(
@@ -207,6 +210,7 @@ describe('@jeryfan/kumi/content', () => {
         maximizable
         onMaximizedChange={onMaximizedChange}
         onFileDrop={onFileDrop}
+        dropContent={<span data-testid="custom-drop">Release to upload</span>}
       >
         <ContentInspector />
       </Content>
@@ -225,6 +229,7 @@ describe('@jeryfan/kumi/content', () => {
     const file = new File(['hello'], 'notes.md', { type: 'text/markdown' })
     fireEvent.dragEnter(root, { dataTransfer: { types: ['Files'] } })
     expect(root.querySelector('[data-slot="dropOverlay"]')).not.toBeNull()
+    expect(screen.getByTestId('custom-drop').textContent).toBe('Release to upload')
     fireEvent.drop(root, { dataTransfer: { types: ['Files'], files: [file] } })
     expect(root.querySelector('[data-slot="dropOverlay"]')).toBeNull()
     expect(onFileDrop).toHaveBeenCalledWith([file])

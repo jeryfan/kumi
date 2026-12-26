@@ -278,7 +278,7 @@ export interface TabGroupDeclarativeProps<TParams = unknown> extends TabGroupSha
   readonly items: readonly TabItem<TParams>[]
   readonly activeId?: string | null
   readonly defaultActiveId?: string | null
-  readonly onActiveChange?: (id: string | null) => void
+  readonly onActiveIdChange?: (id: string | null) => void
   readonly onClose?: (id: string) => void | Promise<void>
   readonly onCloseMany?: (ids: readonly string[]) => void | Promise<void>
   readonly onBeforeClose?: (tab: TabItem<TParams>) => boolean | Promise<boolean>

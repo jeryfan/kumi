@@ -376,7 +376,7 @@ function TabGroupDeclarativeView<TParams = unknown>({
   items,
   activeId: controlledActiveId,
   defaultActiveId,
-  onActiveChange,
+  onActiveIdChange,
   onClose,
   onCloseMany,
   onBeforeClose,
@@ -470,9 +470,9 @@ function TabGroupDeclarativeView<TParams = unknown>({
         setUncontrolledActiveId(nextId)
         setExplicitNullActive(nextId === null)
       }
-      onActiveChange?.(nextId)
+      onActiveIdChange?.(nextId)
     },
-    [controlledActiveId, onActiveChange]
+    [controlledActiveId, onActiveIdChange]
   )
 
   const closeSingle = useCallback(
