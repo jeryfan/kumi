@@ -1069,6 +1069,7 @@ export function WorkflowCanvasDemo(): ReactNode {
   }, [snapshot.nodes, snapshot.selectedNodeIds])
 
   const selectedData: WorkflowDemoNodeData =
+    // Why: controller stores erased node data payloads; all demo nodes use WorkflowDemoNodeData.
     (selectedNode?.data as WorkflowDemoNodeData | undefined) ?? {}
 
   const startNode = useMemo(
@@ -1077,6 +1078,7 @@ export function WorkflowCanvasDemo(): ReactNode {
   )
   const startFields = useMemo<readonly WorkflowStartInputField[]>(
     () =>
+      // Why: start node is initialized and mutated exclusively with WorkflowDemoNodeData.
       (startNode?.data as WorkflowDemoNodeData | undefined)?.startFields ?? INITIAL_START_FIELDS,
     [startNode]
   )
@@ -1144,7 +1146,7 @@ export function WorkflowCanvasDemo(): ReactNode {
         key: `env.${env.name}`,
         name: env.name,
         label: env.name,
-        type: (env.valueType === 'number' ? 'number' : 'string') as 'string' | 'number',
+        type: env.valueType === 'number' ? ('number' as const) : ('string' as const),
         scope: 'env' as const,
         secret: env.valueType === 'secret',
         value: env.value,
@@ -1154,13 +1156,14 @@ export function WorkflowCanvasDemo(): ReactNode {
         key: `conversation.${conv.name}`,
         name: conv.name,
         label: conv.name,
-        type: (conv.valueType === 'number'
-          ? 'number'
-          : conv.valueType === 'object'
-            ? 'object'
-            : conv.valueType === 'array'
-              ? 'array'
-              : 'string') as 'string' | 'number' | 'object' | 'array',
+        type:
+          conv.valueType === 'number'
+            ? ('number' as const)
+            : conv.valueType === 'object'
+              ? ('object' as const)
+              : conv.valueType === 'array'
+                ? ('array' as const)
+                : ('string' as const),
         scope: 'conversation' as const,
         value: conv.value,
         description: conv.description
@@ -1525,7 +1528,9 @@ export function WorkflowCanvasDemo(): ReactNode {
       2
     )
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(payload).catch(() => undefined)
+      void navigator.clipboard.writeText(payload).catch(() => {
+        // Why: clipboard access may be blocked in sandboxed preview environments.
+      })
     }
     setDslCopied(true)
     window.setTimeout(() => setDslCopied(false), 1600)
@@ -1572,384 +1577,380 @@ export function WorkflowCanvasDemo(): ReactNode {
   )
 
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden p-3">
-      <div className="relative h-full w-full overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <Canvas
-          controller={controller}
-          registry={canvasRegistry}
-          nodeCatalog={NODE_CATALOG}
-          controlsLayout="rail"
-          portLabels={false}
-          nodeIconStyle="solid"
-          showMinimap
-          viewportPadding={canvasViewportPadding}
-          issueCountByNodeId={issueCounts.byNode}
-          onRunNode={(node) => handleRunStep(node)}
-          onNodeClick={() => {
-            setSideOverlay('none')
-            setVarsOpen(false)
-          }}
-          topStartOverlay={
-            <div className="inline-flex items-center gap-2 rounded-kumi-lg border border-kumi-border bg-kumi-surface/92 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md">
-              <Workflow size={13.5} className="text-kumi-ring" aria-hidden="true" />
-              <span className="font-semibold tracking-tight text-kumi-fg">
-                Incident Triage Pipeline
-              </span>
-              <span className="rounded-full border border-kumi-border bg-kumi-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg-muted">
-                {snapshot.nodes.length} nodes
-              </span>
-            </div>
-          }
-          topEndOverlay={
-            <WorkflowToolbar
-              appearance="floating"
-              running={isWorkflowRunning}
-              onRun={() => {
-                controller.clearSelection()
-                setVarsOpen(false)
-                setSideOverlay('run')
-                handleRunWorkflow()
-              }}
-              onStop={handleStopWorkflow}
-              checklistActive={sideOverlay === 'checklist'}
-              errorCount={issueCounts.errors}
-              warningCount={issueCounts.warnings}
-              onToggleChecklist={() => {
-                controller.clearSelection()
-                setVarsOpen(false)
-                setSideOverlay((prev) => (prev === 'checklist' ? 'none' : 'checklist'))
-              }}
-              envActive={sideOverlay === 'env'}
-              envCount={envVariables.length + convVariables.length}
-              onToggleEnv={() => {
-                controller.clearSelection()
-                setVarsOpen(false)
-                setSideOverlay((prev) => (prev === 'env' ? 'none' : 'env'))
-              }}
-              variablesActive={varsOpen}
-              variableCount={Object.keys(runtimeValues).length}
-              overriddenVariableCount={Object.keys(mockOverrides).length}
-              onToggleVariables={() => {
-                setVarsOpen((prev) => {
-                  const next = !prev
-                  if (next) {
-                    controller.clearSelection()
-                    setSideOverlay('none')
-                  }
-                  return next
-                })
-              }}
-              trailing={
-                <button
-                  type="button"
-                  onClick={handleExportDsl}
-                  title="Copy serialized workflow DSL JSON"
-                  className="inline-flex h-7 items-center gap-1 rounded-kumi-sm px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                >
-                  {dslCopied ? (
-                    <Check size={12.5} className="text-kumi-success" />
-                  ) : (
-                    <Download size={12.5} />
-                  )}
-                  <span>{dslCopied ? 'Copied DSL' : 'DSL'}</span>
-                </button>
-              }
-            />
-          }
-          className="h-full border-0"
-        />
-
-        {/* Right Floating Panel Layer: Node Drawer / Workflow Run Panel / Checklist / ENV & CONV */}
-        {showNodeDrawer && selectedNode ? (
-          <div className="pointer-events-none absolute top-[62px] end-3.5 bottom-3.5 z-20 flex max-w-[calc(100%-28px)] justify-end">
-            <WorkflowNodeDrawer
-              nodeId={selectedNode.id}
-              appearance="floating"
-              resizable
-              defaultWidth={432}
-              minWidth={356}
-              maxWidth={640}
-              title={selectedNode.title}
-              onTitleChange={(title) => controller.updateNode(selectedNode.id, { title })}
-              description={selectedData.description ?? ''}
-              onDescriptionChange={(description) => patchSelectedData({ description })}
-              icon={selectedNode.icon}
-              accentColor={NODE_ACCENTS[selectedNode.type]}
-              onRunStep={() => handleRunStep(selectedNode)}
-              headerMenuItems={[
-                {
-                  type: 'item',
-                  id: 'duplicate',
-                  label: 'Duplicate node',
-                  icon: <Copy size={13} />,
-                  onSelect: () => {
-                    controller.selectNodes([selectedNode.id])
-                    controller.duplicateSelection()
-                  }
-                },
-                { type: 'separator', id: 'sep' },
-                {
-                  type: 'item',
-                  id: 'delete',
-                  label: 'Delete node',
-                  danger: true,
-                  icon: <Trash2 size={13} />,
-                  onSelect: () => controller.removeNodes([selectedNode.id])
-                }
-              ]}
-              tabs={[
-                { id: 'settings', label: 'Settings' },
-                {
-                  id: 'last-run',
-                  label: 'Last Run',
-                  badge: lastRunByNode[selectedNode.id] ? (
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-kumi-success" />
-                  ) : undefined
-                }
-              ]}
-              activeTab={drawerTab}
-              onTabChange={(next) => {
-                if (next === 'settings' || next === 'last-run') setDrawerTab(next)
-              }}
-              outputs={drawerTab === 'settings' ? selectedNode.outputsSchema : undefined}
-              nextSteps={selectedNextSteps}
-              onClose={() => controller.clearSelection()}
-              className="pointer-events-auto h-full"
-            >
-              {drawerTab === 'last-run' ? (
-                <WorkflowRunPanel
-                  mode="single-step"
-                  showHeader={false}
-                  run={lastRunByNode[selectedNode.id] ?? null}
-                  onRun={() => handleRunStep(selectedNode)}
-                  className="border-0 bg-transparent"
-                />
-              ) : selectedNode.type === 'start' ? (
-                <WorkflowInputFieldEditor
-                  fields={selectedData.startFields ?? []}
-                  onChange={handleStartFieldsChange}
-                  systemVariables={SYSTEM_VARIABLES}
-                />
-              ) : selectedNode.type === 'code' ? (
-                <>
-                  <WorkflowCodeConfigEditor
-                    value={selectedData.codeConfig ?? DEFAULT_WORKFLOW_CODE_CONFIG}
-                    onChange={handleCodeConfigChange}
-                    variableGroups={upstreamGroups}
-                  />
-                  <WorkflowErrorHandlingSection
-                    value={selectedData.errorConfig ?? DEFAULT_WORKFLOW_NODE_ERROR_CONFIG}
-                    onChange={handleErrorConfigChange}
-                    collapsible
-                    defaultOpen={false}
-                  />
-                </>
-              ) : selectedNode.type === 'if-else' ? (
-                <WorkflowSection
-                  title="Routing Conditions"
-                  hint="Evaluate IF / ELIF branches in order; click AND/OR pill to toggle logic"
-                >
-                  <WorkflowConditionBuilder
-                    branches={selectedData.branches ?? []}
-                    onChange={(branches) => patchSelectedData({ branches })}
-                    variableGroups={upstreamGroups}
-                  />
-                </WorkflowSection>
-              ) : selectedNode.type === 'http' ? (
-                <>
-                  <WorkflowHttpConfigEditor
-                    value={selectedData.httpConfig ?? DEFAULT_WORKFLOW_HTTP_CONFIG}
-                    onChange={(httpConfig) => patchSelectedData({ httpConfig })}
-                    variableGroups={upstreamGroups}
-                  />
-                  <WorkflowErrorHandlingSection
-                    value={selectedData.errorConfig ?? DEFAULT_WORKFLOW_NODE_ERROR_CONFIG}
-                    onChange={handleErrorConfigChange}
-                    collapsible
-                    defaultOpen
-                  />
-                </>
-              ) : selectedNode.type === 'template' ? (
-                <WorkflowSection
-                  title="Template Expression"
-                  hint="Type / or { to insert upstream variable chips"
-                >
-                  <WorkflowTemplateEditor
-                    value={selectedData.template ?? ''}
-                    onChange={(template) => patchSelectedData({ template })}
-                    variableGroups={upstreamGroups}
-                    placeholder="Compose output with {{node.var}}…"
-                  />
-                </WorkflowSection>
-              ) : selectedNode.type === 'iteration' || selectedNode.type === 'loop' ? (
-                <WorkflowIterationConfigEditor
-                  value={
-                    selectedData.iterationConfig ?? {
-                      ...DEFAULT_WORKFLOW_ITERATION_CONFIG,
-                      mode: selectedNode.type === 'loop' ? 'loop' : 'iteration'
-                    }
-                  }
-                  onChange={(iterationConfig) => patchSelectedData({ iterationConfig })}
-                  variableGroups={upstreamGroups}
-                />
-              ) : selectedNode.type === 'variable-aggregator' ? (
-                <WorkflowVariableAggregatorEditor
-                  value={selectedData.aggregatorConfig ?? DEFAULT_WORKFLOW_AGGREGATOR_CONFIG}
-                  onChange={(aggregatorConfig) => patchSelectedData({ aggregatorConfig })}
-                  variableGroups={upstreamGroups}
-                />
-              ) : selectedNode.type === 'variable-assigner' ? (
-                <WorkflowVariableAssignerEditor
-                  items={selectedData.assignerItems ?? []}
-                  onChange={(assignerItems) => patchSelectedData({ assignerItems })}
-                  targetVariableGroups={conversationTargetGroups}
-                  sourceVariableGroups={upstreamGroups}
-                />
-              ) : selectedNode.type === 'end' ? (
-                <WorkflowOutputMappingEditor
-                  items={selectedData.outputMappings ?? []}
-                  onChange={(outputMappings) => patchSelectedData({ outputMappings })}
-                  variableGroups={upstreamGroups}
-                />
-              ) : (
-                <WorkflowSection
-                  title="Custom Extension Config"
-                  hint="Host apps register any custom domain node (e.g. AI, DB, ERP) via createCanvasRegistry()."
-                >
-                  <WorkflowTemplateEditor
-                    value={selectedData.customEndpoint ?? 'plugin://host-extension/v1'}
-                    onChange={(customEndpoint) => patchSelectedData({ customEndpoint })}
-                    variableGroups={upstreamGroups}
-                    placeholder="plugin://…"
-                  />
-                </WorkflowSection>
-              )}
-            </WorkflowNodeDrawer>
+    <div className="relative h-full min-h-0 w-full overflow-hidden bg-kumi-surface">
+      <Canvas
+        controller={controller}
+        registry={canvasRegistry}
+        nodeCatalog={NODE_CATALOG}
+        controlsLayout="rail"
+        portLabels={false}
+        nodeIconStyle="solid"
+        showMinimap
+        viewportPadding={canvasViewportPadding}
+        issueCountByNodeId={issueCounts.byNode}
+        onRunNode={(node) => handleRunStep(node)}
+        onNodeClick={() => {
+          setSideOverlay('none')
+          setVarsOpen(false)
+        }}
+        topStartOverlay={
+          <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-kumi-border/65 bg-kumi-surface/88 px-2.5 text-[11.5px] shadow-xs backdrop-blur-md">
+            <Workflow size={13} className="text-kumi-fg-muted" aria-hidden="true" />
+            <span className="font-medium tracking-tight text-kumi-fg">Incident Triage</span>
+            <span className="font-mono text-[10.5px] text-kumi-fg-muted/80">
+              {snapshot.nodes.length}
+            </span>
           </div>
-        ) : sideOverlay === 'run' ? (
-          <div className="pointer-events-none absolute top-[62px] end-3.5 bottom-3.5 z-20 flex max-w-[calc(100%-28px)] justify-end">
-            <WorkflowRunPanel
-              appearance="floating"
-              mode="workflow"
-              inputFields={runInputFields}
-              run={activeWorkflowRun}
-              history={runHistory}
-              onSelectHistoryRun={(record) => setActiveWorkflowRun(record)}
-              onClearHistory={() => setRunHistory([])}
-              onRun={(inputs) => handleRunWorkflow(inputs)}
-              onStop={handleStopWorkflow}
-              onFocusNode={(nodeId) => {
-                controller.selectNodes([nodeId])
-                setSideOverlay('none')
-              }}
-              headerExtra={
-                <button
-                  type="button"
-                  aria-label="Close test run panel"
-                  onClick={() => setSideOverlay('none')}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
-                >
-                  <X size={13.5} aria-hidden="true" />
-                </button>
-              }
-              className="pointer-events-auto h-full w-[420px]"
-            />
-          </div>
-        ) : sideOverlay === 'checklist' ? (
-          <div className="pointer-events-none absolute top-[62px] end-3.5 bottom-3.5 z-20 flex max-w-[calc(100%-28px)] justify-end">
-            <WorkflowChecklist
-              appearance="floating"
-              issues={validationIssues}
-              onSelectIssue={(issue) => {
-                if (issue.nodeId) {
-                  controller.selectNodes([issue.nodeId])
+        }
+        topEndOverlay={
+          <WorkflowToolbar
+            appearance="floating"
+            running={isWorkflowRunning}
+            onRun={() => {
+              controller.clearSelection()
+              setVarsOpen(false)
+              setSideOverlay('run')
+              handleRunWorkflow()
+            }}
+            onStop={handleStopWorkflow}
+            checklistActive={sideOverlay === 'checklist'}
+            errorCount={issueCounts.errors}
+            warningCount={issueCounts.warnings}
+            onToggleChecklist={() => {
+              controller.clearSelection()
+              setVarsOpen(false)
+              setSideOverlay((prev) => (prev === 'checklist' ? 'none' : 'checklist'))
+            }}
+            envActive={sideOverlay === 'env'}
+            envCount={envVariables.length + convVariables.length}
+            onToggleEnv={() => {
+              controller.clearSelection()
+              setVarsOpen(false)
+              setSideOverlay((prev) => (prev === 'env' ? 'none' : 'env'))
+            }}
+            variablesActive={varsOpen}
+            variableCount={Object.keys(runtimeValues).length}
+            overriddenVariableCount={Object.keys(mockOverrides).length}
+            onToggleVariables={() => {
+              setVarsOpen((prev) => {
+                const next = !prev
+                if (next) {
+                  controller.clearSelection()
                   setSideOverlay('none')
                 }
-              }}
-              headerExtra={
+                return next
+              })
+            }}
+            trailing={
+              <button
+                type="button"
+                onClick={handleExportDsl}
+                title="Copy serialized workflow DSL JSON"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                {dslCopied ? (
+                  <Check size={12.5} className="text-kumi-success" />
+                ) : (
+                  <Download size={12.5} />
+                )}
+                <span>{dslCopied ? 'Copied' : 'DSL'}</span>
+              </button>
+            }
+          />
+        }
+        className="h-full border-0 rounded-none"
+      />
+
+      {/* Right Floating Panel Layer: Node Drawer / Workflow Run Panel / Checklist / ENV & CONV */}
+      {showNodeDrawer && selectedNode ? (
+        <div className="pointer-events-none absolute top-[58px] end-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] justify-end">
+          <WorkflowNodeDrawer
+            nodeId={selectedNode.id}
+            appearance="floating"
+            resizable
+            defaultWidth={432}
+            minWidth={356}
+            maxWidth={640}
+            title={selectedNode.title}
+            onTitleChange={(title) => controller.updateNode(selectedNode.id, { title })}
+            description={selectedData.description ?? ''}
+            onDescriptionChange={(description) => patchSelectedData({ description })}
+            icon={selectedNode.icon}
+            accentColor={NODE_ACCENTS[selectedNode.type]}
+            onRunStep={() => handleRunStep(selectedNode)}
+            headerMenuItems={[
+              {
+                type: 'item',
+                id: 'duplicate',
+                label: 'Duplicate node',
+                icon: <Copy size={13} />,
+                onSelect: () => {
+                  controller.selectNodes([selectedNode.id])
+                  controller.duplicateSelection()
+                }
+              },
+              { type: 'separator', id: 'sep' },
+              {
+                type: 'item',
+                id: 'delete',
+                label: 'Delete node',
+                danger: true,
+                icon: <Trash2 size={13} />,
+                onSelect: () => controller.removeNodes([selectedNode.id])
+              }
+            ]}
+            tabs={[
+              { id: 'settings', label: 'Settings' },
+              {
+                id: 'last-run',
+                label: 'Last Run',
+                badge: lastRunByNode[selectedNode.id] ? (
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-kumi-success" />
+                ) : undefined
+              }
+            ]}
+            activeTab={drawerTab}
+            onTabChange={(next) => {
+              if (next === 'settings' || next === 'last-run') setDrawerTab(next)
+            }}
+            outputs={drawerTab === 'settings' ? selectedNode.outputsSchema : undefined}
+            nextSteps={selectedNextSteps}
+            onClose={() => controller.clearSelection()}
+            className="pointer-events-auto h-full"
+          >
+            {drawerTab === 'last-run' ? (
+              <WorkflowRunPanel
+                mode="single-step"
+                showHeader={false}
+                run={lastRunByNode[selectedNode.id] ?? null}
+                onRun={() => handleRunStep(selectedNode)}
+                className="border-0 bg-transparent"
+              />
+            ) : selectedNode.type === 'start' ? (
+              <WorkflowInputFieldEditor
+                fields={selectedData.startFields ?? []}
+                onChange={handleStartFieldsChange}
+                systemVariables={SYSTEM_VARIABLES}
+              />
+            ) : selectedNode.type === 'code' ? (
+              <>
+                <WorkflowCodeConfigEditor
+                  value={selectedData.codeConfig ?? DEFAULT_WORKFLOW_CODE_CONFIG}
+                  onChange={handleCodeConfigChange}
+                  variableGroups={upstreamGroups}
+                />
+                <WorkflowErrorHandlingSection
+                  value={selectedData.errorConfig ?? DEFAULT_WORKFLOW_NODE_ERROR_CONFIG}
+                  onChange={handleErrorConfigChange}
+                  collapsible
+                  defaultOpen={false}
+                />
+              </>
+            ) : selectedNode.type === 'if-else' ? (
+              <WorkflowSection
+                title="Routing Conditions"
+                hint="Evaluate IF / ELIF branches in order; click AND/OR pill to toggle logic"
+              >
+                <WorkflowConditionBuilder
+                  branches={selectedData.branches ?? []}
+                  onChange={(branches) => patchSelectedData({ branches })}
+                  variableGroups={upstreamGroups}
+                />
+              </WorkflowSection>
+            ) : selectedNode.type === 'http' ? (
+              <>
+                <WorkflowHttpConfigEditor
+                  value={selectedData.httpConfig ?? DEFAULT_WORKFLOW_HTTP_CONFIG}
+                  onChange={(httpConfig) => patchSelectedData({ httpConfig })}
+                  variableGroups={upstreamGroups}
+                />
+                <WorkflowErrorHandlingSection
+                  value={selectedData.errorConfig ?? DEFAULT_WORKFLOW_NODE_ERROR_CONFIG}
+                  onChange={handleErrorConfigChange}
+                  collapsible
+                  defaultOpen
+                />
+              </>
+            ) : selectedNode.type === 'template' ? (
+              <WorkflowSection
+                title="Template Expression"
+                hint="Type / or { to insert upstream variable chips"
+              >
+                <WorkflowTemplateEditor
+                  value={selectedData.template ?? ''}
+                  onChange={(template) => patchSelectedData({ template })}
+                  variableGroups={upstreamGroups}
+                  placeholder="Compose output with {{node.var}}…"
+                />
+              </WorkflowSection>
+            ) : selectedNode.type === 'iteration' || selectedNode.type === 'loop' ? (
+              <WorkflowIterationConfigEditor
+                value={
+                  selectedData.iterationConfig ?? {
+                    ...DEFAULT_WORKFLOW_ITERATION_CONFIG,
+                    mode: selectedNode.type === 'loop' ? 'loop' : 'iteration'
+                  }
+                }
+                onChange={(iterationConfig) => patchSelectedData({ iterationConfig })}
+                variableGroups={upstreamGroups}
+              />
+            ) : selectedNode.type === 'variable-aggregator' ? (
+              <WorkflowVariableAggregatorEditor
+                value={selectedData.aggregatorConfig ?? DEFAULT_WORKFLOW_AGGREGATOR_CONFIG}
+                onChange={(aggregatorConfig) => patchSelectedData({ aggregatorConfig })}
+                variableGroups={upstreamGroups}
+              />
+            ) : selectedNode.type === 'variable-assigner' ? (
+              <WorkflowVariableAssignerEditor
+                items={selectedData.assignerItems ?? []}
+                onChange={(assignerItems) => patchSelectedData({ assignerItems })}
+                targetVariableGroups={conversationTargetGroups}
+                sourceVariableGroups={upstreamGroups}
+              />
+            ) : selectedNode.type === 'end' ? (
+              <WorkflowOutputMappingEditor
+                items={selectedData.outputMappings ?? []}
+                onChange={(outputMappings) => patchSelectedData({ outputMappings })}
+                variableGroups={upstreamGroups}
+              />
+            ) : (
+              <WorkflowSection
+                title="Custom Extension Config"
+                hint="Host apps register any custom domain node (e.g. AI, DB, ERP) via createCanvasRegistry()."
+              >
+                <WorkflowTemplateEditor
+                  value={selectedData.customEndpoint ?? 'plugin://host-extension/v1'}
+                  onChange={(customEndpoint) => patchSelectedData({ customEndpoint })}
+                  variableGroups={upstreamGroups}
+                  placeholder="plugin://…"
+                />
+              </WorkflowSection>
+            )}
+          </WorkflowNodeDrawer>
+        </div>
+      ) : sideOverlay === 'run' ? (
+        <div className="pointer-events-none absolute top-[58px] end-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] justify-end">
+          <WorkflowRunPanel
+            appearance="floating"
+            mode="workflow"
+            inputFields={runInputFields}
+            run={activeWorkflowRun}
+            history={runHistory}
+            onSelectHistoryRun={(record) => setActiveWorkflowRun(record)}
+            onClearHistory={() => setRunHistory([])}
+            onRun={(inputs) => handleRunWorkflow(inputs)}
+            onStop={handleStopWorkflow}
+            onFocusNode={(nodeId) => {
+              controller.selectNodes([nodeId])
+              setSideOverlay('none')
+            }}
+            headerExtra={
+              <button
+                type="button"
+                aria-label="Close test run panel"
+                onClick={() => setSideOverlay('none')}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <X size={13.5} aria-hidden="true" />
+              </button>
+            }
+            className="pointer-events-auto h-full w-[420px]"
+          />
+        </div>
+      ) : sideOverlay === 'checklist' ? (
+        <div className="pointer-events-none absolute top-[58px] end-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] justify-end">
+          <WorkflowChecklist
+            appearance="floating"
+            issues={validationIssues}
+            onSelectIssue={(issue) => {
+              if (issue.nodeId) {
+                controller.selectNodes([issue.nodeId])
+                setSideOverlay('none')
+              }
+            }}
+            headerExtra={
+              <button
+                type="button"
+                aria-label="Close checklist"
+                onClick={() => setSideOverlay('none')}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+              >
+                <X size={13.5} aria-hidden="true" />
+              </button>
+            }
+            className="pointer-events-auto h-full w-[368px]"
+          />
+        </div>
+      ) : sideOverlay === 'env' ? (
+        <div className="pointer-events-none absolute top-[58px] end-3 bottom-3 z-20 flex max-w-[calc(100%-24px)] justify-end">
+          <WorkflowEnvPanel
+            appearance="floating"
+            scope={envTab}
+            variables={envTab === 'env' ? envVariables : convVariables}
+            onVariablesChange={envTab === 'env' ? setEnvVariables : setConvVariables}
+            onClose={() => setSideOverlay('none')}
+            headerExtra={
+              <div className="inline-flex items-center rounded-md border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5 text-[11px]">
                 <button
                   type="button"
-                  aria-label="Close checklist"
-                  onClick={() => setSideOverlay('none')}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                  onClick={() => setEnvTab('env')}
+                  className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
+                    envTab === 'env'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
+                      : 'text-kumi-fg-muted hover:text-kumi-fg'
+                  }`}
                 >
-                  <X size={13.5} aria-hidden="true" />
+                  ENV ({envVariables.length})
                 </button>
-              }
-              className="pointer-events-auto h-full w-[368px]"
-            />
-          </div>
-        ) : sideOverlay === 'env' ? (
-          <div className="pointer-events-none absolute top-[62px] end-3.5 bottom-3.5 z-20 flex max-w-[calc(100%-28px)] justify-end">
-            <WorkflowEnvPanel
-              appearance="floating"
-              scope={envTab}
-              variables={envTab === 'env' ? envVariables : convVariables}
-              onVariablesChange={envTab === 'env' ? setEnvVariables : setConvVariables}
-              onClose={() => setSideOverlay('none')}
-              headerExtra={
-                <div className="inline-flex items-center rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle p-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setEnvTab('env')}
-                    className={`rounded-xs px-2 py-0.5 font-medium transition-colors ${
-                      envTab === 'env'
-                        ? 'bg-kumi-surface text-kumi-fg shadow-xs'
-                        : 'text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
-                  >
-                    ENV ({envVariables.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEnvTab('conversation')}
-                    className={`rounded-xs px-2 py-0.5 font-medium transition-colors ${
-                      envTab === 'conversation'
-                        ? 'bg-kumi-surface text-kumi-fg shadow-xs'
-                        : 'text-kumi-fg-muted hover:text-kumi-fg'
-                    }`}
-                  >
-                    CONV ({convVariables.length})
-                  </button>
-                </div>
-              }
-              className="pointer-events-auto h-full w-[392px]"
-            />
-          </div>
-        ) : null}
+                <button
+                  type="button"
+                  onClick={() => setEnvTab('conversation')}
+                  className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
+                    envTab === 'conversation'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
+                      : 'text-kumi-fg-muted hover:text-kumi-fg'
+                  }`}
+                >
+                  CONV ({convVariables.length})
+                </button>
+              </div>
+            }
+            className="pointer-events-auto h-full w-[392px]"
+          />
+        </div>
+      ) : null}
 
-        {/* Bottom Floating Variable Inspector Drawer */}
-        {varsOpen ? (
-          <div className="pointer-events-none absolute inset-x-3.5 bottom-3.5 z-20 flex justify-end md:start-[296px]">
-            <VariableInspector
-              appearance="floating"
-              groups={inspectorGroups}
-              onChangeValue={(variable, nextValue) =>
-                setMockOverrides((prev) => ({ ...prev, [variable.key]: nextValue }))
-              }
-              onResetVariable={(variable) =>
-                setMockOverrides((prev) => {
-                  const next = { ...prev }
-                  delete next[variable.key]
-                  return next
-                })
-              }
-              onResetAll={() => setMockOverrides({})}
-              onFocusNode={(nodeId) => {
-                controller.selectNodes([nodeId])
-                setSideOverlay('none')
-                setVarsOpen(false)
-              }}
-              onRunNode={(nodeId) => {
-                const target = snapshot.nodes.find((n) => n.id === nodeId)
-                if (target) handleRunStep(target)
-              }}
-              onClose={() => setVarsOpen(false)}
-              className="pointer-events-auto h-[228px] w-full max-w-[740px]"
-            />
-          </div>
-        ) : null}
-      </div>
+      {/* Bottom Floating Variable Inspector Drawer */}
+      {varsOpen ? (
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-end md:start-[296px]">
+          <VariableInspector
+            appearance="floating"
+            groups={inspectorGroups}
+            onChangeValue={(variable, nextValue) =>
+              setMockOverrides((prev) => ({ ...prev, [variable.key]: nextValue }))
+            }
+            onResetVariable={(variable) =>
+              setMockOverrides((prev) => {
+                const next = { ...prev }
+                delete next[variable.key]
+                return next
+              })
+            }
+            onResetAll={() => setMockOverrides({})}
+            onFocusNode={(nodeId) => {
+              controller.selectNodes([nodeId])
+              setSideOverlay('none')
+              setVarsOpen(false)
+            }}
+            onRunNode={(nodeId) => {
+              const target = snapshot.nodes.find((n) => n.id === nodeId)
+              if (target) handleRunStep(target)
+            }}
+            onClose={() => setVarsOpen(false)}
+            className="pointer-events-auto h-[228px] w-full max-w-[740px]"
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

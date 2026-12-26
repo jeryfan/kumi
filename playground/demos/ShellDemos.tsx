@@ -48,7 +48,6 @@ import {
   Folder,
   FolderOpen,
   GitBranch,
-  Inbox,
   LayoutGrid,
   List,
   Loader2,
@@ -73,10 +72,17 @@ import {
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 
-const CTRL_BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
-const CTRL_BTN_ACTIVE =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
+const SOFT_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25'
+const DEMO_BAR =
+  'flex h-9 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-kumi-border/65 bg-kumi-surface/75 px-3'
+const SEG_TRACK =
+  'inline-flex shrink-0 items-center rounded-md border border-kumi-border/50 bg-kumi-surface-subtle/80 p-0.5'
+const SEG_ITEM = `h-6 rounded-[4px] px-2 text-[11px] font-medium transition-all ${SOFT_FOCUS}`
+const SEG_ACTIVE = `${SEG_ITEM} bg-kumi-surface text-kumi-fg shadow-xs`
+const SEG_IDLE = `${SEG_ITEM} text-kumi-fg-muted hover:text-kumi-fg`
+const GHOST_BTN = `inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${SOFT_FOCUS}`
+const GHOST_BTN_ACTIVE = `inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-kumi-surface-subtle px-2 text-[11px] font-medium text-kumi-fg transition-colors ${SOFT_FOCUS}`
+const GHOST_ICON = `inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${SOFT_FOCUS}`
 
 /* ============================================================================
  * 1. TabGroup
@@ -196,55 +202,81 @@ export function TabGroupDemo(): ReactNode {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {(['chrome', 'underline', 'pill'] as const).map((v) => (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Tab variant" className={SEG_TRACK}>
+            {(
+              [
+                ['chrome', 'Chrome'],
+                ['underline', 'Underline'],
+                ['pill', 'Pill']
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={variant === v}
+                onClick={() => setVariant(v)}
+                className={variant === v ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div role="group" aria-label="Close button visibility" className={SEG_TRACK}>
+            {(
+              [
+                ['auto', 'Auto'],
+                ['always', 'Always'],
+                ['active', 'Active'],
+                ['hover', 'Hover']
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={closeVis === mode}
+                onClick={() => setCloseVis(mode)}
+                className={closeVis === mode ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
           <button
-            key={v}
             type="button"
-            onClick={() => setVariant(v)}
-            className={variant === v ? CTRL_BTN_ACTIVE : CTRL_BTN}
+            aria-pressed={useDnd}
+            onClick={() => setUseDnd((v) => !v)}
+            className={useDnd ? GHOST_BTN_ACTIVE : GHOST_BTN}
           >
-            variant: {v}
+            DnD
           </button>
-        ))}
-        <span className="h-4 w-px bg-kumi-border" />
-        {(['auto', 'always', 'active', 'hover'] as const).map((mode) => (
           <button
-            key={mode}
             type="button"
-            onClick={() => setCloseVis(mode)}
-            className={closeVis === mode ? CTRL_BTN_ACTIVE : CTRL_BTN}
+            aria-pressed={allowCloseLast}
+            onClick={() => setAllowCloseLast((v) => !v)}
+            className={allowCloseLast ? GHOST_BTN_ACTIVE : GHOST_BTN}
           >
-            close: {mode}
+            Close Last
           </button>
-        ))}
-        <span className="h-4 w-px bg-kumi-border" />
-        <button
-          type="button"
-          onClick={() => setUseDnd((v) => !v)}
-          className={useDnd ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          DnD: {useDnd ? 'ON' : 'OFF'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setAllowCloseLast((v) => !v)}
-          className={allowCloseLast ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          allowCloseLast: {allowCloseLast ? 'true' : 'false'}
-        </button>
-        <button
-          type="button"
-          onClick={toggleActiveLoading}
-          className={simLoading ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Loader2 size={12} className={simLoading ? 'animate-spin' : ''} />
-          <span>{simLoading ? 'Stop Loading' : 'Simulate Loading'}</span>
-        </button>
+          <button
+            type="button"
+            aria-pressed={simLoading}
+            onClick={toggleActiveLoading}
+            className={simLoading ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <Loader2 size={11.5} className={simLoading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Loading</span>
+          </button>
+        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {useDnd ? (
           <TabGroup.Root controller={controller} allowCloseLast={allowCloseLast}>
             <div className="flex h-full flex-col">
@@ -394,10 +426,9 @@ export function PanelGroupDemo(): ReactNode {
   const [variant, setVariant] = useState<'cards' | 'hairline'>('cards')
   const [tearOutHint, setTearOutHint] = useState<string | null>(null)
 
-  const handleToggleMode = () => {
-    const next = !grouped
-    setGrouped(next)
-    controller.setLayoutMode(next ? 'grouped' : 'split')
+  const handleSetMode = (nextGrouped: boolean) => {
+    setGrouped(nextGrouped)
+    controller.setLayoutMode(nextGrouped ? 'grouped' : 'split')
   }
 
   const handleAddPane = () => {
@@ -425,56 +456,103 @@ export function PanelGroupDemo(): ReactNode {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={handleAddPane} className={CTRL_BTN}>
-          <Plus size={12} />
-          <span>Split New Panel</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setDraggable((v) => !v)}
-          className={draggable ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <span>Draggable: {draggable ? 'ON' : 'OFF'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleToggleMode}
-          className={grouped ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Columns2 size={12} />
-          <span>Mode: {grouped ? 'Grouped' : 'Split'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setVariant((v) => (v === 'cards' ? 'hairline' : 'cards'))}
-          className={CTRL_BTN}
-        >
-          <span>Variant: {variant}</span>
-        </button>
-        <button type="button" onClick={() => controller.equalize()} className={CTRL_BTN}>
-          <span>Equalize</span>
-        </button>
-        <button type="button" onClick={() => controller.undo()} className={CTRL_BTN}>
-          <Undo2 size={12} />
-          <span>Undo</span>
-        </button>
-        <button type="button" onClick={() => controller.redo()} className={CTRL_BTN}>
-          <RotateCcw size={12} />
-          <span>Redo</span>
-        </button>
-        <button type="button" onClick={handleReset} className={CTRL_BTN}>
-          <RefreshCw size={12} />
-          <span>Reset</span>
-        </button>
-        <span className="ms-auto text-[11.5px] text-kumi-fg-muted">
-          {tearOutHint ??
-            'Drag any panel header or tab to dock into Top / Bottom / Left / Right / Center'}
-        </span>
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-bg">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Layout mode" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={!grouped}
+              onClick={() => handleSetMode(false)}
+              className={!grouped ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Split
+            </button>
+            <button
+              type="button"
+              aria-pressed={grouped}
+              onClick={() => handleSetMode(true)}
+              className={grouped ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Grouped
+            </button>
+          </div>
+
+          <div role="group" aria-label="Panel style" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={variant === 'cards'}
+              onClick={() => setVariant('cards')}
+              className={variant === 'cards' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Cards
+            </button>
+            <button
+              type="button"
+              aria-pressed={variant === 'hairline'}
+              onClick={() => setVariant('hairline')}
+              className={variant === 'hairline' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Hairline
+            </button>
+          </div>
+
+          <button type="button" onClick={handleAddPane} className={GHOST_BTN}>
+            <Plus size={12} aria-hidden="true" />
+            <span>Split</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={draggable}
+            onClick={() => setDraggable((v) => !v)}
+            className={draggable ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            Drag
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => controller.equalize()}
+            title="Equalize panel sizes"
+            className={GHOST_BTN}
+          >
+            <Columns2 size={12} aria-hidden="true" />
+            <span>Equalize</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => controller.undo()}
+            title="Undo layout change"
+            aria-label="Undo layout change"
+            className={GHOST_ICON}
+          >
+            <Undo2 size={12.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => controller.redo()}
+            title="Redo layout change"
+            aria-label="Redo layout change"
+            className={GHOST_ICON}
+          >
+            <RotateCcw size={12.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            title="Reset layout"
+            aria-label="Reset layout"
+            className={GHOST_ICON}
+          >
+            <RefreshCw size={12.5} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <PanelGroup
           key={layoutSeed}
           controller={controller}
@@ -482,7 +560,7 @@ export function PanelGroupDemo(): ReactNode {
           draggable={draggable}
           preserveState
           onTearOut={(_panel, item) => {
-            setTearOutHint(`Tear-out triggered for "${item.title}" (ready to spawn sub-window)`)
+            setTearOutHint(`Tear-out triggered for "${item.title}"`)
           }}
           className="h-full"
           renderContent={({ item }) => (
@@ -497,6 +575,23 @@ export function PanelGroupDemo(): ReactNode {
           )}
         />
       </div>
+
+      {tearOutHint ? (
+        <div
+          role="status"
+          className="absolute bottom-3.5 start-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-kumi-border/75 bg-kumi-surface/95 px-3 py-1 text-[11.5px] text-kumi-fg shadow-kumi-md backdrop-blur-md"
+        >
+          <span>{tearOutHint}</span>
+          <button
+            type="button"
+            aria-label="Dismiss tear-out notice"
+            onClick={() => setTearOutHint(null)}
+            className="text-kumi-fg-muted hover:text-kumi-fg"
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -1161,63 +1256,88 @@ export function WorkbenchDemo(): ReactNode {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setShellMode('sidebar')}
-          className={shellMode === 'sidebar' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          SidebarWorkbench
-        </button>
-        <button
-          type="button"
-          onClick={() => setShellMode('tabbed')}
-          className={shellMode === 'tabbed' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          TabbedWorkbench
-        </button>
-        <button
-          type="button"
-          onClick={() => setSurface((s) => (s === 'flat' ? 'framed' : 'flat'))}
-          className={CTRL_BTN}
-        >
-          <span>surface: {surface}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSidebarOpen((v) => !v)}
-          className={sidebarOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <PanelLeft size={12} />
-          <span>Sidebar</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setBottomOpen((v) => !v)}
-          className={bottomOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <PanelBottom size={12} />
-          <span>Bottom</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setRightOpen((v) => !v)}
-          className={rightOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <PanelRight size={12} />
-          <span>Right</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowStatusBar((v) => !v)}
-          className={showStatusBar ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <span>StatusBar</span>
-        </button>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-bg">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Workbench layout" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={shellMode === 'sidebar'}
+              onClick={() => setShellMode('sidebar')}
+              className={shellMode === 'sidebar' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Sidebar
+            </button>
+            <button
+              type="button"
+              aria-pressed={shellMode === 'tabbed'}
+              onClick={() => setShellMode('tabbed')}
+              className={shellMode === 'tabbed' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Tabbed
+            </button>
+          </div>
+
+          <div role="group" aria-label="Workbench surface" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={surface === 'flat'}
+              onClick={() => setSurface('flat')}
+              className={surface === 'flat' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Flat
+            </button>
+            <button
+              type="button"
+              aria-pressed={surface === 'framed'}
+              onClick={() => setSurface('framed')}
+              className={surface === 'framed' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Framed
+            </button>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-pressed={sidebarOpen}
+            onClick={() => setSidebarOpen((v) => !v)}
+            className={sidebarOpen ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <PanelLeft size={12} aria-hidden="true" />
+            <span>Sidebar</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={bottomOpen}
+            onClick={() => setBottomOpen((v) => !v)}
+            className={bottomOpen ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <PanelBottom size={12} aria-hidden="true" />
+            <span>Bottom</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={rightOpen}
+            onClick={() => setRightOpen((v) => !v)}
+            className={rightOpen ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <PanelRight size={12} aria-hidden="true" />
+            <span>Right</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={showStatusBar}
+            onClick={() => setShowStatusBar((v) => !v)}
+            className={showStatusBar ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <span>Status</span>
+          </button>
+        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-bg">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {shellMode === 'sidebar' ? (
           <SidebarWorkbench
             className="h-full"
@@ -1303,46 +1423,65 @@ export function ContentDemo(): ReactNode {
   const [loading, setLoading] = useState(false)
   const [maximized, setMaximized] = useState(false)
   const [droppedFiles, setDroppedFiles] = useState<readonly string[]>([])
-  const [lastAction, setLastAction] = useState('Right-click inside the card to open context menu.')
+  const [lastAction, setLastAction] = useState('Right-click inside the card')
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {(['none', 'sm', 'md', 'lg'] as const).map((s) => (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-bg">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Shadow elevation" className={SEG_TRACK}>
+            {(
+              [
+                ['none', 'None'],
+                ['sm', 'SM'],
+                ['md', 'MD'],
+                ['lg', 'LG']
+              ] as const
+            ).map(([s, label]) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={shadow === s}
+                onClick={() => setShadow(s)}
+                className={shadow === s ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
           <button
-            key={s}
             type="button"
-            onClick={() => setShadow(s)}
-            className={shadow === s ? CTRL_BTN_ACTIVE : CTRL_BTN}
+            aria-pressed={resizable}
+            onClick={() => setResizable((v) => !v)}
+            className={resizable ? GHOST_BTN_ACTIVE : GHOST_BTN}
           >
-            shadow: {s}
+            4-Edge Resize
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setResizable((v) => !v)}
-          className={resizable ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          resizable: {resizable ? '4-edge' : 'off'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setLoading((v) => !v)}
-          className={loading ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          loading: {loading ? 'true' : 'false'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setMaximized((v) => !v)}
-          className={maximized ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Maximize2 size={12} />
-          <span>{maximized ? 'Restore' : 'Maximize'}</span>
-        </button>
+          <button
+            type="button"
+            aria-pressed={loading}
+            onClick={() => setLoading((v) => !v)}
+            className={loading ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <Loader2 size={11.5} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Loading</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={maximized}
+            onClick={() => setMaximized((v) => !v)}
+            className={maximized ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <Maximize2 size={11.5} aria-hidden="true" />
+            <span>{maximized ? 'Restore' : 'Maximize'}</span>
+          </button>
+        </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-kumi-lg border border-dashed border-kumi-border bg-kumi-bg/50 p-6">
+      <div className="kumi-pg-stage-dots flex min-h-0 flex-1 items-center justify-center overflow-auto bg-kumi-bg p-8">
         <Content
           bordered
           radius="lg"
@@ -1351,7 +1490,7 @@ export function ContentDemo(): ReactNode {
           scrollShadow
           resizable={resizable}
           defaultWidth={520}
-          defaultHeight={320}
+          defaultHeight={330}
           loading={loading}
           maximizable
           maximized={maximized}
@@ -1389,7 +1528,7 @@ export function ContentDemo(): ReactNode {
           }
           footer={
             <div className="flex items-center justify-between text-[11px] text-kumi-fg-muted">
-              <span>Drag any of the 4 edges to resize · Drop OS files anywhere</span>
+              <span>Drag any of the 4 edges to resize · Drop files anywhere</span>
               {droppedFiles.length > 0 ? (
                 <span className="font-mono text-kumi-ring">Dropped: {droppedFiles.join(', ')}</span>
               ) : null}
@@ -1598,9 +1737,6 @@ function moveTreeNode(
 export function TreeViewDemo(): ReactNode {
   const [nodes, setNodes] = useState<readonly TreeNodeData[]>(INITIAL_TREE)
   const [selectedIds, setSelectedIds] = useState<readonly string[]>(['src/tokens.css'])
-  const [lastEvent, setLastEvent] = useState(
-    'Right-click any row, press F2 to rename, drag to reorder, or expand dist (lazy).'
-  )
 
   const handleLoadChildren = async (node: TreeNodeData): Promise<void> => {
     if (node.id !== 'dist' || node.children) return
@@ -1624,105 +1760,89 @@ export function TreeViewDemo(): ReactNode {
           : item
       )
     )
-    setLastEvent('Lazy-loaded 3 build artifacts inside dist/')
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-kumi-fg-muted">
-          Selected:{' '}
-          <strong className="font-mono text-kumi-fg">{selectedIds.join(', ') || 'none'}</strong>
-          <span className="mx-2 text-kumi-border-strong">·</span>
-          <span>{lastEvent}</span>
-        </span>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <div className={DEMO_BAR}>
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <TreePathBar
+            nodes={nodes}
+            activeId={selectedIds[0] ?? null}
+            rootLabel="kumi"
+            onSelect={(node) => setSelectedIds([node.id])}
+          />
+        </div>
         <button
           type="button"
           onClick={() => {
             setNodes(INITIAL_TREE)
             setSelectedIds(['src/tokens.css'])
-            setLastEvent('Reset tree to initial snapshot')
           }}
-          className={CTRL_BTN}
+          title="Reset tree"
+          aria-label="Reset tree"
+          className={GHOST_ICON}
         >
-          <RotateCcw size={12} />
-          <span>Reset Tree</span>
+          <RotateCcw size={12.5} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <div className="border-b border-kumi-border bg-kumi-surface-subtle/55 px-2.5 py-1">
-          <TreePathBar
-            nodes={nodes}
-            activeId={selectedIds[0] ?? null}
-            rootLabel="kumi"
-            onSelect={(node) => {
-              setSelectedIds([node.id])
-              setLastEvent(`Navigated via TreePathBar → ${node.label}`)
-            }}
-          />
-        </div>
-        <TreeView
-          nodes={nodes}
-          defaultExpandedIds={['src', 'src/adapters', 'src/components', 'src/components/canvas']}
-          selectionMode="multiple"
-          selectedIds={selectedIds}
-          onSelectedIdsChange={setSelectedIds}
-          searchable
-          allowDrag
-          onMoveNode={(sourceId, targetId, position) => {
-            setNodes((prev) => moveTreeNode(prev, sourceId, targetId, position))
-            setLastEvent(`Moved ${sourceId} ${position} ${targetId}`)
-          }}
-          onRename={(node, nextName) => {
-            setNodes((prev) => renameTreeNode(prev, node.id, nextName))
-            setLastEvent(`Renamed ${node.label} → ${nextName}`)
-          }}
-          onCreate={(parentId, label) => {
-            const id = `${parentId ?? 'root'}/${label}-${Date.now().toString(36)}`
-            const isFile = label.includes('.')
-            setNodes((prev) =>
-              insertTreeChild(prev, parentId, {
-                id,
-                label,
-                icon: isFile ? <FileCode2 size={14} /> : <Folder size={14} />,
-                children: isFile ? undefined : []
-              })
-            )
-            setSelectedIds([id])
-            setLastEvent(`Created ${label}`)
-          }}
-          onLoadChildren={handleLoadChildren}
-          getContextMenuItems={(node, helpers) => [
-            {
-              id: 'new-item',
-              label: 'New File Inside…',
-              icon: <Plus size={13} />,
-              onSelect: () => helpers.startCreate({ parentId: node.id, placeholder: 'helper.ts' })
-            },
-            {
-              id: 'rename',
-              label: 'Rename',
-              icon: <Pencil size={13} />,
-              shortcut: 'F2',
-              onSelect: () => helpers.startRename()
-            },
-            { type: 'separator', id: 'sep-del' },
-            {
-              id: 'delete',
-              label: 'Delete',
-              icon: <Trash2 size={13} />,
-              danger: true,
-              onSelect: () => {
-                setNodes((prev) => deleteTreeNode(prev, node.id))
-                setSelectedIds((prev) => prev.filter((id) => id !== node.id))
-                setLastEvent(`Deleted ${node.label}`)
-              }
+      <TreeView
+        nodes={nodes}
+        defaultExpandedIds={['src', 'src/adapters', 'src/components', 'src/components/canvas']}
+        selectionMode="multiple"
+        selectedIds={selectedIds}
+        onSelectedIdsChange={setSelectedIds}
+        searchable
+        allowDrag
+        onMoveNode={(sourceId, targetId, position) => {
+          setNodes((prev) => moveTreeNode(prev, sourceId, targetId, position))
+        }}
+        onRename={(node, nextName) => {
+          setNodes((prev) => renameTreeNode(prev, node.id, nextName))
+        }}
+        onCreate={(parentId, label) => {
+          const id = `${parentId ?? 'root'}/${label}-${Date.now().toString(36)}`
+          const isFile = label.includes('.')
+          setNodes((prev) =>
+            insertTreeChild(prev, parentId, {
+              id,
+              label,
+              icon: isFile ? <FileCode2 size={14} /> : <Folder size={14} />,
+              children: isFile ? undefined : []
+            })
+          )
+          setSelectedIds([id])
+        }}
+        onLoadChildren={handleLoadChildren}
+        getContextMenuItems={(node, helpers) => [
+          {
+            id: 'new-item',
+            label: 'New File Inside…',
+            icon: <Plus size={13} />,
+            onSelect: () => helpers.startCreate({ parentId: node.id, placeholder: 'helper.ts' })
+          },
+          {
+            id: 'rename',
+            label: 'Rename',
+            icon: <Pencil size={13} />,
+            shortcut: 'F2',
+            onSelect: () => helpers.startRename()
+          },
+          { type: 'separator', id: 'sep-del' },
+          {
+            id: 'delete',
+            label: 'Delete',
+            icon: <Trash2 size={13} />,
+            danger: true,
+            onSelect: () => {
+              setNodes((prev) => deleteTreeNode(prev, node.id))
+              setSelectedIds((prev) => prev.filter((id) => id !== node.id))
             }
-          ]}
-          className="h-full border-0"
-        />
-      </div>
+          }
+        ]}
+        className="min-h-0 flex-1 border-0 rounded-none"
+      />
     </div>
   )
 }
@@ -1736,9 +1856,7 @@ export function CommandPaletteDemo(): ReactNode {
   const [modalPlacement, setModalPlacement] = useState<CommandPalettePlacement>('bottom')
   const [inputPos, setInputPos] = useState<'top' | 'bottom'>('bottom')
   const [loading, setLoading] = useState(false)
-  const [lastCommand, setLastCommand] = useState(
-    'Try the bottom scope tabs, Ctrl+Tab, or open the bottom-docked sheet.'
-  )
+  const [lastCommand, setLastCommand] = useState<string | null>(null)
 
   const scopes = useMemo<readonly CommandPaletteScope[]>(
     () => [
@@ -1763,7 +1881,7 @@ export function CommandPaletteDemo(): ReactNode {
               group: 'Commands',
               icon: <Terminal size={14} />,
               shortcut: ['⌘', 'J'],
-              onSelect: () => setLastCommand('Command: Toggle Integrated Terminal')
+              onSelect: () => setLastCommand('Toggle Integrated Terminal')
             },
             {
               id: 'nested-actions',
@@ -1776,12 +1894,12 @@ export function CommandPaletteDemo(): ReactNode {
                 {
                   id: 'gen-shell',
                   label: 'Scaffold Shell Component',
-                  onSelect: () => setLastCommand('Nested: Scaffold Shell Component')
+                  onSelect: () => setLastCommand('Scaffold Shell Component')
                 },
                 {
                   id: 'gen-viewer',
                   label: 'Scaffold Viewer Plugin',
-                  onSelect: () => setLastCommand('Nested: Scaffold Viewer Plugin')
+                  onSelect: () => setLastCommand('Scaffold Viewer Plugin')
                 }
               ]
             },
@@ -1793,7 +1911,7 @@ export function CommandPaletteDemo(): ReactNode {
               group: 'Files',
               icon: <FileCode2 size={14} />,
               shortcut: ['⌘', 'P'],
-              onSelect: () => setLastCommand('Opened file: src/tokens.css')
+              onSelect: () => setLastCommand('src/tokens.css')
             },
             {
               id: 'file-palette',
@@ -1802,7 +1920,7 @@ export function CommandPaletteDemo(): ReactNode {
               scope: 'files',
               group: 'Files',
               icon: <FileText size={14} />,
-              onSelect: () => setLastCommand('Opened file: CommandPalette.tsx')
+              onSelect: () => setLastCommand('CommandPalette.tsx')
             },
             {
               id: 'open-theme',
@@ -1812,7 +1930,7 @@ export function CommandPaletteDemo(): ReactNode {
               group: 'Settings',
               icon: <Palette size={14} />,
               shortcut: ['T'],
-              onSelect: () => setLastCommand('Setting: Switch Theme Preset')
+              onSelect: () => setLastCommand('Switch Theme Preset')
             },
             {
               id: 'open-notifications',
@@ -1821,77 +1939,100 @@ export function CommandPaletteDemo(): ReactNode {
               scope: 'settings',
               group: 'Settings',
               icon: <Bell size={14} />,
-              onSelect: () => setLastCommand('Setting: Notification Preferences')
+              onSelect: () => setLastCommand('Notification Preferences')
             }
           ],
     [loading]
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setModalPlacement('bottom')
-            setModalOpen(true)
-          }}
-          className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg hover:opacity-90"
-        >
-          <Search size={12.5} aria-hidden="true" />
-          <span>Open Bottom Sheet</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setModalPlacement('top')
-            setModalOpen(true)
-          }}
-          className={CTRL_BTN}
-        >
-          <Search size={12} aria-hidden="true" />
-          <span>Open Top Modal</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setInputPos((p) => (p === 'bottom' ? 'top' : 'bottom'))}
-          className={inputPos === 'bottom' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <span>Input Position: {inputPos}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setLoading((v) => !v)}
-          className={loading ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <RefreshCw size={12} aria-hidden="true" />
-          <span>{loading ? 'Loading: ON (spinner-only)' : 'Test Loading Spinner'}</span>
-        </button>
-        <span className="ms-auto truncate font-mono text-[11px] text-kumi-fg-muted">
-          {lastCommand}
-        </span>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-bg">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Input position" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={inputPos === 'top'}
+              onClick={() => setInputPos('top')}
+              className={inputPos === 'top' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Input Top
+            </button>
+            <button
+              type="button"
+              aria-pressed={inputPos === 'bottom'}
+              onClick={() => setInputPos('bottom')}
+              className={inputPos === 'bottom' ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Input Bottom
+            </button>
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={loading}
+            onClick={() => setLoading((v) => !v)}
+            className={loading ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <Loader2 size={11.5} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Loading</span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setModalPlacement('top')
+              setModalOpen(true)
+            }}
+            className={GHOST_BTN}
+          >
+            <Search size={11.5} aria-hidden="true" />
+            <span>Top Modal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setModalPlacement('bottom')
+              setModalOpen(true)
+            }}
+            className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-kumi-accent px-2.5 text-[11px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-90 ${SOFT_FOCUS}`}
+          >
+            <Search size={11.5} aria-hidden="true" />
+            <span>Bottom Sheet</span>
+          </button>
+        </div>
       </div>
 
-      {/* Live Inline Showcase demonstrating Bottom Scope Menu Bar + Bottom/Top Input */}
-      <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col justify-end pb-2">
-        <CommandPalette
-          mode="inline"
-          inputPosition={inputPos}
-          items={items}
-          scopes={scopes}
-          loading={loading}
-          labels={{
-            searchPlaceholder: 'Search commands, files, or press Ctrl+Tab to switch scopes…'
-          }}
-          footerEnd={
-            <span className="inline-flex items-center gap-1 text-[11px] text-kumi-fg-muted">
-              <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 py-0.5 font-mono text-[9.5px]">
-                Ctrl+Tab
-              </kbd>
-              <span>Scope</span>
-            </span>
-          }
-        />
+      {/* Serene Centered Inline Showcase */}
+      <div className="kumi-pg-stage-dots flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-kumi-bg p-6">
+        <div className="w-full max-w-xl">
+          <CommandPalette
+            mode="inline"
+            inputPosition={inputPos}
+            items={items}
+            scopes={scopes}
+            loading={loading}
+            labels={{
+              searchPlaceholder: 'Search commands, files, or press Ctrl+Tab to switch scopes…'
+            }}
+            footerEnd={
+              <span className="inline-flex items-center gap-1 text-[11px] text-kumi-fg-muted">
+                <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 py-0.5 font-mono text-[9.5px]">
+                  Ctrl+Tab
+                </kbd>
+                <span>Scope</span>
+              </span>
+            }
+          />
+        </div>
+
+        {lastCommand ? (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-kumi-border/65 bg-kumi-surface/90 px-3 py-1 font-mono text-[11px] text-kumi-fg-muted shadow-xs">
+            <span className="text-kumi-fg">{lastCommand}</span>
+          </div>
+        ) : null}
       </div>
 
       <CommandPalette
@@ -2048,38 +2189,55 @@ export function ChatThreadDemo(): ReactNode {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {(['channel', 'comments'] as const).map((v) => (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <div className={DEMO_BAR}>
+        <div className="flex shrink-0 items-center gap-2">
+          <div role="group" aria-label="Chat variant" className={SEG_TRACK}>
+            {(
+              [
+                ['channel', 'Channel'],
+                ['comments', 'Comments']
+              ] as const
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={variant === v}
+                onClick={() => setVariant(v)}
+                className={variant === v ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {notice ? (
+            <span className="truncate text-[11px] text-kumi-fg-muted">{notice}</span>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
           <button
-            key={v}
             type="button"
-            onClick={() => setVariant(v)}
-            className={variant === v ? CTRL_BTN_ACTIVE : CTRL_BTN}
+            aria-pressed={showTyping}
+            onClick={() => setShowTyping((v) => !v)}
+            className={showTyping ? GHOST_BTN_ACTIVE : GHOST_BTN}
           >
-            <Inbox size={12} />
-            <span>variant: {v}</span>
+            <MessageSquare size={11.5} aria-hidden="true" />
+            <span>Typing</span>
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setShowTyping((v) => !v)}
-          className={showTyping ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <MessageSquare size={12} />
-          <span>{showTyping ? 'Typing: On' : 'Simulate Typing'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setUnreadBeforeId((prev) => (prev ? null : 'm5'))}
-          className={unreadBeforeId ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <span>{unreadBeforeId ? 'Clear Unread Divider' : 'Show Unread Divider'}</span>
-        </button>
-        {notice ? <span className="ml-auto text-xs text-kumi-fg-muted">{notice}</span> : null}
+          <button
+            type="button"
+            aria-pressed={Boolean(unreadBeforeId)}
+            onClick={() => setUnreadBeforeId((prev) => (prev ? null : 'm5'))}
+            className={unreadBeforeId ? GHOST_BTN_ACTIVE : GHOST_BTN}
+          >
+            <span>Unread Marker</span>
+          </button>
+        </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-kumi-surface">
         <div className="min-w-0 flex-1">
           <ChatThread
             variant={variant}
@@ -2127,10 +2285,10 @@ export function ChatThreadDemo(): ReactNode {
             }}
             onOpenThread={(message) => {
               setActiveThreadId(message.id)
-              setNotice(`Opened thread for ${message.author.name}'s message`)
+              setNotice(null)
             }}
             onOpenAttachment={(attachment) => {
-              setNotice(`Inspected attachment: ${attachment.name}`)
+              setNotice(`Inspected ${attachment.name}`)
             }}
             onToggleReaction={(messageId, emoji) => {
               setMessages((prev) =>
@@ -2160,13 +2318,13 @@ export function ChatThreadDemo(): ReactNode {
                 prev.map((m) => (m.id === message.id ? { ...m, pinned: !m.pinned } : m))
               )
             }}
-            className="h-full border-0"
+            className="h-full border-0 rounded-none"
           />
         </div>
 
         {activeThreadMessage ? (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-kumi-border bg-kumi-surface-subtle/40">
-            <div className="flex items-center justify-between border-b border-kumi-border px-3 py-2.5">
+          <aside className="flex w-72 shrink-0 flex-col border-s border-kumi-border/75 bg-kumi-bg/60">
+            <div className="flex h-10 items-center justify-between border-b border-kumi-border/65 px-3">
               <div className="text-xs font-semibold text-kumi-fg">
                 Thread · {activeThreadMessage.author.name}
               </div>
@@ -2174,12 +2332,12 @@ export function ChatThreadDemo(): ReactNode {
                 type="button"
                 aria-label="Close thread preview"
                 onClick={() => setActiveThreadId(null)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                className={GHOST_ICON}
               >
-                <X size={13} />
+                <X size={13} aria-hidden="true" />
               </button>
             </div>
-            <div className="border-b border-kumi-border/70 px-3 py-2.5 text-xs text-kumi-fg-muted">
+            <div className="border-b border-kumi-border/60 px-3 py-2.5 text-xs text-kumi-fg-muted">
               {activeThreadMessage.body}
             </div>
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -2187,7 +2345,7 @@ export function ChatThreadDemo(): ReactNode {
                 (SAMPLE_THREAD_REPLIES[activeThreadMessage.id] ?? []).map((reply) => (
                   <div
                     key={reply.id}
-                    className="rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-xs"
+                    className="rounded-lg border border-kumi-border/65 bg-kumi-surface p-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between text-[11px]">
                       <strong className="font-semibold text-kumi-fg">{reply.author}</strong>

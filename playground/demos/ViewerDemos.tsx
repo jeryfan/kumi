@@ -3,15 +3,18 @@ import { JsonViewer } from '@jeryfan/kumi/json-viewer'
 import { LogViewer, type LogEntry } from '@jeryfan/kumi/log-viewer'
 import { TraceViewer, type TraceSpan } from '@jeryfan/kumi/trace-viewer'
 import { FileViewer, type ViewerResource, type ViewerToolbarVariant } from '@jeryfan/kumi/viewer'
-import { Plus, Upload } from 'lucide-react'
+import { Activity, PanelLeft, Plus, Upload } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { getPlaygroundViewerRegistry } from '../createPlaygroundRegistry.js'
 import { useStudioSettings } from '../studioSettings.js'
 
-const CTRL_BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
-const CTRL_BTN_ACTIVE =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
+const SOFT_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25'
+const SEG_TRACK =
+  'inline-flex shrink-0 items-center rounded-md border border-kumi-border/50 bg-kumi-surface-subtle/80 p-0.5'
+const SEG_ITEM = `h-6 rounded-[4px] px-2 text-[11px] font-medium transition-all ${SOFT_FOCUS}`
+const SEG_ACTIVE = `${SEG_ITEM} bg-kumi-surface text-kumi-fg shadow-xs`
+const SEG_IDLE = `${SEG_ITEM} text-kumi-fg-muted hover:text-kumi-fg`
+const GHOST_TOGGLE = `inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors ${SOFT_FOCUS}`
 
 /* ============================================================================
  * Minimal Store-Mode PKZIP Builder (for offline ArchiveViewer sample)
@@ -161,7 +164,7 @@ const BUILTIN_SAMPLES: readonly {
   },
   {
     id: 'csv',
-    label: 'Spreadsheet (CSV)',
+    label: 'CSV',
     resource: {
       id: 'sample-csv',
       name: 'q4-bundle-budgets.csv',
@@ -185,7 +188,7 @@ const BUILTIN_SAMPLES: readonly {
   },
   {
     id: 'zip',
-    label: 'Archive (ZIP)',
+    label: 'ZIP',
     resource: {
       id: 'sample-zip',
       name: 'kumi-release-bundle.zip',
@@ -290,7 +293,7 @@ const BUILTIN_SAMPLES: readonly {
   },
   {
     id: 'html',
-    label: 'HTML Sandbox',
+    label: 'HTML',
     resource: {
       id: 'sample-html',
       name: 'sanitized.html',
@@ -333,28 +336,38 @@ export function FileViewerDemo(): ReactNode {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {BUILTIN_SAMPLES.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => setSelectedId(sample.id)}
-              className={selectedId === sample.id ? CTRL_BTN_ACTIVE : CTRL_BTN}
-            >
-              {sample.label}
-            </button>
-          ))}
-          {localResource ? (
-            <button
-              type="button"
-              onClick={() => setSelectedId('local')}
-              className={selectedId === 'local' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-            >
-              {localResource.name}
-            </button>
-          ) : null}
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-kumi-border/65 bg-kumi-surface/75 px-3">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div role="tablist" aria-label="Sample files" className={SEG_TRACK}>
+            {BUILTIN_SAMPLES.map((sample) => {
+              const active = selectedId === sample.id
+              return (
+                <button
+                  key={sample.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedId(sample.id)}
+                  className={active ? SEG_ACTIVE : SEG_IDLE}
+                >
+                  {sample.label}
+                </button>
+              )
+            })}
+            {localResource ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedId === 'local'}
+                onClick={() => setSelectedId('local')}
+                className={selectedId === 'local' ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {localResource.name}
+              </button>
+            ) : null}
+          </div>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -365,42 +378,62 @@ export function FileViewerDemo(): ReactNode {
               ev.target.value = ''
             }}
           />
-          <button type="button" onClick={() => fileInputRef.current?.click()} className={CTRL_BTN}>
-            <Upload size={12} />
-            <span>Open Local File</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {(['default', 'embedded', false] as const).map((mode) => (
-            <button
-              key={String(mode)}
-              type="button"
-              onClick={() => setToolbarMode(mode)}
-              className={toolbarMode === mode ? CTRL_BTN_ACTIVE : CTRL_BTN}
-            >
-              toolbar: {String(mode)}
-            </button>
-          ))}
           <button
             type="button"
-            onClick={() => setRail((v) => !v)}
-            className={rail ? CTRL_BTN_ACTIVE : CTRL_BTN}
+            onClick={() => fileInputRef.current?.click()}
+            title="Open local file"
+            className={`${GHOST_TOGGLE} text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg`}
           >
-            rail: {rail ? 'on' : 'off'}
+            <Upload size={11.5} aria-hidden="true" />
+            <span>Open</span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div role="group" aria-label="Toolbar variant" className={SEG_TRACK}>
+            {(
+              [
+                ['default', 'Default'],
+                ['embedded', 'Embedded'],
+                [false, 'Off']
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={String(mode)}
+                type="button"
+                aria-pressed={toolbarMode === mode}
+                onClick={() => setToolbarMode(mode)}
+                className={toolbarMode === mode ? SEG_ACTIVE : SEG_IDLE}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={rail}
+            onClick={() => setRail((v) => !v)}
+            title="Toggle document rail"
+            className={`${GHOST_TOGGLE} ${
+              rail
+                ? 'bg-kumi-surface-subtle text-kumi-fg'
+                : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+            }`}
+          >
+            <PanelLeft size={12} aria-hidden="true" />
+            <span>Rail</span>
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <FileViewer
-          resource={activeResource}
-          registry={registry}
-          toolbar={toolbarMode}
-          rail={rail}
-          className="h-full border-0"
-        />
-      </div>
+      <FileViewer
+        resource={activeResource}
+        registry={registry}
+        toolbar={toolbarMode}
+        rail={rail}
+        className="min-h-0 flex-1 border-0 rounded-none"
+      />
     </div>
   )
 }
@@ -499,17 +532,22 @@ export function LogViewerDemo(): ReactNode {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={appendLog} className={CTRL_BTN}>
-          <Plus size={12} />
-          <span>Append Live Entry</span>
-        </button>
-        <span className="text-xs text-kumi-fg-muted">{entries.length} entries</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <LogViewer entries={entries} onClear={() => setEntries([])} className="h-full border-0" />
-      </div>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <LogViewer
+        entries={entries}
+        onClear={() => setEntries([])}
+        toolbarEnd={
+          <button
+            type="button"
+            onClick={appendLog}
+            className={`${GHOST_TOGGLE} text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg`}
+          >
+            <Plus size={12} aria-hidden="true" />
+            <span>Append</span>
+          </button>
+        }
+        className="h-full border-0 rounded-none"
+      />
     </div>
   )
 }
@@ -549,27 +587,33 @@ export function JsonViewerDemo(): ReactNode {
   const [corrupted, setCorrupted] = useState(false)
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-kumi-fg-muted">
-          Tree / Raw modes · path &amp; value search · click any node to copy JSONPath
-        </span>
-        <button
-          type="button"
-          onClick={() => setCorrupted((prev) => !prev)}
-          className={corrupted ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          {corrupted ? 'Restore Valid JSON' : 'Test Invalid JSON'}
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <JsonViewer
-          value={corrupted ? '{"package": "@jeryfan/kumi", broken: }' : SAMPLE_JSON_PAYLOAD}
-          rootName="kumi.release.json"
-          defaultExpandDepth={3}
-          className="h-full border-0"
-        />
-      </div>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <JsonViewer
+        value={corrupted ? '{"package": "@jeryfan/kumi", broken: }' : SAMPLE_JSON_PAYLOAD}
+        rootName="kumi.release.json"
+        defaultExpandDepth={3}
+        toolbarEnd={
+          <div role="group" aria-label="Payload validity" className={SEG_TRACK}>
+            <button
+              type="button"
+              aria-pressed={!corrupted}
+              onClick={() => setCorrupted(false)}
+              className={!corrupted ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Valid
+            </button>
+            <button
+              type="button"
+              aria-pressed={corrupted}
+              onClick={() => setCorrupted(true)}
+              className={corrupted ? SEG_ACTIVE : SEG_IDLE}
+            >
+              Invalid
+            </button>
+          </div>
+        }
+        className="h-full border-0 rounded-none"
+      />
     </div>
   )
 }
@@ -714,30 +758,34 @@ export function TraceViewerDemo(): ReactNode {
   }, [liveRunning])
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-kumi-fg-muted">
-          9 spans including LLM token/cost telemetry, error retry, and events
-        </span>
-        <button
-          type="button"
-          onClick={() => setLiveRunning((prev) => !prev)}
-          className={liveRunning ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          {liveRunning ? 'Running Span: ON' : 'Simulate Running Span'}
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <TraceViewer
-          spans={spans}
-          defaultSelectedSpanId="s3"
-          showCriticalPath
-          renderPayload={(payload) => (
-            <JsonViewer value={payload} defaultExpandDepth={2} className="border-0" />
-          )}
-          className="h-full border-0"
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <TraceViewer
+        spans={spans}
+        defaultSelectedSpanId="s3"
+        showCriticalPath
+        renderPayload={(payload) => (
+          <JsonViewer value={payload} defaultExpandDepth={2} className="border-0" />
+        )}
+        className="h-full border-0 rounded-none"
+      />
+
+      <button
+        type="button"
+        aria-pressed={liveRunning}
+        onClick={() => setLiveRunning((prev) => !prev)}
+        className={`absolute start-3.5 bottom-3.5 z-10 inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-kumi-sm backdrop-blur-md transition-colors ${SOFT_FOCUS} ${
+          liveRunning
+            ? 'border-kumi-ring/60 bg-kumi-surface text-kumi-fg'
+            : 'border-kumi-border/70 bg-kumi-surface/90 text-kumi-fg-muted hover:text-kumi-fg'
+        }`}
+      >
+        <Activity
+          size={12}
+          className={liveRunning ? 'animate-pulse text-kumi-ring' : ''}
+          aria-hidden="true"
         />
-      </div>
+        <span>{liveRunning ? 'Live Span Active' : 'Simulate Live Span'}</span>
+      </button>
     </div>
   )
 }

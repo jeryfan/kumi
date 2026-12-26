@@ -1,12 +1,9 @@
 // Interactive showcase for @jeryfan/kumi/image-annotator (playground-only).
 import { ImageAnnotator, type ImageAnnotation } from '@jeryfan/kumi/image-annotator'
-import { Check, Lock, PanelRight, RotateCcw } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Check, Lock, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-const CTRL_BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
-const CTRL_BTN_ACTIVE =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
+const SOFT_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25'
 
 // 1x1 neutral raster PNG fallback when canvas 2D context is unavailable (e.g. non-canvas environment).
 const FALLBACK_PNG =
@@ -188,94 +185,84 @@ const INITIAL_ANNOTATIONS: readonly ImageAnnotation[] = [
 export function ImageAnnotatorDemo(): ReactNode {
   const [imageSrc, setImageSrc] = useState<string>(FALLBACK_PNG)
   const [annotations, setAnnotations] = useState<readonly ImageAnnotation[]>(INITIAL_ANNOTATIONS)
-  const [showSidebar, setShowSidebar] = useState(true)
   const [readOnly, setReadOnly] = useState(false)
   const [exportedCount, setExportedCount] = useState<number | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     setImageSrc(generateUiMockupPng())
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
   }, [])
 
   const handleExport = (items: readonly ImageAnnotation[]) => {
     setExportedCount(items.length)
-    void navigator.clipboard?.writeText(JSON.stringify(items, null, 2))
-    window.setTimeout(() => setExportedCount(null), 2000)
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(JSON.stringify(items, null, 2)).catch(() => {
+        // Why: clipboard write may be denied in sandboxed preview environments.
+      })
+    }
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setExportedCount(null)
+      toastTimerRef.current = null
+    }, 2000)
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setShowSidebar((v) => !v)}
-          className={showSidebar ? CTRL_BTN_ACTIVE : CTRL_BTN}
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <ImageAnnotator
+        src={imageSrc}
+        alt="Kumi Studio release overview UI mockup"
+        annotations={annotations}
+        onAnnotationsChange={setAnnotations}
+        showSidebar
+        readOnly={readOnly}
+        onExport={handleExport}
+        className="h-full border-0 rounded-none"
+        toolbarEnd={
+          <div className="inline-flex items-center gap-1 ps-1">
+            <button
+              type="button"
+              aria-pressed={readOnly}
+              onClick={() => setReadOnly((v) => !v)}
+              title={readOnly ? 'Switch to edit mode' : 'Switch to read-only mode'}
+              className={`inline-flex h-6.5 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors ${SOFT_FOCUS} ${
+                readOnly
+                  ? 'bg-kumi-surface-subtle text-kumi-fg'
+                  : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+              }`}
+            >
+              <Lock size={11.5} aria-hidden="true" />
+              <span>Read-only</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnnotations(INITIAL_ANNOTATIONS)}
+              title="Reset sample annotations"
+              aria-label="Reset sample annotations"
+              className={`inline-flex h-6.5 w-6.5 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${SOFT_FOCUS}`}
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+            </button>
+          </div>
+        }
+      />
+
+      {exportedCount !== null ? (
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-4 start-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-kumi-border/75 bg-kumi-surface/95 px-3 py-1.5 text-[11.5px] font-medium text-kumi-fg shadow-kumi-md backdrop-blur-md"
         >
-          <PanelRight size={12} aria-hidden="true" />
-          <span>Sidebar: {showSidebar ? 'Open' : 'Hidden'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setReadOnly((v) => !v)}
-          className={readOnly ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Lock size={12} aria-hidden="true" />
-          <span>{readOnly ? 'Read-only: ON' : 'Read-only: OFF'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAnnotations(INITIAL_ANNOTATIONS)}
-          className={CTRL_BTN}
-        >
-          <RotateCcw size={12} aria-hidden="true" />
-          <span>Reset Samples</span>
-        </button>
-
-        {exportedCount !== null ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-kumi-success/40 bg-kumi-success/10 px-2.5 py-0.5 text-[11px] font-medium text-kumi-success">
-            <Check size={11} aria-hidden="true" />
-            Exported {exportedCount} normalized [0..1] annotations to clipboard
-          </span>
-        ) : (
-          <span className="ms-auto text-[11.5px] text-kumi-fg-muted">
-            Shortcuts:{' '}
-            <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 font-mono text-[10px]">
-              V
-            </kbd>{' '}
-            Select ·{' '}
-            <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 font-mono text-[10px]">
-              R
-            </kbd>{' '}
-            Rect ·{' '}
-            <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 font-mono text-[10px]">
-              A
-            </kbd>{' '}
-            Arrow ·{' '}
-            <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 font-mono text-[10px]">
-              P
-            </kbd>{' '}
-            Pin ·{' '}
-            <kbd className="rounded border border-kumi-border bg-kumi-surface px-1 font-mono text-[10px]">
-              D
-            </kbd>{' '}
-            Draw
-          </span>
-        )}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <ImageAnnotator
-          src={imageSrc}
-          alt="Kumi Studio release overview UI mockup"
-          annotations={annotations}
-          onAnnotationsChange={setAnnotations}
-          showSidebar={showSidebar}
-          readOnly={readOnly}
-          onExport={handleExport}
-          className="h-full border-0"
-        />
-      </div>
+          <Check size={12} className="text-kumi-success" aria-hidden="true" />
+          <span>Copied {exportedCount} normalized annotations</span>
+        </div>
+      ) : null}
     </div>
   )
 }

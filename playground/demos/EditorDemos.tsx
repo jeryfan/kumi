@@ -1,5 +1,5 @@
 // Interactive showcase demos for CodeEditor, MarkdownEditor, and PropertyInspector (playground-only).
-import { CodeEditor, type CodeEditorDiagnostic, type CodeLanguage } from '@jeryfan/kumi/code-editor'
+import { CodeEditor, type CodeEditorDiagnostic } from '@jeryfan/kumi/code-editor'
 import {
   PropertyInspector,
   type InspectorSection,
@@ -7,16 +7,22 @@ import {
 } from '@jeryfan/kumi/inspector'
 import { MarkdownViewer } from '@jeryfan/kumi/markdown'
 import { MarkdownEditor } from '@jeryfan/kumi/markdown-editor'
-import { Terminal } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
-const CTRL_BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
-const CTRL_BTN_ACTIVE =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-md border border-kumi-ring bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45'
+const SOFT_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25'
+
+const CODE_LANG_OPTIONS: readonly {
+  readonly id: 'typescript' | 'json' | 'css'
+  readonly label: string
+}[] = [
+  { id: 'typescript', label: 'TypeScript' },
+  { id: 'json', label: 'JSON' },
+  { id: 'css', label: 'CSS' }
+]
 
 /* ============================================================================
- * 2. CodeEditor
+ * 1. CodeEditor
  * ========================================================================== */
 
 const CODE_SAMPLES: Readonly<Record<'typescript' | 'json' | 'css', string>> = {
@@ -130,35 +136,47 @@ export function CodeEditorDemo(): ReactNode {
   const [codeByLang, setCodeByLang] = useState<Record<string, string>>({ ...CODE_SAMPLES })
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <div className="flex items-center gap-2">
-        {(['typescript', 'json', 'css'] as const).map((next) => (
-          <button
-            key={next}
-            type="button"
-            onClick={() => setLang(next)}
-            className={lang === next ? CTRL_BTN_ACTIVE : CTRL_BTN}
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <CodeEditor
+        value={codeByLang[lang] ?? ''}
+        onValueChange={(next) => setCodeByLang((prev) => ({ ...prev, [lang]: next }))}
+        language={lang}
+        diagnostics={lang === 'typescript' ? TS_DIAGNOSTICS : []}
+        toolbarStart={
+          <div
+            role="tablist"
+            aria-label="Sample language"
+            className="inline-flex items-center rounded-md border border-kumi-border/50 bg-kumi-surface-subtle/80 p-0.5"
           >
-            <Terminal size={12} />
-            <span>{next}</span>
-          </button>
-        ))}
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <CodeEditor
-          value={codeByLang[lang] ?? ''}
-          onValueChange={(next) => setCodeByLang((prev) => ({ ...prev, [lang]: next }))}
-          language={lang as CodeLanguage}
-          diagnostics={lang === 'typescript' ? TS_DIAGNOSTICS : []}
-          className="h-full border-0"
-        />
-      </div>
+            {CODE_LANG_OPTIONS.map((opt) => {
+              const active = lang === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setLang(opt.id)}
+                  className={`h-5.5 rounded-[4px] px-2 text-[11px] font-medium transition-all ${SOFT_FOCUS} ${
+                    active
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
+                      : 'text-kumi-fg-muted hover:text-kumi-fg'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        }
+        className="h-full border-0 rounded-none"
+      />
     </div>
   )
 }
 
 /* ============================================================================
- * 3. MarkdownEditor
+ * 2. MarkdownEditor
  * ========================================================================== */
 
 const INITIAL_MARKDOWN = `# Component Craft Checklist
@@ -180,28 +198,26 @@ export function MarkdownEditorDemo(): ReactNode {
   const [markdown, setMarkdown] = useState(INITIAL_MARKDOWN)
 
   return (
-    <div className="flex h-full min-h-0 flex-col p-4">
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-        <MarkdownEditor
-          value={markdown}
-          onValueChange={setMarkdown}
-          defaultMode="split"
-          renderPreview={(source) => (
-            <MarkdownViewer
-              source={{ kind: 'text', text: source }}
-              toolbar={false}
-              className="border-0"
-            />
-          )}
-          className="h-full border-0"
-        />
-      </div>
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-kumi-surface">
+      <MarkdownEditor
+        value={markdown}
+        onValueChange={setMarkdown}
+        defaultMode="split"
+        renderPreview={(source) => (
+          <MarkdownViewer
+            source={{ kind: 'text', text: source }}
+            toolbar={false}
+            className="border-0"
+          />
+        )}
+        className="h-full border-0 rounded-none"
+      />
     </div>
   )
 }
 
 /* ============================================================================
- * 4. PropertyInspector
+ * 3. PropertyInspector
  * ========================================================================== */
 
 const INSPECTOR_SECTIONS: readonly InspectorSection[] = [
@@ -302,20 +318,34 @@ export function PropertyInspectorDemo(): ReactNode {
   const [values, setValues] = useState<InspectorValues>(INITIAL_INSPECTOR_VALUES)
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
-      <div className="min-h-0 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+    <div className="grid h-full min-h-0 w-full grid-cols-1 overflow-hidden bg-kumi-bg lg:grid-cols-[minmax(320px,390px)_1fr]">
+      <div className="min-h-0 overflow-hidden border-b border-kumi-border/75 bg-kumi-surface lg:border-e lg:border-b-0">
         <PropertyInspector
           sections={INSPECTOR_SECTIONS}
           values={values}
           onChange={(next) => setValues(next)}
           searchable
-          className="h-full border-0"
+          className="h-full border-0 rounded-none"
         />
       </div>
 
-      <div className="flex min-h-0 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
-        <div className="mb-2 text-xs font-semibold text-kumi-fg">Live Inspector Values</div>
-        <pre className="min-h-0 flex-1 overflow-auto rounded-kumi-md border border-kumi-border bg-kumi-bg/65 p-3 font-mono text-xs text-kumi-fg">
+      <div className="flex min-h-0 flex-col overflow-hidden bg-kumi-bg">
+        <div className="flex h-9 shrink-0 items-center justify-between border-b border-kumi-border/65 bg-kumi-surface/60 px-4">
+          <span className="text-[11px] font-medium tracking-wider text-kumi-fg-muted uppercase">
+            Live Values
+          </span>
+          <button
+            type="button"
+            onClick={() => setValues(INITIAL_INSPECTOR_VALUES)}
+            title="Reset inspector values"
+            aria-label="Reset inspector values"
+            className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${SOFT_FOCUS}`}
+          >
+            <RotateCcw size={11.5} aria-hidden="true" />
+            <span>Reset</span>
+          </button>
+        </div>
+        <pre className="min-h-0 flex-1 overflow-auto p-5 font-mono text-[12px] leading-relaxed text-kumi-fg/90">
           {JSON.stringify(values, null, 2)}
         </pre>
       </div>

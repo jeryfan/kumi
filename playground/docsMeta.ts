@@ -514,6 +514,36 @@ export function VisualInspectorBar() {
         descriptionZh:
           '将可点选范围限定在指定容器内（省略时覆盖整页并自动忽略带 data-kumi-picker-ignore 元素）',
         descriptionEn: 'Scopes picking to a target subtree while respecting data-kumi-picker-ignore'
+      },
+      {
+        id: 'renderPopover',
+        prop: 'renderPopover',
+        type: '(ctx: ElementPickerPopoverContext) => ReactNode',
+        defaultValue: 'undefined',
+        descriptionZh:
+          '自定义批注浮层渲染槽位，透传 item / note / setNote / submit / cancel 替换内置命令胶囊',
+        descriptionEn:
+          'Custom popover render slot replacing the built-in command capsule with item, note, submit, and cancel controls'
+      },
+      {
+        id: 'pierceShadowDom',
+        prop: 'pierceShadowDom',
+        type: 'boolean',
+        defaultValue: 'true',
+        descriptionZh:
+          '自动穿透开放 Shadow DOM（如 DocxViewer、Web Components）及同源 iframe 并对齐高亮坐标',
+        descriptionEn:
+          'Recursively pierces open Shadow DOM roots and same-origin iframes with translated highlight bounds'
+      },
+      {
+        id: 'hitTest',
+        prop: 'hitTest',
+        type: '(point: ElementPickerPoint) => ElementPickItem | null',
+        defaultValue: 'undefined',
+        descriptionZh:
+          '自定义非 DOM 文件区域命中测试（如 PDF 文本块、Canvas 对象或幻灯片元素），返回 null 时回退 DOM 拾取',
+        descriptionEn:
+          'Custom virtual hit-test hook for non-DOM regions (PDF blocks, canvas objects, slides); falls back to DOM picking on null'
       }
     ]
   },

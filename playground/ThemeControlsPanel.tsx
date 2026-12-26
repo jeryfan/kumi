@@ -80,11 +80,9 @@ const RADIUS_OPTIONS: readonly {
 
 const SHORT_HEX_RE = /^#[0-9a-fA-F]{3}$/
 
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45 focus-visible:ring-offset-1 focus-visible:ring-offset-kumi-surface'
+const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25'
 
-const PICKER_FOCUS_RING =
-  'focus-within:ring-2 focus-within:ring-kumi-ring/45 focus-within:ring-offset-1 focus-within:ring-offset-kumi-surface'
+const PICKER_FOCUS_RING = 'focus-within:ring-2 focus-within:ring-kumi-ring/25'
 
 function expandShortHex(value: string): string | null {
   if (!SHORT_HEX_RE.test(value)) return null
@@ -166,10 +164,10 @@ function ColorPickerRow({
       <div className="flex items-center gap-1.5">
         <label
           title={pickerAriaLabel}
-          className={`relative inline-flex h-7 w-9 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-kumi-md border transition-colors ${PICKER_FOCUS_RING} ${
+          className={`relative inline-flex h-7 w-9 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border transition-colors ${PICKER_FOCUS_RING} ${
             value
-              ? 'border-kumi-ring shadow-xs'
-              : 'border-kumi-border-strong hover:border-kumi-fg/45'
+              ? 'border-kumi-ring/80 shadow-xs'
+              : 'border-kumi-border/80 hover:border-kumi-border-strong'
           }`}
           style={{ backgroundColor: effectiveColor }}
         >
@@ -197,7 +195,7 @@ function ColorPickerRow({
           aria-label={hexAriaLabel}
           spellCheck={false}
           autoComplete="off"
-          className={`h-7 min-w-0 flex-1 rounded-kumi-md border border-kumi-border bg-kumi-surface px-2.5 font-mono text-[11.5px] text-kumi-fg placeholder:text-kumi-fg-muted/65 ${FOCUS_RING}`}
+          className={`h-7 min-w-0 flex-1 rounded-lg border border-kumi-border/75 bg-kumi-surface px-2.5 font-mono text-[11.5px] text-kumi-fg placeholder:text-kumi-fg-muted/60 transition-colors focus:border-kumi-ring/60 focus:outline-none focus:ring-2 focus:ring-kumi-ring/15`}
         />
 
         {value ? (
@@ -206,7 +204,7 @@ function ColorPickerRow({
             onClick={() => onChange(null)}
             title={resetAriaLabel}
             aria-label={resetAriaLabel}
-            className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-kumi-md border border-kumi-border bg-kumi-surface text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+            className={`inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -484,22 +482,22 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
       aria-label={isZh ? '主题与调试面板' : 'Theme & token controls'}
       className="flex h-full min-h-0 flex-col bg-kumi-bg text-kumi-fg"
     >
-      <header className="flex h-11 flex-shrink-0 items-center justify-between border-b border-kumi-border px-3">
-        <span className="flex items-center gap-1.5 text-xs font-semibold tracking-tight text-kumi-fg">
-          <span>{isZh ? '主题与环境调试' : 'Theme & Environment'}</span>
+      <header className="flex h-12 flex-shrink-0 items-center justify-between border-b border-kumi-border/75 px-3.5">
+        <span className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-tight text-kumi-fg">
+          <span>{isZh ? '主题工作室' : 'Theme Studio'}</span>
           {isCustomActive ? (
-            <span className="rounded-full bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-ring">
+            <span className="rounded-md bg-kumi-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-kumi-ring">
               {isZh ? '自定义' : 'Custom'}
             </span>
           ) : null}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={resetSettings}
             title={isZh ? '恢复默认设置' : 'Reset defaults'}
             aria-label={isZh ? '恢复默认设置' : 'Reset defaults'}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
           >
             <RotateCcw size={13} aria-hidden="true" />
           </button>
@@ -508,20 +506,20 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             onClick={onClose}
             title={isZh ? '收起调试面板' : 'Close panel'}
             aria-label={isZh ? '收起调试面板' : 'Close panel'}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
           >
             <X size={14} aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3.5 py-4 text-xs">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 text-xs">
         {/* Appearance Mode */}
         <section>
           <div className="mb-2 text-[11px] font-medium text-kumi-fg-muted">
             {isZh ? '明暗模式' : 'Color Mode'}
           </div>
-          <div className="grid grid-cols-3 gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+          <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
             {(
               [
                 ['light', isZh ? '浅色' : 'Light', Sun],
@@ -536,9 +534,9 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   type="button"
                   aria-pressed={active}
                   onClick={() => updateSettings({ themeMode: mode })}
-                  className={`inline-flex h-7 items-center justify-center gap-1 rounded-kumi-sm text-[11.5px] font-medium transition-colors ${FOCUS_RING} ${
+                  className={`inline-flex h-6.5 items-center justify-center gap-1 rounded-[6px] text-[11.5px] font-medium transition-all ${FOCUS_RING} ${
                     active
-                      ? 'bg-kumi-surface-subtle text-kumi-fg shadow-xs'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -556,13 +554,13 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             <span className="text-[11px] font-medium text-kumi-fg-muted">
               {settings.savedCustomThemes.length > 0
                 ? isZh
-                  ? `主题预设（9 + ${settings.savedCustomThemes.length}）`
-                  : `Theme Presets (9 + ${settings.savedCustomThemes.length})`
+                  ? `主题预设 (${9 + settings.savedCustomThemes.length})`
+                  : `Presets (${9 + settings.savedCustomThemes.length})`
                 : isZh
-                  ? '调色板预设（9 套）'
-                  : 'Theme Presets (9)'}
+                  ? '调色板预设'
+                  : 'Presets'}
             </span>
-            <span className="truncate font-mono text-[10.5px] text-kumi-fg-muted">
+            <span className="truncate font-mono text-[10.5px] text-kumi-fg-muted/80">
               {activeCustomTheme ? activeCustomTheme.id : settings.themePreset}
             </span>
           </div>
@@ -581,23 +579,23 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectBuiltInPreset(preset.id)}
-                  className={`flex flex-col gap-1.5 rounded-kumi-md border p-2 text-start transition-colors ${FOCUS_RING} ${
+                  className={`flex flex-col gap-1.5 rounded-lg border p-2 text-start transition-all ${FOCUS_RING} ${
                     active
-                      ? 'border-kumi-ring bg-kumi-surface text-kumi-fg'
-                      : 'border-kumi-border bg-kumi-surface/65 text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                      ? 'border-kumi-ring/80 bg-kumi-surface text-kumi-fg shadow-xs'
+                      : 'border-kumi-border/65 bg-kumi-surface/65 text-kumi-fg-muted hover:border-kumi-border-strong/75 hover:bg-kumi-surface hover:text-kumi-fg'
                   }`}
                 >
                   <span className="flex items-center gap-1" aria-hidden="true">
                     <span
-                      className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                      className="h-2.5 w-2.5 rounded-full border border-kumi-fg/15"
                       style={{ backgroundColor: bgSwatch }}
                     />
                     <span
-                      className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                      className="h-2.5 w-2.5 rounded-full border border-kumi-fg/15"
                       style={{ backgroundColor: surfaceSwatch }}
                     />
                     <span
-                      className="h-3 w-3 rounded-full border border-kumi-fg/20"
+                      className="h-2.5 w-2.5 rounded-full border border-kumi-fg/20"
                       style={{ backgroundColor: ringSwatch }}
                     />
                   </span>
@@ -621,29 +619,29 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               return (
                 <div
                   key={saved.id}
-                  className={`group relative flex flex-col rounded-kumi-md border transition-colors ${
+                  className={`group relative flex flex-col rounded-lg border transition-all ${
                     active
-                      ? 'border-kumi-ring bg-kumi-surface text-kumi-fg'
-                      : 'border-kumi-border bg-kumi-surface/65 text-kumi-fg-muted hover:border-kumi-border-strong hover:text-kumi-fg'
+                      ? 'border-kumi-ring/80 bg-kumi-surface text-kumi-fg shadow-xs'
+                      : 'border-kumi-border/65 bg-kumi-surface/65 text-kumi-fg-muted hover:border-kumi-border-strong/75 hover:bg-kumi-surface hover:text-kumi-fg'
                   }`}
                 >
                   <button
                     type="button"
                     aria-pressed={active}
                     onClick={() => handleSelectSavedTheme(saved)}
-                    className={`flex w-full flex-col gap-1.5 rounded-kumi-md p-2 text-start ${FOCUS_RING}`}
+                    className={`flex w-full flex-col gap-1.5 rounded-lg p-2 text-start ${FOCUS_RING}`}
                   >
                     <span className="flex items-center gap-1" aria-hidden="true">
                       <span
-                        className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                        className="h-2.5 w-2.5 rounded-full border border-kumi-fg/15"
                         style={{ backgroundColor: bgSwatch }}
                       />
                       <span
-                        className="h-3 w-3 rounded-full border border-kumi-fg/15"
+                        className="h-2.5 w-2.5 rounded-full border border-kumi-fg/15"
                         style={{ backgroundColor: surfaceSwatch }}
                       />
                       <span
-                        className="h-3 w-3 rounded-full border border-kumi-fg/20"
+                        className="h-2.5 w-2.5 rounded-full border border-kumi-fg/20"
                         style={{ backgroundColor: ringSwatch }}
                       />
                     </span>
@@ -661,7 +659,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                     onClick={() => handleDeleteSavedTheme(saved.id)}
                     title={isZh ? `删除「${saved.name}」` : `Delete "${saved.name}"`}
                     aria-label={isZh ? `删除「${saved.name}」` : `Delete "${saved.name}"`}
-                    className={`absolute top-1 right-1 inline-flex h-4 w-4 items-center justify-center rounded-kumi-sm text-kumi-fg-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-kumi-surface-hover hover:text-kumi-danger focus-visible:opacity-100 ${FOCUS_RING}`}
+                    className={`absolute top-1 right-1 inline-flex h-4 w-4 items-center justify-center rounded text-kumi-fg-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-kumi-surface-hover hover:text-kumi-danger focus-visible:opacity-100 ${FOCUS_RING}`}
                   >
                     <X size={10} aria-hidden="true" />
                   </button>
@@ -674,16 +672,16 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               type="button"
               onClick={() => openCreator(isAdHocCustomized ? 'current' : 'scratch')}
               aria-expanded={creatorOpen}
-              className={`flex flex-col items-center justify-center gap-1 rounded-kumi-md border border-dashed border-kumi-border-strong bg-kumi-surface/40 p-2 text-kumi-fg-muted transition-colors hover:border-kumi-ring hover:bg-kumi-surface hover:text-kumi-fg ${FOCUS_RING}`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-kumi-border-strong/70 bg-kumi-surface/35 p-2 text-kumi-fg-muted transition-colors hover:border-kumi-ring/70 hover:bg-kumi-surface hover:text-kumi-fg ${FOCUS_RING}`}
             >
-              <Plus size={14} aria-hidden="true" />
-              <span className="text-[11px] font-medium">{isZh ? '新建主题' : 'New Theme'}</span>
+              <Plus size={13.5} aria-hidden="true" />
+              <span className="text-[11px] font-medium">{isZh ? '新建' : 'New'}</span>
             </button>
           </div>
 
           {/* Inline creator drawer */}
           {creatorOpen ? (
-            <div className="mt-2.5 space-y-2 rounded-kumi-md border border-kumi-ring/50 bg-kumi-surface p-2.5">
+            <div className="mt-2.5 space-y-2 rounded-lg border border-kumi-border/80 bg-kumi-surface p-2.5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-kumi-fg">
                   {isZh ? '新建自定义主题' : 'Create Custom Theme'}
@@ -692,15 +690,15 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   type="button"
                   onClick={() => setCreatorOpen(false)}
                   aria-label={isZh ? '取消创建' : 'Cancel'}
-                  className={`inline-flex h-5 w-5 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
+                  className={`inline-flex h-5 w-5 items-center justify-center rounded text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg ${FOCUS_RING}`}
                 >
                   <X size={11} aria-hidden="true" />
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-bg p-0.5">
+              <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
                 {(
                   [
-                    ['current', isZh ? '基于当前样式' : 'From Current'],
+                    ['current', isZh ? '基于当前' : 'From Current'],
                     ['scratch', isZh ? '从空白创建' : 'From Scratch']
                   ] as const
                 ).map(([src, label]) => (
@@ -709,7 +707,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                     type="button"
                     aria-pressed={creatorSource === src}
                     onClick={() => setCreatorSource(src)}
-                    className={`h-6 rounded-kumi-sm text-[10.5px] font-medium transition-colors ${FOCUS_RING} ${
+                    className={`h-6 rounded-[5px] text-[10.5px] font-medium transition-all ${FOCUS_RING} ${
                       creatorSource === src
                         ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                         : 'text-kumi-fg-muted hover:text-kumi-fg'
@@ -731,12 +729,12 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   maxLength={40}
                   placeholder={isZh ? '输入主题名称…' : 'Theme name…'}
                   aria-label={isZh ? '自定义主题名称' : 'Custom theme name'}
-                  className={`h-7 min-w-0 flex-1 rounded-kumi-sm border border-kumi-border bg-kumi-bg px-2 text-[11.5px] text-kumi-fg ${FOCUS_RING}`}
+                  className="h-7 min-w-0 flex-1 rounded-lg border border-kumi-border/75 bg-kumi-bg px-2.5 text-[11.5px] text-kumi-fg transition-colors focus:border-kumi-ring/60 focus:outline-none focus:ring-2 focus:ring-kumi-ring/15"
                 />
                 <button
                   type="button"
                   onClick={handleCreateCustomTheme}
-                  className={`inline-flex h-7 flex-shrink-0 items-center justify-center gap-1 rounded-kumi-sm bg-kumi-accent px-2.5 text-[11px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                  className={`inline-flex h-7 flex-shrink-0 items-center justify-center gap-1 rounded-lg bg-kumi-accent px-2.5 text-[11px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-90 ${FOCUS_RING}`}
                 >
                   <Check size={11} aria-hidden="true" />
                   <span>{isZh ? '保存' : 'Save'}</span>
@@ -747,7 +745,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
 
           {/* Active saved custom theme editor bar */}
           {activeCustomTheme ? (
-            <div className="mt-2.5 space-y-2 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5">
+            <div className="mt-2.5 space-y-2 rounded-lg border border-kumi-border/75 bg-kumi-surface p-2.5">
               <div className="flex items-center justify-between gap-1.5">
                 {renaming ? (
                   <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -1011,7 +1009,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               </button>
             ) : null}
           </div>
-          <div className="grid grid-cols-3 gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+          <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
             {RADIUS_OPTIONS.map((option) => {
               const active = currentRadius === option.id
               return (
@@ -1024,9 +1022,9 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                       ? mutateActiveCustomTheme((theme) => ({ ...theme, radius: option.id }))
                       : updateSettings({ customRadius: option.id })
                   }
-                  className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-kumi-sm text-[11.5px] font-medium transition-colors ${FOCUS_RING} ${
+                  className={`inline-flex h-6.5 items-center justify-center gap-1.5 rounded-[6px] text-[11.5px] font-medium transition-all ${FOCUS_RING} ${
                     active
-                      ? 'bg-kumi-surface-subtle text-kumi-fg shadow-xs'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -1047,7 +1045,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             <button
               type="button"
               onClick={() => openCreator('current')}
-              className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-kumi-md border border-kumi-ring/60 bg-kumi-surface px-3 text-[11.5px] font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover ${FOCUS_RING}`}
+              className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-kumi-border/80 bg-kumi-surface px-3 text-[11.5px] font-medium text-kumi-fg transition-colors hover:border-kumi-ring/60 hover:bg-kumi-surface-hover ${FOCUS_RING}`}
             >
               <Save size={12.5} className="text-kumi-ring" aria-hidden="true" />
               <span>{isZh ? '保存当前配色为自定义主题' : 'Save Current as Custom Theme'}</span>
@@ -1058,7 +1056,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             <button
               type="button"
               onClick={handleCopyThemeCode}
-              className={`inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-kumi-md bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+              className={`inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-kumi-accent px-3 text-[11.5px] font-medium text-kumi-accent-fg transition-opacity hover:opacity-90 ${FOCUS_RING}`}
             >
               {copyStatus === 'copied' ? (
                 <>
@@ -1068,7 +1066,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               ) : (
                 <>
                   <Copy size={13} aria-hidden="true" />
-                  <span>{isZh ? '一键复制主题代码' : 'Copy Theme Code'}</span>
+                  <span>{isZh ? '复制主题代码' : 'Copy Theme Code'}</span>
                 </>
               )}
             </button>
@@ -1078,10 +1076,10 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               onClick={() => setShowSnippet((prev) => !prev)}
               title={isZh ? '预览主题代码' : 'Preview theme code'}
               aria-label={isZh ? '预览主题代码' : 'Preview theme code'}
-              className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-kumi-md border transition-colors ${FOCUS_RING} ${
+              className={`inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border transition-colors ${FOCUS_RING} ${
                 showSnippet
-                  ? 'border-kumi-ring bg-kumi-surface-subtle text-kumi-fg'
-                  : 'border-kumi-border bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+                  ? 'border-kumi-ring/70 bg-kumi-surface-subtle text-kumi-fg'
+                  : 'border-kumi-border/75 bg-kumi-surface text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
               }`}
             >
               <Code2 size={13} aria-hidden="true" />
@@ -1095,19 +1093,19 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             </p>
           ) : null}
           {showSnippet ? (
-            <pre className="max-h-52 overflow-auto rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 font-mono text-[10.5px] leading-relaxed text-kumi-fg">
+            <pre className="max-h-52 overflow-auto rounded-lg border border-kumi-border/75 bg-kumi-surface p-2.5 font-mono text-[10.5px] leading-relaxed text-kumi-fg">
               <code>{themeCodeSnippet}</code>
             </pre>
           ) : null}
         </section>
 
         {/* Density & Direction */}
-        <section className="grid grid-cols-2 gap-2.5 border-t border-kumi-border/80 pt-3.5">
+        <section className="grid grid-cols-2 gap-2.5 border-t border-kumi-border/60 pt-4">
           <div>
             <div className="mb-1.5 text-[11px] font-medium text-kumi-fg-muted">
               {isZh ? '密度' : 'Density'}
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
               {(
                 [
                   ['comfortable', isZh ? '舒适' : 'Comf'],
@@ -1119,9 +1117,9 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   type="button"
                   aria-pressed={settings.density === density}
                   onClick={() => updateSettings({ density })}
-                  className={`h-6 rounded-kumi-sm text-[11px] font-medium transition-colors ${FOCUS_RING} ${
+                  className={`h-6 rounded-[5px] text-[11px] font-medium transition-all ${FOCUS_RING} ${
                     settings.density === density
-                      ? 'bg-kumi-surface-subtle text-kumi-fg shadow-xs'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -1135,16 +1133,16 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
             <div className="mb-1.5 text-[11px] font-medium text-kumi-fg-muted">
               {isZh ? '方向' : 'Direction'}
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
               {(['ltr', 'rtl'] as const).map((dir) => (
                 <button
                   key={dir}
                   type="button"
                   aria-pressed={settings.dir === dir}
                   onClick={() => updateSettings({ dir })}
-                  className={`h-6 rounded-kumi-sm font-mono text-[11px] font-medium uppercase transition-colors ${FOCUS_RING} ${
+                  className={`h-6 rounded-[5px] font-mono text-[11px] font-medium uppercase transition-all ${FOCUS_RING} ${
                     settings.dir === dir
-                      ? 'bg-kumi-surface-subtle text-kumi-fg shadow-xs'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -1156,13 +1154,13 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
         </section>
 
         {/* Language & shadcn bridge */}
-        <section className="space-y-2.5 border-t border-kumi-border/80 pt-3.5">
+        <section className="space-y-3 border-t border-kumi-border/60 pt-4">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-kumi-fg">
               <Languages size={13} className="text-kumi-fg-muted" aria-hidden="true" />
               <span>{isZh ? '界面语言' : 'Language'}</span>
             </span>
-            <div className="inline-flex rounded-kumi-md border border-kumi-border bg-kumi-surface p-0.5">
+            <div className="inline-flex gap-0.5 rounded-lg border border-kumi-border/55 bg-kumi-surface-subtle/80 p-0.5">
               {(
                 [
                   ['zh-CN', '中文'],
@@ -1174,9 +1172,9 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
                   type="button"
                   aria-pressed={settings.language === lang}
                   onClick={() => updateSettings({ language: lang })}
-                  className={`h-6 rounded-kumi-sm px-2 text-[11px] font-medium transition-colors ${FOCUS_RING} ${
+                  className={`h-6 rounded-[5px] px-2 text-[11px] font-medium transition-all ${FOCUS_RING} ${
                     settings.language === lang
-                      ? 'bg-kumi-surface-subtle text-kumi-fg shadow-xs'
+                      ? 'bg-kumi-surface text-kumi-fg shadow-xs'
                       : 'text-kumi-fg-muted hover:text-kumi-fg'
                   }`}
                 >
@@ -1201,7 +1199,7 @@ export function ThemeControlsPanel({ onClose }: ThemeControlsPanelProps): ReactN
               className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${FOCUS_RING} ${
                 settings.shadcnBridge
                   ? 'border-kumi-ring bg-kumi-ring'
-                  : 'border-kumi-border-strong bg-kumi-surface-subtle'
+                  : 'border-kumi-border-strong/75 bg-kumi-surface-subtle'
               }`}
             >
               <span

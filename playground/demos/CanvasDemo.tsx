@@ -177,7 +177,7 @@ export function CanvasDemo(): ReactNode {
   }, [aiPayload])
 
   return (
-    <div className="flex h-[680px] w-full flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-kumi-bg">
       <div className="relative flex min-h-0 flex-1">
         <Canvas
           items={items}
@@ -189,30 +189,32 @@ export function CanvasDemo(): ReactNode {
           viewport={viewport}
           onViewportChange={setViewport}
           onSendToAi={handleSendToAi}
-          className="h-full min-h-0 flex-1"
+          className="h-full min-h-0 flex-1 border-0 rounded-none"
           toolbarEnd={
-            <div className="inline-flex items-center gap-1.5 rounded-kumi-lg border border-kumi-border-strong bg-kumi-surface/90 p-1 shadow-sm backdrop-blur-md">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-kumi-border/65 bg-kumi-surface/90 p-1 shadow-kumi-sm backdrop-blur-md">
               <button
                 type="button"
                 onClick={handleReset}
-                className="inline-flex h-7 items-center gap-1.5 rounded-kumi-md px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                title="Reset board"
+                aria-label="Reset board"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25"
               >
-                <RotateCcw size={12.5} aria-hidden="true" />
-                <span>Reset</span>
+                <RotateCcw size={13} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => setDrawerOpen((prev) => !prev)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-kumi-md px-2.5 text-[11.5px] font-medium transition-colors ${
+                aria-pressed={drawerOpen}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25 ${
                   drawerOpen
                     ? 'bg-kumi-accent text-kumi-accent-fg'
-                    : 'bg-kumi-surface-subtle text-kumi-fg hover:bg-kumi-surface-hover'
+                    : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
                 }`}
               >
                 <Sparkles size={12.5} aria-hidden="true" />
                 <span>AI Context</span>
                 {aiPayload ? (
-                  <span className="rounded-full bg-current/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                  <span className="rounded-full bg-current/15 px-1.5 py-0.25 text-[10px] font-semibold tabular-nums">
                     {aiPayload.items.length}
                   </span>
                 ) : null}
@@ -224,19 +226,19 @@ export function CanvasDemo(): ReactNode {
         {drawerOpen ? (
           <aside
             aria-label="AI Context Inspector"
-            className="flex h-full w-[348px] max-w-[44%] shrink-0 flex-col border-s border-kumi-border bg-kumi-surface"
+            className="flex h-full w-[348px] max-w-[44%] shrink-0 flex-col border-s border-kumi-border/75 bg-kumi-surface"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-kumi-border px-3.5 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-md bg-kumi-surface-subtle text-kumi-ring">
-                  <Sparkles size={13.5} aria-hidden="true" />
-                </span>
-                <div>
-                  <div className="text-[12.5px] font-semibold text-kumi-fg">AI Context Payload</div>
-                  <div className="text-[10.5px] text-kumi-fg-muted">
+            <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-kumi-border/65 px-3.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Sparkles size={13.5} className="shrink-0 text-kumi-ring" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] font-semibold text-kumi-fg">
+                    AI Context Payload
+                  </div>
+                  <div className="truncate text-[10.5px] text-kumi-fg-muted">
                     {aiPayload
                       ? `${aiPayload.items.length} cards · ${aiPayload.edges.length} links · ~${approxTokens} tokens`
-                      : 'Ready for spatial selection'}
+                      : 'Select cards and send to AI'}
                   </div>
                 </div>
               </div>
@@ -244,7 +246,7 @@ export function CanvasDemo(): ReactNode {
                 type="button"
                 aria-label="Close AI context drawer"
                 onClick={() => setDrawerOpen(false)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/25"
               >
                 <X size={13.5} aria-hidden="true" />
               </button>
@@ -256,26 +258,26 @@ export function CanvasDemo(): ReactNode {
                   {aiPayload.items.map((item) => (
                     <span
                       key={item.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-kumi-border bg-kumi-surface-subtle px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg"
+                      className="inline-flex items-center gap-1 rounded-md border border-kumi-border/65 bg-kumi-surface-subtle/80 px-2 py-0.5 text-[10.5px] font-medium text-kumi-fg"
                     >
-                      <span className="uppercase text-[9px] text-kumi-fg-muted">{item.kind}</span>
+                      <span className="text-[9px] text-kumi-fg-muted uppercase">{item.kind}</span>
                       <span>{item.title || item.id}</span>
                     </span>
                   ))}
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-kumi-fg-muted">
-                    Structured Markdown
+                  <span className="text-[10.5px] font-medium tracking-wider text-kumi-fg-muted uppercase">
+                    Markdown Context
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyMarkdown}
-                    className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2 text-[11px] font-medium text-kumi-fg hover:bg-kumi-surface-hover"
+                    className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
                   >
                     {copied ? (
                       <>
-                        <Check size={11.5} aria-hidden="true" />
+                        <Check size={11.5} className="text-kumi-success" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
@@ -287,17 +289,17 @@ export function CanvasDemo(): ReactNode {
                   </button>
                 </div>
 
-                <pre className="min-h-0 flex-1 overflow-auto rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-kumi-fg">
+                <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-kumi-border/65 bg-kumi-bg/70 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-kumi-fg">
                   {aiPayload.markdownContext}
                 </pre>
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-                <Sparkles size={20} className="text-kumi-fg-muted" aria-hidden="true" />
+                <Sparkles size={18} className="text-kumi-fg-muted/70" aria-hidden="true" />
                 <p className="text-[12px] font-medium text-kumi-fg">No context captured yet</p>
                 <p className="text-[11.5px] leading-relaxed text-kumi-fg-muted">
-                  Select any cards or click the &ldquo;Q2 Spatial AI Discovery&rdquo; frame, then
-                  click <strong>Send to AI</strong> in the floating selection bar.
+                  Select cards or a frame, then click <strong>Send to AI</strong> in the selection
+                  bar.
                 </p>
               </div>
             )}

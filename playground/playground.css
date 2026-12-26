@@ -13,6 +13,56 @@
   :where(.dark, [data-theme='dark']) button.bg-kumi-accent:hover:not(:disabled) {
     background-color: var(--kumi-ring);
   }
+
+  /* Quiet Linear / Codex neutral navigation tree rhythm inside Playground sidebar. */
+  .kumi-pg-sidebar-tree {
+    --_kumi-tree-item-hover: color-mix(in srgb, var(--kumi-fg) 4.5%, transparent);
+    --_kumi-tree-item-selected: color-mix(in srgb, var(--kumi-fg) 7.5%, transparent);
+    --_kumi-tree-item-selected-hover: color-mix(in srgb, var(--kumi-fg) 9.5%, transparent);
+    --_kumi-tree-item-active: color-mix(in srgb, var(--kumi-fg) 7.5%, transparent);
+    --_kumi-tree-item-active-hover: color-mix(in srgb, var(--kumi-fg) 9.5%, transparent);
+    font-size: 12.5px;
+  }
+
+  :where(.dark, [data-theme='dark']) .kumi-pg-sidebar-tree {
+    --_kumi-tree-item-hover: color-mix(in srgb, var(--kumi-fg) 5.5%, transparent);
+    --_kumi-tree-item-selected: color-mix(in srgb, var(--kumi-fg) 10%, transparent);
+    --_kumi-tree-item-selected-hover: color-mix(in srgb, var(--kumi-fg) 13%, transparent);
+    --_kumi-tree-item-active: color-mix(in srgb, var(--kumi-fg) 10%, transparent);
+    --_kumi-tree-item-active-hover: color-mix(in srgb, var(--kumi-fg) 13%, transparent);
+  }
+
+  .kumi-pg-sidebar-tree .kumi-tree-row {
+    border-radius: 7px;
+  }
+
+  .kumi-pg-sidebar-tree .kumi-tree-row[aria-selected='true'] .kumi-tree-label {
+    font-weight: 560;
+    color: var(--kumi-fg);
+  }
+
+  .kumi-pg-sidebar-tree .kumi-tree-badge {
+    opacity: 0.65;
+    font-size: 10px;
+  }
+
+  /* Whisper-subtle dot matrix surface for floating component showcases (Content, CommandPalette). */
+  .kumi-pg-stage-dots {
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--kumi-fg) 8%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 18px 18px;
+  }
+
+  :where(.dark, [data-theme='dark']) .kumi-pg-stage-dots {
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--kumi-fg) 10%, transparent) 1px,
+      transparent 1px
+    );
+  }
 }
 
 html,
@@ -25,6 +75,8 @@ body {
   overscroll-behavior: none;
   background-color: var(--kumi-bg, #faf9f7);
   color: var(--kumi-fg, #1f1f1d);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
