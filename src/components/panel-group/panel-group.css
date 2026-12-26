@@ -323,8 +323,27 @@
     touch-action: none;
   }
 
-  .kumi-panel-group[data-dragging] .kumi-panel-header[data-draggable] {
+  .kumi-panel-group[data-dragging] .kumi-panel-header[data-draggable],
+  .kumi-panel-group[data-dragging] .kumi-panel-header[data-draggable] .kumi-panel-tab {
     cursor: grabbing;
+  }
+
+  .kumi-panel-drag-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-inline-start: -3px;
+    color: var(--kumi-fg-muted);
+    opacity: 0.44;
+    transition:
+      opacity 120ms ease,
+      color 120ms ease;
+  }
+
+  .kumi-panel-header[data-draggable]:hover .kumi-panel-drag-grip {
+    opacity: 0.9;
+    color: var(--kumi-fg);
   }
 
   .kumi-panel-heading {
@@ -420,6 +439,7 @@
   }
 
   .kumi-panel-header[data-draggable] .kumi-panel-tab {
+    cursor: grab;
     touch-action: none;
   }
 
@@ -826,6 +846,8 @@
   }
 
   .kumi-panel-dock-compass-cell {
+    position: relative;
+    overflow: hidden;
     border-radius: 4px;
     border: 1px solid var(--kumi-border);
     background-color: var(--kumi-surface-subtle);
@@ -834,9 +856,24 @@
       border-color 80ms ease;
   }
 
+  .kumi-panel-dock-compass-cell::before {
+    content: '';
+    position: absolute;
+    background-color: color-mix(in srgb, var(--kumi-fg-muted) 42%, transparent);
+    border-radius: 1.5px;
+    transition: background-color 80ms ease;
+  }
+
   .kumi-panel-dock-compass-cell[data-zone='top'] {
     grid-column: 2;
     grid-row: 1;
+  }
+
+  .kumi-panel-dock-compass-cell[data-zone='top']::before {
+    top: 2px;
+    left: 2px;
+    right: 2px;
+    height: 7px;
   }
 
   .kumi-panel-dock-compass-cell[data-zone='left'] {
@@ -844,9 +881,20 @@
     grid-row: 2;
   }
 
+  .kumi-panel-dock-compass-cell[data-zone='left']::before {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: 7px;
+  }
+
   .kumi-panel-dock-compass-cell[data-zone='center'] {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  .kumi-panel-dock-compass-cell[data-zone='center']::before {
+    inset: 3px;
   }
 
   .kumi-panel-dock-compass-cell[data-zone='right'] {
@@ -854,13 +902,31 @@
     grid-row: 2;
   }
 
+  .kumi-panel-dock-compass-cell[data-zone='right']::before {
+    top: 2px;
+    bottom: 2px;
+    right: 2px;
+    width: 7px;
+  }
+
   .kumi-panel-dock-compass-cell[data-zone='bottom'] {
     grid-column: 2;
     grid-row: 3;
   }
 
+  .kumi-panel-dock-compass-cell[data-zone='bottom']::before {
+    bottom: 2px;
+    left: 2px;
+    right: 2px;
+    height: 7px;
+  }
+
   .kumi-panel-dock-compass-cell[data-active] {
     border-color: var(--kumi-ring);
+    background-color: color-mix(in srgb, var(--kumi-ring) 20%, var(--kumi-surface));
+  }
+
+  .kumi-panel-dock-compass-cell[data-active]::before {
     background-color: var(--kumi-ring);
   }
 

@@ -1,6 +1,7 @@
 // Adaptive panel header with grouped item tabs, Layer 1 status micro-indicators, action buttons, and unified Dropdown/Context menu (internal).
 import {
   Columns2,
+  GripVertical,
   Layers,
   LayoutGrid,
   Loader2,
@@ -575,6 +576,15 @@ export function PanelHeader({
           data-slot="panel-heading"
           className={cx(!unstyled && 'kumi-panel-heading') || undefined}
         >
+          {draggable ? (
+            <span
+              aria-hidden="true"
+              data-slot="panel-drag-grip"
+              className={cx(!unstyled && 'kumi-panel-drag-grip') || undefined}
+            >
+              <GripVertical size={12} aria-hidden="true" />
+            </span>
+          ) : null}
           {activeItem?.icon !== undefined ? (
             <span
               aria-hidden="true"
