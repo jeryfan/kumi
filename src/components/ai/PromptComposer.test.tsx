@@ -227,6 +227,7 @@ describe('PromptComposer Phase 2 upgrades', () => {
     )
     const voiceBar = container.querySelector('[data-slot="composer-voice"]')
     expect(voiceBar?.getAttribute('data-voice-state')).toBe('recording')
+    expect(container.querySelector('.kumi-ai-voice-dot')).not.toBeNull()
     expect(container.querySelectorAll('.kumi-ai-voice-wave span').length).toBe(3)
     expect(screen.getByText('0:14')).toBeTruthy()
 
@@ -248,5 +249,22 @@ describe('PromptComposer Phase 2 upgrades', () => {
     expect(transcribingBar.getAttribute('data-voice-state')).toBe('transcribing')
     expect(transcribingBar.querySelector('.kumi-ai-spin')).not.toBeNull()
     expect(transcribingBar.textContent).toBe('')
+  })
+
+  it('uses unified circular composer-plus attach slot in expanded mode when onAttachFiles is provided', () => {
+    const onAttachFiles = vi.fn()
+    const { container } = render(
+      <PromptComposer
+        layout="expanded"
+        onAttachFiles={onAttachFiles}
+        classNames={{ plusButton: 'custom-plus-btn' }}
+      />
+    )
+
+    const plusBtn = container.querySelector('[data-slot="composer-plus"]')
+    expect(plusBtn).not.toBeNull()
+    expect(plusBtn?.getAttribute('aria-label')).toBe('Attach files')
+    expect(plusBtn?.classList.contains('kumi-ai-composer-plus-btn')).toBe(true)
+    expect(plusBtn?.classList.contains('custom-plus-btn')).toBe(true)
   })
 })

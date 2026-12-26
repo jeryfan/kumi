@@ -277,4 +277,44 @@ describe('MessageBubble', () => {
       quote: null
     })
   })
+
+  it('auto-resizes the borderless inline editor textarea, keeps footer attach available without attachments, and honors custom escapeKey hint', () => {
+    const onEditSubmit = vi.fn()
+    const onAttachEditFiles = vi.fn()
+
+    const { container } = render(
+      <MessageBubble
+        role="user"
+        defaultEditing
+        content="Short note"
+        labels={{ escapeKey: 'ESC' }}
+        onEditSubmit={onEditSubmit}
+        onAttachEditFiles={onAttachEditFiles}
+      />
+    )
+
+    const root = container.querySelector('[data-slot="bubble-root"]')
+    expect(root?.hasAttribute('data-editing')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeTruthy()
+    expect(container.querySelector('.kumi-ai-edit-hint')?.textContent).toContain('ESC')
+
+    const editTextarea = screen.getByRole('textbox', { name: 'Edit' })
+    // Why: Narrow HTMLElement to HTMLTextAreaElement for height/overflow inspection.
+    const ta = editTextarea as HTMLTextAreaElement
+    Object.defineProperty(ta, 'scrollHeight', { value: 96, configurable: true })
+    fireEvent.change(ta, { target: { value: 'Line 1\nLine 2\nLine 3' } })
+    expect(ta.style.height).toBe('96px')
+    expect(ta.style.overflowY).toBe('hidden')
+
+    Object.defineProperty(ta, 'scrollHeight', { value: 480, configurable: true })
+    fireEvent.change(ta, { target: { value: 'Very long text\n'.repeat(30) } })
+    expect(ta.style.height).toBe('320px')
+    expect(ta.style.overflowY).toBe('auto')
+
+    // Clearing text with zero attachments disables Save & Resend
+    fireEvent.change(ta, { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: 'Save & Resend' }).hasAttribute('disabled')).toBe(
+      true
+    )
+  })
 })

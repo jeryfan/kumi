@@ -1,7 +1,19 @@
 'use client'
 // Internal-only shared quote card, image gallery, file attachment cards, and lossless inline editor blocks for MessageBubble and AgentThread (not publicly exported).
-import { File, FileArchive, FileCode2, FileSpreadsheet, FileText, Plus, X } from 'lucide-react'
 import {
+  ArrowUp,
+  File,
+  FileArchive,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Plus,
+  X
+} from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
   useRef,
   type ChangeEvent,
   type CSSProperties,
@@ -9,7 +21,8 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
-import { cx } from '../../utils/index.js'
+import { useIsomorphicLayoutEffect } from '../../adapters/index.js'
+import { cx, mergeRefs } from '../../utils/index.js'
 import {
   classifyFileAttachment,
   formatAttachmentBytes,
@@ -19,6 +32,8 @@ import {
 } from './attachmentUtils.js'
 import type { AgentAttachment, AiLabels, MessageQuoteRef } from './types.js'
 import { sanitizeExternalUrl, sanitizePreviewUrl } from './urlSafety.js'
+
+const EDIT_TEXTAREA_MAX_HEIGHT = 320
 
 export interface MessageQuoteBlockProps {
   readonly quote: MessageQuoteRef
@@ -52,6 +67,7 @@ export interface MessageInlineEditorProps {
     | 'quoteDeleted'
     | 'attachFiles'
     | 'attachmentsLabel'
+    | 'escapeKey'
   >
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>
   readonly allowAttachmentOnlySave?: boolean
@@ -298,8 +314,45 @@ export function MessageInlineEditor({
   className
 }: MessageInlineEditorProps): ReactNode {
   const isComposingRef = useRef(false)
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const mergedTextareaRef = useMemo(() => mergeRefs(textareaRef, localTextareaRef), [textareaRef])
   const canSave = text.trim().length > 0 || (allowAttachmentOnlySave && attachments.length > 0)
+
+  // Auto-resize borderless textarea smoothly to content height so text never jumps on edit entry.
+  const syncTextareaHeight = useCallback(() => {
+    const el = localTextareaRef.current
+    if (!el) return
+    const prevScrollTop = el.scrollTop
+    el.style.height = 'auto'
+    const scrollH = el.scrollHeight
+    const nextHeight = Math.min(scrollH, EDIT_TEXTAREA_MAX_HEIGHT)
+    el.style.height = `${Math.max(24, nextHeight)}px`
+    const exceedsMax = scrollH > EDIT_TEXTAREA_MAX_HEIGHT
+    el.style.overflowY = exceedsMax ? 'auto' : 'hidden'
+    if (exceedsMax) {
+      el.scrollTop = prevScrollTop
+    }
+  }, [])
+
+  useIsomorphicLayoutEffect(() => {
+    syncTextareaHeight()
+  }, [text, syncTextareaHeight])
+
+  useEffect(() => {
+    const el = localTextareaRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let lastWidth = el.clientWidth
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? el.clientWidth
+      if (Math.abs(nextWidth - lastWidth) >= 0.5) {
+        lastWidth = nextWidth
+        syncTextareaHeight()
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [syncTextareaHeight])
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing || isComposingRef.current || event.keyCode === 229) {
@@ -347,15 +400,15 @@ export function MessageInlineEditor({
           <button
             type="button"
             aria-label={labels.removeQuote}
-            className={cx(!unstyled && 'kumi-ai-attachment-remove') || undefined}
+            className={cx(!unstyled && 'kumi-ai-composer-quote-dismiss') || undefined}
             onClick={onRemoveQuote}
           >
-            <X size={11.5} aria-hidden="true" />
+            <X size={12.5} aria-hidden="true" />
           </button>
         </div>
       ) : null}
 
-      {attachments.length > 0 || onAttachFiles ? (
+      {attachments.length > 0 ? (
         <div className={cx(!unstyled && 'kumi-ai-edit-attachments') || undefined}>
           {attachments.map((att) => {
             const safeThumb = resolveAttachmentThumbnailUrl(att)
@@ -373,7 +426,7 @@ export function MessageInlineEditor({
                     className={cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined}
                   />
                 ) : (
-                  renderFileCategoryIcon(att, 12)
+                  renderFileCategoryIcon(att, 13)
                 )}
                 <span className={cx(!unstyled && 'kumi-ai-attachment-name') || undefined}>
                   {att.name}
@@ -389,11 +442,33 @@ export function MessageInlineEditor({
                   className={cx(!unstyled && 'kumi-ai-attachment-remove') || undefined}
                   onClick={() => onRemoveAttachment(att.id)}
                 >
-                  <X size={11} aria-hidden="true" />
+                  <X size={11.5} aria-hidden="true" />
                 </button>
               </span>
             )
           })}
+        </div>
+      ) : null}
+
+      <textarea
+        ref={mergedTextareaRef}
+        rows={1}
+        value={text}
+        aria-label={labels.edit}
+        style={{ maxHeight: EDIT_TEXTAREA_MAX_HEIGHT }}
+        className={cx(!unstyled && 'kumi-ai-edit-textarea') || undefined}
+        onChange={(event) => onTextChange(event.target.value)}
+        onCompositionStart={() => {
+          isComposingRef.current = true
+        }}
+        onCompositionEnd={() => {
+          isComposingRef.current = false
+        }}
+        onKeyDown={handleKeyDown}
+      />
+
+      <div className={cx(!unstyled && 'kumi-ai-edit-footer') || undefined}>
+        <div className={cx(!unstyled && 'kumi-ai-edit-footer-left') || undefined}>
           {onAttachFiles ? (
             <>
               <input
@@ -411,47 +486,37 @@ export function MessageInlineEditor({
                 className={cx(!unstyled && 'kumi-ai-edit-add-file') || undefined}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Plus size={12} aria-hidden="true" />
+                <Plus size={15} strokeWidth={1.9} aria-hidden="true" />
               </button>
             </>
           ) : null}
+          <span className={cx(!unstyled && 'kumi-ai-edit-hint') || undefined} aria-hidden="true">
+            <span>{labels.escapeKey}</span>
+            <span className={cx(!unstyled && 'kumi-ai-edit-hint-dot') || undefined}>·</span>
+            <span>⌘↵</span>
+          </span>
         </div>
-      ) : null}
 
-      <textarea
-        ref={textareaRef}
-        rows={Math.max(2, Math.min(8, text.split('\n').length + 1))}
-        value={text}
-        aria-label={labels.edit}
-        className={cx(!unstyled && 'kumi-ai-edit-textarea') || undefined}
-        onChange={(event) => onTextChange(event.target.value)}
-        onCompositionStart={() => {
-          isComposingRef.current = true
-        }}
-        onCompositionEnd={() => {
-          isComposingRef.current = false
-        }}
-        onKeyDown={handleKeyDown}
-      />
-
-      <div className={cx(!unstyled && 'kumi-ai-edit-actions') || undefined}>
-        <button
-          type="button"
-          className={cx(!unstyled && 'kumi-ai-edit-cancel-btn') || undefined}
-          onClick={onCancel}
-        >
-          {labels.cancel}
-        </button>
-        <button
-          type="button"
-          disabled={!canSave}
-          className={cx(!unstyled && 'kumi-ai-edit-save-btn') || undefined}
-          onClick={() => {
-            if (canSave) onSave()
-          }}
-        >
-          {labels.saveAndResend}
-        </button>
+        <div className={cx(!unstyled && 'kumi-ai-edit-actions') || undefined}>
+          <button
+            type="button"
+            className={cx(!unstyled && 'kumi-ai-edit-cancel-btn') || undefined}
+            onClick={onCancel}
+          >
+            {labels.cancel}
+          </button>
+          <button
+            type="button"
+            disabled={!canSave}
+            className={cx(!unstyled && 'kumi-ai-edit-save-btn') || undefined}
+            onClick={() => {
+              if (canSave) onSave()
+            }}
+          >
+            <span>{labels.saveAndResend}</span>
+            <ArrowUp size={13.5} strokeWidth={2.3} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   )

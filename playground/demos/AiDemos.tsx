@@ -1,11 +1,10 @@
-// Interactive showcase demo for @jeryfan/kumi/ai (AgentThread, PromptComposer dual-form, MessageBubble quote/edit, AgentProcessTimeline Thinking/Tool/MCP/Subagent) (playground-only).
+// Interactive showcase demo for @jeryfan/kumi/ai (AgentThread, PromptComposer, MessageBubble inline editing, and AgentProcessTimeline) (playground-only).
 import {
   AgentProcessTimeline,
   AgentThread,
   MessageBubble,
   PromptComposer,
   type AgentAttachment,
-  type AgentInlineEntity,
   type AgentMessage,
   type AgentProcessStep,
   type EditableMessageDraft,
@@ -22,14 +21,11 @@ import {
   FileText,
   GitPullRequest,
   Image as ImageIcon,
-  Layers,
-  MessageSquare,
-  Mic,
   Paperclip,
   Play,
   Plug,
   Search,
-  Sparkles,
+  Square,
   Terminal
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -41,24 +37,24 @@ const SAMPLE_DIFF_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAACHklEQVR42u3dsQmAMBRFUStbSzt7XSE7OIo72Fu6gUPoRq5g6QIpBIMkcuBMELjVD7yqaQegUJUnAAEDAgYEDAIGBAwIGBAwCBgQMCBgEDAgYEDAgIBBwICAgWwC7voAJCRgELCAQcCAgEHAAgYBCxgEDAgYBCxgEHDcuh38mOQEjIARMAIWsIARsIAFLGAEjIAF7IwEAhYwCBgQMAhYwCBgQMCAgEHAAgYBA/kGDNhGAgQMAgYEDAgYEDAIGBAwIGBAwCBgQMCAgEHAz9RjABISMAhYwCBgQMAgYAGDgAUMAgYEDAIWMAgY+F3A07nDxwQsYAQsYAEjYAGDgAWMgAUsYATsjAQIGAQsYBAwIGAQsIBBwAIGAQMCBgELGAQsYCg8YMA6ISBgEDAgYEDAgIBBwICAAQEDvlKCv9CAgAEBg4AFDAIGBAwCFjAIWMAgYEDAIGAD31jlFrCAEbCAEbCABYyABSxgBCxgELAzEghYwCBgAYOAAQGDgAUMAgYEDAIWMAhYwCBgIKeAAeuEgIBBwICAAQEDAgYBAwIGBAy8DbjrA5CQgEHAAgYBAwIGAQsYBCxgEDAgYBCwgEHAcfNyUTRRCRgBI2AELGABI2ABC1jACBgB44wEAhYwCBgQMAhYwCBgAYOAAQGDgAUMAgZKDRiwjQQIGAQMCBgQMCBgEDAgYEDAgIBBwICAAQGDgAEBAwIGBAwCBgQMJHMD0CJV3v6uO7IAAAAASUVORK5CYII='
 
 const MODELS: readonly PromptModelOption[] = [
-  { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', badge: 'Balanced' },
   { value: 'gpt-5', label: 'GPT-5', badge: 'Reasoning' },
+  { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', badge: 'Balanced' },
   { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', badge: '1M ctx' }
 ]
 
 const SLASH_COMMANDS: readonly PromptSlashCommand[] = [
   {
-    id: 'audit',
-    command: 'audit',
-    label: 'Audit Component A11y',
-    description: 'Check ARIA roles, keyboard nav, and focus contrast',
-    insertText: '/audit '
+    id: 'review',
+    command: 'review',
+    label: 'Review Diff',
+    description: 'Audit accessibility, keyboard focus, and token contrast',
+    insertText: '/review '
   },
   {
     id: 'mcp',
     command: 'mcp',
     label: 'Inspect MCP Tools',
-    description: 'List connected MCP servers and live tool schemas',
+    description: 'List connected MCP servers and available tool schemas',
     insertText: '/mcp '
   }
 ]
@@ -72,8 +68,8 @@ const MENTIONS: readonly PromptMentionItem[] = [
     icon: <FileText size={13} />
   },
   {
-    id: 'timeline',
-    label: 'AgentProcessTimeline.tsx',
+    id: 'styles',
+    label: 'ai.css',
     subtitle: 'src/components/ai',
     kind: 'file',
     icon: <FileText size={13} />
@@ -84,23 +80,23 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
   {
     id: 'st-think',
     kind: 'thinking',
-    title: 'Planning component contract verification',
+    title: 'Checking elevation tokens and inline editor parity',
     status: 'success',
-    durationMs: 1420,
+    durationMs: 1240,
     content:
-      'Checking structured MessageBubble attachment rendering (1/2-4/5+ image grids and file cards), verifying quote-reply scroll & highlight target, and inspecting GitHub MCP pull request metadata.'
+      'Auditing composer border contrast across nested light/dark scopes, verifying auto-resize stability in MessageInlineEditor, and checking open PR verification results.'
   },
   {
     id: 'st-read',
     kind: 'tool',
-    title: 'Read src/components/ai/types.ts',
-    subtitle: 'lines 1–180',
+    title: 'Read src/components/ai/ai.css',
+    subtitle: 'tokens & elevation',
     status: 'success',
-    durationMs: 94,
+    durationMs: 86,
     toolName: 'read_file',
     icon: <Search size={13} />,
-    input: { path: 'src/components/ai/types.ts', range: [1, 180] },
-    output: { exports: ['MessageBubble', 'AgentProcessTimeline', 'PromptComposer'] }
+    input: { path: 'src/components/ai/ai.css', range: [1, 160] },
+    output: { layers: ['components.kumi'], themes: ['light', 'dark', 'nested'] }
   },
   {
     id: 'st-mcp',
@@ -108,7 +104,7 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
     title: 'list_pull_requests',
     subtitle: 'jeryfan/kumi · open',
     status: 'success',
-    durationMs: 310,
+    durationMs: 290,
     toolName: 'list_pull_requests',
     mcpServer: {
       name: 'github',
@@ -118,7 +114,7 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
     input: { repo: 'jeryfan/kumi', state: 'open', limit: 5 },
     output: {
       openPrs: 2,
-      latest: '#48 feat(ai): tactile message bubbles & real-time MCP timeline'
+      latest: '#52 polish(ai): sculptural composer & in-place message edit'
     }
   },
   {
@@ -127,7 +123,7 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
     title: 'Verification Runner',
     subtitle: 'vitest · oxlint · boundaries',
     status: 'success',
-    durationMs: 2180,
+    durationMs: 1940,
     subagent: {
       id: 'sub-qa-1',
       name: 'Verification Runner',
@@ -135,19 +131,19 @@ const INITIAL_PROCESS_STEPS: readonly AgentProcessStep[] = [
         {
           id: 'sub-1',
           kind: 'tool',
-          title: 'Run vitest src/components/ai/',
+          title: 'vitest run src/components/ai',
           subtitle: '42 passed',
           status: 'success',
-          durationMs: 1420,
+          durationMs: 1380,
           icon: <Terminal size={12.5} />,
           output: { files: 4, passed: 42, failed: 0 }
         },
         {
           id: 'sub-2',
           kind: 'status',
-          title: 'Boundary & craft guardrails clean',
+          title: 'Boundary & craft checks clean',
           status: 'success',
-          durationMs: 120
+          durationMs: 110
         }
       ]
     }
@@ -162,12 +158,12 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
     timestamp: '10:02',
     groupPosition: 'single',
     content:
-      'Review the updated [[doc:ai-spec|AI Suite Blueprint]] and verify the quote-reply + MCP timeline flow.',
+      'Audit the elevation tokens in [[doc:theme-spec|Surface Elevation Spec]] and align the composer with the inline message editor.',
     attachments: [
       {
         id: 'att-img-1',
         kind: 'image',
-        name: 'ai-suite-architecture.png',
+        name: 'elevation-study.png',
         url: SAMPLE_ARCH_PNG,
         thumbnailUrl: SAMPLE_ARCH_PNG,
         mimeType: 'image/png',
@@ -176,7 +172,7 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
       {
         id: 'att-file-1',
         kind: 'file',
-        name: 'kumi-ai-contract.pdf',
+        name: 'surface-tokens.pdf',
         extension: 'pdf',
         mimeType: 'application/pdf',
         size: 438_272
@@ -186,10 +182,10 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
   {
     id: 'ai-a1',
     role: 'assistant',
-    authorLabel: 'Kumi Assistant',
+    authorLabel: 'Kumi',
     timestamp: '10:02',
-    durationMs: 3690,
-    meta: { model: 'claude-sonnet-4', tokens: 1480, durationMs: 3690, cost: '$0.0049' },
+    durationMs: 3560,
+    meta: { model: 'gpt-5', tokens: 1240 },
     parts: [
       {
         type: 'process',
@@ -199,16 +195,12 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
       {
         type: 'text',
         id: 't1',
-        text: `Verified the Phase 2 & Phase 3 contracts across [[doc:ai-spec|AI Suite Blueprint]] and [[task:AI-02|AI-02]].\n\n- **Dual-Form Composer**: Switch to **Mobile Compact** above to test the 44px single-line pill (\`+\` left, mic right) expanding smoothly into the desktop rounded card on focus.\n- **Lossless Edit & Quote**: Hover any message to **Reply** (quotes into the composer) or **Edit** your sent message — image/file attachments and quotes stay intact on resend.\n- **MCP & Subagent Timeline**: Expand the 4-step process above to inspect the live \`github / list_pull_requests\` MCP call payload and nested subagent steps.\n\n\`\`\`ts\nimport { AgentProcessTimeline, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
+        text: `Both surfaces now share a single hairline-and-ambient-lift elevation language across [[doc:theme-spec|Surface Elevation Spec]] and [[task:AI-14|AI-14]].\n\n- **Unified Floating Card**: Soft layered shadow, \`22px\` expanded radius (morphing smoothly from a \`48px\` capsule pill), and whisper-quiet focus halo without harsh outer outlines.\n- **In-Place Message Editing**: Editing unlocks the message card directly with borderless auto-resizing text, recessed media pills, and an integrated footer.\n\n\`\`\`ts\nimport { AgentThread, MessageBubble, PromptComposer } from '@jeryfan/kumi/ai'\n\`\`\``
       }
     ],
     citations: [
-      { id: 'c1', label: 'MessageBubble.tsx', title: 'src/components/ai/MessageBubble.tsx' },
-      {
-        id: 'c2',
-        label: 'AgentProcessTimeline.tsx',
-        title: 'src/components/ai/AgentProcessTimeline.tsx'
-      }
+      { id: 'c1', label: 'PromptComposer.tsx', title: 'src/components/ai/PromptComposer.tsx' },
+      { id: 'c2', label: 'MessageBubble.tsx', title: 'src/components/ai/MessageBubble.tsx' }
     ]
   },
   {
@@ -219,19 +211,23 @@ const INITIAL_MESSAGES: readonly AgentMessage[] = [
     groupPosition: 'single',
     quote: {
       messageId: 'ai-a1',
-      authorName: 'Kumi Assistant',
+      authorName: 'Kumi',
       previewText:
-        'Verified the Phase 2 & Phase 3 contracts across AI Suite Blueprint — Dual-Form Composer, Lossless Edit & Quote, MCP Timeline.'
+        'Both surfaces now share a single hairline-and-ambient-lift elevation language across light and dark scopes.'
     },
     content:
-      'Looks clean! Click the quote pill above to jump & highlight the original assistant message, or edit this bubble without losing the quote.'
+      'Keep the user bubble surface calm and neutral so code blocks and the floating composer carry the visual focus.'
   }
 ]
 
-const CTRL_BTN =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2.5 text-xs font-medium text-kumi-fg transition-colors hover:bg-kumi-surface-hover'
-const CTRL_BTN_ACTIVE =
-  'inline-flex h-7 items-center gap-1.5 rounded-kumi-sm border border-kumi-ring bg-kumi-ring/10 px-2.5 text-xs font-medium text-kumi-fg'
+const TAB_BTN =
+  'inline-flex h-6 items-center rounded-full px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:text-kumi-fg'
+const TAB_BTN_ACTIVE =
+  'inline-flex h-6 items-center rounded-full bg-kumi-surface px-2.5 text-[11.5px] font-medium text-kumi-fg shadow-kumi-sm'
+const QUIET_CTRL =
+  'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg disabled:opacity-40'
+const QUIET_CTRL_ACTIVE =
+  'inline-flex h-7 items-center gap-1.5 rounded-full bg-kumi-surface-subtle px-2.5 text-[11.5px] font-medium text-kumi-fg'
 
 export function AiSuiteDemo(): ReactNode {
   const [viewTab, setViewTab] = useState<'thread' | 'bubble' | 'timeline'>('thread')
@@ -243,14 +239,14 @@ export function AiSuiteDemo(): ReactNode {
   const [composerValue, setComposerValue] = useState('')
   const [voiceState, setVoiceState] = useState<PromptVoiceState>('idle')
   const [voiceSeconds, setVoiceSeconds] = useState(0)
-  const [model, setModel] = useState('claude-sonnet-4')
+  const [model, setModel] = useState('gpt-5')
   const [streaming, setStreaming] = useState(false)
   const [standaloneBubble, setStandaloneBubble] = useState<{
     readonly text: string
     readonly attachments: readonly AgentAttachment[]
     readonly quote: MessageQuoteRef | null
   }>({
-    text: 'Attached the new architecture diagram & diff preview — click Edit to verify lossless editing preserves images, files, and the quoted reference.',
+    text: 'Here are the updated elevation captures and protocol notes for the review pass.',
     attachments: [
       {
         id: 'sb-img-1',
@@ -282,15 +278,12 @@ export function AiSuiteDemo(): ReactNode {
     quote: {
       messageId: 'ref-orig',
       authorName: 'Design Review',
-      previewText: 'Make sure editing a sent message preserves images, files, and quoted context.'
+      previewText: 'Keep attachments and quoted references intact when revising a prompt.'
     }
   })
   const [standaloneSteps, setStandaloneSteps] =
     useState<readonly AgentProcessStep[]>(INITIAL_PROCESS_STEPS)
   const [standaloneLive, setStandaloneLive] = useState(false)
-  const [eventLog, setEventLog] = useState<string>(
-    'Try Mobile Compact composer, Voice state, Quote reply, Lossless Edit, or Live MCP Flow.'
-  )
 
   const timersRef = useRef<number[]>([])
   const voiceIntervalRef = useRef<number | null>(null)
@@ -313,7 +306,6 @@ export function AiSuiteDemo(): ReactNode {
     if (voiceState === 'idle') {
       setVoiceState('recording')
       setVoiceSeconds(0)
-      setEventLog('Voice recording active — click Finish to simulate transcription.')
       voiceIntervalRef.current = window.setInterval(() => {
         setVoiceSeconds((s) => s + 1)
       }, 1000)
@@ -325,15 +317,13 @@ export function AiSuiteDemo(): ReactNode {
         voiceIntervalRef.current = null
       }
       setVoiceState('transcribing')
-      setEventLog('Transcribing audio clip…')
       const tid = window.setTimeout(() => {
         setVoiceState('idle')
         setComposerValue((prev) =>
           prev
-            ? `${prev} Summarize the open PR checks via GitHub MCP.`
-            : 'Summarize the open PR checks via GitHub MCP.'
+            ? `${prev} Summarize open PR checks via GitHub MCP.`
+            : 'Summarize open PR checks via GitHub MCP.'
         )
-        setEventLog('Voice transcript inserted into PromptComposer.')
       }, 850)
       timersRef.current.push(tid)
     }
@@ -346,15 +336,14 @@ export function AiSuiteDemo(): ReactNode {
     }
     setVoiceState('idle')
     setVoiceSeconds(0)
-    setEventLog('Voice recording cancelled.')
   }
 
   const plusMenuItems = useMemo<readonly PromptPlusMenuItem[]>(
     () => [
       {
         id: 'attach-sample-img',
-        label: 'Attach Architecture Diagram',
-        description: 'Insert sample SVG image attachment',
+        label: 'Attach Architecture Capture',
+        description: 'PNG · 18 KB',
         icon: <ImageIcon size={13.5} />,
         onSelect: () => {
           setPendingAttachments((prev) => [
@@ -369,13 +358,12 @@ export function AiSuiteDemo(): ReactNode {
               size: 15240
             }
           ])
-          setEventLog('Attached sample image to composer.')
         }
       },
       {
         id: 'attach-sample-file',
         label: 'Attach Spec Document',
-        description: 'Insert sample PDF file attachment',
+        description: 'PDF · 188 KB',
         icon: <Paperclip size={13.5} />,
         onSelect: () => {
           setPendingAttachments((prev) => [
@@ -389,18 +377,11 @@ export function AiSuiteDemo(): ReactNode {
               size: 192_400
             }
           ])
-          setEventLog('Attached release-checklist.pdf to composer.')
         }
       }
     ],
     []
   )
-
-  const handleEntityClick = (entity: AgentInlineEntity) => {
-    setEventLog(
-      `Entity clicked -> kind="${entity.kind}", id="${entity.id}", label="${entity.label}"`
-    )
-  }
 
   const handleQuoteMessage = (msg: AgentMessage) => {
     const firstText =
@@ -411,11 +392,10 @@ export function AiSuiteDemo(): ReactNode {
       ''
     setReplyingTo({
       messageId: msg.id,
-      authorName: msg.authorLabel ?? (msg.role === 'user' ? 'You' : 'Kumi Assistant'),
+      authorName: msg.authorLabel ?? (msg.role === 'user' ? 'You' : 'Kumi'),
       previewText: firstText.replace(/\s+/g, ' ').slice(0, 120),
       attachmentCount: msg.attachments?.length
     })
-    setEventLog(`Quoting message "${msg.id}" in PromptComposer.`)
   }
 
   const handleEditDraft = (msg: AgentMessage, draft: EditableMessageDraft) => {
@@ -430,9 +410,6 @@ export function AiSuiteDemo(): ReactNode {
             }
           : item
       )
-    )
-    setEventLog(
-      `Lossless edit saved (${draft.attachments.length} attachment(s), quote ${draft.quote ? 'preserved' : 'cleared'}).`
     )
   }
 
@@ -460,7 +437,7 @@ export function AiSuiteDemo(): ReactNode {
       {
         id: assistantId,
         role: 'assistant',
-        authorLabel: 'Kumi Assistant',
+        authorLabel: 'Kumi',
         timestamp: 'Now',
         status: 'streaming',
         meta: { model },
@@ -472,10 +449,10 @@ export function AiSuiteDemo(): ReactNode {
               {
                 id: stepThinkId,
                 kind: 'thinking',
-                title: 'Analyzing request and selecting tools',
+                title: 'Inspecting workspace and selecting tools',
                 status: 'running',
                 content:
-                  'Breaking down the prompt into workspace inspection, parallel search, and MCP verification…'
+                  'Checking local component styles, test assertions, and connected GitHub MCP status…'
               }
             ]
           }
@@ -485,7 +462,6 @@ export function AiSuiteDemo(): ReactNode {
     setReplyingTo(null)
     setPendingAttachments([])
     setStreaming(true)
-    setEventLog('Streaming live agent flow: Thinking → Parallel Tools → MCP → Final Reply')
 
     timersRef.current.push(
       window.setTimeout(() => {
@@ -502,11 +478,11 @@ export function AiSuiteDemo(): ReactNode {
                         {
                           id: stepThinkId,
                           kind: 'thinking',
-                          title: 'Analyzing request and selecting tools',
+                          title: 'Inspecting workspace and selecting tools',
                           status: 'success',
-                          durationMs: 780,
+                          durationMs: 740,
                           content:
-                            'Breaking down the prompt into workspace inspection, parallel search, and MCP verification. Running read_file and grep_code concurrently.'
+                            'Checking local component styles, test assertions, and connected GitHub MCP status.'
                         },
                         {
                           id: stepReadId,
@@ -520,11 +496,11 @@ export function AiSuiteDemo(): ReactNode {
                         {
                           id: stepSearchId,
                           kind: 'tool',
-                          title: 'Search MCP step tests',
-                          subtitle: '4 matches',
+                          title: 'Search ai.css elevation tokens',
+                          subtitle: '5 scopes',
                           status: 'running',
                           icon: <Search size={12.5} />,
-                          input: { query: 'mcpServer' }
+                          input: { query: '--_kumi-ai-composer' }
                         }
                       ]
                     }
@@ -551,11 +527,11 @@ export function AiSuiteDemo(): ReactNode {
                         {
                           id: stepThinkId,
                           kind: 'thinking',
-                          title: 'Analyzing request and selecting tools',
+                          title: 'Inspecting workspace and selecting tools',
                           status: 'success',
-                          durationMs: 780,
+                          durationMs: 740,
                           content:
-                            'Breaking down the prompt into workspace inspection, parallel search, and MCP verification. Running read_file and grep_code concurrently.'
+                            'Checking local component styles, test assertions, and connected GitHub MCP status.'
                         },
                         {
                           id: stepReadId,
@@ -563,19 +539,19 @@ export function AiSuiteDemo(): ReactNode {
                           title: 'Read src/components/ai/PromptComposer.tsx',
                           subtitle: 'compact ↔ expanded',
                           status: 'success',
-                          durationMs: 140,
+                          durationMs: 132,
                           icon: <FileText size={12.5} />,
-                          output: { lines: 612, layoutModes: ['expanded', 'compact', 'auto'] }
+                          output: { layoutModes: ['expanded', 'compact', 'auto'] }
                         },
                         {
                           id: stepSearchId,
                           kind: 'tool',
-                          title: 'Search MCP step tests',
-                          subtitle: '4 matches',
+                          title: 'Search ai.css elevation tokens',
+                          subtitle: '5 scopes',
                           status: 'success',
-                          durationMs: 118,
+                          durationMs: 108,
                           icon: <Search size={12.5} />,
-                          output: { matches: 4 }
+                          output: { matches: 5 }
                         },
                         {
                           id: stepMcpId,
@@ -609,7 +585,7 @@ export function AiSuiteDemo(): ReactNode {
               ? {
                   ...m,
                   status: 'complete',
-                  durationMs: 2240,
+                  durationMs: 2180,
                   parts: [
                     {
                       type: 'process',
@@ -618,11 +594,11 @@ export function AiSuiteDemo(): ReactNode {
                         {
                           id: stepThinkId,
                           kind: 'thinking',
-                          title: 'Analyzing request and selecting tools',
+                          title: 'Inspecting workspace and selecting tools',
                           status: 'success',
-                          durationMs: 780,
+                          durationMs: 740,
                           content:
-                            'Breaking down the prompt into workspace inspection, parallel search, and MCP verification.'
+                            'Checking local component styles, test assertions, and connected GitHub MCP status.'
                         },
                         {
                           id: stepReadId,
@@ -630,19 +606,19 @@ export function AiSuiteDemo(): ReactNode {
                           title: 'Read src/components/ai/PromptComposer.tsx',
                           subtitle: 'compact ↔ expanded',
                           status: 'success',
-                          durationMs: 140,
+                          durationMs: 132,
                           icon: <FileText size={12.5} />,
-                          output: { lines: 612 }
+                          output: { layoutModes: ['expanded', 'compact', 'auto'] }
                         },
                         {
                           id: stepSearchId,
                           kind: 'tool',
-                          title: 'Search MCP step tests',
-                          subtitle: '4 matches',
+                          title: 'Search ai.css elevation tokens',
+                          subtitle: '5 scopes',
                           status: 'success',
-                          durationMs: 118,
+                          durationMs: 108,
                           icon: <Search size={12.5} />,
-                          output: { matches: 4 }
+                          output: { matches: 5 }
                         },
                         {
                           id: stepMcpId,
@@ -650,7 +626,7 @@ export function AiSuiteDemo(): ReactNode {
                           title: 'fetch_ci_summary',
                           subtitle: 'jeryfan/kumi · main',
                           status: 'success',
-                          durationMs: 420,
+                          durationMs: 390,
                           toolName: 'fetch_ci_summary',
                           mcpServer: {
                             name: 'github',
@@ -664,7 +640,7 @@ export function AiSuiteDemo(): ReactNode {
                     {
                       type: 'text',
                       id: `reply-${assistantId}`,
-                      text: `Completed live run for **"${promptText}"** using **${model}**.\n\nNotice how the 4-step process (Thinking → Parallel Tools → MCP) automatically collapsed into a compact summary row once all steps succeeded cleanly.`
+                      text: `All checks are green on **main** for **"${promptText}"** (${model}). The composer card, compact pill expansion, and in-place message editor are aligned across both themes.`
                     }
                   ]
                 }
@@ -672,7 +648,6 @@ export function AiSuiteDemo(): ReactNode {
           )
         )
         setStreaming(false)
-        setEventLog('Live agent flow settled and auto-collapsed.')
       }, 2350)
     )
   }
@@ -683,87 +658,129 @@ export function AiSuiteDemo(): ReactNode {
     setMessages((prev) =>
       prev.map((m) => (m.status === 'streaming' ? { ...m, status: 'aborted' } : m))
     )
-    setEventLog('Generation stopped — turnActive guard halted orphaned step spinners.')
   }
 
   const formattedVoiceDuration = `0:${String(voiceSeconds).padStart(2, '0')}`
 
+  const composerElement = (
+    <div className={composerLayout === 'compact' ? 'mx-auto w-full max-w-[440px]' : 'w-full'}>
+      <PromptComposer
+        layout={composerLayout}
+        value={composerValue}
+        onValueChange={setComposerValue}
+        modelOptions={MODELS}
+        modelValue={model}
+        onModelChange={setModel}
+        slashCommands={SLASH_COMMANDS}
+        mentions={MENTIONS}
+        plusMenuItems={plusMenuItems}
+        attachments={pendingAttachments}
+        onAttachFiles={(files) => {
+          const next: AgentAttachment[] = files.map((file) => ({
+            id: `upload-${Date.now().toString(36)}-${file.name}`,
+            kind: file.type.startsWith('image/') ? 'image' : 'file',
+            name: file.name,
+            mimeType: file.type || undefined,
+            size: file.size
+          }))
+          setPendingAttachments((prev) => [...prev, ...next])
+        }}
+        onRemoveAttachment={(id) =>
+          setPendingAttachments((prev) => prev.filter((item) => item.id !== id))
+        }
+        replyingTo={replyingTo}
+        onCancelReply={() => setReplyingTo(null)}
+        voiceState={voiceState}
+        voiceDuration={formattedVoiceDuration}
+        onVoiceToggle={handleVoiceToggle}
+        onVoiceCancel={handleVoiceCancel}
+        streaming={streaming}
+        onSubmit={(text, atts) => {
+          setComposerValue('')
+          triggerLiveAgentFlow(text, atts)
+        }}
+        onStop={handleStop}
+        placeholder="Ask anything…"
+      />
+    </div>
+  )
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 p-4">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setViewTab('thread')}
-          className={viewTab === 'thread' ? CTRL_BTN_ACTIVE : CTRL_BTN}
+    <div className="flex h-full min-h-0 flex-col bg-kumi-surface">
+      {/* Whisper-quiet floating control bar */}
+      <div className="mx-auto flex w-full max-w-[760px] shrink-0 items-center justify-between gap-2 px-6 pt-3 pb-1">
+        <div
+          role="tablist"
+          aria-label="AI views"
+          className="inline-flex items-center gap-0.5 rounded-full bg-kumi-surface-subtle/85 p-0.5"
         >
-          <MessageSquare size={12.5} />
-          <span>AgentThread + Composer</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewTab('bubble')}
-          className={viewTab === 'bubble' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Layers size={12.5} />
-          <span>MessageBubble</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewTab('timeline')}
-          className={viewTab === 'timeline' ? CTRL_BTN_ACTIVE : CTRL_BTN}
-        >
-          <Plug size={12.5} />
-          <span>AgentProcessTimeline</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewTab === 'thread'}
+            onClick={() => setViewTab('thread')}
+            className={viewTab === 'thread' ? TAB_BTN_ACTIVE : TAB_BTN}
+          >
+            Thread
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewTab === 'bubble'}
+            onClick={() => setViewTab('bubble')}
+            className={viewTab === 'bubble' ? TAB_BTN_ACTIVE : TAB_BTN}
+          >
+            Bubbles
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewTab === 'timeline'}
+            onClick={() => setViewTab('timeline')}
+            className={viewTab === 'timeline' ? TAB_BTN_ACTIVE : TAB_BTN}
+          >
+            Timeline
+          </button>
+        </div>
 
         {viewTab === 'thread' ? (
-          <>
-            <span className="mx-1 h-4 w-px bg-kumi-border" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1">
             <button
               type="button"
               onClick={() =>
-                setComposerLayout((prev) =>
-                  prev === 'expanded' ? 'compact' : prev === 'compact' ? 'auto' : 'expanded'
-                )
+                setComposerLayout((prev) => (prev === 'expanded' ? 'compact' : 'expanded'))
               }
-              className={composerLayout === 'compact' ? CTRL_BTN_ACTIVE : CTRL_BTN}
+              className={composerLayout === 'compact' ? QUIET_CTRL_ACTIVE : QUIET_CTRL}
             >
-              <span>
-                Composer:{' '}
-                {composerLayout === 'expanded'
-                  ? 'Desktop Expanded'
-                  : composerLayout === 'compact'
-                    ? 'Mobile Compact'
-                    : 'Auto'}
-              </span>
-            </button>
-            <button type="button" onClick={handleVoiceToggle} className={CTRL_BTN}>
-              <Mic size={12} />
-              <span>{voiceState === 'idle' ? 'Simulate Voice' : `Voice: ${voiceState}`}</span>
+              {composerLayout === 'compact' ? 'Compact' : 'Expanded'}
             </button>
             <button
               type="button"
-              disabled={streaming}
-              onClick={() =>
-                triggerLiveAgentFlow('Run parallel verification and fetch GitHub MCP status', [])
+              onClick={
+                streaming
+                  ? handleStop
+                  : () => triggerLiveAgentFlow('Check open PRs and verify AI suite tests', [])
               }
-              className={CTRL_BTN}
+              className={streaming ? QUIET_CTRL_ACTIVE : QUIET_CTRL}
             >
-              <Play size={12} />
-              <span>Simulate Live Flow</span>
+              {streaming ? (
+                <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />
+              ) : (
+                <Play size={11} aria-hidden="true" />
+              )}
+              <span>{streaming ? 'Stop' : 'Stream'}</span>
             </button>
-          </>
+          </div>
         ) : viewTab === 'timeline' ? (
-          <>
-            <span className="mx-1 h-4 w-px bg-kumi-border" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1">
             <button
               type="button"
               onClick={() =>
                 setTimelineVariant((prev) => (prev === 'timeline' ? 'cards' : 'timeline'))
               }
-              className={CTRL_BTN}
+              className={QUIET_CTRL}
             >
-              <span>Variant: {timelineVariant}</span>
+              {timelineVariant === 'timeline' ? 'Timeline' : 'Cards'}
             </button>
             <button
               type="button"
@@ -778,93 +795,35 @@ export function AiSuiteDemo(): ReactNode {
                   return next
                 })
               }}
-              className={standaloneLive ? CTRL_BTN_ACTIVE : CTRL_BTN}
+              className={standaloneLive ? QUIET_CTRL_ACTIVE : QUIET_CTRL}
             >
-              <span>{standaloneLive ? 'Streaming: ON' : 'Streaming: Settled'}</span>
+              {standaloneLive ? 'Live' : 'Settled'}
             </button>
-          </>
+          </div>
         ) : null}
-
-        <span className="ms-auto inline-flex max-w-sm items-center gap-1.5 truncate text-[11.5px] text-kumi-fg-muted">
-          <Sparkles size={12.5} className="shrink-0 text-kumi-ring" />
-          <span className="truncate">{eventLog}</span>
-        </span>
       </div>
 
       {viewTab === 'thread' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
-          <AgentThread
-            messages={messages}
-            collapseLongMessages={{ maxHeight: 260, minChars: 340 }}
-            highlightCode={highlightCodeToHtml}
-            onEntityClick={handleEntityClick}
-            onQuoteMessage={handleQuoteMessage}
-            onJumpToQuote={(targetId) => setEventLog(`Jumped & highlighted message "${targetId}".`)}
-            onEditDraft={handleEditDraft}
-            onPreviewAttachment={(att) => setEventLog(`Preview attachment: ${att.name}`)}
-            onOpenSubagent={(subId) => setEventLog(`Opened subagent view: ${subId}`)}
-            followUpPrompts={[
-              {
-                id: 'f1',
-                label: 'Run live parallel flow',
-                prompt: 'Check AI suite tests and inspect open GitHub MCP pull requests'
-              }
-            ]}
-            onSelectFollowUp={(item) => triggerLiveAgentFlow(item.prompt, [])}
-            className="min-h-0 flex-1 border-0"
-          />
-          <div
-            className={`border-t border-kumi-border p-3 ${
-              composerLayout === 'compact' ? 'mx-auto w-full max-w-[400px]' : ''
-            }`}
-          >
-            <PromptComposer
-              layout={composerLayout}
-              value={composerValue}
-              onValueChange={setComposerValue}
-              modelOptions={MODELS}
-              modelValue={model}
-              onModelChange={setModel}
-              slashCommands={SLASH_COMMANDS}
-              mentions={MENTIONS}
-              plusMenuItems={plusMenuItems}
-              attachments={pendingAttachments}
-              onAttachFiles={(files) => {
-                const next: AgentAttachment[] = files.map((file) => ({
-                  id: `upload-${Date.now().toString(36)}-${file.name}`,
-                  kind: file.type.startsWith('image/') ? 'image' : 'file',
-                  name: file.name,
-                  mimeType: file.type || undefined,
-                  size: file.size
-                }))
-                setPendingAttachments((prev) => [...prev, ...next])
-              }}
-              onRemoveAttachment={(id) =>
-                setPendingAttachments((prev) => prev.filter((item) => item.id !== id))
-              }
-              replyingTo={replyingTo}
-              onCancelReply={() => setReplyingTo(null)}
-              voiceState={voiceState}
-              voiceDuration={formattedVoiceDuration}
-              onVoiceToggle={handleVoiceToggle}
-              onVoiceCancel={handleVoiceCancel}
-              streaming={streaming}
-              onSubmit={(text, atts) => {
-                setComposerValue('')
-                triggerLiveAgentFlow(text, atts)
-              }}
-              onStop={handleStop}
-              placeholder={
-                composerLayout === 'compact'
-                  ? 'Tap to expand composer…'
-                  : 'Ask anything, type / or @, or click + to attach…'
-              }
-            />
-          </div>
-        </div>
+        <AgentThread
+          messages={messages}
+          collapseLongMessages={{ maxHeight: 380, minChars: 700 }}
+          highlightCode={highlightCodeToHtml}
+          onQuoteMessage={handleQuoteMessage}
+          onEditDraft={handleEditDraft}
+          followUpPrompts={[
+            {
+              id: 'f1',
+              label: 'Check GitHub MCP status',
+              prompt: 'Check AI suite tests and inspect open GitHub MCP pull requests'
+            }
+          ]}
+          onSelectFollowUp={(item) => triggerLiveAgentFlow(item.prompt, [])}
+          composer={composerElement}
+          className="min-h-0 flex-1 border-0"
+        />
       ) : viewTab === 'bubble' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-kumi-lg border border-kumi-border bg-kumi-bg/60 p-5 pb-12">
-          <div className="mx-auto flex w-full max-w-[740px] flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6 pb-16">
+          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5">
             <MessageBubble
               role="user"
               authorLabel="You"
@@ -873,66 +832,57 @@ export function AiSuiteDemo(): ReactNode {
               content={standaloneBubble.text}
               attachments={standaloneBubble.attachments}
               quote={standaloneBubble.quote ?? undefined}
-              onQuoteClick={(id) => setEventLog(`Clicked standalone quote -> ${id}`)}
-              onPreviewAttachment={(att) => setEventLog(`Previewed standalone media: ${att.name}`)}
-              onEditSubmit={(draft) => {
-                setStandaloneBubble(draft)
-                setEventLog(
-                  `Standalone MessageBubble edited cleanly (${draft.attachments.length} attachments, quote ${draft.quote ? 'kept' : 'removed'}).`
-                )
-              }}
-              onQuote={() => setEventLog('Quoted standalone user bubble.')}
+              onQuoteClick={() => {}}
+              onPreviewAttachment={() => {}}
+              onAttachEditFiles={(files) =>
+                files.map((file) => ({
+                  id: `edit-${Date.now().toString(36)}-${file.name}`,
+                  kind: file.type.startsWith('image/') ? 'image' : 'file',
+                  name: file.name,
+                  mimeType: file.type || undefined,
+                  size: file.size
+                }))
+              }
+              onEditSubmit={(draft) => setStandaloneBubble(draft)}
+              onQuote={() => {}}
             />
             <MessageBubble
               role="user"
               authorLabel="You"
               timestamp="10:15"
-              groupPosition="middle"
-              content="Notice the crisp 1px edge, top specular highlight, and smooth 6px inner corners across consecutive grouped bubbles."
-              onQuote={() => setEventLog('Quoted middle grouped bubble.')}
-            />
-            <MessageBubble
-              role="user"
-              authorLabel="You"
-              timestamp="10:16"
               groupPosition="last"
-              quote={{
-                messageId: 'deleted-msg',
-                authorName: 'System',
-                deleted: true
-              }}
-              content="Grouped tail bubble with deleted-quote fallback and zero hover-action clipping."
-              onQuote={() => setEventLog('Quoted last grouped bubble.')}
+              content="Let's verify both light and dark surface contrast before merging."
+              onQuote={() => {}}
             />
             <MessageBubble
               role="assistant"
               assistantStyle="bubble"
               groupPosition="single"
-              authorLabel="Kumi Assistant"
+              authorLabel="Kumi"
               timestamp="10:16"
               highlightCode={highlightCodeToHtml}
               quote={{
                 messageId: 'sb-1',
                 authorName: 'You',
-                previewText:
-                  'Attached the new architecture diagram & diff preview — click Edit to verify lossless editing.'
+                previewText: 'Here are the updated elevation captures and protocol notes.'
               }}
-              content={`Sculpted **MessageBubble** surfaces work both inside \`AgentThread\` and standalone with \`assistantStyle="flat" | "bubble"\`, asymmetric \`16px / 5px\` messenger corners, framed multi-image grids, elevated file cards, and lossless \`EditableMessageDraft\`.`}
-              onQuoteClick={(id) => setEventLog(`Clicked assistant quote -> ${id}`)}
-              onQuote={() => setEventLog('Quoted standalone assistant bubble.')}
-              onRegenerate={() => setEventLog('Triggered regenerate on standalone bubble.')}
+              content={`Checked both light and dark token cascades.\n\n\`\`\`css\n.kumi-ai-composer {\n  border-radius: 22px;\n  border: 1px solid var(--_kumi-ai-composer-border);\n}\n\`\`\``}
+              onQuoteClick={() => {}}
+              onQuote={() => {}}
+              onRegenerate={() => {}}
             />
           </div>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-kumi-lg border border-kumi-border bg-kumi-surface p-4">
-          <AgentProcessTimeline
-            steps={standaloneSteps}
-            variant={timelineVariant}
-            turnActive={standaloneLive}
-            autoCollapseOnComplete={false}
-            onOpenSubagent={(subId) => setEventLog(`Opened subagent: ${subId}`)}
-          />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
+          <div className="mx-auto w-full max-w-[760px]">
+            <AgentProcessTimeline
+              steps={standaloneSteps}
+              variant={timelineVariant}
+              turnActive={standaloneLive}
+              autoCollapseOnComplete={false}
+            />
+          </div>
         </div>
       )}
     </div>

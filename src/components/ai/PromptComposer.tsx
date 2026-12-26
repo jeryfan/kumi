@@ -838,28 +838,21 @@ export function PromptComposer({
             ) || undefined
           }
         >
-          <Plus size={15} aria-hidden="true" />
+          <Plus size={16} strokeWidth={1.9} aria-hidden="true" />
         </button>
       }
     />
   ) : onAttachFiles ? (
     <IconButtonAdapter
       label={labels.attachFiles}
-      icon={
-        isCompactPill ? (
-          <Plus size={15} aria-hidden="true" />
-        ) : (
-          <Paperclip size={14} aria-hidden="true" />
-        )
-      }
+      icon={<Plus size={16} strokeWidth={1.9} aria-hidden="true" />}
       disabled={disabled}
       unstyled={unstyled}
-      data-slot={isCompactPill ? 'composer-plus' : undefined}
+      data-slot="composer-plus"
       className={
         cx(
-          !unstyled && 'kumi-ai-composer-icon-btn',
-          !unstyled && isCompactPill && 'kumi-ai-composer-plus-btn',
-          isCompactPill && classNames?.plusButton
+          !unstyled && 'kumi-ai-composer-icon-btn kumi-ai-composer-plus-btn',
+          classNames?.plusButton
         ) || undefined
       }
       onClick={() => {
@@ -872,7 +865,7 @@ export function PromptComposer({
     voiceState === 'idle' && onVoiceToggle ? (
       <IconButtonAdapter
         label={labels.voiceInput}
-        icon={<Mic size={14.5} aria-hidden="true" />}
+        icon={<Mic size={15.5} strokeWidth={1.9} aria-hidden="true" />}
         disabled={disabled}
         unstyled={unstyled}
         data-slot="composer-voice-btn"
@@ -903,7 +896,7 @@ export function PromptComposer({
           if (!disabled) onStop?.()
         }}
       >
-        <Square size={11} fill="currentColor" aria-hidden="true" />
+        <Square size={10.5} fill="currentColor" strokeWidth={0} aria-hidden="true" />
       </button>
     </TooltipAdapter>
   ) : (
@@ -919,7 +912,7 @@ export function PromptComposer({
         }
         onClick={triggerSubmit}
       >
-        <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />
+        <ArrowUp size={16} strokeWidth={2.25} aria-hidden="true" />
       </button>
     </TooltipAdapter>
   )
@@ -1180,7 +1173,7 @@ export function PromptComposer({
                     className={cx(!unstyled && 'kumi-ai-attachment-thumb') || undefined}
                   />
                 ) : (
-                  renderFileCategoryIcon(att, 12)
+                  renderFileCategoryIcon(att, 13)
                 )}
                 <span className={cx(!unstyled && 'kumi-ai-attachment-name') || undefined}>
                   {att.name}
@@ -1200,7 +1193,7 @@ export function PromptComposer({
                       if (!disabled) onRemoveAttachment(att.id)
                     }}
                   >
-                    <X size={11} aria-hidden="true" />
+                    <X size={11.5} aria-hidden="true" />
                   </button>
                 ) : null}
               </span>
@@ -1218,6 +1211,7 @@ export function PromptComposer({
           data-voice-state="recording"
           className={cx(!unstyled && 'kumi-ai-composer-voice', classNames?.voiceBar) || undefined}
         >
+          <span className={cx(!unstyled && 'kumi-ai-voice-dot') || undefined} aria-hidden="true" />
           <span className={cx(!unstyled && 'kumi-ai-voice-wave') || undefined} aria-hidden="true">
             <span />
             <span />
@@ -1252,7 +1246,7 @@ export function PromptComposer({
                   if (!disabled) onVoiceToggle()
                 }}
               >
-                <Check size={13} aria-hidden="true" />
+                <Check size={13} strokeWidth={2.3} aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -1331,7 +1325,7 @@ export function PromptComposer({
             {hasSlash ? (
               <IconButtonAdapter
                 label={labels.slashCommands}
-                icon={<Slash size={13.5} aria-hidden="true" />}
+                icon={<Slash size={14.5} strokeWidth={1.9} aria-hidden="true" />}
                 active={validTrigger?.kind === 'slash'}
                 disabled={disabled}
                 unstyled={unstyled}
@@ -1343,7 +1337,7 @@ export function PromptComposer({
             {hasMentions ? (
               <IconButtonAdapter
                 label={labels.mentions}
-                icon={<AtSign size={13.5} aria-hidden="true" />}
+                icon={<AtSign size={14.5} strokeWidth={1.9} aria-hidden="true" />}
                 active={validTrigger?.kind === 'mention'}
                 disabled={disabled}
                 unstyled={unstyled}
