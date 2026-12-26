@@ -293,9 +293,10 @@ export function ElevatedCard() {
     id: 'tree-view',
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
-    importStatement: "import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'",
+    importStatement:
+      "import { TreeView, TreePathBar, type TreeNodeData } from '@jeryfan/kumi/tree-view'",
     slots: ['root', 'list', 'row', 'chevron', 'icon', 'label', 'badge', 'empty'],
-    usageCode: `import { TreeView, type TreeNodeData } from '@jeryfan/kumi/tree-view'
+    usageCode: `import { TreeView, TreePathBar, type TreeNodeData } from '@jeryfan/kumi/tree-view'
 
 const nodes: readonly TreeNodeData[] = [
   { id: 'src', label: 'src', children: [{ id: 'index', label: 'index.ts' }] }
@@ -303,12 +304,15 @@ const nodes: readonly TreeNodeData[] = [
 
 export function FileTree() {
   return (
-    <TreeView
-      nodes={nodes}
-      defaultExpandedIds={['src']}
-      selectionMode="multiple"
-      onRename={(node, nextName) => console.log(node.id, nextName)}
-    />
+    <div className="flex flex-col">
+      <TreePathBar nodes={nodes} activeId="index" rootLabel="repo" onSelect={console.log} />
+      <TreeView
+        nodes={nodes}
+        defaultExpandedIds={['src']}
+        selectionMode="multiple"
+        onRename={(node, nextName) => console.log(node.id, nextName)}
+      />
+    </div>
   )
 }`,
     props: [
@@ -1001,47 +1005,92 @@ export function TokenEditor() {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { AgentThread, ReasoningBlock, ToolCallCard, PromptComposer } from '@jeryfan/kumi/ai'",
-    slots: ['root', 'message', 'reasoning', 'toolCall', 'composer', 'entityChip'],
-    usageCode: `import { AgentThread, PromptComposer } from '@jeryfan/kumi/ai'
+      "import { AgentThread, PromptComposer, MessageBubble, AgentProcessTimeline, ReasoningBlock, ToolCallCard } from '@jeryfan/kumi/ai'",
+    slots: [
+      'root',
+      'message',
+      'bubble',
+      'quote',
+      'attachments',
+      'process',
+      'reasoning',
+      'toolCall',
+      'composer',
+      'entityChip'
+    ],
+    usageCode: `import {
+  AgentProcessTimeline,
+  AgentThread,
+  MessageBubble,
+  PromptComposer
+} from '@jeryfan/kumi/ai'
 
 export function AgentWorkspace() {
   return (
     <div className="flex h-full flex-col">
       <AgentThread
         messages={messages}
-        collapseLongMessages
-        onEntityClick={(entity) => console.log(entity)}
+        onQuoteMessage={setReplyingTo}
+        onEditDraft={handleLosslessEdit}
+        onApproveStep={handleApproveMcp}
       />
-      <PromptComposer onSubmit={handleSubmit} />
+      <PromptComposer
+        layout="auto"
+        replyingTo={replyingTo}
+        onCancelReply={() => setReplyingTo(null)}
+        voiceState={voiceState}
+        onVoiceToggle={toggleVoice}
+        onSubmit={handleSubmit}
+      />
     </div>
   )
 }`,
     props: [
       {
-        id: 'messages',
-        prop: 'AgentThread.messages',
-        type: 'readonly AgentMessage[]',
-        defaultValue: '—',
-        descriptionZh: '支持思考链、工具调用卡片、[[kind:id|label]] 实体芯片与执行耗时',
+        id: 'composer-layout',
+        prop: 'PromptComposer.layout',
+        type: "'expanded' | 'compact' | 'auto'",
+        defaultValue: "'expanded'",
+        descriptionZh:
+          '桌面多行圆角卡 / 移动端 44px 单行胶囊（点击聚焦平滑展开）/ 按容器宽度自适应',
         descriptionEn:
-          'Messages with reasoning blocks, tool call cards, entity chips, and durations'
+          'Desktop multi-line card, 44px mobile pill (expands on focus), or responsive auto mode'
       },
       {
-        id: 'collapseLongMessages',
-        prop: 'AgentThread.collapseLongMessages',
-        type: 'boolean',
-        defaultValue: 'false',
-        descriptionZh: '自动折叠超长用户/回复消息并提供一键展开切换',
-        descriptionEn: 'Collapses long messages with an inline expand/collapse toggle'
+        id: 'composer-voice',
+        prop: 'PromptComposer.voiceState',
+        type: "'idle' | 'recording' | 'transcribing'",
+        defaultValue: "'idle'",
+        descriptionZh: '语音输入状态（录音三柱声波动画 + 取消/完成、转写态纯旋转指示器）',
+        descriptionEn: 'Voice capture state with waveform indicator and transcribing spinner'
       },
       {
-        id: 'onSubmit',
-        prop: 'PromptComposer.onSubmit',
-        type: '(payload: PromptSubmitPayload) => void',
+        id: 'bubble-edit',
+        prop: 'MessageBubble.onEditSubmit',
+        type: '(draft: EditableMessageDraft) => void',
         defaultValue: 'undefined',
-        descriptionZh: '多模态提示词提交回调（支持附件、模型选择与 Enter 发送）',
-        descriptionEn: 'Submission handler with attachments, model selector, and keyboard shortcuts'
+        descriptionZh: '无损行内编辑提交，完整保留文本、图片/文件附件与微信/企微式引用块',
+        descriptionEn:
+          'Lossless inline edit submit preserving raw text, media attachments, and quote ref'
+      },
+      {
+        id: 'timeline-steps',
+        prop: 'AgentProcessTimeline.steps',
+        type: 'readonly AgentProcessStep[]',
+        defaultValue: '—',
+        descriptionZh:
+          '实时流式步骤：thinking / tool / mcp（含 Server 命名空间与审批）/ subagent / status',
+        descriptionEn:
+          'Real-time steps covering thinking, parallel tools, MCP server/approvals, subagents, and status'
+      },
+      {
+        id: 'timeline-turnActive',
+        prop: 'AgentProcessTimeline.turnActive',
+        type: 'boolean',
+        defaultValue: 'true',
+        descriptionZh: '活跃轮次守卫：对话结束或中止时自动停止遗留步骤旋转并支持完成态折叠汇总',
+        descriptionEn:
+          'Guards against orphaned spinners after turn ends and drives auto-collapse summary'
       }
     ]
   }

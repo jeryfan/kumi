@@ -97,9 +97,10 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     title: 'TreeView',
     titleZh: '虚拟树视图',
     subpath: '@jeryfan/kumi/tree-view',
-    summaryZh: 'WAI-ARIA 虚拟化树、多选、过滤高亮、内联重命名、右键菜单与拖放重排',
-    summaryEn: 'Virtualized WAI-ARIA tree, multi-select, filter highlight, inline rename, DnD',
-    keywords: ['tree', 'files', 'explorer', 'hierarchy']
+    summaryZh: 'WAI-ARIA 虚拟化树、横向路径文件树（TreePathBar）、多选、过滤高亮、内联重命名与拖放',
+    summaryEn:
+      'Virtualized WAI-ARIA tree, horizontal TreePathBar breadcrumb popovers, multi-select, rename, DnD',
+    keywords: ['tree', 'files', 'explorer', 'hierarchy', 'breadcrumb', 'path']
   },
   {
     id: 'command-palette',
@@ -241,7 +242,7 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     keywords: ['properties', 'form', 'schema', 'scrub', 'controls']
   },
 
-  // AI (1 suite, 4 components)
+  // AI (1 suite, 6 components)
   {
     id: 'ai',
     domain: 'ai',
@@ -249,10 +250,21 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     titleZh: 'Agent 套件',
     subpath: '@jeryfan/kumi/ai',
     summaryZh:
-      'AgentThread（实体芯片/长消息折叠/耗时/动作槽）、ReasoningBlock、ToolCallCard 与 PromptComposer',
+      'PromptComposer（移动单行↔桌面多行与语音）、MessageBubble（图文/文件/引用与无损编辑）、AgentProcessTimeline（思考/工具/MCP/子代理）与 AgentThread',
     summaryEn:
-      'AgentThread (entity chips, collapse, duration, actions), ReasoningBlock, ToolCallCard, PromptComposer',
-    keywords: ['agent', 'llm', 'reasoning', 'tool', 'prompt', 'streaming']
+      'Dual-form PromptComposer, MessageBubble (media/quote/lossless edit), AgentProcessTimeline (Thinking/Tool/MCP/Subagent), and AgentThread',
+    keywords: [
+      'agent',
+      'llm',
+      'reasoning',
+      'tool',
+      'mcp',
+      'prompt',
+      'bubble',
+      'quote',
+      'voice',
+      'streaming'
+    ]
   }
 ]
 

@@ -27,7 +27,12 @@ import {
   type TabGroupVariant
 } from '@jeryfan/kumi/tab-group'
 import { SortableTabBar } from '@jeryfan/kumi/tab-group/dnd'
-import { TreeView, type TreeDropPosition, type TreeNodeData } from '@jeryfan/kumi/tree-view'
+import {
+  TreePathBar,
+  TreeView,
+  type TreeDropPosition,
+  type TreeNodeData
+} from '@jeryfan/kumi/tree-view'
 import {
   SidebarWorkbench,
   TabbedWorkbench,
@@ -1654,7 +1659,18 @@ export function TreeViewDemo(): ReactNode {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
+        <div className="border-b border-kumi-border bg-kumi-surface-subtle/55 px-2.5 py-1">
+          <TreePathBar
+            nodes={nodes}
+            activeId={selectedIds[0] ?? null}
+            rootLabel="kumi"
+            onSelect={(node) => {
+              setSelectedIds([node.id])
+              setLastEvent(`Navigated via TreePathBar → ${node.label}`)
+            }}
+          />
+        </div>
         <TreeView
           nodes={nodes}
           defaultExpandedIds={['src', 'src/adapters', 'src/components', 'src/components/canvas']}
