@@ -149,3 +149,51 @@ export interface TreeViewProps<TData = unknown> extends Omit<
   readonly classNames?: Partial<Record<TreeViewSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
 }
+
+export type TreePathBarSlot =
+  | 'root'
+  | 'list'
+  | 'item'
+  | 'trigger'
+  | 'icon'
+  | 'label'
+  | 'separator'
+  | 'popover'
+  | 'tree'
+
+export interface TreePathBarLabels {
+  readonly navLabel: string
+  readonly popoverLabel: (label: string) => string
+  readonly searchPlaceholder: string
+  readonly searchLabel: string
+  readonly clearSearch: string
+  readonly emptyTitle: string
+  readonly noMatchesTitle: string
+}
+
+export const DEFAULT_TREE_PATH_BAR_LABELS: TreePathBarLabels = {
+  navLabel: 'Breadcrumb path',
+  popoverLabel: (label) => `Items in ${label}`,
+  searchPlaceholder: 'Filter items…',
+  searchLabel: 'Filter items',
+  clearSearch: 'Clear filter',
+  emptyTitle: 'No items',
+  noMatchesTitle: 'No matching items'
+}
+
+export interface TreePathBarProps<TData = unknown> extends Omit<
+  HTMLAttributes<HTMLElement>,
+  'children' | 'onSelect'
+> {
+  readonly nodes: readonly TreeNodeData<TData>[]
+  readonly activeId?: string | null
+  readonly onSelect?: (node: TreeNodeData<TData>) => void
+  readonly rootLabel?: string
+  readonly rootIcon?: ReactNode
+  readonly searchable?: boolean
+  readonly density?: TreeDensity
+  readonly labels?: Partial<TreePathBarLabels>
+  readonly unstyled?: boolean
+  readonly classNames?: Partial<Record<TreePathBarSlot, string>>
+  readonly ref?: Ref<HTMLElement>
+}

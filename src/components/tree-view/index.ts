@@ -1,6 +1,7 @@
 // Public barrel for @jeryfan/kumi/tree-view (explicit named exports only — zero export *, zero optional peers).
+export { TreePathBar } from './TreePathBar.js'
 export { TreeView } from './TreeView.js'
-export { DEFAULT_TREE_VIEW_LABELS } from './types.js'
+export { DEFAULT_TREE_PATH_BAR_LABELS, DEFAULT_TREE_VIEW_LABELS } from './types.js'
 export type {
   TreeContextMenuActionItem,
   TreeContextMenuHelpers,
@@ -11,6 +12,9 @@ export type {
   TreeEmptyRenderContext,
   TreeExpandOnClick,
   TreeNodeData,
+  TreePathBarLabels,
+  TreePathBarProps,
+  TreePathBarSlot,
   TreeSelectionMode,
   TreeStartCreateOptions,
   TreeViewLabels,

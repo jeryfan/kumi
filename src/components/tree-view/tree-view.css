@@ -2,7 +2,7 @@
 @layer properties, theme, theme.kumi, theme.kumi-bridge, base, components, utilities;
 
 @layer components.kumi {
-  :where(.kumi-tree, .kumi-tree *) {
+  :where(.kumi-tree, .kumi-tree *, .kumi-tree-path, .kumi-tree-path *) {
     box-sizing: border-box;
   }
 
@@ -490,6 +490,168 @@
     font-size: 10px;
   }
 
+  /* Horizontal Breadcrumb TreePathBar */
+  .kumi-tree-path {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    max-width: 100%;
+    padding: 2px 6px;
+    color: var(--kumi-fg);
+    font-family: var(--kumi-font-sans);
+    font-size: 12.5px;
+    line-height: 1.35;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .kumi-tree-path::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kumi-tree-path-list {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .kumi-tree-path-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .kumi-tree-path-separator {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: color-mix(in srgb, var(--kumi-fg-muted) 65%, transparent);
+    pointer-events: none;
+  }
+
+  .kumi-tree-path-separator:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
+  .kumi-tree-path-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    max-width: 100%;
+    padding: 0 6px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--kumi-radius-sm);
+    background-color: transparent;
+    color: var(--kumi-fg-muted);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 450;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+    outline: none;
+    transition:
+      background-color 90ms ease,
+      border-color 90ms ease,
+      color 90ms ease;
+  }
+
+  .kumi-tree-path-trigger:hover {
+    background-color: var(--kumi-surface-hover);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tree-path-trigger[data-open],
+  .kumi-tree-path-trigger[data-popup-open] {
+    background-color: var(--kumi-surface-hover);
+    border-color: var(--kumi-border);
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tree-path-trigger[data-active] {
+    color: var(--kumi-fg);
+    font-weight: 600;
+  }
+
+  .kumi-tree-path-trigger:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  .kumi-tree-path-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--kumi-fg-muted);
+  }
+
+  .kumi-tree-path-trigger:hover .kumi-tree-path-icon,
+  .kumi-tree-path-trigger[data-open] .kumi-tree-path-icon,
+  .kumi-tree-path-trigger[data-popup-open] .kumi-tree-path-icon,
+  .kumi-tree-path-trigger[data-active] .kumi-tree-path-icon {
+    color: var(--kumi-fg);
+  }
+
+  .kumi-tree-path-label {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kumi-popover-popup.kumi-tree-path-popover {
+    --_kumi-path-popover-max-h: min(300px, var(--available-height, calc(100vh - 16px)));
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    max-width: min(300px, calc(100vw - 16px));
+    max-height: var(--_kumi-path-popover-max-h);
+    padding: 2px 0 0;
+    overflow: hidden;
+    border: 1px solid var(--kumi-border-strong);
+    background-color: var(--kumi-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .kumi-tree.kumi-tree-path-tree {
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: calc(var(--_kumi-path-popover-max-h) - 4px);
+  }
+
+  .kumi-tree.kumi-tree-path-tree .kumi-tree-list {
+    padding: 3px 0 5px;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-path,
+  .kumi-tree-path[data-kumi-density='compact'] {
+    min-height: 28px;
+    padding: 2px 4px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  [data-kumi-density='compact'] .kumi-tree-path-trigger,
+  .kumi-tree-path[data-kumi-density='compact'] .kumi-tree-path-trigger {
+    height: 22px;
+    gap: 4px;
+    padding: 0 5px;
+  }
+
   /* High-contrast focus fallbacks where box-shadow rings are stripped by forced-colors */
   @media (forced-colors: active) {
     .kumi-tree-search-input:focus,
@@ -497,7 +659,8 @@
     .kumi-tree-rename-input:focus,
     .kumi-tree-rename-input:focus-visible,
     .kumi-tree-create-input:focus,
-    .kumi-tree-create-input:focus-visible {
+    .kumi-tree-create-input:focus-visible,
+    .kumi-tree-path-trigger:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 1px;
     }
@@ -515,7 +678,8 @@
     .kumi-tree-item,
     .kumi-tree-indent-guide,
     .kumi-tree-chevron,
-    .kumi-tree-search-input {
+    .kumi-tree-search-input,
+    .kumi-tree-path-trigger {
       transition: none;
     }
   }

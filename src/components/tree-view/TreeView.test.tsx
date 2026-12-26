@@ -3,12 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
+import { TreePathBar } from './TreePathBar.js'
 import { TreeView } from './TreeView.js'
 import {
   collectAllBranchIds,
   computeTreeVirtualRange,
   findTypeaheadIndex,
   flattenVisibleTree,
+  resolveTreeNodePath,
   splitHighlightSegments
 } from './treeUtils.js'
 import type { TreeNodeData } from './types.js'
@@ -668,5 +670,237 @@ describe('TreeView component', () => {
     const srcAgain = screen.getByRole('treeitem', { name: 'src' })
     expect(srcAgain.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('treeitem', { name: 'layoutEngine.ts' })).toBeNull()
+  })
+})
+
+const DEEP_TREE: readonly TreeNodeData[] = [
+  {
+    id: 'packages',
+    label: 'packages',
+    children: [
+      {
+        id: 'packages/ui',
+        label: 'ui',
+        children: [
+          { id: 'packages/ui/button', label: 'Button.tsx' },
+          { id: 'packages/ui/input', label: 'Input.tsx' }
+        ]
+      },
+      { id: 'packages/core', label: 'core.ts' }
+    ]
+  },
+  {
+    id: 'docs',
+    label: 'docs',
+    children: [{ id: 'docs/guide', label: 'guide.md' }]
+  },
+  { id: 'readme', label: 'README.md' }
+]
+
+describe('TreePathBar component', () => {
+  it('resolves full ancestor chains from activeId, handles rootLabel, and sets aria-current on the active crumb', () => {
+    const path = resolveTreeNodePath(DEEP_TREE, 'packages/ui/button')
+    expect(path.map((seg) => seg.node.id)).toEqual([
+      'packages',
+      'packages/ui',
+      'packages/ui/button'
+    ])
+    expect(resolveTreeNodePath(DEEP_TREE, 'missing')).toEqual([])
+    expect(resolveTreeNodePath(DEEP_TREE, null)).toEqual([])
+
+    const { container } = render(
+      <TreePathBar nodes={DEEP_TREE} activeId="packages/ui/button" rootLabel="workspace" />
+    )
+
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb path' })
+    expect(nav.hasAttribute('data-kumi-scope')).toBe(true)
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual(['workspace', 'packages', 'ui', 'Button.tsx'])
+    expect(buttons[0]?.getAttribute('aria-current')).toBeNull()
+    expect(buttons[2]?.getAttribute('aria-current')).toBeNull()
+    expect(buttons[3]?.getAttribute('aria-current')).toBe('location')
+    expect(buttons[3]?.hasAttribute('data-active')).toBe(true)
+    expect(container.querySelectorAll('[data-slot="separator"]')).toHaveLength(3)
+  })
+
+  it('opens sibling tree on leaf click, folder contents on folder click, and closes after selecting a leaf', async () => {
+    const onSelect = vi.fn()
+    render(
+      <TreePathBar
+        nodes={DEEP_TREE}
+        activeId="packages/ui/button"
+        rootLabel="workspace"
+        onSelect={onSelect}
+      />
+    )
+
+    // Clicking active leaf shows siblings in same parent folder (Button.tsx & Input.tsx)
+    fireEvent.click(screen.getByRole('button', { name: 'Button.tsx' }))
+    const siblingTree = await screen.findByRole('tree', { name: 'Items in Button.tsx' })
+    expect(siblingTree).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: 'Button.tsx' }).hasAttribute('data-active')).toBe(
+      true
+    )
+
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Input.tsx' }))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'packages/ui/input', label: 'Input.tsx' })
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('tree', { name: 'Items in Button.tsx' })).toBeNull()
+    })
+
+    // Clicking ancestor folder crumb opens its children (ui & core.ts) and supports search filtering
+    fireEvent.click(screen.getByRole('button', { name: 'packages' }))
+    await screen.findByRole('tree', { name: 'Items in packages' })
+    expect(screen.getByRole('treeitem', { name: 'ui' }).hasAttribute('data-active')).toBe(true)
+
+    const filterInput = screen.getByLabelText('Filter items')
+    fireEvent.change(filterInput, { target: { value: 'core' } })
+    expect(screen.queryByRole('treeitem', { name: 'ui' })).toBeNull()
+    fireEvent.click(screen.getByRole('treeitem', { name: 'core.ts' }))
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'packages/core', label: 'core.ts' })
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('tree', { name: 'Items in packages' })).toBeNull()
+    })
+  })
+
+  it('opens top-level tree from rootLabel, expands subfolders via chevron inline, selects folders, and closes on Escape', async () => {
+    const onSelect = vi.fn()
+    render(
+      <TreePathBar
+        nodes={DEEP_TREE}
+        activeId="packages/ui/button"
+        rootLabel="workspace"
+        searchable={false}
+        onSelect={onSelect}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'workspace' }))
+    await screen.findByRole('tree', { name: 'Items in workspace' })
+    expect(screen.queryByLabelText('Filter items')).toBeNull()
+
+    // Clicking chevron expands docs inline without calling onSelect or closing popover
+    const docsItem = screen.getByRole('treeitem', { name: 'docs' })
+    const chevron = docsItem.querySelector('[data-slot="chevron"]')
+    expect(chevron).not.toBeNull()
+    if (chevron) {
+      fireEvent.click(chevron)
+    }
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.getByRole('treeitem', { name: 'guide.md' })).toBeTruthy()
+
+    // Clicking folder row invokes onSelect without prematurely closing popover
+    fireEvent.click(docsItem)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'docs' }))
+    expect(screen.getByRole('tree', { name: 'Items in workspace' })).toBeTruthy()
+
+    // Pressing Escape closes the open popover
+    fireEvent.keyDown(docsItem, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('tree', { name: 'Items in workspace' })).toBeNull()
+    })
+  })
+
+  it('honors unstyled, classNames, ref, custom labels, and live KumiProvider density', async () => {
+    const navRef = createRef<HTMLElement>()
+    const { container, rerender } = render(
+      <KumiProvider density="comfortable">
+        <TreePathBar
+          ref={navRef}
+          nodes={DEEP_TREE}
+          activeId="docs/guide"
+          unstyled
+          labels={{ navLabel: 'File path', popoverLabel: (label) => `Folder ${label}` }}
+          classNames={{
+            root: 'custom-path-root',
+            list: 'custom-path-list',
+            item: 'custom-path-item',
+            trigger: 'custom-path-trigger',
+            label: 'custom-path-label',
+            separator: 'custom-path-sep',
+            popover: 'custom-path-popover',
+            tree: 'custom-path-tree'
+          }}
+        />
+      </KumiProvider>
+    )
+
+    expect(navRef.current?.tagName).toBe('NAV')
+    expect(navRef.current?.getAttribute('aria-label')).toBe('File path')
+    expect(navRef.current?.className).toBe('custom-path-root')
+    expect(navRef.current?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(navRef.current?.getAttribute('data-kumi-density')).toBe('comfortable')
+    expect(container.querySelector('.kumi-tree-path')).toBeNull()
+    expect(container.querySelector('.custom-path-list')).not.toBeNull()
+    expect(container.querySelector('.custom-path-sep')).not.toBeNull()
+
+    // Open popover and verify unstyled classNames propagate cleanly with zero .kumi-* classes
+    fireEvent.click(screen.getByRole('button', { name: 'docs' }))
+    const tree = await screen.findByRole('tree', { name: 'Folder docs' })
+    const treeRoot = tree.closest('[data-slot="root"]')
+    expect(treeRoot?.className).toBe('custom-path-tree')
+    expect(treeRoot?.hasAttribute('data-kumi-scope')).toBe(false)
+    expect(document.querySelector('.custom-path-popover')).not.toBeNull()
+    expect(document.querySelector('.kumi-tree-path-popover')).toBeNull()
+
+    rerender(
+      <KumiProvider density="compact">
+        <TreePathBar ref={navRef} nodes={DEEP_TREE} activeId="docs/guide" unstyled />
+      </KumiProvider>
+    )
+    expect(navRef.current?.getAttribute('data-kumi-density')).toBe('compact')
+  })
+
+  it('switches cleanly between open segment popovers, swaps expandedIcon when open, handles top-level leaf/folder activeId, and resets stale open state', async () => {
+    const iconNodes: readonly TreeNodeData[] = [
+      {
+        id: 'src',
+        label: 'src',
+        icon: <span data-testid="folder-closed">closed</span>,
+        expandedIcon: <span data-testid="folder-open">open</span>,
+        children: [
+          { id: 'src/a', label: 'a.ts' },
+          { id: 'src/b', label: 'b.ts' }
+        ]
+      },
+      { id: 'readme', label: 'README.md' }
+    ]
+
+    const { rerender } = render(<TreePathBar nodes={iconNodes} activeId="src/a" />)
+
+    // Closed folder shows icon; opening swaps to expandedIcon
+    expect(screen.getByTestId('folder-closed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'src' }))
+    await screen.findByRole('tree', { name: 'Items in src' })
+    expect(screen.getByTestId('folder-open')).toBeTruthy()
+
+    // Switching directly to another segment opens its popover cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'a.ts' }))
+    await screen.findByRole('tree', { name: 'Items in a.ts' })
+    expect(screen.queryByRole('tree', { name: 'Items in src' })).toBeNull()
+
+    // Changing activeId so a.ts disappears clears open state (returning to src/a stays closed)
+    rerender(<TreePathBar nodes={iconNodes} activeId="readme" />)
+    expect(screen.queryByRole('tree')).toBeNull()
+
+    // Top-level leaf activeId opens top-level siblings
+    fireEvent.click(screen.getByRole('button', { name: 'README.md' }))
+    await screen.findByRole('tree', { name: 'Items in README.md' })
+    expect(screen.getByRole('treeitem', { name: 'src' })).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: 'README.md' }).hasAttribute('data-active')).toBe(
+      true
+    )
+
+    // Returning to src/a after unmount must NOT resurrect stale open popover
+    rerender(<TreePathBar nodes={iconNodes} activeId="src/a" />)
+    expect(screen.queryByRole('tree')).toBeNull()
   })
 })

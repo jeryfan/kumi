@@ -348,3 +348,34 @@ export function computeTreeDropPosition(
   }
   return ratio < 0.5 ? 'before' : 'after'
 }
+
+export interface TreePathSegment<TData = unknown> {
+  readonly node: TreeNodeData<TData>
+  readonly siblings: readonly TreeNodeData<TData>[]
+}
+
+export function resolveTreeNodePath<TData>(
+  nodes: readonly TreeNodeData<TData>[],
+  targetId: string | null | undefined
+): readonly TreePathSegment<TData>[] {
+  if (!targetId) return []
+
+  const path: TreePathSegment<TData>[] = []
+  const visited = new Set<TreeNodeData<TData>>()
+
+  const dfs = (list: readonly TreeNodeData<TData>[]): boolean => {
+    for (const node of list) {
+      if (visited.has(node)) continue
+      visited.add(node)
+      path.push({ node, siblings: list })
+      if (node.id === targetId) return true
+      if (node.children && node.children.length > 0 && dfs(node.children)) {
+        return true
+      }
+      path.pop()
+    }
+    return false
+  }
+
+  return dfs(nodes) ? path : []
+}
