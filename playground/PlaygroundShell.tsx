@@ -30,10 +30,9 @@ import {
 } from './catalog.js'
 import { ComponentDocPage, type ComponentDocTab } from './ComponentDocPage.js'
 import { AiSuiteDemo } from './demos/AiDemos.js'
+import { AnnotatorDemo } from './demos/AnnotatorDemo.js'
 import { CanvasDemo } from './demos/CanvasDemo.js'
 import { CodeEditorDemo, MarkdownEditorDemo, PropertyInspectorDemo } from './demos/EditorDemos.js'
-import { ElementPickerDemo } from './demos/ElementPickerDemo.js'
-import { ImageAnnotatorDemo } from './demos/ImageAnnotatorDemo.js'
 import {
   ChatThreadDemo,
   CommandPaletteDemo,
@@ -61,7 +60,7 @@ const GHOST_ICON_BTN = `inline-flex h-7 w-7 shrink-0 items-center justify-center
 
 const SIDEBAR_DOMAIN_LABEL_ZH: Readonly<Record<ComponentDomainId, string>> = {
   shell: '工作台壳',
-  viewers: '浏览与标注',
+  viewers: '文件浏览',
   editors: '编辑与画布',
   ai: 'AI 套件'
 }
@@ -105,8 +104,8 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
       return <CommandPaletteDemo />
     case 'chat-thread':
       return <ChatThreadDemo />
-    case 'element-picker':
-      return <ElementPickerDemo />
+    case 'annotator':
+      return <AnnotatorDemo />
     case 'file-viewer':
       return <FileViewerDemo />
     case 'log-viewer':
@@ -115,8 +114,6 @@ function renderComponentStage(id: ComponentDemoId): ReactNode {
       return <JsonViewerDemo />
     case 'trace-viewer':
       return <TraceViewerDemo />
-    case 'image-annotator':
-      return <ImageAnnotatorDemo />
     case 'canvas':
       return <CanvasDemo />
     case 'workflow':
@@ -383,7 +380,7 @@ export function PlaygroundShell({
 
               <div className="flex shrink-0 items-center justify-between border-t border-kumi-border/60 px-3.5 py-2 text-[10.5px] text-kumi-fg-muted/75">
                 <span>@jeryfan/kumi</span>
-                <span className="font-mono">27 modules</span>
+                <span className="font-mono">26 modules</span>
               </div>
             </div>
           </WorkbenchSidebar>

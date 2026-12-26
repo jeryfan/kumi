@@ -97,11 +97,11 @@
       "import": "./dist/components/chat-thread/index.js"
     },
     "./chat-thread.css": "./src/components/chat-thread/chat-thread.css",
-    "./element-picker": {
-      "types": "./dist/components/element-picker/index.d.ts",
-      "import": "./dist/components/element-picker/index.js"
+    "./annotator": {
+      "types": "./dist/components/annotator/index.d.ts",
+      "import": "./dist/components/annotator/index.js"
     },
-    "./element-picker.css": "./src/components/element-picker/element-picker.css",
+    "./annotator.css": "./src/components/annotator/annotator.css",
     "./viewer": {
       "types": "./dist/components/viewer/index.d.ts",
       "import": "./dist/components/viewer/index.js"
@@ -178,11 +178,6 @@
       "import": "./dist/components/trace-viewer/index.js"
     },
     "./trace-viewer.css": "./src/components/trace-viewer/trace-viewer.css",
-    "./image-annotator": {
-      "types": "./dist/components/image-annotator/index.d.ts",
-      "import": "./dist/components/image-annotator/index.js"
-    },
-    "./image-annotator.css": "./src/components/image-annotator/image-annotator.css",
     "./canvas": {
       "types": "./dist/components/canvas/index.d.ts",
       "import": "./dist/components/canvas/index.js"

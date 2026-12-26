@@ -122,7 +122,7 @@ export function SplitWorkspace() {
     <PanelGroup
       controller={controller}
       draggable
-      preserveState
+      keepMounted
       renderContent={({ item }) => <div>{item.title}</div>}
     />
   )
@@ -138,8 +138,8 @@ export function SplitWorkspace() {
           'Layout tree controller with split, dock, layout mode, undo/redo, and serialization'
       },
       {
-        id: 'preserveState',
-        prop: 'preserveState',
+        id: 'keepMounted',
+        prop: 'keepMounted',
         type: 'boolean',
         defaultValue: 'true',
         descriptionZh: '通过 Portal 池在 Split ↔ Grouped 切换与停靠重排时保持子树状态不卸载',
@@ -443,38 +443,40 @@ export function WorkspaceCommandMenu({ open, onOpenChange }: { open: boolean; on
       }
     ]
   },
-  'element-picker': {
-    id: 'element-picker',
+  annotator: {
+    id: 'annotator',
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
-    importStatement:
-      "import { ElementPicker, type ElementPickItem } from '@jeryfan/kumi/element-picker'",
+    importStatement: "import { Annotator, type AnnotatorItem } from '@jeryfan/kumi/annotator'",
     slots: [
       'root',
       'trigger',
       'overlay',
       'hoverBox',
       'hoverBadge',
+      'marqueeBox',
       'selectionBox',
       'selectionBadge',
+      'pinMarker',
       'notePopover',
       'noteInput',
       'toolbar'
     ],
-    usageCode: `import { ElementPicker, type ElementPickItem } from '@jeryfan/kumi/element-picker'
+    usageCode: `import { Annotator, type AnnotatorItem } from '@jeryfan/kumi/annotator'
 import { useRef, useState } from 'react'
 
-export function VisualInspectorBar() {
+export function SpatialAnnotatorStage() {
   const stageRef = useRef<HTMLDivElement>(null)
-  const [picked, setPicked] = useState<readonly ElementPickItem[]>([])
+  const [items, setItems] = useState<readonly AnnotatorItem[]>([])
   return (
     <div ref={stageRef}>
-      <ElementPicker
+      <Annotator
         mode="multiple"
+        interactions={['element', 'region', 'pin']}
         annotatable
         containerRef={stageRef}
-        selected={picked}
-        onSelectedChange={setPicked}
+        items={items}
+        onItemsChange={setItems}
       />
     </div>
   )
@@ -485,65 +487,63 @@ export function VisualInspectorBar() {
         prop: 'active / defaultActive / onActiveChange',
         type: 'boolean',
         defaultValue: 'false',
-        descriptionZh: '受控/非受控点选模式开关，激活后悬浮高亮 DOM 并拦截点击框选',
+        descriptionZh: '受控/非受控选区模式开关，激活后同时支持磁吸点选与自由拖拽拉框',
         descriptionEn:
-          'Controlled/uncontrolled picking toggle with hover highlight and capture-phase click selection'
+          'Controlled/uncontrolled toggle enabling magnetic picking and free drag marquee'
       },
       {
-        id: 'mode',
-        prop: 'mode',
-        type: "'single' | 'multiple'",
-        defaultValue: "'single'",
-        descriptionZh: '单选立即完成或编号多选批量采集元素快照',
-        descriptionEn: 'Single-pick completion or numbered multi-element capture'
+        id: 'items',
+        prop: 'items / defaultItems / onItemsChange',
+        type: 'readonly AnnotatorItem[]',
+        defaultValue: '[]',
+        descriptionZh: '对称受控已选标注集合，同时包含视口像素 rect 与相对容器 [0..1] 归一化坐标',
+        descriptionEn:
+          'Symmetric controlled annotation items carrying both pixel rect and [0..1] normalizedRect'
+      },
+      {
+        id: 'interactions',
+        prop: 'interactions',
+        type: "readonly ('element' | 'region' | 'pin')[]",
+        defaultValue: "['element', 'region']",
+        descriptionZh: '按需组合磁吸元素点选（element）、自由拖拽拉框（region）与点位图钉（pin）',
+        descriptionEn:
+          'Composable magnetic element pick, free drag marquee region, and point pin interactions'
       },
       {
         id: 'annotatable',
         prop: 'annotatable',
         type: 'boolean',
-        defaultValue: 'false',
-        descriptionZh: '选中元素后就地弹出微批注输入框，附带修改指令或 AI 提示词',
+        defaultValue: 'true',
+        descriptionZh: '选中或拉框松手后弹出 Codex 悬浮指令胶囊；设为 false 时静默仅触发回调',
         descriptionEn:
-          'Opens an inline anchored instruction popover immediately after picking an element'
-      },
-      {
-        id: 'containerRef',
-        prop: 'containerRef',
-        type: 'RefObject<HTMLElement | null>',
-        defaultValue: 'undefined',
-        descriptionZh:
-          '将可点选范围限定在指定容器内（省略时覆盖整页并自动忽略带 data-kumi-picker-ignore 元素）',
-        descriptionEn: 'Scopes picking to a target subtree while respecting data-kumi-picker-ignore'
+          'Opens the floating command capsule after pick/marquee; set false for silent capture'
       },
       {
         id: 'renderPopover',
         prop: 'renderPopover',
-        type: '(ctx: ElementPickerPopoverContext) => ReactNode',
+        type: '(ctx: AnnotatorPopoverContext) => ReactNode',
         defaultValue: 'undefined',
-        descriptionZh:
-          '自定义批注浮层渲染槽位，透传 item / note / setNote / submit / cancel 替换内置命令胶囊',
+        descriptionZh: '自定义批注浮层渲染槽位，透传 item / note / setNote / submit / cancel',
         descriptionEn:
-          'Custom popover render slot replacing the built-in command capsule with item, note, submit, and cancel controls'
+          'Custom popover render slot replacing the built-in command capsule with item, note, submit, and cancel'
       },
       {
         id: 'pierceShadowDom',
         prop: 'pierceShadowDom',
         type: 'boolean',
         defaultValue: 'true',
-        descriptionZh:
-          '自动穿透开放 Shadow DOM（如 DocxViewer、Web Components）及同源 iframe 并对齐高亮坐标',
+        descriptionZh: '自动穿透开放 Shadow DOM（如 DocxViewer）与同源 iframe 并换算视口坐标',
         descriptionEn:
           'Recursively pierces open Shadow DOM roots and same-origin iframes with translated highlight bounds'
       },
       {
-        id: 'hitTest',
-        prop: 'hitTest',
-        type: '(point: ElementPickerPoint) => ElementPickItem | null',
+        id: 'regions-hitTest',
+        prop: 'regions / hitTest',
+        type: 'readonly AnnotatorRegion[] | ((point: AnnotatorPoint) => AnnotatorItem | null)',
         defaultValue: 'undefined',
-        descriptionZh:
-          '自定义非 DOM 文件区域命中测试（如 PDF 文本块、Canvas 对象或幻灯片元素），返回 null 时回退 DOM 拾取',
+        descriptionZh: '接入 PDF 文本块、图片 OCR 框或设计图层热区，实现非 DOM 文件的磁吸高亮点选',
         descriptionEn:
-          'Custom virtual hit-test hook for non-DOM regions (PDF blocks, canvas objects, slides); falls back to DOM picking on null'
+          'Declarative normalized/pixel magnetic regions or virtual hit-test hook for PDFs, images, and canvases'
       }
     ]
   },
@@ -881,11 +881,12 @@ export function WorkflowStudio() {
       {
         id: 'controller',
         prop: 'controller',
-        type: 'CanvasControllerHandle',
+        type: 'WorkflowController',
         defaultValue: '—',
-        descriptionZh: '画布状态与命令控制器（节点增删、连线、自动排版、Undo/Redo、DSL 序列化）',
+        descriptionZh:
+          '工作流图状态与命令控制器（节点增删、连线、自动排版、Undo/Redo、DSL 序列化）',
         descriptionEn:
-          'Graph state controller with node/edge mutations, auto-layout, undo/redo, and DSL serialization'
+          'Workflow graph controller with node/edge mutations, auto-layout, undo/redo, and DSL serialization'
       },
       {
         id: 'input-field-editor',
@@ -1015,74 +1016,6 @@ export function DocAuthoring({ value, onChange }: { value: string; onChange: (v:
       }
     ]
   },
-  'image-annotator': {
-    id: 'image-annotator',
-    peerBadgeZh: '零必选依赖',
-    peerBadgeEn: 'Zero required peers',
-    importStatement:
-      "import { ImageAnnotator, type ImageAnnotation } from '@jeryfan/kumi/image-annotator'",
-    slots: [
-      'root',
-      'toolbar',
-      'stage',
-      'image',
-      'overlay',
-      'pin',
-      'commentPopover',
-      'sidebar',
-      'zoomBar'
-    ],
-    usageCode: `import { ImageAnnotator, type ImageAnnotation } from '@jeryfan/kumi/image-annotator'
-import { useState } from 'react'
-
-export function DesignReviewStage({ src }: { readonly src: string }) {
-  const [annotations, setAnnotations] = useState<readonly ImageAnnotation[]>([])
-  return (
-    <ImageAnnotator
-      src={src}
-      annotations={annotations}
-      onAnnotationsChange={setAnnotations}
-      showSidebar
-      onExport={(items) => console.log(JSON.stringify(items, null, 2))}
-    />
-  )
-}`,
-    props: [
-      {
-        id: 'src',
-        prop: 'src',
-        type: 'string',
-        defaultValue: '—',
-        descriptionZh: '待标注图片地址或 data URI，覆盖层自动按归一化 [0..1] 比例锁定对齐',
-        descriptionEn: 'Target image URL or data URI with locked normalized [0..1] vector overlay'
-      },
-      {
-        id: 'annotations',
-        prop: 'annotations / defaultAnnotations / onAnnotationsChange',
-        type: 'readonly ImageAnnotation[]',
-        defaultValue: '[]',
-        descriptionZh: '支持 rect / arrow / pin / freehand 四类矢量标注的对称受控状态',
-        descriptionEn:
-          'Symmetric controlled/uncontrolled normalized annotations (rect, arrow, pin, freehand)'
-      },
-      {
-        id: 'showSidebar',
-        prop: 'showSidebar',
-        type: 'boolean',
-        defaultValue: 'false',
-        descriptionZh: '展开右侧标注清单侧栏，与画布选中态和评论弹层双向联动',
-        descriptionEn: 'Shows collapsible annotation sidebar synchronized with stage selection'
-      },
-      {
-        id: 'onExport',
-        prop: 'onExport',
-        type: '(annotations: readonly ImageAnnotation[]) => void',
-        defaultValue: 'undefined',
-        descriptionZh: '提供后自动在工具栏显示 Export 按钮，导出标准化标注数据供协作或 AI 消费',
-        descriptionEn: 'Renders toolbar Export action emitting normalized annotation JSON'
-      }
-    ]
-  },
   inspector: {
     id: 'inspector',
     peerBadgeZh: '零必选依赖',
@@ -1092,7 +1025,7 @@ export function DesignReviewStage({ src }: { readonly src: string }) {
     usageCode: `import { PropertyInspector } from '@jeryfan/kumi/inspector'
 
 export function TokenEditor() {
-  return <PropertyInspector sections={sections} values={values} onChange={setValues} />
+  return <PropertyInspector sections={sections} values={values} onValuesChange={setValues} />
 }`,
     props: [
       {
@@ -1106,11 +1039,11 @@ export function TokenEditor() {
       },
       {
         id: 'values',
-        prop: 'values',
+        prop: 'values / defaultValues / onValuesChange',
         type: 'InspectorValues',
         defaultValue: '—',
-        descriptionZh: '当前属性值字典（配合 defaultValues 展示脏值标记与一键重置）',
-        descriptionEn: 'Current values map with dirty tracking and per-field reset'
+        descriptionZh: '对称受控属性值字典（配合 defaultValues 展示脏值标记与一键重置）',
+        descriptionEn: 'Symmetric controlled values map with dirty tracking and per-field reset'
       }
     ]
   },

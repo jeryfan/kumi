@@ -1,6 +1,6 @@
 # `@jeryfan/kumi`
 
-开箱即用的高阶 React 19 工作台、全格式文件预览、视觉标注、自由画布、工作流编排与 AI 交互组件库：覆盖 **Workbench / 多标签 / 分屏停靠 / 虚拟树 / 命令面板 / 元素点选器**、**离线全格式预览 / 视觉图片标注 / 虚拟日志流 / JSON 浏览器 / 链路瀑布图**、**自由空间画布 `Canvas` / 独立工作流编排 `Workflow` / 代码与 Markdown 编辑器**与 **Agent 对话套件**，不重复造 `Button`、`Input` 或 `Menu`。
+开箱即用的高阶 React 19 工作台、全格式文件预览、统一空间选区标注、自由画布、工作流编排与 AI 交互组件库：覆盖 **Workbench / 多标签 / 分屏停靠 / 虚拟树 / 命令面板 / 空间选区标注器 `Annotator`**、**离线全格式预览 / 虚拟日志流 / JSON 浏览器 / 链路瀑布图**、**自由空间画布 `Canvas` / 独立工作流编排 `Workflow` / 代码与 Markdown 编辑器**与 **Agent 对话套件**，不重复造 `Button`、`Input` 或 `Menu`。
 
 - **在线体验 Playground**：https://jeryfan.github.io/kumi/
 - **React 19 原生**：纯 ESM、完整 TypeScript 严格类型（`Node16` / `NodeNext` / `Bundler`）、RSC `'use client'` 边界隔离。
@@ -15,7 +15,7 @@
 pnpm add @jeryfan/kumi react react-dom
 ```
 
-按需安装可选 peer 依赖（**24 个核心子路径零可选依赖即可开箱运行**，包括 `TabGroup`、`PanelGroup`、`Workbench`、`Content`、`TreeView`、`CommandPalette`、`ChatThread`、`ElementPicker`、`FileViewer` 内置预览、`NotebookViewer`、`LogViewer`、`JsonViewer`、`TraceViewer`、`ImageAnnotator`、`Canvas`、`Workflow`、`CodeEditor`、`MarkdownEditor`、`PropertyInspector`、`AI Suite` 与 `viewer/sanitize`）：
+按需安装可选 peer 依赖（**23 个核心子路径零可选依赖即可开箱运行**，包括 `TabGroup`、`PanelGroup`、`Workbench`、`Content`、`TreeView`、`CommandPalette`、`ChatThread`、`Annotator`、`FileViewer` 内置预览、`NotebookViewer`、`LogViewer`、`JsonViewer`、`TraceViewer`、`Canvas`、`Workflow`、`CodeEditor`、`MarkdownEditor`、`PropertyInspector`、`AI Suite` 与 `viewer/sanitize`）：
 
 | 功能子路径                                               | 需安装的可选 Peer 依赖                                   |
 | :------------------------------------------------------- | :------------------------------------------------------- |
@@ -90,7 +90,7 @@ export function App({ children }: { children: React.ReactNode }) {
 - **`TreeView`**（`@jeryfan/kumi/tree-view`）：虚拟化 WAI-ARIA 树视图与横向路径面包屑树（`TreePathBar`），支持多选/范围选、字母跳查（typeahead）、过滤高亮、内联创建与重命名、右键菜单与 HTML5 拖放重排。
 - **`CommandPalette`**（`@jeryfan/kumi/command-palette`）：多页栈式模糊命令面板（`CommandPalette`），支持底部作用域栏、分组快捷键、嵌套子页、无闪烁加载态、空态自定义、无阻塞键盘导览与受控/非受控打开状态。
 - **`ChatThread`**（`@jeryfan/kumi/chat-thread`）：频道群聊（`variant="channel"`）与对象评论（`variant="comments"`）双形态对话流与输入器，支持分组消息、快捷表情反应、线程回复、置顶、编辑删除、输入态指示与 `@`/`#` 自动补全。
-- **`ElementPicker`**（`@jeryfan/kumi/element-picker`）：网页与文档元素点选与上下文采集器，支持悬浮高亮框选、开放 Shadow DOM / 同源 iframe 穿透（`pierceShadowDom`）、非 DOM 文件热区接入（`hitTest`）、`↑/↓` 父子层级游走、编号多选、悬浮指令胶囊批注（支持 `renderPopover` 自定义覆写）与结构化 CSS 选择器/盒模型快照提取。
+- **`Annotator`**（`@jeryfan/kumi/annotator`）：统一空间选区与标注器，融合磁吸点选（DOM / 开放 Shadow DOM / 同源 iframe / `regions` / `hitTest` 非 DOM 文件热区）、自由拖拽拉框（输出像素与归一化 `[0..1]` 坐标，缩放不偏移）、可选点位图钉（Pin）、`↑/↓` 父子层级游走与悬浮指令胶囊批注（支持 `renderPopover` 自定义覆写），统一覆盖 Web 页面、图片与 PDF/文档。
 
 ```tsx
 import { TabGroup } from '@jeryfan/kumi/tab-group'
@@ -109,18 +109,17 @@ const controller = createPanelController({
 
 ;<PanelGroup
   controller={controller}
-  preserveState
+  keepMounted
   renderContent={({ item }) => <DocumentPane item={item} />}
 />
 ```
 
 ### 文件与结构化浏览（`viewers`）
 
-- **`FileViewer` 与格式插件**（`@jeryfan/kumi/viewer` 等）：内置文本/代码/图片/SVG/音视频/安全沙箱 HTML，通过注册表按需挂载 Markdown、Mermaid、Jupyter Notebook、JSON（`jsonViewerPlugin()`）、离线 PDF（配 `@jeryfan/kumi/pdf/vite` 零 CDN 托管资源）、DOCX（Shadow DOM 隔离与外链追踪剥离）、PPTX、XLSX/CSV 与 ZIP 压缩包浏览；支持 `toolbar="embedded"`、`renderToolbar` 与 `rail?: boolean`。
+- **`FileViewer` 与格式插件**（`@jeryfan/kumi/viewer` 等）：内置文本/代码/图片/SVG（安全 XML 净化与 MIME 白名单隔离）/音视频/安全沙箱 HTML，通过注册表按需挂载 Markdown、Mermaid、Jupyter Notebook、JSON（`jsonViewerPlugin()`）、离线 PDF（配 `@jeryfan/kumi/pdf/vite` 零 CDN 托管资源）、DOCX（Shadow DOM 隔离与外链追踪剥离）、PPTX、XLSX/CSV 与 ZIP 压缩包浏览；支持 `toolbar="embedded"`、`renderToolbar` 与 `rail?: boolean`。
 - **`LogViewer`**（`@jeryfan/kumi/log-viewer`）：高性能虚拟化变高日志流浏览器（`ResizeObserver` 动态测高），支持级别筛选、实时搜索、JSON 结构化详情展开、环形缓冲安全自动跟底、换行切换与一键复制。
 - **`JsonViewer`**（`@jeryfan/kumi/json-viewer`）：零依赖交互式 JSON 树与源码视图，支持路径/键值搜索与精准高亮、键名排序、循环引用安全序列化、层级展开/折叠与一键复制 JSON Path / 值；亦可经 `jsonViewerPlugin()` 无缝嵌入 `FileViewer`。
 - **`TraceViewer`**（`@jeryfan/kumi/trace-viewer`）：层级执行链路与耗时瀑布流浏览器，支持合并子区间计算真实自身耗时、关键路径高亮、小地图刷选与键盘缩放、可调宽树形时间轴以及可组合 `JsonViewer` 的 Span 详情抽屉。
-- **`ImageAnnotator`**（`@jeryfan/kumi/image-annotator`）：零依赖归一化 `[0..1]` 矢量图片与截图批注器，支持矩形、箭头、编号图钉（附锚定评论弹层与 Resolve 状态）、自由画笔、缩放、撤销重做、可选标注侧栏与结构化 JSON 导出。
 
 ```tsx
 import { createViewerRegistry, builtinViewerPlugins, FileViewer } from '@jeryfan/kumi/viewer'
@@ -140,22 +139,22 @@ const registry = createViewerRegistry()
 ### 开发者工作面（`editors`）
 
 - **`Canvas`**（`@jeryfan/kumi/canvas`）：纯粹的无限自由空间画布，支持便签（6 色明暗调色板）、结构化笔记、图片卡片、链接卡片、Frame 画板（拖动自动联动内部卡片）、8 向自由缩放、6px 磁吸参考线、四边锚点贝塞尔连线、框选多选悬浮操作条与「Send to AI」结构化 Markdown 上下文导出。
-- **`Workflow`**（`@jeryfan/kumi/workflow`）：独立的工作流节点编排与调试套件（底层复用 `canvas/viewport.ts` 视口原语），支持子图容器（`Iteration` / `Loop` 双触发添加子节点与自动避让下游兄弟节点）、拖线加节点、内联分支端口、小地图、跨标签页实时协作、DAG 拓扑校验、行内彩色变量芯片编辑器（`WorkflowTemplateEditor`）、8 大字段类型构建器、7 大通用内置节点配置器（不内置 LLM 节点）、浮层配置与运行抽屉（`WorkflowNodeDrawer`、`WorkflowRunPanel`、`WorkflowChecklist`、`WorkflowEnvPanel`、`VariableInspector`）。
-- **`CodeEditor`**（`@jeryfan/kumi/code-editor`）：零依赖多语言语法高亮代码编辑器，支持行号与错误/警告诊断槽位、智能缩进与括号自动补全、内联查找替换、工具栏与纯函数 `tokenizeCode` / `highlightCodeToHtml`。
+- **`Workflow`**（`@jeryfan/kumi/workflow`）：独立的工作流节点编排与调试套件（底层复用 `canvas/viewport.ts` 视口原语），支持子图容器（`Iteration` / `Loop` 双触发添加子节点与自动避让下游兄弟节点）、拖线加节点、内联分支端口、小地图、DAG 拓扑校验、行内彩色变量芯片编辑器（`WorkflowTemplateEditor`）、8 大字段类型构建器、7 大通用内置节点配置器（不内置 LLM 节点）、浮层配置与运行抽屉（`WorkflowNodeDrawer`、`WorkflowRunPanel`、`WorkflowChecklist`、`WorkflowEnvPanel`、`VariableInspector`）。
+- **`CodeEditor`**（`@jeryfan/kumi/code-editor`）：零依赖多语言语法高亮代码编辑器，支持行号与错误/警告诊断槽位、智能缩进与括号自动补全、Unicode 安全查找替换、工具栏与纯函数 `tokenizeCode` / `highlightCodeToHtml`。
 - **`MarkdownEditor`**（`@jeryfan/kumi/markdown-editor`）：零依赖 Markdown 编辑器，支持 Write / Split / Preview 三模式、格式工具栏、`/` 块命令菜单、可交互复选框、实时目录大纲（`OutlinePanel`）与自定义 `renderPreview` 注入。
 - **`PropertyInspector`**（`@jeryfan/kumi/inspector`）：Schema 驱动属性检视器，内置 14 类控件（含数字标签拖拽 scrub、`DropdownMenu` 选择器、滑块、开关、色板、标签、键值对、上游变量选择器 `variable` 与 `{{node.field}}` 模板插值 `template`），支持折叠分组、实时筛选、脏状态追踪与单项/批量重置以及 Undo 事务钩子。
 
 ### AI 交互表面（`ai`）
 
-- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `PromptComposer`（移动端单行胶囊 ↔ 桌面多行圆角展开、语音态声波/取消、引用预览条、`+` 动作菜单、内建模型选择器与 `/`·`@` 补全）、`MessageBubble`（精雕明暗立体边界、图文网格、文件卡片、微信/企微式引用回复与无损行内编辑重发）、`AgentProcessTimeline`（无框实时执行流时间线与卡片双视图，覆盖 `thinking` / `tool` / `mcp` / `subagent` / `status`）、`AgentThread`、`ReasoningBlock` 与 `ToolCallCard`。
+- **`AI Suite`**（`@jeryfan/kumi/ai`）：提供 `PromptComposer`（移动端单行胶囊 ↔ 桌面多行圆角展开、录音红点与计时、引用预览条、`+` 动作菜单、内建模型选择器与 `/`·`@` 补全）、`MessageBubble`（精雕明暗立体边界、图文网格、文件卡片、微信/企微式引用回复与原地悬浮卡行内编辑重发）、`AgentProcessTimeline`（无框实时执行流时间线与卡片双视图，覆盖 `thinking` / `tool` / `mcp` / `subagent` / `status`）、`AgentThread`、`ReasoningBlock` 与 `ToolCallCard`。
 
 ---
 
 ## 导出子路径总览
 
 - **核心与主题**：`@jeryfan/kumi`、`@jeryfan/kumi/provider`、`@jeryfan/kumi/themes`（Server-Safe）
-- **工作台壳（`shell`）**：`@jeryfan/kumi/tab-group`、`@jeryfan/kumi/tab-group/dnd`、`@jeryfan/kumi/panel-group`、`@jeryfan/kumi/workbench`、`@jeryfan/kumi/content`、`@jeryfan/kumi/tree-view`、`@jeryfan/kumi/command-palette`、`@jeryfan/kumi/chat-thread`、`@jeryfan/kumi/element-picker`
-- **文件与结构化浏览（`viewers`）**：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）、`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`、`@jeryfan/kumi/pdf/vite`（Node）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`、`@jeryfan/kumi/slides/worker`（Worker）、`@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet/worker`（Worker）、`@jeryfan/kumi/archive`、`@jeryfan/kumi/log-viewer`、`@jeryfan/kumi/json-viewer`、`@jeryfan/kumi/trace-viewer`、`@jeryfan/kumi/image-annotator`
+- **工作台壳（`shell`）**：`@jeryfan/kumi/tab-group`、`@jeryfan/kumi/tab-group/dnd`、`@jeryfan/kumi/panel-group`、`@jeryfan/kumi/workbench`、`@jeryfan/kumi/content`、`@jeryfan/kumi/tree-view`、`@jeryfan/kumi/command-palette`、`@jeryfan/kumi/chat-thread`、`@jeryfan/kumi/annotator`
+- **文件与结构化浏览（`viewers`）**：`@jeryfan/kumi/viewer`、`@jeryfan/kumi/viewer/sanitize`（Server-Safe）、`@jeryfan/kumi/markdown`、`@jeryfan/kumi/mermaid`、`@jeryfan/kumi/notebook`、`@jeryfan/kumi/pdf`、`@jeryfan/kumi/pdf/vite`（Node）、`@jeryfan/kumi/docx`、`@jeryfan/kumi/slides`、`@jeryfan/kumi/slides/worker`（Worker）、`@jeryfan/kumi/spreadsheet`、`@jeryfan/kumi/spreadsheet/worker`（Worker）、`@jeryfan/kumi/archive`、`@jeryfan/kumi/log-viewer`、`@jeryfan/kumi/json-viewer`、`@jeryfan/kumi/trace-viewer`
 - **开发者工作面（`editors`）**：`@jeryfan/kumi/canvas`、`@jeryfan/kumi/workflow`、`@jeryfan/kumi/code-editor`、`@jeryfan/kumi/markdown-editor`、`@jeryfan/kumi/inspector`
 - **AI 交互表面（`ai`）**：`@jeryfan/kumi/ai`
 - **样式**：`@jeryfan/kumi/styles.css`、`@jeryfan/kumi/tokens.css`、`@jeryfan/kumi/base.css`、`@jeryfan/kumi/tailwind.css` 以及各组件独立 `<component>.css`

@@ -1,4 +1,4 @@
-// Typed catalog of all 27 @jeryfan/kumi component modules grouped by the 4 architecture domains (playground-only).
+// Typed catalog of all 26 @jeryfan/kumi component modules grouped by the 4 architecture domains (playground-only).
 
 export type ComponentDomainId = 'shell' | 'viewers' | 'editors' | 'ai'
 
@@ -10,12 +10,11 @@ export type ComponentDemoId =
   | 'tree-view'
   | 'command-palette'
   | 'chat-thread'
-  | 'element-picker'
+  | 'annotator'
   | 'file-viewer'
   | 'log-viewer'
   | 'json-viewer'
   | 'trace-viewer'
-  | 'image-annotator'
   | 'canvas'
   | 'workflow'
   | 'code-editor'
@@ -119,23 +118,35 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     title: 'ChatThread',
     titleZh: '频道评论',
     subpath: '@jeryfan/kumi/chat-thread',
-    summaryZh: '频道群聊 / 对象评论双形态、表情反应、线程回复、置顶与 @/# 补全',
-    summaryEn: 'Channel & comments variants, reactions, thread replies, pins, and @/# mentions',
+    summaryZh: '频道群聊 / 对象评论双形态、快捷表情反应、线程回复、置顶与 @/# 补全',
+    summaryEn:
+      'Channel & comments variants, quick reactions, thread replies, pins, and @/# mentions',
     keywords: ['chat', 'comments', 'im', 'thread', 'reactions']
   },
   {
-    id: 'element-picker',
+    id: 'annotator',
     domain: 'shell',
-    title: 'ElementPicker',
-    titleZh: '元素点选器',
-    subpath: '@jeryfan/kumi/element-picker',
-    summaryZh: '悬浮高亮框选页面元素、↑/↓ 父子层级游走、多选编号批注与结构化 DOM 上下文提取',
+    title: 'Annotator',
+    titleZh: '空间选区标注',
+    subpath: '@jeryfan/kumi/annotator',
+    summaryZh:
+      '统一磁吸点选（DOM / Shadow DOM / iframe / PDF & OCR 热区）、自由拖拽拉框（归一化 [0..1] 坐标）、点位图钉与悬浮指令胶囊',
     summaryEn:
-      'Live hover/click UI element picker, ↑/↓ DOM hierarchy walk, inline notes, and structured context capture',
-    keywords: ['picker', 'inspect', 'selector', 'dom', 'visual-context', 'overlay']
+      'Unified magnetic element picking, free drag marquee ([0..1] normalized coords), pins, and floating command capsule across web, images, and PDFs',
+    keywords: [
+      'annotator',
+      'picker',
+      'marquee',
+      'region',
+      'image',
+      'pdf',
+      'selector',
+      'pin',
+      'overlay'
+    ]
   },
 
-  // Viewers (13 modules represented across 5 focused playgrounds)
+  // Viewers (12 modules represented across 4 focused playgrounds)
   {
     id: 'file-viewer',
     domain: 'viewers',
@@ -177,18 +188,6 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     summaryEn:
       'Hierarchical waterfall timeline, critical path, minimap brush zoom, and span drawer',
     keywords: ['trace', 'waterfall', 'spans', 'telemetry', 'observability']
-  },
-  {
-    id: 'image-annotator',
-    domain: 'viewers',
-    title: 'ImageAnnotator',
-    titleZh: '视觉标注器',
-    subpath: '@jeryfan/kumi/image-annotator',
-    summaryZh:
-      '归一化 [0..1] 矢量矩形/箭头/编号图钉/自由画笔、评论弹层、缩放撤销与结构化 JSON 导出',
-    summaryEn:
-      'Normalized [0..1] rect, arrow, numbered pin comments, freehand draw, undo/redo, zoom, and JSON export',
-    keywords: ['image', 'annotate', 'markup', 'pin', 'review', 'screenshot', 'feedback']
   },
 
   // Editors (5)

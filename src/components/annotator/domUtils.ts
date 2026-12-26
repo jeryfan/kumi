@@ -1,19 +1,20 @@
-// Pure DOM selector, breadcrumb path, style snapshot, hit-testing, and hierarchy traversal helpers for @jeryfan/kumi/element-picker.
+// Internal DOM/Shadow DOM/iframe hit-testing, selector synthesis, hierarchy walking, and normalized geometry helpers for @jeryfan/kumi/annotator (package-private).
+import { clamp } from '../../utils/index.js'
 import type {
-  ElementBoundingBox,
-  ElementComputedSummary,
-  ElementPickItem,
-  ExtractElementSnapshotOptions,
-  FindPickableTargetOptions,
-  WalkDomHierarchyOptions
+  AnnotatorComputedSummary,
+  AnnotatorItem,
+  AnnotatorNormalizedRect,
+  AnnotatorRect,
+  AnnotatorRegion
 } from './types.js'
 
-const PICKER_IGNORE_SELECTOR = '[data-kumi-picker-ignore]'
-const PICKER_OVERLAY_SELECTOR = '[data-kumi-picker-overlay]'
+const ANNOTATOR_IGNORE_SELECTOR = '[data-kumi-annotator-ignore], [data-kumi-picker-ignore]'
+const ANNOTATOR_OVERLAY_SELECTOR = '[data-kumi-annotator-overlay]'
 const MAX_SELECTOR_DEPTH = 6
 const MAX_DOM_PATH_DEPTH = 12
 const MAX_BOUNDARY_DEPTH = 16
 const MAX_TEXT_PREVIEW_LENGTH = 120
+const NORMALIZED_PRECISION = 1e6
 
 const NON_VISUAL_TAGS = new Set([
   'html',
@@ -36,16 +37,39 @@ const HASH_CLASS_RE = /^(?:(?:css|sc|emotion|styled)-[a-z0-9]{5,}|_[a-zA-Z0-9]+_
 // Tracks same-origin iframe contentDocument -> host <iframe> element so coordinate translation works even when defaultView.frameElement is absent.
 const iframeDocHostMap = new WeakMap<Document, Element>()
 
-let pickCounter = 0
+let itemCounter = 0
+
+export interface FindPickableTargetOptions {
+  readonly root?: Element | null
+  readonly filter?: (el: Element) => boolean
+  readonly ignoreSelector?: string
+  readonly doc?: Document
+  readonly pierceShadowDom?: boolean
+}
+
+export interface WalkDomHierarchyOptions {
+  readonly ignoreSelector?: string
+  readonly preferredChild?: Element | null
+  readonly pierceShadowDom?: boolean
+}
+
+export interface ExtractElementSnapshotOptions {
+  readonly root?: Element | null
+  readonly referenceBounds?: AnnotatorRect | null
+  readonly note?: string
+  readonly id?: string
+}
 
 type PierceHitResult =
   | { readonly kind: 'found'; readonly element: Element }
   | { readonly kind: 'ignored' }
   | { readonly kind: 'miss' }
 
-/**
- * Formats a concise human-readable label for a DOM element (e.g. `button#save`, `section.card`, `main`).
- */
+export function nextAnnotatorId(prefix: string): string {
+  itemCounter += 1
+  return `kumi-an-${prefix}-${itemCounter}`
+}
+
 export function formatElementLabel(el: Element): string {
   const tag = el.tagName.toLowerCase()
   const cleanId = getStableId(el)
@@ -60,11 +84,6 @@ export function formatElementLabel(el: Element): string {
   return tag
 }
 
-/**
- * Builds a concise, stable CSS selector preferring `#id`, `[data-testid]`, `[data-slot]`,
- * semantic tag + meaningful classes, and `:nth-of-type()` fallback.
- * Composes `>>>` hops when crossing open Shadow DOM or same-origin iframe boundaries.
- */
 export function buildCssSelector(el: Element): string {
   const rootNode = typeof el.getRootNode === 'function' ? el.getRootNode() : null
   if (isShadowRootLike(rootNode)) {
@@ -83,9 +102,6 @@ export function buildCssSelector(el: Element): string {
   return buildLocalCssSelector(el, el.ownerDocument)
 }
 
-/**
- * Builds a compact top-down DOM breadcrumb path like `['main', 'section.card', 'button.primary']`.
- */
 export function buildDomPath(el: Element, root?: Element | null): readonly string[] {
   const path: string[] = []
   const selfTag = el.tagName.toLowerCase()
@@ -125,10 +141,7 @@ export function buildDomPath(el: Element, root?: Element | null): readonly strin
   return path
 }
 
-/**
- * Safely reads a finite viewport bounding box for an element, translating coordinates through any enclosing same-origin iframes.
- */
-export function getElementBoundingBox(el: Element): ElementBoundingBox {
+export function getElementBoundingBox(el: Element): AnnotatorRect {
   const rect = el.getBoundingClientRect()
   let top = sanitizeFiniteNumber(rect.top)
   let left = sanitizeFiniteNumber(rect.left)
@@ -154,13 +167,111 @@ export function getElementBoundingBox(el: Element): ElementBoundingBox {
   return { top, left, width, height }
 }
 
-/**
- * Extracts a structured visual and semantic snapshot of a DOM element with safe fallbacks.
- */
+export function computeNormalizedRect(
+  rect: AnnotatorRect,
+  bounds: AnnotatorRect | null | undefined
+): AnnotatorNormalizedRect | undefined {
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+    return undefined
+  }
+  const x = clamp((rect.left - bounds.left) / bounds.width, 0, 1)
+  const y = clamp((rect.top - bounds.top) / bounds.height, 0, 1)
+  const width = clamp(rect.width / bounds.width, 0, Math.max(0, 1 - x))
+  const height = clamp(rect.height / bounds.height, 0, Math.max(0, 1 - y))
+  return {
+    x: roundNormalized(x),
+    y: roundNormalized(y),
+    width: roundNormalized(width),
+    height: roundNormalized(height)
+  }
+}
+
+export function projectNormalizedRect(
+  normalizedRect: AnnotatorNormalizedRect,
+  bounds: AnnotatorRect
+): AnnotatorRect {
+  return {
+    left: bounds.left + normalizedRect.x * bounds.width,
+    top: bounds.top + normalizedRect.y * bounds.height,
+    width: normalizedRect.width * bounds.width,
+    height: normalizedRect.height * bounds.height
+  }
+}
+
+export function resolveRegionRect(
+  region: AnnotatorRegion,
+  referenceBounds: AnnotatorRect | null
+): AnnotatorRect | null {
+  if (
+    region.normalizedRect !== undefined &&
+    referenceBounds !== null &&
+    referenceBounds.width > 0 &&
+    referenceBounds.height > 0
+  ) {
+    return projectNormalizedRect(region.normalizedRect, referenceBounds)
+  }
+  if (region.rect !== undefined) {
+    return region.rect
+  }
+  return null
+}
+
+export function matchDeclarativeRegion(
+  x: number,
+  y: number,
+  regions: readonly AnnotatorRegion[] | undefined,
+  referenceBounds: AnnotatorRect | null
+): AnnotatorItem | null {
+  if (!regions || regions.length === 0) {
+    return null
+  }
+
+  let bestRegion: AnnotatorRegion | null = null
+  let bestRect: AnnotatorRect | null = null
+  let bestArea = Number.POSITIVE_INFINITY
+
+  for (const region of regions) {
+    const rect = resolveRegionRect(region, referenceBounds)
+    if (rect === null) {
+      continue
+    }
+    if (!isPointWithinRect(x, y, rect)) {
+      continue
+    }
+    const area = Math.max(0, rect.width) * Math.max(0, rect.height)
+    // Prefer the tightest (smallest-area) nested region; break ties by later region order.
+    if (area <= bestArea) {
+      bestArea = area
+      bestRegion = region
+      bestRect = rect
+    }
+  }
+
+  if (bestRegion === null || bestRect === null) {
+    return null
+  }
+
+  const normalizedRect =
+    bestRegion.normalizedRect ?? computeNormalizedRect(bestRect, referenceBounds)
+
+  return {
+    id: bestRegion.id,
+    kind: 'element',
+    rect: bestRect,
+    ...(normalizedRect !== undefined ? { normalizedRect } : {}),
+    label: bestRegion.label,
+    selector: bestRegion.selector ?? bestRegion.id,
+    ...(bestRegion.tagName ? { tagName: bestRegion.tagName } : {}),
+    ...(bestRegion.textPreview ? { textPreview: bestRegion.textPreview } : {}),
+    componentHint: bestRegion.componentHint ?? bestRegion.label,
+    ...(bestRegion.metadata ? { metadata: bestRegion.metadata } : {})
+  }
+}
+
 export function extractElementSnapshot(
   el: Element,
   options?: ExtractElementSnapshotOptions
-): ElementPickItem {
+): AnnotatorItem {
   const selector = buildCssSelector(el)
   const domPath = buildDomPath(el, options?.root)
   const tagName = el.tagName.toLowerCase()
@@ -171,14 +282,19 @@ export function extractElementSnapshot(
   const ariaLabel = el.getAttribute('aria-label')?.trim() || undefined
   const componentHint = extractComponentHint(el, ariaLabel)
   const rect = getElementBoundingBox(el)
+  const normalizedRect = computeNormalizedRect(rect, options?.referenceBounds)
   const computedStyles = extractComputedSummary(el)
+  const label = formatElementLabel(el)
 
-  pickCounter += 1
-  const id = options?.id ?? `kumi-pick-${pickCounter}-${tagName}`
+  const id = options?.id ?? nextAnnotatorId(tagName)
   const trimmedNote = options?.note?.trim()
 
   return {
     id,
+    kind: 'element',
+    rect,
+    ...(normalizedRect !== undefined ? { normalizedRect } : {}),
+    label,
     selector,
     domPath,
     tagName,
@@ -188,16 +304,12 @@ export function extractElementSnapshot(
     ...(role ? { role } : {}),
     ...(ariaLabel ? { ariaLabel } : {}),
     ...(componentHint ? { componentHint } : {}),
-    rect,
     computedStyles,
     ...(trimmedNote ? { note: trimmedNote } : {}),
     element: el
   }
 }
 
-/**
- * Safely returns the same-origin contentDocument of an `<iframe>` element, or `null` for non-iframes or cross-origin frames.
- */
 export function getIframeContentDocument(el: Element): Document | null {
   if (el.tagName.toLowerCase() !== 'iframe') {
     return null
@@ -221,14 +333,11 @@ export function getIframeContentDocument(el: Element): Document | null {
     }
     return null
   } catch {
-    // Why: cross-origin iframes throw SecurityError when reading contentDocument.
+    // Why: Cross-origin iframes throw SecurityError when reading contentDocument.
     return null
   }
 }
 
-/**
- * Checks whether `target` sits within `root`, transparently crossing open Shadow DOM and same-origin iframe host boundaries.
- */
 export function isElementWithinRoot(root: Element, target: Element): boolean {
   if (root === target || root.contains(target)) {
     return true
@@ -245,17 +354,13 @@ export function isElementWithinRoot(root: Element, target: Element): boolean {
   return false
 }
 
-/**
- * Checks whether an element sits inside an explicit exclusion barrier (`[data-kumi-picker-ignore]` or `ignoreSelector`),
- * including across enclosing Shadow DOM and same-origin iframe host boundaries.
- */
 export function isHardIgnoredElement(el: Element, ignoreSelector?: string): boolean {
   let current: Element | null = el
   let depth = 0
   const trimmedSelector = ignoreSelector?.trim() ?? ''
 
   while (current !== null && depth < MAX_BOUNDARY_DEPTH) {
-    if (current.closest(PICKER_IGNORE_SELECTOR) !== null) {
+    if (current.closest(ANNOTATOR_IGNORE_SELECTOR) !== null) {
       return true
     }
     if (trimmedSelector.length > 0) {
@@ -275,9 +380,6 @@ export function isHardIgnoredElement(el: Element, ignoreSelector?: string): bool
   return false
 }
 
-/**
- * Checks whether a single candidate element satisfies scope, visibility, exclusion, and filter constraints.
- */
 export function isPickableElement(el: Element, options?: FindPickableTargetOptions): boolean {
   const tag = el.tagName.toLowerCase()
   if (NON_VISUAL_TAGS.has(tag)) {
@@ -285,7 +387,7 @@ export function isPickableElement(el: Element, options?: FindPickableTargetOptio
   }
 
   const root = options?.root ?? null
-  if (tag === 'body' && (root === null || root.tagName.toLowerCase() === 'body')) {
+  if (tag === 'body') {
     return false
   }
 
@@ -304,10 +406,6 @@ export function isPickableElement(el: Element, options?: FindPickableTargetOptio
   return true
 }
 
-/**
- * Resolves the nearest pickable element starting at `start` and walking up ancestors when `filter` excludes inner nodes.
- * Hard-ignored subtrees (`[data-kumi-picker-ignore]` / `ignoreSelector`) immediately return `null` without leaking to ancestors.
- */
 export function resolvePickableElement(
   start: Element | null,
   options?: FindPickableTargetOptions
@@ -346,10 +444,6 @@ export function resolvePickableElement(
   return null
 }
 
-/**
- * Locates the topmost pickable DOM element at viewport coordinates `(x, y)`.
- * When `pierceShadowDom !== false`, recursively descends into open `ShadowRoot`s and same-origin `<iframe>` documents.
- */
 export function findPickableTarget(
   x: number,
   y: number,
@@ -387,9 +481,6 @@ export function findPickableTarget(
   return null
 }
 
-/**
- * Traverses up to the nearest pickable parent or down to the preferred / first pickable child within `root`.
- */
 export function walkDomHierarchy(
   current: Element,
   direction: 'parent' | 'child',
@@ -441,7 +532,6 @@ export function walkDomHierarchy(
     return preferred
   }
 
-  // Breadth-first search over descendants so direct children are preferred over deeper nodes.
   const queue: Element[] = collectDirectChildren(current, shouldPierce)
   while (queue.length > 0) {
     const next = queue.shift()
@@ -464,9 +554,6 @@ export function walkDomHierarchy(
   return null
 }
 
-/**
- * Matches a keyboard event against a human-readable shortcut specification such as `Alt+Shift+C` or `Mod+Shift+E`.
- */
 export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
   const tokens = shortcut
     .split('+')
@@ -521,7 +608,6 @@ export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean
     return true
   }
 
-  // Match physical key code for letters/digits (e.g. macOS Option+Shift+C produces `Ç`, code `KeyC`).
   if (targetKey.length === 1 && event.code) {
     const code = event.code.toLowerCase()
     if (code === `key${targetKey}` || code === `digit${targetKey}`) {
@@ -532,9 +618,6 @@ export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean
   return false
 }
 
-/**
- * Checks whether an event target is an editable form control or contenteditable host.
- */
 export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!isElementLike(target)) {
     return false
@@ -549,9 +632,6 @@ export function isEditableEventTarget(target: EventTarget | null): boolean {
   return target.closest('[contenteditable="true"], [contenteditable=""]') !== null
 }
 
-/**
- * Extracts an Element from an EventTarget (handles Text nodes and cross-realm iframe elements cleanly).
- */
 export function getElementFromEventTarget(target: EventTarget | null): Element | null {
   if (isElementLike(target)) {
     return target
@@ -565,6 +645,12 @@ export function getElementFromEventTarget(target: EventTarget | null): Element |
     return target.parentElement
   }
   return null
+}
+
+export function isPointWithinRect(x: number, y: number, rect: AnnotatorRect): boolean {
+  return (
+    x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height
+  )
 }
 
 function findPickableInRoot(
@@ -591,8 +677,7 @@ function findPickableInRoot(
     if (shadowHost !== null && (candidate === shadowHost || candidate.contains(shadowHost))) {
       continue
     }
-    // Skip passive overlay containers themselves, but stop if pointer hits interactive ignored controls or ignored zones.
-    if (candidate.matches(PICKER_OVERLAY_SELECTOR)) {
+    if (candidate.matches(ANNOTATOR_OVERLAY_SELECTOR)) {
       continue
     }
     visited.add(candidate)
@@ -632,7 +717,6 @@ function pierceCandidateElement(
     return { kind: 'miss' }
   }
 
-  // 1. Open Shadow DOM (Web Components, DocxViewer shadow roots, etc.)
   const shadowRoot = candidate.shadowRoot
   if (shadowRoot !== null && shadowRoot !== undefined) {
     const shadowHit = findPickableInRoot(
@@ -649,7 +733,6 @@ function pierceCandidateElement(
     }
   }
 
-  // 2. Same-origin <iframe> document
   const iframeDoc = getIframeContentDocument(candidate)
   if (iframeDoc !== null) {
     const frameRect = candidate.getBoundingClientRect()
@@ -755,7 +838,6 @@ function getHostBoundaryParent(el: Element): Element | null {
 }
 
 function buildLocalCssSelector(el: Element, scope: ParentNode | null): string {
-  // 1. Prefer a stable, unique #id directly.
   const directId = getStableId(el)
   if (directId) {
     const idSelector = `#${escapeCssIdentifier(directId)}`
@@ -764,7 +846,6 @@ function buildLocalCssSelector(el: Element, scope: ParentNode | null): string {
     }
   }
 
-  // 2. Prefer a unique [data-testid="..."].
   const directTestId = el.getAttribute('data-testid')?.trim()
   if (directTestId) {
     const testIdSelector = `[data-testid="${escapeCssAttributeValue(directTestId)}"]`
@@ -773,7 +854,6 @@ function buildLocalCssSelector(el: Element, scope: ParentNode | null): string {
     }
   }
 
-  // 3. Prefer a unique [data-slot="..."] when unique within scope.
   const directSlot = el.getAttribute('data-slot')?.trim()
   if (directSlot) {
     const slotSelector = `[data-slot="${escapeCssAttributeValue(directSlot)}"]`
@@ -782,7 +862,6 @@ function buildLocalCssSelector(el: Element, scope: ParentNode | null): string {
     }
   }
 
-  // 4. Walk ancestors building concise segments until uniquely identifying `el`.
   const segments: string[] = []
   let current: Element | null = el
   let depth = 0
@@ -892,7 +971,6 @@ function buildElementSegment(el: Element): string {
     return base
   }
 
-  // Add :nth-of-type(N) whenever sibling elements could collide with this segment.
   const sameTagSiblings = Array.from(parent.children).filter(
     (sibling) => sibling.tagName === el.tagName
   )
@@ -952,7 +1030,7 @@ function extractComponentHint(el: Element, ariaLabel?: string): string | undefin
   return undefined
 }
 
-function extractComputedSummary(el: Element): ElementComputedSummary {
+function extractComputedSummary(el: Element): AnnotatorComputedSummary {
   const win = el.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null)
   if (win === null || typeof win.getComputedStyle !== 'function') {
     return {
@@ -997,11 +1075,14 @@ function sanitizeFiniteNumber(value: number): number {
   return Number.isFinite(value) ? value : 0
 }
 
+function roundNormalized(value: number): number {
+  return Math.round(value * NORMALIZED_PRECISION) / NORMALIZED_PRECISION
+}
+
 function escapeCssIdentifier(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
     return CSS.escape(value)
   }
-  // Pure CSSOM CSS.escape fallback for environments like jsdom where global CSS.escape is absent.
   let result = ''
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i)
