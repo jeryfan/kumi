@@ -1,5 +1,5 @@
 'use client'
-// High-order type-aware IF/ELIF/ELSE Condition Builder (with Constant-vs-Variable RHS toggle & ELIF reorder) and Workflow Key-Value / Template Mapping Editor for @jeryfan/kumi/canvas.
+// High-order type-aware IF/ELIF/ELSE Condition Builder (with Constant-vs-Variable RHS toggle & ELIF reorder) and Workflow Key-Value / Template Mapping Editor for @jeryfan/kumi/workflow.
 import { ArrowDown, ArrowUp, Braces, Plus, Trash2, Type } from 'lucide-react'
 import { useMemo, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { SelectAdapter } from '../../adapters/Select.js'

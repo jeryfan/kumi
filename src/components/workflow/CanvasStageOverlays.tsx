@@ -6,19 +6,19 @@ import { clamp, cx } from '../../utils/index.js'
 import { CanvasNodePickerPanel } from './CanvasNodePicker.js'
 import type { SnapGuideLine } from './geometry.js'
 import type {
-  CanvasCollaborator,
-  CanvasLabels,
-  CanvasNodeCatalogItem,
-  CanvasPoint,
-  CanvasSlot
+  WorkflowCollaborator,
+  WorkflowLabels,
+  WorkflowNodeCatalogItem,
+  WorkflowPoint,
+  WorkflowSlot
 } from './types.js'
 
 export interface WireDropPickerState {
   readonly fromNodeId: string
   readonly fromPortId: string
   readonly fromKind: 'input' | 'output'
-  readonly worldPoint: CanvasPoint
-  readonly clientPoint: CanvasPoint
+  readonly worldPoint: WorkflowPoint
+  readonly clientPoint: WorkflowPoint
 }
 
 export interface CanvasSnapGuidesProps {
@@ -65,7 +65,7 @@ export function CanvasSnapGuides({
 }
 
 export interface CanvasCollaboratorCursorsProps {
-  readonly peers: readonly CanvasCollaborator[]
+  readonly peers: readonly WorkflowCollaborator[]
   readonly zoom: number
   readonly unstyled: boolean
 }
@@ -122,11 +122,11 @@ export function CanvasCollaboratorCursors({
 
 export interface CanvasWireDropPickerProps {
   readonly picker: WireDropPickerState | null
-  readonly catalog: readonly CanvasNodeCatalogItem[]
-  readonly labels: CanvasLabels
+  readonly catalog: readonly WorkflowNodeCatalogItem[]
+  readonly labels: WorkflowLabels
   readonly unstyled: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
-  readonly onSelectNode: (item: CanvasNodeCatalogItem) => void
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
+  readonly onSelectNode: (item: WorkflowNodeCatalogItem) => void
   readonly onRequestClose: () => void
 }
 

@@ -55,6 +55,9 @@ export interface FindReplaceBarProps {
 }
 
 const MAX_FIND_MATCHES = 10_000
+const MAX_REGEX_STEPS = 20_000
+const MAX_REGEX_DURATION_MS = 50
+const REGEX_ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
 
 export function findCodeMatches(
   code: string,
@@ -67,6 +70,9 @@ export function findCodeMatches(
   }
 
   if (useRegex) {
+    if (isUnsafeRegexPattern(query)) {
+      return { matches: [], invalidRegex: true }
+    }
     let regex: RegExp
     try {
       regex = new RegExp(query, caseSensitive ? 'g' : 'gi')
@@ -76,8 +82,14 @@ export function findCodeMatches(
     }
 
     const matches: CodeSearchMatch[] = []
+    const startMs = nowMs()
+    let steps = 0
     let match = regex.exec(code)
     while (match !== null && matches.length < MAX_FIND_MATCHES) {
+      steps += 1
+      if (steps > MAX_REGEX_STEPS) break
+      if ((steps & 63) === 0 && nowMs() - startMs > MAX_REGEX_DURATION_MS) break
+
       if (match[0].length === 0) {
         if (regex.lastIndex >= code.length) {
           break
@@ -91,16 +103,30 @@ export function findCodeMatches(
     return { matches, invalidRegex: false }
   }
 
-  const haystack = caseSensitive ? code : code.toLowerCase()
-  const needle = caseSensitive ? query : query.toLowerCase()
   const matches: CodeSearchMatch[] = []
-  let offset = 0
+  if (caseSensitive) {
+    let offset = 0
+    while (offset <= code.length && matches.length < MAX_FIND_MATCHES) {
+      const found = code.indexOf(query, offset)
+      if (found < 0) break
+      matches.push({ start: found, end: found + query.length })
+      offset = found + Math.max(1, query.length)
+    }
+    return { matches, invalidRegex: false }
+  }
 
-  while (offset <= haystack.length && matches.length < MAX_FIND_MATCHES) {
-    const found = haystack.indexOf(needle, offset)
-    if (found < 0) break
-    matches.push({ start: found, end: found + needle.length })
-    offset = found + Math.max(1, needle.length)
+  // Use an escaped case-insensitive RegExp against original `code` so Unicode characters
+  // that expand under `toLowerCase()` (e.g. 'İ' \u0130 -> 'i\u0307') never drift UTF-16 slice offsets.
+  const literalRegex = new RegExp(escapeRegExpLiteral(query), 'gi')
+  let match = literalRegex.exec(code)
+  while (match !== null && matches.length < MAX_FIND_MATCHES) {
+    if (match[0].length === 0) {
+      if (literalRegex.lastIndex >= code.length) break
+      literalRegex.lastIndex += 1
+    } else {
+      matches.push({ start: match.index, end: match.index + match[0].length })
+    }
+    match = literalRegex.exec(code)
   }
 
   return { matches, invalidRegex: false }
@@ -118,6 +144,9 @@ export function replaceSingleCodeMatch(
   let nextSlice = replacement
 
   if (useRegex) {
+    if (isUnsafeRegexPattern(query)) {
+      return { nextCode: code, insertedLength: matchedSlice.length }
+    }
     try {
       const regex = new RegExp(query, caseSensitive ? '' : 'i')
       nextSlice = matchedSlice.replace(regex, replacement)
@@ -141,13 +170,40 @@ export function replaceAllCodeMatches(
   if (query.length === 0) return code
 
   if (useRegex) {
+    if (isUnsafeRegexPattern(query)) return code
+    let regex: RegExp
     try {
-      const regex = new RegExp(query, caseSensitive ? 'g' : 'gi')
-      return code.replace(regex, replacement)
+      regex = new RegExp(query, caseSensitive ? 'g' : 'gi')
     } catch {
       // Why: guard against invalid regex state when user triggers Replace All with an incomplete pattern.
       return code
     }
+
+    let result = ''
+    let lastIndex = 0
+    let matchCount = 0
+    let steps = 0
+    const startMs = nowMs()
+    let match = regex.exec(code)
+    while (match !== null && matchCount < MAX_FIND_MATCHES) {
+      steps += 1
+      if (steps > MAX_REGEX_STEPS) break
+      if ((steps & 63) === 0 && nowMs() - startMs > MAX_REGEX_DURATION_MS) break
+
+      if (match[0].length === 0) {
+        if (regex.lastIndex >= code.length) break
+        regex.lastIndex += 1
+      } else {
+        result +=
+          code.slice(lastIndex, match.index) + expandRegexReplacement(replacement, match, code)
+        lastIndex = match.index + match[0].length
+        matchCount += 1
+      }
+      match = regex.exec(code)
+    }
+    if (matchCount === 0) return code
+    result += code.slice(lastIndex)
+    return result
   }
 
   const { matches } = findCodeMatches(code, query, caseSensitive, false)
@@ -439,4 +495,190 @@ export function FindReplaceBar({
       ) : null}
     </div>
   )
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(REGEX_ESCAPE_RE, '\\$&')
+}
+
+function readRepeatingQuantifierEnd(pattern: string, index: number): number {
+  const ch = pattern[index]
+  if (ch === '+' || ch === '*') {
+    return pattern[index + 1] === '?' ? index + 2 : index + 1
+  }
+  if (ch !== '{') return -1
+  let pos = index + 1
+  let minStr = ''
+  while (
+    pos < pattern.length &&
+    pattern[pos] !== undefined &&
+    pattern[pos] >= '0' &&
+    pattern[pos] <= '9'
+  ) {
+    minStr += pattern[pos]
+    pos += 1
+  }
+  if (minStr.length === 0) return -1
+  let isRepeating = false
+  if (pattern[pos] === '}') {
+    isRepeating = Number(minStr) > 1
+    pos += 1
+  } else if (pattern[pos] === ',') {
+    pos += 1
+    let maxStr = ''
+    while (
+      pos < pattern.length &&
+      pattern[pos] !== undefined &&
+      pattern[pos] >= '0' &&
+      pattern[pos] <= '9'
+    ) {
+      maxStr += pattern[pos]
+      pos += 1
+    }
+    if (pattern[pos] !== '}') return -1
+    isRepeating = maxStr.length === 0 || Number(maxStr) > 1
+    pos += 1
+  } else {
+    return -1
+  }
+  if (!isRepeating) return -1
+  return pattern[pos] === '?' ? pos + 1 : pos
+}
+
+function isUnsafeRegexPattern(pattern: string): boolean {
+  const groupStack: Array<{ hasQuantifier: boolean }> = []
+  let inCharClass = false
+  let i = 0
+
+  while (i < pattern.length) {
+    const ch = pattern[i]
+    if (ch === '\\') {
+      i += 2
+      continue
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false
+      i += 1
+      continue
+    }
+    if (ch === '[') {
+      inCharClass = true
+      i += 1
+      continue
+    }
+    if (ch === '(') {
+      groupStack.push({ hasQuantifier: false })
+      i += 1
+      if (pattern[i] === '?') {
+        const next = pattern[i + 1]
+        if (next === ':' || next === '=' || next === '!') {
+          i += 2
+        } else if (next === '<') {
+          if (pattern[i + 2] === '=' || pattern[i + 2] === '!') {
+            i += 3
+          } else {
+            const closeName = pattern.indexOf('>', i + 2)
+            i = closeName >= 0 ? closeName + 1 : i + 2
+          }
+        }
+      }
+      continue
+    }
+    if (ch === ')') {
+      const closed = groupStack.pop()
+      i += 1
+      const quantEnd = readRepeatingQuantifierEnd(pattern, i)
+      const isQuantifiedGroup = quantEnd > i
+      if (closed?.hasQuantifier && isQuantifiedGroup) {
+        return true
+      }
+      const parent = groupStack[groupStack.length - 1]
+      if (parent && (closed?.hasQuantifier || isQuantifiedGroup)) {
+        parent.hasQuantifier = true
+      }
+      if (isQuantifiedGroup) {
+        i = quantEnd
+      }
+      continue
+    }
+
+    const quantEnd = readRepeatingQuantifierEnd(pattern, i)
+    if (quantEnd > i) {
+      const current = groupStack[groupStack.length - 1]
+      if (current) {
+        current.hasQuantifier = true
+      }
+      i = quantEnd
+      continue
+    }
+
+    i += 1
+  }
+
+  return false
+}
+
+function expandRegexReplacement(replacement: string, match: RegExpExecArray, code: string): string {
+  if (!replacement.includes('$')) return replacement
+  let out = ''
+  let i = 0
+  while (i < replacement.length) {
+    const ch = replacement[i]
+    if (ch !== '$' || i + 1 >= replacement.length) {
+      out += ch ?? ''
+      i += 1
+      continue
+    }
+    const next = replacement[i + 1]
+    if (next === '$') {
+      out += '$'
+      i += 2
+    } else if (next === '&') {
+      out += match[0] ?? ''
+      i += 2
+    } else if (next === '`') {
+      out += code.slice(0, match.index)
+      i += 2
+    } else if (next === "'") {
+      out += code.slice(match.index + (match[0]?.length ?? 0))
+      i += 2
+    } else if (next === '<' && match.groups) {
+      const close = replacement.indexOf('>', i + 2)
+      if (close > i + 2) {
+        const name = replacement.slice(i + 2, close)
+        out += match.groups[name] ?? ''
+        i = close + 1
+      } else {
+        out += '$<'
+        i += 2
+      }
+    } else if (next !== undefined && next >= '0' && next <= '9') {
+      const twoDigit = replacement.slice(i + 1, i + 3)
+      const twoIdx =
+        twoDigit.length === 2 && twoDigit >= '10' && twoDigit <= '99' ? Number(twoDigit) : -1
+      if (twoIdx > 0 && twoIdx < match.length) {
+        out += match[twoIdx] ?? ''
+        i += 3
+      } else {
+        const oneIdx = Number(next)
+        if (oneIdx > 0 && oneIdx < match.length) {
+          out += match[oneIdx] ?? ''
+          i += 2
+        } else {
+          out += `$${next}`
+          i += 2
+        }
+      }
+    } else {
+      out += `$${next ?? ''}`
+      i += 2
+    }
+  }
+  return out
 }

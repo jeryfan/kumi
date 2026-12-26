@@ -19,7 +19,7 @@ import {
 } from './canvasHelpers.js'
 import type { DraftWireState } from './CanvasEdges.js'
 import type { WireDropPickerState } from './CanvasStageOverlays.js'
-import { validateCanvasConnection } from './controller.js'
+import { validateWorkflowConnection } from './controller.js'
 import {
   computeAlignmentSnap,
   getNodeRect,
@@ -33,18 +33,18 @@ import {
   type SnapGuideLine
 } from './geometry.js'
 import type {
-  CanvasConnection,
-  CanvasController,
-  CanvasDropConnectContext,
-  CanvasEdge,
-  CanvasInteractionMode,
-  CanvasNode,
-  CanvasPoint,
-  CanvasPortDefinition,
-  CanvasRect,
-  CanvasSize,
-  CanvasSnapshot,
-  CanvasViewport
+  WorkflowConnection,
+  WorkflowController,
+  WorkflowDropConnectContext,
+  WorkflowEdge,
+  WorkflowInteractionMode,
+  WorkflowNode,
+  WorkflowPoint,
+  WorkflowPortDefinition,
+  WorkflowRect,
+  WorkflowSize,
+  WorkflowSnapshot,
+  WorkflowViewport
 } from './types.js'
 
 type ActiveGesture =
@@ -54,14 +54,14 @@ type ActiveGesture =
       readonly button: number
       readonly startClientX: number
       readonly startClientY: number
-      readonly startViewport: CanvasViewport
+      readonly startViewport: WorkflowViewport
       readonly clickedNodeId?: string
     }
   | {
       readonly kind: 'marquee'
       readonly pointerId: number
-      readonly startWorld: CanvasPoint
-      readonly currentWorld: CanvasPoint
+      readonly startWorld: WorkflowPoint
+      readonly currentWorld: WorkflowPoint
       readonly additive: boolean
       readonly initialSelection: readonly string[]
       readonly moved: boolean
@@ -74,7 +74,7 @@ type ActiveGesture =
       readonly moved: boolean
       readonly shiftDetached: boolean
       readonly nodeIds: readonly string[]
-      readonly startPositions: Readonly<Record<string, CanvasPoint>>
+      readonly startPositions: Readonly<Record<string, WorkflowPoint>>
       readonly narrowToNodeId: string | null
       readonly clickedNodeId: string
     }
@@ -84,7 +84,7 @@ type ActiveGesture =
       readonly nodeId: string
       readonly startClientX: number
       readonly startClientY: number
-      readonly startSize: CanvasSize
+      readonly startSize: WorkflowSize
     }
   | {
       readonly kind: 'wire'
@@ -97,35 +97,35 @@ type ActiveGesture =
     }
 
 export interface UseCanvasGesturesOptions {
-  readonly activeController: CanvasController
+  readonly activeController: WorkflowController
   readonly rootRef: MutableRefObject<HTMLDivElement | null>
   readonly viewportRef: MutableRefObject<HTMLDivElement | null>
-  readonly snapshotRef: MutableRefObject<CanvasSnapshot>
-  readonly measuredSizesRef: MutableRefObject<Readonly<Record<string, CanvasSize>>>
-  readonly measuredPortOffsetsRef: MutableRefObject<Readonly<Record<string, CanvasPoint>>>
+  readonly snapshotRef: MutableRefObject<WorkflowSnapshot>
+  readonly measuredSizesRef: MutableRefObject<Readonly<Record<string, WorkflowSize>>>
+  readonly measuredPortOffsetsRef: MutableRefObject<Readonly<Record<string, WorkflowPoint>>>
   readonly hiddenByCollapsedAncestorRef: MutableRefObject<ReadonlySet<string>>
   readonly canConnectRef: MutableRefObject<
     | ((
-        connection: CanvasConnection,
-        nodes: readonly CanvasNode[],
-        edges: readonly CanvasEdge[]
+        connection: WorkflowConnection,
+        nodes: readonly WorkflowNode[],
+        edges: readonly WorkflowEdge[]
       ) => boolean)
     | undefined
   >
   readonly userAdjustedViewportRef: MutableRefObject<boolean>
-  readonly effectiveMode: CanvasInteractionMode
+  readonly effectiveMode: WorkflowInteractionMode
   readonly readOnly: boolean
   readonly snapToGrid: boolean
   readonly snapGuides: boolean
   readonly gridSize: number
   readonly catalogLength: number
-  readonly declarativeEdges: readonly CanvasEdge[] | undefined
-  readonly onEdgesChange: ((edges: readonly CanvasEdge[]) => void) | undefined
-  readonly onConnectCallback: ((connection: CanvasConnection) => void) | undefined
-  readonly onDropConnectNew: ((context: CanvasDropConnectContext) => void) | undefined
-  readonly onNodeClick: ((node: CanvasNode) => void) | undefined
+  readonly declarativeEdges: readonly WorkflowEdge[] | undefined
+  readonly onEdgesChange: ((edges: readonly WorkflowEdge[]) => void) | undefined
+  readonly onConnectCallback: ((connection: WorkflowConnection) => void) | undefined
+  readonly onDropConnectNew: ((context: WorkflowDropConnectContext) => void) | undefined
+  readonly onNodeClick: ((node: WorkflowNode) => void) | undefined
   readonly onPaneClick: (() => void) | undefined
-  readonly onCursorMove: ((worldPoint: CanvasPoint | null) => void) | undefined
+  readonly onCursorMove: ((worldPoint: WorkflowPoint | null) => void) | undefined
   readonly flushArrowNudge: () => void
   readonly setSpaceHeld: (held: boolean) => void
   readonly setWireDropPicker: (next: WireDropPickerState | null) => void
@@ -135,7 +135,7 @@ export interface UseCanvasGesturesResult {
   readonly draggingNodeIds: ReadonlySet<string>
   readonly dropTargetContainerId: string | null
   readonly isPanning: boolean
-  readonly marqueeRect: CanvasRect | null
+  readonly marqueeRect: WorkflowRect | null
   readonly activeSnapGuides: readonly SnapGuideLine[]
   readonly draftWire: DraftWireState | null
   readonly wireOrigin: {
@@ -149,15 +149,18 @@ export interface UseCanvasGesturesResult {
   readonly handleViewportPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
   readonly handleViewportPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
   readonly handleViewportPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void
-  readonly handleStartNodeDrag: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => void
+  readonly handleStartNodeDrag: (
+    event: ReactPointerEvent<HTMLDivElement>,
+    node: WorkflowNode
+  ) => void
   readonly handleStartNodeResize: (
     event: ReactPointerEvent<HTMLDivElement>,
-    node: CanvasNode
+    node: WorkflowNode
   ) => void
   readonly handleStartPortWire: (
     event: ReactPointerEvent<HTMLButtonElement>,
-    node: CanvasNode,
-    port: CanvasPortDefinition,
+    node: WorkflowNode,
+    port: WorkflowPortDefinition,
     kind: 'input' | 'output'
   ) => void
 }
@@ -194,7 +197,7 @@ export function useCanvasGestures({
   const [dropTargetContainerId, setDropTargetContainerId] = useState<string | null>(null)
   const dropTargetContainerIdRef = useRef<string | null>(null)
   const [isPanning, setIsPanning] = useState(false)
-  const [marqueeRect, setMarqueeRect] = useState<CanvasRect | null>(null)
+  const [marqueeRect, setMarqueeRect] = useState<WorkflowRect | null>(null)
   const [activeSnapGuides, setActiveSnapGuides] = useState<readonly SnapGuideLine[]>([])
   const [draftWire, setDraftWire] = useState<DraftWireState | null>(null)
   const draftWireRef = useRef<DraftWireState | null>(null)
@@ -220,7 +223,7 @@ export function useCanvasGestures({
       fromNodeId: string,
       fromPortId: string,
       fromKind: 'input' | 'output',
-      cursorWorld: CanvasPoint
+      cursorWorld: WorkflowPoint
     ) => {
       const snap = snapshotRef.current
       const targetKind: 'input' | 'output' = fromKind === 'output' ? 'input' : 'output'
@@ -236,7 +239,7 @@ export function useCanvasGestures({
         const candidatePorts =
           targetKind === 'input' ? (candidateNode.inputs ?? []) : (candidateNode.outputs ?? [])
         for (const candidatePort of candidatePorts) {
-          const connection: CanvasConnection =
+          const connection: WorkflowConnection =
             fromKind === 'output'
               ? {
                   source: fromNodeId,
@@ -251,7 +254,7 @@ export function useCanvasGestures({
                   targetPort: fromPortId
                 }
           if (
-            !validateCanvasConnection(connection, snap.nodes, snap.edges, canConnectRef.current)
+            !validateWorkflowConnection(connection, snap.nodes, snap.edges, canConnectRef.current)
           ) {
             continue
           }
@@ -401,7 +404,7 @@ export function useCanvasGestures({
   }
 
   const handleStartNodeDrag = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => {
+    (event: ReactPointerEvent<HTMLDivElement>, node: WorkflowNode) => {
       if (gestureRef.current !== null) return
       const viewportEl = viewportRef.current
       if (!viewportEl) return
@@ -457,7 +460,7 @@ export function useCanvasGestures({
       for (const descId of collectCanvasDescendants(liveSnap.nodes, baseDragIds)) {
         expandedDragIds.add(descId)
       }
-      const startPositions: Record<string, CanvasPoint> = {}
+      const startPositions: Record<string, WorkflowPoint> = {}
       for (const n of liveSnap.nodes) {
         if (expandedDragIds.has(n.id) && !n.locked) {
           startPositions[n.id] = { x: n.position.x, y: n.position.y }
@@ -499,7 +502,7 @@ export function useCanvasGestures({
   )
 
   const handleStartNodeResize = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => {
+    (event: ReactPointerEvent<HTMLDivElement>, node: WorkflowNode) => {
       if (event.button !== 0 || readOnly || node.locked || gestureRef.current !== null) return
       flushArrowNudge()
       event.preventDefault()
@@ -520,8 +523,8 @@ export function useCanvasGestures({
   const handleStartPortWire = useCallback(
     (
       event: ReactPointerEvent<HTMLButtonElement>,
-      node: CanvasNode,
-      port: CanvasPortDefinition,
+      node: WorkflowNode,
+      port: WorkflowPortDefinition,
       kind: 'input' | 'output'
     ) => {
       if (event.button !== 0 || readOnly || gestureRef.current !== null) return
@@ -672,8 +675,8 @@ export function useCanvasGestures({
       } else if (snapGuides) {
         const movingSet = new Set(g.nodeIds)
         const hidden = hiddenByCollapsedAncestorRef.current
-        const movingRects: CanvasRect[] = []
-        const otherRects: CanvasRect[] = []
+        const movingRects: WorkflowRect[] = []
+        const otherRects: WorkflowRect[] = []
         for (const node of snap.nodes) {
           if (hidden.has(node.id)) continue
           if (movingSet.has(node.id)) {
@@ -699,7 +702,7 @@ export function useCanvasGestures({
       }
 
       setActiveSnapGuides(guides)
-      const nextPositions: Record<string, CanvasPoint> = {}
+      const nextPositions: Record<string, WorkflowPoint> = {}
       for (const id of g.nodeIds) {
         const startPos = g.startPositions[id]
         if (!startPos) continue
@@ -813,7 +816,7 @@ export function useCanvasGestures({
 
         for (const dragged of eligibleNodes) {
           const rect = getNodeRect(dragged, measuredSizesRef.current)
-          const center: CanvasPoint = {
+          const center: WorkflowPoint = {
             x: rect.x + rect.width / 2,
             y: rect.y + rect.height / 2
           }
@@ -849,7 +852,7 @@ export function useCanvasGestures({
     } else if (g.kind === 'wire') {
       let target = draftWireRef.current?.snappedTarget ?? null
       const viewportEl = viewportRef.current
-      let dropWorldPoint: CanvasPoint | null = null
+      let dropWorldPoint: WorkflowPoint | null = null
       if (viewportEl) {
         const rect = viewportEl.getBoundingClientRect()
         dropWorldPoint = screenToWorld(
@@ -873,7 +876,7 @@ export function useCanvasGestures({
         }
       }
       if (target) {
-        const connection: CanvasConnection =
+        const connection: WorkflowConnection =
           g.fromKind === 'output'
             ? {
                 source: g.fromNodeId,
@@ -889,7 +892,9 @@ export function useCanvasGestures({
               }
         if (declarativeEdges !== undefined && !onEdgesChange && onConnectCallback) {
           const snap = activeController.getSnapshot()
-          if (validateCanvasConnection(connection, snap.nodes, snap.edges, canConnectRef.current)) {
+          if (
+            validateWorkflowConnection(connection, snap.nodes, snap.edges, canConnectRef.current)
+          ) {
             onConnectCallback(connection)
           }
         } else {

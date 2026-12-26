@@ -1,4 +1,4 @@
-// SVG edge layer, live wire preview, and searchable midpoint + / x HTML controls for @jeryfan/kumi/canvas.
+// SVG edge layer, live wire preview, and searchable midpoint + / x HTML controls for @jeryfan/kumi/workflow.
 import { Plus, X } from 'lucide-react'
 import {
   memo,
@@ -19,14 +19,14 @@ import {
   type PortPosition
 } from './geometry.js'
 import type {
-  CanvasEdge,
-  CanvasEdgeStyle,
-  CanvasLabels,
-  CanvasNode,
-  CanvasNodeCatalogItem,
-  CanvasPoint,
-  CanvasSize,
-  CanvasSlot
+  WorkflowEdge,
+  WorkflowEdgeStyle,
+  WorkflowLabels,
+  WorkflowNode,
+  WorkflowNodeCatalogItem,
+  WorkflowPoint,
+  WorkflowSize,
+  WorkflowSlot
 } from './types.js'
 
 export interface DraftWireState {
@@ -42,26 +42,26 @@ export interface DraftWireState {
 }
 
 export interface CanvasEdgesProps {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly selectedEdgeIds: readonly string[]
   readonly selectedNodeIds?: readonly string[]
-  readonly edgeStyle: CanvasEdgeStyle
-  readonly measuredSizes: Readonly<Record<string, CanvasSize>>
-  readonly measuredPortOffsets: Readonly<Record<string, CanvasPoint>>
+  readonly edgeStyle: WorkflowEdgeStyle
+  readonly measuredSizes: Readonly<Record<string, WorkflowSize>>
+  readonly measuredPortOffsets: Readonly<Record<string, WorkflowPoint>>
   readonly draftWire: DraftWireState | null
-  readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly catalog: readonly WorkflowNodeCatalogItem[]
   readonly readOnly: boolean
-  readonly labels: CanvasLabels
+  readonly labels: WorkflowLabels
   readonly unstyled: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
-  readonly onSelectEdge: (edge: CanvasEdge, additive: boolean) => void
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
+  readonly onSelectEdge: (edge: WorkflowEdge, additive: boolean) => void
   readonly onDeleteEdge: (edgeId: string) => void
-  readonly onInsertNodeOnEdge: (edgeId: string, catalogItem: CanvasNodeCatalogItem) => void
+  readonly onInsertNodeOnEdge: (edgeId: string, catalogItem: WorkflowNodeCatalogItem) => void
 }
 
 interface ComputedEdgeRender {
-  readonly edge: CanvasEdge
+  readonly edge: WorkflowEdge
   readonly geometry: EdgeGeometry
   readonly selected: boolean
   readonly incidentSelected: boolean
@@ -120,7 +120,7 @@ export const CanvasEdges = memo(function CanvasEdges({
   useEffect(() => clearLeaveTimer, [clearLeaveTimer])
 
   const nodeMap = useMemo(() => {
-    const map = new Map<string, CanvasNode>()
+    const map = new Map<string, WorkflowNode>()
     for (const node of nodes) map.set(node.id, node)
     return map
   }, [nodes])

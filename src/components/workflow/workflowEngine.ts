@@ -1,5 +1,5 @@
-// Pure, SSR-safe DAG upstream variable resolution, template interpolation, and graph validation for @jeryfan/kumi/canvas.
-import type { CanvasEdge, CanvasNode } from './types.js'
+// Pure, SSR-safe DAG upstream variable resolution, template interpolation, and graph validation for @jeryfan/kumi/workflow.
+import type { WorkflowEdge, WorkflowNode } from './types.js'
 import type {
   ResolveUpstreamVariablesOptions,
   ValidateWorkflowGraphOptions,
@@ -52,7 +52,7 @@ export function interpolateTemplateVariables(
 
 export function getUpstreamNodeIds(
   nodeId: string,
-  edges: readonly CanvasEdge[]
+  edges: readonly WorkflowEdge[]
 ): readonly string[] {
   const incomingByTarget = new Map<string, string[]>()
   for (const edge of edges) {
@@ -165,7 +165,7 @@ export function resolveUpstreamVariables({
     }
   }
 
-  const nodeMap = new Map<string, CanvasNode>()
+  const nodeMap = new Map<string, WorkflowNode>()
   for (const node of nodes) {
     nodeMap.set(node.id, node)
   }
@@ -271,8 +271,8 @@ export function resolveUpstreamVariables({
 }
 
 export function detectWorkflowCycles(
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[]
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[]
 ): readonly (readonly string[])[] {
   const executableNodes = nodes.filter((n) => n.variant !== 'note')
   const nodeIds = new Set(executableNodes.map((n) => n.id))
@@ -338,8 +338,8 @@ export function validateWorkflowGraph({
 }: ValidateWorkflowGraphOptions): readonly WorkflowValidationIssue[] {
   const issues: WorkflowValidationIssue[] = []
   const executableNodes = nodes.filter((node) => node.variant !== 'note')
-  const nodeMap = new Map<string, CanvasNode>()
-  const childrenByContainer = new Map<string, CanvasNode[]>()
+  const nodeMap = new Map<string, WorkflowNode>()
+  const childrenByContainer = new Map<string, WorkflowNode[]>()
   for (const node of executableNodes) {
     nodeMap.set(node.id, node)
   }
@@ -569,9 +569,9 @@ export function validateWorkflowGraph({
 
 function getAncestorContainers(
   nodeId: string,
-  nodeMap: ReadonlyMap<string, CanvasNode>
-): readonly CanvasNode[] {
-  const chain: CanvasNode[] = []
+  nodeMap: ReadonlyMap<string, WorkflowNode>
+): readonly WorkflowNode[] {
+  const chain: WorkflowNode[] = []
   const visited = new Set<string>([nodeId])
   let current = nodeMap.get(nodeId)
   while (current?.parentId) {
@@ -586,9 +586,9 @@ function getAncestorContainers(
 }
 
 function resolveContainerScopedSchema(
-  container: CanvasNode,
-  getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[],
-  getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+  container: WorkflowNode,
+  getContainerScopedVariables?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[],
+  getNodeOutputs?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
 ): readonly WorkflowNodeOutputSchema[] {
   if (getContainerScopedVariables) {
     return getContainerScopedVariables(container)
@@ -643,8 +643,8 @@ function hydrateVariableValue(
 }
 
 function resolveNodeOutputSchema(
-  node: CanvasNode,
-  getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+  node: WorkflowNode,
+  getNodeOutputs?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
 ): readonly WorkflowNodeOutputSchema[] {
   if (getNodeOutputs) {
     return getNodeOutputs(node)

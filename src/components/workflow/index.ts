@@ -1,21 +1,10 @@
 // Public barrel for @jeryfan/kumi/workflow (independent workflow orchestration suite — explicit named exports only, zero optional peers).
-export {
-  createBroadcastChannelTransport,
-  createCanvasCollaboration,
-  createCanvasCollaboration as createWorkflowCollaboration,
-  pickCollaboratorColor
-} from './collaboration.js'
-export {
-  createCanvasController,
-  createCanvasController as createWorkflowController,
-  validateCanvasConnection,
-  validateCanvasConnection as validateWorkflowConnection
-} from './controller.js'
+export { createWorkflowController, validateWorkflowConnection } from './controller.js'
 export { computeAutoLayout, computeAutoLayoutPositions } from './layout.js'
-export { createCanvasRegistry, createCanvasRegistry as createWorkflowRegistry } from './registry.js'
-export { DEFAULT_CANVAS_LABELS, DEFAULT_CANVAS_LABELS as DEFAULT_WORKFLOW_LABELS } from './types.js'
+export { createWorkflowRegistry } from './registry.js'
+export { DEFAULT_WORKFLOW_LABELS } from './types.js'
 export { VariableInspector } from './VariableInspector.js'
-export { Workflow, WorkflowCanvas } from './Workflow.js'
+export { Workflow } from './Workflow.js'
 export { WorkflowChecklist } from './WorkflowChecklist.js'
 export {
   DEFAULT_CONDITION_OPERATORS,
@@ -44,11 +33,6 @@ export {
 export {
   DEFAULT_WORKFLOW_NODE_DRAWER_LABELS,
   WorkflowNodeDrawer,
-  WorkflowOptionSelect,
-  WorkflowParameterSlider,
-  WorkflowSection,
-  WorkflowSegmentedControl,
-  WorkflowToggleRow,
   WorkflowVariableSelect
 } from './WorkflowNodeDrawer.js'
 export {
@@ -72,12 +56,6 @@ export {
   WorkflowVariableAggregatorEditor,
   WorkflowVariableAssignerEditor
 } from './WorkflowNodeEditors.js'
-export {
-  DEFAULT_WORKFLOW_MODEL_PICKER_LABELS,
-  DEFAULT_WORKFLOW_PROMPT_EDITOR_LABELS,
-  WorkflowModelPicker,
-  WorkflowPromptEditor
-} from './WorkflowPromptEditor.js'
 export { WorkflowRunPanel } from './WorkflowRunPanel.js'
 export {
   DEFAULT_WORKFLOW_TEMPLATE_EDITOR_LABELS,
@@ -90,71 +68,58 @@ export {
   DEFAULT_WORKFLOW_ENV_PANEL_LABELS,
   DEFAULT_WORKFLOW_RUN_PANEL_LABELS
 } from './workflowTypes.js'
+export type { WorkflowAutoLayoutResult } from './layout.js'
 export type {
-  CanvasCollaborationHandle,
-  CanvasCollaborationOptions,
-  CanvasCollaborationSnapshot,
-  CanvasSyncGraphPayload,
-  CanvasSyncMessage,
-  CanvasSyncPresencePayload,
-  CanvasSyncTransport
-} from './collaboration.js'
-export type { CanvasAutoLayoutResult } from './layout.js'
-export type {
-  CanvasAddNodeInput,
-  CanvasBaseProps,
-  CanvasCollaborator,
-  CanvasConnection,
-  CanvasControlledProps,
-  CanvasController,
-  CanvasController as WorkflowController,
-  CanvasControllerDrivenProps,
-  CanvasControllerOptions,
-  CanvasControlsLayout,
-  CanvasDropConnectContext,
-  CanvasEdge,
-  CanvasEdge as WorkflowEdge,
-  CanvasEdgeStatus,
-  CanvasEdgeStyle,
-  CanvasFitViewOptions,
-  CanvasFocusNodeOptions,
-  CanvasInteractionMode,
-  CanvasLabels,
-  CanvasLayoutDirection,
-  CanvasLayoutOptions,
-  CanvasMenuActionItem,
-  CanvasMenuCustomization,
-  CanvasMenuItem,
-  CanvasMenuSeparator,
-  CanvasMenuSubmenuItem,
-  CanvasNode,
-  CanvasNode as WorkflowNode,
-  CanvasNodeCatalogItem,
-  CanvasNodeDataMap,
-  CanvasNodeIconStyle,
-  CanvasNodeIssueSummary,
-  CanvasNodePatch,
-  CanvasNodeRenderContext,
-  CanvasNodeStatus,
-  CanvasNodeTone,
-  CanvasNodeTypeDefinition,
-  CanvasNodeVariant,
-  CanvasNoteColor,
-  CanvasPoint,
-  CanvasPortDefinition,
-  CanvasPortSide,
-  CanvasProps,
-  CanvasProps as WorkflowProps,
-  CanvasRect,
-  CanvasRegistry,
-  CanvasRegistryHandle,
-  CanvasSerializedNode,
-  CanvasSerializedState,
-  CanvasSize,
-  CanvasSlot,
-  CanvasSnapshot,
-  CanvasViewport,
-  CanvasViewportPadding
+  WorkflowAddNodeInput,
+  WorkflowBaseProps,
+  WorkflowCollaborator,
+  WorkflowConnection,
+  WorkflowControlledProps,
+  WorkflowController,
+  WorkflowControllerDrivenProps,
+  WorkflowControllerOptions,
+  WorkflowControlsLayout,
+  WorkflowDropConnectContext,
+  WorkflowEdge,
+  WorkflowEdgeStatus,
+  WorkflowEdgeStyle,
+  WorkflowFitViewOptions,
+  WorkflowFocusNodeOptions,
+  WorkflowInteractionMode,
+  WorkflowLabels,
+  WorkflowLayoutDirection,
+  WorkflowLayoutOptions,
+  WorkflowMenuActionItem,
+  WorkflowMenuCustomization,
+  WorkflowMenuItem,
+  WorkflowMenuSeparator,
+  WorkflowMenuSubmenuItem,
+  WorkflowNode,
+  WorkflowNodeCatalogItem,
+  WorkflowNodeDataMap,
+  WorkflowNodeIconStyle,
+  WorkflowNodeIssueSummary,
+  WorkflowNodePatch,
+  WorkflowNodeRenderContext,
+  WorkflowNodeStatus,
+  WorkflowNodeTone,
+  WorkflowNodeTypeDefinition,
+  WorkflowNodeVariant,
+  WorkflowNoteColor,
+  WorkflowPoint,
+  WorkflowPortDefinition,
+  WorkflowPortSide,
+  WorkflowProps,
+  WorkflowRect,
+  WorkflowRegistry,
+  WorkflowRegistryHandle,
+  WorkflowSerializedNode,
+  WorkflowSerializedState,
+  WorkflowSize,
+  WorkflowSlot,
+  WorkflowSnapshot,
+  WorkflowViewport,
+  WorkflowViewportPadding
 } from './types.js'
 export type {
   WorkflowConditionBranch,
@@ -185,11 +150,6 @@ export type {
   WorkflowNodeDrawerSlot,
   WorkflowNodeDrawerTab,
   WorkflowOptionItem,
-  WorkflowOptionSelectProps,
-  WorkflowParameterSliderProps,
-  WorkflowSectionProps,
-  WorkflowSegmentedControlProps,
-  WorkflowToggleRowProps,
   WorkflowVariableSelectProps
 } from './WorkflowNodeDrawer.js'
 export type {
@@ -236,19 +196,6 @@ export type {
   WorkflowVariableAssignerEditorProps,
   WorkflowVariableAssignerEditorSlot
 } from './WorkflowNodeEditors.js'
-export type {
-  WorkflowModelCapability,
-  WorkflowModelOption,
-  WorkflowModelParameters,
-  WorkflowModelPickerLabels,
-  WorkflowModelPickerProps,
-  WorkflowModelPickerSlot,
-  WorkflowPromptEditorLabels,
-  WorkflowPromptEditorProps,
-  WorkflowPromptEditorSlot,
-  WorkflowPromptMessage,
-  WorkflowPromptRole
-} from './WorkflowPromptEditor.js'
 export type {
   WorkflowTemplateEditorHandle,
   WorkflowTemplateEditorLabels,

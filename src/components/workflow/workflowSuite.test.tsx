@@ -1,18 +1,17 @@
-// Unit tests for workflow engine, Canvas workflow extensions, VariableInspector, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, and real-time collaboration.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+// Unit tests for workflow engine, Workflow extensions, VariableInspector, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, and built-in node editors.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
-import { Workflow as Canvas } from './Workflow.js'
-import {
-  createCanvasCollaboration,
-  pickCollaboratorColor,
-  type CanvasSyncMessage,
-  type CanvasSyncTransport
-} from './collaboration.js'
-import { createCanvasController } from './controller.js'
-import { createCanvasRegistry } from './registry.js'
-import type { CanvasCollaborator, CanvasEdge, CanvasNode, CanvasNodeCatalogItem } from './types.js'
+import { Workflow } from './Workflow.js'
+import { createWorkflowController } from './controller.js'
+import { createWorkflowRegistry } from './registry.js'
+import type {
+  WorkflowCollaborator,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowNodeCatalogItem
+} from './types.js'
 import { VariableInspector } from './VariableInspector.js'
 import { WorkflowChecklist } from './WorkflowChecklist.js'
 import {
@@ -66,7 +65,6 @@ import {
   type WorkflowNodeErrorConfig,
   type WorkflowOutputMappingItem
 } from './WorkflowNodeEditors.js'
-import { WorkflowModelPicker, WorkflowPromptEditor } from './WorkflowPromptEditor.js'
 import { WorkflowRunPanel } from './WorkflowRunPanel.js'
 import { WorkflowTemplateEditor } from './WorkflowTemplateEditor.js'
 import { WorkflowToolbar } from './WorkflowToolbar.js'
@@ -81,7 +79,7 @@ import type {
 
 afterEach(cleanup)
 
-const SAMPLE_NODES: readonly CanvasNode[] = [
+const SAMPLE_NODES: readonly WorkflowNode[] = [
   {
     id: 'n-start',
     type: 'trigger',
@@ -124,7 +122,7 @@ const SAMPLE_NODES: readonly CanvasNode[] = [
   }
 ]
 
-const SAMPLE_EDGES: readonly CanvasEdge[] = [
+const SAMPLE_EDGES: readonly WorkflowEdge[] = [
   {
     id: 'e1',
     source: 'n-start',
@@ -161,7 +159,7 @@ describe('workflowEngine', () => {
   })
 
   it('resolves upstream DAG ancestors in furthest-first order without looping on cycles', () => {
-    const cyclicEdges: readonly CanvasEdge[] = [
+    const cyclicEdges: readonly WorkflowEdge[] = [
       ...SAMPLE_EDGES,
       {
         id: 'e-cycle',
@@ -199,7 +197,7 @@ describe('workflowEngine', () => {
 
     const llmNode = SAMPLE_NODES[1]
     if (!llmNode) throw new Error('Expected sample LLM node')
-    const brokenNodes: readonly CanvasNode[] = [
+    const brokenNodes: readonly WorkflowNode[] = [
       ...SAMPLE_NODES.slice(0, 1),
       {
         ...llmNode,
@@ -242,7 +240,7 @@ describe('workflowEngine', () => {
 
 describe('Canvas workflow controller & UI extensions', () => {
   it('appends a connected downstream node in a single atomic undo step and preserves sticky notes in autoLayout', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: SAMPLE_EDGES
     })
@@ -276,7 +274,7 @@ describe('Canvas workflow controller & UI extensions', () => {
 
   it('fires onRunNode from floating quick bar and renders sticky note editor', () => {
     const onRunNode = vi.fn()
-    const catalog: readonly CanvasNodeCatalogItem[] = [
+    const catalog: readonly WorkflowNodeCatalogItem[] = [
       {
         type: 'code',
         label: 'Code',
@@ -285,13 +283,13 @@ describe('Canvas workflow controller & UI extensions', () => {
         outputs: [{ id: 'out' }]
       }
     ]
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: SAMPLE_EDGES
     })
 
     render(
-      <Canvas
+      <Workflow
         controller={controller}
         nodeCatalog={catalog}
         onRunNode={onRunNode}
@@ -530,7 +528,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('orders upstream nodes topologically even when shortcut edges exist and respects empty getNodeOutputs', () => {
-    const nodes: readonly CanvasNode[] = [
+    const nodes: readonly WorkflowNode[] = [
       {
         id: 'n-a',
         type: 'trigger',
@@ -555,7 +553,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         data: {}
       }
     ]
-    const edges: readonly CanvasEdge[] = [
+    const edges: readonly WorkflowEdge[] = [
       {
         id: 'e-ac',
         source: 'n-a',
@@ -627,7 +625,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('groups sticky note edits into a single undo transaction', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         {
           id: 'note-1',
@@ -641,7 +639,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       ]
     })
 
-    render(<Canvas controller={controller} fitViewOnMount={false} />)
+    render(<Workflow controller={controller} fitViewOnMount={false} />)
     const textarea = screen.getByPlaceholderText('Write a workflow note…')
     fireEvent.focus(textarea)
     fireEvent.change(textarea, { target: { value: 'First' } })
@@ -656,7 +654,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('supports prependConnectedNode and changeNodeType with edge remapping and undo', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: SAMPLE_EDGES
     })
@@ -690,7 +688,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('renders rail layout, inline branch ports via renderPort, collaborator cursors, and node presence badges', () => {
-    const registry = createCanvasRegistry().register({
+    const registry = createWorkflowRegistry().register({
       type: 'branch',
       label: 'Branch',
       inputs: [{ id: 'in', side: 'left', hideLabel: true }],
@@ -706,7 +704,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       )
     })
 
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       registry,
       initialNodes: [
         {
@@ -725,7 +723,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
       ]
     })
 
-    const peers: readonly CanvasCollaborator[] = [
+    const peers: readonly WorkflowCollaborator[] = [
       {
         id: 'peer-2',
         name: 'Maya',
@@ -736,7 +734,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     ]
 
     const { container } = render(
-      <Canvas
+      <Workflow
         controller={controller}
         registry={registry}
         controlsLayout="rail"
@@ -845,154 +843,8 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(onSelectHistoryRun).toHaveBeenCalledWith(run2)
   })
 
-  it('synchronizes graph mutations, metadata, cursors, and presence across peers via createCanvasCollaboration', async () => {
-    vi.useFakeTimers()
-    try {
-      const busListeners = new Set<(msg: CanvasSyncMessage) => void>()
-      const createBusTransport = (): CanvasSyncTransport => {
-        const localListeners = new Set<(msg: CanvasSyncMessage) => void>()
-        const forward = (msg: CanvasSyncMessage) => {
-          for (const fn of localListeners) fn(msg)
-        }
-        busListeners.add(forward)
-        return {
-          send(message) {
-            for (const fn of busListeners) fn(message)
-          },
-          subscribe(listener) {
-            localListeners.add(listener)
-            return () => localListeners.delete(listener)
-          },
-          close() {
-            busListeners.delete(forward)
-            localListeners.clear()
-          }
-        }
-      }
-
-      const c1 = createCanvasController({
-        initialNodes: SAMPLE_NODES,
-        initialEdges: SAMPLE_EDGES
-      })
-      const c2 = createCanvasController({ initialNodes: [], initialEdges: [] })
-      const onRemoteMeta2 = vi.fn()
-
-      const peer1 = createCanvasCollaboration(c1, {
-        transport: createBusTransport(),
-        user: { id: 'u1', name: 'Alex', color: '#2970FF' },
-        getMeta: () => ({ workflowName: 'Live Synced Flow' })
-      })
-      const peer2 = createCanvasCollaboration(c2, {
-        transport: createBusTransport(),
-        user: { id: 'u2', name: 'Maya', color: '#7A5AF8' },
-        onRemoteMeta: onRemoteMeta2
-      })
-
-      // Joining peer2 triggers hello -> peer1 responds with full graph + meta immediately.
-      expect(c2.getSnapshot().nodes).toHaveLength(SAMPLE_NODES.length)
-      expect(onRemoteMeta2).toHaveBeenCalledWith({ workflowName: 'Live Synced Flow' }, 'u1')
-      expect(peer1.getSnapshot().collaborators.map((c) => c.name)).toEqual(['Alex', 'Maya'])
-
-      // Editing a node in peer1 syncs to peer2 after debounce without echo loops.
-      c1.updateNode('n-llm', { title: 'Updated LLM' })
-      vi.advanceTimersByTime(50)
-      expect(c2.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Updated LLM')
-
-      // Presence cursor + editingNodeId propagate to remote peer.
-      peer1.setEditingNode('n-llm')
-      peer1.setCursor({ x: 320, y: 140 })
-      const alexInPeer2 = peer2.getSnapshot().collaborators.find((c) => c.id === 'u1')
-      expect(alexInPeer2?.editingNodeId).toBe('n-llm')
-      expect(alexInPeer2?.cursor).toEqual({ x: 320, y: 140 })
-
-      // Leaving removes peer from online roster.
-      peer1.destroy()
-      expect(peer2.getSnapshot().collaborators).toHaveLength(1)
-      peer2.destroy()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('rejects stale revisions and breaks ties deterministically in createCanvasCollaboration', () => {
-    const busListeners = new Set<(msg: CanvasSyncMessage) => void>()
-    const transport: CanvasSyncTransport = {
-      send(message) {
-        for (const fn of busListeners) fn(message)
-      },
-      subscribe(listener) {
-        busListeners.add(listener)
-        return () => busListeners.delete(listener)
-      },
-      close() {
-        busListeners.clear()
-      }
-    }
-    const c = createCanvasController({
-      initialNodes: SAMPLE_NODES,
-      initialEdges: SAMPLE_EDGES
-    })
-    const peer = createCanvasCollaboration(c, {
-      transport,
-      user: { id: 'peer-b', name: 'Beta', color: '#2970FF' }
-    })
-
-    // Advance local revision to 2 via graph update from peer-c.
-    const serialized = c.serialize()
-    const newerNodes = serialized.nodes.map((n) =>
-      n.id === 'n-llm' ? { ...n, title: 'Rev 2 Title' } : n
-    )
-    for (const fn of busListeners) {
-      fn({
-        kind: 'graph',
-        senderId: 'peer-c',
-        graph: { rev: 2, nodes: newerNodes, edges: serialized.edges }
-      })
-    }
-    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
-
-    // Stale revision 1 must be ignored.
-    const staleNodes = serialized.nodes.map((n) =>
-      n.id === 'n-llm' ? { ...n, title: 'Stale Rev 1' } : n
-    )
-    for (const fn of busListeners) {
-      fn({
-        kind: 'graph',
-        senderId: 'peer-z',
-        graph: { rev: 1, nodes: staleNodes, edges: serialized.edges }
-      })
-    }
-    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
-
-    // Equal revision 2 with smaller senderId loses deterministic tie-break; larger senderId wins.
-    const losingTieNodes = serialized.nodes.map((n) =>
-      n.id === 'n-llm' ? { ...n, title: 'Losing Tie' } : n
-    )
-    for (const fn of busListeners) {
-      fn({
-        kind: 'graph',
-        senderId: 'peer-a',
-        graph: { rev: 2, nodes: losingTieNodes, edges: serialized.edges }
-      })
-    }
-    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Rev 2 Title')
-
-    const winningTieNodes = serialized.nodes.map((n) =>
-      n.id === 'n-llm' ? { ...n, title: 'Winning Tie' } : n
-    )
-    for (const fn of busListeners) {
-      fn({
-        kind: 'graph',
-        senderId: 'peer-z',
-        graph: { rev: 2, nodes: winningTieNodes, edges: serialized.edges }
-      })
-    }
-    expect(c.getSnapshot().nodes.find((n) => n.id === 'n-llm')?.title).toBe('Winning Tie')
-    peer.destroy()
-  })
-
   it('keeps controller.deserialize atomic on malformed payloads and groups transaction mutations into 1 undo step', () => {
-    const c = createCanvasController({
+    const c = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: SAMPLE_EDGES
     })
@@ -1098,12 +950,12 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     const onNodeClick = vi.fn()
     const onPaneClick = vi.fn()
-    const c = createCanvasController({
+    const c = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: SAMPLE_EDGES
     })
     const { container } = render(
-      <Canvas controller={c} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
+      <Workflow controller={c} onNodeClick={onNodeClick} onPaneClick={onPaneClick} />
     )
     const nodeEl = container.querySelector('[data-node-id="n-llm"]')
     const viewportEl = container.querySelector('[data-slot="viewport"]')
@@ -1165,11 +1017,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(onPaneClick).not.toHaveBeenCalled()
   })
 
-  it('renders WorkflowNodeDrawer, WorkflowVariableSelect, WorkflowModelPicker, WorkflowPromptEditor, WorkflowConditionBuilder, and WorkflowKeyValueEditor without native select/checkbox/range controls', () => {
+  it('renders WorkflowNodeDrawer, WorkflowVariableSelect, WorkflowConditionBuilder, and WorkflowKeyValueEditor without native select/checkbox/range controls', () => {
     const onTitleChange = vi.fn()
     const onVarChange = vi.fn()
-    const onParamsChange = vi.fn()
-    const onMessagesChange = vi.fn()
     const onBranchesChange = vi.fn()
     const onKvChange = vi.fn()
 
@@ -1194,9 +1044,9 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     const { container } = render(
       <WorkflowNodeDrawer
-        title="Answer LLM"
+        title="Router Step"
         onTitleChange={onTitleChange}
-        description="Generates answer"
+        description="Routes incoming payload"
         tabs={[
           { id: 'settings', label: 'Settings' },
           { id: 'run', label: 'Last Run' }
@@ -1204,36 +1054,11 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         activeTab="settings"
         outputs={[{ name: 'text', type: 'string', description: 'Generated answer' }]}
       >
-        <WorkflowSection title="Model" collapsible defaultOpen>
-          <WorkflowModelPicker
-            modelId="claude-sonnet-4"
-            models={[
-              {
-                id: 'claude-sonnet-4',
-                label: 'Claude Sonnet 4',
-                provider: 'Anthropic',
-                contextWindow: '200K'
-              }
-            ]}
-            onModelChange={vi.fn()}
-            parameters={{ temperature: 0.2, topP: 0.9, maxTokens: 1024 }}
-            onParametersChange={onParamsChange}
-          />
-        </WorkflowSection>
-
         <WorkflowSection title="Variable">
           <WorkflowVariableSelect
             value="n-start.query"
             groups={variableGroups}
             onChange={onVarChange}
-          />
-        </WorkflowSection>
-
-        <WorkflowSection title="Prompt">
-          <WorkflowPromptEditor
-            messages={[{ id: 'm1', role: 'system', text: 'Answer {{n-start.query}}' }]}
-            variableGroups={variableGroups}
-            onChange={onMessagesChange}
           />
         </WorkflowSection>
 
@@ -1286,9 +1111,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add ELIF Branch' }))
     expect(onBranchesChange).toHaveBeenCalledTimes(2)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add message' }))
-    expect(onMessagesChange).toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }))
     expect(onKvChange).toHaveBeenCalled()
@@ -1374,72 +1196,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     textarea.setSelectionRange(textarea.value.length, textarea.value.length)
     fireEvent.keyDown(textarea, { key: 'Backspace' })
     expect(textarea.value).toBe('Q: ')
-  })
-
-  it('WorkflowModelPicker searches provider-grouped models, renders capability badges & summary chip, and persists explicit parameter toggles', () => {
-    const onModelChange = vi.fn()
-    const onParamsChange = vi.fn()
-    const { container } = render(
-      <WorkflowModelPicker
-        modelId="claude-sonnet-4"
-        models={[
-          {
-            id: 'claude-sonnet-4',
-            label: 'Claude Sonnet 4',
-            provider: 'Anthropic',
-            contextWindow: '200K',
-            capabilities: ['vision', 'tools', 'reasoning']
-          },
-          {
-            id: 'gpt-4.1',
-            label: 'GPT-4.1',
-            provider: 'OpenAI',
-            contextWindow: '1M',
-            capabilities: ['vision', 'json']
-          }
-        ]}
-        onModelChange={onModelChange}
-        parameters={{
-          temperature: 0.35,
-          topP: 0.9,
-          maxTokens: 2048,
-          temperatureEnabled: true,
-          topPEnabled: true,
-          maxTokensEnabled: true
-        }}
-        onParametersChange={onParamsChange}
-      />
-    )
-
-    expect(container.querySelector('[data-slot="root"]')?.hasAttribute('data-kumi-scope')).toBe(
-      true
-    )
-    expect(screen.getByText('T=0.35')).toBeTruthy()
-    expect(screen.getByText('Vision')).toBeTruthy()
-
-    // Searchable dropdown filters by provider and picks GPT-4.1.
-    fireEvent.click(screen.getByRole('button', { name: 'Select model' }))
-    const search = screen.getByRole('combobox', {
-      name: 'Search models or providers…'
-    })
-    fireEvent.change(search, { target: { value: 'OpenAI' } })
-    fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onModelChange).toHaveBeenCalledWith('gpt-4.1')
-
-    // Toggling parameter preset emits complete explicit *Enabled flags.
-    fireEvent.click(screen.getByRole('button', { name: 'Configure model parameters' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Precise' }))
-    expect(onParamsChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        temperature: 0.1,
-        temperatureEnabled: true,
-        topPEnabled: true,
-        maxTokensEnabled: true,
-        presencePenaltyEnabled: false,
-        frequencyPenaltyEnabled: false,
-        stopSequencesEnabled: false
-      })
-    )
   })
 
   it('WorkflowConditionBuilder filters operators by variable type, toggles constant/variable RHS, and reorders ELIF branches', () => {
@@ -1612,7 +1368,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('workflowEngine exposes container-scoped variables only to descendants and validates sub-graphs cleanly', () => {
-    const nodesWithContainer: readonly CanvasNode[] = [
+    const nodesWithContainer: readonly WorkflowNode[] = [
       {
         id: 'n-start',
         type: 'trigger',
@@ -1660,7 +1416,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         data: { result: '{{iter-1.results}}' }
       }
     ]
-    const edgesWithContainer: readonly CanvasEdge[] = [
+    const edgesWithContainer: readonly WorkflowEdge[] = [
       {
         id: 'e1',
         source: 'n-start',
@@ -2239,22 +1995,8 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(onTemplateChange).toHaveBeenCalledWith('')
   })
 
-  it('wires custom labels across CanvasNodeCard, VariableInspector, WorkflowModelPicker, WorkflowPromptEditor, WorkflowTemplateEditor and uses WCAG AA collaborator colors', () => {
-    const aaPalette = new Set([
-      '#B54708',
-      '#0E7490',
-      '#047857',
-      '#BE185D',
-      '#1D4ED8',
-      '#6D28D9',
-      '#B91C1C',
-      '#0F766E'
-    ])
-    for (let i = 0; i < 16; i += 1) {
-      expect(aaPalette.has(pickCollaboratorColor(`peer-${i}`))).toBe(true)
-    }
-
-    const customNodes: readonly CanvasNode[] = [
+  it('wires custom labels across CanvasNodeCard and VariableInspector with collaborator presence badges', () => {
+    const customNodes: readonly WorkflowNode[] = [
       {
         id: 'c1',
         type: 'loop',
@@ -2286,18 +2028,18 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
         data: { text: 'Note' }
       }
     ]
-    const peers: readonly CanvasCollaborator[] = [
+    const peers: readonly WorkflowCollaborator[] = [
       {
         id: 'p1',
         name: 'Alice',
-        color: pickCollaboratorColor('p1'),
+        color: '#1D4ED8',
         editingNodeId: 'n1'
       }
     ]
 
     render(
       <div>
-        <Canvas
+        <Workflow
           defaultNodes={customNodes}
           defaultEdges={[]}
           fitViewOnMount={false}
@@ -2337,12 +2079,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
             revealSecretAria: '显示密钥'
           }}
         />
-        <WorkflowPromptEditor
-          messages={[{ id: 'm1', role: 'system', text: 'Hi' }]}
-          variableGroups={[]}
-          onChange={vi.fn()}
-          labels={{ rolePrompt: (r) => `${r} 提示词` }}
-        />
       </div>
     )
 
@@ -2355,7 +2091,6 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
     expect(screen.getByTitle('Alice 编辑中')).toBeTruthy()
     expect(screen.getAllByText('密钥').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '显示密钥' })).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'system 提示词' })).toBeTruthy()
   })
 
   it('supports WorkflowNodeDrawer leading-edge keyboard resizing and collapsible Output Variables', () => {
@@ -2478,7 +2213,7 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
   })
 
   it('highlights incident edges connected to selected nodes and stamps floating appearance across workflow panels', () => {
-    const ctrl = createCanvasController({
+    const ctrl = createWorkflowController({
       initialNodes: [
         {
           id: 'n1',
@@ -2514,7 +2249,12 @@ describe('WorkflowRunPanel & WorkflowChecklist', () => {
 
     const { container } = render(
       <>
-        <Canvas controller={ctrl} portLabels={false} nodeIconStyle="solid" fitViewOnMount={false} />
+        <Workflow
+          controller={ctrl}
+          portLabels={false}
+          nodeIconStyle="solid"
+          fitViewOnMount={false}
+        />
         <WorkflowChecklist appearance="floating" issues={[]} />
         <WorkflowEnvPanel appearance="floating" defaultVariables={[]} />
         <VariableInspector appearance="floating" groups={[]} />
@@ -3009,7 +2749,7 @@ describe('WorkflowInputFieldEditor & schema converters', () => {
     unmount()
 
     const { container } = render(
-      <Canvas
+      <Workflow
         defaultNodes={[
           {
             id: 'n-http',
@@ -3154,6 +2894,126 @@ describe('WorkflowRunPanel file, file-list, and range/length validation', () => 
     })
     expect(attachments).toHaveLength(1)
     expect(attachments[0]?.name).toBe('b.csv')
+  })
+
+  it('clears prior fieldErrors when a valid local file is selected on single file and file-list fields', () => {
+    const onRun = vi.fn()
+    const { container } = render(
+      <WorkflowRunPanel
+        inputFields={[
+          {
+            name: 'doc',
+            label: 'Single Doc',
+            type: 'file',
+            required: true,
+            uploadMethod: 'both'
+          },
+          {
+            name: 'bundle',
+            label: 'File Bundle',
+            type: 'file-list',
+            required: true,
+            uploadMethod: 'local_file',
+            maxFiles: 2
+          }
+        ]}
+        onRun={onRun}
+      />
+    )
+
+    // Trigger required errors on both file fields.
+    fireEvent.click(screen.getByRole('button', { name: 'Start Run' }))
+    expect(screen.getAllByText('Required')).toHaveLength(2)
+
+    // Also set invalid URL error on single file field before choosing a valid local file.
+    const urlInput = screen.getByLabelText('Single Doc URL')
+    fireEvent.change(urlInput, { target: { value: 'ftp://invalid.example/a.txt' } })
+    fireEvent.keyDown(urlInput, { key: 'Enter' })
+    expect(screen.getByText('Enter a valid http(s) URL')).toBeTruthy()
+
+    const fileInputs = Array.from(container.querySelectorAll('input[type="file"]'))
+    expect(fileInputs).toHaveLength(2)
+    const singleFileInput = fileInputs[0]
+    const listFileInput = fileInputs[1]
+    if (!singleFileInput || !listFileInput) {
+      throw new Error('Expected both native file inputs')
+    }
+
+    // Selecting a valid local file on single-file clears the URL error immediately.
+    const f1 = new File(['hello'], 'report.pdf', { type: 'application/pdf' })
+    fireEvent.change(singleFileInput, { target: { files: [f1] } })
+    expect(screen.queryByText('Enter a valid http(s) URL')).toBeNull()
+    expect(screen.getByText('report.pdf')).toBeTruthy()
+
+    // Selecting a valid local file on file-list clears the Required error immediately.
+    const f2 = new File(['csv'], 'metrics.csv', { type: 'text/csv' })
+    fireEvent.change(listFileInput, { target: { files: [f2] } })
+    expect(screen.queryByText('Required')).toBeNull()
+    expect(screen.getByText('metrics.csv')).toBeTruthy()
+
+    // Run succeeds with both local files intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Start Run' }))
+    expect(onRun).toHaveBeenCalledTimes(1)
+    const submitted = onRun.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(submitted.doc).toMatchObject({ name: 'report.pdf', transferMethod: 'local_file' })
+    expect(submitted.bundle).toHaveLength(1)
+  })
+
+  it('preserves every update when multiple inputs or local files update consecutively without stale closure drift', () => {
+    const emitted: Array<Readonly<Record<string, unknown>>> = []
+    const onInputValuesChange = vi.fn((next: Readonly<Record<string, unknown>>) => {
+      emitted.push(next)
+    })
+
+    function ControlledBatchHost() {
+      const [vals, setVals] = useState<Readonly<Record<string, unknown>>>({
+        alpha: '',
+        beta: '',
+        files: []
+      })
+      return (
+        <WorkflowRunPanel
+          inputFields={[
+            { name: 'alpha', label: 'Alpha', type: 'text' },
+            { name: 'beta', label: 'Beta', type: 'text' },
+            {
+              name: 'files',
+              label: 'Files',
+              type: 'file-list',
+              uploadMethod: 'local_file',
+              maxFiles: 4
+            }
+          ]}
+          inputValues={vals}
+          onInputValuesChange={(next) => {
+            onInputValuesChange(next)
+            setVals(next)
+          }}
+        />
+      )
+    }
+
+    const { container } = render(<ControlledBatchHost />)
+    const alphaInput = screen.getByLabelText('Alpha')
+    const betaInput = screen.getByLabelText('Beta')
+    const fileInput = container.querySelector('input[type="file"]')
+    if (!fileInput) throw new Error('Expected native file input')
+
+    // Fire multiple input & local file events inside one React batch (before any re-render).
+    const f1 = new File(['one'], 'one.txt', { type: 'text/plain' })
+    const f2 = new File(['two'], 'two.txt', { type: 'text/plain' })
+    act(() => {
+      fireEvent.change(alphaInput, { target: { value: 'A1' } })
+      fireEvent.change(betaInput, { target: { value: 'B2' } })
+      fireEvent.change(fileInput, { target: { files: [f1] } })
+      fireEvent.change(fileInput, { target: { files: [f2] } })
+    })
+
+    const latest = emitted.at(-1)
+    expect(latest).toMatchObject({ alpha: 'A1', beta: 'B2' })
+    expect(latest?.files).toHaveLength(2)
+    expect(screen.getByText('one.txt')).toBeTruthy()
+    expect(screen.getByText('two.txt')).toBeTruthy()
   })
 })
 

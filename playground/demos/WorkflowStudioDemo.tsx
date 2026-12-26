@@ -1,8 +1,7 @@
 // Full generic Workflow Studio showcase demonstrating typed 8-type Start fields, all 7 generic node editors, ENV/CONV panels, Fail Branch, DSL export, and File/Form test runs (playground-only).
 import {
-  Workflow as Canvas,
-  createWorkflowController as createCanvasController,
-  createWorkflowRegistry as createCanvasRegistry,
+  createWorkflowController,
+  createWorkflowRegistry,
   DEFAULT_WORKFLOW_AGGREGATOR_CONFIG,
   DEFAULT_WORKFLOW_CODE_CONFIG,
   DEFAULT_WORKFLOW_HTTP_CONFIG,
@@ -13,6 +12,7 @@ import {
   resolveUpstreamVariables,
   validateWorkflowGraph,
   VariableInspector,
+  Workflow,
   WorkflowChecklist,
   WorkflowCodeConfigEditor,
   WorkflowConditionBuilder,
@@ -24,14 +24,10 @@ import {
   WorkflowNodeDrawer,
   WorkflowOutputMappingEditor,
   WorkflowRunPanel,
-  WorkflowSection,
   WorkflowTemplateEditor,
   WorkflowToolbar,
   WorkflowVariableAggregatorEditor,
   WorkflowVariableAssignerEditor,
-  type CanvasNode,
-  type CanvasNodeCatalogItem,
-  type CanvasNodeIssueSummary,
   type WorkflowAggregatorConfig,
   type WorkflowAssignerItem,
   type WorkflowCodeConfig,
@@ -39,10 +35,13 @@ import {
   type WorkflowEnvVariable,
   type WorkflowHttpConfig,
   type WorkflowIterationConfig,
+  type WorkflowNode,
+  type WorkflowNodeCatalogItem,
+  type WorkflowNodeDrawerNextStep,
   type WorkflowNodeErrorConfig,
+  type WorkflowNodeIssueSummary,
   type WorkflowNodeOutputSchema,
   type WorkflowOutputMappingItem,
-  type WorkflowNodeDrawerNextStep,
   type WorkflowRunRecord,
   type WorkflowRunStep,
   type WorkflowStartInputField,
@@ -73,7 +72,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Type,
-  Workflow,
+  Workflow as WorkflowIcon,
   X
 } from 'lucide-react'
 import {
@@ -320,7 +319,29 @@ function renderStartFieldTypeIcon(type: WorkflowStartInputField['type']): ReactN
   }
 }
 
-const NODE_CATALOG: readonly CanvasNodeCatalogItem<WorkflowDemoNodeData>[] = [
+function DemoSection({
+  title,
+  hint,
+  children
+}: {
+  readonly title: string
+  readonly hint?: string
+  readonly children: ReactNode
+}): ReactNode {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h4 className="text-[11px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+          {title}
+        </h4>
+        {hint ? <p className="text-[11px] leading-snug text-kumi-fg-muted/85">{hint}</p> : null}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+const NODE_CATALOG: readonly WorkflowNodeCatalogItem<WorkflowDemoNodeData>[] = [
   {
     type: 'if-else',
     label: 'IF / ELSE',
@@ -513,13 +534,13 @@ const NODE_CATALOG: readonly CanvasNodeCatalogItem<WorkflowDemoNodeData>[] = [
     outputs: [{ id: 'out', label: 'Out', side: 'right' }],
     outputsSchema: [{ name: 'payload', label: 'Custom Payload', type: 'object' }],
     createData: () => ({
-      description: 'Example of a host-defined custom node registered via createCanvasRegistry().',
+      description: 'Example of a host-defined custom node registered via createWorkflowRegistry().',
       customEndpoint: 'plugin://host-extension/v1'
     })
   }
 ]
 
-const INITIAL_NODES: readonly CanvasNode<WorkflowDemoNodeData>[] = [
+const INITIAL_NODES: readonly WorkflowNode<WorkflowDemoNodeData>[] = [
   {
     id: 'start',
     type: 'start',
@@ -695,7 +716,7 @@ const INITIAL_EDGES = [
   { id: 'e7', source: 'agg', sourcePort: 'out', target: 'end', targetPort: 'in' }
 ] as const
 
-const canvasRegistry = createCanvasRegistry()
+const workflowRegistry = createWorkflowRegistry()
   .register<'start', WorkflowDemoNodeData>({
     type: 'start',
     label: 'Start',
@@ -1024,7 +1045,7 @@ const canvasRegistry = createCanvasRegistry()
 export function WorkflowCanvasDemo(): ReactNode {
   const controller = useMemo(
     () =>
-      createCanvasController({
+      createWorkflowController({
         initialNodes: INITIAL_NODES,
         initialEdges: INITIAL_EDGES,
         initialViewport: { x: 24, y: 40, zoom: 0.72 }
@@ -1085,7 +1106,7 @@ export function WorkflowCanvasDemo(): ReactNode {
   const runInputFields = useMemo(() => inputFieldsToRunFields(startFields), [startFields])
 
   const patchSelectedData = useCallback(
-    (patch: Partial<WorkflowDemoNodeData>, extraNodePatch?: Partial<CanvasNode>) => {
+    (patch: Partial<WorkflowDemoNodeData>, extraNodePatch?: Partial<WorkflowNode>) => {
       if (!selectedNode) return
       controller.updateNode(selectedNode.id, {
         ...extraNodePatch,
@@ -1253,7 +1274,7 @@ export function WorkflowCanvasDemo(): ReactNode {
   const issueCounts = useMemo(() => {
     let errors = 0
     let warnings = 0
-    const byNode: Record<string, CanvasNodeIssueSummary> = {}
+    const byNode: Record<string, WorkflowNodeIssueSummary> = {}
     for (const issue of validationIssues) {
       if (issue.severity === 'error') errors += 1
       else warnings += 1
@@ -1269,7 +1290,7 @@ export function WorkflowCanvasDemo(): ReactNode {
   }, [validationIssues])
 
   const handleRunStep = useCallback(
-    (targetNode?: CanvasNode) => {
+    (targetNode?: WorkflowNode) => {
       const node = targetNode ?? selectedNode
       if (!node) return
       const stepRun: WorkflowRunRecord = {
@@ -1578,9 +1599,9 @@ export function WorkflowCanvasDemo(): ReactNode {
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden bg-kumi-surface">
-      <Canvas
+      <Workflow
         controller={controller}
-        registry={canvasRegistry}
+        registry={workflowRegistry}
         nodeCatalog={NODE_CATALOG}
         controlsLayout="rail"
         portLabels={false}
@@ -1595,7 +1616,7 @@ export function WorkflowCanvasDemo(): ReactNode {
         }}
         topStartOverlay={
           <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-kumi-border/65 bg-kumi-surface/88 px-2.5 text-[11.5px] shadow-xs backdrop-blur-md">
-            <Workflow size={13} className="text-kumi-fg-muted" aria-hidden="true" />
+            <WorkflowIcon size={13} className="text-kumi-fg-muted" aria-hidden="true" />
             <span className="font-medium tracking-tight text-kumi-fg">Incident Triage</span>
             <span className="font-mono text-[10.5px] text-kumi-fg-muted/80">
               {snapshot.nodes.length}
@@ -1747,7 +1768,7 @@ export function WorkflowCanvasDemo(): ReactNode {
                 />
               </>
             ) : selectedNode.type === 'if-else' ? (
-              <WorkflowSection
+              <DemoSection
                 title="Routing Conditions"
                 hint="Evaluate IF / ELIF branches in order; click AND/OR pill to toggle logic"
               >
@@ -1756,7 +1777,7 @@ export function WorkflowCanvasDemo(): ReactNode {
                   onChange={(branches) => patchSelectedData({ branches })}
                   variableGroups={upstreamGroups}
                 />
-              </WorkflowSection>
+              </DemoSection>
             ) : selectedNode.type === 'http' ? (
               <>
                 <WorkflowHttpConfigEditor
@@ -1772,7 +1793,7 @@ export function WorkflowCanvasDemo(): ReactNode {
                 />
               </>
             ) : selectedNode.type === 'template' ? (
-              <WorkflowSection
+              <DemoSection
                 title="Template Expression"
                 hint="Type / or { to insert upstream variable chips"
               >
@@ -1782,7 +1803,7 @@ export function WorkflowCanvasDemo(): ReactNode {
                   variableGroups={upstreamGroups}
                   placeholder="Compose output with {{node.var}}…"
                 />
-              </WorkflowSection>
+              </DemoSection>
             ) : selectedNode.type === 'iteration' || selectedNode.type === 'loop' ? (
               <WorkflowIterationConfigEditor
                 value={
@@ -1814,9 +1835,9 @@ export function WorkflowCanvasDemo(): ReactNode {
                 variableGroups={upstreamGroups}
               />
             ) : (
-              <WorkflowSection
+              <DemoSection
                 title="Custom Extension Config"
-                hint="Host apps register any custom domain node (e.g. AI, DB, ERP) via createCanvasRegistry()."
+                hint="Host apps register any custom domain node (e.g. AI, DB, ERP) via createWorkflowRegistry()."
               >
                 <WorkflowTemplateEditor
                   value={selectedData.customEndpoint ?? 'plugin://host-extension/v1'}
@@ -1824,7 +1845,7 @@ export function WorkflowCanvasDemo(): ReactNode {
                   variableGroups={upstreamGroups}
                   placeholder="plugin://…"
                 />
-              </WorkflowSection>
+              </DemoSection>
             )}
           </WorkflowNodeDrawer>
         </div>

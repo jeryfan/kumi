@@ -168,7 +168,10 @@ export interface PropertyInspectorProps extends Omit<
   readonly sections: readonly InspectorSection[]
   readonly values?: InspectorValues
   readonly defaultValues?: InspectorValues
-  readonly onChange?: (nextValues: Record<string, unknown>, detail: InspectorChangeDetail) => void
+  readonly onValuesChange?: (
+    nextValues: Record<string, unknown>,
+    detail: InspectorChangeDetail
+  ) => void
   readonly onFieldFocus?: (fieldKey: string) => void
   readonly onFieldBlur?: (fieldKey: string) => void
   readonly collapsedSections?: readonly string[]

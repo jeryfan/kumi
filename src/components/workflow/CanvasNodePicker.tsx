@@ -15,11 +15,11 @@ import {
 } from 'react'
 import { PopoverAdapter } from '../../adapters/index.js'
 import { cx } from '../../utils/index.js'
-import type { CanvasNodeCatalogItem } from './types.js'
+import type { WorkflowNodeCatalogItem } from './types.js'
 
 export interface CanvasNodePickerProps {
   readonly trigger: ReactElement
-  readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly catalog: readonly WorkflowNodeCatalogItem[]
   readonly open?: boolean
   readonly onOpenChange?: (open: boolean) => void
   readonly side?: 'top' | 'bottom' | 'left' | 'right'
@@ -35,14 +35,14 @@ export interface CanvasNodePickerProps {
   readonly showNoteAction?: boolean
   readonly noteActionLabel?: string
   readonly noteActionDescription?: string
-  readonly onSelectNode: (item: CanvasNodeCatalogItem) => void
+  readonly onSelectNode: (item: WorkflowNodeCatalogItem) => void
   readonly onAddNote?: () => void
   readonly unstyled: boolean
   readonly ariaLabel: string
 }
 
 export interface CanvasNodePickerPanelProps {
-  readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly catalog: readonly WorkflowNodeCatalogItem[]
   readonly open: boolean
   readonly title?: string
   readonly searchPlaceholder?: string
@@ -54,7 +54,7 @@ export interface CanvasNodePickerPanelProps {
   readonly showNoteAction?: boolean
   readonly noteActionLabel?: string
   readonly noteActionDescription?: string
-  readonly onSelectNode: (item: CanvasNodeCatalogItem) => void
+  readonly onSelectNode: (item: WorkflowNodeCatalogItem) => void
   readonly onAddNote?: () => void
   readonly onRequestClose: () => void
   readonly unstyled: boolean

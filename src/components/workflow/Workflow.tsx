@@ -37,7 +37,7 @@ import {
   CanvasWireDropPicker,
   type WireDropPickerState
 } from './CanvasStageOverlays.js'
-import { createCanvasController, validateCanvasConnection } from './controller.js'
+import { createWorkflowController, validateWorkflowConnection } from './controller.js'
 import {
   computeFitViewport,
   CONTAINER_HEADER_HEIGHT,
@@ -57,31 +57,31 @@ import {
   snapPointToGrid
 } from './geometry.js'
 import {
-  DEFAULT_CANVAS_LABELS,
-  type CanvasCollaborator,
-  type CanvasConnection,
-  type CanvasController,
-  type CanvasEdge,
-  type CanvasEdgeStatus,
-  type CanvasInteractionMode,
-  type CanvasLabels,
-  type CanvasNode,
-  type CanvasNodeCatalogItem,
-  type CanvasNodePatch,
-  type CanvasPoint,
-  type CanvasProps,
-  type CanvasSize,
-  type CanvasViewport
+  DEFAULT_WORKFLOW_LABELS,
+  type WorkflowCollaborator,
+  type WorkflowConnection,
+  type WorkflowController,
+  type WorkflowEdge,
+  type WorkflowEdgeStatus,
+  type WorkflowInteractionMode,
+  type WorkflowLabels,
+  type WorkflowNode,
+  type WorkflowNodeCatalogItem,
+  type WorkflowNodePatch,
+  type WorkflowPoint,
+  type WorkflowProps,
+  type WorkflowSize,
+  type WorkflowViewport
 } from './types.js'
 import { useCanvasControllerSync } from './useCanvasControllerSync.js'
 import { useCanvasGestures } from './useCanvasGestures.js'
 import { useCanvasKeyboard } from './useCanvasKeyboard.js'
 
-const EMPTY_NODES: readonly CanvasNode[] = []
-const EMPTY_EDGES: readonly CanvasEdge[] = []
+const EMPTY_NODES: readonly WorkflowNode[] = []
+const EMPTY_EDGES: readonly WorkflowEdge[] = []
 const WHEEL_LINE_PX = 16
 const WHEEL_PAGE_PX = 240
-const EDGE_STATUS_PRIORITY: Readonly<Record<CanvasEdgeStatus, number>> = {
+const EDGE_STATUS_PRIORITY: Readonly<Record<WorkflowEdgeStatus, number>> = {
   error: 6,
   exception: 5,
   running: 4,
@@ -91,7 +91,7 @@ const EDGE_STATUS_PRIORITY: Readonly<Record<CanvasEdgeStatus, number>> = {
   idle: 0
 }
 
-export function Workflow(props: CanvasProps): ReactNode {
+export function Workflow(props: WorkflowProps): ReactNode {
   const {
     controller: externalController,
     registry,
@@ -159,8 +159,8 @@ export function Workflow(props: CanvasProps): ReactNode {
   } = props
 
   const { dir, density } = useKumi()
-  const labels = useMemo<CanvasLabels>(
-    () => ({ ...DEFAULT_CANVAS_LABELS, ...customLabels }),
+  const labels = useMemo<WorkflowLabels>(
+    () => ({ ...DEFAULT_WORKFLOW_LABELS, ...customLabels }),
     [customLabels]
   )
 
@@ -190,7 +190,7 @@ export function Workflow(props: CanvasProps): ReactNode {
     ] as const
     for (const key of omittedKeys) {
       if (key in cleaned) {
-        // Why: Discriminated union props from CanvasControlledProps must be stripped before spreading onto the root div.
+        // Why: Discriminated union props from WorkflowControlledProps must be stripped before spreading onto the root div.
         delete (cleaned as Record<string, unknown>)[key]
       }
     }
@@ -200,8 +200,8 @@ export function Workflow(props: CanvasProps): ReactNode {
   const canConnectRef = useRef(canConnect)
   canConnectRef.current = canConnect
 
-  const [internalController] = useState<CanvasController>(() =>
-    createCanvasController({
+  const [internalController] = useState<WorkflowController>(() =>
+    createWorkflowController({
       initialNodes: declarativeNodes ?? declarativeDefaultNodes ?? EMPTY_NODES,
       initialEdges: declarativeEdges ?? declarativeDefaultEdges ?? EMPTY_EDGES,
       initialViewport: declarativeViewport ?? declarativeDefaultViewport,
@@ -234,10 +234,10 @@ export function Workflow(props: CanvasProps): ReactNode {
   })
 
   const [uncontrolledMode, setUncontrolledMode] =
-    useState<CanvasInteractionMode>(defaultInteractionMode)
+    useState<WorkflowInteractionMode>(defaultInteractionMode)
   const interactionMode = controlledMode ?? uncontrolledMode
   const setInteractionMode = useCallback(
-    (next: CanvasInteractionMode) => {
+    (next: WorkflowInteractionMode) => {
       if (controlledMode === undefined) setUncontrolledMode(next)
       onInteractionModeChange?.(next)
     },
@@ -271,25 +271,25 @@ export function Workflow(props: CanvasProps): ReactNode {
   }, [showCursors, controlledShowCursors, onShowCollaboratorCursorsChange])
 
   const [spaceHeld, setSpaceHeld] = useState(false)
-  const effectiveMode: CanvasInteractionMode = spaceHeld ? 'hand' : interactionMode
+  const effectiveMode: WorkflowInteractionMode = spaceHeld ? 'hand' : interactionMode
 
   const rootRef = useRef<HTMLDivElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const mergedRootRef = useMemo(() => mergeRefs(rootRef, ref), [ref])
 
-  const [containerSize, setContainerSize] = useState<CanvasSize>({
+  const [containerSize, setContainerSize] = useState<WorkflowSize>({
     width: 0,
     height: 0
   })
-  const [measuredSizes, setMeasuredSizes] = useState<Readonly<Record<string, CanvasSize>>>({})
+  const [measuredSizes, setMeasuredSizes] = useState<Readonly<Record<string, WorkflowSize>>>({})
   const [measuredPortOffsets, setMeasuredPortOffsets] = useState<
-    Readonly<Record<string, CanvasPoint>>
+    Readonly<Record<string, WorkflowPoint>>
   >({})
   const [wireDropPicker, setWireDropPicker] = useState<WireDropPickerState | null>(null)
 
-  const contextWorldPointRef = useRef<CanvasPoint>({ x: 160, y: 120 })
+  const contextWorldPointRef = useRef<WorkflowPoint>({ x: 160, y: 120 })
   const userAdjustedViewportRef = useRef(false)
-  const lastAutoFitViewportRef = useRef<CanvasViewport | null>(null)
+  const lastAutoFitViewportRef = useRef<WorkflowViewport | null>(null)
 
   const snapshotRef = useRef(snapshot)
   snapshotRef.current = snapshot
@@ -309,7 +309,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   const hiddenByCollapsedAncestorRef = useRef(hiddenByCollapsedAncestor)
   hiddenByCollapsedAncestorRef.current = hiddenByCollapsedAncestor
 
-  const catalog = useMemo<readonly CanvasNodeCatalogItem[]>(() => {
+  const catalog = useMemo<readonly WorkflowNodeCatalogItem[]>(() => {
     if (nodeCatalog) return nodeCatalog
     if (registry) return registry.list()
     return []
@@ -429,7 +429,7 @@ export function Workflow(props: CanvasProps): ReactNode {
     setMeasuredSizes((prev) => {
       const keys = Object.keys(prev)
       if (keys.every((id) => validIds.has(id))) return prev
-      const next: Record<string, CanvasSize> = {}
+      const next: Record<string, WorkflowSize> = {}
       for (const id of keys) {
         const val = prev[id]
         if (validIds.has(id) && val) next[id] = val
@@ -446,7 +446,7 @@ export function Workflow(props: CanvasProps): ReactNode {
         }
       }
       if (!stale) return prev
-      const next: Record<string, CanvasPoint> = {}
+      const next: Record<string, WorkflowPoint> = {}
       for (const key of keys) {
         const val = prev[key]
         if (validIds.has(extractNodeIdFromPortKey(key)) && val) {
@@ -459,7 +459,7 @@ export function Workflow(props: CanvasProps): ReactNode {
 
   // Track measured card sizes & exact port offsets for dead-center edge attachment.
   const handleMeasureNode = useCallback(
-    (nodeId: string, size: CanvasSize, portOffsets: Readonly<Record<string, CanvasPoint>>) => {
+    (nodeId: string, size: WorkflowSize, portOffsets: Readonly<Record<string, WorkflowPoint>>) => {
       setMeasuredSizes((prev) => {
         const curr = prev[nodeId]
         if (
@@ -488,7 +488,7 @@ export function Workflow(props: CanvasProps): ReactNode {
           }
         }
         if (!changed) return prev
-        const next: Record<string, CanvasPoint> = {}
+        const next: Record<string, WorkflowPoint> = {}
         for (const [key, pt] of Object.entries(prev)) {
           if (extractNodeIdFromPortKey(key) !== nodeId) {
             next[key] = pt
@@ -654,7 +654,7 @@ export function Workflow(props: CanvasProps): ReactNode {
       const candidatePorts =
         targetKind === 'input' ? (candidateNode.inputs ?? []) : (candidateNode.outputs ?? [])
       for (const candidatePort of candidatePorts) {
-        const connection: CanvasConnection =
+        const connection: WorkflowConnection =
           origin.kind === 'output'
             ? {
                 source: origin.nodeId,
@@ -668,7 +668,7 @@ export function Workflow(props: CanvasProps): ReactNode {
                 target: origin.nodeId,
                 targetPort: origin.portId
               }
-        if (validateCanvasConnection(connection, snapshot.nodes, snapshot.edges, canConnect)) {
+        if (validateWorkflowConnection(connection, snapshot.nodes, snapshot.edges, canConnect)) {
           keys.add(`${candidateNode.id}:${targetKind}:${candidatePort.id}`)
         }
       }
@@ -720,7 +720,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   }, [readOnly, flushArrowNudge, activeController, layoutDirection, minZoom, maxZoom])
 
   const handleAddNodeAtPosition = useCallback(
-    (item: CanvasNodeCatalogItem, worldPosition?: CanvasPoint) => {
+    (item: WorkflowNodeCatalogItem, worldPosition?: WorkflowPoint) => {
       if (readOnly) return
       flushArrowNudge()
       const snap = snapshotRef.current
@@ -733,11 +733,11 @@ export function Workflow(props: CanvasProps): ReactNode {
         item.defaultHeight ?? (isContainerItem ? DEFAULT_CONTAINER_HEIGHT : DEFAULT_NODE_HEIGHT)
       const hidden = hiddenByCollapsedAncestorRef.current
       const visibleNodes = snap.nodes.filter((n) => !hidden.has(n.id))
-      const preferredCenterPos: CanvasPoint = {
+      const preferredCenterPos: WorkflowPoint = {
         x: Math.round((safe.x + safe.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
         y: Math.round((safe.y + safe.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
       }
-      const targetPos: CanvasPoint =
+      const targetPos: WorkflowPoint =
         worldPosition ??
         findNonOverlappingPosition(
           preferredCenterPos,
@@ -763,7 +763,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleAddStickyNote = useCallback(
-    (worldPosition?: CanvasPoint) => {
+    (worldPosition?: WorkflowPoint) => {
       if (readOnly || !enableNotes) return
       flushArrowNudge()
       const snap = snapshotRef.current
@@ -771,7 +771,7 @@ export function Workflow(props: CanvasProps): ReactNode {
       const safe = resolveViewportSafeArea(size, viewportPaddingRef.current)
       const w = 236
       const h = 136
-      const targetPos: CanvasPoint = worldPosition ?? {
+      const targetPos: WorkflowPoint = worldPosition ?? {
         x: Math.round((safe.x + safe.width / 2 - snap.viewport.x) / snap.viewport.zoom - w / 2),
         y: Math.round((safe.y + safe.height / 2 - snap.viewport.y) / snap.viewport.zoom - h / 2)
       }
@@ -803,7 +803,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleInsertNodeOnEdge = useCallback(
-    (edgeId: string, item: CanvasNodeCatalogItem) => {
+    (edgeId: string, item: WorkflowNodeCatalogItem) => {
       if (readOnly) return
       flushArrowNudge()
       const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
@@ -820,7 +820,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleAppendConnectedNode = useCallback(
-    (sourceNodeId: string, sourcePortId: string, item: CanvasNodeCatalogItem) => {
+    (sourceNodeId: string, sourcePortId: string, item: WorkflowNodeCatalogItem) => {
       if (readOnly) return
       flushArrowNudge()
       const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
@@ -839,7 +839,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handlePrependConnectedNode = useCallback(
-    (targetNodeId: string, targetPortId: string, item: CanvasNodeCatalogItem) => {
+    (targetNodeId: string, targetPortId: string, item: WorkflowNodeCatalogItem) => {
       if (readOnly) return
       flushArrowNudge()
       const beforeIds = new Set(activeController.getSnapshot().edges.map((e) => e.id))
@@ -858,7 +858,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleChangeNodeType = useCallback(
-    (targetNode: CanvasNode, item: CanvasNodeCatalogItem) => {
+    (targetNode: WorkflowNode, item: WorkflowNodeCatalogItem) => {
       if (readOnly || targetNode.locked) return
       flushArrowNudge()
       if (onChangeNodeType) {
@@ -880,7 +880,7 @@ export function Workflow(props: CanvasProps): ReactNode {
       const currentNodes = activeController.getSnapshot().nodes
       const target = currentNodes.find((n) => n.id === nodeId)
       if (target && hiddenByCollapsedAncestorRef.current.has(nodeId)) {
-        const byId = new Map<string, CanvasNode>()
+        const byId = new Map<string, WorkflowNode>()
         for (const n of currentNodes) byId.set(n.id, n)
         let cursor = target.parentId
         const seen = new Set<string>([nodeId])
@@ -909,7 +909,7 @@ export function Workflow(props: CanvasProps): ReactNode {
 
   // Hoisted stable callbacks so panning/zooming never re-renders memoized node cards or edges.
   const handleSelectEdge = useCallback(
-    (edge: CanvasEdge, additive: boolean) => {
+    (edge: WorkflowEdge, additive: boolean) => {
       rootRef.current?.focus({ preventScroll: true })
       activeController.selectEdges([edge.id], additive ? 'toggle' : 'replace')
       onEdgeClick?.(edge)
@@ -934,7 +934,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleUpdateNode = useCallback(
-    (id: string, patch: CanvasNodePatch) => {
+    (id: string, patch: WorkflowNodePatch) => {
       flushArrowNudge()
       activeController.updateNode(id, patch)
     },
@@ -951,7 +951,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   }, [activeController])
 
   const handleSelectNode = useCallback(
-    (targetNode: CanvasNode, additive: boolean) => {
+    (targetNode: WorkflowNode, additive: boolean) => {
       const wasSelected = snapshotRef.current.selectedNodeIds.includes(targetNode.id)
       activeController.selectNodes([targetNode.id], additive ? 'toggle' : 'replace')
       if (!(additive && wasSelected)) {
@@ -995,7 +995,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleAddNodeAtCenter = useCallback(
-    (item: CanvasNodeCatalogItem) => {
+    (item: WorkflowNodeCatalogItem) => {
       handleAddNodeAtPosition(item)
     },
     [handleAddNodeAtPosition]
@@ -1024,7 +1024,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   }, [handleZoomAtCenter, minZoom, maxZoom])
 
   const handleAddCatalogChildNode = useCallback(
-    (containerNode: CanvasNode, item: CanvasNodeCatalogItem) => {
+    (containerNode: WorkflowNode, item: WorkflowNodeCatalogItem) => {
       if (readOnly) return
       flushArrowNudge()
       if (containerNode.collapsed) {
@@ -1044,11 +1044,11 @@ export function Workflow(props: CanvasProps): ReactNode {
       const childRects = existingChildren.map((child) =>
         getNodeRect(child, measuredSizesRef.current)
       )
-      let targetPos: CanvasPoint = { x: baseX, y: baseY }
+      let targetPos: WorkflowPoint = { x: baseX, y: baseY }
       for (let slot = existingChildren.length; slot < existingChildren.length + 12; slot += 1) {
         const col = slot % 2
         const row = Math.floor(slot / 2)
-        const candidate: CanvasPoint = {
+        const candidate: WorkflowPoint = {
           x: Math.round(baseX + col * colStep),
           y: Math.round(baseY + row * rowStep)
         }
@@ -1077,12 +1077,12 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const handleSelectWireDropNode = useCallback(
-    (item: CanvasNodeCatalogItem) => {
+    (item: WorkflowNodeCatalogItem) => {
       if (!wireDropPicker || readOnly) return
       flushArrowNudge()
       const { fromNodeId, fromPortId, fromKind, worldPoint } = wireDropPicker
       const w = item.defaultWidth ?? DEFAULT_NODE_WIDTH
-      const targetPos: CanvasPoint =
+      const targetPos: WorkflowPoint =
         fromKind === 'output'
           ? { x: Math.round(worldPoint.x), y: Math.round(worldPoint.y - 24) }
           : {
@@ -1290,10 +1290,10 @@ export function Workflow(props: CanvasProps): ReactNode {
   }, [snapshot.edges])
 
   const { outgoingStatusByPortByNode, incomingStatusByPortByNode } = useMemo(() => {
-    const outMap: Record<string, Record<string, CanvasEdgeStatus>> = {}
-    const inMap: Record<string, Record<string, CanvasEdgeStatus>> = {}
+    const outMap: Record<string, Record<string, WorkflowEdgeStatus>> = {}
+    const inMap: Record<string, Record<string, WorkflowEdgeStatus>> = {}
     for (const edge of snapshot.edges) {
-      const effectiveStatus: CanvasEdgeStatus =
+      const effectiveStatus: WorkflowEdgeStatus =
         edge.status && edge.status !== 'idle'
           ? edge.status
           : edge.animated
@@ -1325,7 +1325,7 @@ export function Workflow(props: CanvasProps): ReactNode {
   )
 
   const collaboratorsByNodeId = useMemo(() => {
-    const map: Record<string, CanvasCollaborator[]> = {}
+    const map: Record<string, WorkflowCollaborator[]> = {}
     for (const peer of remoteCollaborators) {
       const activeIds = new Set<string>(peer.selectedNodeIds ?? [])
       if (peer.editingNodeId) activeIds.add(peer.editingNodeId)
@@ -1378,7 +1378,7 @@ export function Workflow(props: CanvasProps): ReactNode {
     [snapshot.viewport.x, snapshot.viewport.y, snapshot.viewport.zoom]
   )
 
-  const renderNodeCard = (node: CanvasNode): ReactNode => {
+  const renderNodeCard = (node: WorkflowNode): ReactNode => {
     const def = registry?.get(node.type)
     const bodyRenderer = def?.render ?? renderNode
     return (
@@ -1717,5 +1717,3 @@ export function Workflow(props: CanvasProps): ReactNode {
     </div>
   )
 }
-
-export const WorkflowCanvas = Workflow

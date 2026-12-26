@@ -1,19 +1,19 @@
-// Component interaction, keyboard, accessibility, RTL, and headless tests for @jeryfan/kumi/canvas.
+// Component interaction, keyboard, accessibility, RTL, and headless tests for @jeryfan/kumi/workflow.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import {
-  Workflow as Canvas,
-  createCanvasController,
-  createCanvasRegistry,
-  type CanvasEdge,
-  type CanvasNode
+  Workflow,
+  createWorkflowController,
+  createWorkflowRegistry,
+  type WorkflowEdge,
+  type WorkflowNode
 } from './index.js'
 
 afterEach(cleanup)
 
-const DEMO_NODES: readonly CanvasNode[] = [
+const DEMO_NODES: readonly WorkflowNode[] = [
   {
     id: 'n1',
     type: 'trigger',
@@ -43,7 +43,7 @@ const DEMO_NODES: readonly CanvasNode[] = [
   }
 ]
 
-const DEMO_EDGES: readonly CanvasEdge[] = [
+const DEMO_EDGES: readonly WorkflowEdge[] = [
   {
     id: 'e1',
     source: 'n1',
@@ -55,10 +55,10 @@ const DEMO_EDGES: readonly CanvasEdge[] = [
   }
 ]
 
-describe('<Canvas />', () => {
+describe('<Workflow />', () => {
   it('renders standalone without KumiProvider with data-kumi-scope, nodes, edges, controls, and minimap', () => {
     const { container } = render(
-      <Canvas
+      <Workflow
         defaultNodes={DEMO_NODES}
         defaultEdges={DEMO_EDGES}
         fitViewOnMount={false}
@@ -81,7 +81,7 @@ describe('<Canvas />', () => {
   it('supports unstyled mode, custom classNames, ref forwarding, and custom labels', () => {
     const refObj: { current: HTMLDivElement | null } = { current: null }
     const { container } = render(
-      <Canvas
+      <Workflow
         ref={refObj}
         defaultNodes={DEMO_NODES}
         defaultEdges={DEMO_EDGES}
@@ -105,12 +105,12 @@ describe('<Canvas />', () => {
   })
 
   it('supports keyboard shortcuts: select all, nudge, duplicate, undo/redo, mode switch, delete, and Escape', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES
     })
 
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const { container } = render(<Workflow controller={controller} fitViewOnMount={false} />)
     const root = container.querySelector('[data-slot="root"]') as HTMLElement
 
     // Switch mode H / V
@@ -153,20 +153,20 @@ describe('<Canvas />', () => {
   })
 
   it('supports toggling collapse, deleting selected edge via midpoint button, and auto-layout from dock', () => {
-    const registry = createCanvasRegistry().register({
+    const registry = createWorkflowRegistry().register({
       type: 'llm',
       label: 'LLM Node',
       inputs: [{ id: 'in' }],
       outputs: [{ id: 'out' }]
     })
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES,
       registry
     })
 
     const { container } = render(
-      <Canvas controller={controller} registry={registry} fitViewOnMount={false} />
+      <Workflow controller={controller} registry={registry} fitViewOnMount={false} />
     )
 
     // Collapse first node
@@ -206,7 +206,7 @@ describe('<Canvas />', () => {
     const onNodesChange = vi.fn()
     const { container } = render(
       <KumiProvider dir="rtl">
-        <Canvas
+        <Workflow
           defaultNodes={DEMO_NODES}
           defaultEdges={DEMO_EDGES}
           fitViewOnMount={false}
@@ -231,7 +231,7 @@ describe('<Canvas />', () => {
 
   it('allows hosts to override Canvas root role and aria-roledescription via props and labels', () => {
     const { container } = render(
-      <Canvas
+      <Workflow
         defaultNodes={DEMO_NODES}
         defaultEdges={DEMO_EDGES}
         fitViewOnMount={false}
@@ -247,9 +247,9 @@ describe('<Canvas />', () => {
   it('does not infinite-loop in controlled declarative mode on add, collapse, or drag', () => {
     const onNodesChangeSpy = vi.fn()
     function ControlledHarness() {
-      const [nodes, setNodes] = useState<readonly CanvasNode[]>(DEMO_NODES)
+      const [nodes, setNodes] = useState<readonly WorkflowNode[]>(DEMO_NODES)
       return (
-        <Canvas
+        <Workflow
           nodes={nodes}
           defaultEdges={DEMO_EDGES}
           fitViewOnMount={false}
@@ -311,12 +311,12 @@ describe('<Canvas />', () => {
   })
 
   it('does not clear selection or start dragging when clicking an input or SVG inside a node card', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES
     })
     const { container } = render(
-      <Canvas
+      <Workflow
         controller={controller}
         fitViewOnMount={false}
         renderNode={({ node }) => (
@@ -378,7 +378,7 @@ describe('<Canvas />', () => {
   })
 
   it('does not leak ArrowDown, Space, or Escape from an open menu into canvas shortcuts', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES
     })
@@ -387,7 +387,7 @@ describe('<Canvas />', () => {
     })
 
     const { container } = render(
-      <Canvas
+      <Workflow
         controller={controller}
         fitViewOnMount={false}
         topStartOverlay={
@@ -418,7 +418,7 @@ describe('<Canvas />', () => {
 
   it('complies with ARIA 1.2: root uses role="region" and nodes omit invalid aria-selected', () => {
     const { container } = render(
-      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
+      <Workflow defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
     )
 
     const root = container.querySelector('[data-slot="root"]')
@@ -436,7 +436,7 @@ describe('<Canvas />', () => {
 
   it('does not start a wire on port right-click', () => {
     const { container } = render(
-      <Canvas defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
+      <Workflow defaultNodes={DEMO_NODES} defaultEdges={DEMO_EDGES} fitViewOnMount={false} />
     )
 
     const outPort = container.querySelector('[data-port-key="n1:output:out"]') as HTMLElement
@@ -454,11 +454,11 @@ describe('<Canvas />', () => {
   })
 
   it('supports Cmd/Ctrl+C and Cmd/Ctrl+V clipboard copy/paste preserving edges and atomic undo', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES
     })
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const { container } = render(<Workflow controller={controller} fitViewOnMount={false} />)
     const root = container.querySelector('[data-slot="root"]') as HTMLElement
 
     fireEvent.keyDown(root, { key: 'a', ctrlKey: true })
@@ -475,12 +475,12 @@ describe('<Canvas />', () => {
   })
 
   it('snaps zoom buttons and +/- keyboard shortcuts to clean preset stops', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: DEMO_EDGES,
       initialViewport: { x: 0, y: 0, zoom: 1 }
     })
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const { container } = render(<Workflow controller={controller} fitViewOnMount={false} />)
     const root = container.querySelector('[data-slot="root"]') as HTMLElement
 
     fireEvent.keyDown(root, { key: '+' })
@@ -501,12 +501,12 @@ describe('<Canvas />', () => {
 
   it('opens anchored node picker or invokes onDropConnectNew when dropping a wire on empty canvas pane', () => {
     const onDropConnectNew = vi.fn()
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: DEMO_NODES,
       initialEdges: []
     })
     const { container, rerender } = render(
-      <Canvas
+      <Workflow
         controller={controller}
         fitViewOnMount={false}
         onDropConnectNew={onDropConnectNew}
@@ -554,7 +554,7 @@ describe('<Canvas />', () => {
 
     // 2. Without onDropConnectNew: opens anchored wire-drop-picker and connects newly chosen node.
     rerender(
-      <Canvas
+      <Workflow
         controller={controller}
         fitViewOnMount={false}
         nodeCatalog={[
@@ -597,7 +597,7 @@ describe('<Canvas />', () => {
 
   it('renders sub-graph container frames with child count, add-child button, and fail-branch warning arrow markers', () => {
     const onAddChildNode = vi.fn()
-    const nodesWithContainer: readonly CanvasNode[] = [
+    const nodesWithContainer: readonly WorkflowNode[] = [
       {
         id: 'iter-1',
         type: 'iteration',
@@ -630,7 +630,7 @@ describe('<Canvas />', () => {
         data: {}
       }
     ]
-    const edgesWithFail: readonly CanvasEdge[] = [
+    const edgesWithFail: readonly WorkflowEdge[] = [
       {
         id: 'e-fail',
         source: 'iter-1',
@@ -641,7 +641,7 @@ describe('<Canvas />', () => {
     ]
 
     const { container } = render(
-      <Canvas
+      <Workflow
         defaultNodes={nodesWithContainer}
         defaultEdges={edgesWithFail}
         onAddChildNode={onAddChildNode}
@@ -666,7 +666,7 @@ describe('<Canvas />', () => {
   })
 
   it('splits containers-layer beneath edges-layer and nodes-layer, hides collapsed container descendants & edges, and supports drag-to-reparent and Shift-drag detach', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         {
           id: 'iter-1',
@@ -735,7 +735,7 @@ describe('<Canvas />', () => {
       initialViewport: { x: 0, y: 0, zoom: 1 }
     })
 
-    const { container } = render(<Canvas controller={controller} fitViewOnMount={false} />)
+    const { container } = render(<Workflow controller={controller} fitViewOnMount={false} />)
     const world = container.querySelector('[data-slot="world"]') as HTMLElement
     const worldChildren = Array.from(world.children).map((el) => el.getAttribute('data-slot'))
     const containersIdx = worldChildren.indexOf('containers-layer')
@@ -832,7 +832,7 @@ describe('<Canvas />', () => {
   })
 
   it('opens independent single node pickers from both empty-stage and header Add Child triggers on Iteration containers, creates children with parentId, and auto-expands container bounds while nudging downstream siblings', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         {
           id: 'iter-empty',
@@ -870,7 +870,7 @@ describe('<Canvas />', () => {
     })
 
     const { container } = render(
-      <Canvas
+      <Workflow
         controller={controller}
         fitViewOnMount={false}
         nodeCatalog={[
@@ -950,5 +950,40 @@ describe('<Canvas />', () => {
     expect(downstreamAfterSecond?.position.x ?? 0).toBeGreaterThanOrEqual(
       (iterAfterSecond?.position.x ?? 0) + (iterAfterSecond?.width ?? 0) + 48
     )
+  })
+
+  it('exposes only clean Workflow* public symbols without retracted atomic controls, legacy Canvas aliases, collaboration, or LLM editors', async () => {
+    const publicExports = Object.keys(await import('./index.js'))
+    expect(publicExports).toContain('Workflow')
+    expect(publicExports).toContain('createWorkflowController')
+    expect(publicExports).toContain('validateWorkflowConnection')
+    expect(publicExports).toContain('createWorkflowRegistry')
+    expect(publicExports).toContain('DEFAULT_WORKFLOW_LABELS')
+    expect(publicExports).toContain('WorkflowNodeDrawer')
+    expect(publicExports).toContain('WorkflowVariableSelect')
+    expect(publicExports).toContain('WorkflowInputFieldEditor')
+    expect(publicExports).toContain('WorkflowRunPanel')
+
+    const forbidden = [
+      'WorkflowOptionSelect',
+      'WorkflowParameterSlider',
+      'WorkflowSection',
+      'WorkflowSegmentedControl',
+      'WorkflowToggleRow',
+      'WorkflowCanvas',
+      'WorkflowModelPicker',
+      'WorkflowPromptEditor',
+      'createCanvasController',
+      'createCanvasRegistry',
+      'validateCanvasConnection',
+      'DEFAULT_CANVAS_LABELS',
+      'createBroadcastChannelTransport',
+      'createCanvasCollaboration',
+      'createWorkflowCollaboration',
+      'pickCollaboratorColor'
+    ]
+    for (const sym of forbidden) {
+      expect(publicExports).not.toContain(sym)
+    }
   })
 })

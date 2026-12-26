@@ -1,13 +1,13 @@
 // Pure internal graph, container hierarchy, geometry, and catalog helpers for Canvas (private).
 import { getNodeRect, rectsIntersect } from './geometry.js'
 import type {
-  CanvasAddNodeInput,
-  CanvasNode,
-  CanvasNodeCatalogItem,
-  CanvasPoint,
-  CanvasPortSide,
-  CanvasRect,
-  CanvasSize
+  WorkflowAddNodeInput,
+  WorkflowNode,
+  WorkflowNodeCatalogItem,
+  WorkflowPoint,
+  WorkflowPortSide,
+  WorkflowRect,
+  WorkflowSize
 } from './types.js'
 
 const ZOOM_STOPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const
@@ -44,8 +44,8 @@ export function stepZoomStop(
 }
 
 export function buildCatalogNodeFields(
-  item: CanvasNodeCatalogItem
-): Omit<CanvasAddNodeInput, 'position'> {
+  item: WorkflowNodeCatalogItem
+): Omit<WorkflowAddNodeInput, 'position'> {
   return {
     type: item.type,
     variant: item.variant,
@@ -68,7 +68,7 @@ export function buildCatalogNodeFields(
 }
 
 export function collectCanvasDescendants(
-  nodes: readonly CanvasNode[],
+  nodes: readonly WorkflowNode[],
   rootIds: readonly string[]
 ): ReadonlySet<string> {
   const childrenByParent = new Map<string, string[]>()
@@ -94,11 +94,11 @@ export function collectCanvasDescendants(
   return descendants
 }
 
-export function sortNodesByContainerDepth(nodes: readonly CanvasNode[]): readonly CanvasNode[] {
-  const byId = new Map<string, CanvasNode>()
+export function sortNodesByContainerDepth(nodes: readonly WorkflowNode[]): readonly WorkflowNode[] {
+  const byId = new Map<string, WorkflowNode>()
   for (const n of nodes) byId.set(n.id, n)
 
-  const depthOf = (node: CanvasNode): number => {
+  const depthOf = (node: WorkflowNode): number => {
     let depth = 0
     const seen = new Set<string>([node.id])
     let cursor = node.parentId
@@ -119,7 +119,7 @@ export function sortNodesByContainerDepth(nodes: readonly CanvasNode[]): readonl
 }
 
 export function collectHiddenByCollapsedAncestor(
-  nodes: readonly CanvasNode[]
+  nodes: readonly WorkflowNode[]
 ): ReadonlySet<string> {
   const collapsedIds = nodes
     .filter((n) => n.variant === 'container' && Boolean(n.collapsed))
@@ -129,13 +129,13 @@ export function collectHiddenByCollapsedAncestor(
 }
 
 export function getReparentableDraggedNodes(
-  nodes: readonly CanvasNode[],
+  nodes: readonly WorkflowNode[],
   movingSet: ReadonlySet<string>
-): readonly CanvasNode[] {
-  const byId = new Map<string, CanvasNode>()
+): readonly WorkflowNode[] {
+  const byId = new Map<string, WorkflowNode>()
   for (const n of nodes) byId.set(n.id, n)
 
-  const hasMovingAncestor = (node: CanvasNode): boolean => {
+  const hasMovingAncestor = (node: WorkflowNode): boolean => {
     const seen = new Set<string>([node.id])
     let cursor = node.parentId
     while (cursor && !seen.has(cursor)) {
@@ -157,12 +157,12 @@ export function getReparentableDraggedNodes(
 }
 
 export function findDragReparentContainer(
-  nodes: readonly CanvasNode[],
+  nodes: readonly WorkflowNode[],
   movingIds: readonly string[],
   clickedNodeId: string,
-  measuredSizes: Readonly<Record<string, CanvasSize>>,
+  measuredSizes: Readonly<Record<string, WorkflowSize>>,
   hiddenIds: ReadonlySet<string>
-): CanvasNode | null {
+): WorkflowNode | null {
   const movingSet = new Set(movingIds)
   const eligible = getReparentableDraggedNodes(nodes, movingSet)
   if (eligible.length === 0) return null
@@ -180,7 +180,7 @@ export function findDragReparentContainer(
   if (candidateContainers.length === 0) return null
 
   const rect = getNodeRect(primary, measuredSizes)
-  const center: CanvasPoint = {
+  const center: WorkflowPoint = {
     x: rect.x + rect.width / 2,
     y: rect.y + rect.height / 2
   }
@@ -189,7 +189,7 @@ export function findDragReparentContainer(
   return hit
 }
 
-export function isPointInRect(point: CanvasPoint, rect: CanvasRect): boolean {
+export function isPointInRect(point: WorkflowPoint, rect: WorkflowRect): boolean {
   return (
     point.x >= rect.x &&
     point.x <= rect.x + rect.width &&
@@ -199,10 +199,10 @@ export function isPointInRect(point: CanvasPoint, rect: CanvasRect): boolean {
 }
 
 export function findContainerAtWorldPoint(
-  nodes: readonly CanvasNode[],
-  worldPoint: CanvasPoint,
-  measuredSizes: Readonly<Record<string, CanvasSize>>
-): CanvasNode | null {
+  nodes: readonly WorkflowNode[],
+  worldPoint: WorkflowPoint,
+  measuredSizes: Readonly<Record<string, WorkflowSize>>
+): WorkflowNode | null {
   const containers = sortNodesByContainerDepth(
     nodes.filter((n) => n.variant === 'container' && !n.collapsed)
   )
@@ -231,7 +231,7 @@ export function cloneClipboardData(data: unknown): unknown {
   return data
 }
 
-export function getOppositePortSide(side: CanvasPortSide): CanvasPortSide {
+export function getOppositePortSide(side: WorkflowPortSide): WorkflowPortSide {
   switch (side) {
     case 'right':
       return 'left'
@@ -253,7 +253,7 @@ export function extractNodeIdFromPortKey(key: string): string {
   return sep >= 0 ? key.slice(0, sep) : key
 }
 
-export function unionRects(rects: readonly CanvasRect[]): CanvasRect {
+export function unionRects(rects: readonly WorkflowRect[]): WorkflowRect {
   let minX = Number.POSITIVE_INFINITY
   let minY = Number.POSITIVE_INFINITY
   let maxX = Number.NEGATIVE_INFINITY
@@ -273,12 +273,12 @@ export function unionRects(rects: readonly CanvasRect[]): CanvasRect {
 }
 
 export function findNonOverlappingPosition(
-  preferredPos: CanvasPoint,
-  size: CanvasSize,
-  existingNodes: readonly CanvasNode[],
-  measuredSizes: Readonly<Record<string, CanvasSize>>,
+  preferredPos: WorkflowPoint,
+  size: WorkflowSize,
+  existingNodes: readonly WorkflowNode[],
+  measuredSizes: Readonly<Record<string, WorkflowSize>>,
   gap = 28
-): CanvasPoint {
+): WorkflowPoint {
   if (existingNodes.length === 0) return preferredPos
 
   const paddedRects = existingNodes.map((node) => {
@@ -291,8 +291,8 @@ export function findNonOverlappingPosition(
     }
   })
 
-  const collides = (pos: CanvasPoint): boolean => {
-    const candidate: CanvasRect = {
+  const collides = (pos: WorkflowPoint): boolean => {
+    const candidate: WorkflowRect = {
       x: pos.x,
       y: pos.y,
       width: size.width,
@@ -307,7 +307,7 @@ export function findNonOverlappingPosition(
   const laneRects = paddedRects.filter(
     (r) => r.x <= preferredPos.x + size.width && r.x + r.width >= preferredPos.x
   )
-  const candidates: CanvasPoint[] = []
+  const candidates: WorkflowPoint[] = []
   if (laneRects.length > 0) {
     let maxBottom = Number.NEGATIVE_INFINITY
     let minTop = Number.POSITIVE_INFINITY

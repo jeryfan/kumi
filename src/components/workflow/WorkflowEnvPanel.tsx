@@ -1,5 +1,5 @@
 'use client'
-// Reusable Environment & Conversation Variable CRUD panel for @jeryfan/kumi/canvas with secret masking and reference copy.
+// Reusable Environment & Conversation Variable CRUD panel for @jeryfan/kumi/workflow with secret masking and reference copy.
 import {
   Check,
   Copy,

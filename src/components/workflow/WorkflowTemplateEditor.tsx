@@ -1,5 +1,5 @@
 'use client'
-// Rich inline {{variable}} pill template editor with caret-anchored / and { variable autocomplete for @jeryfan/kumi/canvas.
+// Rich inline {{variable}} pill template editor with caret-anchored / and { variable autocomplete for @jeryfan/kumi/workflow.
 import { AlertCircle, Braces, X } from 'lucide-react'
 import {
   useCallback,

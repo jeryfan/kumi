@@ -1,4 +1,4 @@
-// SSR-safe immutable state controller for @jeryfan/kumi/canvas with Undo/Redo, transactions, auto-layout, and serialization.
+// SSR-safe immutable state controller for @jeryfan/kumi/workflow with Undo/Redo, transactions, auto-layout, and serialization.
 import { clamp } from '../../utils/index.js'
 import {
   computeFitViewport,
@@ -19,38 +19,38 @@ import {
 } from './geometry.js'
 import { computeAutoLayout } from './layout.js'
 import type {
-  CanvasAddNodeInput,
-  CanvasConnection,
-  CanvasController,
-  CanvasControllerOptions,
-  CanvasEdge,
-  CanvasFitViewOptions,
-  CanvasFocusNodeOptions,
-  CanvasLayoutOptions,
-  CanvasNode,
-  CanvasPoint,
-  CanvasPortDefinition,
-  CanvasSerializedNode,
-  CanvasSerializedState,
-  CanvasSize,
-  CanvasSnapshot,
-  CanvasViewport
+  WorkflowAddNodeInput,
+  WorkflowConnection,
+  WorkflowController,
+  WorkflowControllerOptions,
+  WorkflowEdge,
+  WorkflowFitViewOptions,
+  WorkflowFocusNodeOptions,
+  WorkflowLayoutOptions,
+  WorkflowNode,
+  WorkflowPoint,
+  WorkflowPortDefinition,
+  WorkflowSerializedNode,
+  WorkflowSerializedState,
+  WorkflowSize,
+  WorkflowSnapshot,
+  WorkflowViewport
 } from './types.js'
 import type { WorkflowNodeOutputSchema } from './workflowTypes.js'
 
 interface GraphHistoryEntry {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
 }
 
 const DEFAULT_MAX_HISTORY = 50
-const DEFAULT_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: 1 }
+const DEFAULT_VIEWPORT: WorkflowViewport = { x: 0, y: 0, zoom: 1 }
 
-export function validateCanvasConnection(
-  connection: CanvasConnection,
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  customCanConnect?: CanvasControllerOptions['canConnect']
+export function validateWorkflowConnection(
+  connection: WorkflowConnection,
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  customCanConnect?: WorkflowControllerOptions['canConnect']
 ): boolean {
   if (!connection.source || !connection.target) return false
   if (connection.source === connection.target) return false
@@ -105,7 +105,9 @@ export function validateCanvasConnection(
   return true
 }
 
-export function createCanvasController(options: CanvasControllerOptions = {}): CanvasController {
+export function createWorkflowController(
+  options: WorkflowControllerOptions = {}
+): WorkflowController {
   const maxHistory = Math.max(1, options.maxHistory ?? DEFAULT_MAX_HISTORY)
   const minZoom = options.minZoom ?? DEFAULT_MIN_ZOOM
   const maxZoom = options.maxZoom ?? DEFAULT_MAX_ZOOM
@@ -114,11 +116,11 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
   const registry = options.registry
 
   let idCounter = 1
-  let nodes: readonly CanvasNode[] = (options.initialNodes ?? []).map(cloneNode)
-  let edges: readonly CanvasEdge[] = (options.initialEdges ?? []).map(cloneEdge)
+  let nodes: readonly WorkflowNode[] = (options.initialNodes ?? []).map(cloneNode)
+  let edges: readonly WorkflowEdge[] = (options.initialEdges ?? []).map(cloneEdge)
   let selectedNodeIds: readonly string[] = []
   let selectedEdgeIds: readonly string[] = []
-  let viewport: CanvasViewport = {
+  let viewport: WorkflowViewport = {
     x: options.initialViewport?.x ?? DEFAULT_VIEWPORT.x,
     y: options.initialViewport?.y ?? DEFAULT_VIEWPORT.y,
     zoom: clamp(options.initialViewport?.zoom ?? DEFAULT_VIEWPORT.zoom, minZoom, maxZoom)
@@ -130,9 +132,9 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 
   const listeners = new Set<() => void>()
 
-  let snapshot: CanvasSnapshot = buildSnapshot()
+  let snapshot: WorkflowSnapshot = buildSnapshot()
 
-  function buildSnapshot(): CanvasSnapshot {
+  function buildSnapshot(): WorkflowSnapshot {
     return {
       nodes,
       edges,
@@ -181,7 +183,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     return candidate
   }
 
-  function generateEdgeId(conn: CanvasConnection): string {
+  function generateEdgeId(conn: WorkflowConnection): string {
     const base = `edge-${conn.source}:${conn.sourcePort}->${conn.target}:${conn.targetPort}`
     if (!edges.some((e) => e.id === base)) {
       return base
@@ -193,7 +195,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     return `${base}-${idx}`
   }
 
-  function resolveNodeFromInput(input: CanvasAddNodeInput, snapOverride?: boolean): CanvasNode {
+  function resolveNodeFromInput(input: WorkflowAddNodeInput, snapOverride?: boolean): WorkflowNode {
     const def = registry?.get(input.type)
     const variant = input.variant ?? def?.variant ?? 'default'
     const shouldSnap = snapOverride ?? defaultSnap
@@ -253,7 +255,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     selectedEdgeIds = selectedEdgeIds.filter((id) => edgeIdSet.has(id))
   }
 
-  const controller: CanvasController = {
+  const controller: WorkflowController = {
     getSnapshot: () => snapshot,
 
     subscribe(listener: () => void): () => void {
@@ -302,7 +304,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (!transactionBaseline) {
         pushHistory(captureEntry())
       }
-      const updated: CanvasNode = {
+      const updated: WorkflowNode = {
         ...current,
         ...patch,
         position: patch.position ? { x: patch.position.x, y: patch.position.y } : current.position
@@ -326,7 +328,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (!transactionBaseline) {
         pushHistory(captureEntry())
       }
-      const updated: CanvasNode = { ...current, data: nextData }
+      const updated: WorkflowNode = { ...current, data: nextData }
       nodes = [...nodes.slice(0, idx), updated, ...nodes.slice(idx + 1)]
       emit()
     },
@@ -351,7 +353,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       ) {
         return
       }
-      const updated: CanvasNode = {
+      const updated: WorkflowNode = {
         ...current,
         status,
         statusText: nextStatusText,
@@ -395,7 +397,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       if (!transactionBaseline) {
         pushHistory(captureEntry())
       }
-      const updated: CanvasNode = { ...current, parentId: nextParentId }
+      const updated: WorkflowNode = { ...current, parentId: nextParentId }
       const nextList = [...nodes.slice(0, idx), updated, ...nodes.slice(idx + 1)]
       nodes = nextParentId ? expandContainersForChildren(nextList, [nodeId]) : nextList
       emit()
@@ -429,7 +431,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 
     moveNodes(positions, moveOptions) {
       // Expand explicit positions so dragging a container moves all its unlocked descendants atomically.
-      const effectivePositions: Record<string, CanvasPoint> = { ...positions }
+      const effectivePositions: Record<string, WorkflowPoint> = { ...positions }
       const movedContainerIds = new Set<string>()
       for (const node of nodes) {
         const nextPos = positions[node.id]
@@ -498,13 +500,13 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
     },
 
     connect(connection, extra) {
-      if (!validateCanvasConnection(connection, nodes, edges, options.canConnect)) {
+      if (!validateWorkflowConnection(connection, nodes, edges, options.canConnect)) {
         return null
       }
       if (!transactionBaseline) {
         pushHistory(captureEntry())
       }
-      const edge: CanvasEdge = {
+      const edge: WorkflowEdge = {
         id: extra?.id ?? generateEdgeId(connection),
         source: connection.source,
         sourcePort: connection.sourcePort,
@@ -590,7 +592,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         (sourceRect.y + sourceRect.height / 2 + targetRect.y + targetRect.height / 2) / 2 -
           newHeight / 2
       )
-      const computedPos: CanvasPoint = nodeInput.position ?? {
+      const computedPos: WorkflowPoint = nodeInput.position ?? {
         x: shouldNudge
           ? Math.round(sourceRect.x + sourceRect.width + minGap)
           : Math.round((sourceRect.x + sourceRect.width + targetRect.x) / 2 - newWidth / 2),
@@ -620,13 +622,13 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return null
       }
 
-      const leftConn: CanvasConnection = {
+      const leftConn: WorkflowConnection = {
         source: edge.source,
         sourcePort: edge.sourcePort,
         target: newNode.id,
         targetPort: firstIn
       }
-      const rightConn: CanvasConnection = {
+      const rightConn: WorkflowConnection = {
         source: newNode.id,
         sourcePort: firstOut,
         target: edge.target,
@@ -635,8 +637,8 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const remainingEdges = edges.filter((e) => e.id !== edgeId)
       const previewNodes = [...nodes, newNode]
       if (
-        !validateCanvasConnection(leftConn, previewNodes, remainingEdges, options.canConnect) ||
-        !validateCanvasConnection(
+        !validateWorkflowConnection(leftConn, previewNodes, remainingEdges, options.canConnect) ||
+        !validateWorkflowConnection(
           rightConn,
           previewNodes,
           [...remainingEdges, { id: '__preview__', ...leftConn }],
@@ -711,7 +713,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const nextNodes = newNode.parentId
         ? expandContainersForChildren(rawNextNodes, [newNode.id, edge.target])
         : rawNextNodes
-      const leftEdge: CanvasEdge = {
+      const leftEdge: WorkflowEdge = {
         id: generateEdgeId(leftConn),
         ...leftConn,
         label: edge.label,
@@ -719,7 +721,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         status: 'idle',
         deletable: true
       }
-      const rightEdge: CanvasEdge = {
+      const rightEdge: WorkflowEdge = {
         id: generateEdgeId(rightConn),
         ...rightConn,
         animated: edge.animated,
@@ -758,7 +760,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const verticalGap = 76
       const verticalStep = Math.max(newHeight + 32, 152)
       const horizontalStep = Math.max(newWidth + 32, 260)
-      const computedPos: CanvasPoint =
+      const computedPos: WorkflowPoint =
         nodeInput.position ??
         (side === 'bottom'
           ? {
@@ -794,20 +796,20 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return null
       }
 
-      const conn: CanvasConnection = {
+      const conn: WorkflowConnection = {
         source: sourceNodeId,
         sourcePort: sourcePortId,
         target: newNode.id,
         targetPort: targetPort.id
       }
       const rawNextNodes = [...nodes, newNode]
-      if (!validateCanvasConnection(conn, rawNextNodes, edges, options.canConnect)) {
+      if (!validateWorkflowConnection(conn, rawNextNodes, edges, options.canConnect)) {
         return null
       }
 
       flushOpenTransaction()
       pushHistory(captureEntry())
-      const newEdge: CanvasEdge = {
+      const newEdge: WorkflowEdge = {
         id: generateEdgeId(conn),
         ...conn,
         status: 'idle',
@@ -845,7 +847,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       const verticalGap = 76
       const verticalStep = Math.max(newHeight + 32, 152)
       const horizontalStep = Math.max(newWidth + 32, 260)
-      const computedPos: CanvasPoint =
+      const computedPos: WorkflowPoint =
         nodeInput.position ??
         (side === 'top'
           ? {
@@ -881,20 +883,20 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return null
       }
 
-      const conn: CanvasConnection = {
+      const conn: WorkflowConnection = {
         source: newNode.id,
         sourcePort: sourcePort.id,
         target: targetNodeId,
         targetPort: targetPortId
       }
       const rawNextNodes = [...nodes, newNode]
-      if (!validateCanvasConnection(conn, rawNextNodes, edges, options.canConnect)) {
+      if (!validateWorkflowConnection(conn, rawNextNodes, edges, options.canConnect)) {
         return null
       }
 
       flushOpenTransaction()
       pushHistory(captureEntry())
-      const newEdge: CanvasEdge = {
+      const newEdge: WorkflowEdge = {
         id: generateEdgeId(conn),
         ...conn,
         status: 'idle',
@@ -928,7 +930,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       )
 
       const nextNodes = [...nodes.slice(0, idx), replaced, ...nodes.slice(idx + 1)]
-      const remappedEdges: CanvasEdge[] = []
+      const remappedEdges: WorkflowEdge[] = []
       for (const edge of edges) {
         let nextSourcePort = edge.sourcePort
         let nextTargetPort = edge.targetPort
@@ -963,14 +965,14 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
           }
         }
         if (!keep) continue
-        const candidateConn: CanvasConnection = {
+        const candidateConn: WorkflowConnection = {
           source: edge.source,
           sourcePort: nextSourcePort,
           target: edge.target,
           targetPort: nextTargetPort
         }
         if (
-          !validateCanvasConnection(candidateConn, nextNodes, remappedEdges, options.canConnect)
+          !validateWorkflowConnection(candidateConn, nextNodes, remappedEdges, options.canConnect)
         ) {
           continue
         }
@@ -1008,7 +1010,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         idMap.set(orig.id, generateNodeId(orig.type))
       }
 
-      const createdNodes: CanvasNode[] = []
+      const createdNodes: WorkflowNode[] = []
       const createdWithParentIds: string[] = []
       for (const orig of sourceNodes) {
         const newId = idMap.get(orig.id) ?? generateNodeId(orig.type)
@@ -1026,12 +1028,12 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         })
       }
 
-      const createdEdges: CanvasEdge[] = []
+      const createdEdges: WorkflowEdge[] = []
       for (const edge of edges) {
         const mappedSource = idMap.get(edge.source)
         const mappedTarget = idMap.get(edge.target)
         if (mappedSource && mappedTarget) {
-          const conn: CanvasConnection = {
+          const conn: WorkflowConnection = {
             source: mappedSource,
             sourcePort: edge.sourcePort,
             target: mappedTarget,
@@ -1206,7 +1208,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       emit()
     },
 
-    fitView(containerSize: CanvasSize, fitOptions?: CanvasFitViewOptions) {
+    fitView(containerSize: WorkflowSize, fitOptions?: WorkflowFitViewOptions) {
       if (containerSize.width <= 0 || containerSize.height <= 0) return
       const hiddenDescendants = collectCollapsedContainerDescendants(nodes)
       const targetNodes =
@@ -1230,13 +1232,15 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 
     focusNode(
       id: string,
-      sizeOrOptions: CanvasSize | (CanvasFocusNodeOptions & { readonly containerSize: CanvasSize }),
-      zoomOrOptions?: number | CanvasFocusNodeOptions
+      sizeOrOptions:
+        | WorkflowSize
+        | (WorkflowFocusNodeOptions & { readonly containerSize: WorkflowSize }),
+      zoomOrOptions?: number | WorkflowFocusNodeOptions
     ) {
       const node = nodes.find((n) => n.id === id)
-      const containerSize: CanvasSize =
+      const containerSize: WorkflowSize =
         'containerSize' in sizeOrOptions ? sizeOrOptions.containerSize : sizeOrOptions
-      const focusOptions: CanvasFocusNodeOptions | undefined =
+      const focusOptions: WorkflowFocusNodeOptions | undefined =
         'containerSize' in sizeOrOptions
           ? sizeOrOptions
           : typeof zoomOrOptions === 'object'
@@ -1257,7 +1261,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       emit()
     },
 
-    autoLayout(layoutOptions?: CanvasLayoutOptions) {
+    autoLayout(layoutOptions?: WorkflowLayoutOptions) {
       if (nodes.length === 0) return
       const layoutableNodes = nodes.filter((node) => node.variant !== 'note')
       if (layoutableNodes.length === 0) return
@@ -1340,8 +1344,8 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       return true
     },
 
-    serialize(): CanvasSerializedState {
-      const serializedNodes: CanvasSerializedNode[] = nodes.map((node) => ({
+    serialize(): WorkflowSerializedState {
+      const serializedNodes: WorkflowSerializedNode[] = nodes.map((node) => ({
         id: node.id,
         type: node.type,
         variant: node.variant,
@@ -1374,7 +1378,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       }
     },
 
-    deserialize(state: CanvasSerializedState) {
+    deserialize(state: WorkflowSerializedState) {
       if (
         !state ||
         typeof state !== 'object' ||
@@ -1382,10 +1386,10 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         !Array.isArray(state.nodes) ||
         !Array.isArray(state.edges)
       ) {
-        throw new Error('Invalid CanvasSerializedState payload (expected version 1).')
+        throw new Error('Invalid WorkflowSerializedState payload (expected version 1).')
       }
       const seenNodeIds = new Set<string>()
-      const rawNextNodes: CanvasNode[] = state.nodes.map((item, idx) => {
+      const rawNextNodes: WorkflowNode[] = state.nodes.map((item, idx) => {
         if (
           !item ||
           typeof item !== 'object' ||
@@ -1439,10 +1443,10 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
           durationMs: item.durationMs,
           inputs: isNote
             ? []
-            : (item.inputs ?? def?.inputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
+            : (item.inputs ?? def?.inputs)?.map((p: WorkflowPortDefinition) => ({ ...p })),
           outputs: isNote
             ? []
-            : (item.outputs ?? def?.outputs)?.map((p: CanvasPortDefinition) => ({ ...p })),
+            : (item.outputs ?? def?.outputs)?.map((p: WorkflowPortDefinition) => ({ ...p })),
           outputsSchema: (item.outputsSchema ?? def?.outputsSchema)?.map(
             (s: WorkflowNodeOutputSchema) => ({ ...s })
           ),
@@ -1454,9 +1458,9 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       })
 
       // Sanitize parentId references so deserialized graphs never have dangling or cyclic parents.
-      const deserializedMap = new Map<string, CanvasNode>()
+      const deserializedMap = new Map<string, WorkflowNode>()
       for (const n of rawNextNodes) deserializedMap.set(n.id, n)
-      const nextNodes: CanvasNode[] = rawNextNodes.map((n) => {
+      const nextNodes: WorkflowNode[] = rawNextNodes.map((n) => {
         if (!n.parentId) return n
         const parent = deserializedMap.get(n.parentId)
         if (!parent || parent.variant !== 'container' || parent.id === n.id) {
@@ -1474,7 +1478,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
         return n
       })
 
-      const nextEdges: CanvasEdge[] = []
+      const nextEdges: WorkflowEdge[] = []
       for (let i = 0; i < state.edges.length; i += 1) {
         const edge = state.edges[i]
         if (
@@ -1495,7 +1499,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
       }
 
       const rawViewport = state.viewport
-      const nextViewport: CanvasViewport = {
+      const nextViewport: WorkflowViewport = {
         x: rawViewport && Number.isFinite(rawViewport.x) ? rawViewport.x : 0,
         y: rawViewport && Number.isFinite(rawViewport.y) ? rawViewport.y : 0,
         zoom: clamp(
@@ -1522,7 +1526,7 @@ export function createCanvasController(options: CanvasControllerOptions = {}): C
 }
 
 function collectDescendantIds(
-  nodes: readonly CanvasNode[],
+  nodes: readonly WorkflowNode[],
   rootIds: readonly string[]
 ): ReadonlySet<string> {
   const childrenByParent = new Map<string, string[]>()
@@ -1548,7 +1552,7 @@ function collectDescendantIds(
   return descendants
 }
 
-function collectCollapsedContainerDescendants(nodes: readonly CanvasNode[]): ReadonlySet<string> {
+function collectCollapsedContainerDescendants(nodes: readonly WorkflowNode[]): ReadonlySet<string> {
   const collapsedIds = nodes
     .filter((n) => n.variant === 'container' && Boolean(n.collapsed))
     .map((n) => n.id)
@@ -1557,10 +1561,10 @@ function collectCollapsedContainerDescendants(nodes: readonly CanvasNode[]): Rea
 }
 
 function expandContainersForChildren(
-  nodes: readonly CanvasNode[],
+  nodes: readonly WorkflowNode[],
   childIds: readonly string[],
   nudgeRightSiblings = false
-): readonly CanvasNode[] {
+): readonly WorkflowNode[] {
   const mutable = [...nodes]
   const indexById = new Map<string, number>()
   mutable.forEach((n, idx) => indexById.set(n.id, idx))
@@ -1678,9 +1682,9 @@ function expandContainersForChildren(
 }
 
 function findPort(
-  ports: readonly CanvasPortDefinition[] | undefined,
+  ports: readonly WorkflowPortDefinition[] | undefined,
   portId: string
-): CanvasPortDefinition | undefined {
+): WorkflowPortDefinition | undefined {
   if (ports === undefined) {
     return { id: portId }
   }
@@ -1688,9 +1692,9 @@ function findPort(
 }
 
 function pickCompatiblePort(
-  ports: readonly CanvasPortDefinition[] | undefined,
+  ports: readonly WorkflowPortDefinition[] | undefined,
   expectedType: string | undefined
-): CanvasPortDefinition | undefined {
+): WorkflowPortDefinition | undefined {
   if (!ports || ports.length === 0) return undefined
   if (expectedType && expectedType !== 'any') {
     const exactMatch = ports.find((p) => p.dataType === expectedType)
@@ -1701,7 +1705,7 @@ function pickCompatiblePort(
   return ports[0]
 }
 
-function cloneNode(node: CanvasNode): CanvasNode {
+function cloneNode(node: WorkflowNode): WorkflowNode {
   return {
     ...node,
     position: { x: node.position.x, y: node.position.y },
@@ -1712,7 +1716,7 @@ function cloneNode(node: CanvasNode): CanvasNode {
   }
 }
 
-function cloneEdge(edge: CanvasEdge): CanvasEdge {
+function cloneEdge(edge: WorkflowEdge): WorkflowEdge {
   return { ...edge }
 }
 

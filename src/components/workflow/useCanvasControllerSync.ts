@@ -1,24 +1,24 @@
 'use client'
-// Internal React hook synchronizing controlled declarative Canvas props with the internal CanvasController without echo loops (private).
+// Internal React hook synchronizing controlled declarative Canvas props with the internal WorkflowController without echo loops (private).
 import { useEffect, useRef } from 'react'
 import type {
-  CanvasController,
-  CanvasEdge,
-  CanvasNode,
-  CanvasSnapshot,
-  CanvasViewport
+  WorkflowController,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowSnapshot,
+  WorkflowViewport
 } from './types.js'
 
 export interface UseCanvasControllerSyncOptions {
-  readonly externalController: CanvasController | undefined
-  readonly internalController: CanvasController
-  readonly snapshot: CanvasSnapshot
-  readonly declarativeNodes: readonly CanvasNode[] | undefined
-  readonly declarativeEdges: readonly CanvasEdge[] | undefined
-  readonly declarativeViewport: CanvasViewport | undefined
-  readonly onNodesChange: ((nodes: readonly CanvasNode[]) => void) | undefined
-  readonly onEdgesChange: ((edges: readonly CanvasEdge[]) => void) | undefined
-  readonly onViewportChange: ((viewport: CanvasViewport) => void) | undefined
+  readonly externalController: WorkflowController | undefined
+  readonly internalController: WorkflowController
+  readonly snapshot: WorkflowSnapshot
+  readonly declarativeNodes: readonly WorkflowNode[] | undefined
+  readonly declarativeEdges: readonly WorkflowEdge[] | undefined
+  readonly declarativeViewport: WorkflowViewport | undefined
+  readonly onNodesChange: ((nodes: readonly WorkflowNode[]) => void) | undefined
+  readonly onEdgesChange: ((edges: readonly WorkflowEdge[]) => void) | undefined
+  readonly onViewportChange: ((viewport: WorkflowViewport) => void) | undefined
   readonly onSelectionChange:
     | ((selection: {
         readonly nodeIds: readonly string[]
@@ -43,9 +43,9 @@ export function useCanvasControllerSync({
   const prevControlledEdgesRef = useRef(declarativeEdges)
   const prevControlledViewportRef = useRef(declarativeViewport)
   const lastEmittedRef = useRef<{
-    nodes: readonly CanvasNode[] | undefined
-    edges: readonly CanvasEdge[] | undefined
-    viewport: CanvasViewport | undefined
+    nodes: readonly WorkflowNode[] | undefined
+    edges: readonly WorkflowEdge[] | undefined
+    viewport: WorkflowViewport | undefined
   }>({
     nodes: undefined,
     edges: undefined,

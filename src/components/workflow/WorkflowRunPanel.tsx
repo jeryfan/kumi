@@ -34,10 +34,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from 'react'
-import { copyTextToClipboard, SelectAdapter, SwitchAdapter } from '../../adapters/index.js'
+import {
+  copyTextToClipboard,
+  SelectAdapter,
+  SwitchAdapter,
+  useIsomorphicLayoutEffect
+} from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx } from '../../utils/index.js'
-import type { CanvasNodeStatus } from './types.js'
+import type { WorkflowNodeStatus } from './types.js'
 import {
   DEFAULT_WORKFLOW_RUN_PANEL_LABELS,
   type WorkflowRunFileValue,
@@ -131,6 +136,7 @@ export function WorkflowRunPanel({
       isMountedRef.current = false
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
       }
     }
   }, [])
@@ -142,11 +148,17 @@ export function WorkflowRunPanel({
   )
   const lastEmittedInputsRef = useRef<Readonly<Record<string, unknown>> | null>(null)
   const prevFieldSignatureRef = useRef(fieldSignature)
+  const fileUrlDraftsRef = useRef<Record<string, string>>(fileUrlDrafts)
+  useIsomorphicLayoutEffect(() => {
+    fileUrlDraftsRef.current = fileUrlDrafts
+  }, [fileUrlDrafts])
+
   useEffect(() => {
     const fieldsChanged = prevFieldSignatureRef.current !== fieldSignature
     prevFieldSignatureRef.current = fieldSignature
     if (fieldsChanged) {
       lastEmittedInputsRef.current = null
+      fileUrlDraftsRef.current = {}
       setJsonDrafts({})
       setNumberDrafts({})
       setFileUrlDrafts({})
@@ -159,6 +171,7 @@ export function WorkflowRunPanel({
       return
     }
     lastEmittedInputsRef.current = null
+    fileUrlDraftsRef.current = {}
     setJsonDrafts({})
     setNumberDrafts({})
     setFileUrlDrafts({})
@@ -169,6 +182,10 @@ export function WorkflowRunPanel({
     () => buildResolvedInputs(inputFields, controlledInputs ?? userEdits),
     [inputFields, controlledInputs, userEdits]
   )
+  const inputsRef = useRef<Record<string, unknown>>(inputs)
+  useIsomorphicLayoutEffect(() => {
+    inputsRef.current = inputs
+  }, [inputs])
 
   const activeTab = controlledTab ?? uncontrolledTab
 
@@ -209,23 +226,28 @@ export function WorkflowRunPanel({
     }
   }, [run?.id, run?.status, controlledTab, mode, onActiveTabChange])
 
+  const clearFieldError = useCallback((name: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev
+      const copy = { ...prev }
+      delete copy[name]
+      return copy
+    })
+  }, [])
+
   const updateInput = useCallback(
     (name: string, nextVal: unknown) => {
-      const next = { ...inputs, [name]: nextVal }
+      const next = { ...inputsRef.current, [name]: nextVal }
+      inputsRef.current = next
       if (controlledInputs === undefined) {
         setUserEdits((prev) => ({ ...prev, [name]: nextVal }))
       } else {
         lastEmittedInputsRef.current = next
       }
-      setFieldErrors((prev) => {
-        if (!prev[name]) return prev
-        const copy = { ...prev }
-        delete copy[name]
-        return copy
-      })
+      clearFieldError(name)
       onInputValuesChange?.(next)
     },
-    [inputs, controlledInputs, onInputValuesChange]
+    [controlledInputs, clearFieldError, onInputValuesChange]
   )
 
   const handleLocalFileChange = useCallback(
@@ -234,10 +256,10 @@ export function WorkflowRunPanel({
       if (!fileList || fileList.length === 0) return
       const isList = field.type === 'file-list'
       const maxFiles = isList ? Math.max(1, field.maxFiles ?? 5) : 1
-      const existing = normalizeFileValues(inputs[field.name], isList)
+      const existing = normalizeFileValues(inputsRef.current[field.name], isList)
       const incoming: WorkflowRunFileValue[] = []
       for (let idx = 0; idx < fileList.length; idx += 1) {
-        const file = fileList.item(idx)
+        const file = typeof fileList.item === 'function' ? fileList.item(idx) : fileList[idx]
         if (!file) continue
         incoming.push({
           id: `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${idx}`,
@@ -254,6 +276,7 @@ export function WorkflowRunPanel({
 
       if (!isList) {
         updateInput(field.name, incoming[0])
+        clearFieldError(field.name)
         return
       }
       const remaining = maxFiles - existing.length
@@ -271,14 +294,16 @@ export function WorkflowRunPanel({
           ...prev,
           [field.name]: labels.maxFilesReached(maxFiles)
         }))
+      } else {
+        clearFieldError(field.name)
       }
     },
-    [inputs, updateInput, labels]
+    [updateInput, clearFieldError, labels]
   )
 
   const handleAddFileUrl = useCallback(
     (field: WorkflowRunInputField) => {
-      const rawUrl = (fileUrlDrafts[field.name] ?? '').trim()
+      const rawUrl = (fileUrlDraftsRef.current[field.name] ?? '').trim()
       if (!rawUrl) return
       let parsedUrl: URL
       try {
@@ -295,7 +320,7 @@ export function WorkflowRunPanel({
 
       const isList = field.type === 'file-list'
       const maxFiles = isList ? Math.max(1, field.maxFiles ?? 5) : 1
-      const existing = normalizeFileValues(inputs[field.name], isList)
+      const existing = normalizeFileValues(inputsRef.current[field.name], isList)
       if (isList && existing.length >= maxFiles) {
         setFieldErrors((prev) => ({
           ...prev,
@@ -324,9 +349,10 @@ export function WorkflowRunPanel({
       } else {
         updateInput(field.name, fileItem)
       }
+      fileUrlDraftsRef.current = { ...fileUrlDraftsRef.current, [field.name]: '' }
       setFileUrlDrafts((prev) => ({ ...prev, [field.name]: '' }))
     },
-    [fileUrlDrafts, inputs, updateInput, labels]
+    [updateInput, labels]
   )
 
   const handleRemoveFile = useCallback(
@@ -336,19 +362,19 @@ export function WorkflowRunPanel({
         updateInput(field.name, undefined)
         return
       }
-      const existing = normalizeFileValues(inputs[field.name], true)
+      const existing = normalizeFileValues(inputsRef.current[field.name], true)
       updateInput(
         field.name,
         existing.filter((item) => item.id !== fileId)
       )
     },
-    [inputs, updateInput]
+    [updateInput]
   )
 
   const handleTriggerRun = useCallback(() => {
     if (!onRun || run?.status === 'running') return
     const nextErrors: Record<string, string> = {}
-    const payload: Record<string, unknown> = { ...inputs }
+    const payload: Record<string, unknown> = { ...inputsRef.current }
 
     for (const field of inputFields) {
       let hasSyntaxError = false
@@ -437,7 +463,7 @@ export function WorkflowRunPanel({
     }
     setFieldErrors({})
     onRun(payload)
-  }, [onRun, run?.status, inputs, inputFields, jsonDrafts, numberDrafts, labels, setActiveTab])
+  }, [onRun, run?.status, inputFields, jsonDrafts, numberDrafts, labels, setActiveTab])
 
   const handleCopy = useCallback((id: string, text: string) => {
     void copyTextToClipboard(text).then((copied) => {
@@ -448,7 +474,9 @@ export function WorkflowRunPanel({
       }
       copyTimerRef.current = window.setTimeout(() => {
         copyTimerRef.current = null
-        setCopiedId(null)
+        if (isMountedRef.current) {
+          setCopiedId(null)
+        }
       }, 1500)
     })
   }, [])
@@ -869,7 +897,11 @@ export function WorkflowRunPanel({
                           >
                             <input
                               ref={(el) => {
-                                fileInputRefs.current[field.name] = el
+                                if (el) {
+                                  fileInputRefs.current[field.name] = el
+                                } else {
+                                  delete fileInputRefs.current[field.name]
+                                }
                               }}
                               type="file"
                               accept={acceptAttr}
@@ -908,13 +940,12 @@ export function WorkflowRunPanel({
                               className={cx(!unstyled && 'kumi-wf-run-input') || undefined}
                               onChange={(event) => {
                                 const nextUrl = event.target.value
+                                fileUrlDraftsRef.current = {
+                                  ...fileUrlDraftsRef.current,
+                                  [field.name]: nextUrl
+                                }
                                 setFileUrlDrafts((prev) => ({ ...prev, [field.name]: nextUrl }))
-                                setFieldErrors((prev) => {
-                                  if (!prev[field.name]) return prev
-                                  const copy = { ...prev }
-                                  delete copy[field.name]
-                                  return copy
-                                })
+                                clearFieldError(field.name)
                               }}
                               onKeyDown={(event) => {
                                 if (event.key === 'Enter') {
@@ -1799,7 +1830,7 @@ function resolveStatusLabel(
   }
 }
 
-function renderStepStatusIcon(status: CanvasNodeStatus, unstyled: boolean): ReactNode {
+function renderStepStatusIcon(status: WorkflowNodeStatus, unstyled: boolean): ReactNode {
   switch (status) {
     case 'running':
       return (

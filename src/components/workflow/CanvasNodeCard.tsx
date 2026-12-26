@@ -43,46 +43,53 @@ import {
   resolvePortSide
 } from './geometry.js'
 import type {
-  CanvasCollaborator,
-  CanvasEdgeStatus,
-  CanvasLabels,
-  CanvasMenuCustomization,
-  CanvasNode,
-  CanvasNodeCatalogItem,
-  CanvasNodeIconStyle,
-  CanvasNodeIssueSummary,
-  CanvasNodePatch,
-  CanvasNodeRenderContext,
-  CanvasNoteColor,
-  CanvasPoint,
-  CanvasPortDefinition,
-  CanvasSize,
-  CanvasSlot
+  WorkflowCollaborator,
+  WorkflowEdgeStatus,
+  WorkflowLabels,
+  WorkflowMenuCustomization,
+  WorkflowNode,
+  WorkflowNodeCatalogItem,
+  WorkflowNodeIconStyle,
+  WorkflowNodeIssueSummary,
+  WorkflowNodePatch,
+  WorkflowNodeRenderContext,
+  WorkflowNoteColor,
+  WorkflowPoint,
+  WorkflowPortDefinition,
+  WorkflowSize,
+  WorkflowSlot
 } from './types.js'
 
-const NOTE_COLORS: readonly CanvasNoteColor[] = ['amber', 'sky', 'sage', 'rose', 'violet', 'slate']
+const NOTE_COLORS: readonly WorkflowNoteColor[] = [
+  'amber',
+  'sky',
+  'sage',
+  'rose',
+  'violet',
+  'slate'
+]
 
 export interface CanvasNodeCardProps {
-  readonly node: CanvasNode
+  readonly node: WorkflowNode
   readonly selected: boolean
   readonly dragging: boolean
   readonly highlighted: boolean
   readonly dropTarget?: boolean
   readonly childCount?: number
-  readonly issueSummary?: CanvasNodeIssueSummary
-  readonly activeCollaborators?: readonly CanvasCollaborator[]
+  readonly issueSummary?: WorkflowNodeIssueSummary
+  readonly activeCollaborators?: readonly WorkflowCollaborator[]
   readonly readOnly: boolean
   readonly contextMenuEnabled: boolean
   readonly portLabels: boolean
-  readonly nodeIconStyle: CanvasNodeIconStyle
-  readonly connectCatalog: readonly CanvasNodeCatalogItem[]
-  readonly prependCatalog: readonly CanvasNodeCatalogItem[]
-  readonly changeCatalog: readonly CanvasNodeCatalogItem[]
-  readonly childCatalog?: readonly CanvasNodeCatalogItem[]
+  readonly nodeIconStyle: WorkflowNodeIconStyle
+  readonly connectCatalog: readonly WorkflowNodeCatalogItem[]
+  readonly prependCatalog: readonly WorkflowNodeCatalogItem[]
+  readonly changeCatalog: readonly WorkflowNodeCatalogItem[]
+  readonly childCatalog?: readonly WorkflowNodeCatalogItem[]
   readonly outgoingCountByPort?: Readonly<Record<string, number>>
   readonly incomingCountByPort?: Readonly<Record<string, number>>
-  readonly outgoingStatusByPort?: Readonly<Record<string, CanvasEdgeStatus>>
-  readonly incomingStatusByPort?: Readonly<Record<string, CanvasEdgeStatus>>
+  readonly outgoingStatusByPort?: Readonly<Record<string, WorkflowEdgeStatus>>
+  readonly incomingStatusByPort?: Readonly<Record<string, WorkflowEdgeStatus>>
   readonly activeWireFrom: {
     readonly nodeId: string
     readonly portId: string
@@ -90,39 +97,42 @@ export interface CanvasNodeCardProps {
   } | null
   readonly snappedPortKey: string | null
   readonly compatiblePortKeys: ReadonlySet<string> | null
-  readonly renderBody?: (context: CanvasNodeRenderContext) => ReactNode
-  readonly renderHeaderActions?: (node: CanvasNode) => ReactNode
-  readonly renderFloatingToolbar?: (node: CanvasNode) => ReactNode
-  readonly getNodeMenuItems?: (node: CanvasNode) => CanvasMenuCustomization | undefined
-  readonly labels: CanvasLabels
+  readonly renderBody?: (context: WorkflowNodeRenderContext) => ReactNode
+  readonly renderHeaderActions?: (node: WorkflowNode) => ReactNode
+  readonly renderFloatingToolbar?: (node: WorkflowNode) => ReactNode
+  readonly getNodeMenuItems?: (node: WorkflowNode) => WorkflowMenuCustomization | undefined
+  readonly labels: WorkflowLabels
   readonly unstyled: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
   readonly onUpdateData: (id: string, updater: unknown | ((prev: unknown) => unknown)) => void
-  readonly onUpdateNode: (id: string, patch: CanvasNodePatch) => void
+  readonly onUpdateNode: (id: string, patch: WorkflowNodePatch) => void
   readonly onBeginTransaction?: () => void
   readonly onCommitTransaction?: () => void
-  readonly onSelectNode: (node: CanvasNode, additive: boolean) => void
-  readonly onDoubleClickNode?: (node: CanvasNode) => void
-  readonly onRunNode?: (node: CanvasNode) => void
-  readonly onAddChildNode?: (containerNode: CanvasNode) => void
-  readonly onAddCatalogChildNode?: (containerNode: CanvasNode, item: CanvasNodeCatalogItem) => void
+  readonly onSelectNode: (node: WorkflowNode, additive: boolean) => void
+  readonly onDoubleClickNode?: (node: WorkflowNode) => void
+  readonly onRunNode?: (node: WorkflowNode) => void
+  readonly onAddChildNode?: (containerNode: WorkflowNode) => void
+  readonly onAddCatalogChildNode?: (
+    containerNode: WorkflowNode,
+    item: WorkflowNodeCatalogItem
+  ) => void
   readonly onAppendConnectedNode?: (
     sourceNodeId: string,
     sourcePortId: string,
-    item: CanvasNodeCatalogItem
+    item: WorkflowNodeCatalogItem
   ) => void
   readonly onPrependConnectedNode?: (
     targetNodeId: string,
     targetPortId: string,
-    item: CanvasNodeCatalogItem
+    item: WorkflowNodeCatalogItem
   ) => void
-  readonly onChangeNodeType?: (node: CanvasNode, item: CanvasNodeCatalogItem) => void
-  readonly onStartNodeDrag: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => void
-  readonly onStartNodeResize: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode) => void
+  readonly onChangeNodeType?: (node: WorkflowNode, item: WorkflowNodeCatalogItem) => void
+  readonly onStartNodeDrag: (event: ReactPointerEvent<HTMLDivElement>, node: WorkflowNode) => void
+  readonly onStartNodeResize: (event: ReactPointerEvent<HTMLDivElement>, node: WorkflowNode) => void
   readonly onStartPortWire: (
     event: ReactPointerEvent<HTMLButtonElement>,
-    node: CanvasNode,
-    port: CanvasPortDefinition,
+    node: WorkflowNode,
+    port: WorkflowPortDefinition,
     kind: 'input' | 'output'
   ) => void
   readonly onToggleCollapse: (id: string) => void
@@ -131,8 +141,8 @@ export interface CanvasNodeCardProps {
   readonly onDeleteNode: (id: string) => void
   readonly onMeasureNode: (
     nodeId: string,
-    size: CanvasSize,
-    portOffsets: Readonly<Record<string, CanvasPoint>>
+    size: WorkflowSize,
+    portOffsets: Readonly<Record<string, WorkflowPoint>>
   ) => void
 }
 
@@ -276,7 +286,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       })
     }
 
-    const offsets: Record<string, CanvasPoint> = {}
+    const offsets: Record<string, WorkflowPoint> = {}
     const portButtons = el.querySelectorAll<HTMLElement>('[data-port-key]')
 
     portButtons.forEach((btn) => {
@@ -321,7 +331,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
   ])
 
   const renderPortButton = useCallback(
-    (port: CanvasPortDefinition, kind: 'input' | 'output', isInline = false): ReactNode => {
+    (port: WorkflowPortDefinition, kind: 'input' | 'output', isInline = false): ReactNode => {
       const side = resolvePortSide(port, kind)
       const portKey = `${node.id}:${kind}:${port.id}`
       const isWireOrigin =
@@ -340,7 +350,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
       const edgeStatus =
         kind === 'output' ? outgoingStatusByPort?.[port.id] : incomingStatusByPort?.[port.id]
       const isFailPort = port.id === 'fail-branch' || port.id === 'on-fail'
-      const portStatus: CanvasEdgeStatus =
+      const portStatus: WorkflowEdgeStatus =
         edgeStatus && edgeStatus !== 'idle'
           ? edgeStatus
           : isFailPort && isConnected
@@ -550,7 +560,7 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
     [inputs, outputs, renderPortButton, unstyled]
   )
 
-  const renderContext = useMemo<CanvasNodeRenderContext>(
+  const renderContext = useMemo<WorkflowNodeRenderContext>(
     () => ({
       node,
       selected,
@@ -1494,8 +1504,8 @@ export const CanvasNodeCard = memo(function CanvasNodeCard({
 })
 
 function renderStatusIndicator(
-  node: CanvasNode,
-  labels: CanvasLabels,
+  node: WorkflowNode,
+  labels: WorkflowLabels,
   unstyled: boolean
 ): ReactNode {
   const status = node.status ?? 'idle'

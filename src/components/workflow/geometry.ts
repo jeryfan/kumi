@@ -8,17 +8,17 @@ import {
   screenToWorld,
   worldToScreen,
   zoomViewportAtPoint,
-  type CanvasViewport
+  type CanvasViewport as WorkflowViewport
 } from '../canvas/viewport.js'
 import type {
-  CanvasEdgeStyle,
-  CanvasNode,
-  CanvasPoint,
-  CanvasPortDefinition,
-  CanvasPortSide,
-  CanvasRect,
-  CanvasSize,
-  CanvasViewportPadding
+  WorkflowEdgeStyle,
+  WorkflowNode,
+  WorkflowPoint,
+  WorkflowPortDefinition,
+  WorkflowPortSide,
+  WorkflowRect,
+  WorkflowSize,
+  WorkflowViewportPadding
 } from './types.js'
 
 export {
@@ -45,7 +45,7 @@ export const PORT_MAGNET_RADIUS = 26
 export interface PortPosition {
   readonly x: number
   readonly y: number
-  readonly side: CanvasPortSide
+  readonly side: WorkflowPortSide
 }
 
 export interface EdgeGeometry {
@@ -70,9 +70,9 @@ export interface SnapCalculationResult {
 }
 
 export function getNodeSize(
-  node: CanvasNode,
-  measuredSizes?: Readonly<Record<string, CanvasSize>>
-): CanvasSize {
+  node: WorkflowNode,
+  measuredSizes?: Readonly<Record<string, WorkflowSize>>
+): WorkflowSize {
   const measured = measuredSizes?.[node.id]
   const fallbackWidth = node.variant === 'container' ? DEFAULT_CONTAINER_WIDTH : DEFAULT_NODE_WIDTH
   const fallbackHeight =
@@ -85,9 +85,9 @@ export function getNodeSize(
 }
 
 export function getNodeRect(
-  node: CanvasNode,
-  measuredSizes?: Readonly<Record<string, CanvasSize>>
-): CanvasRect {
+  node: WorkflowNode,
+  measuredSizes?: Readonly<Record<string, WorkflowSize>>
+): WorkflowRect {
   const size = getNodeSize(node, measuredSizes)
   return {
     x: node.position.x,
@@ -98,9 +98,9 @@ export function getNodeRect(
 }
 
 export function getNodesBoundingRect(
-  nodes: readonly CanvasNode[],
-  measuredSizes?: Readonly<Record<string, CanvasSize>>
-): CanvasRect | null {
+  nodes: readonly WorkflowNode[],
+  measuredSizes?: Readonly<Record<string, WorkflowSize>>
+): WorkflowRect | null {
   if (nodes.length === 0) return null
   let minX = Number.POSITIVE_INFINITY
   let minY = Number.POSITIVE_INFINITY
@@ -124,9 +124,9 @@ export function getNodesBoundingRect(
 }
 
 export function resolveViewportSafeArea(
-  containerSize: CanvasSize,
-  viewportPadding?: CanvasViewportPadding
-): CanvasRect {
+  containerSize: WorkflowSize,
+  viewportPadding?: WorkflowViewportPadding
+): WorkflowRect {
   const left = Math.max(0, viewportPadding?.left ?? 0)
   const right = Math.max(0, viewportPadding?.right ?? 0)
   const top = Math.max(0, viewportPadding?.top ?? 0)
@@ -141,15 +141,15 @@ export function resolveViewportSafeArea(
 }
 
 export function computeFitViewport(
-  bounds: CanvasRect,
-  containerSize: CanvasSize,
+  bounds: WorkflowRect,
+  containerSize: WorkflowSize,
   options?: {
     readonly padding?: number
-    readonly viewportPadding?: CanvasViewportPadding
+    readonly viewportPadding?: WorkflowViewportPadding
     readonly minZoom?: number
     readonly maxZoom?: number
   }
-): CanvasViewport {
+): WorkflowViewport {
   const safe = resolveViewportSafeArea(containerSize, options?.viewportPadding)
   const padding = options?.padding ?? 56
   const minZoom = options?.minZoom ?? DEFAULT_MIN_ZOOM
@@ -164,19 +164,19 @@ export function computeFitViewport(
 }
 
 export function resolvePortSide(
-  port: CanvasPortDefinition,
+  port: WorkflowPortDefinition,
   kind: 'input' | 'output'
-): CanvasPortSide {
+): WorkflowPortSide {
   if (port.side) return port.side
   return kind === 'input' ? 'left' : 'right'
 }
 
 export function getPortWorldPosition(
-  node: CanvasNode,
+  node: WorkflowNode,
   portId: string,
   kind: 'input' | 'output',
-  measuredSizes?: Readonly<Record<string, CanvasSize>>,
-  measuredPortOffsets?: Readonly<Record<string, CanvasPoint>>
+  measuredSizes?: Readonly<Record<string, WorkflowSize>>,
+  measuredPortOffsets?: Readonly<Record<string, WorkflowPoint>>
 ): PortPosition {
   const ports = kind === 'input' ? (node.inputs ?? []) : (node.outputs ?? [])
   const portIndex = Math.max(
@@ -184,7 +184,7 @@ export function getPortWorldPosition(
     ports.findIndex((item) => item.id === portId)
   )
   const port = ports[portIndex]
-  const side: CanvasPortSide = port
+  const side: WorkflowPortSide = port
     ? resolvePortSide(port, kind)
     : kind === 'input'
       ? 'left'
@@ -236,7 +236,7 @@ export function getPortWorldPosition(
   }
 }
 
-function getControlVector(side: CanvasPortSide, distance: number): CanvasPoint {
+function getControlVector(side: WorkflowPortSide, distance: number): WorkflowPoint {
   switch (side) {
     case 'right':
       return { x: distance, y: 0 }
@@ -252,7 +252,7 @@ function getControlVector(side: CanvasPortSide, distance: number): CanvasPoint {
 export function computeEdgeGeometry(
   sourcePoint: PortPosition,
   targetPoint: PortPosition,
-  style: CanvasEdgeStyle = 'bezier'
+  style: WorkflowEdgeStyle = 'bezier'
 ): EdgeGeometry {
   if (style === 'smoothstep') {
     return computeSmoothStepEdge(sourcePoint, targetPoint)
@@ -313,16 +313,16 @@ function computeSmoothStepEdge(source: PortPosition, target: PortPosition): Edge
   const startVec = getControlVector(source.side, stub)
   const endVec = getControlVector(target.side, stub)
 
-  const p0: CanvasPoint = { x: source.x, y: source.y }
-  const p1: CanvasPoint = { x: source.x + startVec.x, y: source.y + startVec.y }
-  const p4: CanvasPoint = { x: target.x + endVec.x, y: target.y + endVec.y }
-  const p5: CanvasPoint = { x: target.x, y: target.y }
+  const p0: WorkflowPoint = { x: source.x, y: source.y }
+  const p1: WorkflowPoint = { x: source.x + startVec.x, y: source.y + startVec.y }
+  const p4: WorkflowPoint = { x: target.x + endVec.x, y: target.y + endVec.y }
+  const p5: WorkflowPoint = { x: target.x, y: target.y }
 
   const isHorizontal =
     (source.side === 'left' || source.side === 'right') &&
     (target.side === 'left' || target.side === 'right')
 
-  let waypoints: readonly CanvasPoint[]
+  let waypoints: readonly WorkflowPoint[]
   if (isHorizontal) {
     const dx = target.x - source.x
     const dy = target.y - source.y
@@ -363,8 +363,8 @@ function computeSmoothStepEdge(source: PortPosition, target: PortPosition): Edge
   }
 }
 
-function deduplicateWaypoints(points: readonly CanvasPoint[]): CanvasPoint[] {
-  const out: CanvasPoint[] = []
+function deduplicateWaypoints(points: readonly WorkflowPoint[]): WorkflowPoint[] {
+  const out: WorkflowPoint[] = []
   for (const pt of points) {
     const prev = out[out.length - 1]
     if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.5) {
@@ -374,7 +374,7 @@ function deduplicateWaypoints(points: readonly CanvasPoint[]): CanvasPoint[] {
   return out
 }
 
-function buildRoundedPolylinePath(points: readonly CanvasPoint[], radius: number): string {
+function buildRoundedPolylinePath(points: readonly WorkflowPoint[], radius: number): string {
   const first = points[0]
   if (!first) return ''
   if (points.length === 1) return `M ${formatCoord(first.x)} ${formatCoord(first.y)}`
@@ -417,15 +417,15 @@ function buildRoundedPolylinePath(points: readonly CanvasPoint[], radius: number
   return cmds.join(' ')
 }
 
-function getPolylineMidpoint(points: readonly CanvasPoint[]): CanvasPoint {
+function getPolylineMidpoint(points: readonly WorkflowPoint[]): WorkflowPoint {
   const first = points[0]
   if (!first) return { x: 0, y: 0 }
   if (points.length === 1) return first
 
   let totalLen = 0
   const segments: Array<{
-    readonly a: CanvasPoint
-    readonly b: CanvasPoint
+    readonly a: WorkflowPoint
+    readonly b: WorkflowPoint
     readonly len: number
   }> = []
   for (let i = 0; i < points.length - 1; i += 1) {
@@ -452,7 +452,7 @@ function getPolylineMidpoint(points: readonly CanvasPoint[]): CanvasPoint {
   return points[points.length - 1] ?? first
 }
 
-export function snapPointToGrid(point: CanvasPoint, gridSize: number): CanvasPoint {
+export function snapPointToGrid(point: WorkflowPoint, gridSize: number): WorkflowPoint {
   if (gridSize <= 1) return point
   return {
     x: Math.round(point.x / gridSize) * gridSize,
@@ -461,8 +461,8 @@ export function snapPointToGrid(point: CanvasPoint, gridSize: number): CanvasPoi
 }
 
 export function computeAlignmentSnap(
-  movingRect: CanvasRect,
-  otherRects: readonly CanvasRect[],
+  movingRect: WorkflowRect,
+  otherRects: readonly WorkflowRect[],
   threshold: number = SNAP_GUIDE_THRESHOLD
 ): SnapCalculationResult {
   const movingX = [
@@ -479,12 +479,12 @@ export function computeAlignmentSnap(
   let bestDx = 0
   let bestDistX = threshold + 1
   let bestSnapX: number | null = null
-  let bestMatchRectX: CanvasRect | null = null
+  let bestMatchRectX: WorkflowRect | null = null
 
   let bestDy = 0
   let bestDistY = threshold + 1
   let bestSnapY: number | null = null
-  let bestMatchRectY: CanvasRect | null = null
+  let bestMatchRectY: WorkflowRect | null = null
 
   for (const target of otherRects) {
     const targetX = [target.x, target.x + target.width / 2, target.x + target.width]

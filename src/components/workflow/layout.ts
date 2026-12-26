@@ -1,11 +1,11 @@
-// Zero-dependency recursive Sugiyama-inspired layered DAG auto-layout for @jeryfan/kumi/canvas (supports containers, cycles, and disconnected subgraphs).
+// Zero-dependency recursive Sugiyama-inspired layered DAG auto-layout for @jeryfan/kumi/workflow (supports containers, cycles, and disconnected subgraphs).
 import { CONTAINER_HEADER_HEIGHT, CONTAINER_PADDING, getNodeSize } from './geometry.js'
 import type {
-  CanvasEdge,
-  CanvasLayoutOptions,
-  CanvasNode,
-  CanvasPoint,
-  CanvasSize
+  WorkflowEdge,
+  WorkflowLayoutOptions,
+  WorkflowNode,
+  WorkflowPoint,
+  WorkflowSize
 } from './types.js'
 
 const DEFAULT_NODE_GAP_X = 96
@@ -13,16 +13,16 @@ const DEFAULT_NODE_GAP_Y = 48
 const MIN_CONTAINER_WIDTH = 320
 const MIN_CONTAINER_HEIGHT = 200
 
-export interface CanvasAutoLayoutResult {
-  readonly positions: Record<string, CanvasPoint>
-  readonly sizes: Record<string, CanvasSize>
+export interface WorkflowAutoLayoutResult {
+  readonly positions: Record<string, WorkflowPoint>
+  readonly sizes: Record<string, WorkflowSize>
 }
 
 export function computeAutoLayout(
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  options: CanvasLayoutOptions = {}
-): CanvasAutoLayoutResult {
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  options: WorkflowLayoutOptions = {}
+): WorkflowAutoLayoutResult {
   if (nodes.length === 0) return { positions: {}, sizes: {} }
 
   const direction = options.direction ?? 'LR'
@@ -31,14 +31,14 @@ export function computeAutoLayout(
   const startX = options.startX ?? 64
   const startY = options.startY ?? 64
 
-  const nodeMap = new Map<string, CanvasNode>()
+  const nodeMap = new Map<string, WorkflowNode>()
   for (const node of nodes) {
     nodeMap.set(node.id, node)
   }
 
   // Resolve valid parent links safely (ignore missing parents, non-containers, and cyclic chains).
   const resolvedParent = new Map<string, string>()
-  const childrenByParent = new Map<string, CanvasNode[]>()
+  const childrenByParent = new Map<string, WorkflowNode[]>()
   for (const node of nodes) {
     if (!node.parentId) continue
     const parent = nodeMap.get(node.parentId)
@@ -50,13 +50,13 @@ export function computeAutoLayout(
     childrenByParent.set(parent.id, bucket)
   }
 
-  const effectiveSizes: Record<string, CanvasSize> = { ...options.measuredSizes }
-  const computedSizes: Record<string, CanvasSize> = {}
-  const relativeChildPositions = new Map<string, Record<string, CanvasPoint>>()
+  const effectiveSizes: Record<string, WorkflowSize> = { ...options.measuredSizes }
+  const computedSizes: Record<string, WorkflowSize> = {}
+  const relativeChildPositions = new Map<string, Record<string, WorkflowPoint>>()
 
   // Bottom-up recursive container layout so parent graphs size around laid-out containers accurately.
   const laidOutContainers = new Set<string>()
-  const layoutContainerChildren = (container: CanvasNode): void => {
+  const layoutContainerChildren = (container: WorkflowNode): void => {
     if (laidOutContainers.has(container.id)) return
     laidOutContainers.add(container.id)
 
@@ -93,7 +93,7 @@ export function computeAutoLayout(
       maxBottom = Math.max(maxBottom, pos.y + size.height)
     }
 
-    const nextSize: CanvasSize = {
+    const nextSize: WorkflowSize = {
       width: Math.max(
         container.minWidth ?? MIN_CONTAINER_WIDTH,
         Math.round(maxRight + CONTAINER_PADDING * 2)
@@ -128,10 +128,10 @@ export function computeAutoLayout(
     }
   )
 
-  const positions: Record<string, CanvasPoint> = { ...topPositions }
+  const positions: Record<string, WorkflowPoint> = { ...topPositions }
 
   // Top-down placement of container descendants into absolute world coordinates.
-  const placeDescendants = (containerId: string, origin: CanvasPoint): void => {
+  const placeDescendants = (containerId: string, origin: WorkflowPoint): void => {
     const relMap = relativeChildPositions.get(containerId)
     const children = childrenByParent.get(containerId) ?? []
     if (!relMap || children.length === 0) return
@@ -141,7 +141,7 @@ export function computeAutoLayout(
 
     for (const child of children) {
       const rel = relMap[child.id] ?? { x: 0, y: 0 }
-      const worldPos: CanvasPoint = {
+      const worldPos: WorkflowPoint = {
         x: Math.round(contentOriginX + rel.x),
         y: Math.round(contentOriginY + rel.y)
       }
@@ -163,17 +163,17 @@ export function computeAutoLayout(
 }
 
 export function computeAutoLayoutPositions(
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  options: CanvasLayoutOptions = {}
-): Record<string, CanvasPoint> {
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  options: WorkflowLayoutOptions = {}
+): Record<string, WorkflowPoint> {
   return computeAutoLayout(nodes, edges, options).positions
 }
 
 function createsParentCycle(
   nodeId: string,
   candidateParentId: string,
-  nodeMap: ReadonlyMap<string, CanvasNode>
+  nodeMap: ReadonlyMap<string, WorkflowNode>
 ): boolean {
   const seen = new Set<string>([nodeId])
   let cursor: string | undefined = candidateParentId
@@ -186,10 +186,10 @@ function createsParentCycle(
 }
 
 function projectGroupEdges(
-  groupNodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
+  groupNodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
   resolvedParent: ReadonlyMap<string, string>
-): readonly CanvasEdge[] {
+): readonly WorkflowEdge[] {
   const memberIds = new Set(groupNodes.map((n) => n.id))
   const liftToGroupMember = (id: string): string | null => {
     let cursor: string | undefined = id
@@ -202,7 +202,7 @@ function projectGroupEdges(
     return null
   }
 
-  const projected: CanvasEdge[] = []
+  const projected: WorkflowEdge[] = []
   const seenPairs = new Set<string>()
   for (const edge of edges) {
     const src = liftToGroupMember(edge.source)
@@ -217,10 +217,10 @@ function projectGroupEdges(
 }
 
 function layoutFlatGraph(
-  nodes: readonly CanvasNode[],
-  edges: readonly CanvasEdge[],
-  options: CanvasLayoutOptions
-): Record<string, CanvasPoint> {
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  options: WorkflowLayoutOptions
+): Record<string, WorkflowPoint> {
   if (nodes.length === 0) return {}
 
   const direction = options.direction ?? 'LR'
@@ -230,7 +230,7 @@ function layoutFlatGraph(
   const startY = options.startY ?? 64
   const measuredSizes = options.measuredSizes
 
-  const nodeMap = new Map<string, CanvasNode>()
+  const nodeMap = new Map<string, WorkflowNode>()
   const originalOrder = new Map<string, number>()
   nodes.forEach((node, index) => {
     nodeMap.set(node.id, node)
@@ -332,7 +332,7 @@ function layoutFlatGraph(
     components.push(comp)
   }
 
-  const positions: Record<string, CanvasPoint> = {}
+  const positions: Record<string, WorkflowPoint> = {}
   let componentCursorCross = direction === 'LR' ? startY : startX
 
   for (const comp of components) {

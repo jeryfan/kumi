@@ -1,4 +1,4 @@
-// Floating frosted bottom dock for @jeryfan/kumi/canvas (mode, searchable node picker, find node, auto-layout, snap, undo/redo, zoom, minimap).
+// Floating frosted bottom dock for @jeryfan/kumi/workflow (mode, searchable node picker, find node, auto-layout, snap, undo/redo, zoom, minimap).
 import {
   ChevronDown,
   Hand,
@@ -28,24 +28,24 @@ import { useKumi } from '../../provider/index.js'
 import { cx } from '../../utils/index.js'
 import { CanvasNodePicker } from './CanvasNodePicker.js'
 import type {
-  CanvasControlsLayout,
-  CanvasInteractionMode,
-  CanvasLabels,
-  CanvasNode,
-  CanvasNodeCatalogItem,
-  CanvasSlot
+  WorkflowControlsLayout,
+  WorkflowInteractionMode,
+  WorkflowLabels,
+  WorkflowNode,
+  WorkflowNodeCatalogItem,
+  WorkflowSlot
 } from './types.js'
 
 const ZOOM_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
 export interface CanvasControlsProps {
-  readonly layout?: CanvasControlsLayout
-  readonly interactionMode: CanvasInteractionMode
-  readonly onInteractionModeChange: (mode: CanvasInteractionMode) => void
-  readonly nodes: readonly CanvasNode[]
-  readonly catalog: readonly CanvasNodeCatalogItem[]
+  readonly layout?: WorkflowControlsLayout
+  readonly interactionMode: WorkflowInteractionMode
+  readonly onInteractionModeChange: (mode: WorkflowInteractionMode) => void
+  readonly nodes: readonly WorkflowNode[]
+  readonly catalog: readonly WorkflowNodeCatalogItem[]
   readonly enableNotes: boolean
-  readonly onAddNode: (item: CanvasNodeCatalogItem) => void
+  readonly onAddNode: (item: WorkflowNodeCatalogItem) => void
   readonly onAddNote: () => void
   readonly onFocusNode: (nodeId: string) => void
   readonly onAutoLayout: () => void
@@ -71,9 +71,9 @@ export interface CanvasControlsProps {
   readonly readOnly: boolean
   readonly hasNodes: boolean
   readonly extra?: ReactNode
-  readonly labels: CanvasLabels
+  readonly labels: WorkflowLabels
   readonly unstyled: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
 }
 
 export function CanvasControls({

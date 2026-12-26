@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
+import { findCodeMatches, replaceAllCodeMatches } from './FindReplaceBar.js'
 import { CodeEditor, type CodeEditorDiagnostic, type CodeEditorHandle } from './index.js'
 
 afterEach(() => {
@@ -903,5 +904,46 @@ describe('CodeEditor audit hardening (clipboard, async format, multi-line diagno
     rerender(<CodeEditor defaultValue={'alpha beta\nalpha gamma'} disabled={false} />)
     fireEvent.click(screen.getByRole('button', { name: 'Close find bar' }))
     expect(body.getAttribute('data-find-open')).toBeNull()
+  })
+
+  it('preserves exact UTF-16 match and replace offsets after Unicode characters that expand under toLowerCase (e.g. İ)', () => {
+    const code = 'İstanbul İZMİR foo FOO (a+b)[0]'
+    const result = findCodeMatches(code, 'foo', false, false)
+    expect(result.invalidRegex).toBe(false)
+    expect(result.matches).toHaveLength(2)
+    for (const match of result.matches) {
+      expect(code.slice(match.start, match.end).toLowerCase()).toBe('foo')
+    }
+    expect(replaceAllCodeMatches(code, 'foo', 'bar', false, false)).toBe(
+      'İstanbul İZMİR bar bar (a+b)[0]'
+    )
+
+    // Regex metacharacters in literal case-insensitive search stay strictly literal
+    const literalMeta = findCodeMatches(code, '(a+b)[0]', false, false)
+    expect(literalMeta.matches).toHaveLength(1)
+    expect(code.slice(literalMeta.matches[0]?.start, literalMeta.matches[0]?.end)).toBe('(a+b)[0]')
+  })
+
+  it('guards against catastrophic nested-quantifier regexes and caps zero-length regex steps on large inputs', () => {
+    const evilInput = `${'a'.repeat(40)}!`
+    const nested = findCodeMatches(evilInput, '(a+)+b', false, true)
+    expect(nested.invalidRegex).toBe(true)
+    expect(nested.matches).toEqual([])
+    expect(replaceAllCodeMatches(evilInput, '(a+)+b', 'x', false, true)).toBe(evilInput)
+
+    // Deeply nested groups with quantifiers are also rejected safely
+    expect(findCodeMatches(evilInput, '((a*)+)b', false, true).invalidRegex).toBe(true)
+
+    // Safe regexes with capture groups & non-nested quantifiers continue working cleanly
+    const safe = findCodeMatches('v1 v2', 'v(\\d+)', false, true)
+    expect(safe.invalidRegex).toBe(false)
+    expect(safe.matches).toHaveLength(2)
+    expect(replaceAllCodeMatches('v1 v2', 'v(\\d+)', 'rel-$1', false, true)).toBe('rel-1 rel-2')
+
+    // Large input with zero-length matches terminates quickly due to step cap
+    const huge = 'x'.repeat(50_000)
+    const zeroWidth = findCodeMatches(huge, '(?=z)', false, true)
+    expect(zeroWidth.invalidRegex).toBe(false)
+    expect(zeroWidth.matches).toEqual([])
   })
 })

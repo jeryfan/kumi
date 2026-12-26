@@ -133,7 +133,7 @@ function ControlledInspectorHarness() {
       <PropertyInspector
         sections={SAMPLE_SECTIONS}
         values={values}
-        onChange={(next) => setValues(next)}
+        onValuesChange={(next) => setValues(next)}
       />
     </KumiProvider>
   )
@@ -153,7 +153,7 @@ function ExternalUndoNumberHarness() {
         sections={SAMPLE_SECTIONS}
         defaultCollapsedSections={[]}
         values={{ timeoutMs }}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     </div>
   )
@@ -162,7 +162,7 @@ function ExternalUndoNumberHarness() {
 describe('PropertyInspector', () => {
   it('renders standalone without KumiProvider, displays section description, and retains focus on single reset', () => {
     const handleChange = vi.fn()
-    render(<PropertyInspector sections={SAMPLE_SECTIONS} onChange={handleChange} />)
+    render(<PropertyInspector sections={SAMPLE_SECTIONS} onValuesChange={handleChange} />)
 
     const region = screen.getByRole('region', { name: 'Property inspector' })
     expect(region.getAttribute('data-kumi-scope')).toBe('')
@@ -246,7 +246,7 @@ describe('PropertyInspector', () => {
       <PropertyInspector
         sections={SAMPLE_SECTIONS}
         defaultCollapsedSections={[]}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     )
 
@@ -292,7 +292,7 @@ describe('PropertyInspector', () => {
       <PropertyInspector
         sections={SAMPLE_SECTIONS}
         defaultCollapsedSections={[]}
-        onChange={onChange}
+        onValuesChange={onChange}
         onFieldFocus={onFieldFocus}
         onFieldBlur={onFieldBlur}
       />
@@ -320,7 +320,7 @@ describe('PropertyInspector', () => {
         <PropertyInspector
           sections={SAMPLE_SECTIONS}
           defaultCollapsedSections={[]}
-          onChange={handleChange}
+          onValuesChange={handleChange}
         />
       </KumiProvider>
     )
@@ -373,7 +373,7 @@ describe('PropertyInspector', () => {
         defaultCollapsedSections={[]}
         onFieldFocus={onFieldFocus}
         onFieldBlur={onFieldBlur}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     )
 
@@ -462,7 +462,7 @@ describe('PropertyInspector', () => {
 
     render(
       <KumiProvider>
-        <PropertyInspector sections={variableSections} onChange={onChange} />
+        <PropertyInspector sections={variableSections} onValuesChange={onChange} />
       </KumiProvider>
     )
 
@@ -562,7 +562,7 @@ describe('PropertyInspector', () => {
           }
         ]}
         labels={{ templateSlashHint: 'Press / for vars' }}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     )
 
@@ -605,7 +605,7 @@ describe('PropertyInspector', () => {
             ]
           }
         ]}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     )
 
@@ -691,7 +691,7 @@ describe('PropertyInspector', () => {
       <PropertyInspector
         sections={SAMPLE_SECTIONS}
         defaultCollapsedSections={[]}
-        onChange={onChange}
+        onValuesChange={onChange}
         onFieldFocus={onFieldFocus}
         onFieldBlur={onFieldBlur}
       />
@@ -775,7 +775,7 @@ describe('PropertyInspector', () => {
             ]
           }
         ]}
-        onChange={onChange}
+        onValuesChange={onChange}
       />
     )
 
@@ -897,5 +897,58 @@ describe('PropertyInspector', () => {
     const wrappers = container.querySelectorAll('.kumi-inspector-number-wrap')
     expect(wrappers[0]?.getAttribute('data-readonly')).toBeNull()
     expect(wrappers[1]?.getAttribute('data-readonly')).toBe('true')
+  })
+
+  it('guards template slash trigger during IME composition and resets open picker when readOnly toggles on', () => {
+    const onValuesChange = vi.fn()
+    const sections: readonly InspectorSection[] = [
+      {
+        id: 'tpl',
+        title: 'Template',
+        fields: [
+          {
+            key: 'prompt',
+            label: 'Prompt',
+            kind: 'template',
+            defaultValue: 'Hi ',
+            variables: [{ key: 'user.name', name: 'name', group: 'User', valueType: 'string' }]
+          }
+        ]
+      }
+    ]
+
+    const { rerender } = render(
+      <KumiProvider>
+        <PropertyInspector sections={sections} onValuesChange={onValuesChange} />
+      </KumiProvider>
+    )
+
+    const textarea = screen.getByLabelText('Prompt') as HTMLTextAreaElement // Why: template field renders a native textarea control.
+
+    // Typing `/` during IME composition must NOT open the variable picker
+    fireEvent.compositionStart(textarea)
+    fireEvent.change(textarea, { target: { value: 'Hi /', selectionStart: 4 } })
+    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
+    fireEvent.compositionEnd(textarea)
+
+    // Typing `/` after composition ends opens the variable picker cleanly
+    fireEvent.change(textarea, { target: { value: 'Hi / ', selectionStart: 5 } })
+    fireEvent.change(textarea, { target: { value: 'Hi / /', selectionStart: 6 } })
+    expect(screen.getByRole('listbox', { name: 'Insert variable' })).toBeTruthy()
+
+    // Locking the inspector closes the picker and prevents stale reopen on unlock
+    rerender(
+      <KumiProvider>
+        <PropertyInspector sections={sections} readOnly onValuesChange={onValuesChange} />
+      </KumiProvider>
+    )
+    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
+
+    rerender(
+      <KumiProvider>
+        <PropertyInspector sections={sections} readOnly={false} onValuesChange={onValuesChange} />
+      </KumiProvider>
+    )
+    expect(screen.queryByRole('listbox', { name: 'Insert variable' })).toBeNull()
   })
 })

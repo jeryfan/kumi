@@ -1,4 +1,4 @@
-// Interactive SVG minimap for @jeryfan/kumi/canvas with click/drag viewport navigation.
+// Interactive SVG minimap for @jeryfan/kumi/workflow with click/drag viewport navigation.
 import {
   memo,
   useCallback,
@@ -11,27 +11,27 @@ import {
 import { cx } from '../../utils/index.js'
 import { getNodeRect, getNodesBoundingRect } from './geometry.js'
 import type {
-  CanvasEdge,
-  CanvasLabels,
-  CanvasNode,
-  CanvasRect,
-  CanvasSize,
-  CanvasSlot,
-  CanvasViewport
+  WorkflowEdge,
+  WorkflowLabels,
+  WorkflowNode,
+  WorkflowRect,
+  WorkflowSize,
+  WorkflowSlot,
+  WorkflowViewport
 } from './types.js'
 
 const MINIMAP_PADDING = 140
 
 export interface CanvasMinimapProps {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly selectedNodeIds: readonly string[]
-  readonly viewport: CanvasViewport
-  readonly containerSize: CanvasSize
-  readonly measuredSizes: Readonly<Record<string, CanvasSize>>
-  readonly labels: CanvasLabels
+  readonly viewport: WorkflowViewport
+  readonly containerSize: WorkflowSize
+  readonly measuredSizes: Readonly<Record<string, WorkflowSize>>
+  readonly labels: WorkflowLabels
   readonly unstyled: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
   readonly onPanToWorldCenter: (worldX: number, worldY: number) => void
 }
 
@@ -49,7 +49,7 @@ export const CanvasMinimap = memo(function CanvasMinimap({
 }: CanvasMinimapProps): ReactNode {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const draggingPointerIdRef = useRef<number | null>(null)
-  const dragSceneBoundsRef = useRef<CanvasRect | null>(null)
+  const dragSceneBoundsRef = useRef<WorkflowRect | null>(null)
 
   const selectedSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds])
 
@@ -63,7 +63,7 @@ export const CanvasMinimap = memo(function CanvasMinimap({
     [nodes]
   )
 
-  const viewWorldRect = useMemo<CanvasRect>(() => {
+  const viewWorldRect = useMemo<WorkflowRect>(() => {
     const safeZoom = Math.max(0.05, viewport.zoom)
     const width = Math.max(1, containerSize.width) / safeZoom
     const height = Math.max(1, containerSize.height) / safeZoom
@@ -75,7 +75,7 @@ export const CanvasMinimap = memo(function CanvasMinimap({
     }
   }, [viewport, containerSize])
 
-  const sceneBounds = useMemo<CanvasRect>(() => {
+  const sceneBounds = useMemo<WorkflowRect>(() => {
     const nodesBounds = getNodesBoundingRect(nodes, measuredSizes)
     if (!nodesBounds) {
       return {
@@ -102,7 +102,7 @@ export const CanvasMinimap = memo(function CanvasMinimap({
   }, [nodes, measuredSizes, viewWorldRect])
 
   const nodeRectMap = useMemo(() => {
-    const map = new Map<string, CanvasRect>()
+    const map = new Map<string, WorkflowRect>()
     for (const node of nodes) {
       map.set(node.id, getNodeRect(node, measuredSizes))
     }

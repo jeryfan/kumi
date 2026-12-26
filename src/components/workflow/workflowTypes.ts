@@ -1,6 +1,6 @@
-// Public workflow debugging, variable inspection, test-run, and checklist types for @jeryfan/kumi/canvas (L2 editors domain).
+// Public workflow debugging, variable inspection, test-run, and checklist types for @jeryfan/kumi/workflow (L2 editors domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
-import type { CanvasEdge, CanvasNode, CanvasNodeStatus } from './types.js'
+import type { WorkflowEdge, WorkflowNode, WorkflowNodeStatus } from './types.js'
 
 export type WorkflowVariableValueType =
   | 'string'
@@ -45,7 +45,7 @@ export interface WorkflowVariableGroup {
   readonly title: string
   readonly scope: WorkflowVariableScope
   readonly nodeId?: string
-  readonly nodeStatus?: CanvasNodeStatus
+  readonly nodeStatus?: WorkflowNodeStatus
   readonly icon?: ReactNode
   readonly variables: readonly WorkflowVariableDefinition[]
 }
@@ -63,8 +63,8 @@ export interface WorkflowValidationIssue {
 }
 
 export interface WorkflowValidationRuleContext {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly upstreamByNode: ReadonlyMap<string, readonly WorkflowVariableDefinition[]>
   readonly knownVariableKeys: ReadonlySet<string>
 }
@@ -74,14 +74,14 @@ export type WorkflowValidationRule = (
 ) => readonly WorkflowValidationIssue[]
 
 export interface ValidateWorkflowGraphOptions {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly entryNodeTypes?: readonly string[]
   readonly terminalNodeTypes?: readonly string[]
   readonly globalVariables?: readonly WorkflowVariableDefinition[]
-  readonly getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
-  readonly getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
-  readonly extractVariableRefs?: (node: CanvasNode) => readonly string[]
+  readonly getNodeOutputs?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
+  readonly getContainerScopedVariables?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
+  readonly extractVariableRefs?: (node: WorkflowNode) => readonly string[]
   readonly rules?: readonly WorkflowValidationRule[]
   readonly detectCycles?: boolean
   readonly checkDisconnected?: boolean
@@ -89,11 +89,11 @@ export interface ValidateWorkflowGraphOptions {
 
 export interface ResolveUpstreamVariablesOptions {
   readonly nodeId: string
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly globalVariables?: readonly WorkflowVariableDefinition[]
-  readonly getNodeOutputs?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
-  readonly getContainerScopedVariables?: (node: CanvasNode) => readonly WorkflowNodeOutputSchema[]
+  readonly getNodeOutputs?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
+  readonly getContainerScopedVariables?: (node: WorkflowNode) => readonly WorkflowNodeOutputSchema[]
   readonly runtimeValues?: Readonly<Record<string, unknown>>
   readonly overriddenKeys?: ReadonlySet<string>
 }
@@ -152,7 +152,7 @@ export interface WorkflowRunStep {
   readonly title: string
   readonly nodeType?: string
   readonly icon?: ReactNode
-  readonly status: CanvasNodeStatus
+  readonly status: WorkflowNodeStatus
   readonly startOffsetMs?: number
   readonly durationMs?: number
   readonly parentStepId?: string

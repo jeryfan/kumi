@@ -1,5 +1,5 @@
 'use client'
-// Start-node typed input variable schema editor and pure schema/run-field converters for @jeryfan/kumi/canvas.
+// Start-node typed input variable schema editor and pure schema/run-field converters for @jeryfan/kumi/workflow.
 import {
   AlignLeft,
   ArrowDown,

@@ -1,5 +1,5 @@
 'use client'
-// High-order workflow node configuration drawer shell, collapsible sections, upstream variable selector, and workflow parameter controls for @jeryfan/kumi/canvas.
+// High-order workflow node configuration drawer shell, collapsible sections, upstream variable selector, and workflow parameter controls for @jeryfan/kumi/workflow.
 import {
   ArrowRight,
   Braces,
@@ -39,7 +39,7 @@ import {
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, sanitizeDomId } from '../../utils/index.js'
 import { WorkflowVariablePickerList } from './WorkflowVariablePickerList.js'
-import type { CanvasMenuItem } from './types.js'
+import type { WorkflowMenuItem } from './types.js'
 import type {
   WorkflowNodeOutputSchema,
   WorkflowPanelAppearance,
@@ -119,7 +119,7 @@ export interface WorkflowNodeDrawerProps extends Omit<HTMLAttributes<HTMLDivElem
   readonly accentColor?: string
   readonly onRunStep?: () => void
   readonly headerActions?: ReactNode
-  readonly headerMenuItems?: readonly CanvasMenuItem[]
+  readonly headerMenuItems?: readonly WorkflowMenuItem[]
   readonly onClose?: () => void
   readonly tabs?: readonly WorkflowNodeDrawerTab[]
   readonly activeTab?: string

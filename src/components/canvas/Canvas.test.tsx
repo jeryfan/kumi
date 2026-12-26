@@ -3,23 +3,25 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildAiContextPayload,
+  Canvas,
+  type CanvasAiContextPayload,
+  type CanvasEdge,
+  type CanvasItem
+} from './index.js'
+import {
   canRedoCanvasHistory,
   canUndoCanvasHistory,
   computeAlignmentSnap,
   computeCanvasFitViewport,
   createCanvasHistory,
-  Canvas,
   getItemsInsideFrame,
   isSafeCanvasUrl,
   pushCanvasHistory,
-  rectsIntersect,
   redoCanvasHistory,
   resizeRectByHandle,
-  undoCanvasHistory,
-  type CanvasAiContextPayload,
-  type CanvasEdge,
-  type CanvasItem
-} from './index.js'
+  undoCanvasHistory
+} from './utils.js'
+import { rectsIntersect } from './viewport.js'
 
 afterEach(cleanup)
 
@@ -809,5 +811,10 @@ describe('<Canvas />', () => {
     expect(unsnapped.find((i) => i.id === 'mover')?.x).toBe(103)
 
     fireEvent.pointerUp(window, { clientX: 133, clientY: 300, altKey: true })
+  })
+
+  it('exposes only the converged public Canvas barrel without internal geometry/history helpers', async () => {
+    const publicExports = Object.keys(await import('./index.js')).toSorted()
+    expect(publicExports).toEqual(['Canvas', 'DEFAULT_CANVAS_LABELS', 'buildAiContextPayload'])
   })
 })

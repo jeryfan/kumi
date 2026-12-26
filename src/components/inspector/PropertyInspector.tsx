@@ -37,7 +37,7 @@ export function PropertyInspector({
   sections,
   values: controlledValues,
   defaultValues,
-  onChange,
+  onValuesChange,
   onFieldFocus,
   onFieldBlur,
   collapsedSections: controlledCollapsed,
@@ -109,7 +109,7 @@ export function PropertyInspector({
   const activeValues = controlledValues ?? internalValues
 
   const activeValuesRef = useRef(activeValues)
-  const onChangeRef = useRef(onChange)
+  const onValuesChangeRef = useRef(onValuesChange)
   const onFieldFocusRef = useRef(onFieldFocus)
   const onFieldBlurRef = useRef(onFieldBlur)
   const focusedFieldKeyRef = useRef<string | null>(null)
@@ -117,10 +117,10 @@ export function PropertyInspector({
 
   useIsomorphicLayoutEffect(() => {
     activeValuesRef.current = activeValues
-    onChangeRef.current = onChange
+    onValuesChangeRef.current = onValuesChange
     onFieldFocusRef.current = onFieldFocus
     onFieldBlurRef.current = onFieldBlur
-  }, [activeValues, onChange, onFieldFocus, onFieldBlur])
+  }, [activeValues, onValuesChange, onFieldFocus, onFieldBlur])
 
   const [internalCollapsed, setInternalCollapsed] = useState<readonly string[]>(() => {
     if (defaultCollapsedSections !== undefined) return defaultCollapsedSections
@@ -187,7 +187,12 @@ export function PropertyInspector({
       if (controlledValues === undefined) {
         setInternalValues((prev) => ({ ...prev, [fieldKey]: nextValue }))
       }
-      onChangeRef.current?.(nextRecord, { key: fieldKey, value: nextValue, previousValue, source })
+      onValuesChangeRef.current?.(nextRecord, {
+        key: fieldKey,
+        value: nextValue,
+        previousValue,
+        source
+      })
     },
     [controlledValues]
   )
@@ -256,8 +261,8 @@ export function PropertyInspector({
     }
     if (onResetAll) {
       onResetAll(nextRecord)
-    } else if (onChangeRef.current && changedKeys.length > 0) {
-      onChangeRef.current(nextRecord, {
+    } else if (onValuesChangeRef.current && changedKeys.length > 0) {
+      onValuesChangeRef.current(nextRecord, {
         key: '*',
         keys: changedKeys,
         value: nextRecord,

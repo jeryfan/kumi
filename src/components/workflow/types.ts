@@ -1,39 +1,39 @@
-// Public types, slots, labels, and controller/registry contracts for @jeryfan/kumi/canvas (L2 editors domain).
+// Public types, slots, labels, and controller/registry contracts for @jeryfan/kumi/workflow (L2 editors domain).
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import type { WorkflowNodeOutputSchema } from './workflowTypes.js'
 
-export type CanvasPoint = {
+export type WorkflowPoint = {
   readonly x: number
   readonly y: number
 }
 
-export type CanvasSize = {
+export type WorkflowSize = {
   readonly width: number
   readonly height: number
 }
 
-export type CanvasRect = {
+export type WorkflowRect = {
   readonly x: number
   readonly y: number
   readonly width: number
   readonly height: number
 }
 
-export type CanvasViewport = {
+export type WorkflowViewport = {
   readonly x: number
   readonly y: number
   readonly zoom: number
 }
 
-export type CanvasInteractionMode = 'select' | 'hand'
-export type CanvasControlsLayout = 'dock' | 'rail'
-export type CanvasNodeIconStyle = 'tinted' | 'solid'
-export type CanvasEdgeStyle = 'bezier' | 'smoothstep'
-export type CanvasLayoutDirection = 'LR' | 'TB'
-export type CanvasPortSide = 'left' | 'right' | 'top' | 'bottom'
-export type CanvasNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
-export type CanvasNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'exception' | 'skipped'
-export type CanvasEdgeStatus =
+export type WorkflowInteractionMode = 'select' | 'hand'
+export type WorkflowControlsLayout = 'dock' | 'rail'
+export type WorkflowNodeIconStyle = 'tinted' | 'solid'
+export type WorkflowEdgeStyle = 'bezier' | 'smoothstep'
+export type WorkflowLayoutDirection = 'LR' | 'TB'
+export type WorkflowPortSide = 'left' | 'right' | 'top' | 'bottom'
+export type WorkflowNodeTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger'
+export type WorkflowNodeStatus = 'idle' | 'running' | 'success' | 'error' | 'exception' | 'skipped'
+export type WorkflowEdgeStatus =
   | 'idle'
   | 'active'
   | 'running'
@@ -41,13 +41,13 @@ export type CanvasEdgeStatus =
   | 'error'
   | 'exception'
   | 'skipped'
-export type CanvasNodeVariant = 'default' | 'note' | 'container'
-export type CanvasNoteColor = 'amber' | 'sky' | 'sage' | 'rose' | 'violet' | 'slate'
+export type WorkflowNodeVariant = 'default' | 'note' | 'container'
+export type WorkflowNoteColor = 'amber' | 'sky' | 'sage' | 'rose' | 'violet' | 'slate'
 
-export interface CanvasPortDefinition {
+export interface WorkflowPortDefinition {
   readonly id: string
   readonly label?: string
-  readonly side?: CanvasPortSide
+  readonly side?: WorkflowPortSide
   readonly dataType?: string
   readonly maxConnections?: number
   readonly required?: boolean
@@ -58,20 +58,20 @@ export interface CanvasPortDefinition {
   readonly hideLabel?: boolean
 }
 
-export interface CanvasNodeDataMap {
+export interface WorkflowNodeDataMap {
   readonly [type: string]: unknown
 }
 
-export interface CanvasNode<TData = unknown, TType extends string = string> {
+export interface WorkflowNode<TData = unknown, TType extends string = string> {
   readonly id: string
   readonly type: TType
-  readonly variant?: CanvasNodeVariant
+  readonly variant?: WorkflowNodeVariant
   readonly parentId?: string
-  readonly noteColor?: CanvasNoteColor
+  readonly noteColor?: WorkflowNoteColor
   readonly title: string
   readonly subtitle?: string
   readonly description?: string
-  readonly position: CanvasPoint
+  readonly position: WorkflowPoint
   readonly width?: number
   readonly height?: number
   readonly minWidth?: number
@@ -80,21 +80,21 @@ export interface CanvasNode<TData = unknown, TType extends string = string> {
   readonly collapsible?: boolean
   readonly collapsed?: boolean
   readonly locked?: boolean
-  readonly tone?: CanvasNodeTone
+  readonly tone?: WorkflowNodeTone
   readonly accentColor?: string
   readonly icon?: ReactNode
-  readonly status?: CanvasNodeStatus
+  readonly status?: WorkflowNodeStatus
   readonly statusText?: string
   readonly durationMs?: number
-  readonly inputs?: readonly CanvasPortDefinition[]
-  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly inputs?: readonly WorkflowPortDefinition[]
+  readonly outputs?: readonly WorkflowPortDefinition[]
   readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   /** Container-scoped upstream variables (e.g. `item`, `index`, `loop.*`) visible only to descendants. */
   readonly scopedVariables?: readonly WorkflowNodeOutputSchema[]
   readonly data: TData
 }
 
-export interface CanvasEdge {
+export interface WorkflowEdge {
   readonly id: string
   readonly source: string
   readonly sourcePort: string
@@ -102,99 +102,99 @@ export interface CanvasEdge {
   readonly targetPort: string
   readonly label?: string
   readonly animated?: boolean
-  readonly status?: CanvasEdgeStatus
+  readonly status?: WorkflowEdgeStatus
   readonly deletable?: boolean
 }
 
-export interface CanvasConnection {
+export interface WorkflowConnection {
   readonly source: string
   readonly sourcePort: string
   readonly target: string
   readonly targetPort: string
 }
 
-export interface CanvasNodeCatalogItem<TData = unknown, TType extends string = string> {
+export interface WorkflowNodeCatalogItem<TData = unknown, TType extends string = string> {
   readonly type: TType
-  readonly variant?: CanvasNodeVariant
-  readonly noteColor?: CanvasNoteColor
+  readonly variant?: WorkflowNodeVariant
+  readonly noteColor?: WorkflowNoteColor
   readonly label: string
   readonly description?: string
   readonly category?: string
   readonly icon?: ReactNode
-  readonly tone?: CanvasNodeTone
+  readonly tone?: WorkflowNodeTone
   readonly accentColor?: string
   readonly defaultWidth?: number
   readonly defaultHeight?: number
   readonly resizable?: boolean
   readonly collapsible?: boolean
-  readonly inputs?: readonly CanvasPortDefinition[]
-  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly inputs?: readonly WorkflowPortDefinition[]
+  readonly outputs?: readonly WorkflowPortDefinition[]
   readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly scopedVariables?: readonly WorkflowNodeOutputSchema[]
   readonly createData?: () => TData
 }
 
-export interface CanvasNodeRenderContext<TData = unknown, TType extends string = string> {
-  readonly node: CanvasNode<TData, TType>
+export interface WorkflowNodeRenderContext<TData = unknown, TType extends string = string> {
+  readonly node: WorkflowNode<TData, TType>
   readonly selected: boolean
   readonly collapsed: boolean
   readonly readOnly: boolean
   readonly updateData: (updater: TData | ((prev: TData) => TData)) => void
-  readonly updateNode: (patch: CanvasNodePatch<TData>) => void
+  readonly updateNode: (patch: WorkflowNodePatch<TData>) => void
   /** Render a wireable port handle (with quick-connect + picker) inline inside a branch row. */
   readonly renderPort: (portId: string, kind?: 'input' | 'output') => ReactNode
 }
 
-export interface CanvasNodePatch<TData = unknown> {
-  readonly variant?: CanvasNodeVariant
+export interface WorkflowNodePatch<TData = unknown> {
+  readonly variant?: WorkflowNodeVariant
   readonly parentId?: string
-  readonly noteColor?: CanvasNoteColor
+  readonly noteColor?: WorkflowNoteColor
   readonly title?: string
   readonly subtitle?: string
   readonly description?: string
-  readonly position?: CanvasPoint
+  readonly position?: WorkflowPoint
   readonly width?: number
   readonly height?: number
   readonly collapsed?: boolean
   readonly locked?: boolean
-  readonly tone?: CanvasNodeTone
+  readonly tone?: WorkflowNodeTone
   readonly accentColor?: string
   readonly icon?: ReactNode
-  readonly status?: CanvasNodeStatus
+  readonly status?: WorkflowNodeStatus
   readonly statusText?: string
   readonly durationMs?: number
-  readonly inputs?: readonly CanvasPortDefinition[]
-  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly inputs?: readonly WorkflowPortDefinition[]
+  readonly outputs?: readonly WorkflowPortDefinition[]
   readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly scopedVariables?: readonly WorkflowNodeOutputSchema[]
   readonly data?: TData
 }
 
-export interface CanvasNodeTypeDefinition<
+export interface WorkflowNodeTypeDefinition<
   TData = unknown,
   TType extends string = string
-> extends CanvasNodeCatalogItem<TData, TType> {
-  readonly render?: (context: CanvasNodeRenderContext<TData, TType>) => ReactNode
+> extends WorkflowNodeCatalogItem<TData, TType> {
+  readonly render?: (context: WorkflowNodeRenderContext<TData, TType>) => ReactNode
 }
 
-export interface CanvasRegistryHandle {
-  get(type: string): CanvasNodeTypeDefinition | undefined
-  list(): readonly CanvasNodeTypeDefinition[]
+export interface WorkflowRegistryHandle {
+  get(type: string): WorkflowNodeTypeDefinition | undefined
+  list(): readonly WorkflowNodeTypeDefinition[]
   has(type: string): boolean
 }
 
-export interface CanvasRegistry<
+export interface WorkflowRegistry<
   TMap extends object = Record<string, unknown>
-> extends CanvasRegistryHandle {
+> extends WorkflowRegistryHandle {
   register<K extends string & keyof TMap>(
-    definition: CanvasNodeTypeDefinition<TMap[K], K>
-  ): CanvasRegistry<TMap>
+    definition: WorkflowNodeTypeDefinition<TMap[K], K>
+  ): WorkflowRegistry<TMap>
   register<K extends string, TData = unknown>(
-    definition: CanvasNodeTypeDefinition<TData, K>
-  ): CanvasRegistry<TMap & Record<K, TData>>
+    definition: WorkflowNodeTypeDefinition<TData, K>
+  ): WorkflowRegistry<TMap & Record<K, TData>>
 }
 
-export interface CanvasMenuActionItem {
+export interface WorkflowMenuActionItem {
   readonly type?: 'item'
   readonly id: string
   readonly label: string
@@ -206,130 +206,133 @@ export interface CanvasMenuActionItem {
   readonly onSelect: () => void
 }
 
-export interface CanvasMenuSeparator {
+export interface WorkflowMenuSeparator {
   readonly type: 'separator'
   readonly id: string
 }
 
-export interface CanvasMenuSubmenuItem {
+export interface WorkflowMenuSubmenuItem {
   readonly type: 'submenu'
   readonly id: string
   readonly label: string
   readonly icon?: ReactNode
   readonly disabled?: boolean
-  readonly items: readonly CanvasMenuItem[]
+  readonly items: readonly WorkflowMenuItem[]
 }
 
-export type CanvasMenuItem = CanvasMenuActionItem | CanvasMenuSeparator | CanvasMenuSubmenuItem
+export type WorkflowMenuItem =
+  | WorkflowMenuActionItem
+  | WorkflowMenuSeparator
+  | WorkflowMenuSubmenuItem
 
-export interface CanvasMenuCustomization {
+export interface WorkflowMenuCustomization {
   readonly placement?: 'before' | 'after' | 'replace'
-  readonly items: readonly CanvasMenuItem[]
+  readonly items: readonly WorkflowMenuItem[]
 }
 
-export interface CanvasSerializedNode {
+export interface WorkflowSerializedNode {
   readonly id: string
   readonly type: string
-  readonly variant?: CanvasNodeVariant
+  readonly variant?: WorkflowNodeVariant
   readonly parentId?: string
-  readonly noteColor?: CanvasNoteColor
+  readonly noteColor?: WorkflowNoteColor
   readonly title: string
   readonly subtitle?: string
   readonly description?: string
-  readonly position: CanvasPoint
+  readonly position: WorkflowPoint
   readonly width?: number
   readonly height?: number
   readonly collapsed?: boolean
   readonly locked?: boolean
-  readonly tone?: CanvasNodeTone
+  readonly tone?: WorkflowNodeTone
   readonly accentColor?: string
-  readonly status?: CanvasNodeStatus
+  readonly status?: WorkflowNodeStatus
   readonly statusText?: string
   readonly durationMs?: number
-  readonly inputs?: readonly CanvasPortDefinition[]
-  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly inputs?: readonly WorkflowPortDefinition[]
+  readonly outputs?: readonly WorkflowPortDefinition[]
   readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly scopedVariables?: readonly WorkflowNodeOutputSchema[]
   readonly data: unknown
 }
 
-export interface CanvasSerializedState {
+export interface WorkflowSerializedState {
   readonly version: 1
-  readonly nodes: readonly CanvasSerializedNode[]
-  readonly edges: readonly CanvasEdge[]
-  readonly viewport: CanvasViewport
+  readonly nodes: readonly WorkflowSerializedNode[]
+  readonly edges: readonly WorkflowEdge[]
+  readonly viewport: WorkflowViewport
 }
 
-export interface CanvasSnapshot {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+export interface WorkflowSnapshot {
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   readonly selectedNodeIds: readonly string[]
   readonly selectedEdgeIds: readonly string[]
-  readonly viewport: CanvasViewport
+  readonly viewport: WorkflowViewport
   readonly canUndo: boolean
   readonly canRedo: boolean
 }
 
-export interface CanvasLayoutOptions {
-  readonly direction?: CanvasLayoutDirection
+export interface WorkflowLayoutOptions {
+  readonly direction?: WorkflowLayoutDirection
   readonly nodeGapX?: number
   readonly nodeGapY?: number
   readonly startX?: number
   readonly startY?: number
-  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+  readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
 }
 
-export interface CanvasViewportPadding {
+export interface WorkflowViewportPadding {
   readonly top?: number
   readonly right?: number
   readonly bottom?: number
   readonly left?: number
 }
 
-export interface CanvasFitViewOptions {
+export interface WorkflowFitViewOptions {
   readonly padding?: number
-  readonly viewportPadding?: CanvasViewportPadding
+  readonly viewportPadding?: WorkflowViewportPadding
   readonly minZoom?: number
   readonly maxZoom?: number
   readonly nodeIds?: readonly string[]
-  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+  readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
 }
 
-export interface CanvasFocusNodeOptions {
+export interface WorkflowFocusNodeOptions {
   readonly zoom?: number
-  readonly viewportPadding?: CanvasViewportPadding
-  readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
-  readonly containerSize?: CanvasSize
+  readonly viewportPadding?: WorkflowViewportPadding
+  readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
+  readonly containerSize?: WorkflowSize
 }
 
-export interface CanvasControllerOptions {
-  readonly initialNodes?: readonly CanvasNode[]
-  readonly initialEdges?: readonly CanvasEdge[]
-  readonly initialViewport?: CanvasViewport
-  readonly registry?: CanvasRegistryHandle
+export interface WorkflowControllerOptions {
+  readonly initialNodes?: readonly WorkflowNode[]
+  readonly initialEdges?: readonly WorkflowEdge[]
+  readonly initialViewport?: WorkflowViewport
+  readonly registry?: WorkflowRegistryHandle
   readonly maxHistory?: number
   readonly minZoom?: number
   readonly maxZoom?: number
   readonly snapToGrid?: boolean
   readonly gridSize?: number
   readonly canConnect?: (
-    connection: CanvasConnection,
-    nodes: readonly CanvasNode[],
-    edges: readonly CanvasEdge[]
+    connection: WorkflowConnection,
+    nodes: readonly WorkflowNode[],
+    edges: readonly WorkflowEdge[]
   ) => boolean
-  readonly onChange?: (snapshot: CanvasSnapshot) => void
+  readonly onChange?: (snapshot: WorkflowSnapshot) => void
 }
 
-export interface CanvasAddNodeInput<TData = unknown, TType extends string = string> {
+export interface WorkflowAddNodeInput<TData = unknown, TType extends string = string> {
   readonly id?: string
   readonly type: TType
-  readonly variant?: CanvasNodeVariant
+  readonly variant?: WorkflowNodeVariant
   readonly parentId?: string
-  readonly noteColor?: CanvasNoteColor
+  readonly noteColor?: WorkflowNoteColor
   readonly title?: string
   readonly subtitle?: string
   readonly description?: string
-  readonly position: CanvasPoint
+  readonly position: WorkflowPoint
   readonly width?: number
   readonly height?: number
   readonly minWidth?: number
@@ -338,43 +341,43 @@ export interface CanvasAddNodeInput<TData = unknown, TType extends string = stri
   readonly collapsible?: boolean
   readonly collapsed?: boolean
   readonly locked?: boolean
-  readonly tone?: CanvasNodeTone
+  readonly tone?: WorkflowNodeTone
   readonly accentColor?: string
   readonly icon?: ReactNode
-  readonly status?: CanvasNodeStatus
+  readonly status?: WorkflowNodeStatus
   readonly statusText?: string
   readonly durationMs?: number
-  readonly inputs?: readonly CanvasPortDefinition[]
-  readonly outputs?: readonly CanvasPortDefinition[]
+  readonly inputs?: readonly WorkflowPortDefinition[]
+  readonly outputs?: readonly WorkflowPortDefinition[]
   readonly outputsSchema?: readonly WorkflowNodeOutputSchema[]
   readonly scopedVariables?: readonly WorkflowNodeOutputSchema[]
   readonly data?: TData
 }
 
-export interface CanvasDropConnectContext {
+export interface WorkflowDropConnectContext {
   readonly fromNodeId: string
   readonly fromPortId: string
   readonly fromKind: 'input' | 'output'
-  readonly worldPoint: CanvasPoint
+  readonly worldPoint: WorkflowPoint
 }
 
-export interface CanvasController {
-  readonly getSnapshot: () => CanvasSnapshot
+export interface WorkflowController {
+  readonly getSnapshot: () => WorkflowSnapshot
   readonly subscribe: (listener: () => void) => () => void
   readonly replaceGraph: (
-    nodes: readonly CanvasNode[],
-    edges: readonly CanvasEdge[],
+    nodes: readonly WorkflowNode[],
+    edges: readonly WorkflowEdge[],
     options?: { readonly recordHistory?: boolean }
   ) => void
-  readonly addNode: (input: CanvasAddNodeInput) => CanvasNode
-  readonly updateNode: (id: string, patch: CanvasNodePatch) => void
+  readonly addNode: (input: WorkflowAddNodeInput) => WorkflowNode
+  readonly updateNode: (id: string, patch: WorkflowNodePatch) => void
   readonly updateNodeData: <TData = unknown>(
     id: string,
     updater: TData | ((prev: TData) => TData)
   ) => void
   readonly setNodeStatus: (
     id: string,
-    status: CanvasNodeStatus,
+    status: WorkflowNodeStatus,
     options?: { readonly statusText?: string; readonly durationMs?: number }
   ) => void
   readonly toggleNodeCollapse: (id: string, collapsed?: boolean) => void
@@ -384,7 +387,7 @@ export interface CanvasController {
     options?: { readonly cascadeChildren?: boolean }
   ) => void
   readonly moveNodes: (
-    positions: Readonly<Record<string, CanvasPoint>>,
+    positions: Readonly<Record<string, WorkflowPoint>>,
     options?: {
       readonly recordHistory?: boolean
       readonly expandContainers?: boolean
@@ -392,83 +395,87 @@ export interface CanvasController {
   ) => void
   readonly resizeNode: (
     id: string,
-    size: CanvasSize,
+    size: WorkflowSize,
     options?: { readonly recordHistory?: boolean }
   ) => void
   readonly connect: (
-    connection: CanvasConnection,
+    connection: WorkflowConnection,
     extra?: {
       readonly id?: string
       readonly label?: string
       readonly animated?: boolean
     }
-  ) => CanvasEdge | null
+  ) => WorkflowEdge | null
   readonly updateEdge: (
     id: string,
-    patch: Partial<Pick<CanvasEdge, 'label' | 'animated' | 'status' | 'deletable'>>
+    patch: Partial<Pick<WorkflowEdge, 'label' | 'animated' | 'status' | 'deletable'>>
   ) => void
   readonly removeEdges: (ids: readonly string[]) => void
   readonly insertNodeOnEdge: (
     edgeId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
-      readonly position?: CanvasPoint
+    nodeInput: Omit<WorkflowAddNodeInput, 'position'> & {
+      readonly position?: WorkflowPoint
     },
     options?: {
-      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
       readonly snapToGrid?: boolean
     }
-  ) => CanvasNode | null
+  ) => WorkflowNode | null
   readonly appendConnectedNode: (
     sourceNodeId: string,
     sourcePortId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
-      readonly position?: CanvasPoint
+    nodeInput: Omit<WorkflowAddNodeInput, 'position'> & {
+      readonly position?: WorkflowPoint
     },
     options?: {
-      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
       readonly snapToGrid?: boolean
     }
-  ) => CanvasNode | null
+  ) => WorkflowNode | null
   readonly prependConnectedNode: (
     targetNodeId: string,
     targetPortId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'position'> & {
-      readonly position?: CanvasPoint
+    nodeInput: Omit<WorkflowAddNodeInput, 'position'> & {
+      readonly position?: WorkflowPoint
     },
     options?: {
-      readonly measuredSizes?: Readonly<Record<string, CanvasSize>>
+      readonly measuredSizes?: Readonly<Record<string, WorkflowSize>>
       readonly snapToGrid?: boolean
     }
-  ) => CanvasNode | null
+  ) => WorkflowNode | null
   readonly changeNodeType: (
     nodeId: string,
-    nodeInput: Omit<CanvasAddNodeInput, 'id' | 'position'>
-  ) => CanvasNode | null
-  readonly duplicateSelection: (offset?: CanvasPoint) => readonly CanvasNode[]
+    nodeInput: Omit<WorkflowAddNodeInput, 'id' | 'position'>
+  ) => WorkflowNode | null
+  readonly duplicateSelection: (offset?: WorkflowPoint) => readonly WorkflowNode[]
   readonly deleteSelection: () => void
   readonly selectNodes: (ids: readonly string[], mode?: 'replace' | 'add' | 'toggle') => void
   readonly selectEdges: (ids: readonly string[], mode?: 'replace' | 'add' | 'toggle') => void
   readonly selectAll: () => void
   readonly clearSelection: () => void
-  readonly setViewport: (viewport: CanvasViewport) => void
+  readonly setViewport: (viewport: WorkflowViewport) => void
   readonly panBy: (deltaX: number, deltaY: number) => void
-  readonly zoomTo: (zoom: number, anchor?: CanvasPoint) => void
-  readonly fitView: (containerSize: CanvasSize, options?: CanvasFitViewOptions) => void
+  readonly zoomTo: (zoom: number, anchor?: WorkflowPoint) => void
+  readonly fitView: (containerSize: WorkflowSize, options?: WorkflowFitViewOptions) => void
   readonly focusNode: {
-    (id: string, containerSize: CanvasSize, zoomOrOptions?: number | CanvasFocusNodeOptions): void
-    (id: string, options: CanvasFocusNodeOptions & { readonly containerSize: CanvasSize }): void
+    (
+      id: string,
+      containerSize: WorkflowSize,
+      zoomOrOptions?: number | WorkflowFocusNodeOptions
+    ): void
+    (id: string, options: WorkflowFocusNodeOptions & { readonly containerSize: WorkflowSize }): void
   }
-  readonly autoLayout: (options?: CanvasLayoutOptions) => void
+  readonly autoLayout: (options?: WorkflowLayoutOptions) => void
   readonly beginTransaction: () => void
   readonly commitTransaction: () => void
   readonly cancelTransaction: () => void
   readonly undo: () => boolean
   readonly redo: () => boolean
-  readonly serialize: () => CanvasSerializedState
-  readonly deserialize: (data: CanvasSerializedState) => void
+  readonly serialize: () => WorkflowSerializedState
+  readonly deserialize: (data: WorkflowSerializedState) => void
 }
 
-export type CanvasSlot =
+export type WorkflowSlot =
   | 'root'
   | 'viewport'
   | 'grid'
@@ -488,7 +495,7 @@ export type CanvasSlot =
   | 'minimap'
   | 'emptyState'
 
-export interface CanvasLabels {
+export interface WorkflowLabels {
   readonly canvasRegion: string
   readonly canvasRoleDescription: string
   readonly selectMode: string
@@ -553,7 +560,7 @@ export interface CanvasLabels {
   readonly hideCollaboratorCursors: string
 }
 
-export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
+export const DEFAULT_WORKFLOW_LABELS: WorkflowLabels = {
   canvasRegion: 'Workflow canvas',
   canvasRoleDescription: 'interactive workflow canvas',
   selectMode: 'Select (V)',
@@ -618,52 +625,52 @@ export const DEFAULT_CANVAS_LABELS: CanvasLabels = {
   hideCollaboratorCursors: 'Hide collaborator cursors'
 }
 
-export interface CanvasNodeIssueSummary {
+export interface WorkflowNodeIssueSummary {
   readonly errors: number
   readonly warnings: number
 }
 
-export interface CanvasCollaborator {
+export interface WorkflowCollaborator {
   readonly id: string
   readonly name: string
   readonly color: string
   readonly avatarUrl?: string
-  readonly cursor?: CanvasPoint | null
+  readonly cursor?: WorkflowPoint | null
   readonly selectedNodeIds?: readonly string[]
   readonly editingNodeId?: string | null
   readonly isSelf?: boolean
   readonly lastSeenAt?: number
 }
 
-export interface CanvasBaseProps extends Omit<
+export interface WorkflowBaseProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children' | 'contextMenu' | 'onSelect'
 > {
-  readonly registry?: CanvasRegistryHandle
-  readonly nodeCatalog?: readonly CanvasNodeCatalogItem[]
-  readonly renderNode?: (context: CanvasNodeRenderContext) => ReactNode
-  readonly renderNodeHeaderActions?: (node: CanvasNode) => ReactNode
-  readonly renderNodeFloatingToolbar?: (node: CanvasNode) => ReactNode
-  readonly onRunNode?: (node: CanvasNode) => void
-  readonly onAddChildNode?: (containerNode: CanvasNode) => void
-  readonly onDropConnectNew?: (context: CanvasDropConnectContext) => void
-  readonly onChangeNodeType?: (node: CanvasNode, item: CanvasNodeCatalogItem) => void
+  readonly registry?: WorkflowRegistryHandle
+  readonly nodeCatalog?: readonly WorkflowNodeCatalogItem[]
+  readonly renderNode?: (context: WorkflowNodeRenderContext) => ReactNode
+  readonly renderNodeHeaderActions?: (node: WorkflowNode) => ReactNode
+  readonly renderNodeFloatingToolbar?: (node: WorkflowNode) => ReactNode
+  readonly onRunNode?: (node: WorkflowNode) => void
+  readonly onAddChildNode?: (containerNode: WorkflowNode) => void
+  readonly onDropConnectNew?: (context: WorkflowDropConnectContext) => void
+  readonly onChangeNodeType?: (node: WorkflowNode, item: WorkflowNodeCatalogItem) => void
   readonly enableNotes?: boolean
   readonly highlightedNodeIds?: readonly string[]
-  readonly issueCountByNodeId?: Readonly<Record<string, CanvasNodeIssueSummary>>
-  readonly collaborators?: readonly CanvasCollaborator[]
+  readonly issueCountByNodeId?: Readonly<Record<string, WorkflowNodeIssueSummary>>
+  readonly collaborators?: readonly WorkflowCollaborator[]
   readonly showCollaboratorCursors?: boolean
   readonly defaultShowCollaboratorCursors?: boolean
   readonly onShowCollaboratorCursorsChange?: (visible: boolean) => void
-  readonly onCursorMove?: (worldPoint: CanvasPoint | null) => void
-  readonly interactionMode?: CanvasInteractionMode
-  readonly defaultInteractionMode?: CanvasInteractionMode
-  readonly onInteractionModeChange?: (mode: CanvasInteractionMode) => void
-  readonly controlsLayout?: CanvasControlsLayout
+  readonly onCursorMove?: (worldPoint: WorkflowPoint | null) => void
+  readonly interactionMode?: WorkflowInteractionMode
+  readonly defaultInteractionMode?: WorkflowInteractionMode
+  readonly onInteractionModeChange?: (mode: WorkflowInteractionMode) => void
+  readonly controlsLayout?: WorkflowControlsLayout
   readonly portLabels?: boolean
-  readonly nodeIconStyle?: CanvasNodeIconStyle
-  readonly edgeStyle?: CanvasEdgeStyle
-  readonly layoutDirection?: CanvasLayoutDirection
+  readonly nodeIconStyle?: WorkflowNodeIconStyle
+  readonly edgeStyle?: WorkflowEdgeStyle
+  readonly layoutDirection?: WorkflowLayoutDirection
   readonly showGrid?: boolean
   readonly showControls?: boolean
   readonly showMinimap?: boolean
@@ -678,50 +685,50 @@ export interface CanvasBaseProps extends Omit<
   readonly maxZoom?: number
   readonly readOnly?: boolean
   readonly fitViewOnMount?: boolean
-  readonly viewportPadding?: CanvasViewportPadding
+  readonly viewportPadding?: WorkflowViewportPadding
   readonly contextMenu?: boolean
-  readonly getCanvasMenuItems?: (worldPoint: CanvasPoint) => CanvasMenuCustomization | undefined
-  readonly getNodeMenuItems?: (node: CanvasNode) => CanvasMenuCustomization | undefined
+  readonly getCanvasMenuItems?: (worldPoint: WorkflowPoint) => WorkflowMenuCustomization | undefined
+  readonly getNodeMenuItems?: (node: WorkflowNode) => WorkflowMenuCustomization | undefined
   readonly canConnect?: (
-    connection: CanvasConnection,
-    nodes: readonly CanvasNode[],
-    edges: readonly CanvasEdge[]
+    connection: WorkflowConnection,
+    nodes: readonly WorkflowNode[],
+    edges: readonly WorkflowEdge[]
   ) => boolean
-  readonly onNodeClick?: (node: CanvasNode) => void
-  readonly onNodeDoubleClick?: (node: CanvasNode) => void
-  readonly onEdgeClick?: (edge: CanvasEdge) => void
+  readonly onNodeClick?: (node: WorkflowNode) => void
+  readonly onNodeDoubleClick?: (node: WorkflowNode) => void
+  readonly onEdgeClick?: (edge: WorkflowEdge) => void
   readonly onPaneClick?: () => void
   readonly onSelectionChange?: (selection: {
     readonly nodeIds: readonly string[]
     readonly edgeIds: readonly string[]
   }) => void
-  readonly onViewportChange?: (viewport: CanvasViewport) => void
+  readonly onViewportChange?: (viewport: WorkflowViewport) => void
   readonly topStartOverlay?: ReactNode
   readonly topEndOverlay?: ReactNode
   readonly bottomOverlay?: ReactNode
   readonly controlsExtra?: ReactNode
   readonly emptyState?: ReactNode
-  readonly labels?: Partial<CanvasLabels>
+  readonly labels?: Partial<WorkflowLabels>
   readonly unstyled?: boolean
-  readonly classNames?: Partial<Record<CanvasSlot, string>>
+  readonly classNames?: Partial<Record<WorkflowSlot, string>>
   readonly ref?: Ref<HTMLDivElement>
 }
 
-export interface CanvasControlledProps extends CanvasBaseProps {
+export interface WorkflowControlledProps extends WorkflowBaseProps {
   readonly controller?: undefined
-  readonly nodes?: readonly CanvasNode[]
-  readonly defaultNodes?: readonly CanvasNode[]
-  readonly edges?: readonly CanvasEdge[]
-  readonly defaultEdges?: readonly CanvasEdge[]
-  readonly viewport?: CanvasViewport
-  readonly defaultViewport?: CanvasViewport
-  readonly onNodesChange?: (nodes: readonly CanvasNode[]) => void
-  readonly onEdgesChange?: (edges: readonly CanvasEdge[]) => void
-  readonly onConnect?: (connection: CanvasConnection) => void
+  readonly nodes?: readonly WorkflowNode[]
+  readonly defaultNodes?: readonly WorkflowNode[]
+  readonly edges?: readonly WorkflowEdge[]
+  readonly defaultEdges?: readonly WorkflowEdge[]
+  readonly viewport?: WorkflowViewport
+  readonly defaultViewport?: WorkflowViewport
+  readonly onNodesChange?: (nodes: readonly WorkflowNode[]) => void
+  readonly onEdgesChange?: (edges: readonly WorkflowEdge[]) => void
+  readonly onConnect?: (connection: WorkflowConnection) => void
 }
 
-export interface CanvasControllerDrivenProps extends CanvasBaseProps {
-  readonly controller: CanvasController
+export interface WorkflowControllerDrivenProps extends WorkflowBaseProps {
+  readonly controller: WorkflowController
   readonly nodes?: undefined
   readonly defaultNodes?: undefined
   readonly edges?: undefined
@@ -733,4 +740,4 @@ export interface CanvasControllerDrivenProps extends CanvasBaseProps {
   readonly onConnect?: undefined
 }
 
-export type CanvasProps = CanvasControlledProps | CanvasControllerDrivenProps
+export type WorkflowProps = WorkflowControlledProps | WorkflowControllerDrivenProps

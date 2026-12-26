@@ -15,23 +15,23 @@ import {
 } from './canvasHelpers.js'
 import type { WireDropPickerState } from './CanvasStageOverlays.js'
 import type {
-  CanvasController,
-  CanvasEdge,
-  CanvasInteractionMode,
-  CanvasNode,
-  CanvasPoint,
-  CanvasSnapshot
+  WorkflowController,
+  WorkflowEdge,
+  WorkflowInteractionMode,
+  WorkflowNode,
+  WorkflowPoint,
+  WorkflowSnapshot
 } from './types.js'
 
 interface ClipboardSnapshot {
-  readonly nodes: readonly CanvasNode[]
-  readonly edges: readonly CanvasEdge[]
+  readonly nodes: readonly WorkflowNode[]
+  readonly edges: readonly WorkflowEdge[]
   pasteCount: number
 }
 
 export interface UseCanvasKeyboardOptions {
-  readonly activeController: CanvasController
-  readonly snapshotRef: MutableRefObject<CanvasSnapshot>
+  readonly activeController: WorkflowController
+  readonly snapshotRef: MutableRefObject<WorkflowSnapshot>
   readonly readOnly: boolean
   readonly snapToGrid: boolean
   readonly gridSize: number
@@ -40,7 +40,7 @@ export interface UseCanvasKeyboardOptions {
   readonly wireDropPicker: WireDropPickerState | null
   readonly setWireDropPicker: (next: WireDropPickerState | null) => void
   readonly setSpaceHeld: (held: boolean) => void
-  readonly setInteractionMode: (mode: CanvasInteractionMode) => void
+  readonly setInteractionMode: (mode: WorkflowInteractionMode) => void
   readonly handleFitView: () => void
   readonly handleZoomAtCenter: (nextZoom: number) => void
   readonly hasActiveGesture: () => boolean
@@ -331,7 +331,7 @@ export function useCanvasKeyboard({
           : 2
       const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
       const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
-      const nextPositions: Record<string, CanvasPoint> = {}
+      const nextPositions: Record<string, WorkflowPoint> = {}
       for (const node of snapshotRef.current.nodes) {
         if (selected.includes(node.id) && !node.locked) {
           nextPositions[node.id] = {

@@ -1,5 +1,5 @@
 'use client'
-// Universal domain-agnostic workflow node configuration editors (Error Handling, HTTP Request, Code, Iteration/Loop, Variable Aggregator, Variable Assigner, and Output Mapping) for @jeryfan/kumi/canvas.
+// Universal domain-agnostic workflow node configuration editors (Error Handling, HTTP Request, Code, Iteration/Loop, Variable Aggregator, Variable Assigner, and Output Mapping) for @jeryfan/kumi/workflow.
 import {
   Braces,
   Check,

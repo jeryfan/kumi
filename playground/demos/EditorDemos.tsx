@@ -83,7 +83,7 @@ export function WorkspaceShell({
     "./themes": { "types": "./dist/themes/index.d.ts", "import": "./dist/themes/index.js" },
     "./canvas": { "types": "./dist/components/canvas/index.d.ts", "import": "./dist/components/canvas/index.js" },
     "./workflow": { "types": "./dist/components/workflow/index.d.ts", "import": "./dist/components/workflow/index.js" },
-    "./element-picker": { "types": "./dist/components/element-picker/index.d.ts", "import": "./dist/components/element-picker/index.js" },
+    "./annotator": { "types": "./dist/components/annotator/index.d.ts", "import": "./dist/components/annotator/index.js" },
     "./command-palette": { "types": "./dist/components/command-palette/index.d.ts", "import": "./dist/components/command-palette/index.js" }
   }
 }
@@ -185,7 +185,7 @@ Type \`/\` on a new line to open the built-in block command menu.
 
 ## Quality Gates
 - [x] Zero \`!important\` and zero global resets
-- [x] All 27 modules work without \`<KumiProvider>\`
+- [x] All 26 modules work without \`<KumiProvider>\`
 - [x] \`verify:pack\` passes across Node16 / NodeNext / Bundler
 
 ## Example
@@ -323,7 +323,7 @@ export function PropertyInspectorDemo(): ReactNode {
         <PropertyInspector
           sections={INSPECTOR_SECTIONS}
           values={values}
-          onChange={(next) => setValues(next)}
+          onValuesChange={(next) => setValues(next)}
           searchable
           className="h-full border-0 rounded-none"
         />

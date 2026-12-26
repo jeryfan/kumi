@@ -1,5 +1,5 @@
 'use client'
-// Composable floating/docked workflow studio orchestration toolbar (Run/Stop, Checklist, ENV, Variables, and host action slots) for @jeryfan/kumi/canvas.
+// Composable floating/docked workflow studio orchestration toolbar (Run/Stop, Checklist, ENV, Variables, and host action slots) for @jeryfan/kumi/workflow.
 import {
   AlertCircle,
   AlertTriangle,

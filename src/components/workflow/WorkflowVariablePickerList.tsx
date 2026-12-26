@@ -1,5 +1,5 @@
 'use client'
-// Internal shared keyboard-accessible variable search & listbox content for @jeryfan/kumi/canvas popovers (private).
+// Internal shared keyboard-accessible variable search & listbox content for @jeryfan/kumi/workflow popovers (private).
 import { Braces, Search } from 'lucide-react'
 import {
   useEffect,

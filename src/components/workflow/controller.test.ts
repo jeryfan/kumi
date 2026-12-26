@@ -1,14 +1,14 @@
-// Unit tests for @jeryfan/kumi/canvas controller, connection validation, DAG auto-layout, transactions, and serialization.
+// Unit tests for @jeryfan/kumi/workflow controller, connection validation, DAG auto-layout, transactions, and serialization.
 import { describe, expect, it, vi } from 'vitest'
 import { computeEdgeGeometry } from './geometry.js'
 import {
   computeAutoLayoutPositions,
-  createCanvasController,
-  createCanvasRegistry,
-  type CanvasNode
+  createWorkflowController,
+  createWorkflowRegistry,
+  type WorkflowNode
 } from './index.js'
 
-const SAMPLE_NODES: readonly CanvasNode[] = [
+const SAMPLE_NODES: readonly WorkflowNode[] = [
   {
     id: 'start',
     type: 'trigger',
@@ -38,9 +38,9 @@ const SAMPLE_NODES: readonly CanvasNode[] = [
   }
 ]
 
-describe('createCanvasController', () => {
+describe('createWorkflowController', () => {
   it('supports adding, updating, moving, collapsing, duplicating, and Undo/Redo history', () => {
-    const registry = createCanvasRegistry().register({
+    const registry = createWorkflowRegistry().register({
       type: 'transform',
       label: 'Transform',
       tone: 'info',
@@ -49,7 +49,7 @@ describe('createCanvasController', () => {
       createData: () => ({ script: 'return input' })
     })
 
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       registry
     })
@@ -75,7 +75,7 @@ describe('createCanvasController', () => {
 
   it('enforces self-loop, duplicate, dataType, maxConnections, and custom canConnect guards', () => {
     const canConnect = vi.fn(() => true)
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         ...SAMPLE_NODES,
         {
@@ -129,7 +129,7 @@ describe('createCanvasController', () => {
   })
 
   it('atomically inserts a node on an existing edge and undoes in one step', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: [
         { id: 'e1', source: 'start', sourcePort: 'out', target: 'end', targetPort: 'in' }
@@ -158,7 +158,7 @@ describe('createCanvasController', () => {
   })
 
   it('coalesces drag transactions into one history entry and supports cancelTransaction rollback', () => {
-    const controller = createCanvasController({ initialNodes: SAMPLE_NODES })
+    const controller = createWorkflowController({ initialNodes: SAMPLE_NODES })
 
     controller.beginTransaction()
     controller.moveNodes({ start: { x: 80, y: 120 } }, { recordHistory: false })
@@ -177,7 +177,7 @@ describe('createCanvasController', () => {
   })
 
   it('computes acyclic layered auto-layout safely even with cycles and disconnected components', () => {
-    const cyclicNodes: CanvasNode[] = [
+    const cyclicNodes: WorkflowNode[] = [
       { id: 'a', type: 'step', title: 'A', position: { x: 500, y: 500 }, data: {} },
       { id: 'b', type: 'step', title: 'B', position: { x: 10, y: 10 }, data: {} },
       { id: 'c', type: 'step', title: 'C', position: { x: 20, y: 20 }, data: {} },
@@ -200,7 +200,7 @@ describe('createCanvasController', () => {
   })
 
   it('serializes and deserializes graph state cleanly with version validation', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: [
         { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' }
@@ -213,14 +213,14 @@ describe('createCanvasController', () => {
     expect(saved.nodes).toHaveLength(3)
     expect(saved.edges).toHaveLength(1)
 
-    const restored = createCanvasController()
+    const restored = createWorkflowController()
     restored.deserialize(saved)
     expect(restored.getSnapshot().nodes.map((n) => n.id)).toEqual(['start', 'llm', 'end'])
     expect(restored.getSnapshot().viewport).toEqual({ x: 48, y: 24, zoom: 0.9 })
   })
 
   it('rejects connections into explicit inputs: [] or out of explicit outputs: []', () => {
-    const controller = createCanvasController({ initialNodes: SAMPLE_NODES })
+    const controller = createWorkflowController({ initialNodes: SAMPLE_NODES })
 
     // Trigger node has inputs: [] -> cannot receive incoming connection
     expect(
@@ -244,7 +244,7 @@ describe('createCanvasController', () => {
   })
 
   it('nudges downstream nodes right when inserting on a tight edge and restores everything on a single undo', () => {
-    const tightNodes: readonly CanvasNode[] = [
+    const tightNodes: readonly WorkflowNode[] = [
       {
         id: 'n1',
         type: 'trigger',
@@ -276,7 +276,7 @@ describe('createCanvasController', () => {
         data: {}
       }
     ]
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: tightNodes,
       initialEdges: [
         { id: 'e1', source: 'n1', sourcePort: 'out', target: 'n2', targetPort: 'in' },
@@ -325,7 +325,7 @@ describe('createCanvasController', () => {
   })
 
   it('preserves unchanged array identity in replaceGraph and guards no-op updateEdge calls', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: SAMPLE_NODES,
       initialEdges: [
         { id: 'e1', source: 'start', sourcePort: 'out', target: 'llm', targetPort: 'in' }
@@ -372,7 +372,7 @@ describe('createCanvasController', () => {
   })
 
   it('supports sub-graph container nodes: atomic move, auto-grow, reparenting, recursive autoLayout, cascade/detach removal, and serialization', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         {
           id: 'start',
@@ -469,7 +469,7 @@ describe('createCanvasController', () => {
 
     // Serialize & deserialize preserves parentId & scopedVariables cleanly.
     const serialized = controller.serialize()
-    const restored = createCanvasController()
+    const restored = createWorkflowController()
     restored.deserialize(serialized)
     expect(restored.getSnapshot().nodes.find((n) => n.id === 'child-a')?.parentId).toBe('iter')
     expect(restored.getSnapshot().nodes.find((n) => n.id === 'iter')?.scopedVariables).toHaveLength(
@@ -488,7 +488,7 @@ describe('createCanvasController', () => {
   })
 
   it('frames fitView and focusNode inside unobstructed viewportPadding safe area and honors expandContainers: false', () => {
-    const controller = createCanvasController({
+    const controller = createWorkflowController({
       initialNodes: [
         {
           id: 'c1',

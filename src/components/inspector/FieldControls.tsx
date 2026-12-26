@@ -1092,10 +1092,19 @@ function TemplateControl({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const slashTriggerPosRef = useRef<number | null>(null)
+  const isComposingRef = useRef(false)
   const focusFrameRef = useRef<number | null>(null)
   const variables = field.variables ?? []
   const textValue = typeof value === 'string' ? value : value === undefined ? '' : String(value)
   const isLocked = disabled || readOnly
+  const canOpenPicker = !isLocked && variables.length > 0
+
+  useEffect(() => {
+    if (!canOpenPicker) {
+      setPickerOpen(false)
+      slashTriggerPosRef.current = null
+    }
+  }, [canOpenPicker])
 
   useEffect(
     () => () => {
@@ -1121,14 +1130,15 @@ function TemplateControl({
     slashTriggerPosRef.current = null
 
     if (el) {
-      const start =
-        slashPos !== null && textValue[slashPos] === '/'
-          ? slashPos
-          : (el.selectionStart ?? textValue.length)
-      const end =
-        slashPos !== null && textValue[slashPos] === '/'
-          ? slashPos + 1
-          : (el.selectionEnd ?? textValue.length)
+      const hasValidSlash =
+        slashPos !== null &&
+        slashPos >= 0 &&
+        slashPos < textValue.length &&
+        textValue[slashPos] === '/'
+      const rawStart = hasValidSlash ? slashPos : (el.selectionStart ?? textValue.length)
+      const rawEnd = hasValidSlash ? slashPos + 1 : (el.selectionEnd ?? textValue.length)
+      const start = Math.max(0, Math.min(textValue.length, rawStart))
+      const end = Math.max(start, Math.min(textValue.length, rawEnd))
       const next = `${textValue.slice(0, start)}${token}${textValue.slice(end)}`
       onChange(next)
       const nextCursor = start + token.length
@@ -1137,8 +1147,11 @@ function TemplateControl({
       }
       focusFrameRef.current = window.requestAnimationFrame(() => {
         focusFrameRef.current = null
-        el.focus()
-        el.setSelectionRange(nextCursor, nextCursor)
+        const currentEl = textareaRef.current
+        if (!currentEl || !currentEl.isConnected || currentEl.disabled) return
+        currentEl.focus()
+        const clampedCursor = Math.min(nextCursor, currentEl.value.length)
+        currentEl.setSelectionRange(clampedCursor, clampedCursor)
       })
       return
     }
@@ -1147,7 +1160,7 @@ function TemplateControl({
 
   return (
     <div className={cx(!unstyled && 'kumi-inspector-template') || undefined}>
-      {!isLocked && variables.length > 0 ? (
+      {canOpenPicker ? (
         <div className={cx(!unstyled && 'kumi-inspector-template-bar') || undefined}>
           <VariablePickerPopover
             open={pickerOpen}
@@ -1189,18 +1202,29 @@ function TemplateControl({
         aria-describedby={describedBy}
         onFocus={onFocus}
         onBlur={onBlur}
+        onCompositionStart={() => {
+          isComposingRef.current = true
+        }}
+        onCompositionEnd={() => {
+          isComposingRef.current = false
+        }}
         onChange={(event) => {
           const next = event.target.value
           const caret = event.target.selectionStart ?? next.length
           const nativeEvt = event.nativeEvent
+          const composing =
+            isComposingRef.current ||
+            (typeof InputEvent !== 'undefined' &&
+              nativeEvt instanceof InputEvent &&
+              nativeEvt.isComposing)
           const isInteractiveSlashInsert =
             typeof InputEvent !== 'undefined' && nativeEvt instanceof InputEvent
               ? nativeEvt.inputType === 'insertText' && nativeEvt.data === '/'
               : next.length === textValue.length + 1 && caret > 0 && next[caret - 1] === '/'
           onChange(next)
           if (
-            !isLocked &&
-            variables.length > 0 &&
+            !composing &&
+            canOpenPicker &&
             isInteractiveSlashInsert &&
             caret > 0 &&
             next[caret - 1] === '/'
