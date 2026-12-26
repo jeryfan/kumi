@@ -244,6 +244,17 @@ export function AnnotatorDemo(): ReactNode {
           width: Math.round(item.rect.width),
           height: Math.round(item.rect.height)
         },
+        ...(item.capture
+          ? {
+              capture: {
+                ...(item.capture.mimeType ? { mimeType: item.capture.mimeType } : {}),
+                ...(item.capture.width ? { width: item.capture.width } : {}),
+                ...(item.capture.height ? { height: item.capture.height } : {}),
+                ...(item.capture.blob ? { bytes: item.capture.blob.size } : {}),
+                ...(item.capture.text ? { text: item.capture.text } : {})
+              }
+            }
+          : {}),
         ...(item.note ? { note: item.note } : {})
       })),
     [items]
@@ -343,6 +354,8 @@ export function AnnotatorDemo(): ReactNode {
           mode="multiple"
           interactions={activeInteractions}
           annotatable
+          capture
+          showCapturePreview
           containerRef={activeContainerRef}
           regions={tab === 'image' && ocrRegionsEnabled ? IMAGE_OCR_REGIONS : undefined}
           hitTest={tab === 'pdf' ? handlePdfHitTest : undefined}
@@ -509,23 +522,52 @@ export function AnnotatorDemo(): ReactNode {
                   <span className="font-medium text-kumi-fg">P95 Cold-Start Latency</span>
                   <span className="font-mono text-[10.5px] text-kumi-fg-muted">ms · Q1–Q4</span>
                 </div>
-                <div className="mt-3 grid grid-cols-4 items-end gap-3 px-2 pt-2">
+                <svg
+                  viewBox="0 0 440 120"
+                  role="img"
+                  aria-label="P95 Cold-Start Latency Q1 to Q4 bar chart"
+                  className="mt-2.5 block h-[112px] w-full"
+                >
+                  <rect width="440" height="120" rx="8" fill="#18181b" fillOpacity="0.06" />
                   {[
-                    { label: 'Q1', val: '62 ms', h: 'h-16' },
-                    { label: 'Q2', val: '54 ms', h: 'h-14' },
-                    { label: 'Q3', val: '45 ms', h: 'h-11' },
-                    { label: 'Q4', val: '38 ms', h: 'h-9' }
+                    { x: 24, h: 66, label: 'Q1', val: '62 ms' },
+                    { x: 130, h: 58, label: 'Q2', val: '54 ms' },
+                    { x: 236, h: 48, label: 'Q3', val: '45 ms' },
+                    { x: 342, h: 38, label: 'Q4', val: '38 ms' }
                   ].map((bar) => (
-                    <div key={bar.label} className="flex flex-col items-center gap-1.5">
-                      <span className="font-mono text-[10px] text-kumi-fg-muted">{bar.val}</span>
-                      <div
-                        className={`w-full rounded-t-kumi-sm bg-kumi-ring/70 ${bar.h}`}
-                        aria-hidden="true"
+                    <g key={bar.label}>
+                      <text
+                        x={bar.x + 37}
+                        y={92 - bar.h - 6}
+                        textAnchor="middle"
+                        fill="#71717a"
+                        fontSize="11"
+                        fontFamily="ui-monospace,SFMono-Regular,monospace"
+                      >
+                        {bar.val}
+                      </text>
+                      <rect
+                        x={bar.x}
+                        y={92 - bar.h}
+                        width="74"
+                        height={bar.h}
+                        rx="6"
+                        fill="#2563eb"
+                        fillOpacity="0.82"
                       />
-                      <span className="font-mono text-[10px] text-kumi-fg-muted">{bar.label}</span>
-                    </div>
+                      <text
+                        x={bar.x + 37}
+                        y="110"
+                        textAnchor="middle"
+                        fill="#71717a"
+                        fontSize="11"
+                        fontFamily="ui-monospace,SFMono-Regular,monospace"
+                      >
+                        {bar.label}
+                      </text>
+                    </g>
                   ))}
-                </div>
+                </svg>
               </div>
 
               <div
@@ -634,9 +676,33 @@ export function AnnotatorDemo(): ReactNode {
                     </button>
                   </div>
 
+                  {item.capture?.dataUrl ? (
+                    <div className="overflow-hidden rounded-kumi-sm border border-kumi-border bg-kumi-surface p-1.5">
+                      <img
+                        src={item.capture.dataUrl}
+                        alt={`Captured crop ${idx + 1}`}
+                        className="mx-auto block max-h-24 w-auto max-w-full rounded-[4px] object-contain"
+                      />
+                      {item.capture.width && item.capture.height ? (
+                        <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] text-kumi-fg-muted">
+                          <span>
+                            {item.capture.width}×{item.capture.height}
+                          </span>
+                          <span>PNG</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <code className="block truncate rounded bg-kumi-surface px-1.5 py-0.5 font-mono text-[10px] text-kumi-fg-muted">
                     {formatItemCoordinates(item)}
                   </code>
+
+                  {item.capture?.text ? (
+                    <p className="line-clamp-2 rounded-kumi-sm bg-kumi-surface/80 px-2 py-1 text-[10.5px] leading-snug text-kumi-fg-muted">
+                      {item.capture.text}
+                    </p>
+                  ) : null}
 
                   {item.note ? (
                     <div className="rounded-kumi-sm bg-kumi-surface px-2 py-1 text-[11px] text-kumi-fg">

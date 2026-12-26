@@ -1,9 +1,10 @@
 // Comprehensive unit and interaction tests for @jeryfan/kumi/annotator covering magnetic DOM/Shadow/iframe/region/hitTest picking, free drag marquee, point pins, normalized re-projection, Codex command capsule, custom slots, and styling contracts.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
 import * as annotatorPublicApi from './index.js'
+import { runBuiltinCapture } from './captureUtils.js'
 import {
   buildCssSelector,
   findPickableTarget,
@@ -11,7 +12,13 @@ import {
   walkDomHierarchy
 } from './domUtils.js'
 import { Annotator } from './Annotator.js'
-import type { AnnotatorItem, AnnotatorPoint, AnnotatorRegion } from './types.js'
+import type {
+  AnnotatorCapture,
+  AnnotatorCaptureContext,
+  AnnotatorItem,
+  AnnotatorPoint,
+  AnnotatorRegion
+} from './types.js'
 
 afterEach(() => {
   cleanup()
@@ -788,5 +795,440 @@ describe('Annotator Codex command capsule, custom renderPopover, shortcuts & con
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(onActiveChange).toHaveBeenCalledWith(false)
     expect(screen.getByRole('toolbar')).toBeTruthy()
+  })
+})
+
+function createDeferred<T>() {
+  let resolveFn: ((value: T) => void) | undefined
+  let rejectFn: ((reason?: unknown) => void) | undefined
+  const promise = new Promise<T>((resolve, reject) => {
+    resolveFn = resolve
+    rejectFn = reject
+  })
+  return {
+    promise,
+    resolve(value: T) {
+      resolveFn?.(value)
+    },
+    reject(reason?: unknown) {
+      rejectFn?.(reason)
+    }
+  }
+}
+
+describe('Annotator content capture & preview', () => {
+  it('extracts DOM text and HTML by default and omits capture when capture={false}', () => {
+    const onPickEnabled = vi.fn()
+    const onPickDisabled = vi.fn()
+
+    const { rerender } = render(
+      <div>
+        <Annotator key="enabled" defaultActive annotatable={false} onPick={onPickEnabled} />
+        <article id="summary-card">
+          <h3>Edge Latency</h3>
+          <p>38 ms P95</p>
+        </article>
+      </div>
+    )
+
+    const card = document.getElementById('summary-card')
+    expect(card).not.toBeNull()
+    if (!card) return
+    mockRect(card, { left: 10, top: 20, width: 220, height: 80 })
+
+    fireEvent.click(card)
+    expect(onPickEnabled).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const picked = onPickEnabled.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.capture?.text).toContain('Edge Latency')
+    expect(picked?.capture?.text).toContain('38 ms P95')
+    expect(picked?.capture?.html).toContain('<article id="summary-card">')
+
+    rerender(
+      <div>
+        <Annotator
+          key="disabled"
+          defaultActive
+          annotatable={false}
+          capture={false}
+          onPick={onPickDisabled}
+        />
+        <article id="summary-card">
+          <h3>Edge Latency</h3>
+          <p>38 ms P95</p>
+        </article>
+      </div>
+    )
+
+    fireEvent.click(card)
+    expect(onPickDisabled).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const disabledPicked = onPickDisabled.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(disabledPicked?.capture).toBeUndefined()
+  })
+
+  it('extracts intersecting text for marquee regions and shows region preview in the built-in capsule', () => {
+    const stageRef = createRef<HTMLDivElement>()
+    const onPick = vi.fn()
+
+    render(
+      <div ref={stageRef} id="region-capture-stage">
+        <p id="inside-copy">Quarterly SLO report</p>
+        <p id="outside-copy">Unrelated footer copy</p>
+        <Annotator defaultActive containerRef={stageRef} onPick={onPick} />
+      </div>
+    )
+
+    const stage = stageRef.current
+    const inside = document.getElementById('inside-copy')
+    const outside = document.getElementById('outside-copy')
+    expect(stage && inside && outside).toBeTruthy()
+    if (!stage || !inside || !outside) return
+
+    mockRect(stage, { left: 0, top: 0, width: 500, height: 400 })
+    mockRect(inside, { left: 30, top: 40, width: 180, height: 24 })
+    mockRect(outside, { left: 30, top: 320, width: 180, height: 24 })
+
+    fireEvent.pointerDown(stage, { button: 0, clientX: 20, clientY: 30 })
+    fireEvent.pointerMove(stage, { clientX: 240, clientY: 90 })
+    fireEvent.pointerUp(stage, { button: 0, clientX: 240, clientY: 90 })
+
+    const preview = document.querySelector('[data-slot="capture-preview"]')
+    expect(preview).not.toBeNull()
+    expect(preview?.textContent).toContain('Quarterly SLO report')
+    expect(preview?.textContent).not.toContain('Unrelated footer copy')
+
+    const input = screen.getByRole('textbox', { name: 'Instruction for selection' })
+    fireEvent.change(input, { target: { value: 'Verify numbers' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const picked = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.kind).toBe('region')
+    expect(picked?.note).toBe('Verify numbers')
+    expect(picked?.capture?.text).toContain('Quarterly SLO report')
+    expect(picked?.capture?.text).not.toContain('Unrelated footer copy')
+  })
+
+  it('renders custom capture thumbnail with classNames.capturePreview and respects showCapturePreview={false}', () => {
+    const sampleDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const customCapture = vi.fn(
+      (_item: AnnotatorItem, _ctx: AnnotatorCaptureContext): AnnotatorCapture => ({
+        dataUrl: sampleDataUrl,
+        mimeType: 'image/png',
+        width: 320,
+        height: 180,
+        text: 'Hero snapshot'
+      })
+    )
+    const onPick = vi.fn()
+
+    const { rerender } = render(
+      <div>
+        <Annotator
+          defaultActive
+          capture={customCapture}
+          showCapturePreview
+          classNames={{ capturePreview: 'custom-preview-slot' }}
+          labels={{ capturePreviewAlt: 'Captured hero' }}
+          onPick={onPick}
+        />
+        <button id="hero-btn">Hero CTA</button>
+      </div>
+    )
+
+    const heroBtn = document.getElementById('hero-btn')
+    expect(heroBtn).not.toBeNull()
+    if (!heroBtn) return
+    mockRect(heroBtn, { left: 40, top: 60, width: 120, height: 36 })
+
+    fireEvent.click(heroBtn)
+    const preview = document.querySelector('[data-slot="capture-preview"]')
+    expect(preview).not.toBeNull()
+    expect(preview?.className).toContain('kumi-an-capture-preview')
+    expect(preview?.className).toContain('custom-preview-slot')
+    expect(preview?.textContent).toContain('PNG · 320×180')
+    expect(preview?.textContent).toContain('Hero snapshot')
+    const img = screen.getByAltText('Captured hero')
+    expect(img.getAttribute('src')).toBe(sampleDataUrl)
+
+    // Cancel and re-test with showCapturePreview={false}: preview hides, capture data still delivered
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.querySelector('[data-slot="note-popover"]')).toBeNull()
+
+    rerender(
+      <div>
+        <Annotator
+          defaultActive
+          capture={customCapture}
+          showCapturePreview={false}
+          onPick={onPick}
+        />
+        <button id="hero-btn">Hero CTA</button>
+      </div>
+    )
+
+    fireEvent.click(heroBtn)
+    expect(document.querySelector('[data-slot="note-popover"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="capture-preview"]')).toBeNull()
+
+    const input = screen.getByRole('textbox', { name: 'Instruction for selection' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const picked = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.capture?.dataUrl).toBe(sampleDataUrl)
+    expect(picked?.capture?.width).toBe(320)
+    expect(picked?.capture?.height).toBe(180)
+  })
+
+  it('streams capturing state into renderPopover, resolves without stealing focus, and aborts on cancel', async () => {
+    const deferredFirst = createDeferred<AnnotatorCapture | null>()
+    const deferredSecond = createDeferred<AnnotatorCapture | null>()
+    const signals: AbortSignal[] = []
+    let callCount = 0
+
+    const asyncCapture = vi.fn((_item: AnnotatorItem, ctx: AnnotatorCaptureContext) => {
+      signals.push(ctx.signal)
+      callCount += 1
+      return callCount === 1 ? deferredFirst.promise : deferredSecond.promise
+    })
+    const onPick = vi.fn()
+
+    render(
+      <div>
+        <Annotator
+          defaultActive
+          capture={asyncCapture}
+          onPick={onPick}
+          renderPopover={({ item, capturing, note, setNote, submit, cancel }) => (
+            <div data-testid="custom-capsule" data-capturing={capturing ? 'true' : 'false'}>
+              {item.capture?.dataUrl ? (
+                <img src={item.capture.dataUrl} alt="Custom captured preview" />
+              ) : null}
+              <input
+                aria-label="Custom note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <button type="button" onClick={() => submit()}>
+                Send
+              </button>
+              <button type="button" onClick={cancel}>
+                Dismiss
+              </button>
+            </div>
+          )}
+        />
+        <button id="async-target">Async Card</button>
+      </div>
+    )
+
+    const target = document.getElementById('async-target')
+    expect(target).not.toBeNull()
+    if (!target) return
+    mockRect(target, { left: 20, top: 20, width: 140, height: 40 })
+
+    // 1. Pick -> capturing starts as true; user focuses input and types before capture resolves
+    fireEvent.click(target)
+    const capsule = screen.getByTestId('custom-capsule')
+    expect(capsule.getAttribute('data-capturing')).toBe('true')
+    expect(screen.queryByAltText('Custom captured preview')).toBeNull()
+
+    const customInput = screen.getByLabelText('Custom note')
+    customInput.focus()
+    fireEvent.change(customInput, { target: { value: 'Tighten padding' } })
+    expect(document.activeElement).toBe(customInput)
+
+    await act(async () => {
+      deferredFirst.resolve({
+        dataUrl: 'data:image/png;base64,AAAA',
+        mimeType: 'image/png',
+        width: 140,
+        height: 40
+      })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-capsule').getAttribute('data-capturing')).toBe('false')
+    })
+    expect(screen.getByAltText('Custom captured preview').getAttribute('src')).toBe(
+      'data:image/png;base64,AAAA'
+    )
+    expect(document.activeElement).toBe(customInput)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onPick).toHaveBeenCalledTimes(1)
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const sent = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(sent?.note).toBe('Tighten padding')
+    expect(sent?.capture?.dataUrl).toBe('data:image/png;base64,AAAA')
+
+    // 2. Pick again and cancel while capture is still pending -> AbortSignal fires and onPick is not called
+    fireEvent.click(target)
+    expect(signals).toHaveLength(2)
+    expect(signals[1]?.aborted).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(signals[1]?.aborted).toBe(true)
+
+    await act(async () => {
+      deferredSecond.resolve({ dataUrl: 'data:image/png;base64,BBBB', mimeType: 'image/png' })
+      await Promise.resolve()
+    })
+    expect(onPick).toHaveBeenCalledTimes(1)
+  })
+
+  it('awaits in-flight async capture when user submits immediately before capture settles', async () => {
+    const deferred = createDeferred<AnnotatorCapture | null>()
+    const onPick = vi.fn()
+    const onItemsChange = vi.fn()
+
+    render(
+      <div>
+        <Annotator
+          defaultActive
+          capture={() => deferred.promise}
+          onPick={onPick}
+          onItemsChange={onItemsChange}
+        />
+        <button id="fast-submit-target">Fast Target</button>
+      </div>
+    )
+
+    const target = document.getElementById('fast-submit-target')
+    expect(target).not.toBeNull()
+    if (!target) return
+    mockRect(target, { left: 20, top: 20, width: 120, height: 32 })
+
+    fireEvent.click(target)
+    // Spinner-only preview is visible while capturing (no "Loading" text)
+    const preview = document.querySelector('[data-slot="capture-preview"]')
+    expect(preview?.getAttribute('data-capturing')).toBe('true')
+    expect(preview?.textContent?.trim()).toBe('')
+
+    const input = screen.getByRole('textbox', { name: 'Instruction for selection' })
+    fireEvent.change(input, { target: { value: 'Ship fast' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    // Capsule closes immediately while async capture settles in the background
+    expect(document.querySelector('[data-slot="note-popover"]')).toBeNull()
+    expect(onPick).not.toHaveBeenCalled()
+
+    await act(async () => {
+      deferred.resolve({
+        dataUrl: 'data:image/png;base64,FAST',
+        mimeType: 'image/png',
+        width: 120,
+        height: 32
+      })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(onPick).toHaveBeenCalledTimes(1)
+    })
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const picked = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.note).toBe('Ship fast')
+    expect(picked?.capture?.dataUrl).toBe('data:image/png;base64,FAST')
+    expect(onItemsChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('delivers async capture payload in silent annotatable={false} mode', async () => {
+    const deferred = createDeferred<AnnotatorCapture | null>()
+    const onPick = vi.fn()
+
+    render(
+      <div>
+        <Annotator
+          defaultActive
+          annotatable={false}
+          capture={() => deferred.promise}
+          onPick={onPick}
+        />
+        <button id="silent-target">Silent Button</button>
+      </div>
+    )
+
+    const target = document.getElementById('silent-target')
+    expect(target).not.toBeNull()
+    if (!target) return
+    mockRect(target, { left: 0, top: 0, width: 100, height: 32 })
+
+    fireEvent.click(target)
+    expect(onPick).not.toHaveBeenCalled()
+
+    await act(async () => {
+      deferred.resolve({
+        dataUrl: 'data:image/png;base64,SILENT',
+        mimeType: 'image/png',
+        width: 100,
+        height: 32
+      })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(onPick).toHaveBeenCalledTimes(1)
+    })
+    // Why: Vitest mock call arguments are typed as unknown[]; narrow to AnnotatorItem for assertion.
+    const picked = onPick.mock.calls[0]?.[0] as AnnotatorItem | undefined
+    expect(picked?.capture?.dataUrl).toBe('data:image/png;base64,SILENT')
+  })
+
+  it('crops overlapping canvas bitmap synchronously via runBuiltinCapture and returns dataUrl + Blob', () => {
+    const stage = document.createElement('div')
+    const sourceCanvas = document.createElement('canvas')
+    sourceCanvas.width = 400
+    sourceCanvas.height = 200
+    stage.appendChild(sourceCanvas)
+    document.body.appendChild(stage)
+
+    mockRect(stage, { left: 0, top: 0, width: 200, height: 100 })
+    mockRect(sourceCanvas, { left: 0, top: 0, width: 200, height: 100 })
+
+    const drawImage = vi.fn()
+    const fakeCtx = {
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low',
+      drawImage
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      // Why: jsdom does not provide a native 2D canvas context; return a minimal mock for drawImage verification.
+      return fakeCtx as unknown as CanvasRenderingContext2D
+    })
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(tinyPng)
+
+    const controller = new AbortController()
+    const regionItem: AnnotatorItem = {
+      id: 'reg-1',
+      kind: 'region',
+      rect: { left: 50, top: 25, width: 100, height: 50 }
+    }
+
+    const result = runBuiltinCapture(regionItem, {
+      container: stage,
+      pierceShadowDom: true,
+      signal: controller.signal
+    })
+
+    expect(result.async).toBeUndefined()
+    expect(drawImage).toHaveBeenCalledTimes(1)
+    // Source canvas is 400x200 displayed in 200x100 -> scale 2x: (50,25,100,50) maps to (100,50,200,100)
+    expect(drawImage).toHaveBeenCalledWith(sourceCanvas, 100, 50, 200, 100, 0, 0, 100, 50)
+    expect(result.sync?.dataUrl).toBe(tinyPng)
+    expect(result.sync?.mimeType).toBe('image/png')
+    expect(result.sync?.width).toBe(100)
+    expect(result.sync?.height).toBe(50)
+    expect(result.sync?.blob).toBeInstanceOf(Blob)
+    expect(result.sync?.blob?.type).toBe('image/png')
+
+    stage.remove()
   })
 })

@@ -2,6 +2,9 @@
 export { Annotator } from './Annotator.js'
 export {
   DEFAULT_ANNOTATOR_LABELS,
+  type AnnotatorCapture,
+  type AnnotatorCaptureContext,
+  type AnnotatorCaptureFn,
   type AnnotatorComputedSummary,
   type AnnotatorInteraction,
   type AnnotatorItem,

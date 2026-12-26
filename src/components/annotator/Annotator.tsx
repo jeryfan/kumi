@@ -1,6 +1,6 @@
 'use client'
 // Unified spatial selection & annotation component merging magnetic DOM/Shadow/iframe/region picking, free drag marquee, point pins, Codex floating command capsule, and normalized [0..1] re-projection (L2 shell domain).
-import { ArrowUp, Check, Crosshair, MessageSquare, Trash2, X } from 'lucide-react'
+import { ArrowUp, Check, Crosshair, Loader2, MessageSquare, Trash2, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -14,6 +14,7 @@ import {
 import { PortalAdapter, useIsomorphicLayoutEffect } from '../../adapters/index.js'
 import { useKumi } from '../../provider/index.js'
 import { clamp, cx, sanitizeDomId } from '../../utils/index.js'
+import { runBuiltinCapture } from './captureUtils.js'
 import {
   computeNormalizedRect,
   extractElementSnapshot,
@@ -36,6 +37,8 @@ import {
 } from './domUtils.js'
 import {
   DEFAULT_ANNOTATOR_LABELS,
+  type AnnotatorCapture,
+  type AnnotatorCaptureContext,
   type AnnotatorInteraction,
   type AnnotatorItem,
   type AnnotatorLabels,
@@ -55,6 +58,7 @@ const SELECTION_BADGE_HEIGHT = 22
 const SELECTION_BADGE_EST_WIDTH = 180
 const NOTE_POPOVER_WIDTH = 344
 const NOTE_POPOVER_EST_HEIGHT = 88
+const NOTE_POPOVER_PREVIEW_EXTRA_HEIGHT = 56
 const NOTE_POPOVER_GAP = 10
 const PIN_POPOVER_CLEARANCE = 18
 const VIEWPORT_EDGE_PAD = 8
@@ -120,6 +124,8 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     mode = 'multiple',
     interactions = DEFAULT_INTERACTIONS,
     annotatable = true,
+    capture = true,
+    showCapturePreview = true,
     renderPopover,
     renderTrigger,
     containerRef,
@@ -184,6 +190,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
   const [hoverState, setHoverState] = useState<HoverTargetState | null>(null)
   const [marqueeRect, setMarqueeRect] = useState<AnnotatorRect | null>(null)
   const [noteDraft, setNoteDraft] = useState<NoteDraftState | null>(null)
+  const [capturing, setCapturing] = useState(false)
   const [noteText, setNoteText] = useState('')
   const [layoutTick, setLayoutTick] = useState(0)
 
@@ -199,6 +206,26 @@ export function Annotator(props: AnnotatorProps): ReactNode {
   const pointerRafRef = useRef<number | null>(null)
   const pendingPointerRef = useRef<PendingPointerSample | null>(null)
   const syncRafRef = useRef<number | null>(null)
+  const captureAbortRef = useRef<AbortController | null>(null)
+  const capturePromiseRef = useRef<Promise<AnnotatorCapture | null> | null>(null)
+  const captureGenRef = useRef(0)
+  const activeCaptureControllersRef = useRef<Set<AbortController>>(new Set())
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    const controllers = activeCaptureControllersRef.current
+    return () => {
+      mountedRef.current = false
+      captureAbortRef.current?.abort()
+      captureAbortRef.current = null
+      capturePromiseRef.current = null
+      for (const ctrl of controllers) {
+        ctrl.abort()
+      }
+      controllers.clear()
+    }
+  }, [])
 
   const callbacksRef = useRef({
     onPick,
@@ -212,6 +239,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     canRegion,
     canPin,
     annotatable,
+    capture,
     labels,
     setActive,
     updateItems
@@ -242,6 +270,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       canRegion,
       canPin,
       annotatable,
+      capture,
       labels,
       setActive,
       updateItems
@@ -258,12 +287,13 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     canRegion,
     canPin,
     annotatable,
+    capture,
     labels,
     setActive,
     updateItems
   ])
 
-  const getRootElement = useCallback((): Element | null => {
+  const getRootElement = useCallback((): HTMLElement | null => {
     return containerRef?.current ?? null
   }, [containerRef])
 
@@ -297,8 +327,20 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     pendingPointerRef.current = null
   }, [])
 
+  const cancelPendingDraftCapture = useCallback(() => {
+    captureGenRef.current += 1
+    if (captureAbortRef.current !== null) {
+      activeCaptureControllersRef.current.delete(captureAbortRef.current)
+      captureAbortRef.current.abort()
+      captureAbortRef.current = null
+    }
+    capturePromiseRef.current = null
+    setCapturing(false)
+  }, [])
+
   const clearEphemeralState = useCallback(() => {
     cancelPendingPointerRaf()
+    cancelPendingDraftCapture()
     dragSessionRef.current = null
     suppressClickRef.current = null
     hoverStateRef.current = null
@@ -310,7 +352,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     setNoteText('')
     childStackRef.current = []
     keyboardNavActiveRef.current = false
-  }, [cancelPendingPointerRaf])
+  }, [cancelPendingDraftCapture, cancelPendingPointerRaf])
 
   // Reset ephemeral hover, marquee, and draft state whenever annotating turns off.
   useEffect(() => {
@@ -319,12 +361,13 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     }
   }, [isActive, clearEphemeralState])
 
-  // Focus inline annotation input as soon as the built-in command capsule opens.
+  // Focus inline annotation input only when a new draft opens (never steal focus when async capture resolves).
+  const activeDraftId = noteDraft?.snapshot.id ?? null
   useIsomorphicLayoutEffect(() => {
-    if (noteDraft !== null) {
+    if (activeDraftId !== null) {
       noteInputRef.current?.focus()
     }
-  }, [noteDraft])
+  }, [activeDraftId])
 
   const commitSnapshot = useCallback(
     (snapshot: AnnotatorItem, matchElement: Element | undefined, hadNoteStep: boolean) => {
@@ -373,13 +416,126 @@ export function Annotator(props: AnnotatorProps): ReactNode {
     []
   )
 
+  const startCaptureForSnapshot = useCallback(
+    (
+      snapshot: AnnotatorItem
+    ): {
+      readonly sync: AnnotatorItem
+      readonly async?: Promise<AnnotatorCapture | null>
+      readonly controller?: AbortController
+    } => {
+      const captureOption = callbacksRef.current.capture
+      if (captureOption === false) {
+        return { sync: snapshot }
+      }
+
+      const controller = new AbortController()
+      const context: AnnotatorCaptureContext = {
+        container: getRootElement(),
+        pierceShadowDom: callbacksRef.current.pierceShadowDom,
+        ignoreSelector: callbacksRef.current.ignoreSelector,
+        signal: controller.signal
+      }
+
+      if (typeof captureOption === 'function') {
+        try {
+          const result = captureOption(snapshot, context)
+          if (isPromiseLike(result)) {
+            const safePromise = Promise.resolve(result).catch(() => {
+              // Why: Host async capture failures must degrade gracefully without breaking selection or leaking unhandled rejections.
+              return null
+            })
+            return { sync: snapshot, async: safePromise, controller }
+          }
+          return { sync: applyOptionalCapture(snapshot, result) }
+        } catch {
+          // Why: Synchronous exceptions in a host capture hook must not crash annotator selection.
+          return { sync: snapshot }
+        }
+      }
+
+      const builtin = runBuiltinCapture(snapshot, context)
+      const syncSnapshot = applyOptionalCapture(snapshot, builtin.sync)
+      if (builtin.async !== undefined) {
+        return { sync: syncSnapshot, async: builtin.async, controller }
+      }
+      return { sync: syncSnapshot }
+    },
+    [getRootElement]
+  )
+
+  const commitWithCapture = useCallback(
+    (snapshot: AnnotatorItem, matchElement: Element | undefined) => {
+      const plan = startCaptureForSnapshot(snapshot)
+      if (plan.async === undefined) {
+        commitSnapshot(plan.sync, matchElement, false)
+        return
+      }
+      const controller = plan.controller
+      if (controller !== undefined) {
+        activeCaptureControllersRef.current.add(controller)
+      }
+      void plan.async.then((resolved) => {
+        if (controller !== undefined) {
+          activeCaptureControllersRef.current.delete(controller)
+        }
+        if (!mountedRef.current || controller?.signal.aborted) {
+          return
+        }
+        commitSnapshot(applyOptionalCapture(plan.sync, resolved), matchElement, false)
+      })
+    },
+    [commitSnapshot, startCaptureForSnapshot]
+  )
+
   const openNoteDraft = useCallback(
     (draft: NoteDraftState, initialNote: string) => {
-      noteDraftRef.current = draft
-      setNoteDraft(draft)
+      cancelPendingDraftCapture()
+      const plan = startCaptureForSnapshot(draft.snapshot)
+      const hydratedDraft: NoteDraftState = {
+        ...draft,
+        snapshot: plan.sync
+      }
+      noteDraftRef.current = hydratedDraft
+      setNoteDraft(hydratedDraft)
       handleNoteTextChange(initialNote)
+
+      if (plan.async === undefined) {
+        return
+      }
+
+      const gen = captureGenRef.current
+      const controller = plan.controller ?? null
+      captureAbortRef.current = controller
+      if (controller !== null) {
+        activeCaptureControllersRef.current.add(controller)
+      }
+      capturePromiseRef.current = plan.async
+      setCapturing(true)
+
+      void plan.async.then((resolved) => {
+        if (controller !== null) {
+          activeCaptureControllersRef.current.delete(controller)
+        }
+        if (!mountedRef.current || captureGenRef.current !== gen) {
+          return
+        }
+        captureAbortRef.current = null
+        capturePromiseRef.current = null
+        setCapturing(false)
+        const current = noteDraftRef.current
+        if (current === null) {
+          return
+        }
+        const updated: NoteDraftState = {
+          ...current,
+          snapshot: applyOptionalCapture(current.snapshot, resolved)
+        }
+        noteDraftRef.current = updated
+        setNoteDraft(updated)
+      })
     },
-    [handleNoteTextChange]
+    [cancelPendingDraftCapture, handleNoteTextChange, startCaptureForSnapshot]
   )
 
   const beginPickDomElement = useCallback(
@@ -389,7 +545,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       const referenceBounds = getReferenceBounds()
       const snapshot = extractElementSnapshot(el, { root: rootEl, referenceBounds })
       if (!callbacksRef.current.annotatable) {
-        commitSnapshot(snapshot, el, false)
+        commitWithCapture(snapshot, el)
         return
       }
       const existing = itemsRef.current.find(
@@ -407,7 +563,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
         existing?.note ?? ''
       )
     },
-    [cancelPendingPointerRaf, commitSnapshot, getReferenceBounds, getRootElement, openNoteDraft]
+    [cancelPendingPointerRaf, commitWithCapture, getReferenceBounds, getRootElement, openNoteDraft]
   )
 
   const beginPickItem = useCallback(
@@ -421,7 +577,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
         ...(normalizedRect !== undefined ? { normalizedRect } : {})
       }
       if (!callbacksRef.current.annotatable) {
-        commitSnapshot(enriched, enriched.element, false)
+        commitWithCapture(enriched, enriched.element)
         return
       }
       const existing =
@@ -444,7 +600,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
         existing?.note ?? enriched.note ?? ''
       )
     },
-    [cancelPendingPointerRaf, commitSnapshot, getReferenceBounds, openNoteDraft]
+    [cancelPendingPointerRaf, commitWithCapture, getReferenceBounds, openNoteDraft]
   )
 
   const beginPickRegionRect = useCallback(
@@ -493,10 +649,11 @@ export function Annotator(props: AnnotatorProps): ReactNode {
 
   const handleNoteCancel = useCallback(() => {
     cancelPendingPointerRaf()
+    cancelPendingDraftCapture()
     noteDraftRef.current = null
     setNoteDraft(null)
     handleNoteTextChange('')
-  }, [cancelPendingPointerRaf, handleNoteTextChange])
+  }, [cancelPendingDraftCapture, cancelPendingPointerRaf, handleNoteTextChange])
 
   const submitNoteDraft = useCallback(
     (noteOverride?: string) => {
@@ -506,25 +663,49 @@ export function Annotator(props: AnnotatorProps): ReactNode {
       }
       const rawNote = noteOverride !== undefined ? noteOverride : noteTextRef.current
       const trimmed = rawNote.trim()
+      const pendingCapture = capturePromiseRef.current
+      const pendingController = captureAbortRef.current
+
+      // Detach draft UI immediately while keeping any in-flight async capture alive until it settles for onPick.
+      captureGenRef.current += 1
+      captureAbortRef.current = null
+      capturePromiseRef.current = null
+      setCapturing(false)
       cancelPendingPointerRaf()
       noteDraftRef.current = null
       setNoteDraft(null)
       handleNoteTextChange('')
 
-      if (draft.isDomElement && draft.element !== undefined) {
-        const rootEl = getRootElement()
-        const referenceBounds = getReferenceBounds()
-        const freshSnapshot = extractElementSnapshot(draft.element, {
-          root: rootEl,
-          referenceBounds,
-          note: trimmed
+      const buildBaseSnapshot = (): AnnotatorItem => {
+        if (draft.isDomElement && draft.element !== undefined) {
+          const rootEl = getRootElement()
+          const referenceBounds = getReferenceBounds()
+          const freshSnapshot = extractElementSnapshot(draft.element, {
+            root: rootEl,
+            referenceBounds,
+            note: trimmed
+          })
+          return applyOptionalCapture(freshSnapshot, draft.snapshot.capture)
+        }
+        return applyOptionalNote(draft.snapshot, trimmed)
+      }
+
+      const baseSnapshot = buildBaseSnapshot()
+
+      if (pendingCapture !== null) {
+        void pendingCapture.then((resolved) => {
+          if (pendingController !== null) {
+            activeCaptureControllersRef.current.delete(pendingController)
+          }
+          if (!mountedRef.current || pendingController?.signal.aborted) {
+            return
+          }
+          commitSnapshot(applyOptionalCapture(baseSnapshot, resolved), draft.element, true)
         })
-        commitSnapshot(freshSnapshot, draft.element, true)
         return
       }
 
-      const finalSnapshot = applyOptionalNote(draft.snapshot, trimmed)
-      commitSnapshot(finalSnapshot, draft.element, true)
+      commitSnapshot(baseSnapshot, draft.element, true)
     },
     [
       cancelPendingPointerRaf,
@@ -1469,19 +1650,29 @@ export function Annotator(props: AnnotatorProps): ReactNode {
   const hoverBadgePos =
     hoverBadgeRect !== null ? computeHoverBadgePosition(hoverBadgeRect, viewportW, viewportH) : null
 
+  const isCustomPopover = renderPopover !== undefined
+  const draftCapture = noteDraft?.snapshot.capture
+  const shouldShowBuiltinPreview =
+    !isCustomPopover &&
+    showCapturePreview &&
+    noteDraft !== null &&
+    (Boolean(draftCapture?.dataUrl) ||
+      capturing ||
+      (noteDraft.snapshot.kind === 'region' && Boolean(draftCapture?.text)))
+
   const notePopoverPos =
     noteDraft !== null
       ? computePopoverPosition(
           noteDraft.rect,
           viewportW,
           viewportH,
-          noteDraft.snapshot.kind === 'pin'
+          noteDraft.snapshot.kind === 'pin',
+          shouldShowBuiltinPreview
         )
       : null
 
   const shortcutDisplay =
     typeof shortcut === 'string' && shortcut.trim().length > 0 ? shortcut.trim() : ''
-  const isCustomPopover = renderPopover !== undefined
   const isNoteEmpty = noteText.trim().length === 0
 
   const toolbarStatusText =
@@ -1805,6 +1996,7 @@ export function Annotator(props: AnnotatorProps): ReactNode {
                 {renderPopover ? (
                   renderPopover({
                     item: noteDraft.snapshot,
+                    capturing,
                     note: noteText,
                     setNote: handleNoteTextChange,
                     submit: submitNoteDraft,
@@ -1828,6 +2020,55 @@ export function Annotator(props: AnnotatorProps): ReactNode {
                         <X size={13} aria-hidden="true" />
                       </button>
                     </div>
+                    {shouldShowBuiltinPreview && (
+                      <div
+                        data-slot="capture-preview"
+                        data-capturing={capturing ? 'true' : 'false'}
+                        className={
+                          cx(!unstyled && 'kumi-an-capture-preview', classNames?.capturePreview) ||
+                          undefined
+                        }
+                      >
+                        {draftCapture?.dataUrl ? (
+                          <img
+                            src={draftCapture.dataUrl}
+                            alt={labels.capturePreviewAlt}
+                            className={cx(!unstyled && 'kumi-an-capture-thumb') || undefined}
+                          />
+                        ) : capturing ? (
+                          <span
+                            aria-hidden="true"
+                            className={cx(!unstyled && 'kumi-an-capture-spinner') || undefined}
+                          >
+                            <Loader2
+                              size={13}
+                              className={cx(!unstyled && 'kumi-an-spin') || undefined}
+                            />
+                          </span>
+                        ) : null}
+                        {(draftCapture?.text || draftCapture?.dataUrl) && (
+                          <div className={cx(!unstyled && 'kumi-an-capture-meta') || undefined}>
+                            {draftCapture.text && (
+                              <span
+                                className={cx(!unstyled && 'kumi-an-capture-text') || undefined}
+                              >
+                                {draftCapture.text}
+                              </span>
+                            )}
+                            {draftCapture.dataUrl && (
+                              <span
+                                className={cx(!unstyled && 'kumi-an-capture-dims') || undefined}
+                              >
+                                {draftCapture.width !== undefined &&
+                                draftCapture.height !== undefined
+                                  ? `${formatCaptureMimeShort(draftCapture.mimeType)} · ${draftCapture.width}×${draftCapture.height}`
+                                  : formatCaptureMimeShort(draftCapture.mimeType)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <form
                       onSubmit={handleNoteSubmit}
                       className={cx(!unstyled && 'kumi-an-note-form') || undefined}
@@ -2047,6 +2288,56 @@ function applyOptionalNote(item: AnnotatorItem, note?: string): AnnotatorItem {
   return rest
 }
 
+function hasCaptureData(capture: AnnotatorCapture | null | undefined): capture is AnnotatorCapture {
+  if (capture === null || capture === undefined) {
+    return false
+  }
+  return (
+    capture.dataUrl !== undefined ||
+    capture.blob !== undefined ||
+    capture.text !== undefined ||
+    capture.html !== undefined
+  )
+}
+
+function applyOptionalCapture(
+  item: AnnotatorItem,
+  capture: AnnotatorCapture | null | undefined
+): AnnotatorItem {
+  if (!hasCaptureData(capture)) {
+    return item
+  }
+  const merged: AnnotatorCapture = {
+    ...item.capture,
+    ...(capture.dataUrl !== undefined ? { dataUrl: capture.dataUrl } : {}),
+    ...(capture.blob !== undefined ? { blob: capture.blob } : {}),
+    ...(capture.mimeType !== undefined ? { mimeType: capture.mimeType } : {}),
+    ...(capture.width !== undefined ? { width: capture.width } : {}),
+    ...(capture.height !== undefined ? { height: capture.height } : {}),
+    ...(capture.text !== undefined ? { text: capture.text } : {}),
+    ...(capture.html !== undefined ? { html: capture.html } : {})
+  }
+  return { ...item, capture: merged }
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'then' in value &&
+    typeof value.then === 'function'
+  )
+}
+
+function formatCaptureMimeShort(mimeType: string | undefined): string {
+  if (!mimeType) {
+    return 'IMG'
+  }
+  const slash = mimeType.indexOf('/')
+  const subtype = (slash >= 0 ? mimeType.slice(slash + 1) : mimeType).split('+')[0]?.trim()
+  return subtype ? subtype.toUpperCase() : 'IMG'
+}
+
 function formatTagOrSelector(item: AnnotatorItem): string {
   if (item.tagName) {
     if (item.idAttr) {
@@ -2171,22 +2462,25 @@ function computePopoverPosition(
   rect: AnnotatorRect,
   viewportW: number,
   viewportH: number,
-  isPin: boolean
+  isPin: boolean,
+  hasCapturePreview: boolean
 ): PositionedPlacement {
   const pad = 12
   const gap = isPin ? PIN_POPOVER_CLEARANCE : NOTE_POPOVER_GAP
+  const estHeight =
+    NOTE_POPOVER_EST_HEIGHT + (hasCapturePreview ? NOTE_POPOVER_PREVIEW_EXTRA_HEIGHT : 0)
   const anchorLeft = isPin ? rect.left - 24 : rect.left
   const left = clamp(anchorLeft, pad, Math.max(pad, viewportW - NOTE_POPOVER_WIDTH - pad))
   const topBelow = rect.top + rect.height + gap
-  if (topBelow + NOTE_POPOVER_EST_HEIGHT <= viewportH - pad) {
+  if (topBelow + estHeight <= viewportH - pad) {
     return { top: topBelow, left, placement: 'bottom' }
   }
-  const topAbove = rect.top - gap - NOTE_POPOVER_EST_HEIGHT
+  const topAbove = rect.top - gap - estHeight
   if (topAbove >= pad) {
     return { top: topAbove, left, placement: 'top' }
   }
   return {
-    top: clamp(topBelow, pad, Math.max(pad, viewportH - NOTE_POPOVER_EST_HEIGHT - pad)),
+    top: clamp(topBelow, pad, Math.max(pad, viewportH - estHeight - pad)),
     left,
     placement: 'inside'
   }

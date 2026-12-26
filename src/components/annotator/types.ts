@@ -49,6 +49,28 @@ export interface AnnotatorRegion {
   readonly metadata?: Readonly<Record<string, unknown>>
 }
 
+export interface AnnotatorCapture {
+  readonly dataUrl?: string
+  readonly blob?: Blob
+  readonly mimeType?: string
+  readonly width?: number
+  readonly height?: number
+  readonly text?: string
+  readonly html?: string
+}
+
+export interface AnnotatorCaptureContext {
+  readonly container: HTMLElement | null
+  readonly pierceShadowDom: boolean
+  readonly ignoreSelector?: string
+  readonly signal: AbortSignal
+}
+
+export type AnnotatorCaptureFn = (
+  item: AnnotatorItem,
+  context: AnnotatorCaptureContext
+) => Promise<AnnotatorCapture | null> | AnnotatorCapture | null
+
 export interface AnnotatorItem {
   readonly id: string
   readonly kind: AnnotatorItemKind
@@ -67,6 +89,7 @@ export interface AnnotatorItem {
   readonly componentHint?: string
   readonly computedStyles?: AnnotatorComputedSummary
   readonly element?: Element
+  readonly capture?: AnnotatorCapture
   readonly metadata?: Readonly<Record<string, unknown>>
 }
 
@@ -81,6 +104,7 @@ export type AnnotatorSlot =
   | 'selectionBadge'
   | 'pinMarker'
   | 'notePopover'
+  | 'capturePreview'
   | 'noteInput'
   | 'toolbar'
 
@@ -105,6 +129,7 @@ export interface AnnotatorLabels {
   readonly notePopoverLabel: string
   readonly notePlaceholder: string
   readonly noteInputLabel: string
+  readonly capturePreviewAlt: string
   readonly removeSelection: (index: number, label: string) => string
 }
 
@@ -129,6 +154,7 @@ export const DEFAULT_ANNOTATOR_LABELS: AnnotatorLabels = {
   notePopoverLabel: 'Annotation note',
   notePlaceholder: 'Add instruction or feedback…',
   noteInputLabel: 'Instruction for selection',
+  capturePreviewAlt: 'Captured selection preview',
   removeSelection: (index, label) => `Remove selection ${index}: ${label}`
 }
 
@@ -140,6 +166,7 @@ export interface AnnotatorTriggerContext {
 
 export interface AnnotatorPopoverContext {
   readonly item: AnnotatorItem
+  readonly capturing: boolean
   readonly note: string
   readonly setNote: (next: string) => void
   readonly submit: (noteOverride?: string) => void
@@ -157,6 +184,8 @@ export interface AnnotatorProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
   readonly mode?: AnnotatorMode
   readonly interactions?: readonly AnnotatorInteraction[]
   readonly annotatable?: boolean
+  readonly capture?: boolean | AnnotatorCaptureFn
+  readonly showCapturePreview?: boolean
   readonly renderPopover?: (ctx: AnnotatorPopoverContext) => ReactNode
   readonly renderTrigger?: (ctx: AnnotatorTriggerContext) => ReactNode
   readonly containerRef?: RefObject<HTMLElement | null>

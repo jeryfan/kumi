@@ -459,6 +459,7 @@ export function WorkspaceCommandMenu({ open, onOpenChange }: { open: boolean; on
       'selectionBadge',
       'pinMarker',
       'notePopover',
+      'capturePreview',
       'noteInput',
       'toolbar'
     ],
@@ -474,9 +475,14 @@ export function SpatialAnnotatorStage() {
         mode="multiple"
         interactions={['element', 'region', 'pin']}
         annotatable
+        capture
+        showCapturePreview
         containerRef={stageRef}
         items={items}
         onItemsChange={setItems}
+        onPick={(item) => {
+          console.log(item.note, item.capture?.dataUrl, item.capture?.text)
+        }}
       />
     </div>
   )
@@ -496,9 +502,10 @@ export function SpatialAnnotatorStage() {
         prop: 'items / defaultItems / onItemsChange',
         type: 'readonly AnnotatorItem[]',
         defaultValue: '[]',
-        descriptionZh: '对称受控已选标注集合，同时包含视口像素 rect 与相对容器 [0..1] 归一化坐标',
+        descriptionZh:
+          '对称受控已选标注集合，同时包含视口像素 rect、归一化坐标与 item.capture 选区内容',
         descriptionEn:
-          'Symmetric controlled annotation items carrying both pixel rect and [0..1] normalizedRect'
+          'Symmetric controlled annotation items carrying pixel rect, [0..1] normalizedRect, and item.capture content'
       },
       {
         id: 'interactions',
@@ -519,13 +526,34 @@ export function SpatialAnnotatorStage() {
           'Opens the floating command capsule after pick/marquee; set false for silent capture'
       },
       {
+        id: 'capture',
+        prop: 'capture',
+        type: 'boolean | AnnotatorCaptureFn',
+        defaultValue: 'true',
+        descriptionZh:
+          '自动截取选区内容挂载到 item.capture（零依赖裁剪 img/canvas/video/svg PNG 与 DOM 文本/HTML；传函数可接入自定义同步/异步截图引擎）',
+        descriptionEn:
+          'Populates item.capture with cropped PNG/Blob from img/canvas/video/svg and DOM text/HTML; pass a sync/async function to plug in a custom capture engine'
+      },
+      {
+        id: 'showCapturePreview',
+        prop: 'showCapturePreview',
+        type: 'boolean',
+        defaultValue: 'true',
+        descriptionZh:
+          '控制内置指令胶囊是否展示紧凑选区缩略图/摘要条；设为 false 时仅隐藏预览，回调仍完整收到 item.capture',
+        descriptionEn:
+          'Shows or hides the compact capture thumbnail/excerpt strip inside the built-in capsule without affecting item.capture delivery'
+      },
+      {
         id: 'renderPopover',
         prop: 'renderPopover',
         type: '(ctx: AnnotatorPopoverContext) => ReactNode',
         defaultValue: 'undefined',
-        descriptionZh: '自定义批注浮层渲染槽位，透传 item / note / setNote / submit / cancel',
+        descriptionZh:
+          '自定义批注浮层渲染槽位，透传 item（含 item.capture）/ capturing / note / setNote / submit / cancel',
         descriptionEn:
-          'Custom popover render slot replacing the built-in command capsule with item, note, submit, and cancel'
+          'Custom popover render slot replacing the built-in command capsule with item (including item.capture), capturing, note, submit, and cancel'
       },
       {
         id: 'pierceShadowDom',

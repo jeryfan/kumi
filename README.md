@@ -90,7 +90,7 @@ export function App({ children }: { children: React.ReactNode }) {
 - **`TreeView`**（`@jeryfan/kumi/tree-view`）：虚拟化 WAI-ARIA 树视图与横向路径面包屑树（`TreePathBar`），支持多选/范围选、字母跳查（typeahead）、过滤高亮、内联创建与重命名、右键菜单与 HTML5 拖放重排。
 - **`CommandPalette`**（`@jeryfan/kumi/command-palette`）：多页栈式模糊命令面板（`CommandPalette`），支持底部作用域栏、分组快捷键、嵌套子页、无闪烁加载态、空态自定义、无阻塞键盘导览与受控/非受控打开状态。
 - **`ChatThread`**（`@jeryfan/kumi/chat-thread`）：频道群聊（`variant="channel"`）与对象评论（`variant="comments"`）双形态对话流与输入器，支持分组消息、快捷表情反应、线程回复、置顶、编辑删除、输入态指示与 `@`/`#` 自动补全。
-- **`Annotator`**（`@jeryfan/kumi/annotator`）：统一空间选区与标注器，融合磁吸点选（DOM / 开放 Shadow DOM / 同源 iframe / `regions` / `hitTest` 非 DOM 文件热区）、自由拖拽拉框（输出像素与归一化 `[0..1]` 坐标，缩放不偏移）、可选点位图钉（Pin）、`↑/↓` 父子层级游走与悬浮指令胶囊批注（支持 `renderPopover` 自定义覆写），统一覆盖 Web 页面、图片与 PDF/文档。
+- **`Annotator`**（`@jeryfan/kumi/annotator`）：统一空间选区与标注器，融合磁吸点选（DOM / 开放 Shadow DOM / 同源 iframe / `regions` / `hitTest` 非 DOM 文件热区）、自由拖拽拉框（输出像素与归一化 `[0..1]` 坐标，缩放不偏移）、可选点位图钉（Pin）、`↑/↓` 父子层级游走、零依赖选区内容采集与裁剪（`capture` 自动输出 `item.capture` 裁剪图 `dataUrl`/`blob` 与区域文本/HTML，支持自定义同步/异步截图钩子）以及悬浮指令胶囊批注（支持 `showCapturePreview` 缩略图显隐与 `renderPopover` 自定义覆写），统一覆盖 Web 页面、图片与 PDF/文档。
 
 ```tsx
 import { TabGroup } from '@jeryfan/kumi/tab-group'
