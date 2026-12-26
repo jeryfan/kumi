@@ -1,5 +1,6 @@
 // Interactive component showcase pages for all 8 L2 shell components (playground-only).
 import { ChatThread, type ChatMessageItem, type ChatThreadVariant } from '@jeryfan/kumi/chat-thread'
+import { CodeEditor, type CodeLanguage } from '@jeryfan/kumi/code-editor'
 import {
   CommandPalette,
   type CommandItem,
@@ -16,6 +17,7 @@ import {
   type FilterSortOption,
   type FilterSortValue
 } from '@jeryfan/kumi/filter-bar'
+import { LogViewer, type LogEntry } from '@jeryfan/kumi/log-viewer'
 import { createPanelController, PanelGroup } from '@jeryfan/kumi/panel-group'
 import {
   createTabController,
@@ -30,19 +32,26 @@ import {
   SidebarWorkbench,
   TabbedWorkbench,
   WorkbenchCanvas,
+  WorkbenchPanel,
   WorkbenchRail,
   WorkbenchSidebar,
-  WorkbenchTopBar
+  WorkbenchStatusBar,
+  WorkbenchStatusBarButton,
+  WorkbenchStatusBarItem,
+  WorkbenchTopBar,
+  type WorkbenchSurface
 } from '@jeryfan/kumi/workbench'
 import {
+  AlertTriangle,
   Bell,
+  CheckCircle2,
   Code2,
   Columns2,
   FileCode2,
   FileText,
   Folder,
-  FolderKanban,
   FolderOpen,
+  GitBranch,
   Inbox,
   LayoutGrid,
   List,
@@ -50,6 +59,8 @@ import {
   Maximize2,
   MessageSquare,
   Palette,
+  PanelBottom,
+  PanelLeft,
   PanelRight,
   Paperclip,
   Pencil,
@@ -268,62 +279,124 @@ export function TabGroupDemo(): ReactNode {
  * 2. PanelGroup
  * ========================================================================== */
 
-export function PanelGroupDemo(): ReactNode {
-  const paneCounterRef = useRef(4)
-  const controller = useMemo(
-    () =>
-      createPanelController({
-        initialRoot: {
-          type: 'branch',
-          id: 'root-split',
-          orientation: 'horizontal',
-          sizes: [54, 46],
-          children: [
+const INITIAL_PANEL_ROOT = {
+  type: 'branch' as const,
+  id: 'root-split',
+  orientation: 'horizontal' as const,
+  sizes: [54, 46],
+  children: [
+    {
+      type: 'leaf' as const,
+      id: 'pane-left',
+      activeItemId: 'item-editor',
+      items: [
+        {
+          id: 'item-editor',
+          type: 'pane',
+          title: 'Editor.tsx',
+          icon: <FileCode2 size={13} />,
+          params: {
+            note: 'Drag this tab or panel header onto any other panel to open the 5-zone dock compass (Top / Bottom / Left / Right / Center).'
+          }
+        },
+        {
+          id: 'item-spec',
+          type: 'pane',
+          title: 'Architecture.md',
+          icon: <FileText size={13} />,
+          params: {
+            note: 'Drag individual grouped tabs out into their own split pane — local draft & counter state stay mounted via PanelPortalPool.'
+          }
+        }
+      ]
+    },
+    {
+      type: 'branch' as const,
+      id: 'right-stack',
+      orientation: 'vertical' as const,
+      sizes: [56, 44],
+      children: [
+        {
+          type: 'leaf' as const,
+          id: 'pane-preview',
+          activeItemId: 'item-preview',
+          items: [
             {
-              type: 'leaf',
-              id: 'pane-left',
-              activeItemId: 'item-editor',
-              items: [
-                {
-                  id: 'item-editor',
-                  type: 'pane',
-                  title: 'Editor.tsx',
-                  params: {
-                    note: 'Type notes here, then toggle Split ↔ Grouped to test Portal preservation.'
-                  }
-                },
-                {
-                  id: 'item-spec',
-                  type: 'pane',
-                  title: 'Architecture.md',
-                  params: {
-                    note: 'Drag any panel header to dock into top/bottom/left/right/center zones.'
-                  }
-                }
-              ]
-            },
+              id: 'item-preview',
+              type: 'pane',
+              title: 'Live Preview',
+              icon: <Sparkles size={13} />,
+              params: {
+                note: 'Drop another panel onto Center to group tabs, or onto any edge to split dynamically. Drag dividers to resize.'
+              }
+            }
+          ]
+        },
+        {
+          type: 'leaf' as const,
+          id: 'pane-console',
+          activeItemId: 'item-console',
+          items: [
             {
-              type: 'leaf',
-              id: 'pane-right',
-              activeItemId: 'item-preview',
-              items: [
-                {
-                  id: 'item-preview',
-                  type: 'pane',
-                  title: 'Live Output',
-                  params: {
-                    note: 'Resize the divider, maximize a pane, or Undo/Redo layout changes.'
-                  }
-                }
-              ]
+              id: 'item-console',
+              type: 'pane',
+              title: 'Console',
+              icon: <Terminal size={13} />,
+              params: {
+                note: 'Try maximizing this pane, equalizing sizes, switching cards/hairline, or Undo/Redo after dragging.'
+              }
             }
           ]
         }
-      }),
-    []
+      ]
+    }
+  ]
+}
+
+function StatefulPaneBody({
+  title,
+  note
+}: {
+  readonly title: string
+  readonly note: string
+}): ReactNode {
+  const [counter, setCounter] = useState(1)
+  return (
+    <div className="flex h-full flex-col gap-2.5 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-kumi-fg">{title}</span>
+        <button
+          type="button"
+          onClick={() => setCounter((n) => n + 1)}
+          className="inline-flex h-6 items-center gap-1 rounded-kumi-sm border border-kumi-border bg-kumi-surface-subtle px-2 font-mono text-[11px] text-kumi-fg transition-colors hover:bg-kumi-surface-hover"
+        >
+          <span>State #{counter}</span>
+        </button>
+      </div>
+      <p className="text-xs leading-relaxed text-kumi-fg-muted">{note}</p>
+      <textarea
+        rows={3}
+        defaultValue={`Draft inside ${title} — preserved across drag-dock moves and Split ↔ Grouped switches.`}
+        aria-label={`Draft for ${title}`}
+        className="w-full flex-1 resize-none rounded-kumi-md border border-kumi-border bg-kumi-bg/60 p-2.5 text-xs text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45"
+      />
+    </div>
+  )
+}
+
+export function PanelGroupDemo(): ReactNode {
+  const paneCounterRef = useRef(5)
+  const [layoutSeed, setLayoutSeed] = useState(0)
+  const [controller, setController] = useState(() =>
+    createPanelController({
+      initialRoot: INITIAL_PANEL_ROOT
+    })
   )
 
   const [grouped, setGrouped] = useState(false)
+  const [draggable, setDraggable] = useState(true)
+  const [variant, setVariant] = useState<'cards' | 'hairline'>('cards')
+  const [tearOutHint, setTearOutHint] = useState<string | null>(null)
 
   const handleToggleMode = () => {
     const next = !grouped
@@ -338,13 +411,21 @@ export function PanelGroupDemo(): ReactNode {
       id: `item-${idx}`,
       type: 'pane',
       title: `Panel #${idx}`,
-      params: { note: `Panel #${idx} opened dynamically via controller.` }
+      icon: <LayoutGrid size={13} />,
+      params: { note: `Panel #${idx} opened dynamically — drag its header to dock anywhere.` }
     }
     if (activePanelId) {
       controller.split(activePanelId, 'right', input)
     } else {
       controller.open(input)
     }
+  }
+
+  const handleReset = () => {
+    setGrouped(false)
+    setTearOutHint(null)
+    setController(createPanelController({ initialRoot: INITIAL_PANEL_ROOT }))
+    setLayoutSeed((s) => s + 1)
   }
 
   return (
@@ -356,11 +437,28 @@ export function PanelGroupDemo(): ReactNode {
         </button>
         <button
           type="button"
+          onClick={() => setDraggable((v) => !v)}
+          className={draggable ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <span>Draggable: {draggable ? 'ON' : 'OFF'}</span>
+        </button>
+        <button
+          type="button"
           onClick={handleToggleMode}
           className={grouped ? CTRL_BTN_ACTIVE : CTRL_BTN}
         >
           <Columns2 size={12} />
           <span>Mode: {grouped ? 'Grouped' : 'Split'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setVariant((v) => (v === 'cards' ? 'hairline' : 'cards'))}
+          className={CTRL_BTN}
+        >
+          <span>Variant: {variant}</span>
+        </button>
+        <button type="button" onClick={() => controller.equalize()} className={CTRL_BTN}>
+          <span>Equalize</span>
         </button>
         <button type="button" onClick={() => controller.undo()} className={CTRL_BTN}>
           <Undo2 size={12} />
@@ -370,28 +468,36 @@ export function PanelGroupDemo(): ReactNode {
           <RotateCcw size={12} />
           <span>Redo</span>
         </button>
+        <button type="button" onClick={handleReset} className={CTRL_BTN}>
+          <RefreshCw size={12} />
+          <span>Reset</span>
+        </button>
+        <span className="ms-auto text-[11.5px] text-kumi-fg-muted">
+          {tearOutHint ??
+            'Drag any panel header or tab to dock into Top / Bottom / Left / Right / Center'}
+        </span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-surface">
         <PanelGroup
+          key={layoutSeed}
           controller={controller}
+          variant={variant}
+          draggable={draggable}
           preserveState
+          onTearOut={(_panel, item) => {
+            setTearOutHint(`Tear-out triggered for "${item.title}" (ready to spawn sub-window)`)
+          }}
           className="h-full"
           renderContent={({ item }) => (
-            <div className="flex h-full flex-col gap-3 p-4">
-              <div className="text-xs font-semibold text-kumi-fg">{item.title}</div>
-              <p className="text-xs text-kumi-fg-muted">
-                {typeof item.params === 'object' && item.params !== null && 'note' in item.params
+            <StatefulPaneBody
+              title={item.title}
+              note={
+                typeof item.params === 'object' && item.params !== null && 'note' in item.params
                   ? String(item.params.note)
-                  : ''}
-              </p>
-              <textarea
-                rows={4}
-                defaultValue={`Stateful draft inside ${item.title} — preserved across Split ↔ Grouped & dock moves!`}
-                aria-label={`Draft for ${item.title}`}
-                className="w-full flex-1 resize-none rounded-kumi-md border border-kumi-border bg-kumi-bg/60 p-2.5 text-xs text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45"
-              />
-            </div>
+                  : ''
+              }
+            />
           )}
         />
       </div>
@@ -403,60 +509,660 @@ export function PanelGroupDemo(): ReactNode {
  * 3. Workbench
  * ========================================================================== */
 
-const WORKBENCH_SECTIONS: Readonly<
-  Record<
-    'overview' | 'components' | 'tokens' | 'a11y',
-    { readonly title: string; readonly desc: string }
-  >
-> = {
-  overview: {
-    title: 'Overview',
-    desc: 'Full-height resizable left sidebar + central canvas + optional collapsible/resizable rightPanel.'
-  },
-  components: {
-    title: 'Components (27)',
-    desc: 'Four architecture domains: Shell (8), Viewers (12), Editors (6), and AI Suite (1).'
-  },
-  tokens: {
-    title: 'Design Tokens',
-    desc: 'All surfaces, borders, radii, and elevation shadows derive strictly from @layer theme.kumi.'
-  },
-  a11y: {
-    title: 'Accessibility',
-    desc: 'Keyboard-resizable separators (ArrowLeft/ArrowRight/Home/End) and forced-colors fallbacks.'
-  }
+interface WorkbenchDemoFile {
+  readonly id: string
+  readonly path: string
+  readonly title: string
+  readonly language: CodeLanguage
+  readonly languageLabel: string
+  readonly symbols: readonly {
+    readonly kind: 'fn' | 'type' | 'var'
+    readonly name: string
+    readonly line: number
+  }[]
+  readonly content: string
 }
 
-const WORKBENCH_FILES = [
+const WORKBENCH_FILES: readonly WorkbenchDemoFile[] = [
   {
-    id: 'readme',
-    title: 'README.md',
-    content: '# @jeryfan/kumi\n\nZero-peer React 19 desktop & workbench UI components.'
+    id: 'workbench-tsx',
+    path: 'src/app/StudioShell.tsx',
+    title: 'StudioShell.tsx',
+    language: 'typescript',
+    languageLabel: 'TypeScript',
+    symbols: [
+      { kind: 'type', name: 'StudioShellProps', line: 5 },
+      { kind: 'fn', name: 'StudioShell', line: 10 },
+      { kind: 'var', name: 'DEFAULT_PANEL_HEIGHT', line: 3 }
+    ],
+    content: `import {
+  SidebarWorkbench,
+  WorkbenchCanvas,
+  WorkbenchPanel,
+  WorkbenchSidebar,
+  WorkbenchStatusBar
+} from '@jeryfan/kumi/workbench'
+
+const DEFAULT_PANEL_HEIGHT = 188
+
+export interface StudioShellProps {
+  readonly surface?: 'flat' | 'framed'
+}
+
+export function StudioShell({ surface = 'flat' }: StudioShellProps) {
+  return (
+    <SidebarWorkbench
+      surface={surface}
+      defaultRightPanelWidth={264}
+      defaultBottomPanelHeight={DEFAULT_PANEL_HEIGHT}
+      sidebar={<WorkbenchSidebar title="Explorer" resizable />}
+      rightPanel={<WorkbenchPanel title="Outline" />}
+      bottomPanel={<WorkbenchPanel title="Output" />}
+      statusBar={<WorkbenchStatusBar leading="main" trailing="UTF-8" />}
+    >
+      <WorkbenchCanvas header={<span>StudioShell.tsx</span>}>
+        {/* Main editor viewport */}
+      </WorkbenchCanvas>
+    </SidebarWorkbench>
+  )
+}`
   },
   {
-    id: 'tokens',
+    id: 'tokens-css',
+    path: 'src/styles/tokens.css',
     title: 'tokens.css',
-    content:
-      '@layer theme.kumi {\n  :root {\n    --kumi-bg: #fafafa;\n    --kumi-ring: #4b718a;\n  }\n}'
+    language: 'css',
+    languageLabel: 'CSS',
+    symbols: [
+      { kind: 'var', name: '--kumi-workbench-header-height', line: 3 },
+      { kind: 'var', name: '--kumi-workbench-statusbar-height', line: 4 },
+      { kind: 'var', name: '--kumi-workbench-frame-gap', line: 5 }
+    ],
+    content: `@layer theme.kumi {
+  :root {
+    --kumi-workbench-header-height: 40px;
+    --kumi-workbench-statusbar-height: 26px;
+    --kumi-workbench-frame-gap: 8px;
+    --kumi-surface: #ffffff;
+    --kumi-surface-subtle: #f4f4f5;
+    --kumi-border: #e4e4e7;
+    --kumi-ring: #4b718a;
+  }
+}`
   },
   {
-    id: 'shell',
-    title: 'Workbench.tsx',
-    content: 'export { SidebarWorkbench, TabbedWorkbench } from "@jeryfan/kumi/workbench"'
+    id: 'pipeline-ts',
+    path: 'src/runtime/pipeline.ts',
+    title: 'pipeline.ts',
+    language: 'typescript',
+    languageLabel: 'TypeScript',
+    symbols: [
+      { kind: 'type', name: 'PipelineStep', line: 1 },
+      { kind: 'fn', name: 'executePipeline', line: 7 }
+    ],
+    content: `export interface PipelineStep {
+  readonly id: string
+  readonly timeoutMs: number
+  readonly retries: number
+}
+
+export async function executePipeline(steps: readonly PipelineStep[]): Promise<number> {
+  let completed = 0
+  for (const step of steps) {
+    if (step.timeoutMs <= 0) {
+      throw new Error(\`Invalid timeout for step \${step.id}\`)
+    }
+    completed += 1
   }
-] as const
+  return completed
+}`
+  },
+  {
+    id: 'readme-md',
+    path: 'README.md',
+    title: 'README.md',
+    language: 'markdown',
+    languageLabel: 'Markdown',
+    symbols: [
+      { kind: 'var', name: 'Production Shell Regions', line: 3 },
+      { kind: 'var', name: 'Pixel Alignment Contract', line: 9 }
+    ],
+    content: `# @jeryfan/kumi/workbench
+
+## Production Shell Regions
+- Activity Rail (\`WorkbenchRail\`) with keyboard navigation & badges
+- Resizable Left Sidebar (\`WorkbenchSidebar\`) with aligned 40px header
+- Center Workspace (\`WorkbenchCanvas\`) with seamless TabGroup integration
+- Collapsible & Resizable Bottom Panel + Right Panel (\`WorkbenchPanel\`)
+- Full-width Desktop Status Bar (\`WorkbenchStatusBar\`)
+
+## Pixel Alignment Contract
+All headers align to \`--kumi-workbench-header-height\` (40px / 36px compact) with zero vertical drift.`
+  }
+]
+
+const WORKBENCH_LOGS: readonly LogEntry[] = [
+  {
+    id: 'wb-l1',
+    timestamp: '09:41:02.114',
+    level: 'info',
+    source: 'tsc',
+    message: 'Compiled 230 source files in 412ms with 0 errors'
+  },
+  {
+    id: 'wb-l2',
+    timestamp: '09:41:02.490',
+    level: 'info',
+    source: 'boundaries',
+    message: '[check-boundaries] OK — L0 → L1 → L2 DAG verified (0 violations)'
+  },
+  {
+    id: 'wb-l3',
+    timestamp: '09:41:03.012',
+    level: 'warn',
+    source: 'pipeline.ts:11',
+    message: 'Retry backoff defaults to 500ms when step.retries > 0'
+  },
+  {
+    id: 'wb-l4',
+    timestamp: '09:41:03.240',
+    level: 'warn',
+    source: 'tokens.css:5',
+    message: 'Compact density overrides --kumi-workbench-frame-gap to 6px'
+  },
+  {
+    id: 'wb-l5',
+    timestamp: '09:41:03.880',
+    level: 'info',
+    source: 'verify-pack',
+    message: '7/7 pack sandboxes verified (Node16 / NodeNext / Bundler, skipLibCheck: false)'
+  }
+]
+
+const WORKBENCH_PROBLEMS = [
+  {
+    id: 'prob-1',
+    fileId: 'pipeline-ts',
+    file: 'src/runtime/pipeline.ts',
+    line: 11,
+    severity: 'warning' as const,
+    message: 'Consider capping step.retries to avoid unbounded backoff latency.'
+  },
+  {
+    id: 'prob-2',
+    fileId: 'tokens-css',
+    file: 'src/styles/tokens.css',
+    line: 5,
+    severity: 'warning' as const,
+    message: 'Verify framed gap token stays symmetrical in compact density.'
+  }
+]
 
 export function WorkbenchDemo(): ReactNode {
   const [shellMode, setShellMode] = useState<'sidebar' | 'tabbed'>('sidebar')
+  const [surface, setSurface] = useState<WorkbenchSurface>('flat')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
-  const [sidebarSection, setSidebarSection] = useState<
-    'overview' | 'components' | 'tokens' | 'a11y'
-  >('overview')
-  const [railValue, setRailValue] = useState('files')
-  const [activeFileId, setActiveFileId] = useState<string>('readme')
+  const [bottomOpen, setBottomOpen] = useState(true)
+  const [showStatusBar, setShowStatusBar] = useState(true)
+  const [railValue, setRailValue] = useState<'files' | 'search' | 'checks'>('files')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [bottomTab, setBottomTab] = useState<'output' | 'problems'>('output')
+  const [activeFileId, setActiveFileId] = useState<string>('workbench-tsx')
+  const [openFileIds, setOpenFileIds] = useState<readonly string[]>([
+    'workbench-tsx',
+    'tokens-css',
+    'pipeline-ts'
+  ])
+  const [fileContents, setFileContents] = useState<Readonly<Record<string, string>>>(() =>
+    Object.fromEntries(WORKBENCH_FILES.map((file) => [file.id, file.content]))
+  )
 
-  const activeSection = WORKBENCH_SECTIONS[sidebarSection]
   const activeFile = WORKBENCH_FILES.find((f) => f.id === activeFileId) ?? WORKBENCH_FILES[0]
+  const activeCode = fileContents[activeFile.id] ?? activeFile.content
+
+  const openFile = (fileId: string) => {
+    setActiveFileId(fileId)
+    setOpenFileIds((prev) => (prev.includes(fileId) ? prev : [...prev, fileId]))
+  }
+
+  const closeFile = (fileId: string) => {
+    setOpenFileIds((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((id) => id !== fileId)
+      if (activeFileId === fileId && next[0]) {
+        setActiveFileId(next[0])
+      }
+      return next
+    })
+  }
+
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return []
+    const hits: {
+      readonly fileId: string
+      readonly title: string
+      readonly line: number
+      readonly preview: string
+    }[] = []
+    for (const file of WORKBENCH_FILES) {
+      const text = fileContents[file.id] ?? file.content
+      const lines = text.split('\n')
+      lines.forEach((lineText, idx) => {
+        if (lineText.toLowerCase().includes(q)) {
+          hits.push({ fileId: file.id, title: file.title, line: idx + 1, preview: lineText.trim() })
+        }
+      })
+    }
+    return hits
+  }, [fileContents, searchQuery])
+
+  const fileTree = useMemo<readonly TreeNodeData[]>(
+    () => [
+      {
+        id: 'folder-src',
+        label: 'src',
+        icon: <Folder size={13.5} />,
+        expandedIcon: <FolderOpen size={13.5} />,
+        children: [
+          {
+            id: 'workbench-tsx',
+            label: 'StudioShell.tsx',
+            icon: <FileCode2 size={13.5} />,
+            badge: 'TSX'
+          },
+          {
+            id: 'tokens-css',
+            label: 'tokens.css',
+            icon: <FileCode2 size={13.5} />,
+            badge: 'CSS'
+          },
+          {
+            id: 'pipeline-ts',
+            label: 'pipeline.ts',
+            icon: <FileCode2 size={13.5} />,
+            badge: 'TS'
+          }
+        ]
+      },
+      {
+        id: 'readme-md',
+        label: 'README.md',
+        icon: <FileText size={13.5} />
+      }
+    ],
+    []
+  )
+
+  const railNode = (
+    <WorkbenchRail
+      activeId={sidebarOpen ? railValue : null}
+      onActiveIdChange={(nextId) => {
+        if (nextId !== 'files' && nextId !== 'search' && nextId !== 'checks') return
+        if (sidebarOpen && railValue === nextId) {
+          setSidebarOpen(false)
+        } else {
+          setRailValue(nextId)
+          setSidebarOpen(true)
+        }
+      }}
+      items={[
+        { id: 'files', label: 'Explorer', icon: <Folder size={16} /> },
+        { id: 'search', label: 'Search', icon: <Search size={16} /> },
+        { id: 'checks', label: 'Checks', icon: <CheckCircle2 size={16} />, badge: 2 }
+      ]}
+      footerItems={[
+        {
+          id: 'surface',
+          label: `Switch to ${surface === 'flat' ? 'framed' : 'flat'} surface`,
+          icon: <Settings size={16} />,
+          onSelect: () => setSurface((prev) => (prev === 'flat' ? 'framed' : 'flat'))
+        }
+      ]}
+    />
+  )
+
+  const sidebarTitle =
+    railValue === 'files' ? 'Explorer' : railValue === 'search' ? 'Search' : 'Workspace Checks'
+
+  const sidebarNode = (
+    <WorkbenchSidebar
+      open={sidebarOpen}
+      defaultWidth={216}
+      minWidth={176}
+      maxWidth={320}
+      resizable
+      title={sidebarTitle}
+      headerActions={
+        <button
+          type="button"
+          aria-label="Collapse sidebar"
+          onClick={() => setSidebarOpen(false)}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm text-kumi-fg-muted transition-colors hover:bg-kumi-surface-hover hover:text-kumi-fg"
+        >
+          <PanelLeft size={13} aria-hidden="true" />
+        </button>
+      }
+    >
+      {railValue === 'files' ? (
+        <TreeView
+          nodes={fileTree}
+          defaultExpandedIds={['folder-src']}
+          selectedIds={[activeFileId]}
+          onSelectedIdsChange={(ids) => {
+            const first = ids[0]
+            if (first && WORKBENCH_FILES.some((f) => f.id === first)) {
+              openFile(first)
+            }
+          }}
+          className="h-full border-0 bg-transparent"
+        />
+      ) : railValue === 'search' ? (
+        <div className="flex flex-col gap-2 p-2.5 text-xs">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(ev) => setSearchQuery(ev.target.value)}
+            placeholder="Search across files…"
+            aria-label="Search workspace files"
+            className="h-7 w-full rounded-kumi-sm border border-kumi-border bg-kumi-surface px-2 text-xs text-kumi-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumi-ring/45"
+          />
+          {searchQuery.trim() === '' ? (
+            <p className="px-0.5 text-[11px] text-kumi-fg-muted">
+              Try searching for <code className="font-mono text-kumi-fg">Workbench</code> or{' '}
+              <code className="font-mono text-kumi-fg">timeout</code>.
+            </p>
+          ) : searchMatches.length === 0 ? (
+            <p className="px-0.5 text-[11px] text-kumi-fg-muted">No matching lines.</p>
+          ) : (
+            <div className="space-y-1">
+              {searchMatches.map((hit) => (
+                <button
+                  key={`${hit.fileId}-${hit.line}`}
+                  type="button"
+                  onClick={() => openFile(hit.fileId)}
+                  className="flex w-full flex-col rounded-kumi-sm border border-kumi-border/70 bg-kumi-surface px-2 py-1.5 text-start transition-colors hover:border-kumi-ring/60"
+                >
+                  <span className="font-mono text-[10.5px] font-semibold text-kumi-fg">
+                    {hit.title}:{hit.line}
+                  </span>
+                  <span className="truncate font-mono text-[10.5px] text-kumi-fg-muted">
+                    {hit.preview}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2 p-2.5 text-xs">
+          <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5">
+            <div className="flex items-center gap-1.5 font-medium text-kumi-fg">
+              <CheckCircle2 size={13} className="text-kumi-success" />
+              <span>Typecheck & Pack</span>
+            </div>
+            <p className="mt-1 text-[11px] text-kumi-fg-muted">
+              7/7 verify:pack sandboxes green · 0 peer leaks
+            </p>
+          </div>
+          {WORKBENCH_PROBLEMS.map((prob) => (
+            <button
+              key={prob.id}
+              type="button"
+              onClick={() => openFile(prob.fileId)}
+              className="flex w-full flex-col gap-1 rounded-kumi-md border border-kumi-border bg-kumi-surface p-2.5 text-start transition-colors hover:border-kumi-ring/60"
+            >
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-kumi-warning">
+                <AlertTriangle size={12} />
+                <span className="font-mono">
+                  {prob.file}:{prob.line}
+                </span>
+              </div>
+              <span className="text-[11px] leading-snug text-kumi-fg-muted">{prob.message}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </WorkbenchSidebar>
+  )
+
+  const tabStrip = (
+    <div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+      {openFileIds.map((fileId) => {
+        const file = WORKBENCH_FILES.find((f) => f.id === fileId)
+        if (!file) return null
+        const active = file.id === activeFile.id
+        return (
+          <div
+            key={file.id}
+            className={`group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-kumi-sm border px-2 text-xs transition-colors ${
+              active
+                ? 'border-kumi-border bg-kumi-surface font-medium text-kumi-fg shadow-xs'
+                : 'border-transparent text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveFileId(file.id)}
+              className="inline-flex items-center gap-1.5 focus-visible:outline-none"
+            >
+              <FileCode2 size={12.5} aria-hidden="true" />
+              <span>{file.title}</span>
+            </button>
+            {openFileIds.length > 1 ? (
+              <button
+                type="button"
+                aria-label={`Close ${file.title}`}
+                onClick={() => closeFile(file.id)}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-xs text-kumi-fg-muted opacity-65 hover:bg-kumi-surface-subtle hover:text-kumi-fg hover:opacity-100"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+
+  const layoutActionButtons = (
+    <div className="inline-flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        aria-label="Toggle bottom panel"
+        aria-pressed={bottomOpen}
+        onClick={() => setBottomOpen((v) => !v)}
+        className={`inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm transition-colors ${
+          bottomOpen
+            ? 'bg-kumi-surface-subtle text-kumi-fg'
+            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+        }`}
+      >
+        <PanelBottom size={13} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Toggle right panel"
+        aria-pressed={rightOpen}
+        onClick={() => setRightOpen((v) => !v)}
+        className={`inline-flex h-6 w-6 items-center justify-center rounded-kumi-sm transition-colors ${
+          rightOpen
+            ? 'bg-kumi-surface-subtle text-kumi-fg'
+            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
+        }`}
+      >
+        <PanelRight size={13} aria-hidden="true" />
+      </button>
+    </div>
+  )
+
+  const bottomPanelNode = (
+    <WorkbenchPanel
+      icon={<Terminal size={13.5} />}
+      ariaLabel="Workspace bottom panel"
+      tabs={
+        <div className="inline-flex items-center gap-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setBottomTab('output')}
+            className={`rounded-kumi-sm px-2 py-0.5 transition-colors ${
+              bottomTab === 'output'
+                ? 'bg-kumi-surface-subtle font-medium text-kumi-fg'
+                : 'text-kumi-fg-muted hover:text-kumi-fg'
+            }`}
+          >
+            Output
+          </button>
+          <button
+            type="button"
+            onClick={() => setBottomTab('problems')}
+            className={`inline-flex items-center gap-1 rounded-kumi-sm px-2 py-0.5 transition-colors ${
+              bottomTab === 'problems'
+                ? 'bg-kumi-surface-subtle font-medium text-kumi-fg'
+                : 'text-kumi-fg-muted hover:text-kumi-fg'
+            }`}
+          >
+            <span>Problems</span>
+            <span className="rounded-full bg-kumi-warning/15 px-1.5 font-mono text-[10px] text-kumi-warning">
+              2
+            </span>
+          </button>
+        </div>
+      }
+      onClose={() => setBottomOpen(false)}
+    >
+      {bottomTab === 'output' ? (
+        <LogViewer
+          entries={WORKBENCH_LOGS}
+          toolbar={false}
+          defaultFollow={false}
+          defaultWrapLines
+          density="compact"
+          className="h-full border-0"
+        />
+      ) : (
+        <div className="divide-y divide-kumi-border text-xs">
+          {WORKBENCH_PROBLEMS.map((prob) => (
+            <button
+              key={prob.id}
+              type="button"
+              onClick={() => openFile(prob.fileId)}
+              className="flex w-full items-center gap-2.5 px-3 py-2 text-start transition-colors hover:bg-kumi-surface-hover"
+            >
+              <AlertTriangle size={13} className="shrink-0 text-kumi-warning" />
+              <span className="min-w-0 flex-1 truncate text-kumi-fg">{prob.message}</span>
+              <span className="shrink-0 font-mono text-[11px] text-kumi-fg-muted">
+                {prob.file}:{prob.line}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </WorkbenchPanel>
+  )
+
+  const rightPanelNode = (
+    <WorkbenchPanel
+      title="Outline & Meta"
+      icon={<List size={13.5} />}
+      badge={String(activeFile.symbols.length)}
+      onClose={() => setRightOpen(false)}
+      footer={
+        <div className="flex w-full items-center justify-between gap-2 font-mono text-[10.5px] text-kumi-fg-muted">
+          <span>{activeCode.split('\n').length} lines</span>
+          <span>{activeCode.length} chars</span>
+        </div>
+      }
+    >
+      <div className="space-y-3 p-3 text-xs">
+        <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle/60 p-2.5">
+          <div className="text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+            Active File
+          </div>
+          <div className="mt-1 truncate font-mono text-[11.5px] font-medium text-kumi-fg">
+            {activeFile.path}
+          </div>
+          <div className="mt-1 text-[11px] text-kumi-fg-muted">
+            Language: <span className="text-kumi-fg">{activeFile.languageLabel}</span>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
+            Symbols
+          </div>
+          <div className="space-y-1">
+            {activeFile.symbols.map((sym) => (
+              <div
+                key={`${activeFile.id}-${sym.name}`}
+                className="flex items-center justify-between rounded-kumi-sm px-2 py-1.5 transition-colors hover:bg-kumi-surface-hover"
+              >
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <span className="rounded bg-kumi-ring/12 px-1 py-0.5 font-mono text-[9.5px] font-semibold text-kumi-ring uppercase">
+                    {sym.kind}
+                  </span>
+                  <span className="truncate font-mono text-[11.5px] text-kumi-fg">{sym.name}</span>
+                </span>
+                <span className="font-mono text-[10.5px] text-kumi-fg-muted">L{sym.line}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </WorkbenchPanel>
+  )
+
+  const statusBarNode = showStatusBar ? (
+    <WorkbenchStatusBar
+      leading={
+        <>
+          <WorkbenchStatusBarItem icon={<GitBranch size={11.5} />}>main</WorkbenchStatusBarItem>
+          <WorkbenchStatusBarButton
+            icon={<AlertTriangle size={11.5} />}
+            tone="warning"
+            onClick={() => {
+              setBottomTab('problems')
+              setBottomOpen(true)
+            }}
+          >
+            0 errors · 2 warnings
+          </WorkbenchStatusBarButton>
+        </>
+      }
+      trailing={
+        <>
+          <WorkbenchStatusBarItem>{activeFile.languageLabel}</WorkbenchStatusBarItem>
+          <WorkbenchStatusBarItem>UTF-8</WorkbenchStatusBarItem>
+          <WorkbenchStatusBarButton
+            active={bottomOpen}
+            icon={<PanelBottom size={11.5} />}
+            onClick={() => setBottomOpen((v) => !v)}
+          >
+            Panel
+          </WorkbenchStatusBarButton>
+          <WorkbenchStatusBarButton
+            active={rightOpen}
+            icon={<PanelRight size={11.5} />}
+            onClick={() => setRightOpen((v) => !v)}
+          >
+            Outline
+          </WorkbenchStatusBarButton>
+        </>
+      }
+    />
+  ) : undefined
+
+  const editorBody = (
+    <CodeEditor
+      value={activeCode}
+      onValueChange={(next) => setFileContents((prev) => ({ ...prev, [activeFile.id]: next }))}
+      language={activeFile.language}
+      toolbar={false}
+      statusBar={false}
+      className="h-full border-0 rounded-none"
+    />
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
@@ -466,177 +1172,124 @@ export function WorkbenchDemo(): ReactNode {
           onClick={() => setShellMode('sidebar')}
           className={shellMode === 'sidebar' ? CTRL_BTN_ACTIVE : CTRL_BTN}
         >
-          SidebarWorkbench (3-pane)
+          SidebarWorkbench
         </button>
         <button
           type="button"
           onClick={() => setShellMode('tabbed')}
           className={shellMode === 'tabbed' ? CTRL_BTN_ACTIVE : CTRL_BTN}
         >
-          TabbedWorkbench (Top Bar)
+          TabbedWorkbench
         </button>
-        {shellMode === 'sidebar' ? (
-          <button
-            type="button"
-            onClick={() => setRightOpen((v) => !v)}
-            className={rightOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
-          >
-            <PanelRight size={12} />
-            <span>rightPanel: {rightOpen ? 'Open' : 'Collapsed'}</span>
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => setSurface((s) => (s === 'flat' ? 'framed' : 'flat'))}
+          className={CTRL_BTN}
+        >
+          <span>surface: {surface}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((v) => !v)}
+          className={sidebarOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <PanelLeft size={12} />
+          <span>Sidebar</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setBottomOpen((v) => !v)}
+          className={bottomOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <PanelBottom size={12} />
+          <span>Bottom</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRightOpen((v) => !v)}
+          className={rightOpen ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <PanelRight size={12} />
+          <span>Right</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowStatusBar((v) => !v)}
+          className={showStatusBar ? CTRL_BTN_ACTIVE : CTRL_BTN}
+        >
+          <span>StatusBar</span>
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden rounded-kumi-lg border border-kumi-border bg-kumi-bg">
         {shellMode === 'sidebar' ? (
           <SidebarWorkbench
             className="h-full"
+            surface={surface}
+            rail={railNode}
+            sidebar={sidebarNode}
+            rightPanel={rightPanelNode}
             rightPanelOpen={rightOpen}
             onRightPanelOpenChange={setRightOpen}
             defaultRightPanelWidth={248}
+            rightPanelMinWidth={200}
+            rightPanelMaxWidth={380}
             rightPanelResizable
-            sidebar={
-              <WorkbenchSidebar defaultWidth={204} resizable>
-                <div className="space-y-1 p-2.5 text-xs">
-                  <div className="mb-1.5 px-2 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                    Workspace
-                  </div>
-                  {(['overview', 'components', 'tokens', 'a11y'] as const).map((key) => {
-                    const active = sidebarSection === key
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => setSidebarSection(key)}
-                        className={`flex w-full items-center justify-between rounded-kumi-sm px-2.5 py-1.5 text-start transition-colors ${
-                          active
-                            ? 'bg-kumi-surface font-medium text-kumi-fg shadow-xs'
-                            : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                        }`}
-                      >
-                        <span>{WORKBENCH_SECTIONS[key].title}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </WorkbenchSidebar>
-            }
-            rightPanel={
-              <div className="flex h-full flex-col gap-2.5 p-3 text-xs">
-                <div className="font-semibold text-kumi-fg">Inspector · {activeSection.title}</div>
-                <p className="leading-relaxed text-kumi-fg-muted">
-                  Drag the left separator or press ArrowLeft / ArrowRight when focused to resize
-                  this auxiliary panel.
-                </p>
-                <div className="rounded-kumi-md border border-kumi-border bg-kumi-surface-subtle p-2.5 font-mono text-[11px] text-kumi-fg-muted">
-                  section: &quot;{sidebarSection}&quot;
-                </div>
-              </div>
-            }
+            bottomPanel={bottomPanelNode}
+            bottomPanelOpen={bottomOpen}
+            onBottomPanelOpenChange={setBottomOpen}
+            defaultBottomPanelHeight={164}
+            bottomPanelMinHeight={116}
+            bottomPanelMaxHeight={320}
+            bottomPanelResizable
+            statusBar={statusBarNode}
           >
-            <WorkbenchCanvas className="flex flex-col items-center justify-center gap-2 p-6 text-center">
-              <div className="text-sm font-semibold text-kumi-fg">{activeSection.title}</div>
-              <p className="max-w-md text-xs leading-relaxed text-kumi-fg-muted">
-                {activeSection.desc}
-              </p>
+            <WorkbenchCanvas
+              header={
+                <>
+                  {tabStrip}
+                  {layoutActionButtons}
+                </>
+              }
+            >
+              {editorBody}
             </WorkbenchCanvas>
           </SidebarWorkbench>
         ) : (
           <TabbedWorkbench
             className="h-full"
+            surface={surface}
             topBar={
               <WorkbenchTopBar
                 leading={
-                  <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-kumi-fg">
+                  <span className="inline-flex items-center gap-1.5 px-1.5 text-xs font-semibold text-kumi-fg">
                     <Sparkles size={13} className="text-kumi-ring" aria-hidden="true" />
-                    <span>Studio</span>
+                    <span>Kumi Studio</span>
                   </span>
                 }
-                center={
-                  <div className="flex items-center gap-1 text-xs">
-                    {WORKBENCH_FILES.map((file) => {
-                      const active = file.id === activeFileId
-                      return (
-                        <button
-                          key={file.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setActiveFileId(file.id)}
-                          className={`rounded-kumi-sm px-2.5 py-1 transition-colors ${
-                            active
-                              ? 'bg-kumi-surface font-medium text-kumi-fg shadow-xs'
-                              : 'text-kumi-fg-muted hover:bg-kumi-surface-hover hover:text-kumi-fg'
-                          }`}
-                        >
-                          {file.title}
-                        </button>
-                      )
-                    })}
-                  </div>
-                }
-                trailing={
-                  <span className="px-2 font-mono text-[11px] text-kumi-fg-muted">v0.1.0</span>
-                }
+                center={tabStrip}
+                trailing={layoutActionButtons}
               />
             }
-            rail={
-              <WorkbenchRail
-                activeId={railValue}
-                onActiveIdChange={setRailValue}
-                items={[
-                  { id: 'files', label: 'Files', icon: <Folder size={16} /> },
-                  { id: 'search', label: 'Search', icon: <Search size={16} /> },
-                  { id: 'board', label: 'Tasks', icon: <FolderKanban size={16} /> }
-                ]}
-                footerItems={[{ id: 'settings', label: 'Settings', icon: <Settings size={16} /> }]}
-                onFooterItemClick={() => setRailValue('files')}
-              />
-            }
-            sidebar={
-              <WorkbenchSidebar defaultWidth={210} resizable>
-                <div className="flex h-full flex-col p-2">
-                  <div className="mb-1.5 px-1.5 text-[10.5px] font-semibold tracking-wider text-kumi-fg-muted uppercase">
-                    {railValue}
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-hidden">
-                    <TreeView
-                      nodes={[
-                        {
-                          id: 'pkg',
-                          label: '@jeryfan/kumi',
-                          icon: <Folder size={13.5} />,
-                          children: WORKBENCH_FILES.map((file) => ({
-                            id: file.id,
-                            label: file.title,
-                            icon: <FileCode2 size={13.5} />
-                          }))
-                        }
-                      ]}
-                      defaultExpandedIds={['pkg']}
-                      selectedIds={[activeFileId]}
-                      onSelectedIdsChange={(ids) => {
-                        const first = ids[0]
-                        if (first && WORKBENCH_FILES.some((f) => f.id === first)) {
-                          setActiveFileId(first)
-                        }
-                      }}
-                      className="h-full border-0 bg-transparent"
-                    />
-                  </div>
-                </div>
-              </WorkbenchSidebar>
-            }
+            rail={railNode}
+            sidebar={sidebarNode}
+            rightPanel={rightPanelNode}
+            rightPanelOpen={rightOpen}
+            onRightPanelOpenChange={setRightOpen}
+            defaultRightPanelWidth={248}
+            rightPanelMinWidth={200}
+            rightPanelMaxWidth={380}
+            rightPanelResizable
+            bottomPanel={bottomPanelNode}
+            bottomPanelOpen={bottomOpen}
+            onBottomPanelOpenChange={setBottomOpen}
+            defaultBottomPanelHeight={164}
+            bottomPanelMinHeight={116}
+            bottomPanelMaxHeight={320}
+            bottomPanelResizable
+            statusBar={statusBarNode}
           >
-            <WorkbenchCanvas className="flex flex-col p-5">
-              <div className="mb-2 flex items-center justify-between text-xs text-kumi-fg-muted">
-                <span className="font-mono font-semibold text-kumi-fg">{activeFile.title}</span>
-                <span className="font-mono">rail: {railValue}</span>
-              </div>
-              <pre className="flex-1 overflow-auto rounded-kumi-md border border-kumi-border bg-kumi-surface p-4 font-mono text-xs leading-relaxed text-kumi-fg">
-                {activeFile.content}
-              </pre>
-            </WorkbenchCanvas>
+            <WorkbenchCanvas>{editorBody}</WorkbenchCanvas>
           </TabbedWorkbench>
         )}
       </div>

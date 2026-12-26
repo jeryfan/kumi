@@ -75,9 +75,11 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogItem[] = [
     title: 'Workbench',
     titleZh: '工作台骨架',
     subpath: '@jeryfan/kumi/workbench',
-    summaryZh: 'SidebarWorkbench（含三栏可调宽 rightPanel）与 TabbedWorkbench 双形态',
-    summaryEn: 'SidebarWorkbench (with collapsible rightPanel) and TabbedWorkbench shells',
-    keywords: ['sidebar', 'rail', 'layout', 'shell', 'rightPanel']
+    summaryZh:
+      'SidebarWorkbench 与 TabbedWorkbench 双形态，含四区可调宽面板、pixel-aligned 40px 顶栏与底部状态栏',
+    summaryEn:
+      'SidebarWorkbench & TabbedWorkbench with resizable rail/sidebar/bottom/right panels and status bar',
+    keywords: ['sidebar', 'rail', 'layout', 'shell', 'rightPanel', 'bottomPanel', 'statusBar']
   },
   {
     id: 'content',

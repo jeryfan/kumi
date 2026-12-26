@@ -121,6 +121,7 @@ export function SplitWorkspace() {
   return (
     <PanelGroup
       controller={controller}
+      draggable
       preserveState
       renderContent={({ item }) => <div>{item.title}</div>}
     />
@@ -148,8 +149,8 @@ export function SplitWorkspace() {
         id: 'draggable',
         prop: 'draggable',
         type: 'boolean',
-        defaultValue: 'true',
-        descriptionZh: '启用五区罗盘停靠拖拽与标签拖出',
+        defaultValue: 'false',
+        descriptionZh: '启用五区罗盘停靠拖拽（上/下/左/右/中）与标签拖出',
         descriptionEn: 'Enables 5-zone dock compass dragging and pane tear-out'
       },
       {
@@ -167,23 +168,28 @@ export function SplitWorkspace() {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { SidebarWorkbench, WorkbenchSidebar, WorkbenchCanvas, TabbedWorkbench } from '@jeryfan/kumi/workbench'",
-    slots: ['root', 'rail', 'sidebar', 'canvas', 'rightPanel', 'resizeHandle'],
+      "import { SidebarWorkbench, TabbedWorkbench, WorkbenchRail, WorkbenchSidebar, WorkbenchCanvas, WorkbenchPanel, WorkbenchStatusBar, useWorkbench } from '@jeryfan/kumi/workbench'",
+    slots: ['root', 'topBar', 'rail', 'sidebar', 'main', 'bottomPanel', 'rightPanel', 'statusBar'],
     usageCode: `import {
   SidebarWorkbench,
+  WorkbenchRail,
   WorkbenchSidebar,
-  WorkbenchCanvas
+  WorkbenchCanvas,
+  WorkbenchPanel,
+  WorkbenchStatusBar
 } from '@jeryfan/kumi/workbench'
 
-export function AppShell() {
+export function StudioAppShell() {
   return (
     <SidebarWorkbench
-      rightPanelOpen
-      rightPanelResizable
-      sidebar={<WorkbenchSidebar resizable>Navigation</WorkbenchSidebar>}
-      rightPanel={<aside>Inspector</aside>}
+      surface="flat"
+      rail={<WorkbenchRail items={railItems} />}
+      sidebar={<WorkbenchSidebar title="Explorer" resizable>…</WorkbenchSidebar>}
+      bottomPanel={<WorkbenchPanel title="Output">…</WorkbenchPanel>}
+      rightPanel={<WorkbenchPanel title="Outline">…</WorkbenchPanel>}
+      statusBar={<WorkbenchStatusBar leading="main" trailing="UTF-8" />}
     >
-      <WorkbenchCanvas>Main workspace</WorkbenchCanvas>
+      <WorkbenchCanvas header={<span>StudioShell.tsx</span>}>Main editor</WorkbenchCanvas>
     </SidebarWorkbench>
   )
 }`,
@@ -191,35 +197,39 @@ export function AppShell() {
       {
         id: 'surface',
         prop: 'surface',
-        type: "'elevated' | 'flat'",
-        defaultValue: "'elevated'",
-        descriptionZh: '工作台主画布与侧栏的表面层级风格',
-        descriptionEn: 'Surface elevation treatment for sidebar and main canvas'
+        type: "'framed' | 'flat'",
+        defaultValue: "'framed'",
+        descriptionZh: 'flat 为零缝隙 1px 像素对齐桌面 IDE 网格，framed 为统一圆角浮卡式工作区',
+        descriptionEn:
+          'Zero-gap pixel-aligned desktop IDE hairlines (flat) or harmonized rounded cards (framed)'
+      },
+      {
+        id: 'bottomPanel',
+        prop: 'bottomPanel / bottomPanelResizable',
+        type: 'ReactNode / boolean',
+        defaultValue: 'undefined / true',
+        descriptionZh: '双布局通用的可折叠、纵向可拖拽/键盘调高底部面板（如终端、输出与问题列表）',
+        descriptionEn:
+          'Collapsible and vertically resizable bottom drawer shared by both SidebarWorkbench and TabbedWorkbench'
       },
       {
         id: 'rightPanel',
-        prop: 'rightPanel',
-        type: 'ReactNode',
-        defaultValue: 'undefined',
-        descriptionZh: '可选右侧辅助面板（支持受控折叠、拖拽调宽与键盘调节）',
-        descriptionEn: 'Optional collapsible and resizable trailing auxiliary panel'
+        prop: 'rightPanel / rightPanelResizable',
+        type: 'ReactNode / boolean',
+        defaultValue: 'undefined / true',
+        descriptionZh: '双布局通用的可折叠、横向可拖拽/键盘调宽右侧辅助面板',
+        descriptionEn:
+          'Collapsible and horizontally resizable trailing auxiliary panel on both layouts'
       },
       {
-        id: 'rightPanelOpen',
-        prop: 'rightPanelOpen',
-        type: 'boolean',
-        defaultValue: 'undefined',
+        id: 'workbenchPanel',
+        prop: 'WorkbenchPanel / WorkbenchStatusBar',
+        type: 'Components',
+        defaultValue: '—',
         descriptionZh:
-          '受控右侧面板展开状态（配对 defaultRightPanelOpen / onRightPanelOpenChange）',
-        descriptionEn: 'Controlled open state for rightPanel (paired with default/onChange)'
-      },
-      {
-        id: 'rightPanelResizable',
-        prop: 'rightPanelResizable',
-        type: 'boolean',
-        defaultValue: 'false',
-        descriptionZh: '启用右侧面板前边缘拖拽调宽手柄',
-        descriptionEn: 'Enables pointer and keyboard resizing on the right panel leading edge'
+          '统一对齐 40px 头部基线的辅助面板组件与 26px 底部状态栏（含 useWorkbench 上下文钩子）',
+        descriptionEn:
+          'Pixel-aligned 40px-header auxiliary panel, 26px desktop status bar, and useWorkbench() hook'
       }
     ]
   },
@@ -664,7 +674,7 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
     peerBadgeZh: '零必选依赖',
     peerBadgeEn: 'Zero required peers',
     importStatement:
-      "import { Canvas, WorkflowToolbar, WorkflowNodeDrawer, WorkflowModelPicker, WorkflowPromptEditor, WorkflowRunPanel, WorkflowChecklist, WorkflowEnvPanel, VariableInspector } from '@jeryfan/kumi/canvas'",
+      "import { Canvas, WorkflowToolbar, WorkflowNodeDrawer, WorkflowInputFieldEditor, WorkflowHttpConfigEditor, WorkflowCodeConfigEditor, WorkflowIterationConfigEditor, WorkflowErrorHandlingSection, WorkflowRunPanel } from '@jeryfan/kumi/canvas'",
     slots: [
       'root',
       'viewport',
@@ -680,9 +690,10 @@ export function RequestWaterfall({ spans }: { spans: readonly TraceSpan[] }) {
   Canvas,
   WorkflowToolbar,
   WorkflowNodeDrawer,
-  WorkflowSection,
-  WorkflowModelPicker,
-  WorkflowPromptEditor,
+  WorkflowInputFieldEditor,
+  WorkflowErrorHandlingSection,
+  inputFieldsToOutputSchemas,
+  inputFieldsToRunFields,
   createCanvasController,
   createCanvasRegistry
 } from '@jeryfan/kumi/canvas'
@@ -702,34 +713,21 @@ export function WorkflowStudio() {
         running={isRunning}
         onRun={handleRunFlow}
         onStop={handleStopFlow}
-        checklistOpen={checklistOpen}
+        checklistActive={checklistOpen}
         onToggleChecklist={toggleChecklist}
-        checklistIssueCount={issues.length}
-        envOpen={envOpen}
+        envActive={envOpen}
         onToggleEnv={toggleEnv}
-        envCount={envVars.length}
-        variablesOpen={varsOpen}
+        variablesActive={varsOpen}
         onToggleVariables={toggleVars}
       />
-      <WorkflowNodeDrawer
-        appearance="floating"
-        resizable
-        defaultWidth={420}
-        title="Intent Classifier"
-        tabs={[
-          { id: 'settings', label: 'Settings' },
-          { id: 'last-run', label: 'Last Run' }
-        ]}
-        onRunStep={handleRunStep}
-        onClose={handleClose}
-        outputs={[{ name: 'text', type: 'string', description: 'Model output' }]}
-      >
-        <WorkflowSection title="Model">
-          <WorkflowModelPicker modelId={modelId} models={models} onModelChange={setModelId} />
-        </WorkflowSection>
-        <WorkflowSection title="Prompt">
-          <WorkflowPromptEditor messages={messages} onChange={setMessages} variableGroups={groups} />
-        </WorkflowSection>
+      <WorkflowNodeDrawer appearance="floating" resizable title="Start" onClose={handleClose}>
+        <WorkflowInputFieldEditor
+          fields={startFields}
+          onChange={(next) => {
+            setStartFields(next)
+            controller.updateNode('start', { outputsSchema: inputFieldsToOutputSchemas(next, 'start') })
+          }}
+        />
       </WorkflowNodeDrawer>
     </div>
   )
@@ -740,18 +738,29 @@ export function WorkflowStudio() {
         prop: 'controller',
         type: 'CanvasControllerHandle',
         defaultValue: '—',
-        descriptionZh: '画布状态与命令控制器（节点增删、连线、自动排版、Undo/Redo、视口缩放）',
-        descriptionEn: 'Graph state controller with node/edge mutations, auto-layout, and undo/redo'
+        descriptionZh: '画布状态与命令控制器（节点增删、连线、自动排版、Undo/Redo、DSL 序列化）',
+        descriptionEn:
+          'Graph state controller with node/edge mutations, auto-layout, undo/redo, and DSL serialization'
       },
       {
-        id: 'portLabels-nodeIconStyle',
-        prop: 'portLabels / nodeIconStyle',
-        type: "boolean / 'tinted' | 'solid'",
-        defaultValue: "true / 'tinted'",
+        id: 'input-field-editor',
+        prop: 'WorkflowInputFieldEditor',
+        type: '8 field types + Modal',
+        defaultValue: '—',
         descriptionZh:
-          '关闭端口文字并切换高对比实色图标徽标，呈现贴边微刻度端口与行内分支路由（IF/ELSE）',
+          'Start 节点字段构建器（短文本/段落/下拉/数字/勾选/单文件/文件列表/JSON 弹窗配置 + 系统变量，自动派生输出 Schema 与运行表单）',
         descriptionEn:
-          'Hides resting port labels and uses vibrant solid icon badges with flush edge port ticks and inline branch ports'
+          'Start-node schema builder modal (8 typed fields including File & File List + System Variables) with schema/run-form converters'
+      },
+      {
+        id: 'generic-node-editors',
+        prop: 'WorkflowNodeEditors',
+        type: '7 generic editors',
+        defaultValue: '—',
+        descriptionZh:
+          '通用内置节点配置套件（HTTP 全量配置、Code、Iteration/Loop、Variable Aggregator/Assigner、End 输出映射与通用重试/Fail Branch；不内置 LLM 节点，留给宿主自由扩展）',
+        descriptionEn:
+          'Domain-agnostic built-in node editors (HTTP, Code, Iteration/Loop, Aggregator, Assigner, End, Error/Retry/Fail Branch); advanced nodes stay host-extensible'
       },
       {
         id: 'workflow-toolbar',
@@ -759,9 +768,9 @@ export function WorkflowStudio() {
         type: 'WorkflowToolbarProps',
         defaultValue: 'floating',
         descriptionZh:
-          '顶部悬浮编排工具栏（Run/Stop 主按钮、Checklist 校验、ENV 环境变量与 Variables 检视切换）',
+          '顶部悬浮编排工具栏（Run/Stop 主按钮、Checklist 校验、ENV/CONV 变量与 Variables 检视切换）',
         descriptionEn:
-          'Floating top studio orchestration toolbar with Run/Stop, Checklist, ENV, and Variables triggers'
+          'Floating top studio orchestration toolbar with Run/Stop, Checklist, ENV/CONV, and Variables triggers'
       },
       {
         id: 'appearance',
@@ -774,21 +783,14 @@ export function WorkflowStudio() {
           'Unified floating card or docked mode across NodeDrawer, RunPanel, Checklist, EnvPanel, and VariableInspector'
       },
       {
-        id: 'resizable',
-        prop: 'WorkflowNodeDrawer.resizable',
-        type: 'boolean',
-        defaultValue: 'false',
-        descriptionZh: '启用前边缘拖拽与键盘调节宽度手柄（默认 420px，340–720px 可调）',
-        descriptionEn: 'Enables leading-edge pointer and keyboard resizing (340–720px)'
-      },
-      {
-        id: 'outputs',
-        prop: 'WorkflowNodeDrawer.outputs',
-        type: 'readonly WorkflowNodeOutputSchema[]',
-        defaultValue: 'undefined',
-        descriptionZh: '底部可折叠 Output Variables 区块，支持悬浮一键复制 {{node.var}} 引用',
+        id: 'run-panel',
+        prop: 'WorkflowRunPanel',
+        type: 'WorkflowRunPanelProps',
+        defaultValue: '—',
+        descriptionZh:
+          '支持 8 种输入控件（含本地/URL 单文件与文件列表）、4 标签执行追踪瀑布流与历史记录切换',
         descriptionEn:
-          'Collapsible Output Variables section with hover-copy {{node.var}} references'
+          'Dynamic run form supporting all 8 field types (including local/URL File & File List), 4-tab tracing waterfall, and history'
       }
     ]
   },

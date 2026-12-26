@@ -36,9 +36,9 @@ import {
   DataGridDemo,
   KanbanBoardDemo,
   MarkdownEditorDemo,
-  PropertyInspectorDemo,
-  WorkflowCanvasDemo
+  PropertyInspectorDemo
 } from './demos/EditorDemos.js'
+import { WorkflowCanvasDemo } from './demos/WorkflowStudioDemo.js'
 import {
   ChatThreadDemo,
   CommandPaletteDemo,
