@@ -1,5 +1,7 @@
 // Unit tests for @jeryfan/kumi/content (normal props, context menu, 4-direction edge resize, shadow, loading, maximize, file drop, unstyled).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { createRef, useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KumiProvider } from '../../provider/index.js'
@@ -654,5 +656,39 @@ describe('@jeryfan/kumi/content', () => {
       expect(status.style.overflow).toBe('hidden')
       expect(status.style.width).toBe('1px')
     }
+  })
+
+  it('aligns 4-edge resize indicators flush on the outer border with zero seam and provides dark scroll shadows and forced-colors focus fallback', () => {
+    const css = readFileSync(resolvePath(import.meta.dirname, './content.css'), 'utf8')
+    const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+    expect(cssWithoutComments).not.toContain('!important')
+    // Hit zones straddle the outer edge (-4px) and ::after sits flush at calc(4px - var(--_kumi-content-border-w)) -> -1px bordered / 0px unbordered.
+    expect(cssWithoutComments).toMatch(/\.kumi-content-resize-top\s*\{[^}]*top:\s*-4px;/)
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-top::after\s*\{[^}]*top:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
+    )
+    expect(cssWithoutComments).toMatch(/\.kumi-content-resize-bottom\s*\{[^}]*bottom:\s*-4px;/)
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-bottom::after\s*\{[^}]*bottom:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
+    )
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-left\s*\{[^}]*inset-inline-start:\s*-4px;/
+    )
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-left::after\s*\{[^}]*inset-inline-start:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
+    )
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-right\s*\{[^}]*inset-inline-end:\s*-4px;/
+    )
+    expect(cssWithoutComments).toMatch(
+      /\.kumi-content-resize-right::after\s*\{[^}]*inset-inline-end:\s*calc\(4px - var\(--_kumi-content-border-w\)\);/
+    )
+    // Dark mode scroll shadow derives from --kumi-bg rather than light --kumi-fg
+    expect(cssWithoutComments).toContain(
+      '--_kumi-content-scroll-shadow: color-mix(in srgb, var(--kumi-bg)'
+    )
+    expect(cssWithoutComments).toContain('@media (forced-colors: active)')
+    expect(cssWithoutComments).toContain('@media (prefers-reduced-motion: reduce)')
   })
 })

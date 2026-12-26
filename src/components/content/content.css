@@ -36,12 +36,16 @@
   }
 
   .kumi-content {
+    --_kumi-content-border-w: 0px;
+    --_kumi-content-radius: 0px;
     --_kumi-content-shadow-sm: var(--kumi-shadow-sm);
     --_kumi-content-shadow-md: var(--kumi-shadow-md);
     --_kumi-content-shadow-lg:
       0 22px 48px -12px color-mix(in srgb, var(--kumi-fg) 18%, transparent),
       0 6px 16px -4px color-mix(in srgb, var(--kumi-fg) 9%, transparent),
       0 0 0 1px color-mix(in srgb, var(--kumi-border) 60%, transparent);
+    --_kumi-content-active-halo: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    --_kumi-content-scroll-shadow: color-mix(in srgb, var(--kumi-fg) 6.5%, transparent);
 
     position: relative;
     isolation: isolate;
@@ -65,6 +69,8 @@
       0 24px 56px -10px color-mix(in srgb, var(--kumi-bg) 78%, transparent),
       0 6px 18px -3px color-mix(in srgb, var(--kumi-bg) 56%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 7%, transparent);
+    --_kumi-content-active-halo: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+    --_kumi-content-scroll-shadow: color-mix(in srgb, var(--kumi-bg) 56%, transparent);
   }
 
   [data-theme='dark'] [data-theme='light'] .kumi-content,
@@ -75,6 +81,8 @@
       0 22px 48px -12px color-mix(in srgb, var(--kumi-fg) 18%, transparent),
       0 6px 16px -4px color-mix(in srgb, var(--kumi-fg) 9%, transparent),
       0 0 0 1px color-mix(in srgb, var(--kumi-border) 60%, transparent);
+    --_kumi-content-active-halo: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 14%, transparent);
+    --_kumi-content-scroll-shadow: color-mix(in srgb, var(--kumi-fg) 6.5%, transparent);
   }
 
   [data-theme='light'] [data-theme='dark'] .kumi-content,
@@ -85,6 +93,8 @@
       0 24px 56px -10px color-mix(in srgb, var(--kumi-bg) 78%, transparent),
       0 6px 18px -3px color-mix(in srgb, var(--kumi-bg) 56%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--kumi-fg) 7%, transparent);
+    --_kumi-content-active-halo: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 22%, transparent);
+    --_kumi-content-scroll-shadow: color-mix(in srgb, var(--kumi-bg) 56%, transparent);
   }
 
   .kumi-content[data-surface='subtle'] {
@@ -96,18 +106,22 @@
   }
 
   .kumi-content[data-radius='sm'] {
-    border-radius: var(--kumi-radius-sm);
+    --_kumi-content-radius: var(--kumi-radius-sm);
+    border-radius: var(--_kumi-content-radius);
   }
 
   .kumi-content[data-radius='md'] {
-    border-radius: var(--kumi-radius-md);
+    --_kumi-content-radius: var(--kumi-radius-md);
+    border-radius: var(--_kumi-content-radius);
   }
 
   .kumi-content[data-radius='lg'] {
-    border-radius: var(--kumi-radius-lg);
+    --_kumi-content-radius: var(--kumi-radius-lg);
+    border-radius: var(--_kumi-content-radius);
   }
 
   .kumi-content[data-bordered] {
+    --_kumi-content-border-w: 1px;
     border: 1px solid var(--kumi-border);
   }
 
@@ -126,18 +140,18 @@
     box-shadow: var(--kumi-content-elevation);
   }
 
-  .kumi-content[data-active] {
+  .kumi-content[data-active]:not([data-maximized]) {
     border-color: color-mix(in srgb, var(--kumi-ring) 46%, var(--kumi-border));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 12%, transparent);
+    box-shadow: var(--_kumi-content-active-halo);
   }
 
-  .kumi-content[data-active]:not([data-shadow='none']) {
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--kumi-ring) 12%, transparent),
-      var(--kumi-content-elevation);
+  .kumi-content[data-active]:not([data-shadow='none']):not([data-maximized]) {
+    box-shadow: var(--_kumi-content-active-halo), var(--kumi-content-elevation);
   }
 
   .kumi-content[data-maximized] {
+    --_kumi-content-border-w: 0px;
+    --_kumi-content-radius: 0px;
     position: fixed;
     inset: 0;
     z-index: var(--kumi-z-modal);
@@ -168,6 +182,20 @@
     user-select: none;
   }
 
+  .kumi-content[data-resizing='left'],
+  .kumi-content[data-resizing='right'] {
+    cursor: ew-resize;
+  }
+
+  .kumi-content[data-resizing='top'],
+  .kumi-content[data-resizing='bottom'] {
+    cursor: ns-resize;
+  }
+
+  .kumi-content[data-resizing] .kumi-content-body-shell {
+    pointer-events: none;
+  }
+
   /* Header & footer bands */
   .kumi-content-header {
     display: flex;
@@ -177,6 +205,14 @@
     flex: 0 0 auto;
     min-width: 0;
     padding: 10px 14px;
+    border-start-start-radius: max(
+      0px,
+      calc(var(--_kumi-content-radius) - var(--_kumi-content-border-w))
+    );
+    border-start-end-radius: max(
+      0px,
+      calc(var(--_kumi-content-radius) - var(--_kumi-content-border-w))
+    );
     border-bottom: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
@@ -188,6 +224,14 @@
     flex: 0 0 auto;
     min-width: 0;
     padding: 8px 14px;
+    border-end-start-radius: max(
+      0px,
+      calc(var(--_kumi-content-radius) - var(--_kumi-content-border-w))
+    );
+    border-end-end-radius: max(
+      0px,
+      calc(var(--_kumi-content-radius) - var(--_kumi-content-border-w))
+    );
     border-top: 1px solid color-mix(in srgb, var(--kumi-border) 80%, transparent);
   }
 
@@ -206,7 +250,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: inherit;
+    border-radius: max(0px, calc(var(--_kumi-content-radius) - var(--_kumi-content-border-w)));
   }
 
   .kumi-content-header + .kumi-content-body-shell {
@@ -280,20 +324,12 @@
 
   .kumi-content[data-scroll-top] .kumi-content-body-shell::before {
     top: 0;
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--kumi-fg) 5.5%, transparent),
-      transparent
-    );
+    background: linear-gradient(to bottom, var(--_kumi-content-scroll-shadow), transparent);
   }
 
   .kumi-content[data-scroll-bottom] .kumi-content-body-shell::after {
     bottom: 0;
-    background: linear-gradient(
-      to top,
-      color-mix(in srgb, var(--kumi-fg) 5.5%, transparent),
-      transparent
-    );
+    background: linear-gradient(to top, var(--_kumi-content-scroll-shadow), transparent);
   }
 
   /* Delayed frosted-glass loading overlay */
@@ -371,7 +407,7 @@
     box-shadow: var(--kumi-shadow-sm);
   }
 
-  /* 4-direction opt-in resize handles */
+  /* 4-direction opt-in resize handles (hit zones straddle outer edge; indicator sits flush on border with zero seam) */
   .kumi-content-resize-handle {
     position: absolute;
     z-index: 6;
@@ -384,74 +420,88 @@
     position: absolute;
     border-radius: 999px;
     background-color: transparent;
-    transition: background-color 140ms ease;
+    transition:
+      background-color 140ms ease,
+      box-shadow 140ms ease;
   }
 
   .kumi-content-resize-top {
-    top: 0;
-    inset-inline: 8px;
+    top: -4px;
+    inset-inline: max(6px, var(--_kumi-content-radius));
     height: 8px;
     cursor: ns-resize;
   }
 
   .kumi-content-resize-top::after {
-    top: 2px;
-    inset-inline: 16%;
-    height: 1.5px;
+    top: calc(4px - var(--_kumi-content-border-w));
+    inset-inline: 0;
+    height: 2px;
   }
 
   .kumi-content-resize-bottom {
-    bottom: 0;
-    inset-inline: 8px;
+    bottom: -4px;
+    inset-inline: max(6px, var(--_kumi-content-radius));
     height: 8px;
     cursor: ns-resize;
   }
 
   .kumi-content-resize-bottom::after {
-    bottom: 2px;
-    inset-inline: 16%;
-    height: 1.5px;
+    bottom: calc(4px - var(--_kumi-content-border-w));
+    inset-inline: 0;
+    height: 2px;
   }
 
   .kumi-content-resize-left {
-    inset-block: 8px;
-    inset-inline-start: 0;
+    inset-block: max(6px, var(--_kumi-content-radius));
+    inset-inline-start: -4px;
     width: 8px;
     cursor: ew-resize;
   }
 
   .kumi-content-resize-left::after {
-    inset-block: 16%;
-    inset-inline-start: 2px;
-    width: 1.5px;
+    inset-block: 0;
+    inset-inline-start: calc(4px - var(--_kumi-content-border-w));
+    width: 2px;
   }
 
   .kumi-content-resize-right {
-    inset-block: 8px;
-    inset-inline-end: 0;
+    inset-block: max(6px, var(--_kumi-content-radius));
+    inset-inline-end: -4px;
     width: 8px;
     cursor: ew-resize;
   }
 
   .kumi-content-resize-right::after {
-    inset-block: 16%;
-    inset-inline-end: 2px;
-    width: 1.5px;
+    inset-block: 0;
+    inset-inline-end: calc(4px - var(--_kumi-content-border-w));
+    width: 2px;
   }
 
-  .kumi-content-resize-handle:hover::after,
+  .kumi-content[data-radius='none'] .kumi-content-resize-handle::after {
+    border-radius: 0;
+  }
+
+  .kumi-content[data-radius='none'] .kumi-content-resize-top::after,
+  .kumi-content[data-radius='none'] .kumi-content-resize-bottom::after {
+    inset-inline: calc(-6px - var(--_kumi-content-border-w));
+  }
+
+  .kumi-content[data-radius='none'] .kumi-content-resize-left::after,
+  .kumi-content[data-radius='none'] .kumi-content-resize-right::after {
+    inset-block: calc(-6px - var(--_kumi-content-border-w));
+  }
+
+  .kumi-content-resize-handle:hover::after {
+    background-color: color-mix(in srgb, var(--kumi-ring) 85%, transparent);
+  }
+
   .kumi-content-resize-handle[data-active]::after {
-    background-color: color-mix(in srgb, var(--kumi-ring) 72%, transparent);
-  }
-
-  .kumi-content-resize-handle:focus-visible {
-    outline: 1.5px solid color-mix(in srgb, var(--kumi-ring) 62%, transparent);
-    outline-offset: -1.5px;
+    background-color: var(--kumi-ring);
   }
 
   .kumi-content-resize-handle:focus-visible::after {
     background-color: var(--kumi-ring);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 28%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--kumi-ring) 26%, transparent);
   }
 
   /* Compact density adjustments */
@@ -478,6 +528,19 @@
   [data-kumi-density='compact'] .kumi-content[data-padding='lg'] .kumi-content-body,
   .kumi-content[data-kumi-density='compact'][data-padding='lg'] .kumi-content-body {
     padding: 16px 20px;
+  }
+
+  /* High-contrast focus fallback where box-shadow rings are stripped by forced-colors */
+  @media (forced-colors: active) {
+    .kumi-content-resize-handle:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .kumi-content-resize-handle:focus-visible::after,
+    .kumi-content-resize-handle[data-active]::after {
+      background-color: Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

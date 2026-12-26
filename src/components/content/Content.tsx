@@ -390,7 +390,7 @@ export function Content({
       el.removeEventListener('scroll', updateEdges)
       observer?.disconnect()
     }
-  }, [maxWidth, scrollShadow, scrollable])
+  }, [maxWidth, padding, scrollShadow, scrollable])
 
   const clampWidth = useCallback(
     (raw: number): number => {
